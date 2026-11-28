@@ -221,17 +221,8 @@ Item {
         rightMargin: 32
         model: root.timelineRows
 
-        // Responsive mouse wheel boost (~2.3x faster scroll per notch)
-        WheelHandler {
-            acceptedDevices: PointerDevice.Mouse
-            onWheel: event => {
-                if (event.angleDelta.y === 0)
-                    return;
-                const step = -event.angleDelta.y * 0.85;
-                const maxY = Math.max(0, timelineList.contentHeight - timelineList.height + timelineList.bottomMargin);
-                timelineList.contentY = Math.max(0, Math.min(maxY, timelineList.contentY + step));
-                event.accepted = true;
-            }
+        TouchpadScrollHandler {
+            flickable: timelineList
         }
 
         // Helper: find media path at (vx, vy) in timelineList viewport coordinates

@@ -142,10 +142,15 @@ Rectangle {
 
         // Body
         Flickable {
+            id: sheetFlickable
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentHeight: sheetCol.implicitHeight
             clip: true
+
+            TouchpadScrollHandler {
+                flickable: sheetFlickable
+            }
 
             ColumnLayout {
                 id: sheetCol

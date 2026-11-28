@@ -186,16 +186,8 @@ Item {
             cellHeight: 196 + overviewHost.gridGap
             model: overviewHost.bottomModel
 
-            WheelHandler {
-                acceptedDevices: PointerDevice.Mouse
-                onWheel: event => {
-                    if (event.angleDelta.y === 0)
-                        return;
-                    const step = -event.angleDelta.y * 0.85;
-                    const maxY = Math.max(0, overviewGrid.contentHeight - overviewGrid.height + overviewGrid.bottomMargin);
-                    overviewGrid.contentY = Math.max(0, Math.min(maxY, overviewGrid.contentY + step));
-                    event.accepted = true;
-                }
+            TouchpadScrollHandler {
+                flickable: overviewGrid
             }
 
             header: Item {
@@ -832,16 +824,8 @@ Item {
             cellHeight: cellWidth
             model: root.detailItems
 
-            WheelHandler {
-                acceptedDevices: PointerDevice.Mouse
-                onWheel: event => {
-                    if (event.angleDelta.y === 0)
-                        return;
-                    const step = -event.angleDelta.y * 0.85;
-                    const maxY = Math.max(0, detailGrid.contentHeight - detailGrid.height + detailGrid.bottomMargin);
-                    detailGrid.contentY = Math.max(0, Math.min(maxY, detailGrid.contentY + step));
-                    event.accepted = true;
-                }
+            TouchpadScrollHandler {
+                flickable: detailGrid
             }
 
             // Click-and-drag swipe multi-selection overlay in Album detail

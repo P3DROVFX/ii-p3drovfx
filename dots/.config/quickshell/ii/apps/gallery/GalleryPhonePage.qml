@@ -231,16 +231,8 @@ Item {
         rightMargin: 32
         model: root.phoneRows
 
-        WheelHandler {
-            acceptedDevices: PointerDevice.Mouse
-            onWheel: event => {
-                if (event.angleDelta.y === 0)
-                    return;
-                const step = -event.angleDelta.y * 0.85;
-                const maxY = Math.max(0, phoneList.contentHeight - phoneList.height + phoneList.bottomMargin);
-                phoneList.contentY = Math.max(0, Math.min(maxY, phoneList.contentY + step));
-                event.accepted = true;
-            }
+        TouchpadScrollHandler {
+            flickable: phoneList
         }
 
         header: Item {

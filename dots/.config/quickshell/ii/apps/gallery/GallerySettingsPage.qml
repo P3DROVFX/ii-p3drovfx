@@ -22,16 +22,8 @@ Flickable {
     flickDeceleration: 2200
     maximumFlickVelocity: 7200
 
-    WheelHandler {
-        acceptedDevices: PointerDevice.Mouse
-        onWheel: event => {
-            if (event.angleDelta.y === 0)
-                return;
-            const step = -event.angleDelta.y * 0.85;
-            const maxY = Math.max(0, root.contentHeight - root.height);
-            root.contentY = Math.max(0, Math.min(maxY, root.contentY + step));
-            event.accepted = true;
-        }
+    TouchpadScrollHandler {
+        flickable: root
     }
 
     readonly property var rowShapes: [

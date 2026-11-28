@@ -1684,10 +1684,15 @@ FocusScope {
                     }
 
                     Flickable {
+                        id: infoFlickable
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         contentHeight: infoCol.implicitHeight
                         clip: true
+
+                        TouchpadScrollHandler {
+                            flickable: infoFlickable
+                        }
 
                         ColumnLayout {
                             id: infoCol
