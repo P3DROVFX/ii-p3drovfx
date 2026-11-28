@@ -288,13 +288,12 @@ Scope {
                                 leftMargin: -barRoot.hiddenAmount
                                 rightMargin: 0
                             }
-                            Behavior on anchors.leftMargin {
-                                animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
-                            }
-                            Behavior on anchors.rightMargin {
-                                animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
-                            }
-
+                            // No Behavior on the autohide margins: hiddenAmount is already
+                            // animated (elementMoveFast) and WrappedFrameVisuals reads that
+                            // same animated value for the ring/bar plate. A second Behavior
+                            // here chases the moving target every frame, so the bar opened/
+                            // closed before the widgets caught up. Sharing hiddenAmount
+                            // keeps the frame and the widgets on one clock.
                             states: State {
                                 name: "right"
                                 when: Config.options.bar.bottom
