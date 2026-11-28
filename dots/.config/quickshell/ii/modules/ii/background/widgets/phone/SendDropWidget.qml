@@ -243,6 +243,10 @@ ExpressiveCardWidget {
         boundsBehavior: Flickable.StopAtBounds
         interactive: contentHeight > height
 
+        TouchpadScrollHandler {
+            flickable: devicesFlick
+        }
+
         Flow {
             id: chips
             width: devicesFlick.width

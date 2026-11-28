@@ -117,6 +117,11 @@ Item {
                 flickableDirection: Flickable.HorizontalFlick
                 boundsBehavior: Flickable.StopAtBounds
 
+                TouchpadScrollHandler {
+                    flickable: codeScroll
+                    orientation: Qt.Horizontal
+                }
+
             TextEdit {
                 id: codeText
                 width: Math.max(codeScroll.width, implicitWidth)

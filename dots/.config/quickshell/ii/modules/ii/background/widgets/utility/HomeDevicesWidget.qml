@@ -109,6 +109,10 @@ ExpressiveCardWidget {
         boundsBehavior: Flickable.StopAtBounds
         interactive: contentHeight > height
 
+        TouchpadScrollHandler {
+            flickable: list
+        }
+
         Column {
             id: tiles
             width: list.width

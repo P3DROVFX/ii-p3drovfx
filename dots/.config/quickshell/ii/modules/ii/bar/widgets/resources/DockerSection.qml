@@ -615,14 +615,9 @@ Item {
                     contentWidth: buttonsRow.implicitWidth
                     flickableDirection: Flickable.HorizontalFlick
 
-                    MouseArea {
-                        anchors.fill: parent
-                        acceptedButtons: Qt.NoButton
-                        onWheel: wheel => {
-                            var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.angleDelta.x;
-                            actionsFlickable.contentX = Math.max(0, Math.min(actionsFlickable.contentWidth - actionsFlickable.width, actionsFlickable.contentX - delta * 0.5));
-                            wheel.accepted = true;
-                        }
+                    TouchpadScrollHandler {
+                        flickable: actionsFlickable
+                        orientation: Qt.Horizontal
                     }
 
                     Row {

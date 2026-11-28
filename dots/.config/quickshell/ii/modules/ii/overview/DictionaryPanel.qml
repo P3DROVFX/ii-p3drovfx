@@ -1006,6 +1006,11 @@ Item {
                             interactive: contentWidth > width
                             clip: true
 
+                            TouchpadScrollHandler {
+                                flickable: tabFlick
+                                orientation: Qt.Horizontal
+                            }
+
                             Row {
                                 id: tabRow
                                 height: parent.height

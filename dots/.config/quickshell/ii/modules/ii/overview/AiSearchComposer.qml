@@ -851,6 +851,11 @@ ColumnLayout {
             interactive: page.scrollable && contentWidth > width
             clip: false
 
+            TouchpadScrollHandler {
+                flickable: railFlickable
+                orientation: Qt.Horizontal
+            }
+
             RowLayout {
                 id: railRow
                 height: parent.height

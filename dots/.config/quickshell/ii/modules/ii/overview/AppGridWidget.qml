@@ -34,11 +34,17 @@ ColumnLayout {
         spacing: 2
 
         Flickable {
+            id: alphabetFlick
             Layout.fillWidth: true
             height: parent.height
             contentWidth: alphabetRow.implicitWidth
             clip: true
             boundsBehavior: Flickable.StopAtBounds
+
+            TouchpadScrollHandler {
+                flickable: alphabetFlick
+                orientation: Qt.Horizontal
+            }
 
             RowLayout {
                 id: alphabetRow

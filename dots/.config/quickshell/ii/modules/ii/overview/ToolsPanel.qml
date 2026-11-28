@@ -374,16 +374,9 @@ Item {
                 boundsBehavior: Flickable.StopAtBounds
                 flickableDirection: Flickable.HorizontalFlick
 
-                MouseArea {
-                    anchors.fill: parent
-                    acceptedButtons: Qt.NoButton
-                    onWheel: wheel => {
-                        if (wheel.angleDelta.y !== 0) {
-                            toolsListView.contentX = Math.max(0, Math.min(toolsListView.contentWidth - toolsListView.width, toolsListView.contentX - wheel.angleDelta.y));
-                        } else if (wheel.angleDelta.x !== 0) {
-                            toolsListView.contentX = Math.max(0, Math.min(toolsListView.contentWidth - toolsListView.width, toolsListView.contentX - wheel.angleDelta.x));
-                        }
-                    }
+                TouchpadScrollHandler {
+                    flickable: toolsListView
+                    orientation: Qt.Horizontal
                 }
 
                 delegate: RippleButton {

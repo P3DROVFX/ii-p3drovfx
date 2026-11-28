@@ -395,42 +395,20 @@ StyledFlickable {
                             interactive: actionsFlick.contentWidth > actionsFlick.width
                             clip: true
 
-                            property bool _wheelScrolling: false
-
-                            Behavior on contentX {
-                                enabled: actionsFlick._wheelScrolling && !actionsFlick.dragging && !actionsFlick.flicking
-                                NumberAnimation {
-                                    duration: Appearance.animation.elementMoveFast.duration
-                                    easing.type: Easing.OutCubic
-                                    onStopped: actionsFlick._wheelScrolling = false
-                                }
-                            }
-
-                            onDraggingChanged: {
-                                if (dragging)
-                                    actionsFlick._wheelScrolling = false;
-                            }
-
                             Connections {
                                 target: connectedFlick
                                 function onShowActionsChanged() {
                                     if (!connectedFlick.showActions) {
-                                        actionsFlick._wheelScrolling = false;
+                                        actionsScroll.stop();
                                         actionsFlick.contentX = 0;
                                     }
                                 }
                             }
 
-                            WheelHandler {
-                                enabled: connectedFlick.showActions && actionsFlick.contentWidth > actionsFlick.width
-                                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                                onWheel: event => {
-                                    const maxX = Math.max(0, actionsFlick.contentWidth - actionsFlick.width);
-                                    const delta = event.angleDelta.x !== 0 ? event.angleDelta.x : event.angleDelta.y;
-                                    actionsFlick._wheelScrolling = true;
-                                    actionsFlick.contentX = Math.max(0, Math.min(maxX, actionsFlick.contentX - delta * 0.5));
-                                    event.accepted = true;
-                                }
+                            TouchpadScrollHandler {
+                                id: actionsScroll
+                                flickable: actionsFlick
+                                orientation: Qt.Horizontal
                             }
 
                             RowLayout {

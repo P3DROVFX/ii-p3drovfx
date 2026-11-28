@@ -294,8 +294,21 @@ Item {
                         model: wpeWallpapersModel
                         interactive: true
 
-                        Behavior on contentX {
-                            NumberAnimation { duration: 300; easing.type: Easing.OutQuad }
+                        TouchpadScrollHandler {
+                            id: wpeWheelScroll
+                            flickable: wpeGrid
+                            orientation: Qt.Horizontal
+                            onScrolled: wpeArrowAnim.stop()
+                        }
+
+                        // The arrow buttons' glide. Not a Behavior: one would also chase every
+                        // frame of a touchpad glide
+                        NumberAnimation {
+                            id: wpeArrowAnim
+                            target: wpeGrid
+                            property: "contentX"
+                            duration: 300
+                            easing.type: Easing.OutQuad
                         }
 
                         delegate: Rectangle {
@@ -523,7 +536,9 @@ Item {
                         }
 
                         onClicked: {
-                            wpeGrid.contentX = Math.max(0, wpeGrid.contentX - 400);
+                            wpeWheelScroll.stop();
+                            wpeArrowAnim.to = Math.max(0, wpeGrid.contentX - 400);
+                            wpeArrowAnim.restart();
                         }
                     }
 
@@ -551,7 +566,9 @@ Item {
                         }
 
                         onClicked: {
-                            wpeGrid.contentX = Math.min(wpeGrid.contentWidth - wpeGrid.width, wpeGrid.contentX + 400);
+                            wpeWheelScroll.stop();
+                            wpeArrowAnim.to = Math.min(wpeGrid.contentWidth - wpeGrid.width, wpeGrid.contentX + 400);
+                            wpeArrowAnim.restart();
                         }
                     }
                 }

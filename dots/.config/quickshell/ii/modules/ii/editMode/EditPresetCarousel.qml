@@ -52,6 +52,7 @@ Item {
 
     function scrollTo(x) {
         scrollAnimation.stop();
+        wheelScroll.stop();
         scrollAnimation.from = grid.contentX;
         scrollAnimation.to = Math.max(0, Math.min(root.maxContentX, x));
         if (Appearance.reducedMotion) {
@@ -127,6 +128,13 @@ Item {
 
         onMovementStarted: scrollAnimation.stop()
 
+        TouchpadScrollHandler {
+            id: wheelScroll
+            flickable: grid
+            orientation: Qt.Horizontal
+            onScrolled: scrollAnimation.stop()
+        }
+
         delegate: Item {
             id: cell
             required property var modelData
@@ -148,36 +156,6 @@ Item {
                 step: 34
                 maximumDelay: 240
                 active: !Appearance.reducedMotion && root._dealing
-            }
-        }
-    }
-
-    // The wheel turns the strip until it reaches an end, then lets the page
-    // have it back.
-    // A MouseArea rather than a WheelHandler: it can decline a wheel event
-    // (`accepted = false`) and, taking no buttons, lets every click through.
-    MouseArea {
-        anchors.fill: grid
-        z: 5
-        acceptedButtons: Qt.NoButton
-        enabled: root.scrollable
-        onWheel: event => {
-            const dx = event.angleDelta.x;
-            const dy = event.angleDelta.y;
-            const delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
-            const pixel = event.pixelDelta.x !== 0 ? event.pixelDelta.x : event.pixelDelta.y;
-            const base = scrollAnimation.running ? scrollAnimation.to : grid.contentX;
-            const step = pixel !== 0 ? -pixel : -delta / 120 * root.columnStep * 0.6;
-            const next = Math.max(0, Math.min(root.maxContentX, base + step));
-            if (Math.abs(next - base) < 0.5) {
-                event.accepted = false;
-                return;
-            }
-            if (pixel !== 0) {
-                scrollAnimation.stop();
-                grid.contentX = next;
-            } else {
-                root.scrollTo(next);
             }
         }
     }

@@ -1174,6 +1174,12 @@ StyledFlickable {
                         spacing: 8
                         clip: true
                         boundsBehavior: Flickable.StopAtBounds
+
+                        TouchpadScrollHandler {
+                            flickable: routeTargetList
+                            orientation: Qt.Horizontal
+                        }
+
                         model: ScriptModel {
                             values: root.routeTargets
                         }

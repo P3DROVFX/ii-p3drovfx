@@ -162,10 +162,15 @@ Item {
     }
 
     component LapList: ListView {
+        id: lapList
         clip: true
         spacing: 2
         model: root.lapCount
         boundsBehavior: Flickable.StopAtBounds
+
+        TouchpadScrollHandler {
+            flickable: lapList
+        }
 
         delegate: Rectangle {
             id: lap

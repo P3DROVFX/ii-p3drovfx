@@ -7,11 +7,14 @@ import qs.modules.common
  * slowing as it goes. Fingers that stop but stay on the pad hold the content still.
  * The owner feeds it each touchpad event (ScrollWheel.touchpadStep, with the event's
  * phase) and calls stop() when a mouse wheel or a drag takes over.
+ * Set `horizontal` for a strip: it then drives contentX instead of contentY.
  */
 QtObject {
     id: root
 
     required property Flickable flickable
+    property bool horizontal: false
+    readonly property string _axis: horizontal ? "contentX" : "contentY"
 
     // The content closes most of the gap to its destination in about this long
     readonly property real followTau: 0.02
@@ -39,23 +42,25 @@ QtObject {
     // Where the content is heading; the owner reports it as the scroll destination
     readonly property real target: _target
 
-    readonly property real minY: flickable.originY - flickable.topMargin
-    readonly property real maxY: Math.max(minY, flickable.originY + flickable.contentHeight - flickable.height + flickable.bottomMargin)
+    readonly property real minPos: horizontal ? flickable.originX - flickable.leftMargin : flickable.originY - flickable.topMargin
+    readonly property real maxPos: horizontal
+        ? Math.max(minPos, flickable.originX + flickable.contentWidth - flickable.width + flickable.rightMargin)
+        : Math.max(minPos, flickable.originY + flickable.contentHeight - flickable.height + flickable.bottomMargin)
 
     property real _target: 0
     // Where the events alone put the content; the glide is added on top of it
     property real _eventTarget: 0
-    // Content speed at the lift (px/s, positive = down), 0 while the fingers are down;
+    // Content speed at the lift (px/s, positive = toward the end), 0 while the fingers are down;
     // _lastEventMs is the last event, or the lift once gliding
     property real _glideSpeed: 0
     property double _lastEventMs: 0
     property double _lastTickMs: 0
     // Where the fingers alone have moved the content this touch (unclamped), and the
     // position and time of the last speed sample
-    property real _fingerY: 0
-    property real _sampleY: 0
+    property real _finger: 0
+    property real _samplePos: 0
     property double _sampleMs: 0
-    // { t, v } for the last maxSamples per-event speeds, v in px/s (positive = down)
+    // { t, v } for the last maxSamples per-event speeds, v in px/s (positive = toward the end)
     property var _samples: []
 
     /**
@@ -69,10 +74,10 @@ QtObject {
         if (step !== 0) {
             if (!frame.running || _glideSpeed !== 0 || now - _lastEventMs > resumeMs) {
                 // A new touch starts from wherever the content is now, a glide included
-                _eventTarget = flickable.contentY;
+                _eventTarget = flickable[_axis];
                 _samples = [];
-                _fingerY = 0;
-                _sampleY = 0;
+                _finger = 0;
+                _samplePos = 0;
                 _sampleMs = now;
                 _glideSpeed = 0;
                 _lastTickMs = now;
@@ -80,11 +85,11 @@ QtObject {
             }
             _eventTarget = clamp(_eventTarget - step);
             // The content moves against the step
-            _fingerY -= step;
+            _finger -= step;
             if (now - _sampleMs > minSampleMs) {
-                const v = (_fingerY - _sampleY) / (now - _sampleMs) * 1000;
+                const v = (_finger - _samplePos) / (now - _sampleMs) * 1000;
                 _samples = _samples.concat([{ t: now, v: v }]).slice(-maxSamples);
-                _sampleY = _fingerY;
+                _samplePos = _finger;
                 _sampleMs = now;
             }
             _lastEventMs = now;
@@ -101,7 +106,7 @@ QtObject {
         if (speed === 0)
             return;
         if (!frame.running) {
-            _eventTarget = flickable.contentY;
+            _eventTarget = flickable[_axis];
             _lastTickMs = now;
             frame.running = true;
         }
@@ -119,7 +124,7 @@ QtObject {
     }
 
     function clamp(value) {
-        return Math.max(minY, Math.min(maxY, value));
+        return Math.max(minPos, Math.min(maxPos, value));
     }
 
     // The mean of the per-event speeds no older than relevanceMs at nowMs, zero when
@@ -149,14 +154,14 @@ QtObject {
         _lastTickMs = now;
         const destination = clamp(_eventTarget + glideAt(now));
         _target = destination;
-        const gap = destination - flickable.contentY;
+        const gap = destination - flickable[_axis];
         const speedNow = Math.abs(_glideSpeed) * Math.exp(-Math.max(0, now - _lastEventMs) / 1000 / glideTau);
         if (speedNow < stopSpeed && Math.abs(gap) < 0.5) {
-            flickable.contentY = destination;
+            flickable[_axis] = destination;
             frame.running = false;
             return;
         }
-        flickable.contentY += gap * (1 - Math.exp(-dt / followTau));
+        flickable[_axis] += gap * (1 - Math.exp(-dt / followTau));
     }
 
     // A QtObject has no default property, so its children are declared as typed

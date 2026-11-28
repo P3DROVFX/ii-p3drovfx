@@ -534,6 +534,11 @@ Item {
                         boundsBehavior: Flickable.StopAtBounds
                         model: root.categories
 
+                        TouchpadScrollHandler {
+                            flickable: chipList
+                            orientation: Qt.Horizontal
+                        }
+
                         delegate: RippleButton {
                             id: categoryChip
                             required property var modelData

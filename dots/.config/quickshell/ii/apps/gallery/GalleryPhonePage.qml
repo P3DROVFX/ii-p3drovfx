@@ -308,12 +308,18 @@ Item {
 
                 // Horizontal phone album pills
                 ListView {
+                    id: phoneAlbumStrip
                     Layout.fillWidth: true
                     implicitHeight: 46
                     orientation: ListView.Horizontal
                     spacing: 8
                     clip: true
                     model: root.albumStrip
+
+                    TouchpadScrollHandler {
+                        flickable: phoneAlbumStrip
+                        orientation: Qt.Horizontal
+                    }
 
                     delegate: RippleButton {
                         id: albChip

@@ -387,6 +387,11 @@ Item {
                         property color leftFadeColor: showLeftFade ? "transparent" : "white"
                         property color rightFadeColor: showRightFade ? "transparent" : "white"
 
+                        TouchpadScrollHandler {
+                            flickable: chipsFlickable
+                            orientation: Qt.Horizontal
+                        }
+
                         Behavior on leftFadeColor {
                             ColorAnimation {
                                 duration: 150

@@ -176,6 +176,10 @@ ExpressiveCardWidget {
             boundsBehavior: Flickable.StopAtBounds
             interactive: contentHeight > height
 
+            TouchpadScrollHandler {
+                flickable: sourceFlick
+            }
+
             TextEdit {
                 id: field
                 width: sourceFlick.width

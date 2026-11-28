@@ -346,6 +346,11 @@ Rectangle {
                 clip: true
                 model: AlarmService.alarms
 
+                TouchpadScrollHandler {
+                    flickable: listView
+                    orientation: Qt.Horizontal
+                }
+
                 add: Transition {
                     NumberAnimation { properties: "scale,opacity"; from: 0; to: 1.0; duration: 250; easing.type: Easing.OutQuad }
                 }

@@ -571,13 +571,9 @@ Rectangle {
                         boundsBehavior: Flickable.StopAtBounds
                         model: root.albumStrip
 
-                        WheelHandler {
-                            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                            onWheel: event => {
-                                const delta = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x;
-                                const maxX = Math.max(0, albumList.contentWidth - albumList.width);
-                                albumList.contentX = Math.max(0, Math.min(maxX, albumList.contentX - delta * 0.6));
-                            }
+                        TouchpadScrollHandler {
+                            flickable: albumList
+                            orientation: Qt.Horizontal
                         }
 
                         delegate: PhoneGalleryAlbumTile {

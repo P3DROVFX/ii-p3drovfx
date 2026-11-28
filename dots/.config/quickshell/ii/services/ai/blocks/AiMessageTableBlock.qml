@@ -77,18 +77,9 @@ Item {
                 interactive: contentWidth > width
                 clip: true
 
-                MouseArea {
-                    // Most mice only have a vertical wheel, and a table that
-                    // scrolls sideways is unusable without one.
-                    anchors.fill: parent
-                    acceptedButtons: Qt.NoButton
-                    enabled: tableFlickable.interactive
-                    onWheel: wheel => {
-                        const delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.angleDelta.x;
-                        const limit = tableFlickable.contentWidth - tableFlickable.width;
-                        tableFlickable.contentX = Math.max(0, Math.min(limit, tableFlickable.contentX - delta));
-                        wheel.accepted = true;
-                    }
+                TouchpadScrollHandler {
+                    flickable: tableFlickable
+                    orientation: Qt.Horizontal
                 }
 
                 GridLayout {

@@ -121,6 +121,10 @@ ExpressiveCardWidget {
         interactive: contentHeight > height
         model: tasks.openTasks
 
+        TouchpadScrollHandler {
+            flickable: list
+        }
+
         delegate: TodoRow {
             required property var modelData
             width: ListView.view.width

@@ -904,6 +904,12 @@ Item {
                         spacing: 6
                         boundsBehavior: Flickable.StopAtBounds
                         model: root.categories
+
+                        TouchpadScrollHandler {
+                            flickable: railCatList
+                            orientation: Qt.Horizontal
+                        }
+
                         delegate: CategoryChip {
                             required property var modelData
                             label: modelData.label
@@ -992,6 +998,12 @@ Item {
                         spacing: 6
                         boundsBehavior: Flickable.StopAtBounds
                         model: root.categories
+
+                        TouchpadScrollHandler {
+                            flickable: stripCatList
+                            orientation: Qt.Horizontal
+                        }
+
                         delegate: CategoryChip {
                             required property var modelData
                             label: modelData.label

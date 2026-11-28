@@ -296,6 +296,11 @@ EasyEffectsSheet {
 
                 readonly property real columnWidth: root.bandCount > 0 ? contentWidth / root.bandCount : 0
 
+                TouchpadScrollHandler {
+                    flickable: barsFlick
+                    orientation: Qt.Horizontal
+                }
+
                 Row {
                     Repeater {
                         model: root.isEqualizer ? root.bandCount : 0

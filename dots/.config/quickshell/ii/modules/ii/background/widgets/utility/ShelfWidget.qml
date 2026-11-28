@@ -353,6 +353,11 @@ ExpressiveCardWidget {
         boundsBehavior: Flickable.StopAtBounds
         interactive: contentHeight > height
         opacity: root.dragOver ? 0 : 1
+
+        TouchpadScrollHandler {
+            flickable: listFlick
+        }
+
         Behavior on opacity {
             animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
         }

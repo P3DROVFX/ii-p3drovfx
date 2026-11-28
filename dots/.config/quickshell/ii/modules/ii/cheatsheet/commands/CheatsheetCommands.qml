@@ -551,6 +551,11 @@ Item {
                             flickableDirection: Flickable.HorizontalFlick
                             clip: true
 
+                            TouchpadScrollHandler {
+                                flickable: tagFlickable
+                                orientation: Qt.Horizontal
+                            }
+
                             ButtonGroup {
                                 id: tagButtonGroup
                                 spacing: 4

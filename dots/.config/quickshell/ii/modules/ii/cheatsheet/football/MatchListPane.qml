@@ -256,6 +256,10 @@ Rectangle {
                 boundsBehavior: Flickable.StopAtBounds
                 visible: rows.count > 0
 
+                TouchpadScrollHandler {
+                    flickable: list
+                }
+
                 delegate: Loader {
                     id: rowLoader
                     required property int index

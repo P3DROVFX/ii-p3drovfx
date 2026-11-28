@@ -1573,6 +1573,11 @@ FocusScope {
                     cacheBuffer: 120
                     model: root.filmstripReady ? store.viewerList : []
 
+                    TouchpadScrollHandler {
+                        flickable: filmstrip
+                        orientation: Qt.Horizontal
+                    }
+
                     delegate: Item {
                         id: fsItem
                         required property var modelData

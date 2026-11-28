@@ -223,10 +223,9 @@ FocusScope {
                     boundsBehavior: Flickable.StopAtBounds
                     clip: true
 
-                    WheelHandler {
-                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                        onWheel: event => deviceScroll.contentX = Math.max(0, Math.min(deviceScroll.contentWidth - deviceScroll.width,
-                            deviceScroll.contentX - (event.angleDelta.x !== 0 ? event.angleDelta.x : event.angleDelta.y)))
+                    TouchpadScrollHandler {
+                        flickable: deviceScroll
+                        orientation: Qt.Horizontal
                     }
 
                     Row {

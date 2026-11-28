@@ -241,6 +241,11 @@ Item {
                     flickableDirection: Flickable.HorizontalFlick
                     boundsBehavior: Flickable.StopAtBounds
 
+                    TouchpadScrollHandler {
+                        flickable: layerFlickable
+                        orientation: Qt.Horizontal
+                    }
+
                     Row {
                         id: layerButtonsRow
                         spacing: 6

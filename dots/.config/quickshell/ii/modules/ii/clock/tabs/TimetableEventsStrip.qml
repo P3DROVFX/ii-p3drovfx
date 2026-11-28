@@ -80,12 +80,9 @@ ColumnLayout {
         boundsBehavior: Flickable.StopAtBounds
         model: root.events.length
 
-        WheelHandler {
-            acceptedDevices: PointerDevice.Mouse
-            onWheel: event => {
-                const delta = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x;
-                eventList.contentX = Math.max(0, Math.min(eventList.contentWidth - eventList.width, eventList.contentX - delta));
-            }
+        TouchpadScrollHandler {
+            flickable: eventList
+            orientation: Qt.Horizontal
         }
 
         delegate: Rectangle {

@@ -85,12 +85,9 @@ Item {
         boundsBehavior: Flickable.DragAndOvershootBounds
         model: Config.options.time.worldClocks
 
-        WheelHandler {
-            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-            onWheel: (event) => {
-                let delta = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x;
-                listView.contentX = Math.max(0, Math.min(listView.contentWidth - listView.width, listView.contentX - delta));
-            }
+        TouchpadScrollHandler {
+            flickable: listView
+            orientation: Qt.Horizontal
         }
 
         delegate: Rectangle {

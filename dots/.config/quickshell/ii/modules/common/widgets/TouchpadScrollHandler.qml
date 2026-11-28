@@ -10,6 +10,9 @@ import qs.modules.common.functions
  * For a ScrollView, declare it inside the content item and point `flickable`
  * at the ScrollView's contentItem. StyledFlickable and StyledListView carry
  * their own handler; don't add this to them.
+ * For a horizontal strip, also set `orientation: Qt.Horizontal`: sideways
+ * swipes move the strip, and so does the mouse wheel until the strip ends.
+ * A vertical touchpad swipe goes to the page around the strip first.
  */
 WheelHandler {
     id: root
@@ -21,6 +24,8 @@ WheelHandler {
     property real mouseScrollFactor: Config.options?.interactions?.scrolling?.mouseScrollFactor ?? 120
     property real mouseScrollDeltaThreshold: Config.options?.interactions?.scrolling?.mouseScrollDeltaThreshold ?? 120
 
+    readonly property bool horizontal: orientation === Qt.Horizontal
+
     /**
      * The wheel moved a flickable. Unlike a drag, this raises no
      * movementStarted, so a view that pauses auto-scrolling once the reader
@@ -28,24 +33,22 @@ WheelHandler {
      */
     signal scrolled()
 
-    // Where the wheel has asked the animated flickable to go, so deltas stack
-    // while the animation runs
-    property real scrollTargetY: 0
+    readonly property real minPos: flickable ? root.lowerBound(flickable, horizontal) : 0
+    readonly property real maxPos: flickable ? root.upperBound(flickable, horizontal) : 0
 
-    readonly property real minY: flickable ? root.lowerBound(flickable) : 0
-    readonly property real maxY: flickable ? root.upperBound(flickable) : 0
-
-    enabled: (fasterTouchpadScroll || uniformMouseWheel) && flickable !== null && flickable.interactive && maxY - minY > 1
+    enabled: (fasterTouchpadScroll || uniformMouseWheel) && flickable !== null && flickable.interactive && maxPos - minPos > 1
     acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
     // Only the flickable moves; the handler's own parent stays put
     target: null
 
-    function lowerBound(f) {
-        return f.originY - f.topMargin;
+    function lowerBound(f, alongX) {
+        return alongX ? f.originX - f.leftMargin : f.originY - f.topMargin;
     }
 
-    function upperBound(f) {
-        return Math.max(root.lowerBound(f), f.originY + f.contentHeight - f.height + f.bottomMargin);
+    function upperBound(f, alongX) {
+        return alongX
+            ? Math.max(root.lowerBound(f, true), f.originX + f.contentWidth - f.width + f.rightMargin)
+            : Math.max(root.lowerBound(f, false), f.originY + f.contentHeight - f.height + f.bottomMargin);
     }
 
     // Rejecting a wheel event from a WheelHandler does not hand it back to Qt:
@@ -57,58 +60,126 @@ WheelHandler {
             if (p.contentY === undefined || p.flickableDirection === undefined)
                 continue;
             if (p.interactive && p.flickableDirection !== Flickable.HorizontalFlick
-                    && root.upperBound(p) - root.lowerBound(p) > 1)
+                    && root.upperBound(p, false) - root.lowerBound(p, false) > 1)
                 return p;
         }
         return null;
     }
 
-    function wheelStep(event) {
-        return ScrollWheel.step(event.angleDelta.y, event.pixelDelta.y, root, event.phase);
+    // What one event may move, in order: the first that can still move takes it.
+    // A notch scrolls a strip before the page around it; a vertical touchpad swipe
+    // goes to the page first, as the touchpad has a sideways axis for the strip.
+    function scrollChain(sideways, notch) {
+        const own = [{ f: root.flickable, alongX: root.horizontal }];
+        if (sideways)
+            return own;
+        const outer = [];
+        for (let p = root.enclosingScroller(root.flickable); p; p = root.enclosingScroller(p))
+            outer.push({ f: p, alongX: false });
+        return root.horizontal && !notch ? outer.concat(own) : own.concat(outer);
     }
 
     // Halts a wheel scroll still animating, for a view about to place its
-    // contentY itself
+    // contentX or contentY itself
     function stop() {
-        scrollAnim.stop();
+        xAnim.stop();
+        yAnim.stop();
+        kinetic.stop();
     }
 
-    // Horizontal-only deltas never get here: WheelHandler.orientation is
-    // vertical, so Qt routes those as usual.
-    onWheel: event => {
-        const step = root.wheelStep(event);
+    // One event's delta along one axis; each axis has its own handler, so a
+    // diagonal swipe moves a strip by both
+    function scroll(event, sideways) {
+        const angle = sideways ? event.angleDelta.x : event.angleDelta.y;
+        const pixel = sideways ? event.pixelDelta.x : event.pixelDelta.y;
+        const notch = ScrollWheel.isNotch(angle, root, event.phase);
+        const step = notch ? ScrollWheel.notchStep(angle, root) : ScrollWheel.touchpadStep(angle, pixel, root);
         event.accepted = true;
+        // The lift carries no delta; it only sets the glide off
+        if (step === 0) {
+            if (event.phase === Qt.ScrollEnd)
+                kinetic.feed(0, event.phase);
+            return;
+        }
+        if (notch)
+            kinetic.stop();
 
-        for (let f = root.flickable; f; f = root.enclosingScroller(f)) {
-            const animating = scrollAnim.running && scrollAnim.target === f;
-            const base = animating ? root.scrollTargetY : f.contentY;
-            const targetY = Math.max(root.lowerBound(f), Math.min(root.upperBound(f), base - step));
-            if (Math.abs(targetY - base) < 0.5)
+        for (const t of root.scrollChain(sideways, notch)) {
+            // One animation per axis: a diagonal swipe can move a strip and its page at once
+            const anim = t.alongX ? xAnim : yAnim;
+            // Fingers on the handler's own view go through the kinetic, as in StyledListView
+            const glides = !notch && t.f === root.flickable && t.alongX === root.horizontal;
+            // While animating, deltas stack on where the wheel already sent it
+            const base = !glides && anim.running && anim.target === t.f ? anim.to : t.f[anim.property];
+            const targetPos = Math.max(root.lowerBound(t.f, t.alongX), Math.min(root.upperBound(t.f, t.alongX), base - step));
+            if (Math.abs(targetPos - base) < 0.5)
                 continue;
-            scrollAnim.stop();
-            root.scrollTargetY = targetY;
-            scrollAnim.target = f;
-            scrollAnim.to = targetY;
-            scrollAnim.start();
+            if (glides) {
+                if (anim.target === t.f)
+                    anim.stop();
+                kinetic.feed(step, event.phase);
+            } else {
+                anim.stop();
+                anim.target = t.f;
+                anim.to = targetPos;
+                anim.start();
+            }
             root.scrolled();
             return;
         }
     }
 
-    property NumberAnimation _scrollAnim: NumberAnimation {
-        id: scrollAnim
+    // A vertical handler never sees sideways-only deltas (WheelHandler.orientation),
+    // so Qt routes those as usual. A horizontal one sees them here.
+    onWheel: event => root.scroll(event, root.horizontal)
+
+    // A WheelHandler starts only on events along its own axis, so a horizontal
+    // strip takes the vertical wheel through this second one on the same item
+    property WheelHandler _verticalAxis: WheelHandler {
+        parent: root.parent
+        enabled: root.enabled && root.horizontal
+        acceptedDevices: root.acceptedDevices
+        target: null
+        onWheel: event => root.scroll(event, false)
+    }
+
+    // Touchpad steps on the handler's own view: it follows the fingers and glides on after they lift
+    property TouchpadKinetic _kinetic: TouchpadKinetic {
+        id: kinetic
+        flickable: root.flickable
+        horizontal: root.horizontal
+    }
+
+    property NumberAnimation _xAnim: NumberAnimation {
+        id: xAnim
+        property: "contentX"
+        duration: Appearance.animation.scroll.duration
+        easing.type: Appearance.animation.scroll.type
+        easing.bezierCurve: Appearance.animation.scroll.bezierCurve
+    }
+
+    property NumberAnimation _yAnim: NumberAnimation {
+        id: yAnim
         property: "contentY"
         duration: Appearance.animation.scroll.duration
         easing.type: Appearance.animation.scroll.type
         easing.bezierCurve: Appearance.animation.scroll.bezierCurve
     }
 
-    // A drag or flick owns contentY from its first frame
-    property Connections _movement: Connections {
-        target: scrollAnim.target
+    // A drag or flick owns the position from its first frame
+    property Connections _xMovement: Connections {
+        target: xAnim.target
         ignoreUnknownSignals: true
         function onMovementStarted() {
-            scrollAnim.stop();
+            xAnim.stop();
+        }
+    }
+
+    property Connections _yMovement: Connections {
+        target: yAnim.target
+        ignoreUnknownSignals: true
+        function onMovementStarted() {
+            yAnim.stop();
         }
     }
 }

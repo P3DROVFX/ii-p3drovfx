@@ -7,6 +7,7 @@ import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.functions
+import qs.modules.common.widgets
 import qs.modules.waffle.looks
 import qs.modules.waffle.startMenu
 
@@ -29,6 +30,12 @@ RowLayout {
         spacing: 4
         model: root.context.categories
         clip: true
+
+        TouchpadScrollHandler {
+            flickable: tagListView
+            orientation: Qt.Horizontal
+        }
+
         delegate: WBorderedButton {
             id: tagButton
             required property var modelData

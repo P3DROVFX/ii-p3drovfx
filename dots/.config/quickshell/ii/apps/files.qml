@@ -117,6 +117,11 @@ ApplicationWindow {
                 cellWidth: 112
                 cellHeight: 112
                 model: folderModel
+
+                TouchpadScrollHandler {
+                    flickable: grid
+                }
+
                 delegate: RippleButton {
                     required property string fileName
                     required property string filePath
