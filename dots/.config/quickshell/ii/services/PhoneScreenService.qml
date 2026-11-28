@@ -571,7 +571,10 @@ Singleton {
             // USB only: wireless adb lists the same phone again, without `usb:`.
             const ready = devices.filter(f => f[1] === "device" && f.some(x => x.startsWith("usb:")));
             const want = String(IiLinkService.connections[root.dev]?.model ?? "").replace(/[^A-Za-z0-9]/g, "_");
-            const match = ready.find(f => want !== "" && f.some(x => x === `model:${want}`)) ?? (ready.length === 1 ? ready[0] : null);
+            // Never pick a different phone plugged into USB just because it is the only one.
+            const hasModel = f => f.some(x => x.startsWith("model:"));
+            const match = ready.find(f => want !== "" && f.some(x => x === `model:${want}`))
+                ?? (ready.length === 1 && (want === "" || !hasModel(ready[0])) ? ready[0] : null);
             if (root.token.length < 16)
                 return root._fail(root._wantTransport === "auto" && root.wirelessEnabled ? "wireless" : "adb");
             if (!match) {
@@ -680,37 +683,41 @@ Singleton {
         return Number(info?.refreshRate ?? 0);
     }
 
+    function _startHelper(): void {
+        root._helperUp = true;
+        const op = {
+            op: "screen",
+            a: "start",
+            dev: root.dev,
+            sid: root.sid,
+            output: root.output,
+            token: root.token,
+            w: root.w,
+            h: root.h,
+            bitrate: root.bitrateMbps * 1000000,
+            // A cap on the capture's rate only for a screen faster than the stream (a 180 Hz
+            // one mirrored: without it NVENC's CBR overshoots by that ratio). At or under the
+            // screen's own rate (always for extend: the output runs at fps) the cap is
+            // wf-recorder's fps filter, which held every frame back one frame (~7 ms at 120).
+            rate: root._outputRefresh() > root.fps + 1 ? root.fps : 0,
+            // The encoder's frame rate for its rate control (ii-wf-recorder's --ii-rate,
+            // stock wf-recorder's -r): without one, VA-API starved the bitrate (1.1 of 30 Mbit/s).
+            fps: root.fps,
+            codec: root.codec
+        };
+        if (root.transport === "wifi") {
+            op.transport = "ws";
+            op.adaptive = root._adaptive;
+        }
+        IiLinkService.send(op);
+    }
+
     Process {
         id: hyprSetup
         onExited: code => {
             if (root.state !== "starting")
                 return;
-            root._helperUp = true;
-            const op = {
-                op: "screen",
-                a: "start",
-                dev: root.dev,
-                sid: root.sid,
-                output: root.output,
-                token: root.token,
-                w: root.w,
-                h: root.h,
-                bitrate: root.bitrateMbps * 1000000,
-                // A cap on the capture's rate only for a screen faster than the stream (a 180 Hz
-                // one mirrored: without it NVENC's CBR overshoots by that ratio). At or under the
-                // screen's own rate (always for extend: the output runs at fps) the cap is
-                // wf-recorder's fps filter, which held every frame back one frame (~7 ms at 120).
-                rate: root._outputRefresh() > root.fps + 1 ? root.fps : 0,
-                // The encoder's frame rate for its rate control (ii-wf-recorder's --ii-rate,
-                // stock wf-recorder's -r): without one, VA-API starved the bitrate (1.1 of 30 Mbit/s).
-                fps: root.fps,
-                codec: root.codec
-            };
-            if (root.transport === "wifi") {
-                op.transport = "ws";
-                op.adaptive = root._adaptive;
-            }
-            IiLinkService.send(op);
+            root._startHelper();
         }
     }
 
@@ -739,8 +746,17 @@ Singleton {
         onExited: code => {
             if (root.state !== "starting")
                 return;
-            if (code !== 0)
+            if (code !== 0) {
+                if (root._wantTransport === "auto" && root.wirelessEnabled) {
+                    root.sid += 1;
+                    root.transport = "wifi";
+                    root.serial = "";
+                    root.port = 0;
+                    root._startHelper();
+                    return;
+                }
                 return root._fail("adb");
+            }
             root.state = "ready";
             root._reply({ state: "ready", transport: "usb", port: root.port, token: root.token, w: root.w, h: root.h, mode: root.mode, output: root.output, orient: root.orient, screens: root._monitors().length });
         }
