@@ -13,13 +13,16 @@ import qs.modules.common.widgets
  */
 Rectangle {
     id: root
+    clip: true
 
-    readonly property real padding: 18
-    readonly property real digitsSize: 52
-    readonly property real stepperSize: 40
+    readonly property bool compact: width > 0 && width < 215
+    readonly property real padding: compact ? 14 : 18
+    readonly property real digitsSize: compact ? 40 : 52
+    readonly property real stepperSize: compact ? 32 : 40
+    readonly property real stepperWidth: compact ? 34 : (stepperSize + 6)
     readonly property real stepperGap: 3
     readonly property real gaugeHeight: 6
-    readonly property real gaugeGap: 3
+    readonly property real gaugeGap: compact ? 2 : 3
     readonly property int gaugeStep: 2
 
     property string caption: ""
@@ -98,6 +101,7 @@ Rectangle {
 
         RowLayout {
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             spacing: 4
 
             StyledText {
@@ -117,6 +121,7 @@ Rectangle {
             }
             Item {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
             }
 
             // − / + as a connected pair.
@@ -131,7 +136,7 @@ Rectangle {
                         required property int index
                         readonly property bool first: stepper.index === 0
                         readonly property bool atLimit: stepper.first ? root.value <= root.from : root.value >= root.to
-                        implicitWidth: root.stepperSize + 6
+                        implicitWidth: root.stepperWidth
                         implicitHeight: root.stepperSize
                         enabled: !stepper.atLimit
                         opacity: enabled ? 1 : 0.4
@@ -150,7 +155,7 @@ Rectangle {
                             MaterialSymbol {
                                 anchors.centerIn: parent
                                 text: stepper.first ? "remove" : "add"
-                                iconSize: 20
+                                iconSize: root.compact ? 18 : 20
                                 color: Appearance.colors.colOnSecondaryContainer
                             }
                         }
@@ -163,9 +168,10 @@ Rectangle {
         Row {
             id: gauge
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             spacing: root.gaugeGap
             readonly property int count: Math.floor((root.to - root.from) / root.gaugeStep) + 1
-            readonly property real segment: (width - root.gaugeGap * (gauge.count - 1)) / gauge.count
+            readonly property real segment: Math.max(2, (width - root.gaugeGap * (gauge.count - 1)) / gauge.count)
 
             Repeater {
                 model: gauge.count

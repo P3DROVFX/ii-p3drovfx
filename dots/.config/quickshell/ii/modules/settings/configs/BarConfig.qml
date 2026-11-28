@@ -134,10 +134,12 @@ Item {
                 id: placement
                 Layout.fillWidth: true
 
-                readonly property bool wide: width >= barConfigRoot.wideBreak
+                readonly property bool wide: width >= (barConfigRoot.bar.vertical ? 820 : barConfigRoot.wideBreak)
                 // Position beside the size on a wide page, above it on a narrow one; the
                 // shell mode spans the row under both.
-                readonly property real positionWidth: placement.wide ? Math.round((width - barConfigRoot.gap) * 0.55) : width
+                readonly property real positionWidth: placement.wide
+                    ? Math.round((width - barConfigRoot.gap) * (barConfigRoot.bar.vertical ? 0.44 : 0.55))
+                    : width
                 readonly property real sideX: placement.wide ? placement.positionWidth + barConfigRoot.gap : 0
                 readonly property real sideY: placement.wide ? 0 : positionCard.height + barConfigRoot.gap
                 readonly property real topRowHeight: placement.wide ? Math.max(positionCard.height, dials.height) : placement.sideY + dials.height
