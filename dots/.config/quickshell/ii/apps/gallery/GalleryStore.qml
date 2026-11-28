@@ -31,16 +31,25 @@ QtObject {
     ]
     property var favs: []                  // array of file paths
     property bool defaultPromptDismissed: false
+    property bool helperPromptDismissed: false
 
     // ── System default photo viewer state (XDG MIME) ────────────────────
     property bool isDefaultViewer: false
     property bool defaultViewerChecked: false
     property bool defaultViewerBusy: false
 
+    // ── Native C++ accelerator state ────────────────────────────────────
+    property bool helperReady: true
+    property bool helperChecked: false
+    property bool helperCanBuild: false
+    property bool helperBuilding: false
+    property string helperBuildError: ""
+
     readonly property int gridColumns: gridSize === "P" ? 7 : (gridSize === "G" ? 3 : 5)
     readonly property string stateFilePath: `${Directories.appsState}/gallery.json`
     readonly property string scanScriptPath: `${Directories.scriptPath}/gallery/scan_gallery.py`
     readonly property string helperBinPath: `${Directories.scriptPath}/gallery/gallery_helper`
+    readonly property string buildHelperScriptPath: `${Directories.scriptPath}/gallery/build_helper.sh`
     readonly property string defaultViewerScriptPath: `${Directories.scriptPath}/gallery/set_default_viewer.sh`
 
     // ── Library data ────────────────────────────────────────────────────
@@ -694,6 +703,31 @@ QtObject {
         store.savePrefs();
     }
 
+    function checkNativeHelper(): void {
+        if (nativeHelperProc.running)
+            return;
+        nativeHelperProc.actionMode = "check";
+        nativeHelperProc.command = ["bash", store.buildHelperScriptPath, "check"];
+        nativeHelperProc.running = true;
+    }
+
+    function buildNativeHelper(): void {
+        if (nativeHelperProc.running)
+            return;
+        store.helperBuilding = true;
+        store.helperBuildError = "";
+        nativeHelperProc.actionMode = "build";
+        nativeHelperProc.command = ["bash", store.buildHelperScriptPath, "build"];
+        nativeHelperProc.running = true;
+    }
+
+    function dismissHelperPrompt(): void {
+        if (store.helperPromptDismissed)
+            return;
+        store.helperPromptDismissed = true;
+        store.savePrefs();
+    }
+
     // ── Shell actions (Wallpaper, Avatar, Clipboard, Trash) ─────────────
     function setWallpaper(path, lockscreen): void {
         const p = String(path ?? "").trim();
@@ -754,7 +788,7 @@ QtObject {
         store._photoThumbPending = store._photoThumbPending.slice(80);
         photoThumbProc.command = [
             "sh", "-c",
-            'bin="$1"; py="$2"; shift 2; [ -x "$bin" ] && exec "$bin" "$@" || exec python3 "$py" "$@"',
+            'bin="$1"; py="$2"; shift 2; if [ -x "$bin" ] && "$bin" "$@" 2>/dev/null; then exit 0; fi; exec python3 "$py" "$@"',
             "sh", store.helperBinPath, store.scanScriptPath,
             "thumbs-batch",
             "--paths-json", JSON.stringify(batch),
@@ -797,7 +831,7 @@ QtObject {
         store.scanning = true;
         scanProc.command = [
             "sh", "-c",
-            'bin="$1"; py="$2"; shift 2; [ -x "$bin" ] && exec "$bin" "$@" || exec python3 "$py" "$@"',
+            'bin="$1"; py="$2"; shift 2; if [ -x "$bin" ] && "$bin" "$@" 2>/dev/null; then exit 0; fi; exec python3 "$py" "$@"',
             "sh", store.helperBinPath, store.scanScriptPath,
             "scan",
             "--folders-json", JSON.stringify(store.folders),
@@ -838,6 +872,8 @@ QtObject {
                 store.favs = parsed.favs;
             if (typeof parsed.defaultPromptDismissed === "boolean")
                 store.defaultPromptDismissed = parsed.defaultPromptDismissed;
+            if (typeof parsed.helperPromptDismissed === "boolean")
+                store.helperPromptDismissed = parsed.helperPromptDismissed;
         } catch (e) {
             // First run or unreadable file: keep defaults
         }
@@ -855,7 +891,8 @@ QtObject {
             includeSub: store.includeSub,
             folders: store.folders,
             favs: store.favs,
-            defaultPromptDismissed: store.defaultPromptDismissed
+            defaultPromptDismissed: store.defaultPromptDismissed,
+            helperPromptDismissed: store.helperPromptDismissed
         }, null, 2);
         Quickshell.execDetached([
             "sh", "-c",
@@ -1077,8 +1114,47 @@ QtObject {
         }
     }
 
+    property Process _nativeHelperProc: Process {
+        id: nativeHelperProc
+        property string actionMode: "check"
+        stdout: StdioCollector {
+            onStreamFinished: {
+                store.helperBuilding = false;
+                store.helperChecked = true;
+                try {
+                    const res = JSON.parse(this.text || "{}");
+                    if (typeof res.ready === "boolean")
+                        store.helperReady = res.ready;
+                    if (typeof res.canBuild === "boolean")
+                        store.helperCanBuild = res.canBuild;
+                    if (nativeHelperProc.actionMode === "build") {
+                        if (res.ok && res.ready) {
+                            store.helperBuildError = "";
+                            store.helperPromptDismissed = true;
+                            store.savePrefs();
+                            store.showSnack(Translation.tr("Native C++ accelerator built"), "", null);
+                            store.rescan();
+                        } else {
+                            store.helperBuildError = String(res.error || Translation.tr("Build failed"));
+                        }
+                    }
+                } catch (e) {
+                    if (nativeHelperProc.actionMode === "build")
+                        store.helperBuildError = Translation.tr("Build failed");
+                }
+            }
+        }
+        onExited: code => {
+            store.helperBuilding = false;
+            store.helperChecked = true;
+            if (code !== 0 && nativeHelperProc.actionMode === "build" && !store.helperBuildError)
+                store.helperBuildError = Translation.tr("Build failed");
+        }
+    }
+
     Component.onCompleted: {
         store.checkDefaultViewer();
+        store.checkNativeHelper();
         // Fallback in case FileView neither emits onLoaded nor onLoadFailed synchronously
         if (!store._prefsLoaded) {
             const raw = prefsFile.text();

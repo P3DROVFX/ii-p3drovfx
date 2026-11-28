@@ -47,6 +47,45 @@ def expand_path(p: str) -> str:
     return os.path.abspath(os.path.expanduser(p))
 
 
+def load_xdg_user_dirs() -> dict:
+    """Read ~/.config/user-dirs.dirs so localized folders (~/Images, ~/Imagens, ~/Téléchargements, ~/Vidéos...) work."""
+    home = os.path.expanduser("~")
+    cfg = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config"), "user-dirs.dirs")
+    out = {}
+    if not os.path.isfile(cfg):
+        return out
+    try:
+        with open(cfg, "r", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                k = k.strip()
+                v = v.strip().strip('"').replace("$HOME", home)
+                if v:
+                    out[k] = os.path.abspath(v)
+    except OSError:
+        pass
+    return out
+
+
+def resolve_folder_path(raw_path: str, xdg_dirs: dict) -> str:
+    abs_p = expand_path(raw_path)
+    if os.path.isdir(abs_p):
+        return abs_p
+    norm = raw_path.strip().rstrip("/")
+    xdg_fallback = {
+        "~/Pictures": xdg_dirs.get("XDG_PICTURES_DIR", ""),
+        "~/Downloads": xdg_dirs.get("XDG_DOWNLOAD_DIR", ""),
+        "~/Videos": xdg_dirs.get("XDG_VIDEOS_DIR", ""),
+    }
+    alt = xdg_fallback.get(norm, "")
+    if alt and os.path.isdir(alt):
+        return alt
+    return abs_p
+
+
 def quick_image_size(path: str, ext: str):
     """Fast header-only dimension reader for JPEG, PNG, GIF, WEBP (avoids PIL/ffprobe overhead)."""
     try:
@@ -135,6 +174,7 @@ def cmd_scan(args):
     os.makedirs(cache_dir, exist_ok=True)
 
     show_videos = bool(args.show_videos)
+    xdg_dirs = load_xdg_user_dirs()
     items = []
     seen_paths = set()
     folder_stats = {}
@@ -144,7 +184,7 @@ def cmd_scan(args):
         if not raw_path:
             continue
         root_name = str(fobj.get("name", "")).strip() or os.path.basename(raw_path.rstrip("/")) or raw_path
-        abs_root = expand_path(raw_path)
+        abs_root = resolve_folder_path(raw_path, xdg_dirs)
         folder_stats[root_name] = {
             "name": root_name,
             "path": raw_path,
@@ -155,10 +195,15 @@ def cmd_scan(args):
         if not os.path.isdir(abs_root):
             continue
 
-        # Fast os.scandir traversal (avoids opening thousands of files for image headers)
+        # Fast os.scandir traversal (follows symlinks safely with realpath cycle guard)
         stack = [abs_root]
+        visited_dirs = set()
         while stack:
             dirpath = stack.pop()
+            real_dir = os.path.realpath(dirpath)
+            if real_dir in visited_dirs:
+                continue
+            visited_dirs.add(real_dir)
             if dirpath != abs_root:
                 marker_hit = any(
                     os.path.exists(os.path.join(dirpath, m))
@@ -178,11 +223,11 @@ def cmd_scan(args):
                         if name.startswith("."):
                             continue
                         try:
-                            if entry.is_dir(follow_symlinks=False):
+                            if entry.is_dir(follow_symlinks=True):
                                 if name not in SKIP_DIRS:
                                     stack.append(entry.path)
                                 continue
-                            if not entry.is_file(follow_symlinks=False):
+                            if not entry.is_file(follow_symlinks=True):
                                 continue
                         except OSError:
                             continue
@@ -200,7 +245,7 @@ def cmd_scan(args):
                         if full_path in seen_paths:
                             continue
                         try:
-                            st = entry.stat(follow_symlinks=False)
+                            st = entry.stat(follow_symlinks=True)
                         except OSError:
                             continue
                         if st.st_size <= 0:

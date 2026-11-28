@@ -28,6 +28,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <mutex>
 #include <string>
@@ -114,6 +115,54 @@ struct MediaItem {
     std::string thumb;
 };
 
+static std::unordered_map<std::string, std::string> load_xdg_user_dirs() {
+    std::unordered_map<std::string, std::string> out;
+    const char *home = std::getenv("HOME");
+    if (!home) return out;
+    const char *xdg_cfg = std::getenv("XDG_CONFIG_HOME");
+    std::string cfg = (xdg_cfg && xdg_cfg[0] != '\0')
+        ? (std::string(xdg_cfg) + "/user-dirs.dirs")
+        : (std::string(home) + "/.config/user-dirs.dirs");
+    std::ifstream in(cfg);
+    if (!in.is_open()) return out;
+    std::string line;
+    while (std::getline(in, line)) {
+        auto first = line.find_first_not_of(" \t\r\n");
+        if (first == std::string::npos || line[first] == '#') continue;
+        auto eq = line.find('=', first);
+        if (eq == std::string::npos) continue;
+        std::string k = line.substr(first, eq - first);
+        std::string v = line.substr(eq + 1);
+        auto vf = v.find_first_not_of(" \t\"");
+        auto vl = v.find_last_not_of(" \t\r\n\"");
+        if (vf == std::string::npos) continue;
+        v = v.substr(vf, vl - vf + 1);
+        const std::string token = "$HOME";
+        auto pos = v.find(token);
+        if (pos != std::string::npos) v.replace(pos, token.size(), home);
+        if (!v.empty()) out[k] = expand_path(v);
+    }
+    return out;
+}
+
+static std::string resolve_folder_path(const std::string &raw_path, const std::unordered_map<std::string, std::string> &xdg_dirs) {
+    std::error_code ec;
+    std::string abs_p = expand_path(raw_path);
+    if (fs::is_directory(abs_p, ec)) return abs_p;
+    std::string norm = raw_path;
+    while (!norm.empty() && norm.back() == '/') norm.pop_back();
+    std::string key;
+    if (norm == "~/Pictures") key = "XDG_PICTURES_DIR";
+    else if (norm == "~/Downloads") key = "XDG_DOWNLOAD_DIR";
+    else if (norm == "~/Videos") key = "XDG_VIDEOS_DIR";
+    if (!key.empty()) {
+        auto it = xdg_dirs.find(key);
+        if (it != xdg_dirs.end() && fs::is_directory(it->second, ec))
+            return it->second;
+    }
+    return abs_p;
+}
+
 static int cmd_scan(const std::string &folders_json, bool show_videos, int max_items) {
     QJsonParseError err{};
     QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(folders_json), &err);
@@ -126,6 +175,7 @@ static int cmd_scan(const std::string &folders_json, bool show_videos, int max_i
     std::error_code ec;
     fs::create_directories(cache_dir, ec);
 
+    const auto xdg_dirs = load_xdg_user_dirs();
     std::vector<MediaItem> items;
     items.reserve(2048);
     std::unordered_set<std::string> seen_paths;
@@ -144,17 +194,22 @@ static int cmd_scan(const std::string &folders_json, bool show_videos, int max_i
             root_name = rp.filename().string();
             if (root_name.empty()) root_name = raw_path;
         }
-        const std::string abs_root = expand_path(raw_path);
+        const std::string abs_root = resolve_folder_path(raw_path, xdg_dirs);
         folder_counts[root_name] = 0;
 
         if (!fs::is_directory(abs_root, ec)) continue;
 
         std::vector<std::pair<std::string, std::string>> stack;
         stack.emplace_back(abs_root, "");
+        std::unordered_set<std::string> visited_dirs;
 
         while (!stack.empty()) {
             auto [dirpath, rel_dir] = std::move(stack.back());
             stack.pop_back();
+
+            std::error_code cec;
+            std::string real_dir = fs::weakly_canonical(dirpath, cec).string();
+            if (!visited_dirs.insert(cec ? dirpath : real_dir).second) continue;
 
             if (!rel_dir.empty()) {
                 bool skip = false;
@@ -190,8 +245,8 @@ static int cmd_scan(const std::string &folders_json, bool show_videos, int max_i
                     is_dir = true;
                 } else if (de->d_type == DT_REG) {
                     is_reg = true;
-                } else if (de->d_type == DT_UNKNOWN) {
-                    if (::lstat(full_path.c_str(), &st) != 0) continue;
+                } else if (de->d_type == DT_LNK || de->d_type == DT_UNKNOWN) {
+                    if (::stat(full_path.c_str(), &st) != 0) continue;
                     have_stat = true;
                     is_dir = S_ISDIR(st.st_mode);
                     is_reg = S_ISREG(st.st_mode);
@@ -216,7 +271,7 @@ static int cmd_scan(const std::string &folders_json, bool show_videos, int max_i
 
                 if (!seen_paths.insert(full_path).second) continue;
 
-                if (!have_stat && ::lstat(full_path.c_str(), &st) != 0) continue;
+                if (!have_stat && ::stat(full_path.c_str(), &st) != 0) continue;
                 const int64_t fsize = static_cast<int64_t>(st.st_size);
                 if (fsize <= 0) continue;
 

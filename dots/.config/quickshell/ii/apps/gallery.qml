@@ -559,6 +559,172 @@ ApplicationWindow {
             }
         }
 
+        // Native C++ accelerator build popup (shown if gallery_helper is missing/incompatible)
+        Loader {
+            id: nativeHelperPopupLoader
+            anchors.fill: parent
+            z: 56
+            active: galleryStore.helperChecked
+                && !galleryStore.helperReady
+                && !galleryStore.helperPromptDismissed
+                && !defaultViewerPopupLoader.active
+                && !galleryStore.viewerOpen
+            visible: active
+
+            sourceComponent: Item {
+                anchors.fill: parent
+
+                Rectangle {
+                    anchors.fill: parent
+                    color: Qt.rgba(0, 0, 0, 0.42)
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: !galleryStore.helperBuilding
+                        onClicked: galleryStore.dismissHelperPrompt()
+                    }
+                }
+
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: Math.min(440, parent.width - 48)
+                    implicitHeight: buildCol.implicitHeight + 48
+                    radius: Appearance.rounding.verylarge
+                    color: Appearance.m3colors.m3surfaceContainerHigh
+
+                    MouseArea { anchors.fill: parent }
+
+                    ColumnLayout {
+                        id: buildCol
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.margins: 24
+                        spacing: 16
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 14
+
+                            MaterialShape {
+                                implicitWidth: 52
+                                implicitHeight: 52
+                                shape: MaterialShape.Shape.SoftBurst
+                                color: Appearance.m3colors.m3tertiaryContainer
+
+                                MaterialSymbol {
+                                    anchors.centerIn: parent
+                                    text: "bolt"
+                                    fill: 1
+                                    iconSize: 26
+                                    color: Appearance.m3colors.m3onTertiaryContainer
+                                }
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 2
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    text: Translation.tr("Build native C++ accelerator?")
+                                    font.family: Appearance.font.family.main
+                                    font.pixelSize: 18
+                                    font.variableAxes: ({ "wght": 660, "wdth": 106, "ROND": 100 })
+                                    color: Appearance.colors.colOnSurface
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+                        }
+
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: galleryStore.helperCanBuild
+                                ? Translation.tr("The native C++ helper binary is not built for this system yet, so Gallery is using the Python fallback. Building it locally takes a few seconds and makes scanning and thumbnails much faster.")
+                                : Translation.tr("The native C++ helper binary is unavailable on this system (Gallery is using the Python fallback). Install g++ and Qt6 development headers (qt6-base / qt6-qtbase-devel) to build it.")
+                            font.family: Appearance.font.family.main
+                            font.pixelSize: 13
+                            color: Appearance.colors.colOnSurfaceVariant
+                            wrapMode: Text.Wrap
+                            lineHeight: 1.35
+                        }
+
+                        Rectangle {
+                            visible: galleryStore.helperBuildError.length > 0
+                            Layout.fillWidth: true
+                            implicitHeight: errTxt.implicitHeight + 16
+                            radius: Appearance.rounding.normal
+                            color: Appearance.m3colors.m3errorContainer
+                            StyledText {
+                                id: errTxt
+                                anchors.fill: parent
+                                anchors.margins: 8
+                                text: galleryStore.helperBuildError
+                                font.family: Appearance.font.family.main
+                                font.pixelSize: 12
+                                color: Appearance.m3colors.m3onErrorContainer
+                                wrapMode: Text.Wrap
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 4
+                            spacing: 10
+
+                            Item { Layout.fillWidth: true }
+
+                            RippleButton {
+                                enabled: !galleryStore.helperBuilding
+                                implicitHeight: 40
+                                leftPadding: 18
+                                rightPadding: 18
+                                buttonRadius: 20
+                                colBackground: "transparent"
+                                colBackgroundHover: Appearance.colors.colLayer2Hover
+                                onClicked: galleryStore.dismissHelperPrompt()
+                                contentItem: StyledText {
+                                    anchors.centerIn: parent
+                                    text: Translation.tr("Dismiss")
+                                    font.family: Appearance.font.family.main
+                                    font.pixelSize: 14
+                                    font.weight: Font.DemiBold
+                                    color: Appearance.colors.colOnSurfaceVariant
+                                }
+                            }
+
+                            RippleButton {
+                                enabled: !galleryStore.helperBuilding
+                                implicitHeight: 40
+                                leftPadding: 20
+                                rightPadding: 20
+                                buttonRadius: 20
+                                colBackground: Appearance.colors.colPrimary
+                                colBackgroundHover: Appearance.colors.colPrimaryHover
+                                onClicked: galleryStore.buildNativeHelper()
+                                contentItem: RowLayout {
+                                    anchors.centerIn: parent
+                                    spacing: 6
+                                    MaterialSymbol {
+                                        text: galleryStore.helperBuilding ? "hourglass_top" : "build"
+                                        iconSize: 18
+                                        color: Appearance.colors.colOnPrimary
+                                    }
+                                    StyledText {
+                                        text: galleryStore.helperBuilding
+                                            ? Translation.tr("Building…")
+                                            : Translation.tr("Build now")
+                                        font.family: Appearance.font.family.main
+                                        font.pixelSize: 14
+                                        font.weight: Font.DemiBold
+                                        color: Appearance.colors.colOnPrimary
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // M3 Inverse-Surface Snackbar
         Rectangle {
             visible: galleryStore.snackVisible
