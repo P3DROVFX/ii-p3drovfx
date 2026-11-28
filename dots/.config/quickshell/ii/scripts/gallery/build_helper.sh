@@ -62,7 +62,7 @@ cmd_build() {
     local flags
     flags="$(pkg-config --cflags --libs Qt6Gui Qt6Core)"
     # shellcheck disable=SC2086
-    if err="$("$cxx" -O3 -std=c++20 "$SRC" -o "$tmp" $flags -pthread 2>&1)"; then
+    if err="$("$cxx" -O3 -std=c++20 -fPIC "$SRC" -o "$tmp" $flags -pthread 2>&1)"; then
         chmod 755 "$tmp"
         mv -f "$tmp" "$BIN"
         if helper_works; then

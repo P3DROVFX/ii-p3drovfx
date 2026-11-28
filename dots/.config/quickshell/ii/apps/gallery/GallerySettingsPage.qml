@@ -851,5 +851,153 @@ Flickable {
                 }
             }
         }
+
+        // Always-visible Native C++ Accelerator card (build / rebuild anytime)
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: helperCardCol.implicitHeight + 36
+            radius: Appearance.rounding.verylarge
+            color: Appearance.colors.colLayer2
+
+            ColumnLayout {
+                id: helperCardCol
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.margins: 20
+                spacing: 12
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 16
+
+                    MaterialShape {
+                        implicitWidth: 48
+                        implicitHeight: 48
+                        shape: MaterialShape.Shape.SoftBurst
+                        color: store.helperReady
+                            ? Appearance.m3colors.m3tertiaryContainer
+                            : Appearance.colors.colSecondaryContainer
+
+                        MaterialSymbol {
+                            anchors.centerIn: parent
+                            text: store.helperReady ? "bolt" : "build"
+                            fill: 1
+                            iconSize: 22
+                            color: store.helperReady
+                                ? Appearance.m3colors.m3onTertiaryContainer
+                                : Appearance.colors.colOnSecondaryContainer
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 3
+
+                        RowLayout {
+                            spacing: 8
+                            StyledText {
+                                text: Translation.tr("Native C++ accelerator")
+                                font.family: Appearance.font.family.main
+                                font.pixelSize: 16
+                                font.variableAxes: ({ "wght": 640, "wdth": 104, "ROND": 100 })
+                                color: Appearance.colors.colOnSurface
+                            }
+                            Rectangle {
+                                implicitWidth: helperStatusTxt.implicitWidth + 14
+                                implicitHeight: 22
+                                radius: 11
+                                color: store.helperReady
+                                    ? Appearance.m3colors.m3tertiaryContainer
+                                    : Appearance.colors.colSecondaryContainer
+                                StyledText {
+                                    id: helperStatusTxt
+                                    anchors.centerIn: parent
+                                    text: store.helperReady
+                                        ? Translation.tr("Active")
+                                        : Translation.tr("Python fallback")
+                                    font.family: Appearance.font.family.main
+                                    font.pixelSize: 11
+                                    font.variableAxes: ({ "wght": 700, "wdth": 100, "ROND": 100 })
+                                    color: store.helperReady
+                                        ? Appearance.m3colors.m3onTertiaryContainer
+                                        : Appearance.colors.colOnSecondaryContainer
+                                }
+                            }
+                        }
+
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: store.helperReady
+                                ? Translation.tr("Using the compiled C++ Qt6 helper for fast scanning and parallel thumbnails. Rebuild if you updated Qt or system libraries.")
+                                : Translation.tr("Native C++ helper is not built on this machine yet. Build it locally for faster scanning and thumbnails.")
+                            font.family: Appearance.font.family.main
+                            font.pixelSize: 13
+                            color: Appearance.colors.colSubtext
+                            wrapMode: Text.Wrap
+                        }
+                    }
+
+                    RippleButton {
+                        enabled: !store.helperBuilding
+                        implicitHeight: 42
+                        leftPadding: 18
+                        rightPadding: 18
+                        buttonRadius: hovered ? 14 : 21
+                        colBackground: store.helperReady
+                            ? Appearance.colors.colSecondaryContainer
+                            : Appearance.colors.colPrimary
+                        colBackgroundHover: store.helperReady
+                            ? Appearance.colors.colSecondaryContainerHover
+                            : Appearance.colors.colPrimaryHover
+                        Behavior on buttonRadius { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
+                        onClicked: store.buildNativeHelper()
+
+                        contentItem: RowLayout {
+                            anchors.centerIn: parent
+                            spacing: 7
+                            MaterialSymbol {
+                                text: store.helperBuilding
+                                    ? "hourglass_top"
+                                    : (store.helperReady ? "refresh" : "build")
+                                iconSize: 18
+                                color: store.helperReady
+                                    ? Appearance.colors.colOnSecondaryContainer
+                                    : Appearance.colors.colOnPrimary
+                            }
+                            StyledText {
+                                text: store.helperBuilding
+                                    ? Translation.tr("Building…")
+                                    : (store.helperReady ? Translation.tr("Rebuild C++") : Translation.tr("Build C++"))
+                                font.family: Appearance.font.family.main
+                                font.pixelSize: 14
+                                font.weight: Font.DemiBold
+                                color: store.helperReady
+                                    ? Appearance.colors.colOnSecondaryContainer
+                                    : Appearance.colors.colOnPrimary
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    visible: store.helperBuildError.length > 0
+                    Layout.fillWidth: true
+                    implicitHeight: settingsBuildErr.implicitHeight + 14
+                    radius: Appearance.rounding.normal
+                    color: Appearance.m3colors.m3errorContainer
+                    StyledText {
+                        id: settingsBuildErr
+                        anchors.fill: parent
+                        anchors.margins: 7
+                        text: store.helperBuildError
+                        font.family: Appearance.font.family.main
+                        font.pixelSize: 12
+                        color: Appearance.m3colors.m3onErrorContainer
+                        wrapMode: Text.Wrap
+                    }
+                }
+            }
+        }
     }
 }
