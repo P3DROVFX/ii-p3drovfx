@@ -34,7 +34,7 @@ Singleton {
     /// Connect out only after it has, never while it is still asking).
     property bool kdeChecked: false
     /// A phone to talk to: KDE Connect, or the ii tools app (IiLinkService).
-    readonly property bool available: root._kdeAvailable || IiLinkService.phoneDevice !== null
+    readonly property bool available: root._kdeAvailable || IiLinkService.phoneDevices.length > 0
     property bool ready: false
     readonly property bool hasDevices: devices.length > 0
 
@@ -50,13 +50,13 @@ Singleton {
 
     /// KDE Connect's own devices, as its monitor reports them.
     property var _kdeDevices: []
-    /// Every phone: the ii tools one first (it is what the shell is moving to), then KDE
-    /// Connect's. The ii tools device behaves like any other; its actions are routed to
+    /// Every phone: the ii tools ones first (it is what the shell is moving to), then KDE
+    /// Connect's. Each ii tools device behaves like any other; its actions are routed to
     /// IiLinkService below (`_isIi`).
-    readonly property var devices: (IiLinkService.phoneDevice ? [IiLinkService.phoneDevice] : []).concat(root._kdeDevices)
+    readonly property var devices: IiLinkService.phoneDevices.concat(root._kdeDevices)
     Connections {
         target: IiLinkService
-        function onPhoneDeviceChanged() {
+        function onPhoneDevicesChanged() {
             root._sanitiseActiveDevice()
         }
     }
@@ -1074,16 +1074,23 @@ Singleton {
 
     function _sanitiseActiveDevice() {
         const current = root._findDevice(root.activeDeviceId)
+        // Keep whichever reachable paired ii tools phone the user already picked.
+        if (current && root._isIi(current.id) && current.reachable && current.paired) return
         // The same phone paired both ways: the ii tools side takes over (Settings →
         // ii tools → "Use ii tools for this phone"); another phone stays as picked.
-        const ii = IiLinkService.phoneDevice
-        const preferIi = ii !== null && (Config.options?.iiTools?.primary ?? true)
-        if (preferIi && current?.id !== ii.id
-                && (!current || !current.reachable || String(current.name).toLowerCase() === String(ii.name).toLowerCase())) {
-            root.activeDeviceId = ii.id
-            root._persistActiveDeviceId(ii.id)
-            requestNotificationsRefresh()
-            return
+        const iiList = IiLinkService.phoneDevices
+        const preferIi = iiList.length > 0 && (Config.options?.iiTools?.primary ?? true)
+        if (preferIi) {
+            const sameName = current
+                ? iiList.find(d => String(d.name).toLowerCase() === String(current.name).toLowerCase())
+                : null
+            const target = sameName || ((!current || !current.reachable) ? (iiList.find(d => d.reachable) || iiList[0]) : null)
+            if (target && current?.id !== target.id) {
+                root.activeDeviceId = target.id
+                root._persistActiveDeviceId(target.id)
+                requestNotificationsRefresh()
+                return
+            }
         }
         if (current && current.reachable && current.paired) return
         const fallback = root.devices.find(d => d.reachable && d.paired)
@@ -1132,7 +1139,10 @@ Singleton {
     Connections {
         target: IiLinkService
         function onLinkNotificationsChanged() {
-            root.notifications = root._withLink(root.notifications)
+            if (root._isIi(root.activeDeviceId))
+                root.notifications = root._withLink([])
+            else
+                root.notifications = root._withLink(root.notifications)
         }
     }
 
@@ -1142,7 +1152,9 @@ Singleton {
 
     function _withLink(list) {
         const base = list.filter(n => !root._isLinkId(n.publicId))
-        const linked = IiLinkService.linkNotifications
+        const linked = root._isIi(root.activeDeviceId)
+            ? IiLinkService.notificationsFor(root.activeDeviceId)
+            : []
         if (linked.length === 0)
             return base
         const sigs = new Set(linked.map(n => root._phoneSignature(n.title, n.text)))

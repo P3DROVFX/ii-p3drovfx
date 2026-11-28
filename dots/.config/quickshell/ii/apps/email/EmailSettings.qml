@@ -448,15 +448,71 @@ Item {
                     color: Appearance.colors.colOnSurfaceVariant
                 }
 
-                // Compact Mode
+                // Tasks / Triage Mode (default ON)
                 Rectangle {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 64
+                    Layout.preferredHeight: 72
                     color: Appearance.colors.colSurfaceContainerHigh
                     topLeftRadius: Appearance.rounding.large
                     topRightRadius: Appearance.rounding.large
                     bottomLeftRadius: Appearance.rounding.small
                     bottomRightRadius: Appearance.rounding.small
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.margins: 16
+                        spacing: 24
+
+                        MaterialShape {
+                            implicitWidth: 32
+                            implicitHeight: 32
+                            shape: MaterialShape.Shape.Cookie12Sided
+                            color: Appearance.colors.colPrimaryContainer
+                            MaterialSymbol {
+                                anchors.centerIn: parent
+                                text: "task_alt"
+                                iconSize: 18
+                                color: Appearance.colors.colOnPrimaryContainer
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+
+                            StyledText {
+                                Layout.fillWidth: true
+                                text: Translation.tr("Tasks Mode")
+                                font.pixelSize: Appearance.font.pixelSize.large
+                                color: Appearance.colors.colOnSurface
+                            }
+
+                            StyledText {
+                                Layout.fillWidth: true
+                                text: Translation.tr("Render inbox emails as actionable task cards")
+                                font.pixelSize: Appearance.font.pixelSize.small
+                                color: Appearance.colors.colOnSurfaceVariant
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        StyledSwitch {
+                            checked: EmailService.tasksModeEnabled
+                            onCheckedChanged: {
+                                if (EmailService.tasksModeEnabled !== checked) {
+                                    EmailService.tasksModeEnabled = checked;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Compact Mode
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 64
+                    color: Appearance.colors.colSurfaceContainerHigh
+                    radius: Appearance.rounding.small
 
                     RowLayout {
                         anchors.fill: parent

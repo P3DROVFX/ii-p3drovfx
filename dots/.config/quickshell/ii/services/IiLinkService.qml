@@ -1124,8 +1124,34 @@ Singleton {
     // Phone tab (KdeConnectService) and the desktop popups read them from here.
 
     readonly property string iconDir: `${root.stateDir}/icons`
-    /// [{ key, pkg, app, title, text, time, image, actions: [{ i, label, reply, hint }] }]
+    /// [{ dev, key, pkg, app, title, text, time, image, actions: [{ i, label, reply, hint }] }]
     property var linkNotifications: []
+    /// dev id → notification list for that phone.
+    property var linkNotificationsByDev: ({})
+
+    function notificationsFor(deviceId): var {
+        const id = root._peerOf(deviceId);
+        return id ? (root.linkNotificationsByDev[id] ?? []) : [];
+    }
+
+    function _setDevNotifs(dev, list): void {
+        const id = String(dev ?? "");
+        if (!id)
+            return;
+        const next = Object.assign({}, root.linkNotificationsByDev);
+        if (list && list.length > 0)
+            next[id] = list;
+        else
+            delete next[id];
+        root.linkNotificationsByDev = next;
+        const flat = [];
+        for (const k of Object.keys(next)) {
+            const arr = next[k];
+            if (Array.isArray(arr))
+                for (let i = 0; i < arr.length; i++) flat.push(arr[i]);
+        }
+        root.linkNotifications = flat;
+    }
     /// Live updates sent over the link: the same payload as an `iilive1:` relay.
     property var linkLives: []
     /// Apps seen by the phone's notification listener: [{ pkg, name, blocked }]
@@ -1193,9 +1219,10 @@ Singleton {
         return /^[A-Za-z0-9._]+$/.test(pkg ?? "") ? `${root.iconDir}/${pkg}.png` : "";
     }
 
-    function _notif(n): var {
+    function _notif(n, dev): var {
         const actions = Array.isArray(n?.actions) ? n.actions : [];
         return {
+            dev: String(dev ?? n?.dev ?? ""),
             key: String(n?.key ?? ""),
             pkg: String(n?.pkg ?? ""),
             app: String(n?.app ?? ""),
@@ -1209,10 +1236,11 @@ Singleton {
         };
     }
 
-    function _upsertNotif(n): void {
-        const list = root.linkNotifications.filter(x => x.key !== n.key);
+    function _upsertNotif(dev, n): void {
+        const id = String(dev ?? n.dev ?? "");
+        const list = (root.linkNotificationsByDev[id] ?? []).filter(x => x.key !== n.key);
         list.push(n);
-        root.linkNotifications = list;
+        root._setDevNotifs(id, list);
     }
 
     /// A new notification (not an update of the same text) pops up like any phone one.
@@ -1341,19 +1369,29 @@ Singleton {
         });
     }
 
-    function _send(m): void {
-        if (root.notifsLive)
-            root.sendTo(root.notifDev, m);
+    function _notifOwner(key): string {
+        const found = root.linkNotifications.find(x => x.key === String(key));
+        return found?.dev || root.notifDev;
     }
     function notifDismiss(key): void {
-        root._send({ t: "notifAct", key: String(key), a: "dismiss" });
-        root.linkNotifications = root.linkNotifications.filter(x => x.key !== key);
+        const k = String(key);
+        const dev = root._notifOwner(k);
+        if (dev) {
+            root.sendTo(dev, { t: "notifAct", key: k, a: "dismiss" });
+            root._setDevNotifs(dev, (root.linkNotificationsByDev[dev] ?? []).filter(x => x.key !== k));
+        }
     }
     function notifAction(key, index): void {
-        root._send({ t: "notifAct", key: String(key), a: "action", i: Number(index) });
+        const k = String(key);
+        const dev = root._notifOwner(k);
+        if (dev)
+            root.sendTo(dev, { t: "notifAct", key: k, a: "action", i: Number(index) });
     }
     function notifReply(key, index, text): void {
-        root._send({ t: "notifAct", key: String(key), a: "reply", i: Number(index), text: String(text) });
+        const k = String(key);
+        const dev = root._notifOwner(k);
+        if (dev)
+            root.sendTo(dev, { t: "notifAct", key: k, a: "reply", i: Number(index), text: String(text) });
     }
     function setNotifBlocked(pkg, blocked): void {
         const cleanPkg = String(pkg ?? "");
@@ -1371,7 +1409,7 @@ Singleton {
             : app);
         notifAppsFile.setText(JSON.stringify(root.notifApps));
         if (nextBlocked)
-            root.linkNotifications = root.linkNotifications.filter(x => x.pkg !== cleanPkg);
+            root._setDevNotifs(dev, (root.linkNotificationsByDev[dev] ?? []).filter(x => x.pkg !== cleanPkg));
     }
 
     // ── Clipboard ───────────────────────────────────────────────────────
@@ -1802,6 +1840,8 @@ Singleton {
 
     /// { battery: { level, charging, plug, temp, health }, net: { type, signal }, ringer, peripherals: [{ id, name, kind, level }], at } or null.
     property var phoneStatus: null
+    /// dev id → last status object (battery, net, ringer, peripherals, at).
+    property var phoneStatuses: ({})
     readonly property string contactsDir: `${root.stateDir}/contacts`
 
     FileView {
@@ -1876,14 +1916,20 @@ Singleton {
         }
     }
 
-    function _status(m): void {
-        root.phoneStatus = {
+    function _status(dev, m): void {
+        const st = {
             battery: m.battery ?? null,
             net: m.net ?? null,
             ringer: String(m.ringer ?? ""),
             peripherals: root._sanitizePeripherals(m.peripherals),
             at: Date.now()
         };
+        root.phoneStatus = st;
+        if (dev) {
+            const next = Object.assign({}, root.phoneStatuses);
+            next[dev] = st;
+            root.phoneStatuses = next;
+        }
         if ("alarm" in m)
             PhoneAlarmService.fromLink(m.alarm);
     }
@@ -4027,39 +4073,43 @@ Singleton {
     // so the Phone tab, the dock, widgets and quick toggles work with ii tools alone;
     // its actions come here when that device is the one picked.
 
-    /// The paired phone, as KdeConnectService's devices look; null when none.
-    readonly property var phoneDevice: {
+    /// All paired phones, as KdeConnectService's devices look.
+    readonly property var phoneDevices: {
         if (!root.enabled || root.peers.length === 0)
-            return null;
-        const peer = root.peers[0];
-        const conn = root.connections[peer.id] ?? null;
-        const caps = root.phoneCaps[peer.id] ?? [];
-        const st = root.phoneStatus;
-        const plugins = ["kdeconnect_share", "kdeconnect_findmyphone", "kdeconnect_ping"];
-        if (caps.includes("notifs")) plugins.push("kdeconnect_notifications");
-        if (caps.includes("clip")) plugins.push("kdeconnect_clipboard");
-        if (caps.includes("calls")) plugins.push("kdeconnect_telephony");
-        if (caps.includes("contacts")) plugins.push("kdeconnect_contacts");
-        if (caps.includes("status")) plugins.push("kdeconnect_battery", "kdeconnect_connectivity_report");
-        if (caps.includes("files") && root.filesEnabled) plugins.push("kdeconnect_sftp");
-        return {
-            id: `iitools:${peer.id}`,
-            name: peer.name || peer.model || Translation.tr("Phone"),
-            type: "smartphone",
-            icon: "smartphone",
-            reachable: conn !== null,
-            paired: true,
-            charge: conn && st?.battery ? Number(st.battery.level ?? -1) : -1,
-            charging: !!(conn && st?.battery?.charging),
-            peripherals: conn && Array.isArray(st?.peripherals) ? st.peripherals : [],
-            signalType: st?.net?.type === "wifi" ? "Wi-Fi" : st?.net?.type === "cellular" ? Translation.tr("Mobile") : "",
-            signalStrength: Math.max(0, Number(st?.net?.signal ?? 0)),
-            supportedPlugins: plugins,
-            loadedPlugins: plugins,
-            reachableAddresses: conn ? [conn.addr] : [],
-            backend: "iitools"
-        };
+            return [];
+        return root.peers.map(peer => {
+            const conn = root.connections[peer.id] ?? null;
+            const caps = root.phoneCaps[peer.id] ?? [];
+            const st = root.phoneStatuses[peer.id] ?? (root.peers.length === 1 ? root.phoneStatus : null);
+            const plugins = ["kdeconnect_share", "kdeconnect_findmyphone", "kdeconnect_ping"];
+            if (caps.includes("notifs")) plugins.push("kdeconnect_notifications");
+            if (caps.includes("clip")) plugins.push("kdeconnect_clipboard");
+            if (caps.includes("calls")) plugins.push("kdeconnect_telephony");
+            if (caps.includes("contacts")) plugins.push("kdeconnect_contacts");
+            if (caps.includes("status")) plugins.push("kdeconnect_battery", "kdeconnect_connectivity_report");
+            if (caps.includes("files") && root.filesEnabled) plugins.push("kdeconnect_sftp");
+            return {
+                id: `iitools:${peer.id}`,
+                name: peer.name || peer.model || Translation.tr("Phone"),
+                type: "smartphone",
+                icon: "smartphone",
+                reachable: conn !== null,
+                paired: true,
+                charge: conn && st?.battery ? Number(st.battery.level ?? -1) : -1,
+                charging: !!(conn && st?.battery?.charging),
+                peripherals: conn && Array.isArray(st?.peripherals) ? st.peripherals : [],
+                signalType: st?.net?.type === "wifi" ? "Wi-Fi" : st?.net?.type === "cellular" ? Translation.tr("Mobile") : "",
+                signalStrength: Math.max(0, Number(st?.net?.signal ?? 0)),
+                supportedPlugins: plugins,
+                loadedPlugins: plugins,
+                reachableAddresses: conn ? [conn.addr] : [],
+                backend: "iitools"
+            };
+        });
     }
+
+    /// The primary paired phone (first reachable, else first paired); null when none.
+    readonly property var phoneDevice: root.phoneDevices.find(d => d.reachable) ?? root.phoneDevices[0] ?? null
 
     function _peerOf(deviceId): string {
         return String(deviceId ?? "").replace(/^iitools:/, "");
@@ -5151,7 +5201,7 @@ Singleton {
             return;
         case "status":
             if (root.phoneDataEnabled)
-                root._status(m);
+                root._status(dev, m);
             return;
         case "phonePerf":
             if (root.phoneDataEnabled && dev === root._phonePerfSubDev)
@@ -5232,8 +5282,10 @@ Singleton {
             return;
         }
         case "notifs":
-            if (dev === root.notifDev)
-                root.linkNotifications = Array.isArray(m.list) ? m.list.map(root._notif).filter(n => n.key !== "") : [];
+            if (root.notifsEnabled) {
+                const list = Array.isArray(m.list) ? m.list.map(x => root._notif(x, dev)).filter(n => n.key !== "") : [];
+                root._setDevNotifs(dev, list);
+            }
             return;
         case "notifApps":
             if (root.notifsEnabled && (root.notifDev === "" || dev === root.notifDev)) {
@@ -5242,18 +5294,18 @@ Singleton {
             }
             return;
         case "notif": {
-            if (dev !== root.notifDev)
+            if (!root.notifsEnabled)
                 return;
-            const n = root._notif(m.n);
+            const n = root._notif(m.n, dev);
             if (n.key === "")
                 return;
-            const previous = root.linkNotifications.find(x => x.key === n.key) ?? null;
-            root._upsertNotif(n);
+            const previous = (root.linkNotificationsByDev[dev] ?? []).find(x => x.key === n.key) ?? null;
+            root._upsertNotif(dev, n);
             root._popupNotif(n, previous);
             return;
         }
         case "notifGone":
-            root.linkNotifications = root.linkNotifications.filter(x => x.key !== String(m.key ?? ""));
+            root._setDevNotifs(dev, (root.linkNotificationsByDev[dev] ?? []).filter(x => x.key !== String(m.key ?? "")));
             return;
         case "live": {
             if (dev !== root.notifDev || !m.p || typeof m.p !== "object")
@@ -5384,9 +5436,9 @@ Singleton {
             root._setRinging(String(ev.dev), false);
             IiCameraService.handleDisconnect(String(ev.dev));
             IiMicService.handleDisconnect(String(ev.dev));
-            // Without the phone that sent them they go stale: KDE Connect's list takes over.
+            // Without the phone that sent them they go stale: clear only this phone's notifications.
+            root._setDevNotifs(String(ev.dev), []);
             if (!root.notifsLive) {
-                root.linkNotifications = [];
                 root.linkLives = [];
             }
             break;

@@ -19,6 +19,7 @@ Singleton {
 
     signal attachmentDownloadFinished(string attachmentId, bool success, string path)
     signal emailSent(bool success, string errorMsg)
+    signal triageActionResult(string actionId, bool ok, string message)
 
     // public state
     property bool authenticated: false
@@ -32,6 +33,15 @@ Singleton {
     property string currentEmailHtmlPath: ""
     property bool loadingEmailBody: false
     property ListModel currentEmailAttachments: ListModel {}
+
+    // Tasks / Triage mode state (enabled by default)
+    property bool tasksModeEnabled: true
+    property var currentTriageCard: null
+    property string currentTriageMessageId: ""
+    property bool loadingTriageCard: false
+    property bool enrichingTriageCard: false
+    property var triageState: ({ snoozed: {}, paid: {} })
+    property int triageStateVersion: 0
 
     property int maxEmails: 20
     property string historyId: ""
@@ -147,9 +157,18 @@ Singleton {
         if (enableAllInboxes)
             syncAllInboxes();
     }
-    onEnableUpdatesChanged: _startDebouncedSync()
-    onEnablePromotionsChanged: _startDebouncedSync()
-    onEnableSocialsChanged: _startDebouncedSync()
+    onEnableUpdatesChanged: {
+        root.historyId = "";
+        _startDebouncedSync();
+    }
+    onEnablePromotionsChanged: {
+        root.historyId = "";
+        _startDebouncedSync();
+    }
+    onEnableSocialsChanged: {
+        root.historyId = "";
+        _startDebouncedSync();
+    }
     onEnableStarredChanged: _startDebouncedSync()
     onEnableImportantChanged: _startDebouncedSync()
     onEnablePurchasesChanged: _startDebouncedSync()
@@ -212,6 +231,7 @@ Singleton {
         property alias enableUnreadBadges: root.enableUnreadBadges
         property alias compactMode: root.compactMode
         property alias stackingEnabled: root.stackingEnabled
+        property alias tasksModeEnabled: root.tasksModeEnabled
         property alias historyId: root.historyId
         property alias showSnippets: root.showSnippets
         property alias showAvatars: root.showAvatars
@@ -965,7 +985,13 @@ Singleton {
                     recipientAccount: msg.account || "",
                     isStack: root.stackingEnabled && threadCounts[msg.threadId] > 1,
                     stackCount: root.stackingEnabled ? (threadCounts[msg.threadId] || 1) : 1,
-                    threadUnreadCount: root.stackingEnabled ? (threadUnreadCounts[msg.threadId] || 0) : 0
+                    threadUnreadCount: root.stackingEnabled ? (threadUnreadCounts[msg.threadId] || 0) : 0,
+                    triageServiceId: msg.triageServiceId || "",
+                    triageServiceName: msg.triageServiceName || "",
+                    triageServiceIcon: msg.triageServiceIcon || "",
+                    triageKind: msg.triageKind || "generic",
+                    triageBadge: msg.triageBadge || "Message",
+                    triageShortTitle: msg.triageShortTitle || (msg.subject || "(no subject)")
                 };
                 targetModel.append(msgData);
             });
@@ -1277,5 +1303,255 @@ Singleton {
         var bestToken = _getBestToken();
         threadFetcher.command = ProcUtils.pdeath(["python3", Directories.scriptPath + "/email/fetch_thread.py", bestToken, threadId]);
         threadFetcher.running = true;
+    }
+
+    // ─── Tasks / Triage Card Pipeline ────────────────────────────────────────
+
+    property var _triageCardCache: ({})
+    property string _pendingTriageActionId: ""
+    property var _pendingTriageActionMeta: null
+
+    function isSnoozed(messageId) {
+        if (!messageId || !root.triageState || !root.triageState.snoozed)
+            return false;
+        const until = Number(root.triageState.snoozed[messageId] || 0);
+        return until > Math.floor(Date.now() / 1000);
+    }
+
+    function isPaid(messageId) {
+        if (!messageId || !root.triageState || !root.triageState.paid)
+            return false;
+        return Boolean(root.triageState.paid[messageId]);
+    }
+
+    Process {
+        id: triageStateProc
+        command: ProcUtils.pdeath(["python3", Directories.scriptPath + "/email/triage_action.py", "list-state"])
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const res = JSON.parse(text);
+                    if (res.ok && res.state) {
+                        root.triageState = res.state;
+                        root.triageStateVersion++;
+                    }
+                } catch (e) {
+                    console.warn("[EmailTriage] state parse error:", e);
+                }
+            }
+        }
+    }
+
+    function loadTriageState() {
+        triageStateProc.running = false;
+        triageStateProc.command = ProcUtils.pdeath(["python3", Directories.scriptPath + "/email/triage_action.py", "list-state"]);
+        triageStateProc.running = true;
+    }
+
+    Process {
+        id: triageCardFetcher
+        command: ["echo", ""]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const res = JSON.parse(text);
+                    if (res.ok && res.card) {
+                        const card = res.card;
+                        if (card.messageId === root.currentTriageMessageId) {
+                            root.currentTriageCard = card;
+                            root._triageCardCache[card.messageId] = card;
+                            if (card.enrichment) {
+                                root.enrichTriageCard(card);
+                            }
+                        }
+                    }
+                } catch (e) {
+                    console.warn("[EmailTriage] card parse error:", e);
+                }
+                root.loadingTriageCard = false;
+            }
+        }
+        onExited: function (exitCode) {
+            if (exitCode !== 0)
+                root.loadingTriageCard = false;
+        }
+    }
+
+    function fetchTriageCard(messageId, forceRefresh = false) {
+        if (!messageId) {
+            root.currentTriageMessageId = "";
+            root.currentTriageCard = null;
+            root.loadingTriageCard = false;
+            return;
+        }
+        root.currentTriageMessageId = messageId;
+        if (!forceRefresh && root._triageCardCache[messageId]) {
+            root.currentTriageCard = root._triageCardCache[messageId];
+            root.loadingTriageCard = false;
+            if (root.currentTriageCard.enrichment && !root.currentTriageCard._enriched) {
+                root.enrichTriageCard(root.currentTriageCard);
+            }
+            return;
+        }
+        root.loadingTriageCard = true;
+        const bestToken = _getBestToken();
+        let cmd = ProcUtils.pdeath(["python3", Directories.scriptPath + "/email/triage_parser.py", "fetch", bestToken, messageId]);
+        if (forceRefresh)
+            cmd.push("--no-cache");
+        triageCardFetcher.running = false;
+        triageCardFetcher.command = cmd;
+        triageCardFetcher.running = true;
+    }
+
+    Process {
+        id: triageEnricher
+        property string targetMessageId: ""
+        command: ["echo", ""]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const res = JSON.parse(text);
+                    if (res.ok && res.enriched && res.data && root.currentTriageCard && root.currentTriageCard.messageId === triageEnricher.targetMessageId) {
+                        let merged = JSON.parse(JSON.stringify(root.currentTriageCard));
+                        merged._enriched = true;
+                        const d = res.data;
+                        if (res.type === "github_pr") {
+                            if (d.title) merged.title = d.title;
+                            if (d.author) merged.payload.author = d.author;
+                            merged.payload.additions = d.additions;
+                            merged.payload.deletions = d.deletions;
+                            merged.payload.changedFiles = d.changedFiles;
+                            merged.payload.commits = d.commits;
+                            merged.payload.baseBranch = d.baseBranch;
+                            merged.payload.headBranch = d.headBranch;
+                            merged.payload.ciState = d.ciState;
+                            if (d.prUrl) merged.payload.prUrl = d.prUrl;
+                            merged.payload.reviewDecision = d.reviewDecision;
+                            merged.payload.ghAuthenticated = true;
+                        } else if (res.type === "github_comment") {
+                            merged.payload.ghAuthenticated = Boolean(d.ghAuthenticated);
+                        } else if (res.type === "calendar_day") {
+                            merged.payload.timelineEvents = d.timelineEvents || [];
+                            merged.payload.clashes = d.clashes || [];
+                        }
+                        root.currentTriageCard = merged;
+                        root._triageCardCache[merged.messageId] = merged;
+                    }
+                } catch (e) {
+                    console.warn("[EmailTriage] enrich parse error:", e);
+                }
+                root.enrichingTriageCard = false;
+            }
+        }
+        onExited: function (exitCode) {
+            if (exitCode !== 0)
+                root.enrichingTriageCard = false;
+        }
+    }
+
+    function enrichTriageCard(card) {
+        if (!card || !card.enrichment)
+            return;
+        const enr = card.enrichment;
+        let args = null;
+        if (enr.type === "github_pr" && enr.repo && enr.prNumber) {
+            args = ["python3", Directories.scriptPath + "/email/triage_enrich.py", "github_pr", enr.repo, String(enr.prNumber)];
+        } else if (enr.type === "github_comment" && enr.repo && enr.prNumber) {
+            args = ["python3", Directories.scriptPath + "/email/triage_enrich.py", "github_comment", enr.repo, String(enr.prNumber)];
+        } else if (enr.type === "calendar_day" && enr.isoDate && enr.startTime && enr.endTime) {
+            args = ["python3", Directories.scriptPath + "/email/triage_enrich.py", "calendar_day", enr.isoDate, enr.startTime, enr.endTime, enr.title || ""];
+        }
+        if (!args)
+            return;
+        root.enrichingTriageCard = true;
+        triageEnricher.targetMessageId = card.messageId;
+        triageEnricher.running = false;
+        triageEnricher.command = ProcUtils.pdeath(args);
+        triageEnricher.running = true;
+    }
+
+    Process {
+        id: triageActionProc
+        command: ["echo", ""]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                let ok = false;
+                let msg = "";
+                try {
+                    const res = JSON.parse(text);
+                    ok = Boolean(res.ok);
+                    msg = res.message || res.error || "";
+                    if (res.state) {
+                        root.triageState = res.state;
+                        root.triageStateVersion++;
+                    }
+                } catch (e) {
+                    msg = String(e);
+                }
+                root.triageActionResult(root._pendingTriageActionId, ok, msg);
+            }
+        }
+        onExited: function (exitCode) {
+            if (exitCode !== 0 && root._pendingTriageActionId !== "") {
+                // Error already emitted by stdout if JSON printed; fallback handled cleanly
+            }
+        }
+    }
+
+    function _runTriageActionCmd(actionId, argv) {
+        root._pendingTriageActionId = actionId;
+        triageActionProc.running = false;
+        triageActionProc.command = ProcUtils.pdeath(argv);
+        triageActionProc.running = true;
+    }
+
+    function snoozeMessage(messageId, minutes = 180) {
+        if (!messageId) return;
+        _runTriageActionCmd("snooze", ["python3", Directories.scriptPath + "/email/triage_action.py", "snooze", messageId, String(minutes)]);
+    }
+
+    function unsnoozeMessage(messageId) {
+        if (!messageId) return;
+        _runTriageActionCmd("unsnooze", ["python3", Directories.scriptPath + "/email/triage_action.py", "unsnooze", messageId]);
+    }
+
+    function markBillPaid(messageId) {
+        if (!messageId) return;
+        _runTriageActionCmd("mark_paid", ["python3", Directories.scriptPath + "/email/triage_action.py", "mark-paid", messageId]);
+        root.markAsRead(messageId);
+    }
+
+    function runTriageAction(action, extraText = "") {
+        if (!action) return;
+        const h = action.handler || "";
+        const card = root.currentTriageCard;
+        const msgId = card ? card.messageId : "";
+
+        if (h === "mark_read") {
+            if (msgId) root.markAsRead(msgId);
+            root.triageActionResult(action.id || "mark_read", true, "Marked as read");
+        } else if (h === "open_url" && action.url) {
+            _runTriageActionCmd(action.id || "open_url", ["python3", Directories.scriptPath + "/email/triage_action.py", "open-url", action.url]);
+        } else if (h === "open_url_and_read" && action.url) {
+            if (msgId) root.markAsRead(msgId);
+            _runTriageActionCmd(action.id || "open_url_and_read", ["python3", Directories.scriptPath + "/email/triage_action.py", "open-url", action.url]);
+        } else if (h === "copy_text" && action.copyText) {
+            _runTriageActionCmd(action.id || "copy_text", ["python3", Directories.scriptPath + "/email/triage_action.py", "copy", action.copyText]);
+        } else if (h === "mark_paid") {
+            root.markBillPaid(msgId);
+        } else if (h === "gh_approve" && action.repo && action.prNumber) {
+            _runTriageActionCmd(action.id || "gh_approve", ["python3", Directories.scriptPath + "/email/triage_action.py", "gh-approve", action.repo, String(action.prNumber)]);
+        } else if (h === "gh_react" && action.repo && action.prNumber) {
+            _runTriageActionCmd(action.id || "gh_react", ["python3", Directories.scriptPath + "/email/triage_action.py", "gh-react", action.repo, String(action.prNumber), action.reaction || "+1"]);
+        } else if (h === "gh_comment" && extraText.trim().length > 0) {
+            if (action.repo && action.prNumber && (!card || !card.payload || card.payload.ghAuthenticated !== false)) {
+                _runTriageActionCmd("gh_comment", ["python3", Directories.scriptPath + "/email/triage_action.py", "gh-comment", action.repo, String(action.prNumber), extraText.trim()]);
+            } else if (card && card.payload && card.payload.replyTo) {
+                root.sendEmail(card.payload.replyTo, "Re: " + (card.title || ""), extraText.trim(), [], card.threadId || "", card.payload.inReplyTo || "");
+                root.triageActionResult("gh_comment", true, "Reply sent via email");
+            } else {
+                root.triageActionResult("gh_comment", false, "No reply target available");
+            }
+        }
     }
 }

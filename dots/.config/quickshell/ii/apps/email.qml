@@ -20,6 +20,7 @@ import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions
 import "./email"
+import "./email/triage"
 import "./email/EmailIconRules.js" as IconRules
 
 ApplicationWindow {
@@ -161,10 +162,70 @@ ApplicationWindow {
                     sourceComponent: EmailAuth {}
                 }
 
+                readonly property bool useTriageView: EmailService.tasksModeEnabled && (root.activeTab === "inbox" || root.activeTab === "all_inboxes")
+
+                TriageView {
+                    id: triageView
+                    anchors.fill: parent
+                    visible: EmailService.authenticated && root.activeTab !== "settings" && parent.useTriageView
+                    opacity: (root.emailActive || root.activeTab === "compose") ? 0.0 : 1.0
+                    scale: (root.emailActive || root.activeTab === "compose") ? 0.95 : 1.0
+                    enabled: visible && !root.emailActive && root.activeTab !== "compose"
+
+                    Behavior on opacity {
+                        NumberAnimation {
+                            duration: 350
+                            easing.type: Easing.OutCubic
+                        }
+                    }
+                    Behavior on scale {
+                        NumberAnimation {
+                            duration: 350
+                            easing.type: Easing.OutCubic
+                        }
+                    }
+
+                    loading: EmailService.loading
+                    activeTab: root.activeTab
+                    model: emailInbox.model
+
+                    onComposeRequested: {
+                        root.activeTab = "compose";
+                        emailSidebar.activeTab = "compose";
+                    }
+
+                    onViewOriginalRequested: function (messageId, threadId) {
+                        var currentModel = emailInbox.model;
+                        for (var i = 0; i < currentModel.count; i++) {
+                            var item = currentModel.get(i);
+                            if (item.id === messageId) {
+                                root.selectedSubject = item.subject;
+                                root.selectedFrom = item.from;
+                                root.selectedSnippet = item.snippet;
+                                root.selectedIcon = IconRules.classify(item.subject, item.from, item.snippet);
+                                root.selectedDate = item.date;
+                                root.selectedUnread = item.unread;
+                                root.selectedLabelsString = item.labelsString || "";
+                                break;
+                            }
+                        }
+                        root.selectedMessageId = messageId;
+                        root.selectedThreadId = threadId;
+                        root.selectedIsStack = false;
+                        root.emailOpenStartX = 0;
+                        root.emailOpenStartY = 0;
+                        root.emailOpenStartWidth = parent.width;
+                        root.emailOpenStartHeight = parent.height;
+                        root.emailOpen = true;
+                        root.emailActive = true;
+                        EmailService.fetchEmailBody(messageId);
+                    }
+                }
+
                 EmailInbox {
                     id: emailInbox
                     anchors.fill: parent
-                    visible: EmailService.authenticated && root.activeTab !== "settings"
+                    visible: EmailService.authenticated && root.activeTab !== "settings" && !parent.useTriageView
 
                     onComposeRequested: {
                         root.activeTab = "compose";
