@@ -48,6 +48,48 @@ Item {
         return root.allAlbums.filter(a => a.path.startsWith(prefix)).length;
     }
 
+    property bool hiddenDrawerOpen: false
+
+    // Hover-revealed circular Hide button on every album card
+    component HideAlbumBtn: RippleButton {
+        id: hab
+        required property bool cardHovered
+        required property var targetAlbum
+        property bool lightOnDark: true
+
+        visible: targetAlbum !== null && (cardHovered || hovered)
+        opacity: visible ? 1.0 : 0.0
+        Behavior on opacity { NumberAnimation { duration: 120 } }
+
+        implicitWidth: 34
+        implicitHeight: 34
+        buttonRadius: hovered ? 11 : 17
+        colBackground: lightOnDark
+            ? Qt.rgba(0, 0, 0, 0.52)
+            : Qt.rgba(Appearance.colors.colLayer1.r, Appearance.colors.colLayer1.g, Appearance.colors.colLayer1.b, 0.82)
+        colBackgroundHover: Appearance.m3colors.m3errorContainer
+        Behavior on buttonRadius { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+
+        onClicked: {
+            if (hab.targetAlbum)
+                store.hideAlbum(hab.targetAlbum.path, hab.targetAlbum.name);
+        }
+
+        contentItem: MaterialSymbol {
+            anchors.centerIn: parent
+            text: "visibility_off"
+            iconSize: 18
+            color: hab.hovered
+                ? Appearance.m3colors.m3onErrorContainer
+                : (hab.lightOnDark ? "#FFFFFF" : Appearance.colors.colOnSurface)
+        }
+
+        StyledToolTip {
+            requireOverlay: false
+            text: Translation.tr("Hide folder")
+        }
+    }
+
     // Reusable Photo Album Card (rounded ClippingRectangle with cover + colLayer2 bottom band)
     component PhotoAlbumCard: ClippingRectangle {
         id: cardRoot
@@ -149,6 +191,16 @@ Item {
             cursorShape: Qt.PointingHandCursor
             onClicked: if (cardRoot.albumData) store.activeAlbum = cardRoot.albumData.path
         }
+
+        HideAlbumBtn {
+            anchors.top: parent.top
+            anchors.right: parent.right
+            anchors.margins: 10
+            z: 6
+            cardHovered: cardMouse.containsMouse
+            targetAlbum: cardRoot.albumData
+            lightOnDark: true
+        }
     }
 
     NumberAnimation {
@@ -238,6 +290,51 @@ Item {
                             font.italic: true
                             color: Appearance.colors.colPrimary
                         }
+
+                        // Chip to view & restore hidden folders manually
+                        RippleButton {
+                            visible: (store.hiddenAlbums ?? []).length > 0
+                            Layout.alignment: Qt.AlignBottom
+                            Layout.bottomMargin: 6
+                            Layout.leftMargin: 6
+                            implicitHeight: 34
+                            leftPadding: 12
+                            rightPadding: 14
+                            buttonRadius: 17
+                            colBackground: root.hiddenDrawerOpen
+                                ? Appearance.colors.colSecondaryContainer
+                                : Appearance.colors.colLayer2
+                            colBackgroundHover: root.hiddenDrawerOpen
+                                ? Appearance.colors.colSecondaryContainerHover
+                                : Appearance.colors.colLayer2Hover
+                            onClicked: root.hiddenDrawerOpen = !root.hiddenDrawerOpen
+
+                            contentItem: RowLayout {
+                                anchors.centerIn: parent
+                                spacing: 6
+                                MaterialSymbol {
+                                    text: "visibility_off"
+                                    iconSize: 16
+                                    color: root.hiddenDrawerOpen
+                                        ? Appearance.colors.colOnSecondaryContainer
+                                        : Appearance.colors.colOnSurfaceVariant
+                                }
+                                StyledText {
+                                    text: Translation.tr("%1 hidden").arg((store.hiddenAlbums ?? []).length)
+                                    font.family: Appearance.font.family.main
+                                    font.pixelSize: 13
+                                    font.weight: Font.DemiBold
+                                    color: root.hiddenDrawerOpen
+                                        ? Appearance.colors.colOnSecondaryContainer
+                                        : Appearance.colors.colOnSurfaceVariant
+                                }
+                            }
+                            StyledToolTip {
+                                requireOverlay: false
+                                text: Translation.tr("View and restore hidden folders")
+                            }
+                        }
+
                         Item { Layout.fillWidth: true }
                     }
                 }
@@ -272,6 +369,101 @@ Item {
                             font.letterSpacing: 0.8
                             font.variableAxes: ({ "wght": 740, "wdth": 100, "ROND": 100 })
                             color: Appearance.colors.colOnPrimary
+                        }
+                    }
+                }
+            }
+
+            // Expandable hidden folders restore strip
+            Rectangle {
+                visible: root.hiddenDrawerOpen && (store.hiddenAlbums ?? []).length > 0
+                Layout.fillWidth: true
+                implicitHeight: hiddenStripCol.implicitHeight + 28
+                radius: Appearance.rounding.large
+                color: Appearance.colors.colLayer2
+
+                ColumnLayout {
+                    id: hiddenStripCol
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.margins: 16
+                    spacing: 10
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        MaterialSymbol {
+                            text: "visibility_off"
+                            iconSize: 18
+                            color: Appearance.colors.colOnSurfaceVariant
+                        }
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: Translation.tr("Hidden folders — click to show again")
+                            font.family: Appearance.font.family.main
+                            font.pixelSize: 13
+                            font.variableAxes: ({ "wght": 600, "wdth": 100, "ROND": 100 })
+                            color: Appearance.colors.colOnSurface
+                        }
+                        RippleButton {
+                            implicitHeight: 30
+                            leftPadding: 12
+                            rightPadding: 12
+                            buttonRadius: 15
+                            colBackground: Appearance.colors.colPrimaryContainer
+                            colBackgroundHover: Appearance.colors.colPrimaryContainerHover
+                            onClicked: {
+                                store.unhideAllAlbums();
+                                root.hiddenDrawerOpen = false;
+                            }
+                            contentItem: StyledText {
+                                anchors.centerIn: parent
+                                text: Translation.tr("Show all")
+                                font.family: Appearance.font.family.main
+                                font.pixelSize: 12
+                                font.weight: Font.DemiBold
+                                color: Appearance.colors.colOnPrimaryContainer
+                            }
+                        }
+                    }
+
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Repeater {
+                            model: store.hiddenAlbums ?? []
+                            delegate: RippleButton {
+                                id: restoreChip
+                                required property string modelData
+                                implicitHeight: 34
+                                leftPadding: 12
+                                rightPadding: 12
+                                buttonRadius: 17
+                                colBackground: Appearance.m3colors.m3surfaceContainerHigh
+                                colBackgroundHover: Appearance.colors.colSecondaryContainer
+                                onClicked: {
+                                    store.unhideAlbum(restoreChip.modelData);
+                                    if ((store.hiddenAlbums ?? []).length === 0)
+                                        root.hiddenDrawerOpen = false;
+                                }
+                                contentItem: RowLayout {
+                                    anchors.centerIn: parent
+                                    spacing: 6
+                                    MaterialSymbol {
+                                        text: "visibility"
+                                        iconSize: 16
+                                        color: Appearance.colors.colPrimary
+                                    }
+                                    StyledText {
+                                        text: restoreChip.modelData
+                                        font.family: Appearance.font.family.main
+                                        font.pixelSize: 13
+                                        color: Appearance.colors.colOnSurface
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -442,6 +634,16 @@ Item {
                         cursorShape: Qt.PointingHandCursor
                         onClicked: if (heroAlbumCard.album) store.activeAlbum = heroAlbumCard.album.path
                     }
+
+                    HideAlbumBtn {
+                        anchors.top: parent.top
+                        anchors.right: parent.right
+                        anchors.margins: 12
+                        z: 6
+                        cardHovered: heroMouse.containsMouse
+                        targetAlbum: heroAlbumCard.album
+                        lightOnDark: true
+                    }
                 }
 
                 // Col 3: Tall Second Root Album Card (stacked bold/thin expressive digits)
@@ -555,6 +757,16 @@ Item {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: if (secondAlbumCard.album) store.activeAlbum = secondAlbumCard.album.path
+                    }
+
+                    HideAlbumBtn {
+                        anchors.top: parent.top
+                        anchors.right: parent.right
+                        anchors.margins: 12
+                        z: 6
+                        cardHovered: secMouse.containsMouse
+                        targetAlbum: secondAlbumCard.album
+                        lightOnDark: false
                     }
                 }
 
@@ -674,6 +886,16 @@ Item {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: if (root.videosAlbum) store.activeAlbum = root.videosAlbum.path
+                        }
+
+                        HideAlbumBtn {
+                            anchors.top: parent.top
+                            anchors.right: parent.right
+                            anchors.margins: 12
+                            z: 6
+                            cardHovered: vidCardMouse.containsMouse
+                            targetAlbum: root.videosAlbum
+                            lightOnDark: false
                         }
                     }
 

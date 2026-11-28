@@ -30,6 +30,7 @@ QtObject {
         { name: "Videos", path: "~/Videos", on: false, base: true }
     ]
     property var favs: []                  // array of file paths
+    property var hiddenAlbums: []          // array of relative album paths hidden on Albums page
     property bool defaultPromptDismissed: false
     property bool helperPromptDismissed: false
 
@@ -308,6 +309,62 @@ QtObject {
         return store.sortOrder === "asc" ? out.slice().reverse() : out;
     }
 
+    readonly property var _hiddenAlbumSet: {
+        const s = {};
+        for (const p of (store.hiddenAlbums ?? []))
+            s[String(p)] = true;
+        return s;
+    }
+
+    function isAlbumHidden(albumPath): bool {
+        const p = String(albumPath ?? "");
+        if (!p)
+            return false;
+        if (store._hiddenAlbumSet[p])
+            return true;
+        for (const h of (store.hiddenAlbums ?? [])) {
+            const hs = String(h);
+            if (hs && p.startsWith(hs + "/"))
+                return true;
+        }
+        return false;
+    }
+
+    function hideAlbum(albumPath, displayName): void {
+        const p = String(albumPath ?? "").trim();
+        if (!p || store._hiddenAlbumSet[p])
+            return;
+        store.hiddenAlbums = (store.hiddenAlbums ?? []).concat([p]);
+        if (store.activeAlbum === p || store.activeAlbum.startsWith(p + "/"))
+            store.activeAlbum = "";
+        store.savePrefs();
+        const label = String(displayName || p.split("/").pop() || p);
+        store.showSnack(Translation.tr("Hid \"%1\"").arg(label), Translation.tr("Undo"), () => {
+            store.unhideAlbum(p);
+        });
+    }
+
+    function unhideAlbum(albumPath): void {
+        const p = String(albumPath ?? "").trim();
+        if (!p)
+            return;
+        const cur = store.hiddenAlbums ?? [];
+        if (!cur.includes(p))
+            return;
+        store.hiddenAlbums = cur.filter(x => x !== p);
+        store.savePrefs();
+        const label = p.split("/").pop() || p;
+        store.showSnack(Translation.tr("Restored \"%1\"").arg(label), "", null);
+    }
+
+    function unhideAllAlbums(): void {
+        if ((store.hiddenAlbums ?? []).length === 0)
+            return;
+        store.hiddenAlbums = [];
+        store.savePrefs();
+        store.showSnack(Translation.tr("All hidden folders restored"), "", null);
+    }
+
     readonly property var albumsData: {
         const lib = store.libraryItems;
         const byPath = {};
@@ -338,7 +395,7 @@ QtObject {
                 byPath[p].items.push(it);
             }
         }
-        return Object.values(byPath);
+        return Object.values(byPath).filter(a => !store.isAlbumHidden(a.path));
     }
 
     function albumItems(folderPath): var {
@@ -555,7 +612,12 @@ QtObject {
         const cleanPath = String(path ?? "").trim();
         if (!cleanPath)
             return;
-        if (store.folders.some(f => f.path === cleanPath)) {
+        const existing = store.folders.find(f => f.path === cleanPath);
+        if (existing) {
+            if (store.isAlbumHidden(existing.name)) {
+                store.unhideAlbum(existing.name);
+                return;
+            }
             store.showSnack(Translation.tr("Folder is already in library"), "", null);
             return;
         }
@@ -870,6 +932,8 @@ QtObject {
             }
             if (Array.isArray(parsed.favs))
                 store.favs = parsed.favs;
+            if (Array.isArray(parsed.hiddenAlbums))
+                store.hiddenAlbums = parsed.hiddenAlbums;
             if (typeof parsed.defaultPromptDismissed === "boolean")
                 store.defaultPromptDismissed = parsed.defaultPromptDismissed;
             if (typeof parsed.helperPromptDismissed === "boolean")
@@ -891,6 +955,7 @@ QtObject {
             includeSub: store.includeSub,
             folders: store.folders,
             favs: store.favs,
+            hiddenAlbums: store.hiddenAlbums,
             defaultPromptDismissed: store.defaultPromptDismissed,
             helperPromptDismissed: store.helperPromptDismissed
         }, null, 2);
