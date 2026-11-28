@@ -35,8 +35,10 @@ FocusScope {
         ? store.viewerList[store.viewerIndex]
         : null
     readonly property bool isVideo: currentItem !== null && (isPhone ? currentItem.kind === "video" : currentItem.type === "video")
+    readonly property bool isAnimatedGif: !root.isVideo && /\.gif$/i.test(root.localResolvedPath)
     readonly property bool cinemaFullscreen: root.isFullscreen && root.isVideo
     readonly property bool immersiveZoom: !root.isVideo && root.zoom > 1.01
+    property bool gifPaused: false
 
     readonly property string itemTitle: {
         if (!currentItem)
@@ -181,6 +183,7 @@ FocusScope {
 
     function _loadCurrent(): void {
         root.resetTransform();
+        root.gifPaused = false;
         root.confirmDeleteOpen = false;
         root.pendingPhoneAction = "";
         player.stop();
@@ -417,6 +420,9 @@ FocusScope {
             else
                 player.play();
             event.accepted = true;
+        } else if (event.key === Qt.Key_Space && root.isAnimatedGif) {
+            root.gifPaused = !root.gifPaused;
+            event.accepted = true;
         } else if (event.key === Qt.Key_J && root.isVideo) {
             player.position = Math.max(0, player.position - 10000);
             event.accepted = true;
@@ -556,11 +562,16 @@ FocusScope {
                     // (e.g. 9:16 portrait) animate straight to their exact aspect ratio without stretching!
                     readonly property real baseBoxW: Math.max(1, stage.width - 168)
                     readonly property real baseBoxH: Math.max(1, root.height - 68 - 84 - 16)
-                    readonly property real natW: mainImg.implicitWidth > 0
-                        ? mainImg.implicitWidth
+                    readonly property bool mediaReady: root.isAnimatedGif
+                        ? (mainGif.status === AnimatedImage.Ready)
+                        : (mainImg.status === Image.Ready)
+                    readonly property real activeImpW: root.isAnimatedGif ? mainGif.implicitWidth : mainImg.implicitWidth
+                    readonly property real activeImpH: root.isAnimatedGif ? mainGif.implicitHeight : mainImg.implicitHeight
+                    readonly property real natW: activeImpW > 0
+                        ? activeImpW
                         : (thumbUnderlay.implicitWidth > 0 ? thumbUnderlay.implicitWidth : Number(root.currentItem?.w || 0))
-                    readonly property real natH: mainImg.implicitHeight > 0
-                        ? mainImg.implicitHeight
+                    readonly property real natH: activeImpH > 0
+                        ? activeImpH
                         : (thumbUnderlay.implicitHeight > 0 ? thumbUnderlay.implicitHeight : Number(root.currentItem?.h || 0))
                     readonly property bool swapped: (root.rotationDeg % 180) !== 0
                     readonly property real effW: swapped ? natH : natW
@@ -624,11 +635,11 @@ FocusScope {
                                     : Appearance.rounding.large)
                             color: "transparent"
 
-                            // Instant cached thumbnail underlay ONLY while mainImg decodes its first frame
+                            // Instant cached thumbnail underlay ONLY while mainImg/mainGif decodes its first frame
                             Image {
                                 id: thumbUnderlay
                                 anchors.fill: parent
-                                visible: mainImg.status !== Image.Ready && source.toString().length > 0
+                                visible: !imgStage.mediaReady && source.toString().length > 0
                                 source: (root.open && root.originRect && root.originRect.thumb) ? String(root.originRect.thumb) : ""
                                 fillMode: Image.PreserveAspectCrop
                                 asynchronous: false
@@ -639,7 +650,8 @@ FocusScope {
                             Image {
                                 id: mainImg
                                 anchors.fill: parent
-                                source: (root.open && !root.isVideo && root.localResolvedPath) ? ("file://" + root.localResolvedPath) : ""
+                                visible: !root.isAnimatedGif
+                                source: (root.open && !root.isVideo && !root.isAnimatedGif && root.localResolvedPath) ? ("file://" + root.localResolvedPath) : ""
                                 fillMode: imgTransformHost.flipActive ? Image.PreserveAspectCrop : Image.PreserveAspectFit
                                 asynchronous: true
                                 cache: false
@@ -651,6 +663,23 @@ FocusScope {
                                 mipmap: true
                                 onStatusChanged: {
                                     if (status === Image.Ready && !root.filmstripReady)
+                                        root.filmstripReady = true;
+                                }
+                            }
+
+                            AnimatedImage {
+                                id: mainGif
+                                anchors.fill: parent
+                                visible: root.isAnimatedGif
+                                source: (root.open && root.isAnimatedGif && root.localResolvedPath) ? ("file://" + root.localResolvedPath) : ""
+                                playing: root.open && root.isAnimatedGif && !root.gifPaused
+                                fillMode: imgTransformHost.flipActive ? Image.PreserveAspectCrop : Image.PreserveAspectFit
+                                asynchronous: true
+                                cache: false
+                                smooth: root.zoom < 3.0
+                                mipmap: true
+                                onStatusChanged: {
+                                    if (status === AnimatedImage.Ready && !root.filmstripReady)
                                         root.filmstripReady = true;
                                 }
                             }

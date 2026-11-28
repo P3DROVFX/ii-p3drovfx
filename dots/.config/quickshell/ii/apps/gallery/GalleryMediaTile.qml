@@ -24,6 +24,7 @@ Item {
     signal toggleSelectRequested()
 
     readonly property bool isVideo: itemData && itemData.type === "video"
+    readonly property bool isGif: !root.isVideo && itemData && /\.gif$/i.test(String(itemData.path ?? ""))
     readonly property string thumbUrl: {
         void root.videoMetaRev;
         return store ? store.thumbUrlFor(itemData) : "";
@@ -70,6 +71,44 @@ Item {
             sourceSize: Qt.size(440, 440)
             opacity: status === Image.Ready ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: 90 } }
+        }
+
+        // Lazy animated GIF preview on hover (0 extra RAM when idle)
+        Loader {
+            anchors.fill: parent
+            active: root.isGif && tileMouse.containsMouse && Boolean(root.itemData?.path)
+            visible: active
+            sourceComponent: AnimatedImage {
+                anchors.fill: parent
+                source: "file://" + root.itemData.path
+                fillMode: Image.PreserveAspectCrop
+                playing: true
+                asynchronous: true
+                cache: false
+                smooth: true
+            }
+        }
+
+        // GIF badge pill (bottom-right)
+        Rectangle {
+            visible: root.isGif
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.margins: 8
+            implicitWidth: gifBadgeTxt.implicitWidth + 14
+            implicitHeight: 22
+            radius: 11
+            color: Appearance.colors.colSecondaryContainer
+
+            StyledText {
+                id: gifBadgeTxt
+                anchors.centerIn: parent
+                text: "GIF"
+                font.family: Appearance.font.family.main
+                font.pixelSize: 11
+                font.variableAxes: ({ "wght": 740, "wdth": 96, "ROND": 100 })
+                color: Appearance.colors.colOnSecondaryContainer
+            }
         }
 
         // Placeholder icon while loading or if video thumbnail is pending
