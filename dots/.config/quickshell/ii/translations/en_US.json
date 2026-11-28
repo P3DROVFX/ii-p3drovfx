@@ -16741,5 +16741,6 @@
     "Hide on empty workspace": "Hide on empty workspace",
     "Keep the dock hidden on the desktop as well instead of showing it automatically when a workspace has no windows": "Keep the dock hidden on the desktop as well instead of showing it automatically when a workspace has no windows",
     "Keep the dock hidden on the desktop too": "Keep the dock hidden on the desktop too",
-    "Display the bar on only one chosen monitor instead of all monitors. Rendering the bar on multiple monitors duplicates all widgets and consumes significantly more RAM.": "Display the bar on only one chosen monitor instead of all monitors. Rendering the bar on multiple monitors duplicates all widgets and consumes significantly more RAM."
+    "Display the bar on only one chosen monitor instead of all monitors. Rendering the bar on multiple monitors duplicates all widgets and consumes significantly more RAM.": "Display the bar on only one chosen monitor instead of all monitors. Rendering the bar on multiple monitors duplicates all widgets and consumes significantly more RAM.",
+    "Task updated": "Task updated"
 }
