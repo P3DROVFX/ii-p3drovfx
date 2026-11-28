@@ -41,7 +41,7 @@ Singleton {
     // combination disables the island rather than rendering it over the bar's widgets.
     readonly property bool barStyleSupportsCenterInBar: ShellModePolicy.centerInBarStyleSupported
 
-    readonly property bool barAllowsFloatingIsland: Config.ready && (Config.options.bar.vertical || Config.options.bar.bottom)
+    readonly property bool barAllowsFloatingIsland: Config.ready && (!GlobalStates.barEnabled || Config.options.bar.vertical || Config.options.bar.bottom)
 
     readonly property bool enabled: {
         if (!Config.ready)
@@ -50,7 +50,7 @@ Singleton {
             return root.modern.enable === true;
         if (root.legacy.enable === true)
             return root.barAllowsFloatingIsland;
-        return root.legacy.centerInBar === true && root.barStyleSupportsCenterInBar;
+        return GlobalStates.barEnabled && root.legacy.centerInBar === true && root.barStyleSupportsCenterInBar;
     }
 
     // "notch" is the legacy surface attached to the top edge; "pills" is the floating
@@ -68,7 +68,7 @@ Singleton {
 
     // The notch can be drawn inside the bar's centre instead of floating below the edge.
     readonly property bool centerInBar: {
-        if (!root.isNotch || !root.barStyleSupportsCenterInBar)
+        if (!GlobalStates.barEnabled || !root.isNotch || !root.barStyleSupportsCenterInBar)
             return false;
         if (root.modern)
             return root.modern.notch && root.modern.notch.centerInBar === true;

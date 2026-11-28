@@ -428,7 +428,7 @@ Item {
                     { "value": 0, "label": Translation.tr("No"), "description": Translation.tr("Square screen corners"), "icon": "crop_square", "shape": MaterialShape.Shape.Square },
                     { "value": 1, "label": Translation.tr("Yes"), "description": Translation.tr("Rounded corners, always"), "icon": "rounded_corner", "shape": MaterialShape.Shape.Cookie9Sided },
                     { "value": 2, "label": Translation.tr("Windowed"), "description": Translation.tr("Square while a window is fullscreen"), "icon": "fullscreen_exit", "shape": MaterialShape.Shape.Cookie7Sided },
-                    { "value": 3, "label": Translation.tr("Wrapped"), "description": Translation.tr("A frame around the screen"), "icon": "capture", "shape": MaterialShape.Shape.Cookie12Sided, "enabled": !ShellModePolicy.barPositionLocked && !ShellModePolicy.floatStyleActive },
+                    { "value": 3, "label": Translation.tr("Wrapped"), "description": Translation.tr("A frame around the screen"), "icon": "capture", "shape": MaterialShape.Shape.Cookie12Sided, "enabled": ShellModePolicy.barEnabled && !ShellModePolicy.barPositionLocked && !ShellModePolicy.floatStyleActive },
                     { "value": 4, "label": Translation.tr("Edge"), "description": Translation.tr("Curves where the bar meets the edge"), "icon": "border_top", "shape": MaterialShape.Shape.SoftBurst, "enabled": !ShellModePolicy.barPositionLocked }
                 ]
                 currentValue: Config.options.appearance.fakeScreenRounding

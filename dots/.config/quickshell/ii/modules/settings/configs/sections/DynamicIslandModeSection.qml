@@ -25,7 +25,7 @@ ColumnLayout {
                 buttonIcon: "align_justify_center"
                 text: Translation.tr("Dynamic Island in bar center")
                 checked: Config.options.bar.floatingNotch.centerInBar
-                enabled: !(Config.options.bar.bottom || Config.options.bar.vertical) && ShellModePolicy.centerInBarStyleSupported
+                enabled: ShellModePolicy.barEnabled && !(Config.options.bar.bottom || Config.options.bar.vertical) && ShellModePolicy.centerInBarStyleSupported
 
                 onCheckedChanged: {
                     if (checked === Config.options.bar.floatingNotch.centerInBar)
@@ -117,12 +117,12 @@ ColumnLayout {
                 buttonIcon: "water_drop"
                 text: Translation.tr("Floating Dynamic Island")
                 checked: Config.options.bar.floatingNotch.enable
-                enabled: (Config.options.bar.bottom || Config.options.bar.vertical)
+                enabled: !ShellModePolicy.barEnabled || (Config.options.bar.bottom || Config.options.bar.vertical)
                 onCheckedChanged: {
                     if (checked === Config.options.bar.floatingNotch.enable)
                         return;
 
-                    if (checked && !(Config.options.bar.bottom || Config.options.bar.vertical))
+                    if (checked && ShellModePolicy.barEnabled && !(Config.options.bar.bottom || Config.options.bar.vertical))
                         return;
 
                     if (checked && Config.options.bar.floatingNotch.centerInBar) {

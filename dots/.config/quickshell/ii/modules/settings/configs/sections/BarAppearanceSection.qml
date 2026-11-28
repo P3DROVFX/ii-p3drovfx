@@ -264,7 +264,7 @@ ColumnLayout {
                         "displayName": Translation.tr("Wrapped"),
                         "icon": "capture",
                         "value": 3,
-                        "enabled": !locked && !ShellModePolicy.floatStyleActive
+                        "enabled": ShellModePolicy.barEnabled && !locked && !ShellModePolicy.floatStyleActive
                     }, {
                         "displayName": Translation.tr("Edge"),
                         "icon": "border_bottom",

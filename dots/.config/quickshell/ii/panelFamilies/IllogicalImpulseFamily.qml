@@ -63,7 +63,7 @@ import qs.modules.ii.recordingToolbar
 
 Scope {
     property bool barExtraCondition: true
-    readonly property bool usingWrappedFrame: Config.options.appearance.fakeScreenRounding === 3
+    readonly property bool usingWrappedFrame: GlobalStates.barEnabled && Config.options.appearance.fakeScreenRounding === 3
     readonly property bool barBot: BarPlacement.bottom
     readonly property bool barVert: BarPlacement.vertical
 
@@ -80,7 +80,7 @@ Scope {
     }
 
     PanelUrlLoader {
-        extraCondition: !BarPlacement.vertical && barExtraCondition && !GlobalStates.connectModeActive
+        extraCondition: GlobalStates.barEnabled && !BarPlacement.vertical && barExtraCondition && !GlobalStates.connectModeActive
         panelUrl: Qt.resolvedUrl("../modules/ii/bar/Bar.qml")
         priority: 4 // First paint: bar, background, island, dock (see PanelSchedule)
     }
@@ -309,7 +309,7 @@ Scope {
         panelUrl: Qt.resolvedUrl("../modules/ii/sidebarDashboard/ControlCenter.qml")
     }
     PanelUrlLoader {
-        extraCondition: BarPlacement.vertical && barExtraCondition && !GlobalStates.connectModeActive
+        extraCondition: GlobalStates.barEnabled && BarPlacement.vertical && barExtraCondition && !GlobalStates.connectModeActive
         panelUrl: Qt.resolvedUrl("../modules/ii/verticalBar/VerticalBar.qml")
         priority: 4
     }
@@ -317,6 +317,7 @@ Scope {
         panelUrl: Qt.resolvedUrl("../modules/ii/wallpaperSelector/WallpaperSelector.qml")
     }
     PanelUrlLoader {
+        extraCondition: GlobalStates.barEnabled && usingWrappedFrame
         panelUrl: Qt.resolvedUrl("../modules/ii/wrappedFrame/WrappedFrame.qml")
     }
     PanelUrlLoader {

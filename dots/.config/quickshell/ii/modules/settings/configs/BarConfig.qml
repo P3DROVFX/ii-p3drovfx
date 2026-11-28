@@ -613,8 +613,22 @@ Item {
             }
 
             ConfigSwitch {
+                buttonIcon: "web_asset_off"
+                text: Translation.tr("Disable bar")
+                checked: !barConfigRoot.bar.enable
+                onCheckedChanged: {
+                    if (Config.ready && checked === barConfigRoot.bar.enable)
+                        ShellModePolicy.setBarEnabled(!checked);
+                }
+                StyledToolTip {
+                    text: Translation.tr("Completely unload the bar to save RAM. Also disables Wrapped Frame and Dynamic Island in the bar.")
+                }
+            }
+
+            ConfigSwitch {
                 buttonIcon: "desktop_windows"
                 text: Translation.tr("Only show bar on single monitor")
+                enabled: barConfigRoot.bar.enable
                 checked: barConfigRoot.bar.onlyShowOnSingleMonitor
                 onCheckedChanged: {
                     Config.options.bar.onlyShowOnSingleMonitor = checked;
@@ -627,7 +641,7 @@ Item {
             }
 
             MonitorPicker {
-                visible: barConfigRoot.bar.onlyShowOnSingleMonitor
+                visible: barConfigRoot.bar.enable && barConfigRoot.bar.onlyShowOnSingleMonitor
                 Layout.topMargin: 4
                 currentValue: barConfigRoot.bar.singleMonitorName
                 onSelected: newValue => Config.options.bar.singleMonitorName = newValue

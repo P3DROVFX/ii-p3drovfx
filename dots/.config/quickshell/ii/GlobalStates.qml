@@ -1589,7 +1589,7 @@ Singleton {
     }
 
     function isScreenAllowedForBar(screen) {
-        if (!screen)
+        if (!screen || !root.barEnabled)
             return false;
         if (!Config.ready)
             return true;
@@ -2669,6 +2669,7 @@ Singleton {
     // IPC and buttons open nothing instead of an empty window. Policies has no switch of
     // its own: it is off when none of its tabs is (mirrors SidebarPoliciesContent.tabs).
     // ii family only: the tablet drives its own shade through the same flags.
+    readonly property bool barEnabled: !Config.ready || !PanelFamily.isIi || (Config.options.bar.enable ?? true)
     readonly property bool dashboardEnabled: !Config.ready || !PanelFamily.isIi || (Config.options.sidebar.dashboardEnabled ?? true)
     readonly property bool policiesEnabled: {
         if (!Config.ready || !PanelFamily.isIi)

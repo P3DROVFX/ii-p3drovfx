@@ -156,7 +156,7 @@ Item {
             // Refused rather than coerced: silently rewriting the user's
             // bar style to enable a different feature is worse than not
             // enabling it. The selector blocks the reverse direction too.
-            if (!ShellModePolicy.centerInBarStyleSupported)
+            if (!ShellModePolicy.barEnabled || !ShellModePolicy.centerInBarStyleSupported)
                 return;
             Config.options.bar.floatingNotch.enable = false;
             Config.options.sidebar.sidebarStyle = "default";
@@ -203,7 +203,7 @@ Item {
     function setFloating(checked) {
         if (checked === Config.options.bar.floatingNotch.enable)
             return;
-        if (checked && !dynamicIslandConfigRoot.barNotTop)
+        if (checked && ShellModePolicy.barEnabled && !dynamicIslandConfigRoot.barNotTop)
             return;
         if (checked && Config.options.bar.floatingNotch.centerInBar)
             Config.options.bar.floatingNotch.centerInBar = false;
@@ -419,10 +419,12 @@ Item {
                         : Translation.tr("Holds the bar's centre. Its centre widgets are stashed until you give it back."))
                     : Translation.tr("Takes the bar's centre. Forces Default mode, bar Top and a Transparent background.")
                 checked: dynamicIslandConfigRoot.centerInBarActive
-                available: !dynamicIslandConfigRoot.barNotTop && ShellModePolicy.centerInBarStyleSupported
-                blockedText: dynamicIslandConfigRoot.barNotTop
-                    ? Translation.tr("Needs the bar at the top of the screen.")
-                    : Translation.tr("Needs the Hug or Dynamic Island bar style (any style with the Island shape) and a Transparent or Islands background.")
+                available: ShellModePolicy.barEnabled && !dynamicIslandConfigRoot.barNotTop && ShellModePolicy.centerInBarStyleSupported
+                blockedText: !ShellModePolicy.barEnabled
+                    ? Translation.tr("Dynamic Island in bar center requires the bar to be enabled.")
+                    : (dynamicIslandConfigRoot.barNotTop
+                        ? Translation.tr("Needs the bar at the top of the screen.")
+                        : Translation.tr("Needs the Hug or Dynamic Island bar style (any style with the Island shape) and a Transparent or Islands background."))
                 fixLabel: Translation.tr("Bar settings")
                 onToggledByUser: value => dynamicIslandConfigRoot.setCenterInBar(value)
                 onFixRequested: dynamicIslandConfigRoot.goToBar()
@@ -438,7 +440,7 @@ Item {
                 title: Translation.tr("Floating")
                 summary: Translation.tr("Hangs from the top edge on its own, free of the bar.")
                 checked: Config.options.bar.floatingNotch.enable
-                available: dynamicIslandConfigRoot.barNotTop
+                available: !ShellModePolicy.barEnabled || dynamicIslandConfigRoot.barNotTop
                 blockedText: Translation.tr("Needs the bar at the bottom or on a side, so the top edge is free.")
                 fixLabel: Translation.tr("Bar settings")
                 onToggledByUser: value => dynamicIslandConfigRoot.setFloating(value)

@@ -5649,6 +5649,7 @@ Singleton {
             }
 
             property JsonObject bar: JsonObject {
+                property bool enable: true
                 property bool borderless: false
                 property bool expressiveGroupColor: false
                 property JsonObject clock: JsonObject {
