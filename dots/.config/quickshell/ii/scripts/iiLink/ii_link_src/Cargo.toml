@@ -8,8 +8,9 @@ description = "ii link helper for the Quickshell ii shell: the TLS WebSocket the
 # One thread, woken only by a socket or stdin: the helper idles at zero wakeups.
 tokio = { version = "1", default-features = false, features = ["rt", "net", "io-util", "io-std", "macros", "sync", "time", "process"] }
 # ring rather than aws-lc: no C toolchain or cmake in the build.
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
+# tls12 enables Android 9 (API 28) clients whose Conscrypt stack tops out at TLS 1.2.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 rcgen = { version = "0.14", default-features = false, features = ["ring", "crypto"] }
