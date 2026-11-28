@@ -229,13 +229,7 @@ Singleton {
         if (!app)
             return false;
         AppUsage.recordLaunch(app.id);
-        if (!app.runInTerminal) {
-            app.execute();
-        } else {
-            const args = app.command.map(arg => "'" + StringUtils.shellSingleQuoteEscape(arg) + "'").join(" ");
-            Quickshell.execDetached(["bash", "-c", `${Config.options.apps.terminal} -e ${args}`]);
-        }
-        return true;
+        return GlobalStates.launchDesktopEntry(app, GlobalStates.activeSearchMonitor);
     }
 
     function aliasAvailable(entry): bool {

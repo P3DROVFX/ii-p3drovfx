@@ -5,6 +5,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Wayland
+import qs
 import qs.modules.common
 import qs.services
 
@@ -126,7 +127,7 @@ Singleton {
 
     function launchPreferredApp() {
         if (root.desktopEntry)
-            root.desktopEntry.execute();
+            GlobalStates.launchDesktopEntry(root.desktopEntry);
     }
 
     function activate(toplevel) {

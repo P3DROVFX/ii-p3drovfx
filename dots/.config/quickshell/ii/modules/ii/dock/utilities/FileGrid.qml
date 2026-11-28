@@ -27,12 +27,30 @@ GridLayout {
 
     readonly property date now: DateTime.clock.date
 
+    // Freeze the Repeater model while a QDrag is in flight so a background
+    // update (e.g. phone sync) cannot destroy the active FileDragArea delegate
+    // inside QDrag's nested event loop.
+    property var _shownFiles: []
+    function _syncShownFiles() {
+        if (!GlobalStates.fileDragActive)
+            grid._shownFiles = grid.files;
+    }
+    onFilesChanged: grid._syncShownFiles()
+    Component.onCompleted: grid._syncShownFiles()
+    Connections {
+        target: GlobalStates
+        function onFileDragActiveChanged() {
+            if (!GlobalStates.fileDragActive)
+                grid._syncShownFiles();
+        }
+    }
+
     columns: grid.columnsWanted
     columnSpacing: 6
     rowSpacing: 6
 
     Repeater {
-        model: grid.files
+        model: grid._shownFiles
         delegate: Rectangle {
             id: card
             required property var modelData

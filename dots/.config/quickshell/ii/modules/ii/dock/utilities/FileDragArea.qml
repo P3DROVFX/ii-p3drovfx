@@ -68,14 +68,10 @@ MouseArea {
             area.dragFinished();
         });
     }
-    onReleased: {
-        area.dragging = false;
-        GlobalStates.fileDragActive = false;
-    }
-    onCanceled: {
-        area.dragging = false;
-        GlobalStates.fileDragActive = false;
-    }
+    // QDrag cancels MouseArea's pointer grab as soon as startDrag() begins,
+    // firing onCanceled inside startDrag()'s nested event loop. Never clear
+    // dragging / GlobalStates.fileDragActive here — the try/finally around
+    // startDrag() owns their lifetime.
     Component.onDestruction: {
         if (area.dragging)
             GlobalStates.fileDragActive = false;

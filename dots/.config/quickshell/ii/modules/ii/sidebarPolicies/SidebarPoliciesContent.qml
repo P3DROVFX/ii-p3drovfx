@@ -251,7 +251,9 @@ Item {
             }
             if (GlobalStates.sidebarLeftOpen) {
                 const animMultiplier = (Config.options && Config.options.appearance && Config.options.appearance.animationMultiplier !== undefined) ? Config.options.appearance.animationMultiplier : 1.0;
-                if (animMultiplier <= 0.25) {
+                const entranceEnabled = Config.options?.sidebar?.dashboardEntranceAnimations ?? false;
+                if (!entranceEnabled || animMultiplier <= 0.25) {
+                    toolbarEntranceAnim.stop()
                     toolbarContainer.opacity = 1
                     toolbarTrans.x = 0
                     tabBar.opacity = 1
@@ -317,7 +319,6 @@ Item {
     // while it (or its input) holds active focus, so hand it focus the same way
     // the AI tab gets its composer focused.
     function focusTranslatorInput() {
-        console.log("[TranslatorTest] focusTranslatorInput, tab icon:", root.activeTabs[swipeView.currentIndex]?.icon);
         if (!GlobalStates.sidebarLeftOpen) return;
         if (!root.activeTabs[swipeView.currentIndex] || root.activeTabs[swipeView.currentIndex].icon !== "translate") return;
         if (swipeView.currentItem && swipeView.currentItem.item) {

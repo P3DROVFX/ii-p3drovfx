@@ -3159,6 +3159,44 @@ Singleton {
     property var clearHomeScreenAppsHandler: null
     property int homeScreenAppsRevision: 0
 
+    /// Launches a DesktopEntry (or DesktopAction) through Hyprland's exec
+    /// dispatcher pinned to the active workspace at launch time so switching
+    /// workspaces while the app starts keeps the new window on its origin
+    /// workspace. Falls back to `entry.execute()` when no command is exposed.
+    function launchDesktopEntry(entry, monitorName = ""): bool {
+        if (!entry)
+            return false;
+        const rawCmd = entry.command;
+        const cmdList = rawCmd ? Array.from(rawCmd).map(a => String(a)).filter(a => a.length > 0) : [];
+        if (cmdList.length === 0) {
+            entry.execute();
+            return true;
+        }
+        const quoteSh = s => "'" + String(s).replace(/'/g, "'\\''") + "'";
+        const hasEnvPrefix = /^[A-Za-z_][A-Za-z0-9_]*=/.test(cmdList[0]);
+        const quotedArgs = (hasEnvPrefix ? ["env"].concat(cmdList) : cmdList).map(quoteSh).join(" ");
+        const runInTerminal = Boolean(entry.runInTerminal);
+        let shellCmd = runInTerminal
+            ? `exec ${Config.options.apps.terminal} -e ${quotedArgs}`
+            : `exec ${quotedArgs}`;
+        const workDir = String(entry.workingDirectory ?? "").trim();
+        if (workDir.length > 0)
+            shellCmd = `cd ${quoteSh(workDir)} && ${shellCmd}`;
+
+        const mon = monitorName
+            ? Hyprland.monitors.values.find(m => m.name === monitorName)
+            : Hyprland.focusedMonitor;
+        const wsId = mon?.activeWorkspace?.id ?? 0;
+        const rulePrefix = wsId > 0 ? `[workspace ${wsId} silent] ` : "";
+        const luaArg = (rulePrefix + shellCmd)
+            .replace(/\\/g, "\\\\")
+            .replace(/"/g, '\\"')
+            .replace(/\n/g, "\\n")
+            .replace(/\r/g, "\\r");
+        Hyprland.dispatch(`hl.dsp.exec_cmd("${luaArg}")`);
+        return true;
+    }
+
     function toggleLeftSidebar(monitorName, fromKeybind) {
         if (PanelFamily.nativeAppWindows) {
             if (root.leftSidebarHandler)

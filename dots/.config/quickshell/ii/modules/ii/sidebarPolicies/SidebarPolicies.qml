@@ -395,34 +395,19 @@ Scope { // Scope
                 && !GlobalStates.policiesPointerHoleActive
 
             onWantsDismissGrabChanged: {
-                console.warn("[GrabProbe] wantsGrab=", panelWindow.wantsDismissGrab, "holeActive=", GlobalStates.policiesPointerHoleActive, "before=", GlobalFocusGrab.dismissable.length);
                 if (panelWindow.wantsDismissGrab)
                     GlobalFocusGrab.addDismissable(panelWindow);
                 else
                     GlobalFocusGrab.removeDismissable(panelWindow);
-                console.warn("[GrabProbe] after=", GlobalFocusGrab.dismissable.length);
             }
 
             onVisibleChanged: {
                 panelWindow.publishSurface();
                 if (visible) {
                     keyboardFocusDowngrade.restart();
-                    if (!GlobalStates.policiesPointerHoleActive)
-                        GlobalFocusGrab.addDismissable(panelWindow);
                 } else {
                     keyboardFocusDowngrade.stop();
                     panelWindow.keyboardExclusive = true;
-                    GlobalFocusGrab.removeDismissable(panelWindow);
-                }
-            }
-
-            Connections {
-                target: root
-                function onPinChanged() {
-                    if (panelWindow.visible) {
-                        if (root.pin) GlobalFocusGrab.removeDismissable(panelWindow);
-                        else GlobalFocusGrab.addDismissable(panelWindow);
-                    }
                 }
             }
 

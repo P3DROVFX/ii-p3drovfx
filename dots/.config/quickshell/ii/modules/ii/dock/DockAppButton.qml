@@ -167,12 +167,12 @@ DockButton {
             }
             if (event.button === Qt.MiddleButton) {
                 root.playLaunchAnimation();
-                root.desktopEntry?.execute();
+                GlobalStates.launchDesktopEntry(root.desktopEntry, dockContent?.screenName ?? "");
                 return;
             }
             if (!appToplevel || appToplevel.toplevels.length === 0) {
                 root.playLaunchAnimation();
-                root.desktopEntry?.execute();
+                GlobalStates.launchDesktopEntry(root.desktopEntry, dockContent?.screenName ?? "");
                 return;
             }
             lastFocused = (lastFocused + 1) % appToplevel.toplevels.length;

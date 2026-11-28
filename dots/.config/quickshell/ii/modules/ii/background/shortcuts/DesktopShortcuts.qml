@@ -1587,7 +1587,7 @@ Singleton {
         else if (entry.path)
             Quickshell.execDetached(["gio", "launch", entry.path]);
         else
-            TaskbarApps.getCachedDesktopEntry(entry.id)?.execute();
+            GlobalStates.launchDesktopEntry(TaskbarApps.getCachedDesktopEntry(entry.id));
         root.launched(entry.id);
         Qt.callLater(() => root.countLaunch(entry.id));
     }

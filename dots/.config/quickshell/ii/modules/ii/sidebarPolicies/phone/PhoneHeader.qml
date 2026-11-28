@@ -55,10 +55,10 @@ Item {
     property int entranceTrigger: -1
 
     onEntranceTriggerChanged: {
-        if (entranceTrigger >= 0) {
-            headerEntranceAnim.stop()
-            headerEntranceAnim.start()
-        }
+        if (entranceTrigger < 0 || !Config.options.sidebar.dashboardEntranceAnimations)
+            return;
+        headerEntranceAnim.stop()
+        headerEntranceAnim.start()
     }
 
     ParallelAnimation {
