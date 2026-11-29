@@ -20,11 +20,13 @@ Item {
     id: root
 
     property var item: ({})
+    property string customIcon: ""
+    property string customHue: ""
     property bool hovered: false
     property bool dropOver: false
     property bool dimmed: false
 
-    readonly property var hue: FileManagerStyle.hueTokens(Fmt.hueForItem(root.item))
+    readonly property var hue: FileManagerStyle.hueTokens(root.customHue.length > 0 ? root.customHue : Fmt.hueForItem(root.item))
     readonly property color colFront: root.dimmed
         ? ColorUtils.mix(hue.container, FileManagerStyle.colSurfaceLow, 0.45)
         : hue.container
@@ -142,7 +144,7 @@ Item {
 
         MaterialSymbol {
             anchors.centerIn: parent
-            text: root.dropOver ? "download" : Fmt.iconForItem(root.item)
+            text: root.dropOver ? "download" : (root.customIcon.length > 0 ? root.customIcon : Fmt.iconForItem(root.item))
             iconSize: Math.max(18, Math.round(root.width * 0.25))
             fill: 1
             opacity: 0.9

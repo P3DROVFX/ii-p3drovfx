@@ -129,12 +129,14 @@ Singleton {
     // ── Typography (fixed small set of variable faces to avoid FreeType mmap bloat) ─
     readonly property string fontMain: Appearance.font.family.main
     readonly property string fontTitle: Appearance.font.family.title
+    readonly property string fontDigits: Appearance.font.family.title
     readonly property string fontMono: Appearance.font.family.monospace
 
     readonly property var axesDigits: ({ "wght": 760, "wdth": 32, "ROND": 100 })
     readonly property var axesDisplay: ({ "wght": 740, "wdth": 112, "ROND": 100 })
     readonly property var axesRound: ({ "wght": 620, "wdth": 100, "ROND": 100 })
     readonly property var axesCondensed: ({ "wght": 600, "wdth": 68, "ROND": 60 })
+    readonly property var axesWide: ({ "wght": 700, "wdth": 122, "ROND": 100 })
     readonly property var axesCaption: ({ "wght": 700, "wdth": 110, "ROND": 60 })
 
     // ── Motion tokens ───────────────────────────────────────────────────

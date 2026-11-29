@@ -284,6 +284,14 @@ FocusScope {
 
     onLocChanged: root.reload()
     onSearchQueryChanged: searchDebounce.restart()
+    onVisibleItemsChanged: {
+        if (root.active && root.store)
+            root.store.activeItems = root.visibleItems;
+    }
+    onActiveChanged: {
+        if (root.active && root.store)
+            root.store.activeItems = root.visibleItems;
+    }
     Connections {
         target: root.store
         function onShowHiddenChanged() { root.reload(); }
@@ -971,6 +979,8 @@ FocusScope {
                     renaming: root.renamingPath === modelData.path
                     starred: root.store.isStarred(modelData.path)
                     subText: root.isTrash && modelData.origDir ? ("from " + modelData.origDir.split("/").pop()) : ""
+                    customIcon: String(root.store?.folderIcons?.[modelData.path]?.icon ?? "")
+                    customHue: String(root.store?.folderIcons?.[modelData.path]?.hue ?? "")
                     dragSurface: root.dragSurface
                     dragEnabled: !root.isTrash
 
@@ -1092,6 +1102,8 @@ FocusScope {
                         renaming: root.renamingPath === modelData.path
                         starred: root.store.isStarred(modelData.path)
                         subText: root.isTrash && modelData.origDir ? ("from " + modelData.origDir.split("/").pop()) : ""
+                        customIcon: String(root.store?.folderIcons?.[modelData.path]?.icon ?? "")
+                        customHue: String(root.store?.folderIcons?.[modelData.path]?.hue ?? "")
                         dragSurface: root.dragSurface
                         dragEnabled: !root.isTrash
 
@@ -1246,7 +1258,9 @@ FocusScope {
             StyledText {
                 Layout.leftMargin: 8
                 text: String(root.selList.length)
+                font.family: FileManagerStyle.fontDigits
                 font.pixelSize: 28
+                font.weight: Font.Bold
                 font.variableAxes: FileManagerStyle.axesDigits
                 color: FileManagerStyle.colOnPrimaryContainer
             }

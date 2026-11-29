@@ -26,6 +26,8 @@ Item {
     property bool renaming: false
     property bool starred: false
     property string subText: ""
+    property string customIcon: ""
+    property string customHue: ""
     property Item dragSurface: null
     property bool dragEnabled: true
 
@@ -171,6 +173,8 @@ Item {
                     width: Math.round(parent.width * 0.88)
                     height: Math.round(width / 1.25)
                     item: root.item
+                    customIcon: root.customIcon
+                    customHue: root.customHue
                     hovered: tileHover.hovered
                     dropOver: root.dropOver
                     dimmed: root.isHidden

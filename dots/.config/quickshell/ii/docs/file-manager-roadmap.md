@@ -431,9 +431,26 @@ scripts/filemanager/
 
 ---
 
-### Phase 7 — Contextual Details Side Sheet (`DetailsPanel`)
+### Phase 7 — Contextual Details Side Sheet (`DetailsPanel`) — ✅ DONE (2026-11-29)
 
-**Goal:** Implement the push-layout `DetailsPanel` (`Details.tsx`) with all 8 contextual modes, unloaded when closed.
+**Goal:** Implement the push-layout `DetailsPanel` (`Details.tsx`) with all 8 contextual modes, unloaded when closed, plus the Custom Folder Icon & Hue Picker.
+
+#### Status & Verified Results (2026-11-29)
+- **New Reusable Shell Widget (`modules/common/widgets/`, zero shell-service dependencies):**
+  - `M3ESideSheetSlot.qml` — Animated push-layout right side sheet container with negative-margin gap compensation and `shouldMount` for lazy unloading (0 RAM when hidden).
+- **Implemented App Details Components (`apps/filemanager/details/`):**
+  - `DetailsPanel.qml` — Push-layout right side sheet (`352px` default, `520px` when `wide` media preview is active) with `64px` header (`DETAILS` caption + dynamic context title, Enlarge/Shrink toggle, Pin/Auto `push_pin` toggle, Close button) and lazy `Loader` (`active: shouldMount`).
+  - Shared building blocks: `DetailsSectionTitle.qml`, `DetailsInfoRows.qml` (grouped `surfaceHighest` rows with `18px` outer / `6px` inner radii & cycling `MaterialShape` icons), `DetailsComposition.qml` (`36px` segmented bar + 2-col legend), `DetailsRanked.qml` (numbered `t-digits` progress rows).
+  - `ItemDetails.qml` + `LazyVideoPreview.qml` — `FolderArt` / zoomable `Image` / fast-thumb + lazy `QtMultimedia` `VideoOutput` (loaded ONLY on Play click) / `FileThumb` preview, Title + Type pill + Size, **Custom Folder Icon & Hue Picker** (all 28 `FOLDER_ICON_PRESETS` + 7 harmonized hues, persisted in `${Directories.appsState}/filemanager.json` and live-applied to `FolderArt` & `FileListDelegate`), 4-button Quick Actions grid (incl. Trash Restore/Delete), `DetailsInfoRows` with real async `FileManagerService.loadMeta()`, folder `DetailsComposition`, and interactive persisted `Tags` chips.
+  - `MultiDetails.qml` — Fanned 3-card stack, `84px` count digits, total size, `DetailsComposition`, and real `Compress to .zip` via `FileManagerService.compressItems()`.
+  - `DiskDetails.qml` — Scene-graph `Shape` storage ring (0 Canvas RAM) with centered `ShapeIcon` & `%`, split Used/Free cards, real async depth-1 `du` `DetailsRanked`, Hardware `DetailsInfoRows`, and Eject action.
+  - `FolderCollectionDetails.qml` — `FolderDetails` (tinted hero card, `Composition`, `Largest items`, `Recently changed`), `CollectionDetails` (`Recent`/`Starred`), and `TrashDetails` (`SoftBurst` hero, origin breakdown, real `Restore all` & `Empty trash`).
+  - `HomeDetails.qml` — Real `Total storage` multi-drive card across `FileManagerService.roots`, real recent activity timeline, and `Customize home` button.
+  - `RepoDetails.qml` — Clean Phase 7 skeleton ready for `GitService` in Phase 9.
+- **Verification & Metrics:**
+  - Logs across all modes (`home`, `~`, `/`, `trash`, `recent`, `repos`, `~/Pictures`): **0 QML warnings, 0 errors**.
+  - RAM (`/proc/<pid>/smaps_rollup`): Idle (`home`) **160.8 MB PSS** → `~` **188.7 MB PSS** → `/` **195.9 MB PSS** → `~/Pictures` **211.3 MB PSS** → back to `home` **204.9 MB PSS** | **Children: 0**.
+- **Note:** Phase 6 (Transfer Deck & Async Copy/Move Queue) was skipped per user request and remains available to implement anytime; next up is **Phase 8 — Customizable Home Dashboard**.
 
 #### Deliverables
 1. **New Shared Widget:** `M3ESideSheetSlot.qml` in `modules/common/widgets/`.

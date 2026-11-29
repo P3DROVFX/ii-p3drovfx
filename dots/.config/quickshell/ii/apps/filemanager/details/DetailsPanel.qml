@@ -1,0 +1,303 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import qs.services
+import qs.modules.common
+import qs.modules.common.widgets
+import ".."
+import "../FileManagerFormat.js" as Fmt
+
+/**
+ * Push-layout contextual Details Side Sheet matching Details.tsx:DetailsPanel.
+ *
+ * Uses M3ESideSheetSlot + a lazy Loader so hidden details consume 0 RAM and
+ * trigger gc() when closed. Supports all 8 contextual modes + wide image preview.
+ */
+M3ESideSheetSlot {
+    id: root
+
+    required property var store
+
+    signal trashMutated()
+
+    property bool wide: false
+
+    readonly property string loc: root.store?.currentLocation ?? "home"
+    readonly property var selPaths: root.store?.activePane?.sel ?? []
+    readonly property var activeItems: root.store?.activeItems ?? []
+
+    readonly property var selectedObjects: {
+        const paths = root.selPaths ?? [];
+        if (paths.length === 0)
+            return [];
+        const list = root.activeItems ?? [];
+        const map = {};
+        for (let i = 0; i < list.length; i++)
+            map[list[i].path] = list[i];
+        const out = [];
+        for (let i = 0; i < paths.length; i++) {
+            if (map[paths[i]])
+                out.push(map[paths[i]]);
+        }
+        return out;
+    }
+
+    readonly property var singleItem: root.selectedObjects.length === 1 ? root.selectedObjects[0] : null
+    readonly property bool canEnlarge: !!(root.singleItem && !(root.singleItem.isDir || root.singleItem.kind === "folder") && (root.singleItem.kind === "image" || root.singleItem.kind === "video"))
+
+    readonly property var currentDiskRoot: {
+        if (root.selectedObjects.length > 0)
+            return null;
+        const list = FileManagerService.roots ?? [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].mount === root.loc)
+                return list[i];
+        }
+        return null;
+    }
+
+    readonly property string contextMode: {
+        if (root.singleItem) return "item";
+        if (root.selectedObjects.length > 1) return "multi";
+        if (root.currentDiskRoot) return "disk";
+        if (root.loc === "repos") return "repos";
+        if (root.loc === "home") return "home";
+        return "folder"; // handles folder, recent, starred, trash
+    }
+
+    readonly property string contextLabel: {
+        if (root.singleItem) {
+            const isDir = !!(root.singleItem.isDir || root.singleItem.kind === "folder");
+            return isDir ? Translation.tr("Folder") : Translation.tr(Fmt.kindInfo(root.singleItem.kind).label);
+        }
+        if (root.selectedObjects.length > 1) return Translation.tr("Selection");
+        if (root.currentDiskRoot) return Translation.tr("Drive");
+        if (root.loc === "repos") return root.store?.repoSel ? Translation.tr("Repository") : Translation.tr("Git overview");
+        if (root.loc === "home") return Translation.tr("Overview");
+        if (root.store?.isVirtual(root.loc)) return Translation.tr(root.store.locationLabel(root.loc));
+        return Translation.tr("This folder");
+    }
+
+    onCanEnlargeChanged: if (!canEnlarge && wide) wide = false
+
+    open: root.store?.detailsVisible ?? false
+    sheetWidth: (root.wide && root.canEnlarge) ? FileManagerStyle.detailsWidthWide : FileManagerStyle.detailsWidthNormal
+    layoutGap: FileManagerStyle.paneGap
+
+    Loader {
+        id: panelLoader
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.right: parent.right
+        width: root.sheetWidth
+        active: root.shouldMount
+
+        sourceComponent: Rectangle {
+            radius: FileManagerStyle.radiusPane
+            color: FileManagerStyle.colSurfaceHigh
+            clip: true
+
+            ColumnLayout {
+                anchors.fill: parent
+                spacing: 0
+
+                // ── Header (64px) ───────────────────────────────────────
+                Item {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 64
+                    Layout.minimumHeight: 64
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 20
+                        anchors.rightMargin: 12
+                        spacing: 4
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.alignment: Qt.AlignVCenter
+                            spacing: 1
+
+                            StyledText {
+                                text: Translation.tr("DETAILS")
+                                font.pixelSize: 10
+                                font.weight: Font.Bold
+                                font.variableAxes: FileManagerStyle.axesCaption
+                                color: FileManagerStyle.colOnSurfaceVariant
+                            }
+
+                            StyledText {
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                                text: root.contextLabel
+                                font.pixelSize: 16
+                                font.weight: Font.Bold
+                                font.variableAxes: FileManagerStyle.axesRound
+                                color: FileManagerStyle.colOnSurface
+                            }
+                        }
+
+                        // Enlarge / Shrink preview toggle (images/videos)
+                        RippleButton {
+                            visible: root.canEnlarge
+                            Layout.alignment: Qt.AlignVCenter
+                            implicitWidth: 38
+                            implicitHeight: 38
+                            buttonRadius: 19
+                            padding: 0
+                            colBackground: "transparent"
+                            colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.08)
+                            onClicked: root.wide = !root.wide
+
+                            contentItem: MaterialSymbol {
+                                anchors.centerIn: parent
+                                text: root.wide ? "close_fullscreen" : "open_in_full"
+                                iconSize: 20
+                                color: FileManagerStyle.colOnSurfaceVariant
+                            }
+                            StyledToolTip { text: root.wide ? Translation.tr("Shrink preview") : Translation.tr("Enlarge preview") }
+                        }
+
+                        // Pin / Auto toggle
+                        RippleButton {
+                            Layout.alignment: Qt.AlignVCenter
+                            implicitWidth: 38
+                            implicitHeight: 38
+                            buttonRadius: 19
+                            padding: 0
+                            toggled: root.store?.detailsMode === "pinned"
+                            colBackground: "transparent"
+                            colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.08)
+                            colBackgroundToggled: FileManagerStyle.colSecondaryContainer
+                            onClicked: root.store.setDetails(root.store.detailsMode === "pinned" ? "auto" : "pinned")
+
+                            contentItem: MaterialSymbol {
+                                anchors.centerIn: parent
+                                text: "push_pin"
+                                iconSize: 19
+                                fill: root.store?.detailsMode === "pinned" ? 1 : 0
+                                color: root.store?.detailsMode === "pinned" ? FileManagerStyle.colOnSecondaryContainer : FileManagerStyle.colOnSurfaceVariant
+                            }
+                            StyledToolTip {
+                                text: root.store?.detailsMode === "pinned"
+                                    ? Translation.tr("Unpin (show only on selection)")
+                                    : Translation.tr("Pin panel")
+                            }
+                        }
+
+                        // Close details
+                        RippleButton {
+                            Layout.alignment: Qt.AlignVCenter
+                            implicitWidth: 38
+                            implicitHeight: 38
+                            buttonRadius: 19
+                            padding: 0
+                            colBackground: "transparent"
+                            colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.08)
+                            onClicked: root.store.setDetails("off")
+
+                            contentItem: MaterialSymbol {
+                                anchors.centerIn: parent
+                                text: "close"
+                                iconSize: 20
+                                color: FileManagerStyle.colOnSurfaceVariant
+                            }
+                            StyledToolTip { text: Translation.tr("Hide details") }
+                        }
+                    }
+                }
+
+                // ── Scrollable Contextual Body ──────────────────────────
+                Flickable {
+                    id: detailsFlick
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    contentWidth: width
+                    contentHeight: bodyHost.implicitHeight + 24
+                    boundsBehavior: Flickable.StopAtBounds
+                    clip: true
+
+                    TouchpadScrollHandler {
+                        flickable: detailsFlick
+                    }
+
+                    ScrollBar.vertical: StyledScrollBar {}
+
+                    Item {
+                        id: bodyHost
+                        x: 16
+                        width: Math.max(0, detailsFlick.width - 32)
+                        implicitHeight: activeViewLoader.item ? activeViewLoader.item.implicitHeight : 0
+
+                        Loader {
+                            id: activeViewLoader
+                            width: parent.width
+                            sourceComponent: {
+                                if (root.contextMode === "item") return compItem;
+                                if (root.contextMode === "multi") return compMulti;
+                                if (root.contextMode === "disk") return compDisk;
+                                if (root.contextMode === "home") return compHome;
+                                if (root.contextMode === "repos") return compRepo;
+                                return compFolder;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Component {
+        id: compItem
+        ItemDetails {
+            store: root.store
+            item: root.singleItem
+            wide: root.wide
+            inTrash: root.loc === "trash"
+            onToggleWide: root.wide = !root.wide
+            onTrashMutated: root.trashMutated()
+        }
+    }
+
+    Component {
+        id: compMulti
+        MultiDetails {
+            store: root.store
+            items: root.selectedObjects
+        }
+    }
+
+    Component {
+        id: compDisk
+        DiskDetails {
+            store: root.store
+            diskRoot: root.currentDiskRoot
+        }
+    }
+
+    Component {
+        id: compFolder
+        FolderCollectionDetails {
+            store: root.store
+            loc: root.loc
+            items: root.activeItems
+            onTrashMutated: root.trashMutated()
+        }
+    }
+
+    Component {
+        id: compHome
+        HomeDetails {
+            store: root.store
+        }
+    }
+
+    Component {
+        id: compRepo
+        RepoDetails {
+            store: root.store
+        }
+    }
+}

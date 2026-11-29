@@ -126,6 +126,25 @@ function fmtAgo(mtimeMs) {
     return Math.round(days / 365) + " years ago";
 }
 
+function fmtDate(mtimeMs) {
+    var ms = Number(mtimeMs || 0);
+    if (ms <= 0)
+        return "—";
+    var d = new Date(ms);
+    var months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    return months[d.getMonth()] + " " + d.getDate() + ", " + d.getFullYear();
+}
+
+function fmtClock(mtimeMs) {
+    var ms = Number(mtimeMs || 0);
+    if (ms <= 0)
+        return "";
+    var d = new Date(ms);
+    var hh = String(d.getHours()).padStart(2, "0");
+    var mm = String(d.getMinutes()).padStart(2, "0");
+    return hh + ":" + mm;
+}
+
 function hashStr(s) {
     var h = 7;
     var str = String(s || "");

@@ -29,10 +29,12 @@ QtObject {
     property var trackedRepos: []             // array of absolute folder paths
     property var starredPaths: []             // array of absolute paths
     property var fileTags: ({})               // { path: [tagName, ...] }
+    property var folderIcons: ({})            // { path: { icon: "...", hue: "..." } }
 
     // ── Live session UI state ───────────────────────────────────────────
     property var tabs: []
     property string activeTabId: ""
+    property var activeItems: []              // current active FolderView's visible items
     property var clip: null                   // { paths: [...], op: "copy" | "cut" } | null
     property bool editHome: false
     property string repoSel: ""               // selected repo path/id when loc === "repos"
@@ -481,6 +483,67 @@ QtObject {
         store.scheduleSave();
     }
 
+    function folderAppearance(path: string): var {
+        const map = store.folderIcons ?? {};
+        return map[String(path ?? "")] || null;
+    }
+
+    function setFolderAppearance(path: string, icon: string, hue: string): void {
+        const key = String(path ?? "");
+        if (!key)
+            return;
+        const next = Object.assign({}, store.folderIcons ?? {});
+        next[key] = { icon: String(icon || "folder"), hue: String(hue || "primary") };
+        store.folderIcons = next;
+        store.scheduleSave();
+    }
+
+    function resetFolderAppearance(path: string): void {
+        const key = String(path ?? "");
+        if (!key || !store.folderIcons || !store.folderIcons[key])
+            return;
+        const next = Object.assign({}, store.folderIcons);
+        delete next[key];
+        store.folderIcons = next;
+        store.scheduleSave();
+    }
+
+    function tagsFor(path: string): var {
+        const map = store.fileTags ?? {};
+        const arr = map[String(path ?? "")];
+        return Array.isArray(arr) ? arr : [];
+    }
+
+    function addTag(path: string, tag: string): void {
+        const key = String(path ?? "");
+        const clean = String(tag ?? "").trim();
+        if (!key || !clean)
+            return;
+        const cur = store.tagsFor(key).slice();
+        if (cur.indexOf(clean) >= 0)
+            return;
+        cur.push(clean);
+        const next = Object.assign({}, store.fileTags ?? {});
+        next[key] = cur;
+        store.fileTags = next;
+        store.scheduleSave();
+    }
+
+    function removeTag(path: string, tag: string): void {
+        const key = String(path ?? "");
+        const clean = String(tag ?? "").trim();
+        if (!key || !clean)
+            return;
+        const cur = store.tagsFor(key).filter(t => t !== clean);
+        const next = Object.assign({}, store.fileTags ?? {});
+        if (cur.length > 0)
+            next[key] = cur;
+        else
+            delete next[key];
+        store.fileTags = next;
+        store.scheduleSave();
+    }
+
     function isStarred(path: string): bool {
         const list = store.starredPaths ?? [];
         return list.indexOf(String(path ?? "")) >= 0;
@@ -583,6 +646,8 @@ QtObject {
             store.starredPaths = parsed.starredPaths;
         if (parsed.fileTags && typeof parsed.fileTags === "object")
             store.fileTags = parsed.fileTags;
+        if (parsed.folderIcons && typeof parsed.folderIcons === "object")
+            store.folderIcons = parsed.folderIcons;
         store.prefsLoaded = true;
     }
 
@@ -600,7 +665,8 @@ QtObject {
             homeBlocks: store.homeBlocks,
             trackedRepos: store.trackedRepos,
             starredPaths: store.starredPaths,
-            fileTags: store.fileTags
+            fileTags: store.fileTags,
+            folderIcons: store.folderIcons
         }, null, 2);
         Quickshell.execDetached([
             "sh", "-c",

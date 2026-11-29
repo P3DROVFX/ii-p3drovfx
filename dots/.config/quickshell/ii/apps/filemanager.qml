@@ -20,6 +20,7 @@ import qs.modules.common.widgets
 import "./filemanager"
 import "./filemanager/chrome"
 import "./filemanager/views"
+import "./filemanager/details"
 
 ApplicationWindow {
     id: root
@@ -267,50 +268,11 @@ ApplicationWindow {
                             onTrashMutated: sidebar.refreshTrashCount()
                         }
 
-                        // Details side sheet slot (lazily loaded; 0 RAM when hidden)
-                        Item {
-                            Layout.fillHeight: true
-                            Layout.preferredWidth: store.detailsVisible ? FileManagerStyle.detailsWidthNormal : 0
-                            clip: true
-
-                            Behavior on Layout.preferredWidth {
-                                enabled: !FileManagerStyle.reducedMotion
-                                animation: FileManagerStyle.motionDefault.numberAnimation.createObject(this)
-                            }
-
-                            Loader {
-                                anchors.top: parent.top
-                                anchors.bottom: parent.bottom
-                                anchors.right: parent.right
-                                width: FileManagerStyle.detailsWidthNormal
-                                active: store.detailsVisible || parent.width > 1
-                                sourceComponent: Rectangle {
-                                    radius: FileManagerStyle.radiusPane
-                                    color: FileManagerStyle.colSurfaceHigh
-
-                                    ColumnLayout {
-                                        anchors.fill: parent
-                                        anchors.margins: 18
-                                        spacing: 8
-
-                                        StyledText {
-                                            text: Translation.tr("DETAILS")
-                                            font.pixelSize: 11
-                                            font.variableAxes: FileManagerStyle.axesCaption
-                                            color: FileManagerStyle.colOnSurfaceVariant
-                                        }
-
-                                        StyledText {
-                                            text: Translation.tr(store.locationLabel(store.currentLocation))
-                                            font.pixelSize: 16
-                                            font.variableAxes: FileManagerStyle.axesRound
-                                            color: FileManagerStyle.colOnSurface
-                                        }
-
-                                        Item { Layout.fillHeight: true }
-                                    }
-                                }
-                            }
+                        // Contextual Details Side Sheet (Phase 7 — lazily loaded; 0 RAM when hidden)
+                        DetailsPanel {
+                            id: detailsPanel
+                            store: root.fmStore
+                            onTrashMutated: sidebar.refreshTrashCount()
                         }
                     }
                 }

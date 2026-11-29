@@ -22,6 +22,8 @@ Item {
     property bool renaming: false
     property bool starred: false
     property string subText: ""
+    property string customIcon: ""
+    property string customHue: ""
     property Item dragSurface: null
     property bool dragEnabled: true
 
@@ -37,7 +39,7 @@ Item {
 
     readonly property bool isDir: !!(root.item?.isDir || root.item?.kind === "folder")
     readonly property bool isHidden: !!(root.item?.hidden || String(root.item?.name ?? "").startsWith("."))
-    readonly property var hue: FileManagerStyle.hueTokens(Fmt.hueForItem(root.item))
+    readonly property var hue: FileManagerStyle.hueTokens((root.isDir && root.customHue.length > 0) ? root.customHue : Fmt.hueForItem(root.item))
     readonly property bool isMedia: !isDir && (String(root.item?.kind ?? "") === "image" || String(root.item?.kind ?? "") === "video")
     readonly property string cachedThumb: {
         void FileManagerService.thumbRev;
@@ -188,7 +190,7 @@ Item {
                     MaterialSymbol {
                         anchors.centerIn: parent
                         visible: root.mediaSource.length === 0
-                        text: Fmt.iconForItem(root.item)
+                        text: (root.isDir && root.customIcon.length > 0) ? root.customIcon : Fmt.iconForItem(root.item)
                         iconSize: 19
                         fill: 1
                         color: root.hue.onContainer
