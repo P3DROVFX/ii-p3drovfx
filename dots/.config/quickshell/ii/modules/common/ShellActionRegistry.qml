@@ -77,7 +77,6 @@ Singleton {
             GlobalStates.openEasyEffectsApp("");
             return;
         }
-<<<<<<< HEAD
         if (actionId === "email") {
             GlobalStates.openEmailApp("");
             return;
@@ -92,10 +91,10 @@ Singleton {
         }
         if (actionId === "filemanager") {
             GlobalStates.openFileManagerApp("");
-=======
+            return;
+        }
         if (actionId === "vitals") {
             GlobalStates.openVitalsApp("");
->>>>>>> pr-185
             return;
         }
         // Opening from search must not close an app that is already open behind it; the
