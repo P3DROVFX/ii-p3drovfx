@@ -7186,6 +7186,16 @@ Singleton {
             }
 
             /**
+             * Standalone File Manager app (apps/filemanager.qml). Runs in its own qs -p process so closing
+             * it returns all memory to the OS. Preferences live in `${Directories.appsState}/filemanager.json`.
+             */
+            property JsonObject fileManagerApp: JsonObject {
+                property bool enable: true
+                // Default: open as a centered floating window (1440x860).
+                property bool openFloating: true
+            }
+
+            /**
              * EasyEffects: the app, and how the quick switchers (island bubble, quick
              * toggle, bar widget, keybinds) behave. Edited from the app's settings page.
              */

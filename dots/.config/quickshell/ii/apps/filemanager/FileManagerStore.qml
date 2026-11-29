@@ -1,0 +1,532 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import qs.modules.common
+import qs.modules.common.functions
+
+/**
+ * Central state & persistence for the standalone File Manager app.
+ *
+ * Persists user preferences and app state to `${Directories.appsState}/filemanager.json`
+ * (never to the shell's `config.json`). Background tabs keep lightweight JS metadata here
+ * so only the active tab's QML view tree is mounted in memory.
+ */
+QtObject {
+    id: store
+
+    readonly property string stateFilePath: `${Directories.appsState}/filemanager.json`
+    readonly property string homePath: FileUtils.trimFileProtocol(Directories.home)
+
+    // ── Persisted preferences ───────────────────────────────────────────
+    property bool railCollapsed: false
+    property string detailsMode: "pinned"     // "pinned" | "auto" | "off"
+    property bool showHidden: false
+    property string defaultView: "grid"       // "grid" | "list"
+    property int defaultTileSize: 146
+    property var homeBlocks: defaultHomeBlocks()
+    property var trackedRepos: []             // array of absolute folder paths
+    property var starredPaths: []             // array of absolute paths
+    property var fileTags: ({})               // { path: [tagName, ...] }
+
+    // ── Live session UI state ───────────────────────────────────────────
+    property var tabs: []
+    property string activeTabId: ""
+    property var clip: null                   // { paths: [...], op: "copy" | "cut" } | null
+    property bool editHome: false
+    property string repoSel: ""               // selected repo path/id when loc === "repos"
+    property var toast: null                  // { id, text, icon, undoLabel, undoFn } | null
+    property bool prefsLoaded: false
+
+    // Sequence counter for unique tab/pane/toast IDs
+    property int _seq: 1
+
+    signal navigationChanged()
+    signal tabSwitched()
+    signal detailsVisibilityChanged()
+
+    // ── Virtual location metadata ───────────────────────────────────────
+    readonly property var virtualLocations: ({
+        home: { name: "Home", icon: "space_dashboard" },
+        recent: { name: "Recent", icon: "schedule" },
+        starred: { name: "Starred", icon: "star" },
+        trash: { name: "Trash", icon: "delete" },
+        repos: { name: "Repositories", icon: "commit" }
+    })
+
+    function defaultHomeBlocks(): var {
+        return [
+            { id: "hero", size: "M", hidden: false },
+            { id: "phone", size: "S", hidden: false },
+            { id: "gallery", size: "M", hidden: false },
+            { id: "contrib", size: "L", hidden: false },
+            { id: "disks", size: "M", hidden: false },
+            { id: "recent", size: "M", hidden: false },
+            { id: "favorites", size: "S", hidden: false },
+            { id: "activity", size: "S", hidden: false },
+            { id: "types", size: "M", hidden: false },
+            { id: "continue", size: "S", hidden: false },
+            { id: "memory", size: "S", hidden: false },
+            { id: "cleanup", size: "S", hidden: false },
+            { id: "quick", size: "M", hidden: false },
+            { id: "cloud", size: "S", hidden: false },
+            { id: "tags", size: "M", hidden: false },
+            { id: "clipboard", size: "S", hidden: false },
+            { id: "trash", size: "S", hidden: false }
+        ];
+    }
+
+    function _newId(prefix: string): string {
+        store._seq += 1;
+        return `${prefix}-${Date.now().toString(36)}-${store._seq.toString(36)}`;
+    }
+
+    function _makePane(loc: string): var {
+        const target = String(loc ?? "").trim() || "home";
+        return {
+            id: store._newId("p"),
+            history: [target],
+            idx: 0,
+            sel: [],
+            anchor: "",
+            view: store.defaultView,
+            tile: store.defaultTileSize,
+            sort: "name",
+            dir: 1,
+            filter: "all",
+            query: "",
+            renaming: "",
+            scrollY: 0
+        };
+    }
+
+    function _makeTab(loc: string): var {
+        return {
+            id: store._newId("t"),
+            panes: [store._makePane(loc)],
+            active: 0
+        };
+    }
+
+    // ── Derived active tab / pane accessors ─────────────────────────────
+    readonly property var activeTab: {
+        const list = store.tabs ?? [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id === store.activeTabId)
+                return list[i];
+        }
+        return list.length > 0 ? list[0] : null;
+    }
+
+    readonly property var activePane: {
+        const t = store.activeTab;
+        if (!t || !t.panes || t.panes.length === 0)
+            return null;
+        const idx = Math.max(0, Math.min(t.active ?? 0, t.panes.length - 1));
+        return t.panes[idx];
+    }
+
+    readonly property string currentLocation: {
+        const p = store.activePane;
+        if (!p || !p.history || p.history.length === 0)
+            return "home";
+        return p.history[Math.max(0, Math.min(p.idx ?? 0, p.history.length - 1))] || "home";
+    }
+
+    readonly property bool splitActive: (store.activeTab?.panes?.length ?? 1) === 2
+
+    readonly property bool detailsVisible: {
+        if (store.detailsMode === "pinned")
+            return true;
+        if (store.detailsMode === "auto")
+            return (store.activePane?.sel?.length ?? 0) > 0;
+        return false;
+    }
+
+    function isVirtual(loc: string): bool {
+        return !!store.virtualLocations[String(loc ?? "")];
+    }
+
+    function locationLabel(loc: string): string {
+        const key = String(loc ?? "");
+        if (store.virtualLocations[key])
+            return store.virtualLocations[key].name;
+        if (key === "/" || key.length === 0)
+            return "/";
+        if (key === store.homePath)
+            return "Home folder";
+        const trimmed = key.replace(/\/+$/, "");
+        const slash = trimmed.lastIndexOf("/");
+        return slash >= 0 ? trimmed.slice(slash + 1) : trimmed;
+    }
+
+    function locationIcon(loc: string): string {
+        const key = String(loc ?? "");
+        if (store.virtualLocations[key])
+            return store.virtualLocations[key].icon;
+        if (key === store.homePath)
+            return "home";
+        return "folder";
+    }
+
+    // ── Tab & Pane mutations ────────────────────────────────────────────
+    function _updatePane(fn, paneIndex): void {
+        const list = store.tabs ?? [];
+        const nextTabs = [];
+        for (let i = 0; i < list.length; i++) {
+            const t = list[i];
+            if (t.id !== store.activeTabId) {
+                nextTabs.push(t);
+                continue;
+            }
+            const targetIdx = (paneIndex !== undefined && paneIndex !== null) ? paneIndex : (t.active ?? 0);
+            const nextPanes = [];
+            for (let j = 0; j < t.panes.length; j++) {
+                nextPanes.push(j === targetIdx ? fn(t.panes[j]) : t.panes[j]);
+            }
+            nextTabs.push({ id: t.id, panes: nextPanes, active: t.active });
+        }
+        store.tabs = nextTabs;
+    }
+
+    function normalizePath(rawPath: string): string {
+        let p = String(rawPath ?? "").trim();
+        if (p.length === 0)
+            return "home";
+        if (store.isVirtual(p))
+            return p;
+        if (p.startsWith("file://"))
+            p = FileUtils.trimFileProtocol(p);
+        if (p === "~")
+            return store.homePath;
+        if (p.startsWith("~/"))
+            return store.homePath + p.slice(1);
+        if (p.length > 1 && p.endsWith("/"))
+            p = p.replace(/\/+$/, "");
+        return p;
+    }
+
+    function navigate(loc: string, paneIndex): void {
+        const target = store.normalizePath(loc);
+        store._updatePane(p => {
+            const cur = p.history[p.idx];
+            if (cur === target)
+                return Object.assign({}, p, { sel: [], query: "", renaming: "" });
+            const nextHistory = p.history.slice(0, p.idx + 1).concat([target]);
+            return Object.assign({}, p, {
+                history: nextHistory,
+                idx: nextHistory.length - 1,
+                sel: [],
+                anchor: "",
+                query: "",
+                filter: "all",
+                renaming: "",
+                scrollY: 0
+            });
+        }, paneIndex);
+        store.navigationChanged();
+    }
+
+    function back(paneIndex): void {
+        store._updatePane(p => {
+            if (p.idx <= 0)
+                return p;
+            return Object.assign({}, p, { idx: p.idx - 1, sel: [], query: "", renaming: "" });
+        }, paneIndex);
+        store.navigationChanged();
+    }
+
+    function forward(paneIndex): void {
+        store._updatePane(p => {
+            if (p.idx >= p.history.length - 1)
+                return p;
+            return Object.assign({}, p, { idx: p.idx + 1, sel: [], query: "", renaming: "" });
+        }, paneIndex);
+        store.navigationChanged();
+    }
+
+    function up(paneIndex): void {
+        store._updatePane(p => {
+            const cur = p.history[p.idx];
+            if (cur === "home")
+                return p;
+            let parent = "home";
+            if (!store.isVirtual(cur)) {
+                if (cur === "/") {
+                    parent = "home";
+                } else {
+                    const idx = cur.lastIndexOf("/");
+                    parent = idx <= 0 ? "/" : cur.slice(0, idx);
+                }
+            }
+            const nextHistory = p.history.slice(0, p.idx + 1).concat([parent]);
+            return Object.assign({}, p, {
+                history: nextHistory,
+                idx: nextHistory.length - 1,
+                sel: store.isVirtual(cur) ? [] : [cur],
+                anchor: store.isVirtual(cur) ? "" : cur,
+                query: "",
+                renaming: ""
+            });
+        }, paneIndex);
+        store.navigationChanged();
+    }
+
+    function setSel(paths, anchor, paneIndex): void {
+        store._updatePane(p => Object.assign({}, p, {
+            sel: Array.isArray(paths) ? paths.slice() : [],
+            anchor: anchor === undefined ? p.anchor : String(anchor ?? "")
+        }), paneIndex);
+    }
+
+    function setPane(patch, paneIndex): void {
+        store._updatePane(p => Object.assign({}, p, patch), paneIndex);
+        if (patch && patch.view !== undefined) {
+            store.defaultView = patch.view;
+            store.scheduleSave();
+        }
+        if (patch && patch.tile !== undefined) {
+            store.defaultTileSize = patch.tile;
+            store.scheduleSave();
+        }
+    }
+
+    function newTab(loc: string): void {
+        const target = store.normalizePath(loc || "home");
+        const t = store._makeTab(target);
+        store.tabs = (store.tabs ?? []).concat([t]);
+        store.activeTabId = t.id;
+        store.tabSwitched();
+    }
+
+    function closeTab(tabId: string): void {
+        const list = store.tabs ?? [];
+        if (list.length <= 1) {
+            const fresh = store._makeTab("home");
+            store.tabs = [fresh];
+            store.activeTabId = fresh.id;
+            store.tabSwitched();
+            return;
+        }
+        let idx = 0;
+        const next = [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id === tabId)
+                idx = i;
+            else
+                next.push(list[i]);
+        }
+        store.tabs = next;
+        if (store.activeTabId === tabId)
+            store.activeTabId = next[Math.max(0, idx - 1)].id;
+        store.tabSwitched();
+    }
+
+    function switchTab(tabId: string): void {
+        if (store.activeTabId === tabId)
+            return;
+        store.activeTabId = tabId;
+        store.tabSwitched();
+    }
+
+    function toggleSplit(): void {
+        const list = store.tabs ?? [];
+        const nextTabs = [];
+        for (let i = 0; i < list.length; i++) {
+            const t = list[i];
+            if (t.id !== store.activeTabId) {
+                nextTabs.push(t);
+                continue;
+            }
+            if (t.panes.length === 2) {
+                nextTabs.push({ id: t.id, panes: [t.panes[t.active]], active: 0 });
+            } else {
+                const cur = t.panes[0].history[t.panes[0].idx];
+                const downloads = FileUtils.trimFileProtocol(Directories.downloads);
+                const pictures = FileUtils.trimFileProtocol(Directories.pictures);
+                const other = cur === downloads ? pictures : downloads;
+                nextTabs.push({ id: t.id, panes: [t.panes[0], store._makePane(other)], active: 1 });
+            }
+        }
+        store.tabs = nextTabs;
+        store.navigationChanged();
+    }
+
+    function focusPane(paneIndex: int): void {
+        const list = store.tabs ?? [];
+        const nextTabs = [];
+        for (let i = 0; i < list.length; i++) {
+            const t = list[i];
+            if (t.id === store.activeTabId && t.active !== paneIndex)
+                nextTabs.push({ id: t.id, panes: t.panes, active: paneIndex });
+            else
+                nextTabs.push(t);
+        }
+        store.tabs = nextTabs;
+    }
+
+    function closePane(paneIndex: int): void {
+        const list = store.tabs ?? [];
+        const nextTabs = [];
+        for (let i = 0; i < list.length; i++) {
+            const t = list[i];
+            if (t.id !== store.activeTabId || t.panes.length <= 1) {
+                nextTabs.push(t);
+                continue;
+            }
+            const remaining = [];
+            for (let j = 0; j < t.panes.length; j++) {
+                if (j !== paneIndex)
+                    remaining.push(t.panes[j]);
+            }
+            nextTabs.push({ id: t.id, panes: remaining, active: 0 });
+        }
+        store.tabs = nextTabs;
+        store.navigationChanged();
+    }
+
+    function swapPanes(): void {
+        const list = store.tabs ?? [];
+        const nextTabs = [];
+        for (let i = 0; i < list.length; i++) {
+            const t = list[i];
+            if (t.id === store.activeTabId && t.panes.length === 2)
+                nextTabs.push({ id: t.id, panes: [t.panes[1], t.panes[0]], active: t.active === 0 ? 1 : 0 });
+            else
+                nextTabs.push(t);
+        }
+        store.tabs = nextTabs;
+    }
+
+    function setDetails(mode: string): void {
+        if (store.detailsMode === mode)
+            return;
+        store.detailsMode = mode;
+        store.detailsVisibilityChanged();
+        store.scheduleSave();
+    }
+
+    function setRail(collapsed: bool): void {
+        if (store.railCollapsed === collapsed)
+            return;
+        store.railCollapsed = collapsed;
+        store.scheduleSave();
+    }
+
+    function setShowHidden(show: bool): void {
+        if (store.showHidden === show)
+            return;
+        store.showHidden = show;
+        store.scheduleSave();
+    }
+
+    function showToast(text: string, icon: string, undoLabel: string, undoFn): void {
+        store.toast = {
+            id: store._newId("toast"),
+            text: String(text ?? ""),
+            icon: String(icon ?? ""),
+            undoLabel: String(undoLabel ?? ""),
+            undoFn: undoFn || null
+        };
+        toastTimer.restart();
+    }
+
+    function dismissToast(): void {
+        toastTimer.stop();
+        store.toast = null;
+    }
+
+    // ── Persistence (`${Directories.appsState}/filemanager.json`) ───────
+    function _applyLoadedJson(raw: string): void {
+        if (!raw || raw.trim().length === 0) {
+            store.prefsLoaded = true;
+            return;
+        }
+        let parsed;
+        try {
+            parsed = JSON.parse(raw);
+        } catch (e) {
+            store.prefsLoaded = true;
+            return;
+        }
+        if (!parsed || typeof parsed !== "object") {
+            store.prefsLoaded = true;
+            return;
+        }
+        if (typeof parsed.railCollapsed === "boolean")
+            store.railCollapsed = parsed.railCollapsed;
+        if (parsed.detailsMode === "pinned" || parsed.detailsMode === "auto" || parsed.detailsMode === "off")
+            store.detailsMode = parsed.detailsMode;
+        if (typeof parsed.showHidden === "boolean")
+            store.showHidden = parsed.showHidden;
+        if (parsed.defaultView === "grid" || parsed.defaultView === "list")
+            store.defaultView = parsed.defaultView;
+        if (typeof parsed.defaultTileSize === "number" && parsed.defaultTileSize >= 88 && parsed.defaultTileSize <= 240)
+            store.defaultTileSize = Math.round(parsed.defaultTileSize);
+        if (Array.isArray(parsed.homeBlocks) && parsed.homeBlocks.length > 0)
+            store.homeBlocks = parsed.homeBlocks;
+        if (Array.isArray(parsed.trackedRepos))
+            store.trackedRepos = parsed.trackedRepos;
+        if (Array.isArray(parsed.starredPaths))
+            store.starredPaths = parsed.starredPaths;
+        if (parsed.fileTags && typeof parsed.fileTags === "object")
+            store.fileTags = parsed.fileTags;
+        store.prefsLoaded = true;
+    }
+
+    function scheduleSave(): void {
+        saveDebounce.restart();
+    }
+
+    function savePrefs(): void {
+        const payload = JSON.stringify({
+            railCollapsed: store.railCollapsed,
+            detailsMode: store.detailsMode,
+            showHidden: store.showHidden,
+            defaultView: store.defaultView,
+            defaultTileSize: store.defaultTileSize,
+            homeBlocks: store.homeBlocks,
+            trackedRepos: store.trackedRepos,
+            starredPaths: store.starredPaths,
+            fileTags: store.fileTags
+        }, null, 2);
+        Quickshell.execDetached([
+            "sh", "-c",
+            'mkdir -p "$(dirname "$1")" && printf %s "$2" > "$1.tmp" && mv -f "$1.tmp" "$1"',
+            "sh", store.stateFilePath, payload
+        ]);
+    }
+
+    // ── Internal children ───────────────────────────────────────────────
+    property FileView _prefsFile: FileView {
+        id: prefsFile
+        path: store.stateFilePath
+        blockLoading: true
+        printErrors: false
+        onLoaded: store._applyLoadedJson(text())
+        onLoadFailed: store.prefsLoaded = true
+    }
+
+    property Timer _saveDebounce: Timer {
+        id: saveDebounce
+        interval: 250
+        repeat: false
+        onTriggered: store.savePrefs()
+    }
+
+    property Timer _toastTimer: Timer {
+        id: toastTimer
+        interval: 4200
+        repeat: false
+        onTriggered: store.toast = null
+    }
+
+    Component.onCompleted: {
+        const initialEnv = String(Quickshell.env("II_FILEMANAGER_INITIAL_PATH") ?? "").trim();
+        const initialLoc = initialEnv.length > 0 ? store.normalizePath(initialEnv) : "home";
+        const firstTab = store._makeTab(initialLoc);
+        store.tabs = [firstTab];
+        store.activeTabId = firstTab.id;
+    }
+}

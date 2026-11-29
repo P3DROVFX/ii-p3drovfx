@@ -1,0 +1,147 @@
+pragma Singleton
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import Quickshell
+import qs.modules.common
+import qs.modules.common.functions
+
+/**
+ * Material 3 Expressive design tokens for the standalone File Manager app.
+ *
+ * All surfaces, accents, radii, typography axes, and motion curves derive live from
+ * `Appearance` (`colors.json` via matugen). Never hardcode static hex colors here.
+ */
+Singleton {
+    id: root
+
+    // ── Surface ladder ──────────────────────────────────────────────────
+    readonly property color colSurface: Config.options?.appearance?.transparency?.enable
+        ? Appearance.colors.colLayer0
+        : Appearance.m3colors.m3background
+    readonly property color colSurfaceLowest: Appearance.m3colors.m3surfaceContainerLowest
+    readonly property color colSurfaceLow: Appearance.colors.colLayer1
+    readonly property color colSurfaceContainer: Appearance.m3colors.m3surfaceContainer
+    readonly property color colSurfaceHigh: Appearance.m3colors.m3surfaceContainerHigh
+    readonly property color colSurfaceHighest: Appearance.m3colors.m3surfaceContainerHighest
+    readonly property color colSurfaceBright: Appearance.m3colors.m3surfaceBright
+
+    readonly property color colLayer2: Appearance.colors.colLayer2
+    readonly property color colLayer2Hover: Appearance.colors.colLayer2Hover
+    readonly property color colLayer2Active: Appearance.colors.colLayer2Active
+
+    readonly property color colOnSurface: Appearance.colors.colOnSurface
+    readonly property color colOnSurfaceVariant: Appearance.colors.colOnSurfaceVariant
+    readonly property color colSubtext: Appearance.colors.colSubtext
+    readonly property color colOutline: Appearance.colors.colOutline
+    readonly property color colOutlineVariant: Appearance.colors.colOutlineVariant
+    readonly property color colInverseSurface: Appearance.m3colors.m3inverseSurface
+    readonly property color colInverseOnSurface: Appearance.m3colors.m3inverseOnSurface
+    readonly property color colInversePrimary: Appearance.m3colors.m3inversePrimary
+
+    // ── Core M3 accent roles ────────────────────────────────────────────
+    readonly property color colPrimary: Appearance.colors.colPrimary
+    readonly property color colOnPrimary: Appearance.colors.colOnPrimary
+    readonly property color colPrimaryHover: Appearance.colors.colPrimaryHover
+    readonly property color colPrimaryActive: Appearance.colors.colPrimaryActive
+    readonly property color colPrimaryContainer: Appearance.colors.colPrimaryContainer
+    readonly property color colOnPrimaryContainer: Appearance.colors.colOnPrimaryContainer
+    readonly property color colPrimaryContainerHover: ColorUtils.mix(colPrimaryContainer, colOnPrimaryContainer, 0.92)
+
+    readonly property color colSecondary: Appearance.colors.colSecondary
+    readonly property color colOnSecondary: Appearance.colors.colOnSecondary
+    readonly property color colSecondaryContainer: Appearance.colors.colSecondaryContainer
+    readonly property color colOnSecondaryContainer: Appearance.colors.colOnSecondaryContainer
+    readonly property color colSecondaryContainerHover: Appearance.colors.colSecondaryContainerHover
+    readonly property color colSecondaryContainerActive: Appearance.colors.colSecondaryContainerActive
+
+    readonly property color colTertiary: Appearance.colors.colTertiary
+    readonly property color colOnTertiary: Appearance.colors.colOnTertiary
+    readonly property color colTertiaryContainer: Appearance.colors.colTertiaryContainer
+    readonly property color colOnTertiaryContainer: Appearance.colors.colOnTertiaryContainer
+    readonly property color colTertiaryContainerHover: ColorUtils.mix(colTertiaryContainer, colOnTertiaryContainer, 0.92)
+
+    readonly property color colError: Appearance.colors.colError
+    readonly property color colOnError: Appearance.colors.colOnError
+    readonly property color colErrorContainer: Appearance.colors.colErrorContainer
+    readonly property color colOnErrorContainer: Appearance.colors.colOnErrorContainer
+
+    // ── Harmonized semantic hues (adapt live to light/dark + matugen) ───
+    // Derived from the active primary/container lightness so contrast holds in every scheme.
+    readonly property color colBlue: ColorUtils.colorWithHueOf(colPrimary, "#4a8cff")
+    readonly property color colBlueContainer: ColorUtils.colorWithHueOf(colPrimaryContainer, "#4a8cff")
+    readonly property color colOnBlueContainer: ColorUtils.colorWithHueOf(colOnPrimaryContainer, "#4a8cff")
+
+    readonly property color colAmber: ColorUtils.colorWithHueOf(colPrimary, "#e5a034")
+    readonly property color colAmberContainer: ColorUtils.colorWithHueOf(colPrimaryContainer, "#e5a034")
+    readonly property color colOnAmberContainer: ColorUtils.colorWithHueOf(colOnPrimaryContainer, "#e5a034")
+
+    readonly property color colRose: ColorUtils.colorWithHueOf(colPrimary, "#e85d87")
+    readonly property color colRoseContainer: ColorUtils.colorWithHueOf(colPrimaryContainer, "#e85d87")
+    readonly property color colOnRoseContainer: ColorUtils.colorWithHueOf(colOnPrimaryContainer, "#e85d87")
+
+    readonly property color colViolet: ColorUtils.colorWithHueOf(colPrimary, "#9370ff")
+    readonly property color colVioletContainer: ColorUtils.colorWithHueOf(colPrimaryContainer, "#9370ff")
+    readonly property color colOnVioletContainer: ColorUtils.colorWithHueOf(colOnPrimaryContainer, "#9370ff")
+
+    function hueTokens(name: string): var {
+        switch (name) {
+        case "secondary":
+            return { container: colSecondaryContainer, onContainer: colOnSecondaryContainer, accent: colSecondary };
+        case "tertiary":
+            return { container: colTertiaryContainer, onContainer: colOnTertiaryContainer, accent: colTertiary };
+        case "blue":
+            return { container: colBlueContainer, onContainer: colOnBlueContainer, accent: colBlue };
+        case "amber":
+            return { container: colAmberContainer, onContainer: colOnAmberContainer, accent: colAmber };
+        case "rose":
+            return { container: colRoseContainer, onContainer: colOnRoseContainer, accent: colRose };
+        case "violet":
+            return { container: colVioletContainer, onContainer: colOnVioletContainer, accent: colViolet };
+        case "primary":
+        default:
+            return { container: colPrimaryContainer, onContainer: colOnPrimaryContainer, accent: colPrimary };
+        }
+    }
+
+    // ── Radii & spacing (respects Appearance.rounding.scale) ────────────
+    readonly property real radiusSmall: Appearance.rounding.small
+    readonly property real radiusNormal: Appearance.rounding.normal
+    readonly property real radiusLarge: Appearance.rounding.large
+    readonly property real radiusVeryLarge: Appearance.rounding.verylarge
+    readonly property real radiusFull: Appearance.rounding.full
+    readonly property real radiusRailBig: Math.round(23 * Appearance.rounding.scale)
+    readonly property real radiusRailSmall: Math.round(6 * Appearance.rounding.scale)
+    readonly property real radiusPane: Math.round(28 * Appearance.rounding.scale)
+    readonly property real radiusToolbar: Math.round(26 * Appearance.rounding.scale)
+    readonly property real radiusWindow: Appearance.rounding.windowRounding
+
+    readonly property real paneGap: 12
+    readonly property real railWidthExpanded: 276
+    readonly property real railWidthCollapsed: 76
+    readonly property real detailsWidthNormal: 352
+    readonly property real detailsWidthWide: 520
+
+    function pill(h: real): real {
+        return Math.min(h / 2, radiusFull);
+    }
+
+    // ── Typography (fixed small set of variable faces to avoid FreeType mmap bloat) ─
+    readonly property string fontMain: Appearance.font.family.main
+    readonly property string fontTitle: Appearance.font.family.title
+    readonly property string fontMono: Appearance.font.family.monospace
+
+    readonly property var axesDigits: ({ "wght": 760, "wdth": 32, "ROND": 100 })
+    readonly property var axesDisplay: ({ "wght": 740, "wdth": 112, "ROND": 100 })
+    readonly property var axesRound: ({ "wght": 620, "wdth": 100, "ROND": 100 })
+    readonly property var axesCondensed: ({ "wght": 600, "wdth": 68, "ROND": 60 })
+    readonly property var axesCaption: ({ "wght": 700, "wdth": 110, "ROND": 60 })
+
+    // ── Motion tokens ───────────────────────────────────────────────────
+    readonly property bool reducedMotion: Appearance.reducedMotion
+    readonly property var motionFast: Appearance.animation.elementMoveFast
+    readonly property var motionDefault: Appearance.animation.elementMove
+    readonly property var motionSmall: Appearance.animation.elementMoveSmall
+    readonly property var motionEnter: Appearance.animation.elementMoveEnter
+    readonly property var motionExit: Appearance.animation.elementMoveExit
+}

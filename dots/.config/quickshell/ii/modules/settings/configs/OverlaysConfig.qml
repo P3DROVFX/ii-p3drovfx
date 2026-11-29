@@ -514,6 +514,65 @@ Item {
                     }
                 }
             }
+
+            AppCard {
+                id: fileManagerCard
+                width: shelf.cardWidth
+                height: shelf.cardHeight
+                accent: "primary"
+                symbol: "folder_open"
+                shape: MaterialShape.Shape.Sunny
+                title: Translation.tr("File Manager")
+                summary: Translation.tr("Standalone Material 3 Expressive file manager. Runs in its own process and frees all RAM on close.")
+                keys: {
+                    const bind = HyprlandBinds.effective.find(row => row.kind === "bind"
+                        && String(row.action ?? "").includes("quickshell:fileManagerOpen"));
+                    if (!bind)
+                        return [];
+                    const mods = Array.from(bind.mods ?? []).map(m => m.charAt(0) + m.slice(1).toLowerCase());
+                    return mods.concat([String(bind.key ?? "").toUpperCase()]).filter(Boolean);
+                }
+                checked: Config.options.fileManagerApp?.enable ?? true
+                onToggled: value => {
+                    if (Config.ready && Config.options.fileManagerApp)
+                        Config.options.fileManagerApp.enable = value;
+                }
+                onOpenRequested: GlobalStates.openFileManagerApp("")
+
+                ColorsChip {
+                    readonly property bool isFloating: Config.options.fileManagerApp?.openFloating ?? true
+                    symbol: isFloating ? "picture_in_picture_alt" : "grid_view"
+                    label: isFloating ? Translation.tr("Floating") : Translation.tr("Tiling")
+                    chosen: isFloating
+                    colContent: fileManagerCard.colOnPlate
+                    colChosen: fileManagerCard.colStrong
+                    colOnChosen: fileManagerCard.colOnStrong
+                    onClicked: {
+                        if (Config.ready && Config.options.fileManagerApp)
+                            Config.options.fileManagerApp.openFloating = !isFloating;
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Toggle whether File Manager opens as a centered floating window (1440×860) or tiled.")
+                    }
+                }
+
+                ColorsChip {
+                    readonly property bool hasShortcut: fileManagerCard.keys.length > 0
+                    symbol: "keyboard"
+                    label: hasShortcut ? Translation.tr("Shortcut") : Translation.tr("Set shortcut")
+                    chosen: hasShortcut
+                    colContent: fileManagerCard.colOnPlate
+                    colChosen: fileManagerCard.colStrong
+                    colOnChosen: fileManagerCard.colOnStrong
+                    onClicked: {
+                        HyprlandGui.openTab("shortcuts");
+                        GlobalStates.openSettingsPage("hyprland");
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Open Hyprland Shortcuts to enable or edit the File Manager keybind.")
+                    }
+                }
+            }
         }
 
         // ── on screen ──

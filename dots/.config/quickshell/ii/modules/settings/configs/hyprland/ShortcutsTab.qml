@@ -371,6 +371,46 @@ ContentPage {
                 }
             }
         }
+
+        HyprToggle {
+            readonly property string fileManagerBindId: HyprlandBinds.bindId(["SUPER", "ALT"], "F")
+            readonly property var fileManagerBindRow: HyprlandBinds.effective.find(row => row.kind === "bind"
+                && String(row.action ?? "").includes("quickshell:fileManagerOpen")) ?? null
+            readonly property string activeKeyLabel: {
+                if (!fileManagerBindRow)
+                    return "Super + Alt + F";
+                const mods = Array.from(fileManagerBindRow.mods ?? []).map(m => m.charAt(0) + m.slice(1).toLowerCase());
+                return mods.concat([String(fileManagerBindRow.key ?? "").toUpperCase()]).filter(Boolean).join(" + ");
+            }
+
+            buttonIcon: "folder_open"
+            text: Translation.tr("Open File Manager shortcut")
+            alwaysExplain: true
+            badgeText: fileManagerBindRow ? activeKeyLabel : ""
+            textOn: Translation.tr("Bound to %1 in custom/keybinds.lua. Click Apply in the corner to save.").arg(activeKeyLabel)
+            textOff: Translation.tr("One-click bind for Super + Alt + F to open the standalone File Manager app.")
+            switchOn: fileManagerBindRow !== null
+            onRequested: wanted => {
+                if (wanted) {
+                    HyprlandBinds.saveBind(
+                        fileManagerBindId,
+                        "SUPER + ALT + F",
+                        HyprlandBinds.buildAction("global", "quickshell:fileManagerOpen"),
+                        { description: "Shell: Open File Manager" }
+                    );
+                } else {
+                    const existing = fileManagerBindRow;
+                    if (!existing)
+                        return;
+                    const id = existing.id || HyprlandBinds.bindId(existing.mods ?? [], existing.key ?? "");
+                    if (HyprlandBinds.managedBind(id)) {
+                        HyprlandBinds.removeBind(id);
+                    } else {
+                        HyprlandBinds.releaseOnly(id, HyprlandBinds.comboSource(existing.mods ?? [], existing.key ?? ""));
+                    }
+                }
+            }
+        }
     }
 
     ContentSection {

@@ -276,6 +276,25 @@ Singleton {
         ]);
     }
 
+    /// Standalone File Manager app (apps/filemanager.qml). Runs in its own qs -p process so closing
+    /// it returns 100% of its memory to the OS; reuses the running instance via IPC when open.
+    function openFileManagerApp(path = "", newTab = false): void {
+        if (!(Config.options?.fileManagerApp?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/filemanager.qml");
+        const cleanPath = String(path ?? "").trim();
+        const floating = Config.options?.fileManagerApp?.openFloating ?? true;
+        const launchScript = floating
+            ? "hyprctl dispatch \"hl.dsp.exec_cmd(\\\"[float; center; size 1440 860] env II_FILEMANAGER_INITIAL_PATH=$TARGET qs -p $ENTRY\\\")\" 2>/dev/null | grep -qi '^ok' || hyprctl dispatch exec \"[float; center; size 1440 860] env II_FILEMANAGER_INITIAL_PATH=$TARGET qs -p $ENTRY\" 2>/dev/null | grep -qi '^ok' || II_FILEMANAGER_INITIAL_PATH=\"$TARGET\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null"
+            : "II_FILEMANAGER_INITIAL_PATH=\"$TARGET\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
+        const ipcMethod = newTab ? "openTab" : "open";
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; TARGET=\"$2\"; qs -p \"$ENTRY\" ipc call filemanager " + ipcMethod + " \"$TARGET\" >/dev/null 2>&1 || { " + launchScript + "; }",
+            "--", entry, cleanPath
+        ]);
+    }
+
     property bool mediaControlsOpen: false
     property bool mediaControlsPinned: false
     // Names of screens showing the Always On Display (the OLED saver). Read by the desktop
@@ -2484,6 +2503,32 @@ Singleton {
         name: "galleryOpen"
         description: "Opens the standalone Gallery app"
         onPressed: root.openGalleryApp("")
+    }
+
+    IpcHandler {
+        target: "filemanager"
+
+        function open(): void {
+            root.openFileManagerApp("");
+        }
+
+        function openPath(path: string): void {
+            root.openFileManagerApp(String(path ?? ""), false);
+        }
+
+        function openTab(path: string): void {
+            root.openFileManagerApp(String(path ?? ""), true);
+        }
+
+        function quit(): void {
+            Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/filemanager.qml"), "ipc", "call", "filemanager", "quit"]);
+        }
+    }
+
+    GlobalShortcut {
+        name: "fileManagerOpen"
+        description: "Opens the standalone File Manager app"
+        onPressed: root.openFileManagerApp("")
     }
 
     IpcHandler {
