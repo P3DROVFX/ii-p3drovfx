@@ -58,22 +58,18 @@ cmd_build() {
         exit 1
     fi
 
-    local tmp="$BIN.tmp.$$"
-    local flags
-    flags="$(pkg-config --cflags --libs Qt6Gui Qt6Core)"
-    # shellcheck disable=SC2086
-    if err="$("$cxx" -O3 -std=c++20 -fPIC "$SRC" -o "$tmp" $flags -pthread 2>&1)"; then
-        chmod 755 "$tmp"
-        mv -f "$tmp" "$BIN"
+    # Through cpp-helpers.sh, which stamps the build: an unstamped binary here is
+    # dropped by the next update.
+    if err="$(bash "$SCRIPT_DIR/../cpp-helpers.sh" build gallery_helper 2>&1)"; then
         if helper_works; then
             printf '{"ok":true,"ready":true}\n'
             exit 0
         fi
         rm -f "$BIN"
+        bash "$SCRIPT_DIR/../cpp-helpers.sh" prebuilt gallery_helper >/dev/null
         printf '{"ok":false,"ready":false,"error":"Built binary failed self-check"}\n'
         exit 1
     else
-        rm -f "$tmp"
         local clean
         clean="$(printf '%s' "$err" | tail -n 3 | tr '\n' ' ' | sed 's/"/\\"/g')"
         printf '{"ok":false,"ready":false,"error":"%s"}\n' "$clean"

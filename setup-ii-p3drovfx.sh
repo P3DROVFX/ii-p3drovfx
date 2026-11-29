@@ -95,13 +95,14 @@
 # -y answers "yes" like any other. The Settings update button passes one of the
 # two from its toggle; --no-hypr is the way to keep it out of a script.
 #
-# The nine C++ helpers (scripts/cpp-helpers.sh) run the binaries committed next
-# to their sources unless one was built here. A local build is kept across every
-# update, and rebuilt in the staged tree when its sources change; a rebuild that
-# cannot happen falls back to the repository's binary of the new sources and
+# The C++ helpers (scripts/cpp-helpers.sh) run the binaries committed next to
+# their sources unless one was built here; the Gallery's and File Manager's ship
+# as source only, so those run only once built here. A local build is kept across
+# every update, and rebuilt in the staged tree when its sources change; a rebuild
+# that cannot happen falls back to the repository's binary of the new sources and
 # says so. --build-helpers builds them all here (needs a C++ compiler,
-# pkg-config, glib2 and libxkbcommon headers); --prebuilt-helpers goes back to
-# the repository's. Either flag redeploys even when already up to date.
+# pkg-config, glib2, libxkbcommon and Qt 6 headers); --prebuilt-helpers goes back
+# to the repository's. Either flag redeploys even when already up to date.
 #
 # Every successful config deployment opens the in-shell Welcome over IPC except
 # `update`. This does not depend on installing the fork's Hyprland files; their
@@ -1737,9 +1738,11 @@ run_helper_rebuild() {
 # C++ helpers
 #══════════════════════════════════════════════════════════════════════════════
 # Nine helpers ship twice: as C++ source and as a binary built from it, committed
-# beside it. The committed binary is the default and needs no compiler. Building
-# one here (scripts/cpp-helpers.sh build, or --build-helpers) replaces it at the
-# same path and leaves a stamp beside it, and from then on the stamp is the rule:
+# beside it; two more (fs_helper, gallery_helper) ship as source only, so for them
+# a `fallback` means no binary at all. The committed binary is the default and
+# needs no compiler. Building one here (scripts/cpp-helpers.sh build, or
+# --build-helpers) replaces it at the same path and leaves a stamp beside it,
+# and from then on the stamp is the rule:
 #
 #   - a local build of the sources being deployed is carried across, and the
 #     repository's binary is dropped — the protection;

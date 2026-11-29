@@ -62,6 +62,16 @@ HELPERS=(
     "sni_watcher:tray"
     "health_watch:health"
     "ii_link:iiLink"
+    "app_stats_net:appStats"
+)
+
+# name:installed path:installer, for helpers that do not run from beside their
+# sources. app_stats_net runs as a root-owned copy with file capabilities, which
+# only its installer can set (with sudo), and replacing that file drops them; so
+# `build` runs the installer and asks for a password, and status is about the
+# installed copy. The stamp stays in the scripts dir, where updates carry it.
+INSTALLERS=(
+    "app_stats_net:/usr/local/lib/ii/app_stats_net:install-net-helper.sh"
 )
 
 # name:release tag prefix, for the helpers the CI publishes.
@@ -107,6 +117,24 @@ helper_dir() {
     return 1
 }
 
+# installer_field <name> <1|2> — the installed path (1) or installer (2) from
+# INSTALLERS; fails for helpers that run from beside their sources.
+installer_field() {
+    local entry rest
+    for entry in "${INSTALLERS[@]}"; do
+        [[ "${entry%%:*}" == "$1" ]] || continue
+        rest="${entry#*:}"
+        if [[ "$2" == 1 ]]; then printf '%s' "${rest%%:*}"; else printf '%s' "${rest#*:}"; fi
+        return 0
+    done
+    return 1
+}
+
+# bin_of <name> <dir> — where the binary that runs is.
+bin_of() {
+    installer_field "$1" 1 || printf '%s' "$2/$1"
+}
+
 # Everything cargo actually compiles, hashed under relative names so the result
 # does not change when the config directory moves. Cargo.lock is deliberately
 # untracked, so a dependency bump is seen through Cargo.toml.
@@ -123,7 +151,7 @@ src_hash() {
 state_of() {
     local name="$1" dir bin stamp want have
     dir="$(helper_dir "$name")" || return 1
-    bin="$dir/$name"
+    bin="$(bin_of "$name" "$dir")"
     stamp="$dir/.$name.stamp"
     [[ -x "$bin" ]] || {
         was_built "$name" "$dir" && printf 'stale' || printf 'missing'
@@ -159,6 +187,12 @@ build_one() {
         printf 'rust-helpers: no sources for %s\n' "$name" >&2
         return 1
     }
+    local installer
+    if installer="$(installer_field "$name" 2)"; then
+        # It builds with cargo, installs with sudo and stamps; see INSTALLERS.
+        bash "$dir/$installer"
+        return
+    fi
     command -v cargo >/dev/null 2>&1 || {
         printf 'rust-helpers: cargo is not installed\n' >&2
         return 1

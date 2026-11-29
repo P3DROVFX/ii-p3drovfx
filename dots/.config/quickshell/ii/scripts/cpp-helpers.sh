@@ -9,6 +9,16 @@
 # /lib64/ld-linux-x86-64.so.2 (on NixOS, through nix-ld). Building here is a
 # choice: an auditable binary, linked against this system's own libraries.
 #
+# Two ship as source only: fs_helper and gallery_helper, the File Manager's and
+# the Gallery's accelerators. With no committed binary they read `missing` until
+# built, and their apps use a slower Python path meanwhile. The apps' own build
+# buttons (scripts/{filemanager,gallery}/build_helper.sh) run `build` here, so
+# those builds are stamped and carried across updates like any other.
+#
+# Not here: scripts/brightness/ii-gamma-control compiles its helper itself, at
+# first use, into $TMPDIR. It needs a wayland-scanner step this recipe has no
+# room for, and the shell may start it inside a read-only user namespace.
+#
 # A local build replaces the binary at the same path, so nothing that launches it
 # changes. What marks it as local is a stamp beside it, `.<name>.stamp`, holding
 # a hash of what it was built from (the source file plus the recipe below) and a
@@ -60,9 +70,9 @@
 # outdated — compiling a helper nobody asked to compile would be a surprise.
 #
 # Build requirements: a C++20 compiler (g++ or clang++), pkg-config, and the
-# development files of glib2 (gio-2.0, gio-unix-2.0) and libxkbcommon. On Arch
-# the glib2 and libxkbcommon packages carry their headers; Fedora needs the
-# -devel packages. On NixOS the .pc files must be on PKG_CONFIG_PATH; the
+# development files of glib2 (gio-2.0, gio-unix-2.0), libxkbcommon and, for
+# gallery_helper, Qt 6 (Qt6Gui, Qt6Core). On Arch the glib2, libxkbcommon and
+# qt6-base packages carry their headers; Fedora needs the -devel packages. On NixOS the .pc files must be on PKG_CONFIG_PATH; the
 # system and user profiles' lib/pkgconfig are added when they exist.
 set -uo pipefail
 
@@ -82,11 +92,21 @@ HELPERS=(
     "tablet_scroll:scripts/tablet:"
     "keypress_monitor:scripts/videos:xkbcommon"
     "jobview_monitor:services:gio"
+    "fs_helper:scripts/filemanager:"
+    "gallery_helper:scripts/gallery:qt6"
 )
 
 declare -A PKG_MODULES=(
     [gio]="gio-2.0 gio-unix-2.0"
     [xkbcommon]="xkbcommon"
+    [qt6]="Qt6Gui Qt6Core"
+)
+
+# Compiler flags a library group needs on top of CXXFLAGS_FIXED. Qt is built with
+# -reduce-relocations, so code linking it must be position independent: without
+# -fPIC the link fails.
+declare -A GROUP_CXXFLAGS=(
+    [qt6]="-fPIC -pthread"
 )
 
 # The flags the committed binaries were built with (commit ac3186087: C++20,
@@ -122,14 +142,26 @@ modules_of() {
     return 0
 }
 
+group_flags_of() {
+    local entry lib
+    entry="$(entry_of "$1")" || return 1
+    lib="${entry##*:}"
+    [[ -n "$lib" ]] && printf '%s' "${GROUP_CXXFLAGS[$lib]:-}"
+    return 0
+}
+
 src_of() { printf '%s/%s/%s.cpp' "$II_DIR" "$(rel_dir "$1")" "$1"; }
 out_root() { printf '%s' "${OUT_DIR:-$II_DIR}"; }
 bin_of() { printf '%s/%s/%s' "$(out_root)" "$(rel_dir "$1")" "$1"; }
 stamp_of() { printf '%s/%s/.%s.stamp' "$(out_root)" "$(rel_dir "$1")" "$1"; }
 
-# The recipe, written out the way it is hashed: what changes the binary.
+# The recipe, written out the way it is hashed: what changes the binary. Group
+# flags are appended only when there are some, so the helpers without any keep
+# the hashes their stamps already hold.
 recipe_of() {
-    printf 'c++ %s | pkg-config %s\n' "${CXXFLAGS_FIXED[*]}" "$(modules_of "$1")"
+    local extra
+    extra="$(group_flags_of "$1")"
+    printf 'c++ %s | pkg-config %s\n' "${CXXFLAGS_FIXED[*]}${extra:+ $extra}" "$(modules_of "$1")"
 }
 
 # Hash of the source plus the recipe. Sources are single files with no local
@@ -299,6 +331,8 @@ build_one() {
         # shellcheck disable=SC2086,SC2162 # module names are a word list on purpose
         read -a libs <<<"$("$PKG_CONFIG_BIN" --cflags --libs $mods)" || return 1
     fi
+    local -a extra=()
+    read -ra extra <<<"$(group_flags_of "$name")"
     mkdir -p "$(dirname "$bin")" || return 1
     # The source is copied first, and the copy is both what gets compiled and
     # what gets hashed: an edit during the compile then shows up as `stale`
@@ -312,7 +346,7 @@ build_one() {
     # Into a temporary file and then renamed: the helper is usually running, and
     # writing over a running executable is ETXTBSY. A failed compile never
     # touches the binary in place.
-    if ! "$CXX_BIN" "${CXXFLAGS_FIXED[@]}" -o "$tmp" "$snap/$name.cpp" "${libs[@]}"; then
+    if ! "$CXX_BIN" "${CXXFLAGS_FIXED[@]}" "${extra[@]}" -o "$tmp" "$snap/$name.cpp" "${libs[@]}"; then
         printf 'cpp-helpers: %s failed to compile\n' "$name" >&2
         return 1
     fi

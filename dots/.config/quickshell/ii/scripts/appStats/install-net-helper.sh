@@ -12,9 +12,10 @@
 # runs at all unless the sampler starts it. Only the wheel group may execute it, since
 # it can see every user's per-process traffic.
 #
-# It is not one of rust-helpers.sh's helpers on purpose: those are rebuilt by the
-# updater without asking, and this one cannot be reinstalled without a password.
-# Replacing the file drops its capabilities, so every rebuild goes through here.
+# Replacing the file drops its capabilities, so every rebuild goes through here:
+# rust-helpers.sh lists it and its `build` runs this script, and so does the
+# updater's helper rebuild, which asks first. Each install stamps the build for
+# rust-helpers.sh, so its status also covers a run of this script by hand.
 set -euo pipefail
 
 DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
@@ -59,6 +60,7 @@ install)
     "${SUDO[@]}" sh -c "install -d -o root -g root -m 0755 '$(dirname "$DEST")' \
         && install -o root -g wheel -m 0750 '$SRC/target/release/app_stats_net' '$DEST' \
         && setcap '$CAPS' '$DEST'"
+    bash "$DIR/../rust-helpers.sh" stamp app_stats_net
     status
     echo "The sampler picks it up the next time it starts (reopen App usage, or toggle network data)."
     ;;
