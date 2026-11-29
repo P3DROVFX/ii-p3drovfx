@@ -83,7 +83,8 @@ Item {
                 anchors.fill: parent
                 radius: width / 2
                 visible: false
-                layer.enabled: avatar.status === Image.Ready
+                // Not "=== Ready": a scale change reloads the image, and dropping the layer then segfaults Qt.
+                layer.enabled: avatar.status !== Image.Null
             }
 
             MultiEffect {

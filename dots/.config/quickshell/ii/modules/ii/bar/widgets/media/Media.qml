@@ -109,7 +109,8 @@ Item {
                 sourceSize.width: width
                 sourceSize.height: height
 
-                layer.enabled: root.hasTrack && artworkEnabled && root.artSource !== "" && status === Image.Ready
+                // Not "=== Ready": a scale change reloads the image, and dropping the layer then segfaults Qt.
+                layer.enabled: root.hasTrack && artworkEnabled && root.artSource !== "" && status !== Image.Null
                 layer.effect: OpacityMask {
                     maskSource: Rectangle {
                         width: artworkItem.width

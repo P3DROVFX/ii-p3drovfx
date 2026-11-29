@@ -615,7 +615,8 @@ Item {
                                 visible: false
                             }
 
-                            layer.enabled: (artImgA.visible && artImgA.status === Image.Ready)
+                            // Not "=== Ready": a scale change reloads the image, and dropping the layer then segfaults Qt.
+                            layer.enabled: (artImgA.visible && artImgA.status !== Image.Null)
                                 || (artImgB.visible && artImgB.status === Image.Ready)
                             layer.effect: OpacityMask {
                                 maskSource: artMask
@@ -941,7 +942,8 @@ Item {
                             visible: false
                         }
 
-                        layer.enabled: vertArtImg.visible && vertArtImg.status === Image.Ready
+                        // Not "=== Ready": a scale change reloads the image, and dropping the layer then segfaults Qt.
+                        layer.enabled: vertArtImg.visible && vertArtImg.status !== Image.Null
                         layer.effect: OpacityMask {
                             maskSource: vertArtMask
                         }

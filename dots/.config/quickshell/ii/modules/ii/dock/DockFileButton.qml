@@ -318,7 +318,8 @@ DockButton {
                 cache: true
                 sourceSize: Qt.size(root.buttonSize * 2, root.buttonSize * 2)
 
-                layer.enabled: root.isImage && thumbnailImage.status === Image.Ready
+                // Not "=== Ready": a scale change reloads the image, and dropping the layer then segfaults Qt.
+                layer.enabled: root.isImage && thumbnailImage.status !== Image.Null
                 layer.effect: OpacityMask {
                     maskSource: Rectangle {
                         width: thumbnailImage.width

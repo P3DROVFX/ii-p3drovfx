@@ -349,7 +349,8 @@ Item {
                 anchors.fill: parent
                 radius: width / 2
                 visible: false
-                layer.enabled: coverImage.status === Image.Ready
+                // Not "=== Ready": a scale change reloads the image, and dropping the layer then segfaults Qt.
+                layer.enabled: coverImage.status !== Image.Null
             }
 
             MultiEffect {

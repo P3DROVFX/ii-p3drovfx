@@ -948,7 +948,8 @@ Item {
                     cache: false
                     asynchronous: true
                     visible: !wallpaperArea.isBannerAnimated
-                    layer.enabled: visible && status === Image.Ready
+                    // Not "=== Ready": a scale change reloads the image, and dropping the layer then segfaults Qt.
+                    layer.enabled: visible && status !== Image.Null
                     layer.effect: OpacityMask {
                         maskSource: imageMask
                     }

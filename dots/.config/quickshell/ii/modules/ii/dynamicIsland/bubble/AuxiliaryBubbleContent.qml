@@ -715,7 +715,8 @@ Item {
                 height: discord.avatarSize
                 radius: width / 2
                 visible: false
-                layer.enabled: speakerImage.status === Image.Ready
+                // Not "=== Ready": a scale change reloads the image, and dropping the layer then segfaults Qt.
+                layer.enabled: speakerImage.status !== Image.Null
             }
 
             MultiEffect {

@@ -93,7 +93,8 @@ MediaWidgetBase {
                 sourceSize.width: root.badgeSize * 2
                 sourceSize.height: root.badgeSize * 2
 
-                layer.enabled: visible && status === Image.Ready
+                // Not "=== Ready": a scale change reloads the image, and dropping the layer then segfaults Qt.
+                layer.enabled: visible && status !== Image.Null
                 layer.effect: OpacityMask {
                     maskSource: MaterialShape {
                         width: artBadge.width
