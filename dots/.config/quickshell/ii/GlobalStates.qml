@@ -120,9 +120,35 @@ Singleton {
     /// A reminder the Reminders tab should open in its editor, consumed on arrival.
     property string reminderToOpen: ""
 
+    /// Standalone Clock app (apps/clock.qml). Runs in its own qs -p process so closing it
+    /// returns 100% of its memory to the OS while alarms/timers keep running in the shell.
     function openClockApp(tab = ""): void {
-        root.clockAppPendingTab = String(tab ?? "");
-        root.clockAppOpen = true;
+        if (!(Config.options?.clockApp?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/clock.qml");
+        const cleanTab = String(tab ?? "").trim();
+        const floating = Config.options?.clockApp?.openFloating ?? true;
+        const launchScript = floating
+            ? "hyprctl dispatch \"hl.dsp.exec_cmd(\\\"[float; center] env II_CLOCK_INITIAL_TAB=$TAB qs -p $ENTRY\\\")\" 2>/dev/null | grep -qi '^ok' || hyprctl dispatch exec \"[float; center] env II_CLOCK_INITIAL_TAB=$TAB qs -p $ENTRY\" 2>/dev/null | grep -qi '^ok' || II_CLOCK_INITIAL_TAB=\"$TAB\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null"
+            : "II_CLOCK_INITIAL_TAB=\"$TAB\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; TAB=\"$2\"; qs -p \"$ENTRY\" ipc call clock open \"$TAB\" >/dev/null 2>&1 || { " + launchScript + "; }",
+            "--", entry, cleanTab
+        ]);
+    }
+
+    function closeClockApp(): void {
+        Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/clock.qml"), "ipc", "call", "clock", "quit"]);
+    }
+
+    function toggleClockApp(): void {
+        const entry = Quickshell.shellPath("apps/clock.qml");
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; qs -p \"$ENTRY\" ipc call clock quit >/dev/null 2>&1 || qs -c ii ipc call clock open >/dev/null 2>&1",
+            "--", entry
+        ]);
     }
 
     /// The EasyEffects app window, built on demand like the clock app.
@@ -2372,6 +2398,48 @@ Singleton {
         name: "calendarOpen"
         description: "Opens the standalone Calendar app"
         onPressed: root.openCalendarApp("")
+    }
+
+    IpcHandler {
+        target: "clock"
+
+        function open(): void {
+            root.openClockApp("");
+        }
+
+        function openTab(tab: string): void {
+            root.openClockApp(String(tab ?? ""));
+        }
+
+        function close(): void {
+            root.closeClockApp();
+        }
+
+        function quit(): void {
+            root.closeClockApp();
+        }
+
+        function toggle(): void {
+            root.toggleClockApp();
+        }
+    }
+
+    GlobalShortcut {
+        name: "clockOpen"
+        description: "Opens the standalone Clock app"
+        onPressed: root.openClockApp("")
+    }
+
+    GlobalShortcut {
+        name: "clockToggle"
+        description: "Toggles the standalone Clock app"
+        onPressed: root.toggleClockApp()
+    }
+
+    GlobalShortcut {
+        name: "clockClose"
+        description: "Closes the standalone Clock app"
+        onPressed: root.closeClockApp()
     }
 
     IpcHandler {

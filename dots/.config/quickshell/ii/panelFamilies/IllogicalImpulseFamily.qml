@@ -109,12 +109,6 @@ Scope {
         panelUrl: Qt.resolvedUrl("../modules/ii/notes/NotesApp.qml")
     }
     PanelUrlLoader {
-        // Same shape as the notes app: the Scope holds the keybind and IPC target, the
-        // window is built only while the clock app is open.
-        extraCondition: Config.options.clockApp?.enable ?? true
-        panelUrl: Qt.resolvedUrl("../modules/ii/clock/ClockApp.qml")
-    }
-    PanelUrlLoader {
         // Always loaded: its keybinds and IPC switch presets even with the app off; the
         // window inside is gated on the app setting and built only while it is open.
         panelUrl: Qt.resolvedUrl("../modules/ii/easyEffects/EasyEffectsApp.qml")

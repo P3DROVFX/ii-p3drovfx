@@ -212,6 +212,47 @@ ContentPage {
         icon: "apps"
 
         HyprToggle {
+            readonly property string clockBindId: HyprlandBinds.bindId(["SUPER", "ALT"], "T")
+            readonly property var clockBindRow: HyprlandBinds.effective.find(row => row.kind === "bind"
+                && (String(row.action ?? "").includes("quickshell:clockOpen")
+                    || String(row.action ?? "").includes("quickshell:clockToggle"))) ?? null
+            readonly property string activeKeyLabel: {
+                if (!clockBindRow)
+                    return "Super + Alt + T";
+                const mods = Array.from(clockBindRow.mods ?? []).map(m => m.charAt(0) + m.slice(1).toLowerCase());
+                return mods.concat([String(clockBindRow.key ?? "").toUpperCase()]).filter(Boolean).join(" + ");
+            }
+
+            buttonIcon: "alarm"
+            text: Translation.tr("Open Clock shortcut")
+            alwaysExplain: true
+            badgeText: clockBindRow ? activeKeyLabel : ""
+            textOn: Translation.tr("Bound to %1 in custom/keybinds.lua. Click Apply in the corner to save.").arg(activeKeyLabel)
+            textOff: Translation.tr("One-click bind for Super + Alt + T to open the standalone Clock app.")
+            switchOn: clockBindRow !== null
+            onRequested: wanted => {
+                if (wanted) {
+                    HyprlandBinds.saveBind(
+                        clockBindId,
+                        "SUPER + ALT + T",
+                        HyprlandBinds.buildAction("global", "quickshell:clockOpen"),
+                        { description: "Shell: Open Clock" }
+                    );
+                } else {
+                    const existing = clockBindRow;
+                    if (!existing)
+                        return;
+                    const id = existing.id || HyprlandBinds.bindId(existing.mods ?? [], existing.key ?? "");
+                    if (HyprlandBinds.managedBind(id)) {
+                        HyprlandBinds.removeBind(id);
+                    } else {
+                        HyprlandBinds.releaseOnly(id, HyprlandBinds.comboSource(existing.mods ?? [], existing.key ?? ""));
+                    }
+                }
+            }
+        }
+
+        HyprToggle {
             readonly property string emailBindId: HyprlandBinds.bindId(["SUPER", "ALT"], "M")
             readonly property var emailBindRow: HyprlandBinds.effective.find(row => row.kind === "bind"
                 && String(row.action ?? "").includes("quickshell:emailOpen")) ?? null

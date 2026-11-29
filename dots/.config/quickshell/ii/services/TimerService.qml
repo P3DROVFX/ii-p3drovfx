@@ -434,4 +434,18 @@ Singleton {
     function stopwatchRecordLap() {
         Persistent.states.timer.stopwatch.laps = Array.from(Persistent.states.timer.stopwatch.laps ?? []).concat([stopwatchTime]);
     }
+
+    IpcHandler {
+        target: "timerService"
+
+        function callJson(payload: string): void {
+            let parsed = null;
+            try { parsed = JSON.parse(String(payload ?? "")); } catch (e) { return; }
+            const method = String(parsed?.m ?? "");
+            const args = Array.isArray(parsed?.a) ? parsed.a : [];
+            const fn = root[method];
+            if (typeof fn === "function")
+                fn.apply(root, args);
+        }
+    }
 }

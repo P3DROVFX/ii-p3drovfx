@@ -15,6 +15,7 @@ Singleton {
     // Panels: none of them exist in an app.
     property bool cheatsheetOpen: false
     property bool clockAppOpen: false
+    property string clockAppPendingTab: ""
     property bool healthAppOpen: false
     property bool islandDashboardOpen: false
     property bool modesOpen: false

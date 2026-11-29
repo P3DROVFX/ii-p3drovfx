@@ -1,0 +1,564 @@
+# Expressive File Manager — Architecture & Implementation Roadmap
+
+> **Target App:** Standalone Shell App (`apps/filemanager.qml` + `apps/filemanager/`)
+> **Design Source of Truth:** `/home/pedro/Projects/Expressive File Manager` (React/Tailwind prototype)
+> **Design Language Reference:** `docs/design/material3-expressive.md` & `docs/design/settings-expressive.md`
+> **Standalone Runtime Reference:** `apps/README.md`, `apps/files.qml`, `apps/email.qml`, `apps/gallery.qml`, `DOC.md`
+> **Note:** This document is the **engineering roadmap and technical specification** for multi-session implementation. User/operator documentation belongs separately in `apps/filemanager/README.md` (created in Phase 10).
+
+---
+
+## ⚠️ MANDATORY PREAMBLE — READ BEFORE WRITING ANY CODE
+
+Every agent working on any phase of this roadmap **MUST** follow these six non-negotiable laws:
+
+1. **Pixel-Faithful Prototype Fidelity (Never Invent Alternative Designs):**
+   - The visual design, layout proportions, surface ladder, corner radii, typography voices, shapes, animations, and micro-interactions **MUST** faithfully match `/home/pedro/Projects/Expressive File Manager`.
+   - Before implementing any component or screen, read the corresponding prototype `.tsx` file in `/home/pedro/Projects/Expressive File Manager/src/` and match its structure, spacing, state transitions, and visual hierarchy.
+   - **Never** invent different layouts, add borders (`border.width` is forbidden by M3E except the sanctioned dashed unselected chip/card), nest cards, or deviate from the prototype's visual language.
+   - All colors, radii, fonts, and motion curves **MUST** bind live to `Appearance` (`colors.json` via matugen) and `FileManagerStyle.qml` — never hardcode hex values from `index.css`.
+
+2. **Zero Hardcoding / Zero Fake Data:**
+   - The web prototype uses hardcoded mock trees, fake user names (`lucas`), fake drives, simulated transfers, and seeded Git/GitHub data. **NONE of that may be copied as static data.**
+   - Every directory entry, file size, timestamp, thumbnail, EXIF/media tag, mount point, drive health, transfer speed/ETA, Trash item, XDG recent file, Git commit/branch/diff, and GitHub PR/CI/contribution heatmap **MUST** come from real Linux, Hyprland, XDG, Git, and GitHub backends.
+   - When an optional backend is unavailable (e.g., `gh` CLI not authenticated, no phone connected, no SMART permissions, no cloud mount), render a clean, honest empty/disconnected/setup state — never fake placeholder numbers.
+
+3. **Strict Honesty & Evidence-Before-Assertions:**
+   - **Never** claim a phase, module, or feature is finished if parts are stubbed, mocked, unverified, or left as TODOs.
+   - Every completed phase must be verified by running `qs -p ~/.config/quickshell/ii/apps/filemanager.qml`, checking stdout/stderr for **0 QML warnings/errors**, testing IPC (`open`/`quit`), visually verifying against the prototype, and measuring RAM (`/proc/<pid>/smaps_rollup` `Pss` & `Pss_Anon`) and child processes (`pgrep -P <pid>`).
+   - If you hit a platform or tool limitation, report it clearly and stop — do not fake completion.
+
+4. **Widget-First Modularization (Shell Widgets First, App as Assembly Layer):**
+   - `apps/filemanager.qml` and `apps/filemanager/` exist to **assemble reusable widgets and domain views**, not to duplicate generic UI primitives.
+   - **Always** reuse existing widgets from `modules/common/widgets/` (imported as `qs.modules.common.widgets` via the `apps/` symlink).
+   - Whenever a generic M3E component from the prototype does not exist in `modules/common/widgets/` (e.g., M3E split-track slider, wavy progress bar/ring, multi-group context menu, toast snackbar, collapsible grouped rail), **create it in `modules/common/widgets/`** so the entire shell and other standalone apps can reuse it.
+   - Any widget created in `modules/common/widgets/` that is used by standalone apps **MUST NOT** import shell-only services (`qs.services.*` other than `Translation`) or shell-only singletons (`Persistent`, `LocalPreferences`, `HyprlandData`), otherwise it will fail or pull the shell into `apps/`.
+
+5. **Hard RAM Ceiling: 400–500 MB PSS Maximum (Never Exceed):**
+   - Baseline Quickshell/Qt6 + fonts + GPU drivers + `MaterialShape` canvases consume an unavoidable floor (~80–110 MB PSS). Our strict engineering target is **95–220 MB PSS in typical use** and **strictly under 400–500 MB PSS worst-case** (large image folders, split-pane, Git repos, active transfers).
+   - Closing the window **MUST** call `Qt.quit()` so **100% of RAM is returned to the OS** (`0` bytes retained in the main shell).
+   - Follow every memory-control rule in [Section 1: Memory & Performance Architecture](#1-memory--performance-architecture).
+
+6. **Repository Safety (`DOC.md`):**
+   - `~/.config/quickshell/ii` is a symlink to the live git working tree.
+   - **NEVER** run destructive git commands (`git restore`, `git checkout --`, `git reset --hard`, `git clean`).
+   - App-owned preferences and state **MUST** be stored in `${Directories.appsState}/filemanager.json` — never in the shell's `config.json`.
+   - QV4 does **not** support logical assignment operators (`??=`, `||=`, `&&=`); always use explicit `if` statements.
+
+---
+
+## 1. Memory & Performance Architecture (400–500 MB Hard Cap)
+
+### 1.1 RAM Budget Breakdown
+
+| Workload State | Target PSS | Hard Cap PSS | Max Child Procs (Idle) |
+|---|---:|---:|---:|
+| Idle on `Home` | 110–150 MB | 220 MB | 0 |
+| Browsing `/usr/bin` (3,000+ entries) | 120–160 MB | 240 MB | 0 |
+| Browsing `Pictures` (500+ images, Grid View) | 160–260 MB | 380 MB | 0 |
+| Split-Pane + Details Panel + Active Transfers | 200–320 MB | 450 MB | 1 (transfer worker) |
+| Git Repositories (Commits graph + Diffs) | 150–240 MB | 360 MB | 0 |
+| **Absolute Worst-Case Peak** | **< 350 MB** | **500 MB** | **≤ 2 transient** |
+| **After Window Close (`Qt.quit()`)** | **0 MB** | **0 MB** | **0** |
+
+### 1.2 Mandatory Engineering Rules to Control RAM
+
+1. **Process Isolation (`apps/` Runtime):**
+   - Run exclusively via `qs -p ~/.config/quickshell/ii/apps/filemanager.qml`.
+   - **Never** symlink the shell's `services/` directory into `apps/`. Write slim, self-contained app services in `apps/services/`.
+   - Keep `apps/modules/common/Config.qml` `sections` minimal (only add paths actually read by reused widgets).
+   - Keep `apps/modules/common/Appearance.qml` synced via `python3 scripts/apps/sync_app_appearance.py`.
+
+2. **Strict Virtualization for All Lists & Grids:**
+   - **Always** use `GridView` / `ListView` for directory entries, search results, Trash, Recent, Starred, Git commits, Branches, Changes, and PRs.
+   - **Never** use `Repeater` inside a `Flickable` for unbounded or folder-sized collections.
+   - Tune `cacheBuffer` conservatively (`~320–480 px`, roughly 2–3 rows above/below viewport) and set `reuseItems: true` where delegates have uniform structure.
+
+3. **Aggressive Lazy Loading & Unloading Previous Pages:**
+   - **Active-Page-Only Mounting:** `Home`, `ReposView`, and `FolderView` live behind `Loader`s. Switching from `Home` → `FolderView` or `FolderView` → `ReposView` **destroys** the previous page's QML subtree (or unloads via `RetainedLoader` with a short `retentionMs: 10000` only if under memory pressure; default to immediate unload for heavy views like `Home` with 17 cards and `ReposView`).
+   - **Background Tabs Unload Their Views:** Multi-tab state (`history`, `idx`, `scrollY`, `sel`, `view`, `tile`, `sort`, `dir`, `filter`, `query`) is stored as lightweight plain JS objects in `FileManagerStore`. Only the **active tab** instantiates `Panes` + `FolderView`/`Home`/`ReposView`. Switching tabs tears down the previous tab's delegates and restores the target tab's scroll position.
+   - **Secondary Surfaces On-Demand:**
+     - `DetailsPanel` content (`ItemDetails`, `MultiDetails`, `DiskDetails`, `FolderDetails`, `RepoDetails`, etc.) is hosted in a `Loader` with `active: root.detailsVisible` (unloaded immediately after its close slide animation finishes).
+     - `RegisterSheet` ("Track a project") is loaded only while `sheetOpen` is true and destroyed after closing.
+     - Inline video preview (`QtMultimedia` / `MediaPlayer`) is **never** loaded on startup — load it via `Loader` **only** when the user explicitly clicks Play on a video in `DetailsPanel`, and destroy it on pause/deselect/close.
+     - Context menus (`M3EGroupedMenu`) are instantiated on open and destroyed on close.
+   - **Prompt Garbage Collection:** Mirror `apps/gallery.qml` with a debounced `gcTimer` (280 ms) triggered after tab switches, page changes, closing `DetailsPanel`, closing `RegisterSheet`, and finishing heavy folder transitions to promptly reclaim destroyed QML subtrees and image textures.
+
+4. **Thumbnail & GPU Texture Discipline (Biggest RAM Risk):**
+   - **Never** bind `Image { source: fullPath }` without `sourceSize`! Full-res photos (12–48 MP) consume 50–200 MB of uncompressed RGBA texture RAM **each**.
+   - **Quantized `sourceSize` Buckets:** Because `TileSlider` smoothly resizes tiles from `88 px` to `240 px`, binding `sourceSize` directly to `pane.tile` would re-decode every visible image on every pixel of slider drag. Instead, quantize `sourceSize` to discrete buckets:
+     - `tile <= 128` → `128×128`
+     - `tile <= 192` → `256×256`
+     - `tile > 192` → `320×320`
+     - `DetailsPanel` preview → `512×512` (normal) / `960×960` (enlarged `wide` mode).
+   - Always set `asynchronous: true` and `cache: false` on large previews (and `mipmap: false` unless needed).
+   - Prefer **freedesktop.org disk thumbnails** (`~/.cache/thumbnails/{normal,large}/<md5>.png`) generated out-of-process by a bounded helper worker (using `ffmpegthumbnailer` for video, `PIL`/`gdk-pixbuf`/`vipsthumbnail` for images, `pdftoppm` for PDFs if enabled) with a concurrency cap of 2–3 workers and cancellation when navigating away.
+
+5. **Zero Per-Delegate FBOs / Shaders / Canvases:**
+   - **NEVER** put `layer.enabled: true`, `layer.samples`, `OpacityMask` (Qt5Compat leaks window refs!), or `MultiEffect` blur inside `GridView`/`ListView` delegates.
+   - For rounded thumbnails in delegates, use lightweight `MultiEffect` **only** if a single shared mask is proven cheap, OR prefer a lightweight rounded-corner shader / `ClippingRectangle` (`Quickshell.Widgets.ClippingRectangle`) which clips without multi-pass FBO bloat. Verify PSS delta with 500 visible images.
+   - **Canvas (`MaterialShape`) Budget:** Each `Canvas` allocates a backing store. Never put a `MaterialShape` `Canvas` inside every `GridView`/`ListView` delegate. Reserve `MaterialShape` / `CachedShapeCanvas` for bounded UI chrome (Sidebar brand, Details panel `InfoRows`, Empty states, `TransferDeck`, `RepoCard` icons, `FAB`, and **only the currently selected/hovered** tile's checkmark badge via `Loader` or `Shape` vector `QtQuick.Shapes`).
+
+6. **Subprocess, Polling & Animation Hygiene:**
+   - **Zero idle polling:** Never run `setInterval`/QML `Timer` loops when idle or hidden. Gate all animations and periodic refreshes on `root.visible && root.active`.
+   - **Explicit timeouts & bounded output:** Every Python/`git`/`gh`/`gio` subprocess must enforce a timeout (10–30 s) and cap output (e.g., `git log -n 100` paginated, depth-1 `du` with timeout).
+   - **Zero orphans:** Kill any active child process in `Component.onDestruction` / `onClosing` before `Qt.quit()`.
+
+### 1.3 Verification Measurement Protocol (Run After Every Phase)
+
+```bash
+# 1. Launch app and log all warnings/errors
+qs -p ~/.config/quickshell/ii/apps/filemanager.qml 2>&1 | tee /tmp/fm-run.log &
+FM_PID=$!
+
+# 2. Measure PSS, Pss_Anon, and child processes
+awk '/^(Pss|Pss_Anon|Rss):/' /proc/$FM_PID/smaps_rollup
+echo "Children: $(pgrep -P $FM_PID | wc -l)"
+
+# 3. Test IPC reuse and clean exit
+qs -p ~/.config/quickshell/ii/apps/filemanager.qml ipc call filemanager open ~/Pictures
+qs -p ~/.config/quickshell/ii/apps/filemanager.qml ipc call filemanager quit
+```
+
+---
+
+## 2. Widget Reuse Matrix (`modules/common/widgets/`)
+
+The File Manager is built by composing shared shell widgets. Before creating any new file, check this matrix:
+
+### 2.1 Existing Shell Widgets to Reuse Directly
+
+| Prototype Element | Existing Widget (`modules/common/widgets/`) | Notes |
+|---|---|---|
+| `Icon` | `MaterialSymbol.qml` | Supports `fill`, `iconSize`, `color`, variable font axes |
+| `Shape` | `MaterialShape.qml` / `CachedShapeCanvas.qml` | Prefer `CachedShapeCanvas` / `QtQuick.Shapes` for static shapes |
+| `ShapeIcon` | `MaterialShapeWrappedMaterialSymbol.qml` | Verify no shell-only imports; wrap cleanly |
+| `Button` / `IconButton` | `RippleButton.qml`, `RippleButtonWithIcon.qml`, `RippleButtonWithShape.qml` | Standard M3E press/hover/ripple behavior |
+| `Switch` | `StyledSwitch.qml` | Supports custom track/thumb colors for card harmony |
+| `FAB` | `FloatingActionButton.qml` | Hover-expanding M3E FAB (Clock/Cheatsheet pattern) |
+| `SplitButton` | `SplitButton.qml` | Check if it matches prototype's `primary`/`tonal` split with rotating chevron; extend if needed |
+| `Toolbar` / `Breadcrumb` | `Toolbar.qml`, `AddressBreadcrumb.qml`, `AddressBar.qml` | Inspect and reuse/extend for `ShapeIcon` root + inline edit mode |
+| `Text` / `Input` | `StyledText.qml`, `StyledTextInput.qml`, `ToolbarTextField.qml` | Supports variable axes (`font.variableAxes`) |
+| `Scroll` / `Touchpad` | `StyledFlickable.qml`, `StyledListView.qml`, `StyledScrollBar.qml`, `TouchpadScrollHandler.qml` | Kinetic scrolling & touchpad momentum |
+| `Scale` / `Responsive` | `ScreenFitScale.qml` | Auto-scales on small screens (`1366×768`, 1.25x fractional scaling) |
+| `Loaders` / `Motion` | `RetainedLoader.qml`, `FadeLoader.qml`, `StaggeredEntrance.qml` | Lazy mount + one-shot staggered entrances |
+| `Clip` / `Shadows` | `CornerCutouts.qml`, `MaskMultiEffect.qml`, `StyledDropShadow.qml`, `StyledRectangularShadow.qml`, `DashedBorder.qml` | Never use Qt5Compat `OpacityMask` |
+| `Thumbnails` | `ThumbnailImage.qml` | Inspect for `sourceSize` and async loading compatibility |
+
+### 2.2 New Reusable Widgets to Create in `modules/common/widgets/`
+
+Create these in `modules/common/widgets/` (with **zero** shell-service dependencies) so other apps (`email`, `calendar`, `gallery`, `clock`, `settings`) can share them:
+
+| New Widget | Purpose & Prototype Reference |
+|---|---|
+| `M3ECollapsibleRail.qml` + `M3ERailGroup.qml` + `M3ERailItem.qml` | Generalizes `ClockRail`/`ClockRailItem` into a reusable collapsible sidebar with expandable sections, dynamic notch radii (`BIG=23`, `SMALL=6`), usage bars, badges, trailing actions, and drag-over drop targets (`Sidebar.tsx`). |
+| `M3EGroupedMenu.qml` | Multi-group stacked rounded context/dropdown menu (`22px` outer / `8px` inner radii, `3px` group gap, `menu-in` reveal, icons, checkmarks, shortcut hints, danger hover, `Esc`/click-outside/wheel dismiss) (`menu.tsx`). |
+| `M3EWavyProgressBar.qml` | M3E linear wavy progress bar: continuous sine wave whose amplitude animates to `0` when paused, split remaining track + end dot, animated phase only while `running: true` (`ui.tsx:WavyBar`). |
+| `M3EWavyProgressRing.qml` | M3E circular wavy progress ring with rounded caps, track gap, and configurable waves/amplitude (`ui.tsx:WavyRing`; can harmonize with `ClockProgressRing.qml`). |
+| `M3ESplitTrackSlider.qml` | M3E expressive slider with thick split tracks (`primary` left / `secondaryContainer` right), tall vertical pill handle that narrows on drag, wheel support, and floating value badge (`FolderView.tsx:TileSlider`). |
+| `M3EChip.qml` | Dashed-outline unselected pill (`rounded-full`) that morphs into a filled `secondaryContainer` rounded-rect (`10px`) when selected, supporting leading icon/checkmark/color dot + trailing count (`ui.tsx:Chip`). |
+| `M3ESnackbar.qml` | Floating bottom toast (`inverseSurface`/`inverseOnSurface`) with icon, truncated text, optional Undo pill button, close button, and 4.2 s auto-dismiss (`Snackbar.tsx`). |
+| `M3ESideSheetSlot.qml` | Push-layout animated side sheet host (animates slot width while inner sheet stays fixed-width pinned right, unloading content via `Loader` after closing; generalizes `ClockSidePanel.qml`). |
+| `M3EEmptyState.qml` | Expressive `MaterialShape` + icon + display title + subtitle + optional primary CTA button (`FolderView.tsx:Empty`, `Repos.tsx:ChangesTab`). |
+
+---
+
+## 3. Prototype-to-Shell Architecture Map
+
+```
+apps/
+├── filemanager.qml                       # Entrypoint: ApplicationWindow, IpcHandler("filemanager"), layout frame, gcTimer
+├── services/
+│   ├── FileManagerService.qml            # Slim FS, mounts, trash, thumbnails, file ops bridge
+│   ├── TransferService.qml               # Async copy/move queue with pause/resume/cancel/ETA
+│   └── GitService.qml                    # Slim local git + gh CLI bridge (lazy, only active when Git/Repos used)
+└── filemanager/
+    ├── README.md                         # Operator & user docs (Phase 10)
+    ├── FileManagerStyle.qml              # Singleton: Appearance tokens + harmonized hues (blue/amber/rose/violet) + typography axes
+    ├── FileManagerStore.qml              # App state: tabs, panes, history, selection, clipboard, details mode, home blocks, persistence
+    ├── chrome/
+    │   ├── FileManagerSidebar.qml        # Brand header, collapsible rail sections, TransferDeck, pinned Trash
+    │   ├── TransferDeck.qml              # Stacked transfer progress card + collapsed WavyRing
+    │   ├── FileManagerTabBar.qml         # Inverted-corner tabs, + button, Split toggle, morphing Close button
+    │   └── FileManagerToolbar.qml        # NavGroup, Breadcrumb, SearchBox, Actions, inline More pill, SplitButtons, Details toggle
+    ├── views/
+    │   ├── PanesHost.qml                 # Single / Dual-pane layout, swap button, per-pane split header
+    │   ├── FolderView.qml                # Header + TileSlider + FilterChips + Virtualized GridView/ListView + Marquee + SelectionBar + FAB
+    │   ├── FileTileDelegate.qml          # Grid tile + FolderArt + Thumb + Corner pills + Badges + Inline Rename
+    │   ├── FileListDelegate.qml          # List row + Sticky sortable header + Date group headers
+    │   └── FolderArt.qml                 # Layered folder icon with peeking thumbnails & 3D drop-open tilt
+    ├── details/
+    │   ├── DetailsPanel.qml              # Push side sheet host + header (wide toggle, pin/auto/off, close)
+    │   ├── DetailsCommon.qml             # InfoRows, SectionTitle, Composition bar, Ranked bars, GitBanner
+    │   ├── ItemDetails.qml               # Single file/folder preview (image zoom, lazy video player, metadata, tags)
+    │   ├── MultiDetails.qml              # Fanned 3-card stack, count digits, composition, bulk actions
+    │   ├── DiskDetails.qml               # WavyRing gauge, Used/Free cards, Ranked folders, Hardware/SMART InfoRows
+    │   ├── FolderCollectionDetails.qml   # FolderDetails, CollectionDetails (Recent/Starred), TrashDetails
+    │   ├── HomeDetails.qml               # Total storage bar, live Activity timeline, Customize Home button
+    │   └── RepoDetails.qml               # Global Git overview & Selected Repo details (langs, contributors, CI, about)
+    ├── home/
+    │   ├── HomeView.qml                  # 12-col dense bento grid, Edit Mode bar, drag-to-reorder, S/M/L resize, hide/restore
+    │   ├── HomeHeroBlock.qml             # Welcome hero, ornaments, global search, quick nav pills
+    │   ├── HomeMediaBlocks.qml           # Phone frame, Multi-browse Gallery carousel, Memories card
+    │   ├── HomeStorageBlocks.qml         # Drives wavy rings, Recent timeline, Favorites tiles, Types waffle chart, Activity bars
+    │   ├── HomeUtilityBlocks.qml         # Continue, Cleanup, Quick actions, Cloud, Tags, Clipboard ticket, Trash card
+    │   └── HomeContribBlock.qml          # GitHub 53-week contribution heatmap + streaks + tooltip
+    └── repos/
+        ├── ReposView.qml                 # Host for Overview vs RepoPage + RegisterSheet side sheet
+        ├── ReposOverview.qml             # Header, Needs attention list, RepoCard grid, Latest commits feed
+        ├── RepoPage.qml                  # Repo header, branch dropdown, Fetch/Pull/Push bar, WavyBar op, 5 stats cards, Tab bar
+        ├── CommitsTab.qml                # Virtualized commit list with multi-lane branch/merge graph
+        ├── BranchesTab.qml               # Create branch form + diverging Behind/Ahead bars + Checkout/PR
+        ├── ChangesTab.qml                # Staged/Unstaged groups + sticky Commit Composer + clean tree empty state
+        ├── PRsTab.qml                    # Pull requests list with state tones, diff stats, comments, CI dot
+        └── RegisterSheet.qml             # Track-a-project side sheet (folder picker, git init / gh repo create)
+
+scripts/filemanager/
+├── fs_helper.py                          # Real FS ops, MIME/kind, XDG Trash, mounts/UDisks2/SMART, depth-1 du, tags, xbel
+├── thumb_helper.py                       # Bounded async freedesktop thumbnail generator (images, video, pdf)
+├── transfer_worker.py                    # Chunked async copy/move worker with JSON progress, speed, ETA, pause/resume/cancel
+└── git_helper.py                         # Real local git + gh CLI JSON wrapper (status, log, branches, diff, commit, push/pull/fetch, PRs, CI, contributions)
+```
+
+---
+
+## 4. Phased Implementation Roadmap (From Absolute Zero)
+
+> **Execution Strategy:** Implement **one phase (or sub-phase) per session**. Do not skip ahead. At the end of each phase, run the [Verification Measurement Protocol](#13-verification-measurement-protocol-run-after-every-phase), verify visual parity against the prototype, and confirm PSS is within budget before moving on.
+
+---
+
+### Phase 0 — Standalone App Skeleton, Design Tokens & Shell Integration
+
+**Goal:** Boot a clean, empty, live-themed File Manager window in its own `qs -p` process, fully wired into the shell's launcher, IPC, Settings, and Hyprland shortcuts, with ~90–105 MB PSS and 0 warnings.
+
+#### Deliverables
+1. **Entrypoint (`apps/filemanager.qml`):**
+   - Header pragmas matching `apps/files.qml` / `apps/email.qml` (`UseQApplication`, `QS_NO_RELOAD_POPUP=1`, `QT_QUICK_CONTROLS_STYLE=Basic`, `QT_QUICK_FLICKABLE_WHEEL_DECELERATION=10000`).
+   - `ApplicationWindow` with title `"File Manager"`, screen-relative default footprint (`Math.min(1600, Math.round((Screen.width || 1920) * 0.88))` × `Math.min(900, Math.round((Screen.height || 1080) * 0.84))`), `minimumWidth: 880`, `minimumHeight: 560`, `onClosing: Qt.quit()`.
+   - `IpcHandler { target: "filemanager" }` exposing:
+     - `open(path: string)` — focuses/raises window and navigates to `path` (or `"home"` if empty).
+     - `openTab(path: string)` — opens a new tab at `path`.
+     - `quit()` — calls `Qt.quit()`.
+   - Debounced `gcTimer` (280 ms) wired to view/tab transitions.
+   - Wrap content in `ScreenFitScale` when viewport is smaller than design dimensions.
+2. **Design Tokens Singleton (`apps/filemanager/FileManagerStyle.qml`):**
+   - Maps all surface ladder tokens from `Appearance`:
+     - `colSurface` (`m3background` / `colLayer0`), `colSurfaceLow` (`colLayer1`), `colSurfaceContainer` (`m3surfaceContainer`), `colSurfaceHigh` (`m3surfaceContainerHigh`), `colSurfaceHighest` (`m3surfaceContainerHighest`), `colLayer2` (+ Hover/Active).
+   - Harmonized semantic hue palette (`primary`, `secondary`, `tertiary`, `blue`, `amber`, `rose`, `violet`) providing `{ container, onContainer, accent }` pairs that **dynamically adapt to light/dark mode** and `Appearance.m3colors` (never static hex strings that break in light mode).
+   - Typography variable-axis presets matching `index.css` & `material3-expressive.md`:
+     - `axesRound` (`ROND: 100`), `axesDigits` (`wght: 760, wdth: 30, ROND: 100`), `axesDisplay` (`ROND: 100, wdth: 112`), `axesCondensed` (`wdth: 62`), `axesWide` (`wdth: 125`), `axesSlant` (`slnt: -10`), `axesCaption` (`wdth: 110, wght: 700`).
+   - Motion helpers bound to `Appearance.animation.*` and `Appearance.reducedMotion`.
+3. **App State & Persistence (`apps/filemanager/FileManagerStore.qml`):**
+   - Loads/saves JSON preferences atomically in `${Directories.appsState}/filemanager.json`: `railCollapsed`, `detailsMode` (`"pinned"|"auto"|"off"`), `showHidden`, `defaultView` (`"grid"|"list"`), `defaultTileSize` (`146`), `homeBlocks` (order/size/hidden), `trackedRepos` (paths), `starredPaths`, `fileTags`.
+   - Tab & Pane state model (`tabs[]`, `activeTabId`, `panes[]`, `activePaneIndex`, `history[]`, `idx`, `sel[]`, `anchor`, `sort`, `dir`, `filter`, `query`, `renamingId`, `clip`).
+4. **First-Class Shell Integration (No `.desktop` File):**
+   - `modules/common/Config.qml`: Add `fileManagerApp: JsonObject { property bool enable: true; property bool openFloating: true }`.
+   - `modules/common/ShellActionRegistry.qml`: Register `{ id: "filemanager", name: "File Manager", icon: "folder_open", category: "shell", searchable: true, enabled: () => Config.options.fileManagerApp?.enable ?? true }` + add `"filemanager"` to `appIds` + keywords (`files`, `file manager`, `explorer`, `folders`, `directories`).
+   - `GlobalStates.qml`: Add `openFileManagerApp(path = "")` (reuses running instance via `qs -p apps/filemanager.qml ipc call filemanager open <path>`; otherwise launches floating `[float; center]` via `hyprctl dispatch 'hl.dsp.exec_cmd(...)'` or tiling), IPC target `filemanager`, and `GlobalShortcut { name: "fileManagerOpen" }`.
+   - `modules/settings/configs/OverlaysConfig.qml`: Add `AppCard` with enable switch, **Floating / Tiling** chip, live shortcut display, **Set shortcut** link, and **Open** button.
+   - `modules/settings/configs/hyprland/ShortcutsTab.qml`: Add 1-click toggle to bind/unbind `Super + Alt + F` → `quickshell:fileManagerOpen` in `~/.config/hypr/custom/keybinds.lua`.
+
+**Exit Criteria:** App launches from Launcher, Settings `AppCard`, IPC, and `Super + Alt + F` in Floating & Tiling; reacts live to `colors.json` theme change; `0` warnings; PSS ≤ 115 MB; `0` children; `0` RAM retained after close.
+
+---
+
+### Phase 1 — Core Filesystem, Mounts, Trash & Metadata Backend
+
+**Goal:** Build the real Linux backend layer so no UI phase ever needs mock data.
+
+#### Deliverables
+1. **Filesystem Helper (`scripts/filemanager/fs_helper.py`) & `apps/services/FileManagerService.qml`:**
+   - **Directory Listing:** Fast JSON listing of a directory (name, path, isDir, size, mtime, hidden, symlink target, permissions, MIME-based `kind` matching all 14 prototype kinds: `folder`, `image`, `video`, `audio`, `pdf`, `doc`, `sheet`, `slides`, `code`, `archive`, `app`, `text`, `design`, `iso`, plus folder child count & up to 2 preview image paths for `FolderArt`).
+   - **Real Mounts & Storage (`list_roots`):** Enumerate real internal disks, external USB drives, MTP phones (`gvfs` / `mtp://`), network mounts (`smb://`, `sftp://`), and cloud mounts (`rclone` / `gvfs`) via `lsblk -J`, `findmnt -J`, and `gio mount -li`. Return real `total`, `used`, `fs`, `mount`, `model`, `type`, `removable`. Optional cached SMART health/temp (`smartctl` if readable without sudo prompt, else omit gracefully) and phone battery/connection (via `iiLink` / KDE Connect / `upower` if available).
+   - **Safe Eject:** `udisksctl unmount` + `udisksctl power-off` (or `gio mount -u`).
+   - **Real XDG Trash (`~/.local/share/Trash/`):** List trashed items parsing `.trashinfo` (`Path=` original location, `DeletionDate=`), move to trash (`gio trash`), restore to original path, delete permanently, empty trash.
+   - **Real Collections:**
+     - `Recent`: Parse `~/.local/share/recently-used.xbel` (real XDG recent files, filtered to existing local files).
+     - `Starred` & `Tags`: Persisted in `${Directories.appsState}/filemanager.json` (and optionally mirrored to `user.xdg.tags` xattr when filesystem supports it).
+   - **File Actions:** Create folder, create file (`.txt`, `.docx`, `.xlsx`, `.pptx` templates), rename, open with default app (`xdg-open`), open terminal at path (`Config.options.apps.terminal`), compress to `.zip`/`.tar.gz`, extract archive, depth-1 folder size breakdown (`du` with 5 s timeout for `DetailsPanel`).
+   - **Media/EXIF Metadata Reader (On-Demand):** Only queried when a single item is selected in `DetailsPanel` — reads image dimensions/EXIF (Pillow/exiftool), audio/video duration & resolution (`ffprobe`), PDF page count (`pdfinfo` / pypdf).
+   - **Directory Watcher:** Lightweight `inotify` / `FileSystemWatcher` refresh for the currently visible folder(s) only; stops watching immediately when navigating away.
+
+**Exit Criteria:** CLI unit tests for `fs_helper.py` pass against real `$HOME` and a temp test dir; `FileManagerService.qml` has 0 idle child processes and bounded JSON responses.
+
+---
+
+### Phase 2 — Responsive Collapsible Sidebar (Clock-Style Rail) & Shared Rail Widgets
+
+**Goal:** Build the exact prototype sidebar (`Sidebar.tsx`) using the responsive, collapsible, animated `ClockRail` architecture.
+
+#### Deliverables
+1. **New Shared Widgets in `modules/common/widgets/`:**
+   - `M3ERailItem.qml`: Generalizes `ClockRailItem.qml` with:
+     - Dynamic notch corner radii (`topLeft`/`bottomLeft` = `23px` when first/last/active/pressed/dragOver or adjacent to active/pressed/dragOver; `6px` otherwise).
+     - Leading circular icon container (`32×32`, morphs tint on active/drag-over, swaps icon to `download` when dragging files over it).
+     - Optional thin usage bar below label (for Drives & Devices).
+     - Trailing slot for count `Badge`, percentage `t-digits`, phone battery, cloud/wifi icon, or `Eject` button.
+     - Collapsed mode (`76px`): centered icon + `StyledToolTip` + corner dot for badges.
+   - `M3ERailGroup.qml`: Vertical `3px`-spaced group coordinating adjacent-notch rounding across its `M3ERailItem` children.
+   - `M3ECollapsibleSection.qml`: Expandable section header (`title` + rotating `expand_more` chevron) with smooth spatial height reveal; flattens seamlessly in collapsed rail mode.
+2. **App Sidebar (`apps/filemanager/chrome/FileManagerSidebar.qml`):**
+   - Width animates `276px` ↔ `76px` (`elementMove` spatial curve); auto-collapses when window width `< 1100px`.
+   - **Brand Header:** Morphing `MaterialShape` (`cookie9` → `sunny` on hover) with `folder_open` icon, `"Files"` display title, dynamic `<user>@<host> · <N> locations` subtitle, and collapse/expand `IconButton` (`left_panel_close` / `left_panel_open`).
+   - **Scrollable Sections (clipped with `23px` radius):**
+     1. Top group: `Home`, `Recent`, `Starred`.
+     2. `GitHub`: `Repositories` (with tracked count) + dynamic list of tracked repos (lock/book icon, unpushed `↑N` pill, amber dirty dot).
+     3. `Places`: `Home folder`, `Desktop`, `Documents`, `Downloads` (with phone-received badge if >0), `Pictures`, `Music`, `Videos`, `Projects` (resolved from real XDG user dirs).
+     4. `Drives`: Real internal disks with usage bar + `%` digits.
+     5. `Devices`: Real removable USB & connected phones (battery % for phones, Eject button for USB).
+     6. `Network & cloud`: Real SMB/SFTP/cloud mounts.
+   - **Bottom Pinned Area:** `TransferDeck` slot (wired in Phase 6) + pinned `Trash` row (switches `delete` / `delete_outline`, live item count badge).
+   - **Drop Targets:** Dragging files onto any folder/drive/Trash row highlights it in `colTertiaryContainer` and triggers move/copy/trash on drop.
+
+**Exit Criteria:** Sidebar matches `Sidebar.tsx` visually in both expanded and collapsed states; smooth collapse animation with zero text clipping; real drives/places populate dynamically.
+
+---
+
+### Phase 3 — Top Chrome: Tab Bar, Expressive Toolbar, Breadcrumb, Menus & Snackbar
+
+**Goal:** Build the top navigation chrome (`TopBar.tsx`), reusable grouped context menu (`menu.tsx`), and undo snackbar (`Snackbar.tsx`).
+
+#### Deliverables
+1. **New Shared Widgets in `modules/common/widgets/`:**
+   - `M3EGroupedMenu.qml`: Multi-group stacked popup (`22px` outer, `8px` inner radii, `3px` gap, `colSurfaceHigh`, `StyledDropShadow`, `menu-in` reveal, checkmarks, shortcut labels, `danger` error-container hover, `Esc`/outside-click/wheel close).
+   - `M3ESnackbar.qml`: Bottom-centered inverse pill toast with icon, message, Undo button, close button, and 4.2 s timer.
+2. **Tab Bar (`apps/filemanager/chrome/FileManagerTabBar.qml`):**
+   - Active tab (`46px` tall, `surface-low` fill, `20px` top radius) with **inverted bottom concave corners** (`16px` radial/canvas cutouts seamlessly joining the toolbar below; left cutout omitted when first tab is active).
+   - Inactive tabs (`40px` pill, hover `colLayer2`, close button fades in on hover).
+   - Split-pane tabs show both locations separated by a `2px` vertical bar (`Downloads | T7`).
+   - Middle-click closes tab; `+` button (`Ctrl+T`) opens new tab at `Home`.
+   - `Split` / `Dual pane` morphing pill button (`20px` ↔ `14px` radius, `colTertiaryContainer` when active).
+   - Window Close button (`44px`, `MaterialShape` morphing `circle` → `cookie7` in `rose-container` on hover → calls `Qt.quit()`).
+3. **Toolbar (`apps/filemanager/chrome/FileManagerToolbar.qml`):**
+   - `64px` rounded container (`26px` radius, top-left square when first tab is active).
+   - **Connected `NavGroup`:** Back (`Alt+←`), Forward (`Alt+→`), Up (`Alt+↑`) with outer `22px` / inner `8px` radii and springy press width expansion (`46px` → `58px`).
+   - **Interactive `Breadcrumb`:**
+     - Virtual locations show `cookie12` `ShapeIcon` + name (and `Repositories › <repo>` when viewing a repo).
+     - Real paths show root `ShapeIcon` + path segments; collapses middle segments into `...` dropdown menu when >4 segments.
+     - Clicking empty space switches to direct path `TextInput` (`Enter` navigates, `Esc` cancels).
+     - Hover reveals `Copy path` button (copies to Wayland clipboard via `wl-copy` / Qt clipboard) + filesystem badge (`btrfs`, `ext4`, etc.).
+   - **Expanding `SearchBox` (`Ctrl+F`):** Morphs `44px` circle (`surface-high`) ↔ `230px` rounded rect (`16px`, `secondary-container`) with clear button and `Esc` dismiss.
+   - **Primary Action Buttons:** Cut (`Ctrl+X`), Copy (`Ctrl+C`), Paste (`Ctrl+V`), Rename (`F2`), Move to Trash (`Del`).
+   - **Inline-Expanding `"More"` Pill:** Smoothly reveals Share, Compress, Open in terminal, Select all, Invert selection, Show hidden files, Properties inside a `surface-high` pill.
+   - **Split Buttons:**
+     - **New** (`primary` split button): Main click creates folder; chevron opens grouped `M3EGroupedMenu` (Folder, Text doc, `.docx`, `.xlsx`, `.pptx`, Symlink/Shortcut).
+     - **View** (`tonal` split button): Main click toggles Grid/List; chevron opens grouped `M3EGroupedMenu` (Grid/List, Sort by Name/Date/Size/Type, Asc/Desc, Show hidden).
+   - **Details Toggle Button:** `side_navigation` (rotated 180°), toggles `DetailsPanel`.
+
+**Exit Criteria:** All toolbar controls, menus, breadcrumbs, search expansion, and snackbar with Undo work end-to-end with zero visual glitches.
+
+---
+
+### Phase 4 — FolderView: Virtualized Grid & List, Tile Size Preview System & File/Folder Art
+
+**Goal:** Implement the complete file browsing experience (`FolderView.tsx` + `FileTile.tsx`) with strict virtualization and quantized thumbnail sizing.
+
+#### Deliverables
+1. **New Shared Widgets in `modules/common/widgets/`:**
+   - `M3ESplitTrackSlider.qml` (for `TileSlider`: 88–240 px, split track, vertical handle narrowing on drag, mouse wheel step ±8, floating `t-digits` value bubble).
+   - `M3EChip.qml` (for dynamic type filter chips).
+   - `M3EEmptyState.qml` (for Empty folder, No search results, Spotless Trash).
+2. **Thumbnail Backend (`scripts/filemanager/thumb_helper.py`):**
+   - Generates/caches freedesktop thumbnails (`~/.cache/thumbnails/`) for images, videos (`ffmpegthumbnailer`), and PDFs asynchronously with max 2–3 concurrent workers and instant queue cancellation on directory change.
+3. **File & Folder Art (`apps/filemanager/views/FolderArt.qml`, `FileTileDelegate.qml`, `FileListDelegate.qml`):**
+   - **`FolderArt`:** Back folder silhouette (`color-mix` darker tone), up to 2 peeking photo thumbnails (or tinted paper sheets if non-empty) that lift `-9%` on hover and `-14%` on drag-over, front flap with folder icon that tilts in 3D perspective (`Rotation` on X-axis) when a file is dragged over it.
+   - **`Thumb`:**
+     - Real async quantized thumbnail for `image` and `video` (video adds centered `cookie7` play badge).
+     - Procedural M3E art for non-thumbnail files matching `FileTile.tsx`: `audio` (deterministic waveform bars + `graphic_eq`), `archive` (diagonal hatch + zipper strip + badge), `iso` (iridescent conic-gradient disc), `app`/`design` (`square`/`softburst` shape badge), and paper-style previews for `sheet` (4×5 grid), `slides` (gradient hero + lines), `code` (indented syntax-colored lines), `pdf`/`doc`/`text` (title + body lines) with bottom-right kind badge.
+   - **Grid `FileTileDelegate`:**
+     - `26px` tile radius; thumbnail container morphs corner radius from `tile * 0.13` → `tile * 0.24` when selected.
+     - Compact mode (`tile < 110`): hides corner pills, badges, and subtitle to keep small tiles crisp.
+     - Corner pills (`tl` extension, `br` size/duration), folder count badge, amber Star badge, Git branch badge on tracked repo folders, tertiary Phone origin badge, tag color dots, and hover/selected morphing checkmark (`circle` ↔ `cookie9`).
+     - Inline `RenameInput` (auto-focuses and selects stem before file extension; `Enter` commits, `Esc` cancels).
+   - **List `FileListDelegate`:**
+     - Sticky 4-column sortable header (`Name`, `Modified`, `Type`, `Size`) with active sort indicator.
+     - `48px` pill rows (`selected` → `secondary-container`, `dropOver` → `tertiary-container`, `cut` → `0.45` opacity), `36px` icon/thumb that morphs `11px` → `18px` radius on select.
+4. **FolderView (`apps/filemanager/views/FolderView.qml`):**
+   - Header: drive color dot + `<Drive> · <FS> · <modified>`, `weight-in` display title (`42px`, `30px` in split), item count + total size, Trash 30-day banner + `Empty` button, and `TileSlider` in grid mode.
+   - Dynamic filter chips row (only when >2 types present: All, Folders, Images, Videos, Audio, Documents, Other).
+   - **Virtualized `GridView` / `ListView`:** Date grouping (`Today`, `Yesterday`, `This week`, `This month`, `Older`) when sorted by date or viewing `Recent`.
+   - **Selection & Keyboard:** Click, `Shift+Click` range, `Ctrl+Click` toggle, rubber-band **Marquee** selection (`2px` dashed `primary` outline + 12% tint), full keyboard navigation (arrows aware of grid columns, `Enter`, `F2`, `Delete`, `Backspace`, `Alt+←/→/↑`, `Ctrl+A/C/X/V/Shift+N`, `Esc`).
+   - **Floating Overlays:**
+     - Bottom-left status pill (`N items · X GB free`) when nothing is selected.
+     - Bottom-center **Floating Selection Toolbar** (`primary-container`, `32px` count digits, total size, Copy/Cut/Star/Send/Copy-to-other-pane/Trash or Restore/Delete-forever in Trash, Clear button).
+     - Bottom-right hover-expanding **FAB** (`New folder` or `Paste N items` when clipboard active; slides down and fades out while Selection Toolbar is visible).
+   - **Context Menus:** Full item menu and background menu via `M3EGroupedMenu`.
+
+**Exit Criteria:** Browsing `/usr/bin` (3,000+ entries) stays smooth at 60 FPS with PSS ≤ 160 MB; browsing 500+ photos with `TileSlider` drag stays under 300 MB PSS without texture churn.
+
+---
+
+### Phase 5 — Split-Pane View & Drag-and-Drop Engine
+
+**Goal:** Enable dual side-by-side panes (`Panes.tsx`) and complete intra-pane, cross-pane, and sidebar drag-and-drop.
+
+#### Deliverables
+1. **`PanesHost.qml`:**
+   - Renders 1 or 2 `PaneView` containers (`28px` radius, `surface-low`, `12px` gap).
+   - In split mode: each pane gets a `48px` header with morphing active-location pill (`12px` active / `16px` inactive), truncated full path, `FOCUSED` caption on active pane, and close pane button.
+   - Centered floating `swap_horiz` button (`tertiary-container`, rotates +180° with spatial curve on each swap).
+   - Clicking anywhere inside an inactive pane focuses it (`focusPane`).
+2. **Drag-and-Drop Engine:**
+   - Drag single item or current multi-selection with clean drag ghost pill (item count + name).
+   - Drop onto folder tile/row: same-pane same-drive → immediate move; cross-drive or `Ctrl` held → queued copy/move transfer.
+   - Drop onto inactive split pane: shows dashed `tertiary-container` overlay (`Drop into "<folder>"`).
+   - Drop onto Sidebar rows (Places, Drives, Devices, Trash): highlights row and executes move/copy/trash.
+
+**Exit Criteria:** Dragging files between split panes, into subfolders, and onto Sidebar Trash/Places works reliably with visual drop states matching the prototype.
+
+---
+
+### Phase 6 — Transfer Deck & Real Async Copy/Move Queue
+
+**Goal:** Replace simulated transfers with a real background file transfer worker and the stacked M3E `TransferDeck` (`Sidebar.tsx:TransferDeck`).
+
+#### Deliverables
+1. **New Shared Widgets in `modules/common/widgets/`:**
+   - `M3EWavyProgressBar.qml` (amplitude smoothly animates to `0` on pause; phase animates only while `running: true` and window visible).
+   - `M3EWavyProgressRing.qml`.
+2. **Transfer Worker (`scripts/filemanager/transfer_worker.py`) & `apps/services/TransferService.qml`:**
+   - Real chunked copy/move (handles files and recursive folders, auto-renames collisions `name (copy).ext` or prompts, preserves permissions/timestamps).
+   - Streams JSON progress lines (bytes done, total bytes, smoothed speed B/s, ETA seconds, current file, status: `running` / `paused` / `done` / `error`).
+   - Supports real **Pause / Resume** (worker suspends chunk loop cleanly without corrupting state) and **Cancel** (cleans up partial destination files).
+   - Auto-terminates cleanly if app exits.
+3. **`TransferDeck.qml`:**
+   - **Collapsed Rail:** `60×60` `M3EWavyProgressRing` with centered `t-digits` percentage (or checkmark when done) and tooltip.
+   - **Expanded Rail:**
+     - Stacked deck effect (2 peeking rounded layers below main card when `rest.length > 0 && !open`).
+     - Main card (`26px` radius, `surface-high` running/paused → `tertiary-container` when done): source→dest drive `ShapeIcon`s, `+N` expand pill, title (`Copying/Moving/Finished <label>`), subtitle (`N items · From → To`), `52px` `t-digits` percentage, speed + ETA, `M3EWavyProgressBar`, morphing Pause/Resume pill (`18px` ↔ `12px` radius) + Cancel button.
+     - Expandable queue list showing remaining transfers with `36px` mini `M3EWavyProgressRing` + individual pause/resume toggle.
+     - Auto-clears finished transfers after 6 seconds and posts a completion `M3ESnackbar`.
+
+**Exit Criteria:** Copying a multi-GB file/folder shows real speed/ETA, pauses/resumes cleanly, cancels without leaving corrupt files, and leaves 0 orphan worker processes on exit.
+
+---
+
+### Phase 7 — Contextual Details Side Sheet (`DetailsPanel`)
+
+**Goal:** Implement the push-layout `DetailsPanel` (`Details.tsx`) with all 8 contextual modes, unloaded when closed.
+
+#### Deliverables
+1. **New Shared Widget:** `M3ESideSheetSlot.qml` in `modules/common/widgets/`.
+2. **`DetailsPanel.qml`:**
+   - Push-layout right side sheet (`352px` default, `520px` when `wide` preview toggle is active; collapses to `0px` with `-12px` margin slide).
+   - Header: `"DETAILS"` caption + dynamic context title, Enlarge/Shrink preview toggle (shown for images/videos), Pin/Auto toggle (`push_pin`: `pinned` ↔ `auto`), Close (`off`).
+   - Content hosted in a `Loader` (`active: detailsVisible || closeAnimRunning`) so hidden details consume 0 RAM.
+3. **Shared Details Subcomponents (`DetailsCommon.qml`):**
+   - `InfoRows`: Grouped `surface-highest` rows (`18px` outer / `6px` inner radii) with cycling `MaterialShape` icons (`cookie4`, `clover4`, `sunny`, `pentagon`, `cookie6`, `flower`, `softburst`, `cookie9`, `triangle`, `clover8`).
+   - `Composition`: Segmented horizontal bar (`36px` tall, `grow-x` entrance) + 2-column legend by file kind.
+   - `Ranked`: Numbered (`t-digits`) progress-bar rows for top space consumers.
+   - `GitBanner`: Shown on folders that are tracked Git repos (branch, unpushed/uncommitted summary, clicks straight to `RepoPage`).
+4. **All 8 Contextual Views:**
+   - `ItemDetails`: `FolderArt` / zoomable image preview / video preview with lazy `QtMultimedia` playback bar / large `Thumb`; type pill + size; `GitBanner`; Phone Quick Share banner; 4-button Quick Actions grid (Open, Send, Star, Trash — or Restore/Copy/Origin/Delete in Trash); `InfoRows` with real EXIF/media metadata; folder `Composition`; interactive `Tags` chips (add/remove real tags).
+   - `MultiDetails`: Fanned 3-card preview stack, `88px` count digits, total size, `Composition`, Compress to `.zip` & Send to phone buttons.
+   - `DiskDetails`: `236px` `M3EWavyProgressRing`, split Used/Free cards, `Ranked` top folders (real async depth-1 `du`), Hardware/Device `InfoRows` (Model, FS, Mount, SMART health 10-bar meter, Temp, R/W speed, Battery, Link), Free up space & Eject buttons.
+   - `FolderDetails`: `GitBanner`, tinted hero size card (`64px` digits + folder/file/total counts), `Composition`, `Ranked` largest items, `Recently changed` list.
+   - `CollectionDetails`: `96px` count digits for `Recent` / `Starred`, total size across N drives, `Composition`.
+   - `TrashDetails`: `burst` shape hero, total size, count by origin folder, `Restore all` & `Empty trash`.
+   - `HomeDetails`: Total storage bar across all real mounts, live today's activity timeline (real file events/transfers/mounts), `Customize home` toggle.
+   - `RepoDetails`: (Implemented in Phase 7 skeleton, fully populated with real `GitService` data in Phase 9).
+
+**Exit Criteria:** All 8 modes render accurately; toggling Details off unloads the subtree and triggers `gc()`; video preview never loads `QtMultimedia` until Play is clicked.
+
+---
+
+### Phase 8 — Customizable Home Dashboard (17 Bento Blocks + Edit Mode)
+
+**Goal:** Build the customizable 12-column dense bento `HomeView` (`Home.tsx`) in modular sub-batches, backed 100% by real system data.
+
+#### Phase 8A — Bento Grid Engine, Edit Mode & Core Blocks
+- **`HomeView.qml`:**
+  - 12-column responsive dense grid (`150px` row unit) placing each block according to its `SPANS[id][size]` (`S`/`M`/`L`) with smooth animated reflow on reorder/resize.
+  - **Edit Mode Sticky Banner:** `"Editing home"`, `Reset`, `Done`.
+  - Per-block hover drag handle + Edit Mode dashed outline + floating control pill (`S`/`M`/`L` size pills, `‹`/`›` nudge buttons, Hide eye button).
+  - **Hidden Cards Recovery Bar** at bottom with `+ <CardName>` chips.
+  - Layout persisted in `${Directories.appsState}/filemanager.json`.
+- **Core Blocks (`HomeHeroBlock.qml`, `HomeStorageBlocks.qml`):**
+  1. `Hero`: `cookie12` + `clover8` clipped ornaments, time-of-day greeting with real OS username (`$USER` / GECOS), live date, real summary (free space on internal disks, new phone files, active transfers), global search form (`Ctrl+K`), quick nav pills (Downloads/Pictures/Projects), Customize Home button.
+  2. `Disks`: Grid of `84px` `M3EWavyProgressRing`s for real connected drives/devices (amber >65%, primary otherwise) with free space.
+  3. `Recent`: Clock-digit (`22px` `t-digits`) vertical timeline of real recently modified/used files.
+  4. `Favorites`: Negative-space colored tiles (`22px` → `34px` hover radius morph) for real starred items.
+
+#### Phase 8B — Media & Phone Blocks (`HomeMediaBlocks.qml`)
+  5. `Gallery`: M3E multi-browse hover-expanding photo carousel (6 recent real images from `Pictures`, smooth `flexGrow`-style width redistribution on hover, bottom gradient caption on focused photo, quantized thumbnails).
+  6. `Phone`: Device bezel frame showing real files received from phone (via `iiLink` / KDE Connect / `Downloads/Received` or MTP device) + live battery/Wi-Fi badge + `Open folder` & `Browse device` buttons (clean disconnected state if no phone paired).
+  7. `Memory`: Full-bleed photo card with `cookie9`-clipped secondary photo from real past-year photos in `Pictures` (matched by EXIF/mtime date; gracefully picks a real album/trip folder if no exact 1-year match exists).
+
+#### Phase 8C — Storage & System Insights (`HomeStorageBlocks.qml`, `HomeUtilityBlocks.qml`)
+  8. `Types`: 60-cell (4×15) waffle chart showing real cached storage breakdown by category (Videos, Images, Documents, Audio, Archives, Code/Apps, Other) with staggered fade-in.
+  9. `Activity`: 7-day (`M T W T F S S`) vertical pill bar chart of real file activity counts this week (today highlighted in `primary`).
+  10. `Continue`: Real recently opened documents/media (from XDG `recently-used.xbel` / media progress where available) with progress bars.
+  11. `Cleanup`: `secondary-container` card with real scannable targets (App cache `~/.cache`, Trash size, optional Duplicates scan) + harmony-colored `StyledSwitch`es + real `Clean now` action with confirmation/toast.
+
+#### Phase 8D — Utility Blocks (`HomeUtilityBlocks.qml`)
+  12. `Quick`: 6 expressive tiles (`24px` → `40px` hover radius, circular icon → `14px` rounded square) wired to real actions (Scan/Phone, Connect server dialog, Downloads/Extract, Send to phone, Open Terminal, Back up).
+  13. `Cloud`: `blue-container` card wired to real `rclone`/GVFS cloud mount status with pause/resume sync toggle (or setup prompt if no cloud remote configured).
+  14. `Tags`: Dashed chips with real per-tag file counts; clicking filters/navigates to tagged files + `New` tag action.
+  15. `Clipboard`: Notched ticket card (`amber-container` with semicircular side notches + dashed divider) reflecting real internal/system file clipboard + Clear button.
+  16. `TrashCard`: Real trash count (`56px` digits), total size, and direct `Empty` button (`error-container`).
+
+#### Phase 8E — GitHub Contributions Home Block (`HomeContribBlock.qml`)
+  17. `Contributions`: 53-week GitHub-style heatmap (`GH` 5-level intensity scale, responsive week count trimmed to card width, month labels, `Mon/Wed/Fri` row labels, today's cell highlighted + live-incremented on local commits, floating hover tooltip with date & count, `Current streak` / `Longest streak` / `Repositories` stat pills, Less→More legend). Data fetched from real `gh api graphql` contribution calendar (cached on disk for 30 min) with local git commit fallback when offline.
+
+**Exit Criteria:** All 17 blocks render with real data, reorder/resize/hide smoothly, persist across restarts, and **unload completely** when navigating away from `Home`.
+
+---
+
+### Phase 9 — Git & GitHub Integration (Modular Sub-Phases)
+
+**Goal:** Implement the complete Git/GitHub experience (`Repos.tsx` + `Details.tsx:RepoDetails`) broken into 4 clean sub-phases.
+
+#### Phase 9A — Real Git & GitHub Backend (`scripts/filemanager/git_helper.py` + `apps/services/GitService.qml`)
+- **Local Git Engine (always works offline):**
+  - Scan/validate tracked repos; read `user.name`, `user.email`, signing config, current branch, upstream ahead/behind counts, `git status --porcelain=v2` + `git diff --numstat` (staged & unstaged additions/deletions), paginated `git log` (hash, subject, author, timestamp, branch/refs, parents for merge graph, shortstat, pushed vs unpushed via `@{u}..HEAD`, tags), `git branch -vv`, `git checkout`, `git checkout -b`, `git add`/`reset`, `git restore` (discard), `git commit`, `git fetch`/`pull`/`push` (streaming progress for `WavyBar`), `git init`.
+- **GitHub Integration (`gh` CLI preferred, graceful fallback if unauthenticated):**
+  - Detect `gh auth status` (`github.com/<user>`).
+  - Fetch repo metadata (visibility, description, stars, forks, open issues, languages breakdown, latest release), Pull Requests (open/draft/merged, diff stats, comment count, check status), Actions CI status/checks, and 53-week contribution calendar.
+  - `gh repo create` support for `RegisterSheet`.
+  - Cache remote GitHub metadata on disk (`~/.cache/ii-filemanager/gh-cache.json`, TTL 5–15 min) so opening Repos is instant and respects rate limits.
+  - **Lazy service:** `GitService` spawns zero processes until the user opens `Repos`, views a tracked folder, or renders the `Contributions` Home block.
+
+#### Phase 9B — Repositories Overview (`ReposOverview.qml`)
+- Header: User avatar + `github.com/<user> · auth method`, `"Repositories"` display title, tracked / unpushed / uncommitted summary, `"Track a project"` primary button.
+- **`Needs attention` grouped list:** Repos with unpushed commits, behind remote, uncommitted changes, or failing CI — with inline `Review` and `Push N` buttons.
+- **`RepoCard` Grid:** Responsive `minmax(290px, 1fr)` grid of repo cards (`ShapeIcon`, visibility + stars, CI status dot, 2-line description, branch / `↑ahead` / `↓behind` / `● N changed` pills, 12-week commit sparkline, language color bar, latest commit + avatar) + dashed `"Track a project"` card (`clover4` rotates 45° on hover).
+- **`Latest commits` feed:** Cross-repo chronological feed with avatar, message, author/time/branch, repo pill, and `Hash` chip.
+
+#### Phase 9C — Repository Detail Page & 4 Subpages (`RepoPage.qml` + Tabs)
+- **Repo Header & Action Bar:** Back button, `52px` `ShapeIcon`, `owner/name`, visibility pill, `CiChip` (`passing`/`failing`/`running`), local path + remote URL. Connected action bar: Branch selector dropdown (`M3EGroupedMenu`), connected `Fetch` / `Pull` / `Push` pill group (highlighting `Push` in `primary` when ahead and `Pull` in `amber-container` when behind), live `M3EWavyProgressBar` banner during active git operations, and Open Folder / Open in Terminal / Open on GitHub icon buttons.
+- **5-Card Stats Strip:** Commits (`primary-container`), Branches, Open PRs, Contributors, Stars (`22px` outer / `6px` inner radii).
+- **4 Subpages (only the active tab is mounted via `Loader`):**
+  1. **`CommitsTab.qml`:** Virtualized `ListView` with custom `Canvas`/`QtQuick.Shapes` multi-lane branch/merge graph (`LANE_COLORS`, smooth bezier merge/fork curves, hollow center for unpushed local commits), author `Avatar`, commit message + tag badge, `+add`/`-del`, `local` badge, `Hash`, and hover Copy Hash button.
+  2. **`BranchesTab.qml`:** Inline `"New branch from <current>…"` form + Create button, list of branches with diverging `Behind | Ahead` animated bars relative to default branch, `current`/`default` pills, `Checkout` button, and `Open pull request` button.
+  3. **`ChangesTab.qml`:** Clean working tree `M3EEmptyState` (`softburst` + `task_alt`), OR grouped `Staged` and `Changes` lists (M/A/D/U status badges, dir/file split, `+add`/`-del`, hover Discard, Stage/Unstage, Stage/Unstage all) + sticky bottom **Commit Composer** (`ShapeIcon` morphing `clover4` → `sunny` when message non-empty, `Ctrl+Enter` shortcut, staged count + git user, `Commit to <branch>` button).
+  4. **`PRsTab.qml`:** Pull requests list (`call_merge`/`draft`/`merge` icons & tones, title + `#num`, state/branch/author/time, `+add`/`-del`, comment count, CI check dot; click opens PR in browser).
+- **Complete `RepoDetails.qml`:** Populate both Global Git overview (weekly commits, real `git config` identity, SSH/gh status, unpushed list) and Selected Repo details (description, language bar + legend, contributors bar list, real CI checks, About rows, Open folder, Stop tracking).
+
+#### Phase 9D — "Track a Project" Side Sheet (`RegisterSheet.qml`)
+- Animated `400px` push side sheet inside `ReposView` (unloaded when closed).
+- Scans real candidate folders (e.g., `~/Projects`, `~`, `~/Documents`, plus custom folder picker) showing `.git` badge if already initialized.
+- Status notice: `"Existing repository found — Files will link it"` vs `"No repository yet — Files will run git init here"`.
+- Form rows: Name (`clover4`), Remote URL preview (`pentagon`).
+- Choice chips: Default branch (`main`, `master`, `develop`), `.gitignore` template (`None`, `Node`, `Python`, `Android`).
+- `ToggleRow`s: `Private repository`, `Add README.md`, `Create on GitHub`.
+- Footer: dashed `Cancel` + primary `Track <slug>` executing real git init / remote link / optional `gh repo create` + initial commit & push.
+
+**Exit Criteria:** Real local repos and GitHub data load cleanly; offline mode degrades gracefully without errors; staging/committing/branching/pushing work on a real test repo; PSS remains < 300 MB.
+
+---
+
+### Phase 10 — Documentation, Translations, Live-Theme Audit & Final Verification
+
+**Goal:** Production-harden the app, document it, and verify every shell integration and memory invariant.
+
+#### Deliverables
+1. **`apps/filemanager/README.md`:** Document launch commands, IPC API, architecture, backend dependencies (`gio`, `git`, `gh`, `ffmpegthumbnailer`, `udisksctl`), shell integration, measured PSS/Pss_Anon table, and known limitations (Wayland `class = org.quickshell`).
+2. **Translations:** Wrap all user-facing strings in `Translation.tr(...)` and add keys to `translations/en_US.json` and `translations/pt_BR.json`.
+3. **Update `DOC.md`:** Add a concise architecture entry following `DOC.md`'s section format.
+4. **Full Verification Checklist:**
+   - [ ] Visual side-by-side comparison of every screen against `/home/pedro/Projects/Expressive File Manager` (Sidebar, TabBar, Toolbar, FolderView Grid & List, TileSlider, Split-Pane, TransferDeck, DetailsPanel all 8 modes, Home 17 blocks + Edit Mode, Repos Overview, RepoPage 4 tabs, RegisterSheet, Context Menus, Snackbar).
+   - [ ] Live `colors.json` theme switch (dark ↔ light, wallpaper change) updates every surface and harmonized hue with zero contrast violations.
+   - [ ] Floating (`[float; center]`) and Tiling launch modes work from Launcher, Settings `AppCard`, IPC, and Hyprland shortcut.
+   - [ ] `0` QML warnings/errors in console logs across all screens.
+   - [ ] Full RAM audit (`/proc/<pid>/smaps_rollup`) across all 6 workloads confirms PSS strictly below **400–500 MB** cap, `0` orphan children, and `0` bytes retained in the shell after `Qt.quit()`.

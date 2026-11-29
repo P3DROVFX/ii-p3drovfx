@@ -35,6 +35,7 @@ Singleton {
     readonly property string appsState: FileUtils.trimFileProtocol(`${state}/user/apps`)
     // Shared shell state/cache paths read by standalone apps (no mkdir/rm side effects).
     readonly property string todoPath: FileUtils.trimFileProtocol(`${state}/user/todo.json`)
+    readonly property string persistentStatesPath: FileUtils.trimFileProtocol(`${state}/states.json`)
     readonly property string remindersPath: FileUtils.trimFileProtocol(`${state}/user/reminders.json`)
     readonly property string notesPath: FileUtils.trimFileProtocol(`${state}/user/notes.json`)
     readonly property string holidaysCachePath: FileUtils.trimFileProtocol(`${state}/user/generated/holidays.json`)

@@ -7280,6 +7280,7 @@ Singleton {
              */
             property JsonObject clockApp: JsonObject {
                 property bool enable: true
+                property bool openFloating: true
                 property string startTab: "last" // "last" | "alarms" | "worldClock" | "timer" | "stopwatch" | "pomodoro" | "bedtime" | "reminders"
                 property bool showTimetableEvents: true
                 property int timetableLeadMinutes: 15
