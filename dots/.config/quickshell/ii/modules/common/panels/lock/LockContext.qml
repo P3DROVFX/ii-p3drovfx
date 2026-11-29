@@ -121,6 +121,19 @@ Scope {
         }
     }
 
+    // Unlocks directly after the paired phone verified the user's biometrics locally.
+    function tryRemoteBiometricUnlock() {
+        if (!GlobalStates.screenLocked) {
+            GlobalStates.remoteUnlockFinished(true, "");
+            return;
+        }
+        root.resetTargetAction();
+        root.alsoInhibitIdle = false;
+        root.unlocked(root.targetAction);
+        stopFingerPam();
+        GlobalStates.remoteUnlockFinished(true, "");
+    }
+
     function tryFingerUnlock() {
         if (!root.fingerprintsConfigured || root.fingerSuspendInhibit)
             return;

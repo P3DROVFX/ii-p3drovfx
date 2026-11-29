@@ -722,7 +722,7 @@ Singleton {
         { id: "scratchpad", name: Translation.tr("Scratchpad"), icon: "inventory_2", toggle: true }
     ]
     readonly property var allowedActions: root.remoteEnabled ? root.actions : []
-    readonly property var capabilities: (root.remoteEnabled ? ["remote", "workspaces", "modes", "presets", "unlock"] : [])
+    readonly property var capabilities: (root.remoteEnabled ? ["remote", "workspaces", "modes", "presets", "unlock", "unlockBio"] : [])
         .concat(root.remoteEnabled ? ["display", "modeActions"] : [])
         .concat(root.powerEnabled ? ["power"] : [])
         .concat(root.audioEnabled ? ["audio"] : [])
@@ -4965,6 +4965,30 @@ Singleton {
         ctx.tryRemoteUnlock(arg);
     }
 
+    function _runUnlockBio(dev, id): void {
+        if (!root.remoteEnabled) {
+            root.sendTo(dev, { t: "err", id: id, code: "disabled" });
+            return;
+        }
+        if (!GlobalStates.screenLocked) {
+            root.sendTo(dev, { t: "ok", id: id });
+            return;
+        }
+        const ctx = GlobalStates.activeLockContext;
+        if (!ctx) {
+            console.warn("[IiLink] unlockBio: activeLockContext is null");
+            root.sendTo(dev, { t: "err", id: id, code: "unavailable" });
+            return;
+        }
+        if (root._pendingUnlock !== null) {
+            root.sendTo(dev, { t: "err", id: id, code: "busy" });
+            return;
+        }
+        root._pendingUnlock = { dev: dev, id: id };
+        unlockTimeoutTimer.restart();
+        ctx.tryRemoteBiometricUnlock();
+    }
+
     // ── Public API ──────────────────────────────────────────────────────
     function startPairing(): void {
         root.lastPaired = null;
@@ -5122,6 +5146,10 @@ Singleton {
             let why;
             if (action === "unlock") {
                 root._runUnlock(dev, id, m.arg);
+                return;
+            }
+            if (action === "unlockBio") {
+                root._runUnlockBio(dev, id);
                 return;
             }
             if (action === "live")
