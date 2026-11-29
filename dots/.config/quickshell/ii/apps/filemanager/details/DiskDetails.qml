@@ -74,44 +74,21 @@ ColumnLayout {
     Layout.fillWidth: true
     spacing: 0
 
-    // ── Circular Storage Ring Hero (Scene-graph Shape, 0 Canvas RAM) ───
+    // ── M3E Wavy Storage Ring Hero (Scene-graph Shape, 0 Canvas RAM) ───
     Item {
         Layout.alignment: Qt.AlignHCenter
         Layout.topMargin: 6
         implicitWidth: 216
         implicitHeight: 216
 
-        Shape {
+        M3EWavyProgressRing {
             anchors.fill: parent
-            preferredRendererType: Shape.CurveRenderer
-
-            // Background track
-            ShapePath {
-                fillColor: "transparent"
-                strokeColor: FileManagerStyle.colSurfaceHighest
-                strokeWidth: 16
-                capStyle: ShapePath.RoundCap
-                PathAngleArc {
-                    centerX: 108; centerY: 108
-                    radiusX: 94; radiusY: 94
-                    startAngle: 0
-                    sweepAngle: 360
-                }
-            }
-
-            // Active usage arc
-            ShapePath {
-                fillColor: "transparent"
-                strokeColor: root.pct > 0.85 ? FileManagerStyle.colAmber : FileManagerStyle.colPrimary
-                strokeWidth: 16
-                capStyle: ShapePath.RoundCap
-                PathAngleArc {
-                    centerX: 108; centerY: 108
-                    radiusX: 94; radiusY: 94
-                    startAngle: -90
-                    sweepAngle: Math.max(4, root.pct * 360)
-                }
-            }
+            value: root.pct
+            strokeWidth: 16
+            amplitude: 4.5
+            waves: 12
+            indicatorColor: root.pct > 0.85 ? FileManagerStyle.colAmber : FileManagerStyle.colPrimary
+            trackColor: FileManagerStyle.colSurfaceHighest
         }
 
         Column {

@@ -443,6 +443,19 @@ FocusScope {
         root.paneDropOver = false;
     }
 
+    function pasteHere(targetDir): void {
+        const clip = root.store?.clip;
+        if (!clip || !Array.isArray(clip.paths) || clip.paths.length === 0)
+            return;
+        const dest = String(targetDir ?? "").trim() || root.loc;
+        if (!dest || root.store.isVirtual(dest))
+            return;
+        const op = clip.op === "cut" ? "move" : "copy";
+        TransferService.enqueue(clip.paths, dest, op);
+        if (op === "move")
+            root.store.clearClip();
+    }
+
     function copySelectionToOtherPane(): void {
         if (!root.split || root.otherIndex < 0)
             return;
@@ -458,19 +471,7 @@ FocusScope {
         const paths = (root.selList ?? []).slice();
         if (paths.length === 0)
             return;
-        FileManagerService.copyItems(paths, dest, res => {
-            if (res && res.ok) {
-                root.store.showToast(
-                    Translation.tr("Copied %1 %2 to %3")
-                        .arg(paths.length)
-                        .arg(paths.length === 1 ? Translation.tr("item") : Translation.tr("items"))
-                        .arg(Translation.tr(root.store.locationLabel(dest))),
-                    "content_copy", "", null
-                );
-            } else {
-                root.store.showToast(String(res?.error ?? Translation.tr("Copy failed")), "error", "", null);
-            }
-        });
+        TransferService.enqueue(paths, dest, "copy");
     }
 
     // ── Selection & File Actions ────────────────────────────────────────
@@ -686,9 +687,11 @@ FocusScope {
 
         const g2 = [
             { icon: "content_cut", label: Translation.tr("Cut"), shortcut: "Ctrl+X", disabled: !root.canWrite, onClick: () => root.store.setClip(ids, "cut") },
-            { icon: "content_copy", label: Translation.tr("Copy"), shortcut: "Ctrl+C", onClick: () => root.store.setClip(ids, "copy") },
-            { icon: "drive_file_rename_outline", label: Translation.tr("Rename"), shortcut: "F2", disabled: many || !root.canWrite, onClick: () => root.store.setPane({ renaming: item.path }, root.paneIndex) }
+            { icon: "content_copy", label: Translation.tr("Copy"), shortcut: "Ctrl+C", onClick: () => root.store.setClip(ids, "copy") }
         ];
+        if (isDir && root.store?.clip && root.store.clip.paths && root.store.clip.paths.length > 0)
+            g2.push({ icon: "content_paste", label: Translation.tr("Paste inside"), onClick: () => root.pasteHere(item.path) });
+        g2.push({ icon: "drive_file_rename_outline", label: Translation.tr("Rename"), shortcut: "F2", disabled: many || !root.canWrite, onClick: () => root.store.setPane({ renaming: item.path }, root.paneIndex) });
         const g3 = [
             { icon: "star", label: root.store.isStarred(item.path) ? Translation.tr("Remove from starred") : Translation.tr("Add to starred"), onClick: () => root.store.toggleStar(ids) },
             { icon: "info", label: Translation.tr("Properties"), shortcut: "Alt+Enter", onClick: () => root.store.setDetails("pinned") }
@@ -708,12 +711,15 @@ FocusScope {
             ], { width: 230 });
             return;
         }
+        const hasClip = !!(root.store?.clip && root.store.clip.paths && root.store.clip.paths.length > 0);
+        const clipCount = hasClip ? root.store.clip.paths.length : 0;
         root.menuHost.openAtPoint(pt.x, pt.y, [
             [
                 { icon: "create_new_folder", label: Translation.tr("New folder"), disabled: !root.canWrite, onClick: () => root.createNewFolder() },
                 { icon: "note_add", label: Translation.tr("New document"), disabled: !root.canWrite, onClick: () => root.createNewFile("New document.txt") }
             ],
             [
+                { icon: "content_paste", label: hasClip ? Translation.tr("Paste %1 %2").arg(clipCount).arg(clipCount === 1 ? Translation.tr("item") : Translation.tr("items")) : Translation.tr("Paste"), shortcut: "Ctrl+V", disabled: !hasClip || !root.canWrite, onClick: () => root.pasteHere("") },
                 { icon: "select_all", label: Translation.tr("Select all"), shortcut: "Ctrl+A", onClick: () => root.selectAll() },
                 { icon: root.viewMode === "grid" ? "view_list" : "grid_view", label: root.viewMode === "grid" ? Translation.tr("View as list") : Translation.tr("View as grid"), onClick: () => root.store.setPane({ view: root.viewMode === "grid" ? "list" : "grid" }, root.paneIndex) },
                 { icon: "terminal", label: Translation.tr("Open in terminal"), onClick: () => FileManagerService.openInTerminal(root.canWrite ? root.loc : root.store.homePath) }
@@ -735,6 +741,9 @@ FocusScope {
             event.accepted = true;
         } else if (ctrl && event.key === Qt.Key_X && root.selList.length > 0 && root.canWrite) {
             root.store.setClip(root.selList, "cut");
+            event.accepted = true;
+        } else if (ctrl && event.key === Qt.Key_V && root.canWrite) {
+            root.pasteHere("");
             event.accepted = true;
         } else if (ctrl && shift && event.key === Qt.Key_N && root.canWrite) {
             root.createNewFolder();
@@ -1384,7 +1393,7 @@ FocusScope {
             target: fab
         }
 
-        onClicked: root.createNewFolder()
+        onClicked: fab.hasClip ? root.pasteHere("") : root.createNewFolder()
 
         contentItem: Item {
             anchors.fill: parent

@@ -461,11 +461,11 @@ Item {
             }
         }
 
-        // ── TransferDeck slot (wired in Phase 6) ────────────────────────
-        Item {
-            id: transferDeckSlot
+        // ── TransferDeck (Phase 6 — active copy/move queue) ─────────────
+        TransferDeck {
+            id: transferDeck
             Layout.fillWidth: true
-            implicitHeight: 0
+            collapsed: root.collapsed
         }
 
         // ── Pinned Trash row ────────────────────────────────────────────

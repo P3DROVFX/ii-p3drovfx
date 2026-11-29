@@ -406,9 +406,25 @@ scripts/filemanager/
 
 ---
 
-### Phase 6 — Transfer Deck & Real Async Copy/Move Queue
+### Phase 6 — Transfer Deck & Real Async Copy/Move Queue — ✅ DONE (2026-11-29)
 
 **Goal:** Replace simulated transfers with a real background file transfer worker and the stacked M3E `TransferDeck` (`Sidebar.tsx:TransferDeck`).
+
+#### Status & Verified Results (2026-11-29)
+- **New Reusable Shell Widgets (`modules/common/widgets/`, zero shell-service dependencies):**
+  - `M3EWavyProgressBar.qml` — Scene-graph `QtQuick.Shapes` wavy progress bar (0 Canvas bitmap RAM); amplitude smoothly flattens to `0` when paused/done and wave sliding animates only while `running && visible && !reducedMotion`.
+  - `M3EWavyProgressRing.qml` — Scene-graph `QtQuick.Shapes` wavy circular progress ring (also wired into `DiskDetails.qml` for the prototype wavy storage ring).
+- **Backend & Service:**
+  - `scripts/filemanager/transfer_worker.py` — Pure Python 3 stdlib chunked (`256 KB`) copy/move worker with instant same-fs atomic `os.rename()` for moves, recursive folder copy, symlink & timestamp preservation, collision-safe unique naming, smoothed EMA speed & ETA JSON streaming, real `pause`/`resume`/`cancel` over `stdin`, partial destination cleanup on cancel, and clean exit on `stdin` EOF/`SIGTERM` (0 orphan processes).
+  - `apps/services/TransferService.qml` — Slim `Singleton` FIFO queue spawning `transfer_worker.py` only while a transfer is active (`0` idle children), emitting `FileManagerService.directoryMutated` + `transferFinished` / `transferFailed`, auto-clearing finished jobs after 6s, and calling `shutdown()` on `onClosing`/`quit()`.
+- **UI & Wiring:**
+  - `apps/filemanager/chrome/TransferDeck.qml` — Mounted in `FileManagerSidebar.qml`; renders collapsed `60×60` `M3EWavyProgressRing` or expanded stacked deck (2 peeking layers when queued items exist, `26px` main card transitioning `surfaceHigh` → `tertiaryContainer` on done, source→dest `ShapeIcon`s, `48px` `t-digits` %, speed + ETA, `M3EWavyProgressBar`, morphing `18px↔12px` Pause/Resume pill + Cancel button, expandable remaining queue list with `36×36` mini wavy rings).
+  - Wired `Paste` (`Ctrl+V`, Toolbar Paste button, FolderView bg & folder `"Paste inside"` context menus, FAB when clipboard active), `"Copy to other pane"`, and cross-pane/cross-drive/Ctrl-copy DnD drops to `TransferService.enqueue()`.
+- **Verification & Metrics:**
+  - `transfer_worker.py` automated tests (8 MB chunked copy + pause/resume + cancel cleanup): **100% PASS**.
+  - Logs (`qs -p apps/filemanager.qml`): **0 QML warnings, 0 errors**.
+  - RAM (`/proc/<pid>/smaps_rollup`): Idle (`home`) **150.4 MB PSS** → `/` (`DiskDetails` with `M3EWavyProgressRing`) **171.7 MB PSS** → `~/Downloads` **183.8 MB PSS** | **Children: 0**.
+- **Next Phase:** **Phase 8 — Customizable Home Dashboard (17 Bento Blocks + Edit Mode)**.
 
 #### Deliverables
 1. **New Shared Widgets in `modules/common/widgets/`:**
@@ -576,3 +592,30 @@ scripts/filemanager/
    - [ ] Floating (`[float; center]`) and Tiling launch modes work from Launcher, Settings `AppCard`, IPC, and Hyprland shortcut.
    - [ ] `0` QML warnings/errors in console logs across all screens.
    - [ ] Full RAM audit (`/proc/<pid>/smaps_rollup`) across all 6 workloads confirms PSS strictly below **400–500 MB** cap, `0` orphan children, and `0` bytes retained in the shell after `Qt.quit()`.
+
+---
+
+### Phase 11 — Power-User Enhancements, Network Protocols & UX Polish
+
+**Goal:** Elevate the File Manager beyond the prototype with real remote filesystems, Gallery-grade smooth scrolling, richer animations, full session/settings persistence, custom Sidebar ordering, upgraded search, and an in-app Settings page.
+
+#### Deliverables
+1. **Samba (`smb://`) & SFTP (`sftp://`) Support:**
+   - Add a **Connect to Server** sheet/dialog supporting `smb://host/share` and `sftp://user@host[:port]/path` (backed by `gio mount` / GVFS + keyring/credential prompt, with saved recent/bookmarked servers persisted in `filemanager.json`).
+   - Show mounted SMB/SFTP shares in the Sidebar's `Network & cloud` section with live mount/unmount actions and seamless browsing/transfers via `/run/user/$UID/gvfs/`.
+2. **Animation Polish:**
+   - Refine M3E spatial/effects transitions across view switches, tab open/close, split-pane enter/exit, hero card entrances, filter chip transitions, and selection toolbar rise/fall (strictly respecting `Appearance.reducedMotion`).
+3. **Gallery-Grade Smooth Scrolling:**
+   - Replace raw `contentY` wheel steps in `FolderView` (`GridView` & `ListView`) with the same kinetic/animated smooth wheel + touchpad scrolling engine used in `apps/gallery` (`TouchpadScrollHandler` / smooth `NumberAnimation` + `TouchpadKinetic`) while keeping left-click-and-drag flick disabled so marquee selection remains uninterrupted.
+4. **Remember Toggles, Window Size, Sliders & UI State:**
+   - Persist and restore across launches in `${Directories.appsState}/filemanager.json`: window width/height, sidebar collapse & collapsible section open/closed states, details panel mode & wide state, `showHidden`, view mode (`grid`/`list`), tile size slider, sort key/direction, and optionally open tabs/last location.
+5. **In-App Settings Page:**
+   - Dedicated M3E Settings view/sheet accessible from the Sidebar or Toolbar `"More"` menu covering: Appearance & defaults (default view, tile size, smooth scroll, animations), Startup behavior (Home vs restore tabs), Hidden files & thumbnail cache size/clear, Native C++ helper status + **Rebuild C++ Helper** button (`FileManagerService.rebuildHelper()`), and Saved network servers.
+6. **Enhanced Search:**
+   - Instant match highlighting, scoped search chips (`Current folder` / `Subfolders` / `Home` / `All drives`), kind/date/size quick filters, recent search history, optional `fd`/`rg` fast backend acceleration when installed, and keyboard navigation (`Up`/`Down`/`Enter`) directly from the search bar.
+7. **Reorder & Pin Custom Folders in Sidebar:**
+   - Drag-to-reorder folders inside the `Places` section of the Sidebar, pin/unpin any folder (via context menu `"Pin to sidebar"` or dragging a folder onto `Places`), and persist custom order + pinned paths in `filemanager.json`.
+8. **Upgraded Context Menus:**
+   - Richer, context-aware `M3EGroupedMenu` actions: `"Open with..."` (real XDG `.desktop` mime-type app list via `gio mime`), `"Copy path"` / `"Copy name"`, `"Duplicate"`, `"Pin to sidebar"`, `"Change folder icon..."`, `"Extract here"` / `"Compress..."` (for archives/selections), `"Create symlink"`, and `"Open in terminal"` directly on any folder tile/row.
+
+**Exit Criteria:** SMB/SFTP mounting works cleanly, smooth scrolling matches `apps/gallery` without breaking marquee drag, all UI preferences/window geometry restore accurately on restart, Sidebar folders reorder/pin persistently, and PSS stays strictly below **400–500 MB** with `0` warnings.
