@@ -14,6 +14,8 @@ Singleton {
         const extras = {
             usage: ["app usage", "usage", "uso", "stats", "statistics", "screen time", "tempo de tela", "daily limits",
                 "app limits", "limites", "battery usage", "battery history", "bateria", "energy", "digital wellbeing"],
+            vitals: ["ii vitals", "vitals", "health", "saude", "saúde", "steps", "passos", "sleep", "sono", "heart rate",
+                "frequencia cardiaca", "frequência cardíaca", "workouts", "treinos", "samsung health", "health connect"],
             modes: ["modes and routines", "modes & routines", "modes", "modos", "routines", "rotinas", "automation",
                 "automacao", "automação", "focus mode", "work mode", "do not disturb"],
             colorPicker: ["color picker", "cor", "hex"], wallpaperSelector: ["wallpaper", "papel de parede"],
@@ -42,11 +44,12 @@ Singleton {
         { id: "email", name: "Email", icon: "mail", category: "shell", searchable: true, enabled: () => Config.options.emailApp?.enable ?? true },
         { id: "calendar", name: "Calendar", icon: "calendar_month", category: "shell", searchable: true, enabled: () => Config.options.calendarApp?.enable ?? true },
         { id: "gallery", name: "Gallery", icon: "photo_library", category: "shell", searchable: true, enabled: () => Config.options.galleryApp?.enable ?? true },
-        { id: "filemanager", name: "File Manager", icon: "folder_open", category: "shell", searchable: true, enabled: () => Config.options.fileManagerApp?.enable ?? true }
+        { id: "filemanager", name: "File Manager", icon: "folder_open", category: "shell", searchable: true, enabled: () => Config.options.fileManagerApp?.enable ?? true },
+        { id: "vitals", name: "Vitals", icon: "ecg_heart", category: "shell", searchable: true, enabled: () => true }
     ]
 
     /// The shell's own windowed apps. Search lists them as apps rather than as actions.
-    readonly property var appIds: ["notes", "clock", "easyEffects", "usage", "modes", "email", "calendar", "gallery", "filemanager"]
+    readonly property var appIds: ["notes", "clock", "easyEffects", "usage", "modes", "email", "calendar", "gallery", "filemanager", "vitals"]
 
     readonly property var actions: TouchGestureActionRegistry.actions.concat(root.extraActions).map(action => Object.assign({}, action, {
         keywords: action.keywords ?? root.keywordsFor(action),
@@ -74,6 +77,7 @@ Singleton {
             GlobalStates.openEasyEffectsApp("");
             return;
         }
+<<<<<<< HEAD
         if (actionId === "email") {
             GlobalStates.openEmailApp("");
             return;
@@ -88,6 +92,10 @@ Singleton {
         }
         if (actionId === "filemanager") {
             GlobalStates.openFileManagerApp("");
+=======
+        if (actionId === "vitals") {
+            GlobalStates.openVitalsApp("");
+>>>>>>> pr-185
             return;
         }
         // Opening from search must not close an app that is already open behind it; the
