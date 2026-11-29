@@ -517,8 +517,28 @@ ui_logline() {
     printf '%s  %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >>"$LOG_FILE" 2>/dev/null || true
 }
 
+# Whether the last line printed was blank. Sections and frames open with ui_gap,
+# so one blank line separates them from step rows above, never two after a frame.
+UI_GAP=true
+
+ui_gap() {
+    [[ "$OPT_QUIET" == true ]] && return 0
+    [[ "$UI_GAP" == true ]] || printf '\n'
+    UI_GAP=true
+}
+
+# ui_section <title> — a heading over the step rows that follow it.
+ui_section() {
+    ui_logline "== $1"
+    [[ "$OPT_QUIET" == true ]] && return 0
+    ui_gap
+    ui_rule "$1"
+    UI_GAP=false
+}
+
 ui_out() {
     [[ "$OPT_QUIET" == true ]] && return 0
+    UI_GAP=false
     printf '%s\n' "$1"
 }
 
@@ -552,6 +572,7 @@ ui_banner() {
         "$C_SUB$right" "$C_RST"
     ui_rule
     printf '\n'
+    UI_GAP=true
 }
 
 # ── Buffered key/value sections ──────────────────────────────────────────────
@@ -591,6 +612,7 @@ ui_frame_close() {
     done
     ((keycol > 0)) && keycol=$((keycol + 2))
 
+    ui_gap
     ui_rule "$UI_SECTION_TITLE"
     for entry in "${UI_SECTION_ROWS[@]}"; do
         IFS=$'\t' read -r kind key val <<<"$entry"
@@ -603,6 +625,7 @@ ui_frame_close() {
         fi
     done
     printf '\n'
+    UI_GAP=true
     UI_SECTION_TITLE=""
     UI_SECTION_ROWS=()
 }
@@ -631,6 +654,7 @@ ui_row() {
         "$col" "$G_W" "$glyph" "$C_RST" \
         "$label" "$lblpad" "${detail:+ $C_SUB$detail$C_RST}" \
         "$pad" "$C_SUB" "$timing" "$C_RST" >&"$UI_ROW_FD"
+    UI_GAP=false
 }
 
 # ── Steps and progress ───────────────────────────────────────────────────────
@@ -743,6 +767,7 @@ ui_note() {
     [[ "$OPT_QUIET" == true ]] && return 0
     ui_clear_line
     printf '    %s%s%s\n' "$C_SUB" "$(ui_trunc "$1" $((UI_WIDTH - 4)))" "$C_RST"
+    UI_GAP=false
 }
 
 ui_verbose() {
@@ -752,6 +777,7 @@ ui_verbose() {
     }
     ui_clear_line
     printf '    %s%s%s\n' "$C_DIM" "$1" "$C_RST"
+    UI_GAP=false
     ui_logline "debug: $1"
 }
 
@@ -807,6 +833,7 @@ ui_confirm() {
     [[ "$UI_TTY" == true ]] && printf '\033[?25l'
     PROMPT_US=$((PROMPT_US + $(ui_now_us) - asked_us))
     printf '\n'
+    UI_GAP=false
     [[ -z "$reply" && "$default_yes" == true ]] && return 0
     [[ "$reply" =~ ^[Yy]$ ]]
 }
@@ -1556,14 +1583,25 @@ plan_helper_rebuild() {
     # A fork without the script, or an older one. Nothing to say about it.
     [[ -f "$script" ]] || return 0
 
-    local -a names=() reasons=() prebuilt=()
+    local -a names=() reasons=() prebuilt=() fetch_reasons=()
     local name state
     mapfile -t prebuilt < <(bash "$script" prebuilt 2>>"$LOG_FILE")
-    local reason
+    local reason present=0 kept=0
     while read -r name state; do
         case "$state" in
-        stale) reason="behind its sources" ;;
-        unknown) reason="build not recorded" ;;
+        ok)
+            present=$((present + 1))
+            kept=$((kept + 1))
+            continue
+            ;;
+        stale)
+            reason="behind its sources"
+            present=$((present + 1))
+            ;;
+        unknown)
+            reason="build not recorded"
+            present=$((present + 1))
+            ;;
         # `missing` is left alone on purpose: a helper nobody ever compiled is
         # one nobody asked for, and compiling it here would be a surprise. The
         # list above is what that rule does not apply to.
@@ -1576,18 +1614,29 @@ plan_helper_rebuild() {
         # A download, not a compile: nothing to ask.
         if printf '%s\n' "${prebuilt[@]}" | grep -qx "$name"; then
             HELPERS_TO_FETCH+=("$name")
+            fetch_reasons+=("$reason")
             continue
         fi
         names+=("$name")
         reasons+=("$reason")
     done < <(bash "$script" status 2>>"$LOG_FILE")
-    ((${#HELPERS_TO_FETCH[@]} > 0)) && ui_note "Prebuilt helpers to update: ${HELPERS_TO_FETCH[*]} (downloaded after the swap)."
-    ((${#names[@]} > 0)) || return 0
+    local pending=$((${#names[@]} + ${#HELPERS_TO_FETCH[@]}))
+    # Like the C++ helpers: nobody who never built one hears a word.
+    ((present + pending > 0)) || return 0
 
-    ui_frame_open "Helpers"
+    ui_frame_open "Rust helpers"
+    if ((pending > 0)); then
+        ui_kv "built here" "$present ($kept kept, $pending to update)"
+    else
+        ui_kv "built here" "$present ($kept kept, 0 built)"
+    fi
     local i
     for i in "${!names[@]}"; do ui_kv "${names[$i]}" "${reasons[$i]}"; done
+    for i in "${!HELPERS_TO_FETCH[@]}"; do
+        ui_kv "${HELPERS_TO_FETCH[$i]}" "${fetch_reasons[$i]}, downloaded after the swap"
+    done
     ui_frame_close
+    ((${#names[@]} > 0)) || return 0
     ui_note "Compiled here: an update replaces their sources, not the binary."
 
     if ! have cargo; then
@@ -3077,6 +3126,8 @@ apply_config() {
     # new sources, and the binaries that were just carried onto them.
     plan_helper_rebuild "$STAGE_DIR"
 
+    ui_section "Deploy"
+
     # Installed now rather than after the restart: the shell probes for most of
     # these once, when it starts, and would come up thinking they are missing.
     deps_required_step "$STAGE_DIR"
@@ -3464,13 +3515,22 @@ cmd_doctor() {
         ui_frame_close
     fi
 
+    local name hstate
     if [[ -f "$TARGET_DIR/scripts/cpp-helpers.sh" ]]; then
-        local name hstate
         ui_frame_open "C++ helpers"
         while read -r name hstate; do
             [[ -n "$name" ]] && ui_kv "$name" "$hstate"
         done < <(bash "$TARGET_DIR/scripts/cpp-helpers.sh" --out-dir "$TARGET_DIR" status 2>>"$LOG_FILE" || true)
         ui_kv "manage" "$(tilde "$TARGET_DIR")/scripts/cpp-helpers.sh"
+        ui_frame_close
+    fi
+
+    if [[ -f "$TARGET_DIR/scripts/rust-helpers.sh" ]]; then
+        ui_frame_open "Rust helpers"
+        while read -r name hstate; do
+            [[ -n "$name" ]] && ui_kv "$name" "$hstate"
+        done < <(bash "$TARGET_DIR/scripts/rust-helpers.sh" status 2>>"$LOG_FILE" || true)
+        ui_kv "manage" "$(tilde "$TARGET_DIR")/scripts/rust-helpers.sh"
         ui_frame_close
     fi
 
@@ -3699,6 +3759,7 @@ cmd_deps() {
     [[ "$UI_TTY" == true ]] && printf '\033[?25l'
     PROMPT_US=$((PROMPT_US + $(ui_now_us) - asked_us))
     printf '\n'
+    UI_GAP=false
 
     local -a chosen=()
     local tok id
