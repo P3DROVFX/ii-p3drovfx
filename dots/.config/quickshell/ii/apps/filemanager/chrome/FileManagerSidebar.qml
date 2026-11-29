@@ -1,0 +1,439 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Layouts
+import Quickshell
+import Quickshell.Io
+import qs.services
+import qs.modules.common
+import qs.modules.common.functions
+import qs.modules.common.widgets
+import ".."
+
+/**
+ * Material 3 Expressive responsive collapsible sidebar (ClockRail + Sidebar.tsx).
+ *
+ * Composes shared shell widgets (`M3ERailGroup`, `M3ERailItem`, `M3ECollapsibleSection`)
+ * with 100% real system data (XDG places, /proc/mounts & GVFS drives/devices, XDG Trash count,
+ * real OS user/host, and tracked Git repositories). Zero hardcoded mock data.
+ */
+Item {
+    id: root
+
+    required property var store
+    property bool forceCollapsed: false
+    property int trashCount: 0
+
+    readonly property bool collapsed: root.forceCollapsed || (root.store?.railCollapsed ?? false)
+    readonly property string currentLoc: root.store?.currentLocation ?? "home"
+    readonly property string userName: String(Quickshell.env("USER") ?? "user")
+    property string hostName: "linux"
+
+    implicitWidth: root.collapsed
+        ? FileManagerStyle.railWidthCollapsed
+        : FileManagerStyle.railWidthExpanded
+
+    Behavior on implicitWidth {
+        enabled: !FileManagerStyle.reducedMotion
+        animation: FileManagerStyle.motionDefault.numberAnimation.createObject(this)
+    }
+
+    FileView {
+        path: "/etc/hostname"
+        blockLoading: true
+        printErrors: false
+        onLoaded: {
+            const h = text().trim();
+            if (h.length > 0)
+                root.hostName = h;
+        }
+    }
+
+    function refreshTrashCount(): void {
+        FileManagerService.loadTrash(res => {
+            if (res && res.ok && Array.isArray(res.items))
+                root.trashCount = res.items.length;
+        });
+    }
+
+    Component.onCompleted: root.refreshTrashCount()
+
+    function handleRowClick(row): void {
+        if (!row)
+            return;
+        if (row.isRepoOverview) {
+            root.store.repoSel = "";
+            root.store.navigate("repos");
+            return;
+        }
+        if (row.repoPath) {
+            root.store.repoSel = String(row.repoPath);
+            root.store.navigate("repos");
+            return;
+        }
+        if (row.loc)
+            root.store.navigate(String(row.loc));
+    }
+
+    function handleTrailingClick(row): void {
+        if (!row || !row.ejectMount)
+            return;
+        const mnt = String(row.ejectMount);
+        const lbl = String(row.label ?? mnt);
+        FileManagerService.ejectMount(mnt, res => {
+            if (res && res.ok) {
+                root.store.showToast(Translation.tr("%1 can be safely removed").arg(lbl), "eject", "", null);
+                if (root.currentLoc === mnt || root.currentLoc.startsWith(mnt + "/"))
+                    root.store.navigate("home");
+                FileManagerService.loadRoots(null);
+            } else {
+                root.store.showToast(String(res?.error ?? Translation.tr("Failed to eject %1").arg(lbl)), "error", "", null);
+            }
+        });
+    }
+
+    // ── Real Places model (XDG user dirs) ───────────────────────────────
+    readonly property var placesRows: {
+        const home = FileUtils.trimFileProtocol(Directories.home);
+        const desktop = FileUtils.trimFileProtocol(Directories.desktop);
+        const docs = FileUtils.trimFileProtocol(Directories.documents);
+        const dl = FileUtils.trimFileProtocol(Directories.downloads);
+        const pics = FileUtils.trimFileProtocol(Directories.pictures);
+        const music = FileUtils.trimFileProtocol(Directories.music);
+        const videos = FileUtils.trimFileProtocol(Directories.videos);
+        return [
+            { key: "home-dir", label: Translation.tr("Home folder"), icon: "home", loc: home },
+            { key: "desktop", label: Translation.tr("Desktop"), icon: "desktop_windows", loc: desktop },
+            { key: "documents", label: Translation.tr("Documents"), icon: "description", loc: docs },
+            { key: "downloads", label: Translation.tr("Downloads"), icon: "download", loc: dl },
+            { key: "pictures", label: Translation.tr("Pictures"), icon: "image", loc: pics },
+            { key: "music", label: Translation.tr("Music"), icon: "music_note", loc: music },
+            { key: "videos", label: Translation.tr("Videos"), icon: "movie", loc: videos },
+            { key: "projects", label: Translation.tr("Projects"), icon: "code_blocks", loc: home + "/Projects" }
+        ];
+    }
+
+    // ── Real GitHub / Tracked repos rows ────────────────────────────────
+    readonly property var githubRows: {
+        const tracked = root.store?.trackedRepos ?? [];
+        const rows = [
+            {
+                key: "repos",
+                label: Translation.tr("Repositories"),
+                icon: "commit",
+                active: root.currentLoc === "repos" && String(root.store?.repoSel ?? "").length === 0,
+                badge: String(tracked.length),
+                badgeTone: "plain",
+                isRepoOverview: true
+            }
+        ];
+        for (let i = 0; i < tracked.length; i++) {
+            const p = String(tracked[i] ?? "");
+            if (!p)
+                continue;
+            const trimmed = p.replace(/\/+$/, "");
+            const slash = trimmed.lastIndexOf("/");
+            const name = slash >= 0 ? trimmed.slice(slash + 1) : trimmed;
+            rows.push({
+                key: "repo-" + p,
+                label: name,
+                icon: "book_2",
+                active: root.currentLoc === "repos" && root.store?.repoSel === p,
+                repoPath: p
+            });
+        }
+        return rows;
+    }
+
+    // ── Real Drives, Devices, and Network/Cloud from FileManagerService ─
+    readonly property var driveRows: {
+        const list = FileManagerService.roots ?? [];
+        const out = [];
+        for (let i = 0; i < list.length; i++) {
+            const r = list[i];
+            if (r.type !== "disk")
+                continue;
+            const ratio = r.total > 0 ? (r.used / r.total) : 0;
+            out.push({
+                key: r.mount,
+                label: String(r.label ?? r.mount),
+                icon: String(r.icon ?? "hard_drive_2"),
+                loc: String(r.mount),
+                usageRatio: ratio,
+                usageColor: ratio > 0.8 ? FileManagerStyle.colAmber : FileManagerStyle.colPrimary,
+                trailingText: `${Math.round(ratio * 100)}%`
+            });
+        }
+        return out;
+    }
+
+    readonly property var deviceRows: {
+        const list = FileManagerService.roots ?? [];
+        const out = [];
+        for (let i = 0; i < list.length; i++) {
+            const r = list[i];
+            if (r.type !== "external" && r.type !== "phone")
+                continue;
+            const ratio = r.total > 0 ? (r.used / r.total) : -1;
+            out.push({
+                key: r.mount,
+                label: String(r.label ?? r.mount),
+                icon: String(r.icon ?? (r.type === "phone" ? "smartphone" : "usb")),
+                loc: String(r.mount),
+                usageRatio: ratio,
+                usageColor: r.type === "phone" ? FileManagerStyle.colTertiary : FileManagerStyle.colBlue,
+                trailingIcon: "eject",
+                trailingClickable: true,
+                trailingTooltip: Translation.tr("Eject"),
+                ejectMount: String(r.mount)
+            });
+        }
+        return out;
+    }
+
+    readonly property var networkRows: {
+        const list = FileManagerService.roots ?? [];
+        const out = [];
+        for (let i = 0; i < list.length; i++) {
+            const r = list[i];
+            if (r.type !== "network" && r.type !== "cloud")
+                continue;
+            out.push({
+                key: r.mount,
+                label: String(r.label ?? r.mount),
+                icon: String(r.icon ?? (r.type === "cloud" ? "cloud" : "lan")),
+                loc: String(r.mount),
+                trailingIcon: r.type === "cloud" ? "cloud_done" : "wifi"
+            });
+        }
+        return out;
+    }
+
+    readonly property int locationCount: (FileManagerService.roots?.length ?? 0) + root.placesRows.length
+
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 0
+
+        // ── Brand Header (56px) ─────────────────────────────────────────
+        Item {
+            id: brandHeader
+            Layout.fillWidth: true
+            implicitHeight: 56
+
+            HoverHandler {
+                id: brandHover
+            }
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: root.collapsed ? 0 : 4
+                anchors.rightMargin: root.collapsed ? 0 : 4
+                spacing: 12
+
+                MaterialShapeWrappedMaterialSymbol {
+                    visible: !root.collapsed
+                    shape: brandHover.hovered ? MaterialShape.Shape.Sunny : MaterialShape.Shape.Cookie9Sided
+                    text: "folder_open"
+                    iconSize: 22
+                    padding: 11
+                    color: FileManagerStyle.colPrimary
+                    colSymbol: FileManagerStyle.colOnPrimary
+                }
+
+                ColumnLayout {
+                    visible: !root.collapsed
+                    Layout.fillWidth: true
+                    spacing: 2
+
+                    StyledText {
+                        text: Translation.tr("Files")
+                        font.family: FileManagerStyle.fontTitle
+                        font.pixelSize: 23
+                        font.variableAxes: FileManagerStyle.axesDisplay
+                        color: FileManagerStyle.colOnSurface
+                    }
+
+                    StyledText {
+                        Layout.fillWidth: true
+                        text: `${root.userName}@${root.hostName} · ${root.locationCount} ${Translation.tr("locations")}`
+                        elide: Text.ElideRight
+                        font.pixelSize: 11
+                        font.variableAxes: FileManagerStyle.axesCondensed
+                        color: FileManagerStyle.colSubtext
+                    }
+                }
+
+                RippleButton {
+                    Layout.alignment: root.collapsed ? Qt.AlignHCenter : Qt.AlignVCenter
+                    Layout.fillWidth: root.collapsed
+                    implicitWidth: 38
+                    implicitHeight: 38
+                    buttonRadius: 19
+                    padding: 0
+                    enabled: !root.forceCollapsed
+                    opacity: enabled ? 1.0 : 0.4
+                    colBackground: "transparent"
+                    colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.08)
+                    onClicked: root.store.setRail(!root.store.railCollapsed)
+
+                    contentItem: MaterialSymbol {
+                        anchors.centerIn: parent
+                        text: root.collapsed ? "left_panel_open" : "left_panel_close"
+                        iconSize: 20
+                        color: FileManagerStyle.colOnSurfaceVariant
+                    }
+
+                    StyledToolTip {
+                        text: root.collapsed ? Translation.tr("Expand sidebar") : Translation.tr("Collapse sidebar")
+                    }
+                }
+            }
+        }
+
+        // ── Scrollable Rail Sections ────────────────────────────────────
+        Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+
+            Flickable {
+                id: railFlick
+                anchors.fill: parent
+                contentWidth: width
+                contentHeight: railCol.implicitHeight + 12
+                boundsBehavior: Flickable.StopAtBounds
+                clip: true
+
+                TouchpadScrollHandler {
+                    flickable: railFlick
+                }
+
+                ColumnLayout {
+                    id: railCol
+                    width: railFlick.width
+                    spacing: 0
+
+                    // Top virtual destinations (Home / Recent / Starred)
+                    M3ERailGroup {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 4
+                        collapsed: root.collapsed
+                        currentLoc: root.currentLoc
+                        rows: [
+                            { key: "home", label: Translation.tr("Home"), icon: "space_dashboard", loc: "home" },
+                            { key: "recent", label: Translation.tr("Recent"), icon: "schedule", loc: "recent" },
+                            { key: "starred", label: Translation.tr("Starred"), icon: "star", loc: "starred" }
+                        ]
+                        onRowTriggered: row => root.handleRowClick(row)
+                    }
+
+                    // GitHub section
+                    M3ECollapsibleSection {
+                        Layout.fillWidth: true
+                        title: Translation.tr("GitHub")
+                        collapsed: root.collapsed
+
+                        M3ERailGroup {
+                            Layout.fillWidth: true
+                            collapsed: root.collapsed
+                            currentLoc: root.currentLoc
+                            rows: root.githubRows
+                            onRowTriggered: row => root.handleRowClick(row)
+                        }
+                    }
+
+                    // Places section
+                    M3ECollapsibleSection {
+                        Layout.fillWidth: true
+                        title: Translation.tr("Places")
+                        collapsed: root.collapsed
+
+                        M3ERailGroup {
+                            Layout.fillWidth: true
+                            collapsed: root.collapsed
+                            currentLoc: root.currentLoc
+                            rows: root.placesRows
+                            onRowTriggered: row => root.handleRowClick(row)
+                        }
+                    }
+
+                    // Drives section
+                    M3ECollapsibleSection {
+                        visible: root.driveRows.length > 0
+                        Layout.fillWidth: true
+                        title: Translation.tr("Drives")
+                        collapsed: root.collapsed
+
+                        M3ERailGroup {
+                            Layout.fillWidth: true
+                            collapsed: root.collapsed
+                            currentLoc: root.currentLoc
+                            rows: root.driveRows
+                            onRowTriggered: row => root.handleRowClick(row)
+                        }
+                    }
+
+                    // Devices section (external USB / phones)
+                    M3ECollapsibleSection {
+                        visible: root.deviceRows.length > 0
+                        Layout.fillWidth: true
+                        title: Translation.tr("Devices")
+                        collapsed: root.collapsed
+
+                        M3ERailGroup {
+                            Layout.fillWidth: true
+                            collapsed: root.collapsed
+                            currentLoc: root.currentLoc
+                            rows: root.deviceRows
+                            onRowTriggered: row => root.handleRowClick(row)
+                            onTrailingTriggered: row => root.handleTrailingClick(row)
+                        }
+                    }
+
+                    // Network & cloud section
+                    M3ECollapsibleSection {
+                        visible: root.networkRows.length > 0
+                        Layout.fillWidth: true
+                        title: Translation.tr("Network & cloud")
+                        collapsed: root.collapsed
+
+                        M3ERailGroup {
+                            Layout.fillWidth: true
+                            collapsed: root.collapsed
+                            currentLoc: root.currentLoc
+                            rows: root.networkRows
+                            onRowTriggered: row => root.handleRowClick(row)
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── TransferDeck slot (wired in Phase 6) ────────────────────────
+        Item {
+            id: transferDeckSlot
+            Layout.fillWidth: true
+            implicitHeight: 0
+        }
+
+        // ── Pinned Trash row ────────────────────────────────────────────
+        M3ERailGroup {
+            Layout.fillWidth: true
+            Layout.topMargin: 8
+            collapsed: root.collapsed
+            currentLoc: root.currentLoc
+            rows: [
+                {
+                    key: "trash",
+                    label: Translation.tr("Trash"),
+                    icon: root.trashCount > 0 ? "delete" : "delete_outline",
+                    loc: "trash",
+                    badge: String(root.trashCount),
+                    badgeTone: "plain"
+                }
+            ]
+            onRowTriggered: row => root.handleRowClick(row)
+        }
+    }
+}

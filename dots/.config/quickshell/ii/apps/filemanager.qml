@@ -18,6 +18,7 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import "./filemanager"
+import "./filemanager/chrome"
 
 ApplicationWindow {
     id: root
@@ -73,260 +74,183 @@ ApplicationWindow {
         }
     }
 
+    // Global window shortcuts (Tab / Search / Location / Navigation)
+    Shortcut { sequence: "Ctrl+T"; onActivated: store.newTab("home") }
+    Shortcut { sequence: "Ctrl+W"; onActivated: store.closeTab(store.activeTabId) }
+    Shortcut { sequence: "Ctrl+F"; onActivated: toolbar.focusSearch() }
+    Shortcut { sequence: "Ctrl+L"; onActivated: toolbar.focusBreadcrumbEdit() }
+    Shortcut { sequence: "Alt+Left"; onActivated: store.back() }
+    Shortcut { sequence: "Alt+Right"; onActivated: store.forward() }
+    Shortcut { sequence: "Alt+Up"; onActivated: store.up() }
+
     ScreenFitScale {
         anchors.fill: parent
         screen: root.screen
 
-        // Phase 0 M3E window frame matching App.tsx (Sidebar + TabBar/Toolbar/Panes/Details slots).
-        RowLayout {
+        Item {
             anchors.fill: parent
-            anchors.margins: FileManagerStyle.paneGap
-            spacing: FileManagerStyle.paneGap
 
-            // ── Sidebar slot (implemented in Phase 2) ───────────────────
-            Rectangle {
-                id: sidebarSlot
-                Layout.fillHeight: true
-                Layout.preferredWidth: store.railCollapsed
-                    ? FileManagerStyle.railWidthCollapsed
-                    : FileManagerStyle.railWidthExpanded
-                radius: FileManagerStyle.radiusPane
-                color: FileManagerStyle.colSurfaceLow
-
-                Behavior on Layout.preferredWidth {
-                    enabled: !FileManagerStyle.reducedMotion
-                    animation: FileManagerStyle.motionDefault.numberAnimation.createObject(this)
-                }
-
-                ColumnLayout {
-                    anchors.fill: parent
-                    anchors.margins: 14
-                    spacing: 12
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 10
-
-                        MaterialShapeWrappedMaterialSymbol {
-                            visible: !store.railCollapsed
-                            shape: MaterialShape.Shape.Cookie9Sided
-                            text: "folder_open"
-                            iconSize: 22
-                            padding: 11
-                            color: FileManagerStyle.colPrimary
-                            colSymbol: FileManagerStyle.colOnPrimary
-                        }
-
-                        ColumnLayout {
-                            visible: !store.railCollapsed
-                            Layout.fillWidth: true
-                            spacing: 2
-
-                            StyledText {
-                                text: Translation.tr("Files")
-                                font.family: FileManagerStyle.fontTitle
-                                font.pixelSize: 22
-                                font.variableAxes: FileManagerStyle.axesDisplay
-                                color: FileManagerStyle.colOnSurface
-                            }
-                            StyledText {
-                                text: store.homePath
-                                elide: Text.ElideMiddle
-                                Layout.fillWidth: true
-                                font.pixelSize: 11
-                                font.variableAxes: FileManagerStyle.axesCondensed
-                                color: FileManagerStyle.colSubtext
-                            }
-                        }
-
-                        RippleButton {
-                            Layout.alignment: store.railCollapsed ? Qt.AlignHCenter : Qt.AlignVCenter
-                            implicitWidth: 38
-                            implicitHeight: 38
-                            buttonRadius: FileManagerStyle.pill(38)
-                            colBackground: "transparent"
-                            colBackgroundHover: FileManagerStyle.colLayer2Hover
-                            onClicked: store.setRail(!store.railCollapsed)
-
-                            contentItem: MaterialSymbol {
-                                anchors.centerIn: parent
-                                text: store.railCollapsed ? "left_panel_open" : "left_panel_close"
-                                iconSize: 20
-                                color: FileManagerStyle.colOnSurfaceVariant
-                            }
-                        }
-                    }
-
-                    Item { Layout.fillHeight: true }
-                }
-            }
-
-            // ── Main content column ─────────────────────────────────────
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
+            // Main M3E window frame matching App.tsx (Sidebar + TabBar/Toolbar/Panes/Details).
+            RowLayout {
+                anchors.fill: parent
+                anchors.margins: FileManagerStyle.paneGap
                 spacing: FileManagerStyle.paneGap
 
-                // Top chrome slot (TabBar + Toolbar implemented in Phase 3)
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 64
-                    radius: FileManagerStyle.radiusToolbar
-                    color: FileManagerStyle.colSurfaceLow
-
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 16
-                        anchors.rightMargin: 12
-                        spacing: 12
-
-                        MaterialSymbol {
-                            text: store.locationIcon(store.currentLocation)
-                            iconSize: 20
-                            fill: 1
-                            color: FileManagerStyle.colPrimary
-                        }
-
-                        StyledText {
-                            Layout.fillWidth: true
-                            text: store.locationLabel(store.currentLocation)
-                            elide: Text.ElideMiddle
-                            font.pixelSize: 15
-                            font.variableAxes: FileManagerStyle.axesRound
-                            color: FileManagerStyle.colOnSurface
-                        }
-
-                        RippleButton {
-                            implicitWidth: 40
-                            implicitHeight: 40
-                            buttonRadius: store.detailsVisible ? 12 : 20
-                            toggled: store.detailsVisible
-                            colBackground: "transparent"
-                            colBackgroundHover: FileManagerStyle.colLayer2Hover
-                            colBackgroundToggled: FileManagerStyle.colSecondaryContainer
-                            onClicked: store.setDetails(store.detailsVisible ? "off" : "pinned")
-
-                            contentItem: MaterialSymbol {
-                                anchors.centerIn: parent
-                                text: "side_navigation"
-                                rotation: 180
-                                iconSize: 20
-                                color: store.detailsVisible
-                                    ? FileManagerStyle.colOnSecondaryContainer
-                                    : FileManagerStyle.colOnSurfaceVariant
-                            }
-                        }
-
-                        RippleButton {
-                            implicitWidth: 40
-                            implicitHeight: 40
-                            buttonRadius: 20
-                            colBackground: FileManagerStyle.colLayer2
-                            colBackgroundHover: FileManagerStyle.colRoseContainer
-                            onClicked: Qt.quit()
-
-                            contentItem: MaterialSymbol {
-                                anchors.centerIn: parent
-                                text: "close"
-                                iconSize: 20
-                                color: FileManagerStyle.colOnSurface
-                            }
-                        }
-                    }
+                // ── Responsive Collapsible Sidebar (Clock-Style Rail) ───
+                FileManagerSidebar {
+                    id: sidebar
+                    Layout.fillHeight: true
+                    store: store
+                    forceCollapsed: root.width < 1100
                 }
 
-                // Panes + Details row
-                RowLayout {
+                // ── Main content column ─────────────────────────────────
+                ColumnLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    spacing: FileManagerStyle.paneGap
+                    spacing: 0
 
-                    // Panes host slot (FolderView / Home / Repos implemented in Phases 4–9)
-                    Rectangle {
+                    FileManagerTabBar {
+                        id: tabBar
                         Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        radius: FileManagerStyle.radiusPane
-                        color: FileManagerStyle.colSurfaceLow
+                        store: store
+                        onCloseWindowRequested: Qt.quit()
+                    }
 
-                        ColumnLayout {
-                            anchors.centerIn: parent
-                            spacing: 14
+                    FileManagerToolbar {
+                        id: toolbar
+                        Layout.fillWidth: true
+                        store: store
+                        menuHost: contextMenu
+                        firstTabActive: (store.tabs?.length ?? 0) > 0 && store.tabs[0].id === store.activeTabId
 
-                            MaterialShapeWrappedMaterialSymbol {
-                                Layout.alignment: Qt.AlignHCenter
-                                shape: MaterialShape.Shape.Flower
-                                text: "folder_open"
-                                iconSize: 44
-                                padding: 24
-                                color: FileManagerStyle.colPrimaryContainer
-                                colSymbol: FileManagerStyle.colOnPrimaryContainer
-                            }
+                        onCreateFolderRequested: {
+                            if (store.isVirtual(store.currentLocation))
+                                return;
+                            FileManagerService.createFolder(store.currentLocation, "", res => {
+                                if (res && res.ok && res.item)
+                                    store.showToast(Translation.tr("Created folder “%1”").arg(res.item.name), "create_new_folder", "", null);
+                                else
+                                    store.showToast(String(res?.error ?? Translation.tr("Failed to create folder")), "error", "", null);
+                            });
+                        }
 
-                            StyledText {
-                                Layout.alignment: Qt.AlignHCenter
-                                text: Translation.tr("File Manager")
-                                font.family: FileManagerStyle.fontTitle
-                                font.pixelSize: 32
-                                font.variableAxes: FileManagerStyle.axesDisplay
-                                color: FileManagerStyle.colOnSurface
-                            }
-
-                            StyledText {
-                                Layout.alignment: Qt.AlignHCenter
-                                text: store.currentLocation
-                                font.pixelSize: 13
-                                font.variableAxes: FileManagerStyle.axesCondensed
-                                color: FileManagerStyle.colSubtext
-                            }
+                        onCreateFileRequested: name => {
+                            if (store.isVirtual(store.currentLocation))
+                                return;
+                            FileManagerService.createFile(store.currentLocation, name, res => {
+                                if (res && res.ok && res.item)
+                                    store.showToast(Translation.tr("Created “%1”").arg(res.item.name), "note_add", "", null);
+                                else
+                                    store.showToast(String(res?.error ?? Translation.tr("Failed to create file")), "error", "", null);
+                            });
                         }
                     }
 
-                    // Details side sheet slot (lazily loaded; 0 RAM when hidden)
-                    Item {
+                    // Panes + Details row
+                    RowLayout {
+                        Layout.fillWidth: true
                         Layout.fillHeight: true
-                        Layout.preferredWidth: store.detailsVisible ? FileManagerStyle.detailsWidthNormal : 0
-                        clip: true
+                        Layout.topMargin: FileManagerStyle.paneGap
+                        spacing: FileManagerStyle.paneGap
 
-                        Behavior on Layout.preferredWidth {
-                            enabled: !FileManagerStyle.reducedMotion
-                            animation: FileManagerStyle.motionDefault.numberAnimation.createObject(this)
+                        // Panes host slot (FolderView / Home / Repos implemented in Phases 4–9)
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            radius: FileManagerStyle.radiusPane
+                            color: FileManagerStyle.colSurfaceLow
+
+                            ColumnLayout {
+                                anchors.centerIn: parent
+                                spacing: 14
+
+                                MaterialShapeWrappedMaterialSymbol {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    shape: MaterialShape.Shape.Flower
+                                    text: store.locationIcon(store.currentLocation)
+                                    iconSize: 44
+                                    padding: 24
+                                    color: FileManagerStyle.colPrimaryContainer
+                                    colSymbol: FileManagerStyle.colOnPrimaryContainer
+                                }
+
+                                StyledText {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    text: Translation.tr(store.locationLabel(store.currentLocation))
+                                    font.family: FileManagerStyle.fontTitle
+                                    font.pixelSize: 32
+                                    font.variableAxes: FileManagerStyle.axesDisplay
+                                    color: FileManagerStyle.colOnSurface
+                                }
+
+                                StyledText {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    text: store.currentLocation
+                                    font.pixelSize: 13
+                                    font.variableAxes: FileManagerStyle.axesCondensed
+                                    color: FileManagerStyle.colSubtext
+                                }
+                            }
                         }
 
-                        Loader {
-                            anchors.top: parent.top
-                            anchors.bottom: parent.bottom
-                            anchors.right: parent.right
-                            width: FileManagerStyle.detailsWidthNormal
-                            active: store.detailsVisible || parent.width > 1
-                            sourceComponent: Rectangle {
-                                radius: FileManagerStyle.radiusPane
-                                color: FileManagerStyle.colSurfaceHigh
+                        // Details side sheet slot (lazily loaded; 0 RAM when hidden)
+                        Item {
+                            Layout.fillHeight: true
+                            Layout.preferredWidth: store.detailsVisible ? FileManagerStyle.detailsWidthNormal : 0
+                            clip: true
 
-                                ColumnLayout {
-                                    anchors.fill: parent
-                                    anchors.margins: 18
-                                    spacing: 8
+                            Behavior on Layout.preferredWidth {
+                                enabled: !FileManagerStyle.reducedMotion
+                                animation: FileManagerStyle.motionDefault.numberAnimation.createObject(this)
+                            }
 
-                                    StyledText {
-                                        text: Translation.tr("DETAILS")
-                                        font.pixelSize: 11
-                                        font.variableAxes: FileManagerStyle.axesCaption
-                                        color: FileManagerStyle.colOnSurfaceVariant
+                            Loader {
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                anchors.right: parent.right
+                                width: FileManagerStyle.detailsWidthNormal
+                                active: store.detailsVisible || parent.width > 1
+                                sourceComponent: Rectangle {
+                                    radius: FileManagerStyle.radiusPane
+                                    color: FileManagerStyle.colSurfaceHigh
+
+                                    ColumnLayout {
+                                        anchors.fill: parent
+                                        anchors.margins: 18
+                                        spacing: 8
+
+                                        StyledText {
+                                            text: Translation.tr("DETAILS")
+                                            font.pixelSize: 11
+                                            font.variableAxes: FileManagerStyle.axesCaption
+                                            color: FileManagerStyle.colOnSurfaceVariant
+                                        }
+
+                                        StyledText {
+                                            text: Translation.tr(store.locationLabel(store.currentLocation))
+                                            font.pixelSize: 16
+                                            font.variableAxes: FileManagerStyle.axesRound
+                                            color: FileManagerStyle.colOnSurface
+                                        }
+
+                                        Item { Layout.fillHeight: true }
                                     }
-
-                                    StyledText {
-                                        text: store.locationLabel(store.currentLocation)
-                                        font.pixelSize: 16
-                                        font.variableAxes: FileManagerStyle.axesRound
-                                        color: FileManagerStyle.colOnSurface
-                                    }
-
-                                    Item { Layout.fillHeight: true }
                                 }
                             }
                         }
                     }
                 }
+            }
+
+            // Window-level overlays (0 RAM when closed via internal Loaders)
+            M3EGroupedMenu {
+                id: contextMenu
+            }
+
+            M3ESnackbar {
+                toast: store.toast
+                onDismissed: store.dismissToast()
             }
         }
     }

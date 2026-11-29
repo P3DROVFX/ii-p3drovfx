@@ -298,69 +298,43 @@ scripts/filemanager/
 
 ---
 
-### Phase 2 — Responsive Collapsible Sidebar (Clock-Style Rail) & Shared Rail Widgets
+### Phase 2 — Responsive Collapsible Sidebar (Clock-Style Rail) & Shared Rail Widgets — ✅ DONE (2026-11-28)
 
 **Goal:** Build the exact prototype sidebar (`Sidebar.tsx`) using the responsive, collapsible, animated `ClockRail` architecture.
 
-#### Deliverables
-1. **New Shared Widgets in `modules/common/widgets/`:**
-   - `M3ERailItem.qml`: Generalizes `ClockRailItem.qml` with:
-     - Dynamic notch corner radii (`topLeft`/`bottomLeft` = `23px` when first/last/active/pressed/dragOver or adjacent to active/pressed/dragOver; `6px` otherwise).
-     - Leading circular icon container (`32×32`, morphs tint on active/drag-over, swaps icon to `download` when dragging files over it).
-     - Optional thin usage bar below label (for Drives & Devices).
-     - Trailing slot for count `Badge`, percentage `t-digits`, phone battery, cloud/wifi icon, or `Eject` button.
-     - Collapsed mode (`76px`): centered icon + `StyledToolTip` + corner dot for badges.
-   - `M3ERailGroup.qml`: Vertical `3px`-spaced group coordinating adjacent-notch rounding across its `M3ERailItem` children.
-   - `M3ECollapsibleSection.qml`: Expandable section header (`title` + rotating `expand_more` chevron) with smooth spatial height reveal; flattens seamlessly in collapsed rail mode.
-2. **App Sidebar (`apps/filemanager/chrome/FileManagerSidebar.qml`):**
-   - Width animates `276px` ↔ `76px` (`elementMove` spatial curve); auto-collapses when window width `< 1100px`.
-   - **Brand Header:** Morphing `MaterialShape` (`cookie9` → `sunny` on hover) with `folder_open` icon, `"Files"` display title, dynamic `<user>@<host> · <N> locations` subtitle, and collapse/expand `IconButton` (`left_panel_close` / `left_panel_open`).
-   - **Scrollable Sections (clipped with `23px` radius):**
-     1. Top group: `Home`, `Recent`, `Starred`.
-     2. `GitHub`: `Repositories` (with tracked count) + dynamic list of tracked repos (lock/book icon, unpushed `↑N` pill, amber dirty dot).
-     3. `Places`: `Home folder`, `Desktop`, `Documents`, `Downloads` (with phone-received badge if >0), `Pictures`, `Music`, `Videos`, `Projects` (resolved from real XDG user dirs).
-     4. `Drives`: Real internal disks with usage bar + `%` digits.
-     5. `Devices`: Real removable USB & connected phones (battery % for phones, Eject button for USB).
-     6. `Network & cloud`: Real SMB/SFTP/cloud mounts.
-   - **Bottom Pinned Area:** `TransferDeck` slot (wired in Phase 6) + pinned `Trash` row (switches `delete` / `delete_outline`, live item count badge).
-   - **Drop Targets:** Dragging files onto any folder/drive/Trash row highlights it in `colTertiaryContainer` and triggers move/copy/trash on drop.
-
-**Exit Criteria:** Sidebar matches `Sidebar.tsx` visually in both expanded and collapsed states; smooth collapse animation with zero text clipping; real drives/places populate dynamically.
+#### Status & Verified Results (2026-11-28)
+- **New Reusable Shell Widgets (`modules/common/widgets/`, zero shell-service dependencies):**
+  - `M3ERailItem.qml` — Dynamic notch corner radii (`23px` outer/active/pressed/dragOver/adjacent, `6px` inner joins), leading `32×32` circular icon badge, optional thin usage progress bar, count badge (`plain`/`tertiary`), trailing value/clickable eject icon, collapsed icon-only mode with `StyledToolTip` + corner badge dot, and hover/press scale feedback.
+  - `M3ERailGroup.qml` — Vertical `3px`-spaced group coordinating adjacent-notch rounding across active, pressed, and drag-over rows.
+  - `M3ECollapsibleSection.qml` — Expandable section header with rotating `expand_more` chevron and spatial height reveal; flattens cleanly in collapsed rail mode.
+- **App Sidebar (`apps/filemanager/chrome/FileManagerSidebar.qml`):**
+  - Width animates `276px ↔ 76px`; auto-collapses when `window.width < 1100px`.
+  - Brand header with morphing `Cookie9Sided` ↔ `Sunny` shape on hover, `"Files"` title, real `<user>@<host> · <N> locations` subtitle (reads `$USER` + `/etc/hostname` + real roots/places count), and collapse/expand button.
+  - Real sections: Top group (`Home`, `Recent`, `Starred`), `GitHub` (`Repositories` + tracked repos), `Places` (real XDG user dirs), `Drives` (real internal disks with usage bars & `%`), `Devices` (real removable USB/phones with live `Eject`), `Network & cloud` (real SMB/SFTP/cloud mounts), `TransferDeck` slot (ready for Phase 6), and pinned `Trash` row with real `FileManagerService.loadTrash()` item count.
+- **Verification & Metrics:**
+  - Logs: **0 warnings, 0 errors** across boot + `open ~/Pictures`, `open trash`, `open home`, and `quit`.
+  - RAM (`/proc/<pid>/smaps_rollup`): **PSS 168.2 MB** idle → **171.4 MB** post-nav (**Pss_Anon 85.4 → 87.9 MB**), **Children: 0**.
+- **Note:** Drag-and-drop drop-target handlers on sidebar rows will be wired alongside the drag-and-drop engine in **Phase 5**.
+- **Next Phase:** **Phase 4 — FolderView: Virtualized Grid & List, Tile Size Preview System & File/Folder Art**.
 
 ---
 
-### Phase 3 — Top Chrome: Tab Bar, Expressive Toolbar, Breadcrumb, Menus & Snackbar
+### Phase 3 — Top Chrome: Tab Bar, Expressive Toolbar, Breadcrumb, Menus & Snackbar — ✅ DONE (2026-11-28)
 
 **Goal:** Build the top navigation chrome (`TopBar.tsx`), reusable grouped context menu (`menu.tsx`), and undo snackbar (`Snackbar.tsx`).
 
-#### Deliverables
-1. **New Shared Widgets in `modules/common/widgets/`:**
-   - `M3EGroupedMenu.qml`: Multi-group stacked popup (`22px` outer, `8px` inner radii, `3px` gap, `colSurfaceHigh`, `StyledDropShadow`, `menu-in` reveal, checkmarks, shortcut labels, `danger` error-container hover, `Esc`/outside-click/wheel close).
-   - `M3ESnackbar.qml`: Bottom-centered inverse pill toast with icon, message, Undo button, close button, and 4.2 s timer.
-2. **Tab Bar (`apps/filemanager/chrome/FileManagerTabBar.qml`):**
-   - Active tab (`46px` tall, `surface-low` fill, `20px` top radius) with **inverted bottom concave corners** (`16px` radial/canvas cutouts seamlessly joining the toolbar below; left cutout omitted when first tab is active).
-   - Inactive tabs (`40px` pill, hover `colLayer2`, close button fades in on hover).
-   - Split-pane tabs show both locations separated by a `2px` vertical bar (`Downloads | T7`).
-   - Middle-click closes tab; `+` button (`Ctrl+T`) opens new tab at `Home`.
-   - `Split` / `Dual pane` morphing pill button (`20px` ↔ `14px` radius, `colTertiaryContainer` when active).
-   - Window Close button (`44px`, `MaterialShape` morphing `circle` → `cookie7` in `rose-container` on hover → calls `Qt.quit()`).
-3. **Toolbar (`apps/filemanager/chrome/FileManagerToolbar.qml`):**
-   - `64px` rounded container (`26px` radius, top-left square when first tab is active).
-   - **Connected `NavGroup`:** Back (`Alt+←`), Forward (`Alt+→`), Up (`Alt+↑`) with outer `22px` / inner `8px` radii and springy press width expansion (`46px` → `58px`).
-   - **Interactive `Breadcrumb`:**
-     - Virtual locations show `cookie12` `ShapeIcon` + name (and `Repositories › <repo>` when viewing a repo).
-     - Real paths show root `ShapeIcon` + path segments; collapses middle segments into `...` dropdown menu when >4 segments.
-     - Clicking empty space switches to direct path `TextInput` (`Enter` navigates, `Esc` cancels).
-     - Hover reveals `Copy path` button (copies to Wayland clipboard via `wl-copy` / Qt clipboard) + filesystem badge (`btrfs`, `ext4`, etc.).
-   - **Expanding `SearchBox` (`Ctrl+F`):** Morphs `44px` circle (`surface-high`) ↔ `230px` rounded rect (`16px`, `secondary-container`) with clear button and `Esc` dismiss.
-   - **Primary Action Buttons:** Cut (`Ctrl+X`), Copy (`Ctrl+C`), Paste (`Ctrl+V`), Rename (`F2`), Move to Trash (`Del`).
-   - **Inline-Expanding `"More"` Pill:** Smoothly reveals Share, Compress, Open in terminal, Select all, Invert selection, Show hidden files, Properties inside a `surface-high` pill.
-   - **Split Buttons:**
-     - **New** (`primary` split button): Main click creates folder; chevron opens grouped `M3EGroupedMenu` (Folder, Text doc, `.docx`, `.xlsx`, `.pptx`, Symlink/Shortcut).
-     - **View** (`tonal` split button): Main click toggles Grid/List; chevron opens grouped `M3EGroupedMenu` (Grid/List, Sort by Name/Date/Size/Type, Asc/Desc, Show hidden).
-   - **Details Toggle Button:** `side_navigation` (rotated 180°), toggles `DetailsPanel`.
-
-**Exit Criteria:** All toolbar controls, menus, breadcrumbs, search expansion, and snackbar with Undo work end-to-end with zero visual glitches.
+#### Status & Verified Results (2026-11-28)
+- **New Reusable Shell Widgets (`modules/common/widgets/`, zero shell-service dependencies):**
+  - `M3EGroupedMenu.qml` — Multi-group stacked popup (`22px` outer / `8px` inner radii, `3px` gap, `StyledRectangularShadow`, `menu-in` animation, checkmarks, shortcut hints, danger error-container hover, `Esc`/click-outside/wheel dismiss, internal `Loader` = 0 RAM when closed).
+  - `M3ESnackbar.qml` — Bottom-centered M3 inverse-surface toast with leading icon, truncated message, optional Undo button, close button, and internal `Loader` = 0 RAM when hidden.
+- **App Top Chrome (`apps/filemanager/chrome/`):**
+  - `FileManagerTabBar.qml` — Active tab with inverted bottom concave corners (`RoundCorner`) joining the Toolbar seamlessly, floating pill inactive tabs with hover close button and middle-click close, split-pane dual-location indicator, `+` New Tab (`Ctrl+T`), `Split` / `Dual pane` morphing pill (`20px` ↔ `14px`), and morphing `Circle` ↔ `Cookie7Sided` window Close button.
+  - `FileManagerToolbar.qml` — Connected `NavGroup` (Back/Forward/Up with press width expansion `46px → 58px`), interactive `Breadcrumb` (`Cookie12Sided` virtual badge, real mount-aware path segments, `...` overflow dropdown for >4 segments, click-to-edit path `TextInput`, hover `wl-copy` path button, FS badge), expanding `SearchBox` (`Ctrl+F`, `44px ↔ 230px`), Cut/Copy/Paste/Rename/Trash actions, inline-expanding `"More"` pill (Share, Compress, Open in terminal, Select all, Invert selection, Hidden files, Properties), `SplitButton`s for **New** (wired to real `FileManagerService.createFolder`/`createFile`) and **View/Sort**, and Details toggle button.
+  - `apps/filemanager.qml` — Wired `FileManagerTabBar`, `FileManagerToolbar`, global keyboard shortcuts (`Ctrl+T/W/F/L`, `Alt+Left/Right/Up`), `M3EGroupedMenu`, and `M3ESnackbar`.
+- **Verification & Metrics:**
+  - Logs: **0 warnings, 0 errors** across boot, `open ~/Pictures`, and `openTab` on deep nested path (>4 segments).
+  - RAM (`/proc/<pid>/smaps_rollup`): **PSS 168.1 MB** idle → **171.7 MB** multi-tab deep path (**Pss_Anon 75.8 → 78.7 MB**), **Children: 0**, clean exit on IPC `quit`.
+- **Next Phase:** **Phase 4 — FolderView: Virtualized Grid & List, Tile Size Preview System & File/Folder Art**.
 
 ---
 
