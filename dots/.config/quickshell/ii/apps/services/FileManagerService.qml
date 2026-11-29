@@ -24,6 +24,54 @@ Singleton {
     readonly property string helperBinPath: `${Directories.scriptPath}/filemanager/fs_helper`
     readonly property string helperPyPath: `${Directories.scriptPath}/filemanager/fs_helper.py`
     readonly property string buildScriptPath: `${Directories.scriptPath}/filemanager/build_helper.sh`
+    readonly property string thumbScriptPath: `${Directories.scriptPath}/filemanager/thumb_helper.py`
+
+    // ── Cached disk thumbnail map (path -> cached 320px jpg path) ───────
+    property var thumbMap: ({})
+    property int thumbRev: 0
+    property var _thumbPending: []
+    property var _thumbInFlight: ({})
+
+    function thumbFor(path: string): string {
+        return String(root.thumbMap[String(path ?? "")] ?? "");
+    }
+
+    function requestThumbs(items): void {
+        if (!Array.isArray(items) || items.length === 0)
+            return;
+        const batch = [];
+        for (let i = 0; i < items.length; i++) {
+            const it = items[i];
+            if (!it || !it.path)
+                continue;
+            const k = String(it.kind ?? "");
+            if (k !== "image" && k !== "video")
+                continue;
+            if (root.thumbMap[it.path] || root._thumbInFlight[it.path])
+                continue;
+            root._thumbInFlight[it.path] = true;
+            batch.push({ path: String(it.path), kind: k });
+        }
+        if (batch.length === 0)
+            return;
+        // Chunk in groups of 32 so first screen appears almost immediately.
+        for (let i = 0; i < batch.length; i += 32)
+            root._thumbPending.push(batch.slice(i, i + 32));
+        root._pumpThumbs();
+    }
+
+    function cancelPendingThumbs(): void {
+        root._thumbPending = [];
+        root._thumbInFlight = ({});
+    }
+
+    function _pumpThumbs(): void {
+        if (thumbProc.running || root._thumbPending.length === 0)
+            return;
+        const chunk = root._thumbPending.shift();
+        thumbProc.command = ["python3", root.thumbScriptPath, "--items-json", JSON.stringify(chunk), "--size", "320"];
+        thumbProc.running = true;
+    }
 
     // ── Native C++ accelerator state (UI rebuild button hooks into these) ─
     property bool helperReady: false
@@ -295,6 +343,29 @@ Singleton {
             const out = workerProc._buf;
             workerProc._buf = "";
             root._finishActiveJob(exitCode, out);
+        }
+    }
+
+    Process {
+        id: thumbProc
+        property string _buf: ""
+        stdout: StdioCollector {
+            onStreamFinished: thumbProc._buf = text
+        }
+        onExited: (exitCode, exitStatus) => {
+            const raw = thumbProc._buf.trim();
+            thumbProc._buf = "";
+            if (exitCode === 0 && raw.length > 0) {
+                try {
+                    const parsed = JSON.parse(raw);
+                    if (parsed && parsed.ok && parsed.thumbs) {
+                        const next = Object.assign({}, root.thumbMap, parsed.thumbs);
+                        root.thumbMap = next;
+                        root.thumbRev += 1;
+                    }
+                } catch (e) {}
+            }
+            root._pumpThumbs();
         }
     }
 

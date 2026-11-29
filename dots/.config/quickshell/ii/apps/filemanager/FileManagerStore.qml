@@ -421,6 +421,57 @@ QtObject {
         store.scheduleSave();
     }
 
+    function isStarred(path: string): bool {
+        const list = store.starredPaths ?? [];
+        return list.indexOf(String(path ?? "")) >= 0;
+    }
+
+    function toggleStar(paths): void {
+        const list = Array.isArray(paths) ? paths.filter(Boolean) : [];
+        if (list.length === 0)
+            return;
+        const cur = (store.starredPaths ?? []).slice();
+        let allOn = true;
+        for (let i = 0; i < list.length; i++) {
+            if (cur.indexOf(list[i]) < 0) {
+                allOn = false;
+                break;
+            }
+        }
+        let next;
+        if (allOn) {
+            next = cur.filter(p => list.indexOf(p) < 0);
+            store.showToast(list.length > 1 ? `Removed ${list.length} items from starred` : "Removed from starred", "star", "", null);
+        } else {
+            next = cur.slice();
+            for (let i = 0; i < list.length; i++) {
+                if (next.indexOf(list[i]) < 0)
+                    next.push(list[i]);
+            }
+            store.showToast(list.length > 1 ? `Added ${list.length} items to starred` : "Added to starred", "star", "", null);
+        }
+        store.starredPaths = next;
+        store.scheduleSave();
+    }
+
+    function setClip(paths, op: string): void {
+        const list = Array.isArray(paths) ? paths.filter(Boolean) : [];
+        if (list.length === 0)
+            return;
+        const mode = op === "cut" ? "cut" : "copy";
+        store.clip = { paths: list, op: mode };
+        store.showToast(
+            `${list.length} ${list.length === 1 ? "item" : "items"} ${mode === "cut" ? "cut" : "copied"}`,
+            mode === "cut" ? "content_cut" : "content_copy",
+            "",
+            null
+        );
+    }
+
+    function clearClip(): void {
+        store.clip = null;
+    }
+
     function showToast(text: string, icon: string, undoLabel: string, undoFn): void {
         store.toast = {
             id: store._newId("toast"),

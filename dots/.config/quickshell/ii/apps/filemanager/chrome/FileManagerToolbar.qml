@@ -206,9 +206,10 @@ Rectangle {
         Rectangle {
             id: breadcrumbBox
             Layout.fillWidth: true
-            Layout.minimumWidth: 160
+            Layout.minimumWidth: 0
             implicitHeight: 44
             radius: 22
+            clip: true
             color: FileManagerStyle.colSurfaceHigh
 
             HoverHandler {

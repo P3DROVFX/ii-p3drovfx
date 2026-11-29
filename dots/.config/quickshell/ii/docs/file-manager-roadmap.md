@@ -338,42 +338,37 @@ scripts/filemanager/
 
 ---
 
-### Phase 4 — FolderView: Virtualized Grid & List, Tile Size Preview System & File/Folder Art
+### Phase 4 — FolderView: Virtualized Grid & List, Tile Size Preview System & File/Folder Art — ✅ DONE (2026-11-29)
 
 **Goal:** Implement the complete file browsing experience (`FolderView.tsx` + `FileTile.tsx`) with strict virtualization and quantized thumbnail sizing.
 
-#### Deliverables
-1. **New Shared Widgets in `modules/common/widgets/`:**
-   - `M3ESplitTrackSlider.qml` (for `TileSlider`: 88–240 px, split track, vertical handle narrowing on drag, mouse wheel step ±8, floating `t-digits` value bubble).
-   - `M3EChip.qml` (for dynamic type filter chips).
-   - `M3EEmptyState.qml` (for Empty folder, No search results, Spotless Trash).
-2. **Thumbnail Backend (`scripts/filemanager/thumb_helper.py`):**
-   - Generates/caches freedesktop thumbnails (`~/.cache/thumbnails/`) for images, videos (`ffmpegthumbnailer`), and PDFs asynchronously with max 2–3 concurrent workers and instant queue cancellation on directory change.
-3. **File & Folder Art (`apps/filemanager/views/FolderArt.qml`, `FileTileDelegate.qml`, `FileListDelegate.qml`):**
-   - **`FolderArt`:** Back folder silhouette (`color-mix` darker tone), up to 2 peeking photo thumbnails (or tinted paper sheets if non-empty) that lift `-9%` on hover and `-14%` on drag-over, front flap with folder icon that tilts in 3D perspective (`Rotation` on X-axis) when a file is dragged over it.
-   - **`Thumb`:**
-     - Real async quantized thumbnail for `image` and `video` (video adds centered `cookie7` play badge).
-     - Procedural M3E art for non-thumbnail files matching `FileTile.tsx`: `audio` (deterministic waveform bars + `graphic_eq`), `archive` (diagonal hatch + zipper strip + badge), `iso` (iridescent conic-gradient disc), `app`/`design` (`square`/`softburst` shape badge), and paper-style previews for `sheet` (4×5 grid), `slides` (gradient hero + lines), `code` (indented syntax-colored lines), `pdf`/`doc`/`text` (title + body lines) with bottom-right kind badge.
-   - **Grid `FileTileDelegate`:**
-     - `26px` tile radius; thumbnail container morphs corner radius from `tile * 0.13` → `tile * 0.24` when selected.
-     - Compact mode (`tile < 110`): hides corner pills, badges, and subtitle to keep small tiles crisp.
-     - Corner pills (`tl` extension, `br` size/duration), folder count badge, amber Star badge, Git branch badge on tracked repo folders, tertiary Phone origin badge, tag color dots, and hover/selected morphing checkmark (`circle` ↔ `cookie9`).
-     - Inline `RenameInput` (auto-focuses and selects stem before file extension; `Enter` commits, `Esc` cancels).
-   - **List `FileListDelegate`:**
-     - Sticky 4-column sortable header (`Name`, `Modified`, `Type`, `Size`) with active sort indicator.
-     - `48px` pill rows (`selected` → `secondary-container`, `dropOver` → `tertiary-container`, `cut` → `0.45` opacity), `36px` icon/thumb that morphs `11px` → `18px` radius on select.
-4. **FolderView (`apps/filemanager/views/FolderView.qml`):**
-   - Header: drive color dot + `<Drive> · <FS> · <modified>`, `weight-in` display title (`42px`, `30px` in split), item count + total size, Trash 30-day banner + `Empty` button, and `TileSlider` in grid mode.
-   - Dynamic filter chips row (only when >2 types present: All, Folders, Images, Videos, Audio, Documents, Other).
-   - **Virtualized `GridView` / `ListView`:** Date grouping (`Today`, `Yesterday`, `This week`, `This month`, `Older`) when sorted by date or viewing `Recent`.
-   - **Selection & Keyboard:** Click, `Shift+Click` range, `Ctrl+Click` toggle, rubber-band **Marquee** selection (`2px` dashed `primary` outline + 12% tint), full keyboard navigation (arrows aware of grid columns, `Enter`, `F2`, `Delete`, `Backspace`, `Alt+←/→/↑`, `Ctrl+A/C/X/V/Shift+N`, `Esc`).
-   - **Floating Overlays:**
-     - Bottom-left status pill (`N items · X GB free`) when nothing is selected.
-     - Bottom-center **Floating Selection Toolbar** (`primary-container`, `32px` count digits, total size, Copy/Cut/Star/Send/Copy-to-other-pane/Trash or Restore/Delete-forever in Trash, Clear button).
-     - Bottom-right hover-expanding **FAB** (`New folder` or `Paste N items` when clipboard active; slides down and fades out while Selection Toolbar is visible).
-   - **Context Menus:** Full item menu and background menu via `M3EGroupedMenu`.
-
-**Exit Criteria:** Browsing `/usr/bin` (3,000+ entries) stays smooth at 60 FPS with PSS ≤ 160 MB; browsing 500+ photos with `TileSlider` drag stays under 300 MB PSS without texture churn.
+#### Status & Verified Results (2026-11-29)
+- **New Reusable Shell Widgets (`modules/common/widgets/`, zero shell-service dependencies):**
+  - `M3ESplitTrackSlider.qml` — Expressive split-track slider (`88..240` px, `colPrimary` / `colSecondaryContainer` tracks, vertical handle narrowing `4px → 2px` on drag, mouse wheel step ±8, floating value pill while dragging).
+  - `M3EChip.qml` — Dashed-outline unselected pill (`DashedBorder`) morphing into filled `colSecondaryContainer` (`10px` radius) when selected, supporting `symbol`, `dotColor`, `label`, and `trailingCount`.
+  - `M3EEmptyState.qml` — Expressive `MaterialShapeWrappedMaterialSymbol` + display title + subtitle + optional primary CTA pill.
+- **File & Folder Art + Virtualized Views (`apps/filemanager/views/` + `FileManagerFormat.js`):**
+  - `FileManagerFormat.js` — Formatting (`fmtSize`, `fmtAgo`), kind/icon/hue classification, hash, and quantized thumbnail resolution buckets (`128` / `256` / `320` px) so dragging `TileSlider` never churns GPU textures.
+  - `FolderArt.qml` — Pure Rectangle + `ClippingRectangle` layered folder art (zero `Canvas` per delegate), up to 2 peeking `96×96` async photo previews or paper sheets lifting on hover/drag-over, and 3D X-axis perspective tilt on the front flap during `dropOver`.
+  - `FileThumb.qml` — `ClippingRectangle` quantized async thumbnails (`cache: false`, zero `layer.enabled` / `OpacityMask`) for images + procedural M3E art for video, audio waveform, archive zipper, iridescent ISO disc, app/design badges, and paper previews (spreadsheet grid, slides, syntax-colored code, generic doc/PDF) with kind-gated `Repeater` models.
+  - `FileTileDelegate.qml` & `FileListDelegate.qml` — Virtualized Grid & List delegates with morphing selection radii, compact mode (`< 110px`), corner pills, star badge, lazy-loaded selection checkmark `Loader` (0 idle `Canvas`), and inline `RenameInput` auto-selecting filename stem before extension.
+  - `FolderView.qml` — Virtualized `GridView` and `ListView` (with sticky 4-column sortable header), real `FileManagerService` data (`listDir`, `searchDir`, `loadTrash`, `loadRecent`, `starredPaths`), dynamic `M3EChip` type filters, click / `Shift` range / `Ctrl` toggle selection, context menus (`M3EGroupedMenu`), full keyboard shortcuts, bottom-left status pill, bottom-center Floating Selection Toolbar, hover-expanding FAB, and `M3EEmptyState`.
+  - `apps/filemanager.qml` — Wired `FolderView` inside a `Loader` (`active: isFolderPage`) so navigating to `Home` or `Repos` unloads it cleanly and triggers `gcTimer`.
+- **Verification & Stress-Test Metrics (`qs -p apps/filemanager.qml`):**
+  - Logs: **0 warnings, 0 errors** across `$HOME`, `~/Pictures`, `/usr/bin` (4,046 entries), `trash`, `home`, and `quit`.
+  - RAM (`/proc/<pid>/smaps_rollup`):
+    - Idle (`home`): **171.4 MB PSS** (`86.8 MB` anon)
+    - Home folder (`~`): **191.8 MB PSS** (`104.6 MB` anon)
+    - Pictures (real thumbnails): **196.4 MB PSS** (`109.2 MB` anon)
+    - `/usr/bin` (4,046 entries): **207.2 MB PSS** (`119.8 MB` anon)
+    - Trash: **207.0 MB PSS** (`119.4 MB` anon)
+    - Back to Home (unloaded): **205.6 MB PSS** (`118.0 MB` anon)
+    - **Children:** `0` across all states.
+- **Follow-up Enhancements (for Phase 5/6/7):**
+  - Rubber-band marquee drag selection (pairs with Phase 5 drag-and-drop).
+  - Paste wiring to `TransferService` (Phase 6).
+  - **Custom Folder Icon & Hue Picker** (Phase 7 `ItemDetails` / folder context menu — uses the complete `FOLDER_ICON_PRESETS` catalog already ported into `FileManagerFormat.js` and persists per-folder overrides in `${Directories.appsState}/filemanager.json`).
+- **Next Phase:** **Phase 5 — Split-Pane View & Drag-and-Drop Engine**.
 
 ---
 

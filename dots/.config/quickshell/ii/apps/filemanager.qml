@@ -19,6 +19,7 @@ import qs.modules.common
 import qs.modules.common.widgets
 import "./filemanager"
 import "./filemanager/chrome"
+import "./filemanager/views"
 
 ApplicationWindow {
     id: root
@@ -32,6 +33,8 @@ ApplicationWindow {
     color: FileManagerStyle.colSurface
 
     onClosing: Qt.quit()
+
+    readonly property alias fmStore: store
 
     FileManagerStore {
         id: store
@@ -125,25 +128,40 @@ ApplicationWindow {
                         firstTabActive: (store.tabs?.length ?? 0) > 0 && store.tabs[0].id === store.activeTabId
 
                         onCreateFolderRequested: {
-                            if (store.isVirtual(store.currentLocation))
-                                return;
-                            FileManagerService.createFolder(store.currentLocation, "", res => {
-                                if (res && res.ok && res.item)
-                                    store.showToast(Translation.tr("Created folder “%1”").arg(res.item.name), "create_new_folder", "", null);
-                                else
-                                    store.showToast(String(res?.error ?? Translation.tr("Failed to create folder")), "error", "", null);
-                            });
+                            if (folderLoader.item)
+                                folderLoader.item.createNewFolder();
                         }
 
                         onCreateFileRequested: name => {
-                            if (store.isVirtual(store.currentLocation))
-                                return;
-                            FileManagerService.createFile(store.currentLocation, name, res => {
-                                if (res && res.ok && res.item)
-                                    store.showToast(Translation.tr("Created “%1”").arg(res.item.name), "note_add", "", null);
-                                else
-                                    store.showToast(String(res?.error ?? Translation.tr("Failed to create file")), "error", "", null);
-                            });
+                            if (folderLoader.item)
+                                folderLoader.item.createNewFile(name);
+                        }
+
+                        onCopyRequested: cut => {
+                            const sel = store.activePane?.sel ?? [];
+                            if (sel.length > 0)
+                                store.setClip(sel, cut ? "cut" : "copy");
+                        }
+
+                        onRenameRequested: {
+                            const sel = store.activePane?.sel ?? [];
+                            if (sel.length === 1)
+                                store.setPane({ renaming: sel[0] });
+                        }
+
+                        onTrashRequested: {
+                            if (folderLoader.item)
+                                folderLoader.item.trashSelection(store.activePane?.sel ?? []);
+                        }
+
+                        onSelectAllRequested: {
+                            if (folderLoader.item)
+                                folderLoader.item.selectAll();
+                        }
+
+                        onInvertSelectionRequested: {
+                            if (folderLoader.item)
+                                folderLoader.item.invertSelection();
                         }
                     }
 
@@ -154,14 +172,32 @@ ApplicationWindow {
                         Layout.topMargin: FileManagerStyle.paneGap
                         spacing: FileManagerStyle.paneGap
 
-                        // Panes host slot (FolderView / Home / Repos implemented in Phases 4–9)
+                        // Panes host (unloads FolderView when viewing Home or Repos -> minimal RAM)
                         Rectangle {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             radius: FileManagerStyle.radiusPane
                             color: FileManagerStyle.colSurfaceLow
+                            clip: true
 
+                            readonly property bool isFolderPage: store.currentLocation !== "home" && store.currentLocation !== "repos"
+
+                            Loader {
+                                id: folderLoader
+                                anchors.fill: parent
+                                active: parent.isFolderPage
+                                sourceComponent: FolderView {
+                                    store: root.fmStore
+                                    menuHost: contextMenu
+                                    paneIndex: root.fmStore.activeTab?.active ?? 0
+                                    split: root.fmStore.splitActive
+                                    onTrashMutated: sidebar.refreshTrashCount()
+                                }
+                            }
+
+                            // Placeholder for Home / Repos (implemented in Phases 8 & 9)
                             ColumnLayout {
+                                visible: !parent.isFolderPage
                                 anchors.centerIn: parent
                                 spacing: 14
 

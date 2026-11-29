@@ -1,0 +1,326 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Layouts
+import qs.modules.common
+import qs.modules.common.widgets
+import ".."
+import "../FileManagerFormat.js" as Fmt
+
+/**
+ * Virtualized GridView delegate matching Expressive File Manager's FileTile.tsx:Tile.
+ *
+ * Memory rules enforced:
+ *  - Zero Canvas / MaterialShape per idle delegate (checkmark badge uses a Loader
+ *    only when hovered || selected).
+ *  - Quantized Image.sourceSize buckets passed into FileThumb.
+ */
+Item {
+    id: root
+
+    property var item: ({})
+    property real tileSize: 146
+    property bool selected: false
+    property bool cut: false
+    property bool dropOver: false
+    property bool renaming: false
+    property bool starred: false
+    property string subText: ""
+
+    signal clicked(var mouse)
+    signal doubleClicked()
+    signal contextMenuRequested(real globalX, real globalY)
+    signal renameCommitted(string newName)
+    signal renameCancelled()
+
+    readonly property bool isDir: !!(root.item?.isDir || root.item?.kind === "folder")
+    readonly property bool isHidden: !!(root.item?.hidden || String(root.item?.name ?? "").startsWith("."))
+    readonly property bool compact: root.tileSize < 110
+    readonly property int thumbBucket: Fmt.quantizedThumbSize(root.tileSize)
+    readonly property bool onImage: !isDir && (String(root.item?.kind ?? "") === "image" || String(root.item?.kind ?? "") === "video")
+    readonly property int childCount: Number(root.item?.childCount ?? 0)
+    readonly property string extText: String(root.item?.ext ?? "")
+    readonly property bool shellTranslucent: Appearance.shellTransparent
+
+    opacity: root.cut ? 0.45 : 1.0
+
+    HoverHandler {
+        id: tileHover
+    }
+
+    Item {
+        id: bg
+        anchors.fill: parent
+        anchors.margins: 3
+
+        readonly property real tileRadius: Math.round(26 * Appearance.rounding.scale)
+
+        // Separate hover & selection layers prevent RGB/alpha mid-frame flicker on click
+        Rectangle {
+            anchors.fill: parent
+            radius: bg.tileRadius
+            color: Qt.alpha(FileManagerStyle.colOnSurface, 0.06)
+            opacity: (!root.selected && !root.dropOver && tileHover.hovered) ? 1.0 : 0.0
+            Behavior on opacity {
+                enabled: !FileManagerStyle.reducedMotion
+                NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+            }
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            radius: bg.tileRadius
+            color: root.dropOver ? FileManagerStyle.colTertiaryContainer : FileManagerStyle.colSecondaryContainer
+            opacity: (root.selected || root.dropOver) ? 1.0 : 0.0
+            Behavior on opacity {
+                enabled: !FileManagerStyle.reducedMotion
+                NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+            }
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onClicked: mouse => {
+                if (mouse.button === Qt.RightButton) {
+                    const pt = mapToGlobal(mouse.x, mouse.y);
+                    root.contextMenuRequested(pt.x, pt.y);
+                } else {
+                    root.clicked(mouse);
+                }
+            }
+            onDoubleClicked: mouse => {
+                if (mouse.button === Qt.LeftButton)
+                    root.doubleClicked();
+            }
+        }
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 8
+            spacing: 4
+
+            // Square art / thumbnail box
+            Item {
+                id: artBox
+                Layout.fillWidth: true
+                Layout.preferredHeight: width
+
+                // Folder art
+                FolderArt {
+                    visible: root.isDir
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.verticalCenterOffset: Math.round(parent.height * 0.04)
+                    width: Math.round(parent.width * 0.88)
+                    height: Math.round(width / 1.25)
+                    item: root.item
+                    hovered: tileHover.hovered
+                    dropOver: root.dropOver
+                    dimmed: root.isHidden
+                }
+
+                // File thumbnail / procedural art (morphs radius on select)
+                FileThumb {
+                    visible: !root.isDir
+                    anchors.fill: parent
+                    anchors.margins: Math.round(parent.width * 0.05)
+                    item: root.item
+                    thumbBucket: root.thumbBucket
+                    dimmed: root.isHidden
+                    radius: Math.round(root.tileSize * (root.selected ? 0.24 : 0.13) * Appearance.rounding.scale)
+
+                    Behavior on radius {
+                        enabled: !FileManagerStyle.reducedMotion
+                        animation: FileManagerStyle.motionDefault.numberAnimation.createObject(this)
+                    }
+                }
+
+                // Corner pill TL: file extension (solid when shell is solid, translucent when shell transparency is on)
+                Rectangle {
+                    visible: !root.isDir && !root.compact && root.extText.length > 0 && !root.selected
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    anchors.margins: 8
+                    implicitHeight: 22
+                    implicitWidth: extLbl.implicitWidth + 14
+                    radius: 11
+                    color: root.shellTranslucent
+                        ? (root.onImage ? Qt.rgba(0, 0, 0, 0.50) : Qt.alpha(FileManagerStyle.colSurface, 0.72))
+                        : FileManagerStyle.colSurfaceHighest
+
+                    StyledText {
+                        id: extLbl
+                        anchors.centerIn: parent
+                        text: root.extText
+                        font.pixelSize: 10
+                        font.weight: Font.Bold
+                        font.variableAxes: FileManagerStyle.axesCondensed
+                        color: (root.shellTranslucent && root.onImage) ? "#ffffff" : FileManagerStyle.colOnSurface
+                    }
+                }
+
+                // Corner pill BR: file size
+                Rectangle {
+                    visible: !root.isDir && !root.compact
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.margins: 8
+                    implicitHeight: 22
+                    implicitWidth: szLbl.implicitWidth + 14
+                    radius: 11
+                    color: root.shellTranslucent
+                        ? (root.onImage ? Qt.rgba(0, 0, 0, 0.50) : Qt.alpha(FileManagerStyle.colSurface, 0.72))
+                        : FileManagerStyle.colSurfaceHighest
+
+                    StyledText {
+                        id: szLbl
+                        anchors.centerIn: parent
+                        text: Fmt.fmtSize(root.item?.size ?? 0, 0)
+                        font.pixelSize: 10
+                        font.weight: Font.Bold
+                        font.variableAxes: FileManagerStyle.axesCondensed
+                        color: (root.shellTranslucent && root.onImage) ? "#ffffff" : FileManagerStyle.colOnSurface
+                    }
+                }
+
+                // Folder child count pill
+                Rectangle {
+                    visible: root.isDir && !root.compact && root.childCount > 0
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.rightMargin: Math.round(parent.width * 0.10)
+                    anchors.bottomMargin: Math.round(parent.height * 0.16)
+                    implicitHeight: 22
+                    implicitWidth: Math.max(22, cntLbl.implicitWidth + 12)
+                    radius: 11
+                    color: FileManagerStyle.colSurface
+
+                    StyledText {
+                        id: cntLbl
+                        anchors.centerIn: parent
+                        text: String(root.childCount)
+                        font.pixelSize: 11
+                        font.weight: Font.Bold
+                        font.variableAxes: FileManagerStyle.axesCondensed
+                        color: FileManagerStyle.colOnSurface
+                    }
+                }
+
+                // Starred badge
+                Rectangle {
+                    visible: root.starred
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.rightMargin: root.isDir ? Math.round(parent.width * 0.08) : 8
+                    anchors.topMargin: root.isDir ? Math.round(parent.height * 0.16) : 8
+                    width: 24
+                    height: 24
+                    radius: 12
+                    color: FileManagerStyle.colAmberContainer
+
+                    MaterialSymbol {
+                        anchors.centerIn: parent
+                        text: "star"
+                        iconSize: 15
+                        fill: 1
+                        color: FileManagerStyle.colAmber
+                    }
+                }
+
+                // Selection checkmark badge (lazy-loaded ONLY while hovered or selected -> 0 idle Canvas cost)
+                Loader {
+                    active: root.selected || tileHover.hovered
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    anchors.leftMargin: root.isDir ? Math.round(parent.width * 0.06) : 4
+                    anchors.topMargin: root.isDir ? Math.round(parent.height * 0.12) : 4
+                    width: 28
+                    height: 28
+
+                    sourceComponent: MaterialShapeWrappedMaterialSymbol {
+                        shape: root.selected ? MaterialShape.Shape.Cookie9Sided : MaterialShape.Shape.Circle
+                        text: "check"
+                        iconSize: 16
+                        padding: 6
+                        color: root.selected ? FileManagerStyle.colPrimary : Qt.rgba(0, 0, 0, 0.42)
+                        colSymbol: root.selected ? FileManagerStyle.colOnPrimary : Qt.rgba(1, 1, 1, 0.85)
+                    }
+                }
+            }
+
+            // Filename or inline RenameInput
+            Loader {
+                Layout.fillWidth: true
+                active: root.renaming
+                visible: active
+                sourceComponent: Rectangle {
+                    implicitHeight: 28
+                    radius: 10
+                    color: FileManagerStyle.colSurface
+
+                    TextInput {
+                        id: renameEdit
+                        anchors.fill: parent
+                        anchors.leftMargin: 6
+                        anchors.rightMargin: 6
+                        verticalAlignment: TextInput.AlignVCenter
+                        horizontalAlignment: TextInput.AlignHCenter
+                        text: String(root.item?.name ?? "")
+                        color: FileManagerStyle.colOnSurface
+                        selectionColor: FileManagerStyle.colPrimaryContainer
+                        selectedTextColor: FileManagerStyle.colOnPrimaryContainer
+                        font.family: FileManagerStyle.fontMain
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+                        clip: true
+
+                        Component.onCompleted: {
+                            forceActiveFocus();
+                            const dot = text.lastIndexOf(".");
+                            if (!root.isDir && dot > 0)
+                                select(0, dot);
+                            else
+                                selectAll();
+                        }
+                        onAccepted: root.renameCommitted(text)
+                        Keys.onEscapePressed: root.renameCancelled()
+                        onActiveFocusChanged: if (!activeFocus) root.renameCommitted(text)
+                    }
+                }
+            }
+
+            StyledText {
+                visible: !root.renaming
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                maximumLineCount: 2
+                wrapMode: Text.WrapAnywhere
+                elide: Text.ElideRight
+                text: String(root.item?.name ?? "")
+                font.pixelSize: root.compact ? 12 : 13
+                font.weight: root.selected ? Font.Bold : Font.Medium
+                color: root.selected
+                    ? FileManagerStyle.colOnSecondaryContainer
+                    : (root.isHidden ? FileManagerStyle.colSubtext : FileManagerStyle.colOnSurface)
+            }
+
+            StyledText {
+                visible: !root.compact && !root.renaming
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+                text: root.subText.length > 0
+                    ? root.subText
+                    : (root.isDir
+                        ? `${root.childCount} ${root.childCount === 1 ? "item" : "items"}`
+                        : Fmt.fmtAgo(root.item?.mtime ?? 0))
+                font.pixelSize: 11
+                font.variableAxes: FileManagerStyle.axesCondensed
+                color: root.selected
+                    ? Qt.alpha(FileManagerStyle.colOnSecondaryContainer, 0.78)
+                    : FileManagerStyle.colSubtext
+            }
+        }
+    }
+}
