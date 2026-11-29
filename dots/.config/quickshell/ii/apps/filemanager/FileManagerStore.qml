@@ -39,6 +39,66 @@ QtObject {
     property var toast: null                  // { id, text, icon, undoLabel, undoFn } | null
     property bool prefsLoaded: false
 
+    // ── In-window drag-and-drop state (Phase 5) ─────────────────────────
+    property bool dragActive: false
+    property var dragPaths: []
+    property string dragLabel: ""
+    property string dragSourcePaneId: ""
+    property real dragWindowX: 0
+    property real dragWindowY: 0
+    property bool dragCopyMode: false
+    property string dragTargetLabel: ""
+
+    signal dragMoved(real winX, real winY, bool copyMode)
+    signal dragDropped(real winX, real winY, bool copyMode)
+    signal dragEnded()
+
+    function startDrag(paths, label: string, sourcePaneId: string, winX: real, winY: real, copyMode: bool): void {
+        const list = Array.isArray(paths) ? paths.filter(Boolean) : [];
+        if (list.length === 0)
+            return;
+        store.dragPaths = list;
+        store.dragLabel = String(label ?? "");
+        store.dragSourcePaneId = String(sourcePaneId ?? "");
+        store.dragWindowX = winX;
+        store.dragWindowY = winY;
+        store.dragCopyMode = !!copyMode;
+        store.dragTargetLabel = "";
+        store.dragActive = true;
+        store.dragMoved(winX, winY, !!copyMode);
+    }
+
+    function updateDrag(winX: real, winY: real, copyMode: bool): void {
+        if (!store.dragActive)
+            return;
+        store.dragWindowX = winX;
+        store.dragWindowY = winY;
+        store.dragCopyMode = !!copyMode;
+        store.dragMoved(winX, winY, !!copyMode);
+    }
+
+    function finishDrag(winX: real, winY: real, copyMode: bool): void {
+        if (!store.dragActive)
+            return;
+        store.dragWindowX = winX;
+        store.dragWindowY = winY;
+        store.dragCopyMode = !!copyMode;
+        store.dragDropped(winX, winY, !!copyMode);
+        store.cancelDrag();
+    }
+
+    function cancelDrag(): void {
+        if (!store.dragActive && store.dragPaths.length === 0)
+            return;
+        store.dragActive = false;
+        store.dragPaths = [];
+        store.dragLabel = "";
+        store.dragSourcePaneId = "";
+        store.dragCopyMode = false;
+        store.dragTargetLabel = "";
+        store.dragEnded();
+    }
+
     // Sequence counter for unique tab/pane/toast IDs
     property int _seq: 1
 

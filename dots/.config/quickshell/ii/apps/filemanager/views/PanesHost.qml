@@ -1,0 +1,328 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Layouts
+import qs.services
+import qs.modules.common
+import qs.modules.common.widgets
+import ".."
+
+/**
+ * Dual side-by-side split-pane host matching Expressive File Manager's Panes.tsx.
+ *
+ * Renders 1 or 2 PaneView containers (28px radius, surface-low, 12px gap).
+ * In split mode: each pane displays a 48px header with morphing active-location pill
+ * (12px active / 16px inactive), truncated full path, FOCUSED caption, and close button,
+ * plus a centered floating swap_horiz button rotating +180deg on each swap.
+ */
+Item {
+    id: root
+
+    required property var store
+    required property var menuHost
+    required property Item dragSurface
+
+    signal trashMutated()
+
+    readonly property var panesList: root.store?.activeTab?.panes ?? []
+    readonly property int activePaneIndex: root.store?.activeTab?.active ?? 0
+    readonly property bool split: root.panesList.length === 2
+
+    property real _swapRotation: 0
+
+    function activeFolderView() {
+        const idx = root.activePaneIndex;
+        const it = paneRepeater.itemAt(idx);
+        return it ? it.folderViewItem : null;
+    }
+
+    function hitTestDrop(winX: real, winY: real): var {
+        let hit = null;
+        for (let i = 0; i < paneRepeater.count; i++) {
+            const p = paneRepeater.itemAt(i);
+            if (!p)
+                continue;
+            const res = p.updateDropHover(winX, winY);
+            if (res && !hit)
+                hit = res;
+        }
+        return hit;
+    }
+
+    function clearDropHover(): void {
+        for (let i = 0; i < paneRepeater.count; i++) {
+            const p = paneRepeater.itemAt(i);
+            if (p)
+                p.clearDropHover();
+        }
+    }
+
+    RowLayout {
+        anchors.fill: parent
+        spacing: FileManagerStyle.paneGap
+
+        Repeater {
+            id: paneRepeater
+            model: root.split ? 2 : 1
+
+            delegate: Rectangle {
+                id: paneBox
+                required property int index
+
+                readonly property var paneData: {
+                    const list = root.panesList ?? [];
+                    return index < list.length ? list[index] : null;
+                }
+                readonly property string paneId: String(paneData?.id ?? "")
+                readonly property string loc: {
+                    const h = paneData?.history ?? [];
+                    const i = Math.max(0, Math.min(paneData?.idx ?? 0, h.length - 1));
+                    return h.length > 0 ? String(h[i] || "home") : "home";
+                }
+                readonly property bool isActive: root.activePaneIndex === index
+                readonly property bool isFolderPage: loc !== "home" && loc !== "repos"
+                readonly property var folderViewItem: folderLoader.item
+
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                radius: FileManagerStyle.radiusPane
+                color: FileManagerStyle.colSurfaceLow
+                clip: true
+
+                function updateDropHover(winX: real, winY: real): var {
+                    if (!folderLoader.item)
+                        return null;
+                    return folderLoader.item.updateDropHover(winX, winY);
+                }
+
+                function clearDropHover(): void {
+                    if (folderLoader.item)
+                        folderLoader.item.clearDropHover();
+                }
+
+                // Focus inactive pane on any pointer press inside it
+                TapHandler {
+                    enabled: root.split && !paneBox.isActive
+                    gesturePolicy: TapHandler.ReleaseWithinBounds
+                    onPressedChanged: {
+                        if (pressed && !paneBox.isActive)
+                            root.store.focusPane(paneBox.index);
+                    }
+                }
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 0
+
+                    // ── Split Pane Header (48px, shown only in split mode) ─
+                    Item {
+                        visible: root.split
+                        Layout.fillWidth: true
+                        implicitHeight: 48
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: paneBox.index === 0 ? 8 : 32
+                            anchors.rightMargin: paneBox.index === 0 ? 32 : 8
+                            spacing: 8
+
+                            // Morphing active-location pill (12px active / 16px inactive)
+                            Rectangle {
+                                id: locPill
+                                Layout.maximumWidth: Math.max(120, Math.round(paneBox.width * 0.48))
+                                implicitHeight: 32
+                                implicitWidth: Math.min(Layout.maximumWidth, locPillRow.implicitWidth + 24)
+                                radius: paneBox.isActive ? 12 : 16
+                                color: paneBox.isActive
+                                    ? FileManagerStyle.colPrimaryContainer
+                                    : FileManagerStyle.colLayer2
+
+                                Behavior on radius {
+                                    enabled: !FileManagerStyle.reducedMotion
+                                    animation: FileManagerStyle.motionDefault.numberAnimation.createObject(this)
+                                }
+                                Behavior on color {
+                                    enabled: !FileManagerStyle.reducedMotion
+                                    ColorAnimation { duration: 180; easing.type: Easing.OutCubic }
+                                }
+
+                                RowLayout {
+                                    id: locPillRow
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 12
+                                    spacing: 6
+
+                                    MaterialSymbol {
+                                        text: root.store.locationIcon(paneBox.loc)
+                                        iconSize: 17
+                                        fill: 1
+                                        color: paneBox.isActive
+                                            ? FileManagerStyle.colOnPrimaryContainer
+                                            : FileManagerStyle.colOnSurfaceVariant
+                                    }
+
+                                    StyledText {
+                                        Layout.fillWidth: true
+                                        elide: Text.ElideRight
+                                        text: Translation.tr(root.store.locationLabel(paneBox.loc))
+                                        font.pixelSize: 13
+                                        font.weight: Font.Bold
+                                        font.variableAxes: FileManagerStyle.axesRound
+                                        color: paneBox.isActive
+                                            ? FileManagerStyle.colOnPrimaryContainer
+                                            : FileManagerStyle.colOnSurfaceVariant
+                                    }
+                                }
+                            }
+
+                            // Truncated full path (hidden for virtual views)
+                            StyledText {
+                                Layout.fillWidth: true
+                                elide: Text.ElideMiddle
+                                text: root.store.isVirtual(paneBox.loc) ? "" : paneBox.loc
+                                font.pixelSize: 12
+                                font.weight: Font.Medium
+                                font.variableAxes: FileManagerStyle.axesCondensed
+                                color: FileManagerStyle.colSubtext
+                            }
+
+                            // FOCUSED caption on active pane
+                            StyledText {
+                                visible: paneBox.isActive
+                                text: Translation.tr("FOCUSED")
+                                font.pixelSize: 10
+                                font.weight: Font.Bold
+                                font.variableAxes: FileManagerStyle.axesCaption
+                                color: FileManagerStyle.colPrimary
+                            }
+
+                            // Close pane button
+                            RippleButton {
+                                implicitWidth: 32
+                                implicitHeight: 32
+                                buttonRadius: 16
+                                padding: 0
+                                colBackground: "transparent"
+                                colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.08)
+                                onClicked: root.store.closePane(paneBox.index)
+
+                                contentItem: MaterialSymbol {
+                                    anchors.centerIn: parent
+                                    text: "close"
+                                    iconSize: 17
+                                    color: FileManagerStyle.colOnSurfaceVariant
+                                }
+
+                                StyledToolTip {
+                                    text: Translation.tr("Close pane")
+                                }
+                            }
+                        }
+                    }
+
+                    // ── Pane Content (FolderView or Home/Repos placeholder) ─
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        clip: true
+
+                        Loader {
+                            id: folderLoader
+                            anchors.fill: parent
+                            active: paneBox.isFolderPage
+                            sourceComponent: FolderView {
+                                store: root.store
+                                menuHost: root.menuHost
+                                dragSurface: root.dragSurface
+                                paneIndex: paneBox.index
+                                active: paneBox.isActive
+                                split: root.split
+                                otherIndex: root.split ? (1 - paneBox.index) : -1
+                                onTrashMutated: root.trashMutated()
+                            }
+                        }
+
+                        // Placeholder for Home / Repos (implemented in Phases 8 & 9)
+                        ColumnLayout {
+                            visible: !paneBox.isFolderPage
+                            anchors.centerIn: parent
+                            spacing: 14
+
+                            MaterialShapeWrappedMaterialSymbol {
+                                Layout.alignment: Qt.AlignHCenter
+                                shape: MaterialShape.Shape.Flower
+                                text: root.store.locationIcon(paneBox.loc)
+                                iconSize: 44
+                                padding: 24
+                                color: FileManagerStyle.colPrimaryContainer
+                                colSymbol: FileManagerStyle.colOnPrimaryContainer
+                            }
+
+                            StyledText {
+                                Layout.alignment: Qt.AlignHCenter
+                                text: Translation.tr(root.store.locationLabel(paneBox.loc))
+                                font.family: FileManagerStyle.fontTitle
+                                font.pixelSize: 32
+                                font.variableAxes: FileManagerStyle.axesDisplay
+                                color: FileManagerStyle.colOnSurface
+                            }
+
+                            StyledText {
+                                Layout.alignment: Qt.AlignHCenter
+                                text: paneBox.loc
+                                font.pixelSize: 13
+                                font.variableAxes: FileManagerStyle.axesCondensed
+                                color: FileManagerStyle.colSubtext
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ── Centered floating Swap Panes button (split mode only) ───────────
+    Rectangle {
+        visible: root.split
+        anchors.top: parent.top
+        anchors.topMargin: 8
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: 44
+        height: 44
+        radius: 22
+        color: FileManagerStyle.colSurface
+        z: 30
+
+        RippleButton {
+            anchors.centerIn: parent
+            implicitWidth: 36
+            implicitHeight: 36
+            buttonRadius: 18
+            padding: 0
+            colBackground: FileManagerStyle.colTertiaryContainer
+            colBackgroundHover: FileManagerStyle.colTertiaryContainerHover
+            onClicked: {
+                root._swapRotation += 180;
+                root.store.swapPanes();
+            }
+
+            contentItem: MaterialSymbol {
+                anchors.centerIn: parent
+                text: "swap_horiz"
+                iconSize: 20
+                color: FileManagerStyle.colOnTertiaryContainer
+                rotation: root._swapRotation
+
+                Behavior on rotation {
+                    enabled: !FileManagerStyle.reducedMotion
+                    animation: FileManagerStyle.motionDefault.numberAnimation.createObject(this)
+                }
+            }
+
+            StyledToolTip {
+                text: Translation.tr("Swap panes")
+            }
+        }
+    }
+}

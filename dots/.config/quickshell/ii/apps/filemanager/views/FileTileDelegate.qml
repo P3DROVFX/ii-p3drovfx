@@ -26,12 +26,18 @@ Item {
     property bool renaming: false
     property bool starred: false
     property string subText: ""
+    property Item dragSurface: null
+    property bool dragEnabled: true
 
     signal clicked(var mouse)
     signal doubleClicked()
     signal contextMenuRequested(real globalX, real globalY)
     signal renameCommitted(string newName)
     signal renameCancelled()
+    signal dragStarted(real winX, real winY, bool copyMode)
+    signal dragMoved(real winX, real winY, bool copyMode)
+    signal dragDropped(real winX, real winY, bool copyMode)
+    signal dragCancelled()
 
     readonly property bool isDir: !!(root.item?.isDir || root.item?.kind === "folder")
     readonly property bool isHidden: !!(root.item?.hidden || String(root.item?.name ?? "").startsWith("."))
@@ -51,9 +57,9 @@ Item {
     Item {
         id: bg
         anchors.fill: parent
-        anchors.margins: 3
+        anchors.margins: 6
 
-        readonly property real tileRadius: Math.round(26 * Appearance.rounding.scale)
+        readonly property real tileRadius: Math.round(24 * Appearance.rounding.scale)
 
         // Separate hover & selection layers prevent RGB/alpha mid-frame flicker on click
         Rectangle {
@@ -79,9 +85,59 @@ Item {
         }
 
         MouseArea {
+            id: tileMouse
             anchors.fill: parent
             acceptedButtons: Qt.LeftButton | Qt.RightButton
+            preventStealing: true
+
+            property real pressX: 0
+            property real pressY: 0
+            property bool dragging: false
+            property bool justDragged: false
+
+            onPressed: mouse => {
+                justDragged = false;
+                dragging = false;
+                if (mouse.button === Qt.LeftButton && !root.renaming) {
+                    pressX = mouse.x;
+                    pressY = mouse.y;
+                }
+            }
+            onPositionChanged: mouse => {
+                if (!(mouse.buttons & Qt.LeftButton) || !root.dragEnabled || root.renaming || !root.dragSurface)
+                    return;
+                const copyMod = (mouse.modifiers & Qt.ControlModifier) !== 0;
+                if (!dragging) {
+                    if (Math.abs(mouse.x - pressX) > 6 || Math.abs(mouse.y - pressY) > 6) {
+                        dragging = true;
+                        const pt = mapToItem(root.dragSurface, mouse.x, mouse.y);
+                        root.dragStarted(pt.x, pt.y, copyMod);
+                    }
+                } else {
+                    const pt = mapToItem(root.dragSurface, mouse.x, mouse.y);
+                    root.dragMoved(pt.x, pt.y, copyMod);
+                }
+            }
+            onReleased: mouse => {
+                if (dragging) {
+                    dragging = false;
+                    justDragged = true;
+                    const pt = mapToItem(root.dragSurface, mouse.x, mouse.y);
+                    root.dragDropped(pt.x, pt.y, (mouse.modifiers & Qt.ControlModifier) !== 0);
+                }
+            }
+            onCanceled: {
+                if (dragging) {
+                    dragging = false;
+                    justDragged = true;
+                    root.dragCancelled();
+                }
+            }
             onClicked: mouse => {
+                if (justDragged) {
+                    justDragged = false;
+                    return;
+                }
                 if (mouse.button === Qt.RightButton) {
                     const pt = mapToGlobal(mouse.x, mouse.y);
                     root.contextMenuRequested(pt.x, pt.y);
@@ -90,7 +146,7 @@ Item {
                 }
             }
             onDoubleClicked: mouse => {
-                if (mouse.button === Qt.LeftButton)
+                if (mouse.button === Qt.LeftButton && !justDragged)
                     root.doubleClicked();
             }
         }

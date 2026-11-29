@@ -21,8 +21,51 @@ Item {
     id: root
 
     required property var store
+    property Item dragSurface: null
     property bool forceCollapsed: false
     property int trashCount: 0
+    property string dragOverKey: ""
+
+    function indexOfKey(rows, key: string): int {
+        if (!key || !Array.isArray(rows))
+            return -1;
+        for (let i = 0; i < rows.length; i++) {
+            if (String(rows[i]?.key ?? "") === key)
+                return i;
+        }
+        return -1;
+    }
+
+    function hitTestDrop(winX: real, winY: real): var {
+        if (!root.dragSurface || !root.store?.dragActive) {
+            root.dragOverKey = "";
+            return null;
+        }
+        const groups = [placesGroup, drivesGroup, devicesGroup, networkGroup, trashGroup];
+        for (let g = 0; g < groups.length; g++) {
+            const grp = groups[g];
+            if (!grp || !grp.visible)
+                continue;
+            const hit = grp.hitTestRow(root.dragSurface, winX, winY);
+            if (hit && hit.row && hit.row.loc) {
+                const loc = String(hit.row.loc);
+                if (loc === "trash" || !root.store.isVirtual(loc)) {
+                    root.dragOverKey = String(hit.row.key ?? "");
+                    return {
+                        kind: loc === "trash" ? "trash" : "sidebar",
+                        dest: loc,
+                        label: String(hit.row.label ?? loc)
+                    };
+                }
+            }
+        }
+        root.dragOverKey = "";
+        return null;
+    }
+
+    function clearDropHover(): void {
+        root.dragOverKey = "";
+    }
 
     readonly property bool collapsed: root.forceCollapsed || (root.store?.railCollapsed ?? false)
     readonly property string currentLoc: root.store?.currentLocation ?? "home"
@@ -350,10 +393,12 @@ Item {
                         collapsed: root.collapsed
 
                         M3ERailGroup {
+                            id: placesGroup
                             Layout.fillWidth: true
                             collapsed: root.collapsed
                             currentLoc: root.currentLoc
                             rows: root.placesRows
+                            dragOverIdx: root.indexOfKey(root.placesRows, root.dragOverKey)
                             onRowTriggered: row => root.handleRowClick(row)
                         }
                     }
@@ -366,10 +411,12 @@ Item {
                         collapsed: root.collapsed
 
                         M3ERailGroup {
+                            id: drivesGroup
                             Layout.fillWidth: true
                             collapsed: root.collapsed
                             currentLoc: root.currentLoc
                             rows: root.driveRows
+                            dragOverIdx: root.indexOfKey(root.driveRows, root.dragOverKey)
                             onRowTriggered: row => root.handleRowClick(row)
                         }
                     }
@@ -382,10 +429,12 @@ Item {
                         collapsed: root.collapsed
 
                         M3ERailGroup {
+                            id: devicesGroup
                             Layout.fillWidth: true
                             collapsed: root.collapsed
                             currentLoc: root.currentLoc
                             rows: root.deviceRows
+                            dragOverIdx: root.indexOfKey(root.deviceRows, root.dragOverKey)
                             onRowTriggered: row => root.handleRowClick(row)
                             onTrailingTriggered: row => root.handleTrailingClick(row)
                         }
@@ -399,10 +448,12 @@ Item {
                         collapsed: root.collapsed
 
                         M3ERailGroup {
+                            id: networkGroup
                             Layout.fillWidth: true
                             collapsed: root.collapsed
                             currentLoc: root.currentLoc
                             rows: root.networkRows
+                            dragOverIdx: root.indexOfKey(root.networkRows, root.dragOverKey)
                             onRowTriggered: row => root.handleRowClick(row)
                         }
                     }
@@ -419,10 +470,12 @@ Item {
 
         // ── Pinned Trash row ────────────────────────────────────────────
         M3ERailGroup {
+            id: trashGroup
             Layout.fillWidth: true
             Layout.topMargin: 8
             collapsed: root.collapsed
             currentLoc: root.currentLoc
+            dragOverIdx: root.dragOverKey === "trash" ? 0 : -1
             rows: [
                 {
                     key: "trash",

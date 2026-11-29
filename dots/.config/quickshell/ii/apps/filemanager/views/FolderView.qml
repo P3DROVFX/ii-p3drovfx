@@ -21,11 +21,26 @@ FocusScope {
 
     required property var store
     required property var menuHost
+    property Item dragSurface: null
     property int paneIndex: 0
     property bool active: true
     property bool split: false
+    property int otherIndex: -1
 
     signal trashMutated()
+
+    // ── Drag-and-drop & Rubber-band Marquee state (Phase 5) ─────────────
+    property string overFolderPath: ""
+    property bool paneDropOver: false
+    property bool marqueePressed: false
+    property bool marqueeActive: false
+    property real marqueeStartX: 0
+    property real marqueeStartY: 0
+    property real marqueeX: 0
+    property real marqueeY: 0
+    property real marqueeW: 0
+    property real marqueeH: 0
+    property var _marqueeBaseSel: []
 
     readonly property var pane: {
         const t = root.store?.activeTab;
@@ -165,7 +180,21 @@ FocusScope {
     }
 
     // ── Real data loader ────────────────────────────────────────────────
-    function reload(): void {
+    function _restoreScroll(savedY: real): void {
+        Qt.callLater(() => {
+            if (root.viewMode === "grid") {
+                const maxY = Math.max(0, fileGrid.contentHeight - fileGrid.height + fileGrid.bottomMargin);
+                fileGrid.contentY = Math.max(0, Math.min(maxY, savedY));
+            } else {
+                const maxY = Math.max(0, fileList.contentHeight - fileList.height + fileList.bottomMargin);
+                fileList.contentY = Math.max(0, Math.min(maxY, savedY));
+            }
+        });
+    }
+
+    function reload(preserveScroll): void {
+        const keepScroll = !!preserveScroll;
+        const savedY = keepScroll ? (root.viewMode === "grid" ? fileGrid.contentY : fileList.contentY) : 0;
         const token = ++root._loadToken;
         root.loading = true;
         FileManagerService.cancelPendingThumbs();
@@ -179,6 +208,7 @@ FocusScope {
                     return;
                 root.loading = false;
                 root.rawItems = (res && res.ok && Array.isArray(res.items)) ? res.items : [];
+                if (keepScroll) root._restoreScroll(savedY);
                 FileManagerService.requestThumbs(root.rawItems);
             });
             return;
@@ -190,6 +220,7 @@ FocusScope {
                 root.loading = false;
                 root.dirInfo = null;
                 root.rawItems = (res && res.ok && Array.isArray(res.items)) ? res.items : [];
+                if (keepScroll) root._restoreScroll(savedY);
                 FileManagerService.requestThumbs(root.rawItems);
             });
             return;
@@ -201,6 +232,7 @@ FocusScope {
                 root.loading = false;
                 root.dirInfo = null;
                 root.rawItems = (res && res.ok && Array.isArray(res.items)) ? res.items : [];
+                if (keepScroll) root._restoreScroll(savedY);
                 FileManagerService.requestThumbs(root.rawItems);
             });
             return;
@@ -219,6 +251,7 @@ FocusScope {
                 out.push({ path: p, name: name, isDir: false, size: 0, mtime: 0, kind: "text", ext: "" });
             }
             root.rawItems = out;
+            if (keepScroll) root._restoreScroll(savedY);
             return;
         }
         if (!root.canWrite) {
@@ -233,6 +266,7 @@ FocusScope {
             if (res && res.ok) {
                 root.dirInfo = res.dir || null;
                 root.rawItems = Array.isArray(res.items) ? res.items : [];
+                if (keepScroll) root._restoreScroll(savedY);
                 FileManagerService.requestThumbs(root.rawItems);
             } else {
                 root.rawItems = [];
@@ -254,7 +288,182 @@ FocusScope {
         target: root.store
         function onShowHiddenChanged() { root.reload(); }
     }
+    Connections {
+        target: FileManagerService
+        function onDirectoryMutated(dirPath) {
+            if (dirPath === root.loc || (root.isTrash && dirPath === "trash"))
+                root.reload(true);
+        }
+    }
     Component.onCompleted: root.reload()
+
+    // ── Rubber-band Marquee Multi-Selection (blocks scroll while dragging) ─
+    function beginMarquee(hostX: real, hostY: real, mods): void {
+        root.forceActiveFocus();
+        root.store.focusPane(root.paneIndex);
+        root.marqueePressed = true;
+        root.marqueeActive = false;
+        root.marqueeStartX = Math.max(0, Math.min(contentHost.width, hostX));
+        root.marqueeStartY = Math.max(0, Math.min(contentHost.height, hostY));
+        const additive = ((mods & Qt.ControlModifier) !== 0) || ((mods & Qt.MetaModifier) !== 0);
+        root._marqueeBaseSel = additive ? (root.selList ?? []).slice() : [];
+        if (!additive)
+            root.store.setSel([], "", root.paneIndex);
+    }
+
+    function moveMarquee(hostX: real, hostY: real): void {
+        if (!root.marqueePressed)
+            return;
+        const cx = Math.max(0, Math.min(contentHost.width, hostX));
+        const cy = Math.max(0, Math.min(contentHost.height, hostY));
+        const l = Math.min(root.marqueeStartX, cx);
+        const r = Math.max(root.marqueeStartX, cx);
+        const t = Math.min(root.marqueeStartY, cy);
+        const b = Math.max(root.marqueeStartY, cy);
+        if (!root.marqueeActive && (r - l) < 4 && (b - t) < 4)
+            return;
+        root.marqueeActive = true;
+        root.marqueeX = l;
+        root.marqueeY = t;
+        root.marqueeW = r - l;
+        root.marqueeH = b - t;
+
+        const list = root.visibleItems ?? [];
+        const hits = [];
+        if (root.viewMode === "grid" && fileGrid.cols > 0 && fileGrid.cellWidth > 0 && fileGrid.cellHeight > 0) {
+            const p0 = contentHost.mapToItem(fileGrid, l, t);
+            const p1 = contentHost.mapToItem(fileGrid, r, b);
+            const cl = p0.x + fileGrid.contentX;
+            const ct = p0.y + fileGrid.contentY;
+            const cr = p1.x + fileGrid.contentX;
+            const cb = p1.y + fileGrid.contentY;
+            const cols = fileGrid.cols;
+            const cw = fileGrid.cellWidth;
+            const ch = fileGrid.cellHeight;
+            for (let i = 0; i < list.length; i++) {
+                const col = i % cols;
+                const row = Math.floor(i / cols);
+                const ix = col * cw + 6;
+                const iy = row * ch + 6;
+                if ((ix + cw - 12) > cl && ix < cr && (iy + ch - 12) > ct && iy < cb)
+                    hits.push(list[i].path);
+            }
+        } else if (root.viewMode === "list") {
+            const p0 = contentHost.mapToItem(fileList, l, t);
+            const p1 = contentHost.mapToItem(fileList, r, b);
+            const ct = p0.y + fileList.contentY;
+            const cb = p1.y + fileList.contentY;
+            if (p1.x > 0 && p0.x < fileList.width) {
+                for (let i = 0; i < list.length; i++) {
+                    const iy = i * 54 + 1;
+                    if ((iy + 48) > ct && iy < cb)
+                        hits.push(list[i].path);
+                }
+            }
+        }
+
+        const merged = [];
+        const seen = {};
+        for (let i = 0; i < root._marqueeBaseSel.length; i++) {
+            const p = root._marqueeBaseSel[i];
+            if (!seen[p]) { seen[p] = true; merged.push(p); }
+        }
+        for (let i = 0; i < hits.length; i++) {
+            const p = hits[i];
+            if (!seen[p]) { seen[p] = true; merged.push(p); }
+        }
+        root.store.setSel(merged, hits.length > 0 ? hits[0] : "", root.paneIndex);
+    }
+
+    function endMarquee(): void {
+        root.marqueePressed = false;
+        root.marqueeActive = false;
+        root._marqueeBaseSel = [];
+    }
+
+    // ── Drag-and-drop initiation & target hit-testing ───────────────────
+    function startItemDrag(item, winX: real, winY: real, copyMode: bool): void {
+        if (!item || !item.path || root.isTrash)
+            return;
+        root.store.focusPane(root.paneIndex);
+        let paths = root.selMap[item.path] ? (root.selList ?? []).slice() : [item.path];
+        if (!root.selMap[item.path])
+            root.store.setSel([item.path], item.path, root.paneIndex);
+        root.store.startDrag(paths, String(item.name ?? ""), String(root.pane?.id ?? ""), winX, winY, copyMode);
+    }
+
+    function updateDropHover(winX: real, winY: real): var {
+        if (!root.store?.dragActive || !root.dragSurface) {
+            root.clearDropHover();
+            return null;
+        }
+        const localPt = root.dragSurface.mapToItem(root, winX, winY);
+        if (localPt.x < 0 || localPt.y < 0 || localPt.x > root.width || localPt.y > root.height) {
+            root.clearDropHover();
+            return null;
+        }
+        const dragPaths = root.store.dragPaths ?? [];
+        let hoverIdx = -1;
+        if (root.viewMode === "grid" && fileGrid.visible) {
+            const gp = root.dragSurface.mapToItem(fileGrid, winX, winY);
+            if (gp.x >= 0 && gp.y >= 0 && gp.x <= fileGrid.width && gp.y <= fileGrid.height)
+                hoverIdx = fileGrid.indexAt(gp.x + fileGrid.contentX, gp.y + fileGrid.contentY);
+        } else if (root.viewMode === "list" && fileList.visible) {
+            const lp = root.dragSurface.mapToItem(fileList, winX, winY);
+            if (lp.x >= 0 && lp.y >= 0 && lp.x <= fileList.width && lp.y <= fileList.height)
+                hoverIdx = fileList.indexAt(lp.x + fileList.contentX, lp.y + fileList.contentY);
+        }
+        if (hoverIdx >= 0 && hoverIdx < root.visibleItems.length) {
+            const cand = root.visibleItems[hoverIdx];
+            if (cand && (cand.isDir || cand.kind === "folder") && !root.isTrash && dragPaths.indexOf(cand.path) < 0) {
+                root.overFolderPath = cand.path;
+                root.paneDropOver = false;
+                return { kind: "folder", dest: cand.path, label: String(cand.name ?? ""), paneId: String(root.pane?.id ?? ""), paneIndex: root.paneIndex };
+            }
+        }
+        if (root.canWrite && String(root.pane?.id ?? "") !== root.store.dragSourcePaneId) {
+            root.overFolderPath = "";
+            root.paneDropOver = true;
+            return { kind: "pane", dest: root.loc, label: Translation.tr(root.store.locationLabel(root.loc)), paneId: String(root.pane?.id ?? ""), paneIndex: root.paneIndex };
+        }
+        root.clearDropHover();
+        return null;
+    }
+
+    function clearDropHover(): void {
+        root.overFolderPath = "";
+        root.paneDropOver = false;
+    }
+
+    function copySelectionToOtherPane(): void {
+        if (!root.split || root.otherIndex < 0)
+            return;
+        const tab = root.store?.activeTab;
+        if (!tab || !tab.panes || root.otherIndex >= tab.panes.length)
+            return;
+        const other = tab.panes[root.otherIndex];
+        const dest = other.history[other.idx];
+        if (!dest || root.store.isVirtual(dest)) {
+            root.store.showToast(Translation.tr("The other pane is not a folder"), "block", "", null);
+            return;
+        }
+        const paths = (root.selList ?? []).slice();
+        if (paths.length === 0)
+            return;
+        FileManagerService.copyItems(paths, dest, res => {
+            if (res && res.ok) {
+                root.store.showToast(
+                    Translation.tr("Copied %1 %2 to %3")
+                        .arg(paths.length)
+                        .arg(paths.length === 1 ? Translation.tr("item") : Translation.tr("items"))
+                        .arg(Translation.tr(root.store.locationLabel(dest))),
+                    "content_copy", "", null
+                );
+            } else {
+                root.store.showToast(String(res?.error ?? Translation.tr("Copy failed")), "error", "", null);
+            }
+        });
+    }
 
     // ── Selection & File Actions ────────────────────────────────────────
     function selectItem(item, mouse): void {
@@ -461,8 +670,11 @@ FocusScope {
 
         const isDir = !!(item.isDir || item.kind === "folder");
         const g1 = [{ icon: "open_in_new", label: isDir ? Translation.tr("Open") : Translation.tr("Open"), shortcut: "Enter", onClick: () => root.openItem(item) }];
-        if (isDir)
+        if (isDir) {
             g1.push({ icon: "tab", label: Translation.tr("Open in new tab"), onClick: () => root.store.newTab(item.path) });
+            if (root.split && root.otherIndex >= 0)
+                g1.push({ icon: "view_column_2", label: Translation.tr("Open in other pane"), onClick: () => root.store.navigate(item.path, root.otherIndex) });
+        }
 
         const g2 = [
             { icon: "content_cut", label: Translation.tr("Cut"), shortcut: "Ctrl+X", disabled: !root.canWrite, onClick: () => root.store.setClip(ids, "cut") },
@@ -503,7 +715,7 @@ FocusScope {
 
     // ── Keyboard shortcuts inside FolderView ────────────────────────────
     Keys.onPressed: event => {
-        if (root.renamingPath.length > 0)
+        if (!root.active || root.renamingPath.length > 0)
             return;
         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0;
         const shift = (event.modifiers & Qt.ShiftModifier) !== 0;
@@ -666,20 +878,31 @@ FocusScope {
             Layout.fillHeight: true
             clip: true
 
-            // Background click clears selection; right-click opens background menu
+            // Background click clears selection; left-drag starts marquee (blocks scroll); right-click opens bg menu
             MouseArea {
                 anchors.fill: parent
+                z: -1
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
-                onClicked: mouse => {
-                    root.forceActiveFocus();
-                    root.store.focusPane(root.paneIndex);
-                    if (mouse.button === Qt.RightButton) {
+                preventStealing: true
+                onPressed: mouse => {
+                    if (mouse.button === Qt.LeftButton) {
+                        root.beginMarquee(mouse.x, mouse.y, mouse.modifiers);
+                    } else if (mouse.button === Qt.RightButton) {
+                        root.forceActiveFocus();
+                        root.store.focusPane(root.paneIndex);
                         const pt = mapToGlobal(mouse.x, mouse.y);
                         root.openBgContextMenu(pt.x, pt.y);
-                    } else {
-                        root.store.setSel([], "", root.paneIndex);
                     }
                 }
+                onPositionChanged: mouse => {
+                    if (mouse.buttons & Qt.LeftButton)
+                        root.moveMarquee(mouse.x, mouse.y);
+                }
+                onReleased: mouse => {
+                    if (mouse.button === Qt.LeftButton)
+                        root.endMarquee();
+                }
+                onCanceled: root.endMarquee()
             }
 
             // Empty state
@@ -703,7 +926,7 @@ FocusScope {
                 onActionTriggered: root.createNewFolder()
             }
 
-            // ── GRID VIEW (Virtualized) ─────────────────────────────────
+            // ── GRID VIEW (Virtualized; interactive:false disables drag-flick so marquee works everywhere) ─
             GridView {
                 id: fileGrid
                 visible: root.viewMode === "grid" && root.visibleItems.length > 0
@@ -713,14 +936,25 @@ FocusScope {
                 bottomMargin: 96
                 clip: true
                 cacheBuffer: 420
+                interactive: false
 
-                readonly property int cols: Math.max(1, Math.floor(width / (root.tileSize + 10)))
+                readonly property int cols: Math.max(1, Math.floor(width / (root.tileSize + 14)))
                 cellWidth: Math.floor(width / cols)
                 cellHeight: Math.round(cellWidth + (root.tileSize < 110 ? 38 : 54))
                 model: root.viewMode === "grid" ? root.visibleItems : []
 
-                TouchpadScrollHandler {
-                    flickable: fileGrid
+                // Wheel / touchpad scroll only (never click-and-drag flick; disabled during marquee)
+                WheelHandler {
+                    enabled: !root.marqueePressed && fileGrid.visible
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                    target: null
+                    onWheel: event => {
+                        const maxY = Math.max(0, fileGrid.contentHeight - fileGrid.height + fileGrid.bottomMargin);
+                        if (maxY <= 0) return;
+                        const delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y : (event.angleDelta.y * 0.65);
+                        fileGrid.contentY = Math.max(0, Math.min(maxY, fileGrid.contentY - delta));
+                        event.accepted = true;
+                    }
                 }
 
                 ScrollBar.vertical: StyledScrollBar {}
@@ -733,15 +967,22 @@ FocusScope {
                     tileSize: root.tileSize
                     selected: !!root.selMap[modelData.path]
                     cut: !!root.cutMap[modelData.path]
+                    dropOver: root.overFolderPath === modelData.path
                     renaming: root.renamingPath === modelData.path
                     starred: root.store.isStarred(modelData.path)
                     subText: root.isTrash && modelData.origDir ? ("from " + modelData.origDir.split("/").pop()) : ""
+                    dragSurface: root.dragSurface
+                    dragEnabled: !root.isTrash
 
                     onClicked: mouse => root.selectItem(modelData, mouse)
                     onDoubleClicked: root.openItem(modelData)
                     onContextMenuRequested: (gx, gy) => root.openItemContextMenu(modelData, gx, gy)
                     onRenameCommitted: newName => root.commitRename(modelData, newName)
                     onRenameCancelled: root.store.setPane({ renaming: "" }, root.paneIndex)
+                    onDragStarted: (wx, wy, copyMode) => root.startItemDrag(modelData, wx, wy, copyMode)
+                    onDragMoved: (wx, wy, copyMode) => root.store.updateDrag(wx, wy, copyMode)
+                    onDragDropped: (wx, wy, copyMode) => root.store.finishDrag(wx, wy, copyMode)
+                    onDragCancelled: root.store.cancelDrag()
                 }
             }
 
@@ -822,11 +1063,21 @@ FocusScope {
                     bottomMargin: 96
                     clip: true
                     cacheBuffer: 420
-                    spacing: 2
+                    spacing: 4
+                    interactive: false
                     model: root.viewMode === "list" ? root.visibleItems : []
 
-                    TouchpadScrollHandler {
-                        flickable: fileList
+                    WheelHandler {
+                        enabled: !root.marqueePressed && fileList.visible
+                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                        target: null
+                        onWheel: event => {
+                            const maxY = Math.max(0, fileList.contentHeight - fileList.height + fileList.bottomMargin);
+                            if (maxY <= 0) return;
+                            const delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y : (event.angleDelta.y * 0.65);
+                            fileList.contentY = Math.max(0, Math.min(maxY, fileList.contentY - delta));
+                            event.accepted = true;
+                        }
                     }
 
                     ScrollBar.vertical: StyledScrollBar {}
@@ -837,16 +1088,95 @@ FocusScope {
                         item: modelData
                         selected: !!root.selMap[modelData.path]
                         cut: !!root.cutMap[modelData.path]
+                        dropOver: root.overFolderPath === modelData.path
                         renaming: root.renamingPath === modelData.path
                         starred: root.store.isStarred(modelData.path)
                         subText: root.isTrash && modelData.origDir ? ("from " + modelData.origDir.split("/").pop()) : ""
+                        dragSurface: root.dragSurface
+                        dragEnabled: !root.isTrash
 
                         onClicked: mouse => root.selectItem(modelData, mouse)
                         onDoubleClicked: root.openItem(modelData)
                         onContextMenuRequested: (gx, gy) => root.openItemContextMenu(modelData, gx, gy)
                         onRenameCommitted: newName => root.commitRename(modelData, newName)
                         onRenameCancelled: root.store.setPane({ renaming: "" }, root.paneIndex)
+                        onDragStarted: (wx, wy, copyMode) => root.startItemDrag(modelData, wx, wy, copyMode)
+                        onDragMoved: (wx, wy, copyMode) => root.store.updateDrag(wx, wy, copyMode)
+                        onDragDropped: (wx, wy, copyMode) => root.store.finishDrag(wx, wy, copyMode)
+                        onDragCancelled: root.store.cancelDrag()
                     }
+                }
+            }
+
+            // ── Rubber-band Marquee Selection Box (exact prototype .marquee) ─
+            Rectangle {
+                visible: root.marqueeActive
+                x: root.marqueeX
+                y: root.marqueeY
+                width: root.marqueeW
+                height: root.marqueeH
+                radius: 14
+                color: Qt.alpha(FileManagerStyle.colPrimary, 0.12)
+                z: 30
+
+                DashedBorder {
+                    anchors.fill: parent
+                    color: FileManagerStyle.colPrimary
+                    borderWidth: 2
+                    dashLength: 6
+                    gapLength: 4
+                    radius: 14
+                }
+            }
+        }
+    }
+
+    // ── Cross-Pane Drop Overlay (exact prototype FolderView.tsx) ────────
+    Rectangle {
+        visible: root.paneDropOver
+        anchors.fill: parent
+        anchors.margins: 8
+        radius: 24
+        color: Qt.alpha(FileManagerStyle.colTertiaryContainer, 0.25)
+        z: 35
+
+        DashedBorder {
+            anchors.fill: parent
+            color: FileManagerStyle.colTertiary
+            borderWidth: 2
+            dashLength: 8
+            gapLength: 5
+            radius: 24
+        }
+
+        Rectangle {
+            anchors.centerIn: parent
+            implicitHeight: 48
+            implicitWidth: dropOverlayRow.implicitWidth + 40
+            radius: 24
+            color: FileManagerStyle.colTertiaryContainer
+
+            Row {
+                id: dropOverlayRow
+                anchors.centerIn: parent
+                spacing: 12
+
+                MaterialSymbol {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.store?.dragCopyMode ? "content_copy" : "move_down"
+                    iconSize: 24
+                    color: FileManagerStyle.colOnTertiaryContainer
+                }
+
+                StyledText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.store?.dragCopyMode
+                        ? Translation.tr("Copy into “%1”").arg(Translation.tr(root.store.locationLabel(root.loc)))
+                        : Translation.tr("Drop into “%1”").arg(Translation.tr(root.store.locationLabel(root.loc)))
+                    font.pixelSize: 15
+                    font.weight: Font.Bold
+                    font.variableAxes: FileManagerStyle.axesRound
+                    color: FileManagerStyle.colOnTertiaryContainer
                 }
             }
         }
@@ -942,17 +1272,23 @@ FocusScope {
             }
 
             Repeater {
-                model: root.isTrash
-                    ? [
-                        { icon: "restore_from_trash", tip: Translation.tr("Restore"), run: () => root.restoreSelectedTrash(root.selectedItemObjects()) },
-                        { icon: "delete_forever", tip: Translation.tr("Delete permanently"), run: () => root.deleteSelectedTrash(root.selectedItemObjects()) }
-                    ]
-                    : [
+                model: {
+                    if (root.isTrash) {
+                        return [
+                            { icon: "restore_from_trash", tip: Translation.tr("Restore"), run: () => root.restoreSelectedTrash(root.selectedItemObjects()) },
+                            { icon: "delete_forever", tip: Translation.tr("Delete permanently"), run: () => root.deleteSelectedTrash(root.selectedItemObjects()) }
+                        ];
+                    }
+                    const btns = [
                         { icon: "content_copy", tip: Translation.tr("Copy"), run: () => root.store.setClip(root.selList, "copy") },
                         { icon: "content_cut", tip: Translation.tr("Cut"), run: () => root.store.setClip(root.selList, "cut") },
-                        { icon: "star", tip: Translation.tr("Star"), run: () => root.store.toggleStar(root.selList) },
-                        { icon: "delete", tip: Translation.tr("Move to trash"), run: () => root.trashSelection(root.selList) }
-                    ]
+                        { icon: "star", tip: Translation.tr("Star"), run: () => root.store.toggleStar(root.selList) }
+                    ];
+                    if (root.split && root.otherIndex >= 0)
+                        btns.push({ icon: "arrow_split", tip: Translation.tr("Copy to other pane"), run: () => root.copySelectionToOtherPane() });
+                    btns.push({ icon: "delete", tip: Translation.tr("Move to trash"), run: () => root.trashSelection(root.selList) });
+                    return btns;
+                }
 
                 delegate: RippleButton {
                     id: sbBtn

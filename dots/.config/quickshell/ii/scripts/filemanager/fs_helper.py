@@ -587,6 +587,70 @@ def cmd_rename(args: argparse.Namespace) -> int:
     return emit({"ok": True, "backend": "python", "oldPath": str(path), "newPath": str(dst), "name": new_name})
 
 
+def _unique_dest(dest_dir: Path, name: str) -> Path:
+    cand = dest_dir / name
+    if not cand.exists():
+        return cand
+    p = Path(name)
+    stem, ext = p.stem, p.suffix
+    if not stem:
+        stem, ext = name, ""
+    for i in range(2, 10000):
+        nxt = dest_dir / f"{stem} ({i}){ext}"
+        if not nxt.exists():
+            return nxt
+    return dest_dir / f"{stem}-{int(time.time())}{ext}"
+
+
+def _cmd_transfer(args: argparse.Namespace, is_copy: bool) -> int:
+    try:
+        paths = json.loads(args.paths_json or "[]")
+    except json.JSONDecodeError:
+        return emit({"ok": False, "error": "Invalid paths JSON"}, 1)
+    dest_dir = Path(expand_path(args.dest))
+    if not dest_dir.is_dir():
+        return emit({"ok": False, "error": "Destination is not a folder"}, 1)
+    dest_real = os.path.realpath(dest_dir)
+    done = 0
+    last_err = ""
+    dest_paths: list[str] = []
+    for raw_p in paths:
+        src = Path(expand_path(raw_p))
+        if not src.exists() and not src.is_symlink():
+            last_err = "Source does not exist"
+            continue
+        if not is_copy and src.parent == dest_dir:
+            continue
+        src_real = os.path.realpath(src)
+        if src.is_dir() and (dest_real == src_real or dest_real.startswith(src_real + os.sep)):
+            last_err = "Cannot move or copy a folder into itself"
+            continue
+        target = _unique_dest(dest_dir, src.name)
+        try:
+            if is_copy:
+                if src.is_dir() and not src.is_symlink():
+                    shutil.copytree(src, target, symlinks=True)
+                else:
+                    shutil.copy2(src, target, follow_symlinks=False)
+            else:
+                shutil.move(str(src), str(target))
+            done += 1
+            dest_paths.append(str(target))
+        except OSError as exc:
+            last_err = str(exc)
+    if done == 0 and last_err:
+        return emit({"ok": False, "error": last_err}, 1)
+    return emit({"ok": True, "backend": "python", "count": done, "dest": str(dest_dir), "destPaths": dest_paths})
+
+
+def cmd_move(args: argparse.Namespace) -> int:
+    return _cmd_transfer(args, False)
+
+
+def cmd_copy(args: argparse.Namespace) -> int:
+    return _cmd_transfer(args, True)
+
+
 def cmd_meta(args: argparse.Namespace) -> int:
     path = expand_path(args.path)
     try:
@@ -779,6 +843,14 @@ def main() -> int:
     p_ex.add_argument("--path", default="")
     p_ex.add_argument("--dest", default="")
 
+    p_mv = sub.add_parser("move")
+    p_mv.add_argument("--paths-json", default="[]")
+    p_mv.add_argument("--dest", default="")
+
+    p_cy = sub.add_parser("copy")
+    p_cy.add_argument("--paths-json", default="[]")
+    p_cy.add_argument("--dest", default="")
+
     args, _unknown = ap.parse_known_args()
     handlers = {
         "ping": lambda _a: emit({"ok": True, "backend": "python", "version": 1}),
@@ -799,6 +871,8 @@ def main() -> int:
         "eject": cmd_eject,
         "compress": cmd_compress,
         "extract": cmd_extract,
+        "move": cmd_move,
+        "copy": cmd_copy,
     }
     fn = handlers.get(args.cmd)
     if not fn:

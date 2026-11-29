@@ -39,7 +39,22 @@ ColumnLayout {
         return i >= 0 && (i === root.activeIdx || i === root._pressedIdx || i === root.dragOverIdx);
     }
 
+    function hitTestRow(surface: Item, winX: real, winY: real): var {
+        if (!surface || !root.visible)
+            return null;
+        for (let i = 0; i < rowRepeater.count; i++) {
+            const it = rowRepeater.itemAt(i);
+            if (!it || !it.visible)
+                continue;
+            const pt = surface.mapToItem(it, winX, winY);
+            if (pt.x >= 0 && pt.y >= 0 && pt.x <= it.width && pt.y <= it.height)
+                return { index: i, row: (root.rows ?? [])[i] };
+        }
+        return null;
+    }
+
     Repeater {
+        id: rowRepeater
         model: root.rows ?? []
 
         delegate: M3ERailItem {

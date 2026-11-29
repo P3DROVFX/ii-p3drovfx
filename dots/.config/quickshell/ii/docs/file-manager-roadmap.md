@@ -372,9 +372,23 @@ scripts/filemanager/
 
 ---
 
-### Phase 5 — Split-Pane View & Drag-and-Drop Engine
+### Phase 5 — Split-Pane View & Drag-and-Drop Engine — ✅ DONE (2026-11-29)
 
-**Goal:** Enable dual side-by-side panes (`Panes.tsx`) and complete intra-pane, cross-pane, and sidebar drag-and-drop.
+**Goal:** Enable dual side-by-side panes (`Panes.tsx`), rubber-band marquee multi-selection, and complete intra-pane, cross-pane, and sidebar drag-and-drop.
+
+#### Status & Verified Results (2026-11-29)
+- **Implemented files:**
+  - `apps/filemanager/views/PanesHost.qml` — Dual side-by-side pane host (`28px` radius, `surface-low`, `12px` gap) using an integer `Repeater` model (`1` or `2`) so selection/navigation updates never destroy active `FolderView` instances; `48px` split header with morphing active-location pill (`12px` active / `16px` inactive), truncated full path, `FOCUSED` caption, close pane button, click-to-focus on inactive pane, and centered floating `swap_horiz` button rotating `+180°` with spatial curve on each swap.
+  - `apps/filemanager/views/FolderView.qml` — Added **rubber-band marquee multi-selection** (click-and-drag on empty space in GridView, ListView, or side margins; sets `interactive: !marqueePressed` + `preventStealing: true` to block scroll while dragging; exact prototype `.marquee` styling with `12% primary` fill, `14px` radius, and `2px` dashed `primary` `DashedBorder`; supports `Ctrl`-additive marquee), **cross-pane dashed `tertiary-container` drop overlay** (`Drop into "<folder>"` / `Copy into "<folder>"`), folder drop-target hit-testing (triggers 3D X-axis `FolderArt` tilt), `"Open in other pane"` context action, `"Copy to other pane"` (`arrow_split`) selection bar button, and live `FileManagerService.directoryMutated` auto-sync across split panes.
+  - `apps/filemanager/views/FileTileDelegate.qml` & `apps/filemanager/views/FileListDelegate.qml` — Added `preventStealing` pointer drag initiation (`>6px` threshold) supporting single or multi-selection drag and `Ctrl`-copy mode.
+  - `apps/filemanager/FileManagerStore.qml` & `apps/filemanager.qml` — Added centralized in-window drag state, floating **M3E Drag Ghost Pill** (item count badge + filename / live target label + Copy/Move color cue), and real drop execution (same-mount move, cross-mount or `Ctrl`-held copy, and Trash drop).
+  - `modules/common/widgets/M3ERailGroup.qml` & `apps/filemanager/chrome/FileManagerSidebar.qml` — Wired `hitTestRow()` / `hitTestDrop()` across Places, Drives, Devices, Network, and Trash rows (highlighting hovered row with `tertiaryContainer` + `download` icon + dynamic notch radii).
+  - `scripts/filemanager/fs_helper.cpp` (rebuilt), `scripts/filemanager/fs_helper.py`, `apps/services/FileManagerService.qml` — Added collision-safe, cross-fs-safe `move` and `copy` subcommands + `directoryMutated(dirPath)` signal and `rootMountOf(path)` helper.
+- **Verification & Metrics:**
+  - `move` / `copy` parity test (C++ + Python, including collision auto-renaming): **100% PASS**.
+  - Logs (`qs -p apps/filemanager.qml`): **0 warnings, 0 errors**.
+  - RAM (`/proc/<pid>/smaps_rollup`): Idle (`home`) **168.3 MB PSS** (`86.2 MB` anon) → `~` **225.4 MB PSS** → `~/Pictures` **232.4 MB PSS** (`145.9 MB` anon) | **Children: 0**.
+- **Next Phase:** **Phase 6 — Transfer Deck & Real Async Copy/Move Queue**.
 
 #### Deliverables
 1. **`PanesHost.qml`:**

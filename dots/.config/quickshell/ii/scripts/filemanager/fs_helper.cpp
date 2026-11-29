@@ -1008,6 +1008,79 @@ static int cmd_compress(const std::string &paths_json, const std::string &dest) 
     return 1;
 }
 
+static fs::path unique_dest_path(const fs::path &dest_dir, const std::string &name) {
+    fs::path candidate = dest_dir / name;
+    if (!fs::exists(candidate)) return candidate;
+    fs::path p(name);
+    std::string stem = p.stem().string();
+    std::string ext = p.extension().string();
+    if (stem.empty()) { stem = name; ext = ""; }
+    for (int i = 2; i < 10000; ++i) {
+        fs::path next = dest_dir / (stem + " (" + std::to_string(i) + ")" + ext);
+        if (!fs::exists(next)) return next;
+    }
+    return dest_dir / (stem + "-" + std::to_string(std::time(nullptr)) + ext);
+}
+
+static int cmd_transfer_op(const std::string &paths_json, const std::string &raw_dest, bool is_copy) {
+    auto paths = parse_json_string_array(paths_json);
+    if (paths.empty()) {
+        std::cout << "{\"ok\":false,\"error\":\"No paths provided\"}\n";
+        return 1;
+    }
+    std::error_code ec;
+    fs::path dest_dir(expand_path(raw_dest));
+    if (!fs::is_directory(dest_dir, ec)) {
+        std::cout << "{\"ok\":false,\"error\":\"Destination is not a folder\"}\n";
+        return 1;
+    }
+    std::string dest_canon = fs::weakly_canonical(dest_dir, ec).string();
+    int done_count = 0;
+    std::string last_err;
+    std::vector<std::string> dest_paths;
+    for (const auto &raw_p : paths) {
+        fs::path src(expand_path(raw_p));
+        if (!fs::exists(src, ec)) { last_err = "Source does not exist"; continue; }
+        std::string src_canon = fs::weakly_canonical(src, ec).string();
+        if (!is_copy && src.parent_path() == dest_dir) continue;
+        if (fs::is_directory(src, ec) && (dest_canon == src_canon || dest_canon.rfind(src_canon + "/", 0) == 0)) {
+            last_err = "Cannot move or copy a folder into itself";
+            continue;
+        }
+        fs::path target = unique_dest_path(dest_dir, src.filename().string());
+        ec.clear();
+        if (is_copy) {
+            if (fs::is_directory(src, ec))
+                fs::copy(src, target, fs::copy_options::recursive | fs::copy_options::copy_symlinks, ec);
+            else
+                fs::copy_file(src, target, fs::copy_options::none, ec);
+        } else {
+            fs::rename(src, target, ec);
+            if (ec) {
+                ec.clear();
+                if (fs::is_directory(src, ec))
+                    fs::copy(src, target, fs::copy_options::recursive | fs::copy_options::copy_symlinks, ec);
+                else
+                    fs::copy_file(src, target, fs::copy_options::none, ec);
+                if (!ec) fs::remove_all(src, ec);
+            }
+        }
+        if (ec) last_err = ec.message();
+        else { done_count++; dest_paths.push_back(target.string()); }
+    }
+    if (done_count == 0 && !last_err.empty()) {
+        std::cout << "{\"ok\":false,\"error\":" << jstr(last_err) << "}\n";
+        return 1;
+    }
+    std::cout << "{\"ok\":true,\"backend\":\"cpp\",\"count\":" << done_count << ",\"dest\":" << jstr(dest_dir.string()) << ",\"destPaths\":[";
+    for (size_t i = 0; i < dest_paths.size(); ++i) {
+        if (i) std::cout << ",";
+        std::cout << jstr(dest_paths[i]);
+    }
+    std::cout << "]}\n";
+    return 0;
+}
+
 static int cmd_extract(const std::string &raw_path, const std::string &raw_dest) {
     std::string path = expand_path(raw_path);
     std::string dest = expand_path(raw_dest);
@@ -1066,6 +1139,8 @@ int main(int argc, char **argv) {
     if (cmd == "eject") return cmd_eject(arg_val("--mount", ""));
     if (cmd == "compress") return cmd_compress(arg_val("--paths-json", "[]"), arg_val("--dest", ""));
     if (cmd == "extract") return cmd_extract(arg_val("--path", ""), arg_val("--dest", ""));
+    if (cmd == "move") return cmd_transfer_op(arg_val("--paths-json", "[]"), arg_val("--dest", ""), false);
+    if (cmd == "copy") return cmd_transfer_op(arg_val("--paths-json", "[]"), arg_val("--dest", ""), true);
 
     std::cout << "{\"ok\":false,\"error\":" << jstr("Unknown command: " + cmd) << "}\n";
     return 1;

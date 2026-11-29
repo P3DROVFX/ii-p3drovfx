@@ -41,6 +41,88 @@ ApplicationWindow {
         onNavigationChanged: gcTimer.restart()
         onTabSwitched: gcTimer.restart()
         onDetailsVisibilityChanged: if (!store.detailsVisible) gcTimer.restart()
+
+        onDragMoved: (winX, winY, copyMode) => {
+            const sideHit = sidebar.hitTestDrop(winX, winY);
+            if (sideHit) {
+                panesHost.clearDropHover();
+                store.dragTargetLabel = sideHit.label;
+                return;
+            }
+            const paneHit = panesHost.hitTestDrop(winX, winY);
+            store.dragTargetLabel = paneHit ? paneHit.label : "";
+        }
+
+        onDragDropped: (winX, winY, copyMode) => {
+            const paths = (store.dragPaths ?? []).slice();
+            if (paths.length === 0)
+                return;
+            const hit = sidebar.hitTestDrop(winX, winY) || panesHost.hitTestDrop(winX, winY);
+            sidebar.clearDropHover();
+            panesHost.clearDropHover();
+            if (!hit || !hit.dest)
+                return;
+
+            if (hit.kind === "trash") {
+                FileManagerService.trashItems(paths, res => {
+                    if (res && res.ok) {
+                        store.setSel([], "");
+                        sidebar.refreshTrashCount();
+                        const parents = {};
+                        for (let i = 0; i < paths.length; i++) {
+                            const p = String(paths[i] ?? "");
+                            const sl = p.lastIndexOf("/");
+                            const par = sl <= 0 ? "/" : p.slice(0, sl);
+                            if (!parents[par]) {
+                                parents[par] = true;
+                                FileManagerService.directoryMutated(par);
+                            }
+                        }
+                        FileManagerService.directoryMutated("trash");
+                        store.showToast(
+                            Translation.tr("%1 %2 moved to trash").arg(paths.length).arg(paths.length === 1 ? Translation.tr("item") : Translation.tr("items")),
+                            "delete", "", null
+                        );
+                    } else {
+                        store.showToast(String(res?.error ?? Translation.tr("Failed to move to trash")), "error", "", null);
+                    }
+                });
+                return;
+            }
+
+            const dest = String(hit.dest);
+            const sameRoot = FileManagerService.rootMountOf(paths[0]) === FileManagerService.rootMountOf(dest);
+            const doCopy = copyMode || !sameRoot;
+            const doneCb = res => {
+                if (res && res.ok) {
+                    const destPaths = Array.isArray(res.destPaths) ? res.destPaths : [];
+                    if (!doCopy)
+                        store.setSel([], "");
+                    if (hit.kind === "pane" && hit.paneIndex !== undefined && hit.paneIndex >= 0 && destPaths.length > 0) {
+                        store.focusPane(hit.paneIndex);
+                        store.setSel(destPaths, destPaths[0], hit.paneIndex);
+                    }
+                    store.showToast(
+                        (doCopy ? Translation.tr("Copied %1 %2 to %3") : Translation.tr("Moved %1 %2 to %3"))
+                            .arg(paths.length)
+                            .arg(paths.length === 1 ? Translation.tr("item") : Translation.tr("items"))
+                            .arg(hit.label),
+                        doCopy ? "content_copy" : "drive_file_move", "", null
+                    );
+                } else {
+                    store.showToast(String(res?.error ?? Translation.tr("Transfer failed")), "error", "", null);
+                }
+            };
+            if (doCopy)
+                FileManagerService.copyItems(paths, dest, doneCb);
+            else
+                FileManagerService.moveItems(paths, dest, doneCb);
+        }
+
+        onDragEnded: {
+            sidebar.clearDropHover();
+            panesHost.clearDropHover();
+        }
     }
 
     Component.onCompleted: FileManagerService.loadRoots(null)
@@ -91,6 +173,7 @@ ApplicationWindow {
         screen: root.screen
 
         Item {
+            id: windowSurface
             anchors.fill: parent
 
             // Main M3E window frame matching App.tsx (Sidebar + TabBar/Toolbar/Panes/Details).
@@ -104,6 +187,7 @@ ApplicationWindow {
                     id: sidebar
                     Layout.fillHeight: true
                     store: store
+                    dragSurface: windowSurface
                     forceCollapsed: root.width < 1100
                 }
 
@@ -128,13 +212,13 @@ ApplicationWindow {
                         firstTabActive: (store.tabs?.length ?? 0) > 0 && store.tabs[0].id === store.activeTabId
 
                         onCreateFolderRequested: {
-                            if (folderLoader.item)
-                                folderLoader.item.createNewFolder();
+                            const fv = panesHost.activeFolderView();
+                            if (fv) fv.createNewFolder();
                         }
 
                         onCreateFileRequested: name => {
-                            if (folderLoader.item)
-                                folderLoader.item.createNewFile(name);
+                            const fv = panesHost.activeFolderView();
+                            if (fv) fv.createNewFile(name);
                         }
 
                         onCopyRequested: cut => {
@@ -150,18 +234,18 @@ ApplicationWindow {
                         }
 
                         onTrashRequested: {
-                            if (folderLoader.item)
-                                folderLoader.item.trashSelection(store.activePane?.sel ?? []);
+                            const fv = panesHost.activeFolderView();
+                            if (fv) fv.trashSelection(store.activePane?.sel ?? []);
                         }
 
                         onSelectAllRequested: {
-                            if (folderLoader.item)
-                                folderLoader.item.selectAll();
+                            const fv = panesHost.activeFolderView();
+                            if (fv) fv.selectAll();
                         }
 
                         onInvertSelectionRequested: {
-                            if (folderLoader.item)
-                                folderLoader.item.invertSelection();
+                            const fv = panesHost.activeFolderView();
+                            if (fv) fv.invertSelection();
                         }
                     }
 
@@ -172,62 +256,15 @@ ApplicationWindow {
                         Layout.topMargin: FileManagerStyle.paneGap
                         spacing: FileManagerStyle.paneGap
 
-                        // Panes host (unloads FolderView when viewing Home or Repos -> minimal RAM)
-                        Rectangle {
+                        // Dual side-by-side PanesHost (Phase 5)
+                        PanesHost {
+                            id: panesHost
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            radius: FileManagerStyle.radiusPane
-                            color: FileManagerStyle.colSurfaceLow
-                            clip: true
-
-                            readonly property bool isFolderPage: store.currentLocation !== "home" && store.currentLocation !== "repos"
-
-                            Loader {
-                                id: folderLoader
-                                anchors.fill: parent
-                                active: parent.isFolderPage
-                                sourceComponent: FolderView {
-                                    store: root.fmStore
-                                    menuHost: contextMenu
-                                    paneIndex: root.fmStore.activeTab?.active ?? 0
-                                    split: root.fmStore.splitActive
-                                    onTrashMutated: sidebar.refreshTrashCount()
-                                }
-                            }
-
-                            // Placeholder for Home / Repos (implemented in Phases 8 & 9)
-                            ColumnLayout {
-                                visible: !parent.isFolderPage
-                                anchors.centerIn: parent
-                                spacing: 14
-
-                                MaterialShapeWrappedMaterialSymbol {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    shape: MaterialShape.Shape.Flower
-                                    text: store.locationIcon(store.currentLocation)
-                                    iconSize: 44
-                                    padding: 24
-                                    color: FileManagerStyle.colPrimaryContainer
-                                    colSymbol: FileManagerStyle.colOnPrimaryContainer
-                                }
-
-                                StyledText {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    text: Translation.tr(store.locationLabel(store.currentLocation))
-                                    font.family: FileManagerStyle.fontTitle
-                                    font.pixelSize: 32
-                                    font.variableAxes: FileManagerStyle.axesDisplay
-                                    color: FileManagerStyle.colOnSurface
-                                }
-
-                                StyledText {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    text: store.currentLocation
-                                    font.pixelSize: 13
-                                    font.variableAxes: FileManagerStyle.axesCondensed
-                                    color: FileManagerStyle.colSubtext
-                                }
-                            }
+                            store: root.fmStore
+                            menuHost: contextMenu
+                            dragSurface: windowSurface
+                            onTrashMutated: sidebar.refreshTrashCount()
                         }
 
                         // Details side sheet slot (lazily loaded; 0 RAM when hidden)
@@ -275,6 +312,59 @@ ApplicationWindow {
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            // Floating M3E Drag Ghost Pill (Phase 5)
+            Rectangle {
+                id: dragGhost
+                visible: store.dragActive
+                x: Math.max(8, Math.min(windowSurface.width - width - 8, store.dragWindowX + 14))
+                y: Math.max(8, Math.min(windowSurface.height - height - 8, store.dragWindowY + 14))
+                implicitHeight: 40
+                implicitWidth: Math.min(280, dragGhostRow.implicitWidth + 24)
+                radius: 20
+                color: store.dragCopyMode ? FileManagerStyle.colTertiaryContainer : FileManagerStyle.colPrimaryContainer
+                z: 100
+
+                StyledRectangularShadow {
+                    target: dragGhost
+                }
+
+                Row {
+                    id: dragGhostRow
+                    anchors.centerIn: parent
+                    spacing: 8
+
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 24
+                        height: 24
+                        radius: 12
+                        color: store.dragCopyMode ? FileManagerStyle.colTertiary : FileManagerStyle.colPrimary
+
+                        StyledText {
+                            anchors.centerIn: parent
+                            text: String((store.dragPaths ?? []).length)
+                            font.pixelSize: 12
+                            font.weight: Font.Bold
+                            font.variableAxes: FileManagerStyle.axesDigits
+                            color: store.dragCopyMode ? FileManagerStyle.colOnTertiary : FileManagerStyle.colOnPrimary
+                        }
+                    }
+
+                    StyledText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(180, implicitWidth)
+                        elide: Text.ElideRight
+                        text: store.dragTargetLabel.length > 0
+                            ? `${store.dragCopyMode ? Translation.tr("Copy to") : Translation.tr("Move to")} ${store.dragTargetLabel}`
+                            : store.dragLabel
+                        font.pixelSize: 13
+                        font.weight: Font.Bold
+                        font.variableAxes: FileManagerStyle.axesRound
+                        color: store.dragCopyMode ? FileManagerStyle.colOnTertiaryContainer : FileManagerStyle.colOnPrimaryContainer
                     }
                 }
             }

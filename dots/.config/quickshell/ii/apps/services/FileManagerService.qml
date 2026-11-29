@@ -94,6 +94,7 @@ Singleton {
 
     signal helperStatusChanged()
     signal rootsUpdated()
+    signal directoryMutated(string dirPath)
 
     function checkHelper(): void {
         if (checkProc.running)
@@ -264,6 +265,53 @@ Singleton {
 
     function extractArchive(archivePath: string, destDir: string, cb): void {
         root._enqueue(["extract", "--path", String(archivePath ?? ""), "--dest", String(destDir ?? "")], cb, true);
+    }
+
+    function moveItems(paths, destDir: string, cb): void {
+        const list = Array.isArray(paths) ? paths.slice() : [];
+        const dest = String(destDir ?? "");
+        root._enqueue(["move", "--paths-json", JSON.stringify(list), "--dest", dest], res => {
+            if (res && res.ok) {
+                root.directoryMutated(dest);
+                const parents = {};
+                for (let i = 0; i < list.length; i++) {
+                    const p = String(list[i] ?? "");
+                    const slash = p.lastIndexOf("/");
+                    const par = slash <= 0 ? "/" : p.slice(0, slash);
+                    if (!parents[par]) {
+                        parents[par] = true;
+                        root.directoryMutated(par);
+                    }
+                }
+            }
+            if (cb)
+                cb(res);
+        }, true);
+    }
+
+    function copyItems(paths, destDir: string, cb): void {
+        const list = Array.isArray(paths) ? paths.slice() : [];
+        const dest = String(destDir ?? "");
+        root._enqueue(["copy", "--paths-json", JSON.stringify(list), "--dest", dest], res => {
+            if (res && res.ok)
+                root.directoryMutated(dest);
+            if (cb)
+                cb(res);
+        }, true);
+    }
+
+    function rootMountOf(path: string): string {
+        const p = String(path ?? "");
+        const list = root.roots ?? [];
+        let best = "/";
+        for (let i = 0; i < list.length; i++) {
+            const m = String(list[i]?.mount ?? "");
+            if (!m)
+                continue;
+            if ((p === m || p.startsWith(m === "/" ? "/" : (m + "/"))) && m.length >= best.length)
+                best = m;
+        }
+        return best;
     }
 
     function openWithDefault(path: string): void {
