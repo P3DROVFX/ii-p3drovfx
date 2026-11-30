@@ -2786,6 +2786,13 @@ start_quickshell() {
         ui_info "Restart" "skipped (--no-restart)"
         return 0
     }
+    # Run from another desktop (Plasma, GNOME, a TTY), the shell would draw its
+    # bar and panels over that session. Hyprland's exec-once starts it at the
+    # next Hyprland login instead.
+    if [[ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
+        ui_info "Start" "skipped (not a Hyprland session) — starts at your next Hyprland login"
+        return 0
+    fi
     local bin=""
     if have qs; then
         bin="qs"
@@ -2848,6 +2855,15 @@ start_quickshell() {
 open_welcome_after_start() {
     local attempt
     local ipc_bin=""
+
+    # Outside Hyprland no shell is started, so nothing would answer IPC. The
+    # shell opens a request left on disk at its next start (shell.qml).
+    if [[ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
+        local flag="${XDG_STATE_HOME:-$HOME/.local/state}/quickshell/user/welcome_pending"
+        mkdir -p "${flag%/*}" && touch "$flag"
+        ui_info "Welcome" "opens at your next Hyprland login"
+        return 0
+    fi
 
     if have qs; then
         ipc_bin="qs"
