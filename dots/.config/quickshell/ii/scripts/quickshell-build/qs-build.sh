@@ -67,9 +67,18 @@ FORCE=false
 CMD=""
 WORK=""
 
-say() { printf '  %s\n' "$*"; }
-step() { printf '\n:: %s\n' "$*"; }
-warn() { printf '  ! %s\n' "$*" >&2; }
+# QS_BUILD_RECORDS=1 (set by setup-ii-p3drovfx.sh) turns what this script says
+# into tab-separated records that setup draws in its own style: step, title, kv,
+# note, warn, ask. Everything else on the output (makepkg, cmake, pacman) is the
+# tools' own and goes to setup's log, so those tools run without prompts of their
+# own, which would wait there unseen: our ask is the confirmation.
+RECORDS="${QS_BUILD_RECORDS:-}"
+say() { if [[ -n "$RECORDS" ]]; then printf 'note\t%s\n' "$*"; else printf '  %s\n' "$*"; fi; }
+step() { if [[ -n "$RECORDS" ]]; then printf 'step\t%s\n' "$*"; else printf '\n:: %s\n' "$*"; fi; }
+# section <title> — a heading over kv lines, where step is a phase of work.
+section() { if [[ -n "$RECORDS" ]]; then printf 'title\t%s\n' "$*"; else printf '\n:: %s\n' "$*"; fi; }
+kv() { if [[ -n "$RECORDS" ]]; then printf 'kv\t%s\t%s\n' "$1" "$2"; else printf '  %-13s %s\n' "$1" "$2"; fi; }
+warn() { if [[ -n "$RECORDS" ]]; then printf 'warn\t%s\n' "$*"; else printf '  ! %s\n' "$*" >&2; fi; }
 die() {
     warn "$*"
     exit 1
@@ -78,13 +87,24 @@ have() { command -v "$1" >/dev/null 2>&1; }
 ask() {
     [[ "$YES" == true ]] && return 0
     local a
+    if [[ -n "$RECORDS" ]]; then
+        # setup draws the question; the answer is typed to this script directly.
+        { : </dev/tty; } 2>/dev/null || return 1
+        printf 'ask\t%s\n' "$1"
+        { read -r a </dev/tty; } 2>/dev/null || return 1
     # read -p writes the question to stderr: send it to the terminal too (it used to
     # go to /dev/null with the errors, so the script sat waiting on a question
     # nobody could see). Without a terminal the redirection fails and we say no.
-    if ! { read -r -p "  $1 [Y/n] " a </dev/tty 2>/dev/tty; } 2>/dev/null; then
+    elif ! { read -r -p "  $1 [Y/n] " a </dev/tty 2>/dev/tty; } 2>/dev/null; then
         return 1
     fi
     [[ -z "$a" || "$a" == [Yy]* ]]
+}
+# keep_sudo — in records mode the tools' output is hidden, so sudo must not ask
+# again halfway through a long build: keep its timestamp fresh until we exit.
+keep_sudo() {
+    [[ -n "$RECORDS" ]] || return 0
+    (while kill -0 "$$" 2>/dev/null && sudo -n -v 2>/dev/null; do sleep 45; done) </dev/null >/dev/null 2>&1 &
 }
 KEEP_WORK=false
 cleanup() {
@@ -308,29 +328,29 @@ move_shadowing_aside() {
 }
 
 status() {
-    step "Quickshell"
-    say "distribution  $FAMILY"
+    section "Quickshell"
+    kv distribution "$FAMILY"
     local owner ver
     owner="$(owner_pkg || true)"
-    say "package       ${owner:-none (/usr/bin/quickshell missing or unowned)}"
+    kv package "${owner:-none (/usr/bin/quickshell missing or unowned)}"
     if [[ -x /usr/bin/quickshell ]]; then
         ver="$(/usr/bin/quickshell --version 2>/dev/null | head -1 || true)"
-        say "version       ${ver:-unknown}"
+        kv version "${ver:-unknown}"
         if [[ "$ver" == *"$PKG"* ]]; then
-            say "patched       yes ($(installed_version))"
+            kv patched "yes ($(installed_version))"
             case "$(stamp_state)" in
-                current) say "build         matches these patches and options" ;;
-                *) say "build         OLDER than these patches or options — run: $0 install" ;;
+                current) kv build "matches these patches and options" ;;
+                *) kv build "OLDER than these patches or options — run: $0 install" ;;
             esac
         else
-            say "patched       no"
+            kv patched no
         fi
-        if qt_compatible; then say "qt            matches the installed Qt"; else say "qt            MISMATCH — run: $0 rebuild"; fi
+        if qt_compatible; then kv qt "matches the installed Qt"; else kv qt "MISMATCH — run: $0 rebuild"; fi
     fi
-    say "pinned        ${QS_COMMIT:0:7} ($QS_VERSION-$QS_RELEASE)"
+    kv pinned "${QS_COMMIT:0:7} ($QS_VERSION-$QS_RELEASE)"
     local -a hand=()
     mapfile -t hand < <(shadowing_binaries)
-    ((${#hand[@]} > 0)) && say "shadowed by   ${hand[*]}"
+    ((${#hand[@]} > 0)) && kv "shadowed by" "${hand[*]}"
     return 0
 }
 
@@ -411,7 +431,7 @@ build_arch() {
 
     step "Building $PKG $QS_VERSION-$QS_RELEASE (a few minutes)"
     local -a mflags=(-s -f --needed)
-    [[ "$YES" == true ]] && mflags+=(--noconfirm)
+    [[ "$YES" == true || -n "$RECORDS" ]] && mflags+=(--noconfirm)
     (cd "$WORK" && makepkg "${mflags[@]}") || die "makepkg failed."
     local pkgfile
     pkgfile="$(cd "$WORK" && makepkg --packagelist | grep -v -- '-debug-' | head -1)"
@@ -434,7 +454,7 @@ build_arch() {
     step "Installing $(basename "$pkgfile")"
     local -a pflags=(-U)
     # --ask=4 answers "remove the conflicting package?" with yes under --noconfirm.
-    [[ "$YES" == true ]] && pflags+=(--noconfirm --ask=4)
+    [[ "$YES" == true || -n "$RECORDS" ]] && pflags+=(--noconfirm --ask=4)
     sudo pacman "${pflags[@]}" "$pkgfile" || die "pacman -U failed."
 
     after="$(pacman -Qdtq 2>/dev/null | sort || true)"
@@ -457,7 +477,7 @@ restore_arch() {
     [[ -n "$helper" ]] || die "No AUR helper (yay or paru): install aur/quickshell-git yourself."
     step "Installing aur/quickshell-git (pacman will offer to replace $PKG)"
     local -a flags=(-S --rebuild)
-    [[ "$YES" == true ]] && flags+=(--noconfirm --ask=4)
+    [[ "$YES" == true || -n "$RECORDS" ]] && flags+=(--noconfirm --ask=4)
     "$helper" "${flags[@]}" aur/quickshell-git
 }
 
@@ -644,7 +664,7 @@ build_fedora() {
     if [[ -n "$nevra" ]] && rpm -q "$nevra" >/dev/null 2>&1; then
         flags=(reinstall)
     fi
-    [[ "$YES" == true ]] && flags+=(-y)
+    [[ "$YES" == true || -n "$RECORDS" ]] && flags+=(-y)
     sudo dnf "${flags[@]}" "$rpm" || die "dnf ${flags[0]} failed."
 }
 
@@ -656,7 +676,7 @@ restore_fedora() {
     fi
     step "Swapping $PKG for quickshell-git"
     local -a flags=(swap --allowerasing "$PKG" quickshell-git)
-    [[ "$YES" == true ]] && flags+=(-y)
+    [[ "$YES" == true || -n "$RECORDS" ]] && flags+=(-y)
     sudo dnf "${flags[@]}"
 }
 
@@ -726,6 +746,7 @@ case "$CMD" in
             exit 1
         }
         sudo -v || die "sudo is needed to install the package."
+        keep_sudo
         case "$FAMILY" in
             arch) build_arch ;;
             fedora) build_fedora ;;
@@ -744,6 +765,10 @@ case "$CMD" in
             exit 0
         fi
         ask "Replace $PKG with your distribution's quickshell-git?" || exit 1
+        if [[ -n "$RECORDS" ]]; then
+            sudo -v || die "sudo is needed to replace the package."
+            keep_sudo
+        fi
         case "$FAMILY" in
             arch) restore_arch ;;
             fedora) restore_fedora ;;

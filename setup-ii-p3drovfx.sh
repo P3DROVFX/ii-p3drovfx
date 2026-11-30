@@ -363,6 +363,7 @@ ui_glyphset() {
         nerd)
             G_OK=$'' G_ERR=$'' G_WARN=$'' G_STEP=$''
             G_DOT=$'' G_ARROW=$'' G_SEP="·" G_W=1
+            G_PART=$'\uf042'
             RULE="─" ELLIPSIS="…"
             BAR_L="▕" BAR_R="▏" BAR_F="█" BAR_E="░"
             BAR_P=(" " "▏" "▎" "▍" "▌" "▋" "▊" "▉")
@@ -371,6 +372,7 @@ ui_glyphset() {
         unicode)
             G_OK="✓" G_ERR="✗" G_WARN="⚠" G_STEP="▸"
             G_DOT="●" G_ARROW="→" G_SEP="·" G_W=1
+            G_PART="◐"
             RULE="─" ELLIPSIS="…"
             BAR_L="▕" BAR_R="▏" BAR_F="█" BAR_E="░"
             BAR_P=(" " "▏" "▎" "▍" "▌" "▋" "▊" "▉")
@@ -379,6 +381,7 @@ ui_glyphset() {
         *)
             G_OK="ok" G_ERR="X" G_WARN="!" G_STEP=">"
             G_DOT="*" G_ARROW="->" G_SEP="-" G_W=2
+            G_PART="~"
             RULE="-" ELLIPSIS="..."
             BAR_L="[" BAR_R="]" BAR_F="#" BAR_E="-"
             SPIN=(- \\ \| /)
@@ -485,6 +488,33 @@ ui_trunc() {
     else
         printf '%s' "$s"
     fi
+}
+
+# ui_wrap <text> <width> — the text as lines of at most <width>, broken at a
+# space or after a slash where there is one. Paths, commands and URLs are what
+# people copy out of this output, so they wrap instead of losing their end.
+ui_wrap() {
+    local text="$1" width="$2" i line
+    ((width < 8)) && width=8
+    while ((${#text} > width)); do
+        for ((i = width; i > 0; i--)); do
+            [[ "${text:i:1}" == " " || "${text:i-1:1}" == "/" ]] && break
+        done
+        ((i > 0)) || i=$width
+        line="${text:0:i}"
+        printf '%s\n' "${line%"${line##*[! ]}"}"
+        text="${text:i}"
+        text="${text#"${text%%[! ]*}"}"
+    done
+    printf '%s\n' "$text"
+}
+
+# ui_wrapped <indent> <colour> <text> — ui_wrap within the width, every line indented.
+ui_wrapped() {
+    local line
+    while IFS= read -r line; do
+        printf '%s%s%s%s\n' "$(ui_pad "$1")" "$2" "$line" "$C_RST"
+    done < <(ui_wrap "$3" $((UI_WIDTH - $1)))
 }
 
 # Microseconds since the epoch. EPOCHREALTIME is bash 5; the decimal separator
@@ -617,11 +647,15 @@ ui_frame_close() {
     for entry in "${UI_SECTION_ROWS[@]}"; do
         IFS=$'\t' read -r kind key val <<<"$entry"
         if [[ "$kind" == "k" ]]; then
-            val="$(ui_trunc "$val" $((UI_WIDTH - 2 - keycol)))"
-            printf '  %s%s%s%s%s\n' \
-                "$C_SUB" "$key" "$(ui_pad $((keycol - ${#key})))" "$C_RST" "$val"
+            # Continuation lines start under the value, not under the key.
+            local line lead
+            lead="  $C_SUB$key$(ui_pad $((keycol - ${#key})))$C_RST"
+            while IFS= read -r line; do
+                printf '%s%s\n' "$lead" "$line"
+                lead="  $(ui_pad "$keycol")"
+            done < <(ui_wrap "$val" $((UI_WIDTH - 2 - keycol)))
         else
-            printf '  %s\n' "$(ui_trunc "$key" $((UI_WIDTH - 2)))"
+            ui_wrapped 2 "" "$key"
         fi
     done
     printf '\n'
@@ -729,7 +763,9 @@ ui_ok() {
     local label="$1" detail="${2:-}" timing=""
     ui_logline "ok: $label${detail:+ — $detail}"
     if ((UI_STEP_US > 0)); then
-        timing="$(ui_fmt_dur $(($(ui_now_us) - UI_STEP_US)))"
+        # Only steps worth timing: a column of 0.0s says nothing.
+        local took=$(($(ui_now_us) - UI_STEP_US))
+        ((took >= 500000)) && timing="$(ui_fmt_dur "$took")"
         UI_STEP_US=0
     fi
     [[ "$OPT_QUIET" == true ]] && return 0
@@ -755,18 +791,19 @@ ui_warn() {
     ui_row "$C_WARN" "$G_WARN" "$1"
 }
 
+# ui_info <label> [detail] — a fact, as a row: label column, then the detail.
 ui_info() {
-    ui_logline "info: $1"
+    ui_logline "info: $1${2:+ — $2}"
     [[ "$OPT_QUIET" == true ]] && return 0
     ui_clear_line
-    ui_row "$C_STEP" "$G_STEP" "$1"
+    ui_row "$C_STEP" "$G_STEP" "$1" "${2:-}"
 }
 
 ui_note() {
     ui_logline "note: $1"
     [[ "$OPT_QUIET" == true ]] && return 0
     ui_clear_line
-    printf '    %s%s%s\n' "$C_SUB" "$(ui_trunc "$1" $((UI_WIDTH - 4)))" "$C_RST"
+    ui_wrapped 4 "$C_SUB" "$1"
     UI_GAP=false
 }
 
@@ -796,15 +833,21 @@ ui_result() {
         return 0
     }
     ui_clear_line
-    printf '\n'
+    ui_gap
     ui_rule "" "$col"
     ui_row "$col$C_B" "$glyph" "$headline"
     local line
     for line in "$@"; do
         ui_logline "  $line"
-        printf '    %s%s%s\n' "$C_SUB" "$(ui_trunc "$line" $((UI_WIDTH - 4)))" "$C_RST"
+        ui_wrapped 4 "$C_SUB" "$line"
     done
     printf '\n'
+    UI_GAP=true
+}
+
+# ui_finish — the closing line of a command that has no result of its own.
+ui_finish() {
+    ui_result ok "$COMMAND complete $G_SEP $(ui_elapsed)"
 }
 
 ui_die() {
@@ -1727,6 +1770,8 @@ offer_crash_access() {
 run_helper_rebuild() {
     local target="$1" script="$1/scripts/rust-helpers.sh"
     [[ -f "$script" ]] || return 0
+    ((${#HELPERS_TO_FETCH[@]} + ${#HELPERS_TO_BUILD[@]} > 0)) || return 0
+    ui_section "Rebuild"
     # Prebuilt first: a download of the CI's build of these exact sources. One that
     # cannot be had (offline, a fork, no release yet) is built here when cargo can.
     local fetched
@@ -1735,7 +1780,7 @@ run_helper_rebuild() {
         if bash "$script" fetch "$fetched" >>"$LOG_FILE" 2>&1; then
             ui_ok "$fetched" "updated (prebuilt)"
         elif have cargo; then
-            ui_note "No prebuilt $fetched for these sources; building it here."
+            ui_info "$fetched" "no prebuilt for these sources, building it here"
             HELPERS_TO_BUILD+=("$fetched")
         else
             ui_fail "$fetched" "download failed — Settings → ii tools can retry or rebuild"
@@ -2087,7 +2132,7 @@ deps_hint() {
     summary="$(deps_run "$root" summary 2>>"$LOG_FILE")" || return 0
     optional="${summary#*$'\t'}"
     [[ "$optional" =~ ^[0-9]+$ ]] && ((optional > 0)) || return 0
-    ui_note "$optional optional feature$( ((optional == 1)) || printf 's') available: $CLI_NAME deps"
+    ui_info "Deps" "$optional optional feature$( ((optional == 1)) || printf 's') available $G_SEP $CLI_NAME deps"
 }
 
 # deps_required_step <root> — what install and update run before the shell restarts
@@ -2360,22 +2405,112 @@ qs_builder() {
     return 1
 }
 
-# run_qs_builder <install|rebuild|restore|status> — 0 done, 1 failed or
-# declined, 3 distribution not supported (or no builder in this version).
+# run_qs_builder <install|rebuild|restore|status> [builder] — 0 done, 1 failed or
+# declined, 3 distribution not supported (or no builder in this version). The
+# builder defaults to the deployed config's; the update passes the staged one's.
 run_qs_builder() {
-    local builder action="$1"
-    builder="$(qs_builder)" || {
+    local builder="${2:-}" action="$1"
+    [[ -n "$builder" ]] || builder="$(qs_builder)" || {
         ui_warn "This version of the config ships no Quickshell builder."
         return 3
     }
     local -a args=("$action")
     [[ "$OPT_ASSUME_YES" == true ]] && args+=(--yes)
     [[ "$OPT_FORCE" == true && "$action" == install ]] && args+=(--force)
-    ui_info "Running $(tilde "$builder") ${args[*]} — its own output follows."
-    local rc=0
-    bash "$builder" "${args[@]}" || rc=$?
-    printf '\n'
+    # -v: the builder's own terminal output, as it prints it.
+    if [[ "$OPT_VERBOSE" == true ]]; then
+        ui_info "Running $(tilde "$builder") ${args[*]} — its own output follows."
+        local rc=0
+        bash "$builder" "${args[@]}" || rc=$?
+        printf '\n'
+        return "$rc"
+    fi
+    qs_builder_records "$builder" "${args[@]}"
+}
+
+# qs_builder_records <builder> <args...> — runs the builder with
+# QS_BUILD_RECORDS=1: its steps, boxes and warnings drawn here, everything its
+# tools print sent to the log, and the compile's own [n/total] as the bar.
+qs_builder_records() {
+    local line kind rest open="" title="" rc=1 asked_us=0 warned=""
+    local -a tail=()
+    while IFS= read -r line; do
+        # The first line after a question means it was answered.
+        if ((asked_us > 0)); then
+            [[ "$UI_TTY" == true ]] && printf '\033[?25l'
+            PROMPT_US=$((PROMPT_US + $(ui_now_us) - asked_us))
+            asked_us=0
+        fi
+        kind=""
+        [[ "$line" == *$'\t'* ]] && kind="${line%%$'\t'*}"
+        rest="${line#*$'\t'}"
+        case "$kind" in
+        step)
+            qs_records_close
+            open="$rest"
+            ui_step "$open"
+            ;;
+        title)
+            qs_records_close
+            title="$rest"
+            ui_frame_open "$title"
+            ;;
+        kv) ui_kv "${rest%%$'\t'*}" "${rest#*$'\t'}" ;;
+        note) if [[ -n "$title" ]]; then ui_frame_row "$rest"; else ui_note "$rest"; fi ;;
+        warn)
+            ui_warn "$rest"
+            warned=1
+            ;;
+        ask)
+            # Drawn here, answered to the builder: it reads the terminal itself.
+            ui_clear_line
+            printf '  %s%-*s%s %s %s(Y/n)%s ' "$C_WARN" "$G_W" "$G_WARN" "$C_RST" "$rest" "$C_SUB" "$C_RST"
+            [[ "$UI_TTY" == true ]] && printf '\033[?25h'
+            asked_us="$(ui_now_us)"
+            UI_GAP=false
+            ;;
+        exit) rc="$rest" ;;
+        *)
+            ui_logline "qs-build: $line"
+            tail+=("$line")
+            ((${#tail[@]} > 8)) && tail=("${tail[@]:1}")
+            if [[ -n "$open" && "$line" =~ ^\[([0-9]+)/([0-9]+)\] ]]; then
+                ui_progress "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "compiled"
+            fi
+            ;;
+        esac
+    done < <(QS_BUILD_RECORDS=1 bash "$@" 2>&1 </dev/null; printf 'exit\t%s\n' "$?")
+
+    if ((rc == 0)); then
+        qs_records_close
+        return 0
+    fi
+    [[ -n "$title" ]] && ui_frame_close
+    ui_clear_line
+    # 3 is an unsupported distribution, which the callers word themselves; a
+    # decline exits 1 too, but only a failure says why first (its die is a warn).
+    ((rc == 3)) && return 3
+    [[ -n "$warned" ]] || return "$rc"
+    ui_fail "${open:-Quickshell builder}" "failed — see $(tilde "$LOG_FILE")"
+    local l
+    for l in "${tail[@]}"; do
+        printf '    %s%s%s\n' "$C_DIM" "$(ui_trunc "$l" $((UI_WIDTH - 4)))" "$C_RST"
+    done
+    UI_GAP=false
     return "$rc"
+}
+
+# qs_records_close — ends what qs_builder_records has open, the box it is
+# filling or the step it is on. Uses that function's locals (bash scoping).
+qs_records_close() {
+    if [[ -n "$title" ]]; then
+        ui_frame_close
+        title=""
+    fi
+    if [[ -n "$open" ]]; then
+        ui_ok "$open"
+        open=""
+    fi
 }
 
 # ensure_quickshell — after a base install, put the patched Quickshell in place
@@ -2414,8 +2549,7 @@ patched_quickshell_step() {
     ui_note "This version builds Quickshell from other patches or build options than"
     ui_note "the installed quickshell-ii-git, which is rebuilt to match (a few minutes)."
     local rc=0
-    bash "$builder" install || rc=$?
-    printf '\n'
+    run_qs_builder install "$builder" || rc=$?
     if ((rc == 0)); then
         ui_ok "Quickshell" "quickshell-ii-git rebuilt; it runs from the restart below"
         return 0
@@ -2649,7 +2783,7 @@ stop_quickshell() {
 
 start_quickshell() {
     [[ "$OPT_RESTART" == true ]] || {
-        ui_note "Restart skipped (--no-restart)."
+        ui_info "Restart" "skipped (--no-restart)"
         return 0
     }
     local bin=""
@@ -2734,13 +2868,13 @@ open_welcome_after_start() {
         ui_logline "warn: Welcome did not answer over IPC within 15 s"
     ) </dev/null >/dev/null 2>&1 &
     disown 2>/dev/null || true
-    ui_note "Welcome opens once the shell is up."
+    ui_info "Welcome" "opens once the shell is up"
     return 0
 }
 
 restart_quickshell() {
     [[ "$OPT_RESTART" == true ]] || {
-        ui_note "Restart skipped (--no-restart)."
+        ui_info "Restart" "skipped (--no-restart)"
         return 0
     }
     if ! have qs && ! have quickshell; then
@@ -2810,7 +2944,7 @@ remove_cli() {
     local target="$BIN_DIR/$CLI_NAME"
     if [[ -L "$target" ]]; then
         ui_confirm "Remove the $CLI_NAME CLI from $(tilde "$target")?" || {
-            ui_note "Cancelled."
+            ui_info "Cancelled"
             return 0
         }
         rm -f "$target"
@@ -3039,10 +3173,10 @@ apply_config() {
         # No redeploy still gets the core dependencies: a manifest that gained
         # a package since the last update is exactly the case this is for.
         if [[ "$OPT_FORCE" == true ]]; then
-            ui_note "Redeploying anyway (--force)."
+            ui_info "Redeploy" "--force"
         elif [[ -n "$OPT_NATIVE" ]]; then
             # The flag is about this tree's binaries, and only a deployment acts on it.
-            ui_note "Redeploying for --$([[ "$OPT_NATIVE" == source ]] && printf 'build' || printf 'prebuilt')-helpers."
+            ui_info "Redeploy" "--$([[ "$OPT_NATIVE" == source ]] && printf 'build' || printf 'prebuilt')-helpers"
             CONFIRMED=true
         elif [[ "$OPT_ASSUME_YES" == true ]]; then
             deps_required_step "$TARGET_DIR"
@@ -3061,7 +3195,7 @@ apply_config() {
         local with="$fork/$branch"
         [[ -n "$LOCAL_SRC" ]] && with="$(tilde "$LOCAL_SRC")"
         ui_confirm "Replace $(tilde "$TARGET_DIR") with $with?" yes || {
-            ui_note "Cancelled."
+            ui_info "Cancelled"
             return 0
         }
     fi
@@ -3070,6 +3204,7 @@ apply_config() {
     # Not created yet: the source tree is renamed onto this path when it can be.
     STAGE_DIR="$QS_DIR/.ii-stage-$$-$RANDOM"
 
+    ui_section "Fetch"
     local repo_root=""
     if [[ -n "$LOCAL_SRC" ]]; then
         if [[ "$LOCAL_KIND" == "repo" ]]; then
@@ -3208,13 +3343,13 @@ handle_base_config() {
         [[ "$verb" == "switch" && "$prev_fork" != "$fork" ]] && keep=false
     fi
     if [[ "$keep" == true ]]; then
-        ui_note "Kept $(tilde "$BASE_CONFIG_FILE")."
+        ui_ok "Config" "kept $(tilde "$BASE_CONFIG_FILE")"
         return 0
     fi
 
     if [[ "$OPT_ASSUME_YES" != true ]]; then
         ui_confirm "Reset $(tilde "$BASE_CONFIG_FILE")? A backup is kept." || {
-            ui_note "Kept the existing config."
+            ui_ok "Config" "kept the existing one"
             return 0
         }
     fi
@@ -3287,7 +3422,7 @@ cmd_install() {
 
     if [[ "$OPT_ASSUME_YES" != true ]]; then
         ui_confirm "Install the base dotfiles now? This installs system packages." || {
-            ui_note "Cancelled."
+            ui_info "Cancelled"
             return 0
         }
     fi
@@ -3415,7 +3550,6 @@ cmd_list_forks() {
     done
     ui_frame_close
     ui_note "Any https://github.com/USER/REPO also works as a --fork value."
-    printf '\n'
 }
 
 cmd_list_branches() {
@@ -3559,11 +3693,18 @@ deps_table() {
     local opt_total=0 opt_have=0
     # The id is what `deps add` takes, so it is the column; the label explains it.
     # The state is spelled out: a glyph alone doesn't survive every font or a paste.
-    local idw=18 ww=9 room
-    while IFS=$'\t' read -r tier id status installable label missing; do
+    local -a lines=()
+    mapfile -t lines < <(deps_run "$root" status 2>>"$LOG_FILE")
+    # As wide as the longest id, so a long one cannot push its row out of line.
+    local idw=0 ww=9 room line
+    for line in "${lines[@]}"; do
+        IFS=$'\t' read -r tier id _ <<<"$line"
+        ((${#id} > idw)) && idw=${#id}
+    done
+    for line in "${lines[@]}"; do
+        IFS=$'\t' read -r tier id status installable label missing <<<"$line"
         if [[ "$tier" != "$last_tier" ]]; then
-            [[ -n "$last_tier" ]] && printf '\n'
-            ui_rule "$([[ "$tier" == required ]] && printf 'Core' || printf 'Optional')"
+            ui_section "$([[ "$tier" == required ]] && printf 'Core' || printf 'Optional')"
             last_tier="$tier"
         fi
         detail="$missing"
@@ -3574,7 +3715,7 @@ deps_table() {
             partial | missing)
                 state="$status" word="$status"
                 col="$C_WARN" glyph="$G_ERR"
-                [[ "$status" == partial ]] && glyph="$G_DOT"
+                [[ "$status" == partial ]] && glyph="$G_PART"
                 if [[ "$installable" != 1 ]]; then
                     state=blocked col="$C_SUB" word="blocked"
                     if [[ "$distro" == arch ]]; then
@@ -3603,7 +3744,7 @@ deps_table() {
             "$col" "$G_W" "$glyph" "$C_RST" "${#DEPS_ROWS[@]}" "$idw" "$id" \
             "$col" "$ww" "$word" "$C_RST" \
             "${detail:0:${#label}}" "$C_SUB" "${detail:${#label}}" "$C_RST"
-    done < <(deps_run "$root" status 2>>"$LOG_FILE")
+    done
     printf '\n'
     ui_note "$opt_have of $opt_total optional features installed."
 }
@@ -4242,16 +4383,18 @@ main() {
             ui_banner "ii-p3drovfx" "restart"
             OPT_RESTART=true
             restart_quickshell
+            ui_finish
             ;;
         remove-cli)
             ui_banner "ii-p3drovfx" "remove-cli"
             remove_cli
+            ui_finish
             ;;
-        doctor) cmd_doctor ;;
-        deps) cmd_deps ;;
-        quickshell) cmd_quickshell ;;
-        list-forks) cmd_list_forks ;;
-        list-branches) cmd_list_branches ;;
+        doctor) cmd_doctor && ui_finish ;;
+        deps) cmd_deps && ui_finish ;;
+        quickshell) cmd_quickshell && ui_finish ;;
+        list-forks) cmd_list_forks && ui_finish ;;
+        list-branches) cmd_list_branches && ui_finish ;;
         apply | install | update | switch)
             if [[ "$OPT_REBUILD_QS" == true ]]; then
                 rebuild_quickshell || exit 1
