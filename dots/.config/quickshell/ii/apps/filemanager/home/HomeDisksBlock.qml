@@ -76,9 +76,11 @@ Rectangle {
                 delegate: RippleButton {
                     id: drvBtn
                     required property var modelData
+                    readonly property bool isMounted: modelData.mounted !== false && String(modelData.mount ?? "").length > 0
+                    readonly property bool hasStorage: Number(modelData.total ?? 0) > 0
                     readonly property real totalB: Math.max(1, Number(modelData.total ?? 1))
-                    readonly property real usedB: Math.max(0, Number(modelData.used ?? 0))
-                    readonly property real pct: Math.max(0, Math.min(1, usedB / totalB))
+                    readonly property real usedB: hasStorage ? Math.max(0, Number(modelData.used ?? 0)) : 0
+                    readonly property real pct: hasStorage ? Math.max(0, Math.min(1, usedB / totalB)) : 0
 
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignTop
@@ -87,8 +89,35 @@ Rectangle {
                     padding: 0
                     colBackground: "transparent"
                     colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.06)
-                    onClicked: root.store.navigate(String(modelData.mount ?? "/"), root.paneIndex)
-
+                    onClicked: {
+                        if (drvBtn.isMounted) {
+                            root.store.navigate(String(modelData.mount ?? "/"), root.paneIndex);
+                        } else if (modelData.iiLinkDev) {
+                            const dev = String(modelData.iiLinkDev);
+                            const lbl = String(modelData.label ?? dev);
+                            root.store.showToast(Translation.tr("Connecting to %1…").arg(lbl), "smartphone", "", null);
+                            FileManagerService.mountIiLinkPhone(dev, res => {
+                                if (res && res.ok && res.mount) {
+                                    root.store.navigate(String(res.mount), root.paneIndex);
+                                    root.store.showToast(Translation.tr("Connected to %1").arg(lbl), "smartphone", "", null);
+                                } else {
+                                    root.store.showToast(String(res?.error ?? Translation.tr("Could not connect to %1").arg(lbl)), "error", "", null);
+                                }
+                            });
+                        } else if (modelData.device) {
+                            const dev = String(modelData.device);
+                            const lbl = String(modelData.label ?? dev);
+                            root.store.showToast(Translation.tr("Mounting %1…").arg(lbl), "hard_drive", "", null);
+                            FileManagerService.mountDevice(dev, res => {
+                                if (res && res.ok && res.mount) {
+                                    root.store.navigate(String(res.mount), root.paneIndex);
+                                    root.store.showToast(Translation.tr("Mounted %1").arg(lbl), "check_circle", "", null);
+                                } else {
+                                    root.store.showToast(String(res?.error ?? Translation.tr("Failed to mount %1").arg(lbl)), "error", "", null);
+                                }
+                            });
+                        }
+                    }
                     contentItem: Item {
                         anchors.fill: parent
 
@@ -107,7 +136,7 @@ Rectangle {
                                     strokeWidth: 7
                                     amplitude: 2.2
                                     waves: 9
-                                    indicatorColor: drvBtn.pct > 0.65 ? FileManagerStyle.colAmber : FileManagerStyle.colPrimary
+                                    indicatorColor: drvBtn.pct > 0.65 ? FileManagerStyle.colAmber : (modelData.type === "phone" ? FileManagerStyle.colTertiary : FileManagerStyle.colPrimary)
                                     trackColor: FileManagerStyle.colSurfaceHighest
                                 }
 
@@ -115,7 +144,7 @@ Rectangle {
                                     anchors.centerIn: parent
                                     spacing: 1
                                     StyledText {
-                                        text: String(Math.round(drvBtn.pct * 100))
+                                        text: drvBtn.hasStorage ? String(Math.round(drvBtn.pct * 100)) : "—"
                                         font.family: FileManagerStyle.fontDigits
                                         font.pixelSize: 22
                                         font.weight: Font.Bold
@@ -123,6 +152,7 @@ Rectangle {
                                         color: FileManagerStyle.colOnSurface
                                     }
                                     StyledText {
+                                        visible: drvBtn.hasStorage
                                         anchors.bottom: parent.bottom
                                         anchors.bottomMargin: 2
                                         text: "%"
@@ -149,7 +179,9 @@ Rectangle {
 
                             StyledText {
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                text: Translation.tr("%1 free").arg(Fmt.fmtSize(Math.max(0, drvBtn.totalB - drvBtn.usedB), 0))
+                                text: drvBtn.isMounted
+                                    ? Translation.tr("%1 free").arg(Fmt.fmtSize(Math.max(0, drvBtn.totalB - drvBtn.usedB), 0))
+                                    : Translation.tr("Unmounted · %1").arg(Fmt.fmtSize(drvBtn.totalB, 0))
                                 font.pixelSize: 11
                                 font.variableAxes: FileManagerStyle.axesCondensed
                                 color: FileManagerStyle.colSubtext

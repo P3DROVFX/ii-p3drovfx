@@ -321,8 +321,20 @@ def cmd_roots(_args: argparse.Namespace) -> int:
                     continue
                 used = max(0, total - free_b)
                 rtype, icon, rem = "disk", "hard_drive_2", False
+                fs_disp = fstype
+                open_mnt = mnt
                 if fstype in ("cifs", "smb3", "nfs", "nfs4", "fuse.sshfs"):
                     rtype, icon = "network", "lan"
+                    if fstype == "fuse.sshfs":
+                        fs_disp = "SFTP"
+                        android_root = os.path.join(mnt, "storage/emulated/0")
+                        has_android = os.path.isdir(android_root)
+                        if has_android:
+                            open_mnt = android_root
+                        if dev == "ii-tools" or "/ii-tools/" in mnt or has_android:
+                            rtype, icon, rem = "phone", "smartphone", True
+                            if used == 0 and total == 1073741824000:
+                                total = used = free_b = 0
                 elif fstype == "fuse.rclone":
                     rtype, icon = "cloud", "cloud"
                 elif mnt.startswith(("/run/media/", "/media/")):
@@ -332,7 +344,7 @@ def cmd_roots(_args: argparse.Namespace) -> int:
                 label = "System" if mnt == "/" else os.path.basename(mnt)
                 roots.append({
                     "id": mnt, "type": rtype, "label": label, "model": dev, "icon": icon,
-                    "total": total, "used": used, "free": free_b, "fs": fstype, "mount": mnt, "removable": rem,
+                    "total": total, "used": used, "free": free_b, "fs": fs_disp, "mount": open_mnt, "removable": rem,
                 })
     except OSError:
         pass
@@ -718,9 +730,70 @@ def cmd_meta(args: argparse.Namespace) -> int:
     })
 
 
+def _cmd_du_fuse_parallel(path: str, limit: int) -> int:
+    from concurrent.futures import ThreadPoolExecutor
+    import time
+    top_dirs = []
+    results = []
+    try:
+        with os.scandir(path) as it:
+            for ent in it:
+                if ent.name.startswith(".") or ent.name == "Android":
+                    continue
+                try:
+                    if ent.is_dir(follow_symlinks=False):
+                        top_dirs.append(ent.path)
+                    elif ent.is_file(follow_symlinks=False):
+                        results.append((ent.stat(follow_symlinks=False).st_size, ent.path, False))
+                except OSError:
+                    pass
+    except OSError:
+        return emit({"ok": True, "backend": "python", "items": []})
+
+    global_deadline = time.monotonic() + 6.5
+
+    def scan_dir(root_dir: str):
+        now = time.monotonic()
+        if now >= global_deadline:
+            return None
+        dir_deadline = min(global_deadline, now + 2.5)
+        total = 0
+        stack = [root_dir]
+        while stack and time.monotonic() < dir_deadline:
+            cur = stack.pop()
+            try:
+                with os.scandir(cur) as sit:
+                    for x in sit:
+                        try:
+                            if x.is_dir(follow_symlinks=False):
+                                stack.append(x.path)
+                            elif x.is_file(follow_symlinks=False):
+                                total += x.stat(follow_symlinks=False).st_size
+                        except OSError:
+                            pass
+            except OSError:
+                pass
+        return (total, root_dir, True) if total > 0 else None
+
+    if top_dirs:
+        with ThreadPoolExecutor(max_workers=min(6, len(top_dirs))) as ex:
+            for r in ex.map(scan_dir, top_dirs):
+                if r is not None:
+                    results.append(r)
+
+    results.sort(key=lambda x: x[0], reverse=True)
+    items = []
+    for sz, p, is_dir in results[:limit]:
+        nm = os.path.basename(p)
+        items.append({"path": p, "name": nm, "size": sz, "isDir": is_dir, "kind": kind_from_name(nm, is_dir)})
+    return emit({"ok": True, "backend": "python", "items": items})
+
+
 def cmd_du(args: argparse.Namespace) -> int:
     path = expand_path(args.path)
     limit = max(1, int(args.limit))
+    if "/ii-tools/" in path or "/gvfs/" in path:
+        return _cmd_du_fuse_parallel(path, limit)
     rows = []
     try:
         r = subprocess.run(

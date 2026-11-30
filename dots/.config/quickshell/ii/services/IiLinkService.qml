@@ -2060,6 +2060,19 @@ Singleton {
             at: Date.now()
         };
         root.phonePerf = sample;
+        if (sample.storage && sample.storage.total > 0) {
+            const sc = Object.assign({}, root._phoneStorageCache);
+            sc[dev] = {
+                total: sample.storage.total,
+                free: sample.storage.free,
+                device: sample.device ?? null,
+                shellStorage: sample.shell?.storage ?? null,
+                at: sample.at
+            };
+            root._phoneStorageCache = sc;
+            if (root._storageProbeActive)
+                root._stopStorageProbe();
+        }
         if (sample.ram) {
             const next = root.phonePerfRam.slice(-29);
             next.push(1 - sample.ram.avail / sample.ram.total);
@@ -3810,9 +3823,59 @@ Singleton {
 
     readonly property string filesRoot: `${Quickshell.env("XDG_RUNTIME_DIR") || "/tmp"}/ii-tools`
     /// dev → mount point, while mounted.
+    /// dev → { dir, open }, while mounted.
     property var filesMounts: ({})
     property var _filesMountCallbacks: ({})
     property var _filesMounting: ({})
+    property var _filesSilent: ({})
+    property var _filesUserEjected: ({})
+    /// dev → { total, free, device, shellStorage, at } from one-shot phonePerf probe.
+    property var _phoneStorageCache: ({})
+    property bool _storageProbeActive: false
+
+    Timer {
+        id: storageProbeTimeout
+        interval: 6000
+        repeat: false
+        onTriggered: root._stopStorageProbe()
+    }
+
+    function _probePhoneStorage(dev): bool {
+        const target = dev || root.phonePerfDev;
+        if (!target || root.connections[target] === undefined)
+            return false;
+        if (!(root.phoneCaps[target] ?? []).includes("phonePerf"))
+            return false;
+        if (root._storageProbeActive)
+            return true;
+        root._storageProbeActive = true;
+        root.watchPhonePerf(true);
+        storageProbeTimeout.restart();
+        return true;
+    }
+
+    function _stopStorageProbe(): void {
+        storageProbeTimeout.stop();
+        if (!root._storageProbeActive)
+            return;
+        root._storageProbeActive = false;
+        root.watchPhonePerf(false);
+    }
+
+    onFilesEnabledChanged: {
+        if (root.filesEnabled) {
+            const list = root.connectedList ?? [];
+            for (let i = 0; i < list.length; i++) {
+                const id = String(list[i]?.id ?? "");
+                if (id && (root.phoneCaps[id] ?? []).includes("files") && !root.filesMounts[id] && !root._filesMounting[id] && !root._filesUserEjected[id])
+                    root.mountPhoneFiles(id, null, true);
+            }
+        } else {
+            const mountedDevs = Object.keys(root.filesMounts);
+            for (let i = 0; i < mountedDevs.length; i++)
+                root._unmountFiles(mountedDevs[i], true);
+        }
+    }
 
     function _filesDir(dev): string {
         const peer = root.peers.find(p => p.id === dev);
@@ -3824,6 +3887,9 @@ Singleton {
         const mounting = Object.assign({}, root._filesMounting);
         delete mounting[dev];
         root._filesMounting = mounting;
+        const silentMap = Object.assign({}, root._filesSilent);
+        delete silentMap[dev];
+        root._filesSilent = silentMap;
         const cbs = root._filesMountCallbacks[dev] ?? [];
         const nextCbs = Object.assign({}, root._filesMountCallbacks);
         delete nextCbs[dev];
@@ -3837,9 +3903,15 @@ Singleton {
 
     /// Mounts the phone's storage over SFTP without opening a file manager;
     /// calls `callback(mountDir, openPath, err)` once ready (or on failure).
-    function mountPhoneFiles(dev, callback): bool {
+    function mountPhoneFiles(dev, callback, silent): bool {
         if (!root.filesEnabled || root.connections[dev] === undefined || !(root.phoneCaps[dev] ?? []).includes("files"))
             return false;
+        const isSilent = silent === true;
+        if (!isSilent && root._filesUserEjected[dev]) {
+            const ej = Object.assign({}, root._filesUserEjected);
+            delete ej[dev];
+            root._filesUserEjected = ej;
+        }
         const existing = root.filesMounts[dev];
         if (existing) {
             if (callback)
@@ -3855,7 +3927,14 @@ Singleton {
             const mounting = Object.assign({}, root._filesMounting);
             mounting[dev] = true;
             root._filesMounting = mounting;
+            const silentMap = Object.assign({}, root._filesSilent);
+            silentMap[dev] = isSilent;
+            root._filesSilent = silentMap;
             root.sendTo(dev, { t: "files", a: "start" });
+        } else if (!isSilent && root._filesSilent[dev]) {
+            const silentMap = Object.assign({}, root._filesSilent);
+            silentMap[dev] = false;
+            root._filesSilent = silentMap;
         }
         return true;
     }
@@ -3877,7 +3956,22 @@ Singleton {
     }
 
     function _openFiles(dev, path): void {
-        Quickshell.execDetached(["gio", "open", path]);
+        const fmApp = `${Directories.config}/quickshell/ii/apps/filemanager.qml`;
+        Quickshell.execDetached([
+            "bash", "-c",
+            'FM="$1"; TARGET="$2"; '
+            + 'if [ -f "$FM" ] && command -v qs >/dev/null 2>&1; then '
+            + '  if qs -p "$FM" ipc call filemanager open "$TARGET" >/dev/null 2>&1; then exit 0; fi; '
+            + '  qs -p "$FM" >/dev/null 2>&1 & '
+            + '  for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do '
+            + '    sleep 0.25; '
+            + '    if qs -p "$FM" ipc call filemanager open "$TARGET" >/dev/null 2>&1; then exit 0; fi; '
+            + '  done; '
+            + '  exit 0; '
+            + 'fi; '
+            + 'gio open "$TARGET" >/dev/null 2>&1 &',
+            "bash", fmApp, String(path ?? "")
+        ]);
     }
 
     function _filesReply(dev, m): void {
@@ -3885,7 +3979,8 @@ Singleton {
             const why = m.err === "permission"
                 ? Translation.tr("Allow \"All files access\" for ii tools on the phone (tap its notification), then try again")
                 : Translation.tr("The phone could not share its files (%1)").arg(String(m.err));
-            root._filesProblem(why);
+            if (!root._filesSilent[dev])
+                root._filesProblem(why);
             root._resolveFilesMount(dev, "", "", why);
             return;
         }
@@ -3905,9 +4000,9 @@ Singleton {
         filesMount.open = open;
         filesMount.environment = { IILINK_PW: String(m.password ?? "") };
         filesMount.command = ["bash", "-c",
-            'set -e; mkdir -p -m 700 -- "$1"; '
+            'set -e; fusermount3 -uz -- "$1" 2>/dev/null || true; '
+            + 'mkdir -p -m 700 -- "$1"; '
             + 'printf "[%s]:%s %s\n" "$2" "$3" "$4" > "$5"; '
-            + 'if mountpoint -q -- "$1"; then fusermount3 -uz -- "$1" || true; fi; '
             + 'printf %s "$IILINK_PW" | sshfs -p "$3" -o password_stdin,reconnect,ServerAliveInterval=15,ServerAliveCountMax=3,'
             + 'UserKnownHostsFile="$5",StrictHostKeyChecking=yes,PubkeyAuthentication=no,idmap=user,'
             + 'uid=$(id -u),gid=$(id -g),follow_symlinks,fsname=ii-tools '
@@ -3926,7 +4021,8 @@ Singleton {
             if (exitCode !== 0) {
                 console.warn("[IiLinkService] sshfs failed:", filesMountErr.text);
                 const msg = Translation.tr("Could not mount the phone's storage: %1").arg(filesMountErr.text.trim() || exitCode);
-                root._filesProblem(msg);
+                if (!root._filesSilent[filesMount.dev])
+                    root._filesProblem(msg);
                 root._resolveFilesMount(filesMount.dev, "", "", msg);
                 return;
             }
@@ -3953,6 +4049,9 @@ Singleton {
     }
 
     function unmountPhoneFiles(dev): void {
+        const ej = Object.assign({}, root._filesUserEjected);
+        ej[dev] = true;
+        root._filesUserEjected = ej;
         root._unmountFiles(dev, true);
     }
 
@@ -5340,6 +5439,16 @@ Singleton {
             }
             if (dev === root._phonePerfSubDev && next[dev].includes("phonePerf"))
                 root.sendTo(dev, { t: "sub", what: "phonePerf", on: true });
+            // Auto-mount SFTP when phone connects with "files" capability so the File Manager
+            // can browse it immediately without requiring a manual "Browse phone files" click.
+            if (root.filesEnabled && next[dev].includes("files") && !root.filesMounts[dev] && !root._filesMounting[dev] && !root._filesUserEjected[dev])
+                root.mountPhoneFiles(dev, null, true);
+            // One-shot storage telemetry probe so File Manager shows real phone capacity/usage.
+            if (next[dev].includes("phonePerf")) {
+                const cached = root._phoneStorageCache[dev];
+                if (!cached || (Date.now() - cached.at) > 60000)
+                    root._probePhoneStorage(dev);
+            }
             return;
         }
         case "notifs":
@@ -5487,6 +5596,11 @@ Singleton {
                 root._clipHistoryDirtyWhileLocked = false;
             }
             root._unmountFiles(ev.dev, false);
+            if (root._filesUserEjected[ev.dev]) {
+                const ej = Object.assign({}, root._filesUserEjected);
+                delete ej[ev.dev];
+                root._filesUserEjected = ej;
+            }
             if (root._drawDev === ev.dev) {
                 root._drawDev = "";
                 LiveDraw.close();
@@ -5680,6 +5794,63 @@ Singleton {
                 have: root.phoneHave,
                 error: root.lastError
             });
+        }
+
+        function phoneFilesStatus(): string {
+            const out = [];
+            const list = root.connectedList ?? [];
+            for (let i = 0; i < list.length; i++) {
+                const c = list[i];
+                const dev = String(c?.id ?? "");
+                if (!dev)
+                    continue;
+                const mnt = root.filesMounts[dev] ?? null;
+                const mountPath = String(mnt?.dir ?? "");
+                const openPath = String(mnt?.open ?? (mountPath.length > 0 ? `${mountPath}/storage/emulated/0` : ""));
+                const caps = root.phoneCaps[dev] ?? [];
+                const st = root.phoneStatuses[dev] ?? (root.phoneStatus && list.length === 1 ? root.phoneStatus : null);
+                const cached = root._phoneStorageCache[dev] ?? null;
+                const perf = (root.phonePerf && root.phonePerf.dev === dev) ? root.phonePerf : null;
+                const storage = perf?.storage ?? (cached ? { total: cached.total, free: cached.free } : null);
+                const devInfo = perf?.device ?? cached?.device ?? null;
+                const shellStorage = perf?.shell?.storage ?? cached?.shellStorage ?? null;
+                out.push({
+                    dev: dev,
+                    name: String(c?.name ?? dev),
+                    model: String(devInfo?.model ?? c?.model ?? ""),
+                    maker: String(devInfo?.maker ?? ""),
+                    android: String(devInfo?.android ?? ""),
+                    addr: String(c?.addr ?? ""),
+                    canFiles: Boolean(root.filesEnabled && caps.includes("files")),
+                    canPerf: Boolean(caps.includes("phonePerf")),
+                    mounted: mountPath.length > 0,
+                    mounting: Boolean(root._filesMounting[dev]),
+                    mountPath: mountPath,
+                    openPath: openPath,
+                    battery: st?.battery ?? perf?.battery ?? null,
+                    net: st?.net ?? null,
+                    storage: storage,
+                    shellStorage: shellStorage
+                });
+            }
+            return JSON.stringify(out);
+        }
+
+        function mountPhone(dev: string): string {
+            if (!dev)
+                return "missing_dev";
+            return root.mountPhoneFiles(dev, null, false) ? "ok" : "unavailable";
+        }
+
+        function unmountPhone(dev: string): string {
+            if (!dev)
+                return "missing_dev";
+            root.unmountPhoneFiles(dev);
+            return "ok";
+        }
+
+        function refreshPhoneStorage(dev: string): string {
+            return root._probePhoneStorage(dev) ? "ok" : "unavailable";
         }
     }
 

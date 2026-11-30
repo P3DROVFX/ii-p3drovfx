@@ -672,4 +672,22 @@ scripts/filemanager/
 8. **Upgraded Context Menus:**
    - Richer, context-aware `M3EGroupedMenu` actions: `"Open with..."` (real XDG `.desktop` mime-type app list via `gio mime`), `"Copy path"` / `"Copy name"`, `"Duplicate"`, `"Pin to sidebar"`, `"Change folder icon..."`, `"Extract here"` / `"Compress..."` (for archives/selections), `"Create symlink"`, and `"Open in terminal"` directly on any folder tile/row.
 
+#### Phase 11.3 — Gallery-Grade Smooth Scrolling — ✅ DONE (2026-11-30)
+- **Implemented files:**
+  - `modules/common/widgets/TouchpadScrollHandler.qml` — added opt-in properties with defaults that preserve all existing shell behaviour: `forceEnabled` (ignore the two scrolling settings and `flickable.interactive`), `scrollAllowed` (owner gate, e.g. while a marquee drag is running) and `bounce` (Settings-style recoil at either end). The engine is the same `ScrollWheel` step classification, `NumberAnimation` wheel steps and `TouchpadKinetic` glide used by `apps/gallery`; the recoil reuses `StyledFlickable`'s exact parameters — 0.45 resistance with a 0.1 floor, 30–60 px (12% of viewport) overshoot cap, 90 ms rebound timer and `expressiveDefaultSpatial` over `350 × animMultiplier` ms — and is disabled by "Reduce settings animations" (`settingsPerformanceMode`), like Settings.
+  - `apps/filemanager/views/FolderView.qml` — replaced both raw `WheelHandler` + direct `contentY` writes (GridView and ListView) with `TouchpadScrollHandler` (`forceEnabled: true`, `bounce: true`), kept `interactive: false` so left-drag stays a marquee, gated the handler with `scrollAllowed: !root.marqueePressed && visible`, and call `stop()` on marquee start and on scroll restoration so no glide or recoil moves content under the rubber band or a reload.
+- **Verification & Metrics:**
+  - Synthetic wheel probes on `/usr/bin` (4,046 entries): mouse notch animated `contentY` `0 → 117.09 px` at +70 ms → `120 px` settled (both Grid and List); six touchpad events plus `ScrollEnd` glided `398 → 501 px` at +80 ms → `719 px` at +380 ms. Recoil: a notch up at the top compressed to `-54 px` (target), measured `-41 px` at +70 ms while rebounding, settled at `0`; at the bottom it compressed to `max + 54 px`, measured `+35 px` at +70 ms while rebounding, settled at `max`. Probes removed afterwards.
+  - Logs (`qs -p apps/filemanager.qml`): **0 QML warnings, 0 errors**. IPC `open ~/Pictures`, `openTab /usr/bin`, `quit` all succeeded; window tiling via direct `qs -p` (`floating: 0`), floating via shell IPC (`floating: 1`, `1800×860`), **0 processes after quit**.
+  - RAM (`/proc/<pid>/smaps_rollup`): tiling idle **231.8 MB PSS / 165.5 MB Pss_Anon** → Pictures **227.6 / 160.3 MB** → `/usr/bin` tab **228.6 / 161.1 MB**; shell floating launch **240.9 MB / 177.7 MB** | **Children: 0** in every state.
+#### Phase 11.1 — Samba (`smb://`) & SFTP (`sftp://`) + Disk Subsystem Fixes — ✅ DONE (2026-11-30)
+- **Disk subsystem fixes:**
+  - Decoupled `loadDu` onto its own dedicated `duProc` in `apps/services/FileManagerService.qml` so slow `du` scans on large disks never stall `listDir` in `workerProc` (eliminated ~3s click delay).
+  - Upgraded `cmd_roots()` in `scripts/filemanager/fs_helper.cpp` to combine `lsblk -P` + `/proc/mounts` + `/run/user/$UID/gvfs`: exposes unmounted partitions, removable/USB drives (`RM`/`HOTPLUG`/`TRAN`), real filesystem labels (e.g. `SSD EXTERNO`), and `mount-device` (`udisksctl mount -b`).
+  - Added a 120ms-debounced M3E `M3EWavyProgressBar` loading state in `apps/filemanager/views/FolderView.qml` and 1-click mount-and-open for unmounted drives in `FileManagerSidebar.qml` and `HomeDisksBlock.qml`.
+- **Samba & SFTP (`smb://` / `sftp://`):**
+  - Created `scripts/filemanager/net_mount_helper.py` (one-shot `gio mount` PTY credential helper + GVFS path resolver, 0 idle children) and wired `mountNetwork` / `unmountNetwork` in `FileManagerService.qml`.
+  - Created lazy-loaded M3E side sheet `apps/filemanager/chrome/ConnectServerSheet.qml` (SMB/SFTP toggle, URI/credentials/anonymous/remember, saved servers persisted in `filemanager.json`) and integrated `"Connect to server"` + live Unmount actions in `FileManagerSidebar.qml`'s `Network & cloud` section.
+- **Remaining in Phase 11:** items 2, 4, 5, 6, 7 and 8.
+
 **Exit Criteria:** SMB/SFTP mounting works cleanly, smooth scrolling matches `apps/gallery` without breaking marquee drag, all UI preferences/window geometry restore accurately on restart, Sidebar folders reorder/pin persistently, and PSS stays strictly below **400–500 MB** with `0` warnings.

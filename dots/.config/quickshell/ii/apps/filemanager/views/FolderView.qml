@@ -70,6 +70,26 @@ FocusScope {
     property var dirInfo: null
     property bool loading: false
     property int _loadToken: 0
+    property bool showLoadingIndicator: false
+
+    Timer {
+        id: loadingDelayTimer
+        interval: 120
+        repeat: false
+        onTriggered: {
+            if (root.loading)
+                root.showLoadingIndicator = true;
+        }
+    }
+
+    onLoadingChanged: {
+        if (root.loading) {
+            loadingDelayTimer.restart();
+        } else {
+            loadingDelayTimer.stop();
+            root.showLoadingIndicator = false;
+        }
+    }
 
     readonly property var selMap: {
         const m = {};
@@ -183,9 +203,11 @@ FocusScope {
     function _restoreScroll(savedY: real): void {
         Qt.callLater(() => {
             if (root.viewMode === "grid") {
+                gridScroll.stop();
                 const maxY = Math.max(0, fileGrid.contentHeight - fileGrid.height + fileGrid.bottomMargin);
                 fileGrid.contentY = Math.max(0, Math.min(maxY, savedY));
             } else {
+                listScroll.stop();
                 const maxY = Math.max(0, fileList.contentHeight - fileList.height + fileList.bottomMargin);
                 fileList.contentY = Math.max(0, Math.min(maxY, savedY));
             }
@@ -197,6 +219,8 @@ FocusScope {
         const savedY = keepScroll ? (root.viewMode === "grid" ? fileGrid.contentY : fileList.contentY) : 0;
         const token = ++root._loadToken;
         root.loading = true;
+        if (!keepScroll)
+            root.rawItems = [];
         FileManagerService.cancelPendingThumbs();
         const target = root.loc;
         const q = root.searchQuery;
@@ -330,6 +354,9 @@ FocusScope {
     function beginMarquee(hostX: real, hostY: real, mods): void {
         root.forceActiveFocus();
         root.store.focusPane(root.paneIndex);
+        // A wheel glide already in flight must not move content under the rubber band
+        gridScroll.stop();
+        listScroll.stop();
         root.marqueePressed = true;
         root.marqueeActive = false;
         root.marqueeStartX = Math.max(0, Math.min(contentHost.width, hostX));
@@ -943,6 +970,29 @@ FocusScope {
                 onCanceled: root.endMarquee()
             }
 
+            // Loading state (shown after 120ms so fast local folders never flicker)
+            ColumnLayout {
+                anchors.centerIn: parent
+                visible: root.showLoadingIndicator && root.visibleItems.length === 0
+                spacing: 12
+                width: 240
+
+                M3EWavyProgressBar {
+                    Layout.fillWidth: true
+                    value: 0.65
+                    running: root.showLoadingIndicator
+                    indicatorColor: FileManagerStyle.colPrimary
+                    trackColor: FileManagerStyle.colSurfaceHighest
+                }
+                StyledText {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: Translation.tr("Loading folder…")
+                    font.pixelSize: 13
+                    font.weight: Font.Medium
+                    color: FileManagerStyle.colSubtext
+                }
+            }
+
             // Empty state
             M3EEmptyState {
                 anchors.centerIn: parent
@@ -981,18 +1031,15 @@ FocusScope {
                 cellHeight: Math.round(cellWidth + (root.tileSize < 110 ? 38 : 54))
                 model: root.viewMode === "grid" ? root.visibleItems : []
 
-                // Wheel / touchpad scroll only (never click-and-drag flick; disabled during marquee)
-                WheelHandler {
-                    enabled: !root.marqueePressed && fileGrid.visible
-                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                    target: null
-                    onWheel: event => {
-                        const maxY = Math.max(0, fileGrid.contentHeight - fileGrid.height + fileGrid.bottomMargin);
-                        if (maxY <= 0) return;
-                        const delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y : (event.angleDelta.y * 0.65);
-                        fileGrid.contentY = Math.max(0, Math.min(maxY, fileGrid.contentY - delta));
-                        event.accepted = true;
-                    }
+                // Same smooth wheel/touchpad engine as apps/gallery: animated
+                // wheel steps + kinetic touchpad glide. The view stays
+                // non-interactive so left-drag is always a marquee, never a flick.
+                TouchpadScrollHandler {
+                    id: gridScroll
+                    flickable: fileGrid
+                    forceEnabled: true
+                    bounce: true
+                    scrollAllowed: !root.marqueePressed && fileGrid.visible
                 }
 
                 ScrollBar.vertical: StyledScrollBar {}
@@ -1107,17 +1154,12 @@ FocusScope {
                     interactive: false
                     model: root.viewMode === "list" ? root.visibleItems : []
 
-                    WheelHandler {
-                        enabled: !root.marqueePressed && fileList.visible
-                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                        target: null
-                        onWheel: event => {
-                            const maxY = Math.max(0, fileList.contentHeight - fileList.height + fileList.bottomMargin);
-                            if (maxY <= 0) return;
-                            const delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y : (event.angleDelta.y * 0.65);
-                            fileList.contentY = Math.max(0, Math.min(maxY, fileList.contentY - delta));
-                            event.accepted = true;
-                        }
+                    TouchpadScrollHandler {
+                        id: listScroll
+                        flickable: fileList
+                        forceEnabled: true
+                        bounce: true
+                        scrollAllowed: !root.marqueePressed && fileList.visible
                     }
 
                     ScrollBar.vertical: StyledScrollBar {}

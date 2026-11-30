@@ -2108,13 +2108,20 @@ Singleton {
                 + "if [ -n \"$MOUNT\" ]; then "
                 + "  TARGET=\"$MOUNT\"; "
                 + "  if [ -d \"$MOUNT/storage/emulated/0\" ]; then TARGET=\"$MOUNT/storage/emulated/0\"; fi; "
-                // gio open respects the system's default file manager via
-                // GVFS mimetype associations — unlike xdg-open which can
-                // route to the browser if inode/directory is misassociated.
+                // Prioritize the shell's standalone File Manager before gio/xdg-open.
+                + "  FM=\"$HOME/.config/quickshell/ii/apps/filemanager.qml\"; "
+                + "  if [ -f \"$FM\" ] && command -v qs >/dev/null 2>&1; then "
+                + "    if qs -p \"$FM\" ipc call filemanager open \"$TARGET\" >/dev/null 2>&1; then exit 0; fi; "
+                + "    qs -p \"$FM\" >/dev/null 2>&1 & "
+                + "    for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do "
+                + "      sleep 0.25; "
+                + "      if qs -p \"$FM\" ipc call filemanager open \"$TARGET\" >/dev/null 2>&1; then exit 0; fi; "
+                + "    done; "
+                + "    exit 0; "
+                + "  fi; "
                 + "  if command -v gio >/dev/null 2>&1; then "
                 + "    gio open \"$TARGET\" >/dev/null 2>&1 & exit 0; "
                 + "  fi; "
-                // Fall back to xdg-open if gio is unavailable.
                 + "  xdg-open \"$TARGET\" >/dev/null 2>&1 & "
                 + "fi"
             ])

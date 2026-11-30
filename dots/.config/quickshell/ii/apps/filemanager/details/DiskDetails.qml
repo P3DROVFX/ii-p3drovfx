@@ -19,58 +19,128 @@ ColumnLayout {
     required property var store
     required property var diskRoot
 
-    property var duRows: []
+    property var _rawDuItems: []
+    property bool duLoading: false
     property int _duToken: 0
+    property string _loadedMount: ""
 
+    readonly property var duRows: {
+        const items = root._rawDuItems ?? [];
+        if (items.length === 0)
+            return [];
+        const hues = ["primary", "tertiary", "blue", "amber", "violet", "rose"];
+        const out = [];
+        let known = 0;
+        for (let i = 0; i < items.length; i++) {
+            const e = items[i];
+            known += Number(e.size ?? 0);
+            out.push({
+                id: String(e.path ?? ""),
+                name: String(e.name ?? ""),
+                size: Number(e.size ?? 0),
+                hue: hues[i % hues.length],
+                icon: e.isDir ? "folder" : "description"
+            });
+        }
+        if (root.hasStorage) {
+            const other = Math.max(0, root.usedBytes - known);
+            if (other > 1024 * 1024 * 16) {
+                out.push({
+                    id: "__other",
+                    name: root.diskRoot?.type === "disk" ? Translation.tr("System & other") : Translation.tr("Other files"),
+                    size: other,
+                    hue: "outline",
+                    icon: "more_horiz"
+                });
+            }
+        }
+        out.sort((a, b) => b.size - a.size);
+        return out;
+    }
+
+    readonly property bool isPhone: root.diskRoot?.type === "phone"
+    readonly property bool hasStorage: Number(root.diskRoot?.total ?? 0) > 0
     readonly property real totalBytes: Math.max(1, Number(root.diskRoot?.total ?? 1))
-    readonly property real usedBytes: Math.max(0, Number(root.diskRoot?.used ?? 0))
-    readonly property real freeBytes: Math.max(0, totalBytes - usedBytes)
-    readonly property real pct: Math.max(0, Math.min(1, usedBytes / totalBytes))
+    readonly property real usedBytes: root.hasStorage ? Math.max(0, Number(root.diskRoot?.used ?? 0)) : 0
+    readonly property real freeBytes: root.hasStorage ? Math.max(0, totalBytes - usedBytes) : 0
+    readonly property real pct: root.hasStorage ? Math.max(0, Math.min(1, usedBytes / totalBytes)) : 0
     readonly property string mountPath: String(root.diskRoot?.mount ?? "")
-    readonly property bool ejectable: root.diskRoot?.type === "external" || root.diskRoot?.type === "phone" || !!root.diskRoot?.removable
+    readonly property bool ejectable: root.diskRoot?.type === "external" || root.isPhone || !!root.diskRoot?.removable
+
+    readonly property var deviceInfoRows: {
+        const r = root.diskRoot ?? {};
+        const rows = [];
+        const modelBase = String(r.model ?? r.label ?? "—");
+        const androidVer = String(r.android ?? "");
+        rows.push({
+            icon: "memory",
+            label: Translation.tr("Model"),
+            value: androidVer.length > 0 ? `${modelBase} · Android ${androidVer}` : modelBase,
+            condensed: true
+        });
+        const fsStr = String(r.fs ?? "—");
+        rows.push({
+            icon: "dataset",
+            label: Translation.tr("File system"),
+            value: root.hasStorage ? `${fsStr} · ${Fmt.fmtSize(root.totalBytes, 0)}` : fsStr
+        });
+        rows.push({
+            icon: "link",
+            label: Translation.tr("Mounted at"),
+            value: String(r.mountBase || root.mountPath || "/"),
+            condensed: true
+        });
+        const bat = (r.battery !== undefined && r.battery !== null) ? Number(r.battery) : -1;
+        if (bat >= 0) {
+            let batVal = `${Math.round(bat)}%`;
+            if (r.charging)
+                batVal += ` · ${Translation.tr("charging")}`;
+            if (r.batteryTemp !== undefined && r.batteryTemp !== null && Number(r.batteryTemp) > 0)
+                batVal += ` · ${Math.round(Number(r.batteryTemp))} °C`;
+            rows.push({
+                icon: r.charging ? "battery_charging_full" : "battery_5_bar",
+                label: Translation.tr("Battery"),
+                value: batVal
+            });
+        }
+        const lnk = String(r.link ?? "");
+        if (lnk.length > 0) {
+            rows.push({
+                icon: "wifi",
+                label: Translation.tr("Connection"),
+                value: lnk,
+                condensed: true
+            });
+        }
+        return rows;
+    }
 
     function loadUsage(): void {
-        root.duRows = [];
-        if (!root.mountPath)
+        if (!root.mountPath) {
+            root._loadedMount = "";
+            root._rawDuItems = [];
+            root.duLoading = false;
             return;
+        }
+        if (root._loadedMount === root.mountPath && (root.duLoading || root._rawDuItems.length > 0))
+            return;
+        root._loadedMount = root.mountPath;
+        root._rawDuItems = [];
+        if (root.isPhone && !root.hasStorage && root.diskRoot?.iiLinkDev)
+            FileManagerService.refreshPhoneStorage(String(root.diskRoot.iiLinkDev));
         const tok = ++root._duToken;
+        root.duLoading = true;
         FileManagerService.loadDu(root.mountPath, 6, res => {
             if (tok !== root._duToken)
                 return;
-            if (res && res.ok && Array.isArray(res.items)) {
-                const hues = ["primary", "tertiary", "blue", "amber", "violet", "rose"];
-                const out = [];
-                let known = 0;
-                for (let i = 0; i < res.items.length; i++) {
-                    const e = res.items[i];
-                    known += Number(e.size ?? 0);
-                    out.push({
-                        id: String(e.path ?? ""),
-                        name: String(e.name ?? ""),
-                        size: Number(e.size ?? 0),
-                        hue: hues[i % hues.length],
-                        icon: e.isDir ? "folder" : "description"
-                    });
-                }
-                const other = Math.max(0, root.usedBytes - known);
-                if (other > 1024 * 1024 * 16) {
-                    out.push({
-                        id: "__other",
-                        name: root.diskRoot?.type === "disk" ? Translation.tr("System & other") : Translation.tr("Other files"),
-                        size: other,
-                        hue: "outline",
-                        icon: "more_horiz"
-                    });
-                }
-                out.sort((a, b) => b.size - a.size);
-                root.duRows = out;
-            }
-        });
+            root.duLoading = false;
+            if (res && res.ok && Array.isArray(res.items))
+                root._rawDuItems = res.items;
+        }, false);
     }
 
     onMountPathChanged: root.loadUsage()
     Component.onCompleted: root.loadUsage()
-
     Layout.fillWidth: true
     spacing: 0
 
@@ -87,7 +157,7 @@ ColumnLayout {
             strokeWidth: 16
             amplitude: 4.5
             waves: 12
-            indicatorColor: root.pct > 0.85 ? FileManagerStyle.colAmber : FileManagerStyle.colPrimary
+            indicatorColor: root.pct > 0.85 ? FileManagerStyle.colAmber : (root.isPhone ? FileManagerStyle.colTertiary : FileManagerStyle.colPrimary)
             trackColor: FileManagerStyle.colSurfaceHighest
         }
 
@@ -109,7 +179,7 @@ ColumnLayout {
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: 1
                 StyledText {
-                    text: String(Math.round(root.pct * 100))
+                    text: root.hasStorage ? String(Math.round(root.pct * 100)) : "—"
                     font.family: FileManagerStyle.fontDigits
                     font.pixelSize: 56
                     font.weight: Font.Bold
@@ -117,6 +187,7 @@ ColumnLayout {
                     color: FileManagerStyle.colOnSurface
                 }
                 StyledText {
+                    visible: root.hasStorage
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: 6
                     text: "%"
@@ -165,7 +236,7 @@ ColumnLayout {
                     color: FileManagerStyle.colOnPrimaryContainer
                 }
                 StyledText {
-                    text: Fmt.fmtSize(root.usedBytes, 0)
+                    text: root.hasStorage ? Fmt.fmtSize(root.usedBytes, 0) : "—"
                     font.family: FileManagerStyle.fontDigits
                     font.pixelSize: 30
                     font.weight: Font.Bold
@@ -195,7 +266,7 @@ ColumnLayout {
                     color: FileManagerStyle.colOnSurfaceVariant
                 }
                 StyledText {
-                    text: Fmt.fmtSize(root.freeBytes, 0)
+                    text: root.hasStorage ? Fmt.fmtSize(root.freeBytes, 0) : "—"
                     font.family: FileManagerStyle.fontDigits
                     font.pixelSize: 30
                     font.weight: Font.Bold
@@ -208,9 +279,21 @@ ColumnLayout {
 
     // ── Folders by usage (real async du) ────────────────────────────────
     DetailsSectionTitle {
-        visible: root.duRows.length > 0
+        visible: root.duLoading || root.duRows.length > 0
         title: Translation.tr("Folders by usage")
-        trailing: Translation.tr("of %1").arg(Fmt.fmtSize(root.usedBytes, 0))
+        trailing: root.duLoading
+            ? Translation.tr("Scanning…")
+            : (root.hasStorage ? Translation.tr("of %1").arg(Fmt.fmtSize(root.usedBytes, 0)) : "")
+    }
+
+    M3EWavyProgressBar {
+        visible: root.duLoading && root.duRows.length === 0
+        Layout.fillWidth: true
+        Layout.topMargin: 4
+        Layout.bottomMargin: 4
+        value: 0.45
+        running: visible
+        indicatorColor: root.isPhone ? FileManagerStyle.colTertiary : FileManagerStyle.colPrimary
     }
 
     DetailsRanked {
@@ -222,17 +305,13 @@ ColumnLayout {
         }
     }
 
-    // ── Hardware / Mount info ───────────────────────────────────────────
+    // ── Hardware / Device info ──────────────────────────────────────────
     DetailsSectionTitle {
-        title: root.diskRoot?.type === "phone" ? Translation.tr("Device") : Translation.tr("Hardware")
+        title: root.isPhone ? Translation.tr("Device") : Translation.tr("Hardware")
     }
 
     DetailsInfoRows {
-        rows: [
-            { icon: "memory", label: Translation.tr("Device"), value: String(root.diskRoot?.model ?? root.diskRoot?.label ?? "—"), condensed: true },
-            { icon: "dataset", label: Translation.tr("File system"), value: `${String(root.diskRoot?.fs ?? "—")} · ${Fmt.fmtSize(root.totalBytes, 0)}` },
-            { icon: "link", label: Translation.tr("Mounted at"), value: root.mountPath || "/", condensed: true }
-        ]
+        rows: root.deviceInfoRows
     }
 
     // ── Eject button (removable/external/phone) ─────────────────────────

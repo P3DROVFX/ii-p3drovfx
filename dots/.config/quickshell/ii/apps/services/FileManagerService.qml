@@ -28,6 +28,24 @@ Singleton {
     readonly property string homeMediaScriptPath: `${Directories.scriptPath}/filemanager/home_media_helper.py`
     readonly property string homeInsightsScriptPath: `${Directories.scriptPath}/filemanager/home_insights_helper.py`
     readonly property string contribScriptPath: `${Directories.scriptPath}/filemanager/contrib_helper.py`
+    readonly property string netMountScriptPath: `${Directories.scriptPath}/filemanager/net_mount_helper.py`
+    property var _listCb: null
+    property int _listSeq: 0
+    property var _pendingList: null
+    property var iiLinkPhones: []
+    property bool _iiLinkPhonesActive: false
+    property var _iiLinkMountCb: null
+    property string _iiLinkMountDev: ""
+    property int _iiLinkMountTries: 0
+    property var _storageProbeRetries: ({})
+    property var _duCache: ({})
+    property var _duCb: null
+    property int _duSeq: 0
+    property var _pendingDu: null
+    property var _mountCb: null
+    property bool _mountActive: false
+    property var _netMountCb: null
+    property bool _netMountActive: false
 
     // ── Phase 8C: real home storage / system insights (lazy, 0 idle children) ─
     property var homeInsights: null
@@ -257,6 +275,7 @@ Singleton {
 
     // ── Cached live roots (shared by Sidebar, Home, Details) ────────────
     property var roots: []
+    property var _rawRoots: []
     property bool loadingRoots: false
 
     // ── Internal FIFO queue (bounded: 1 active worker, 0 idle children) ─
@@ -355,7 +374,29 @@ Singleton {
 
     // ── High-level filesystem API ───────────────────────────────────────
     function listDir(path: string, showHidden: bool, cb): void {
-        root._enqueue(["list", "--path", String(path ?? ""), "--hidden", showHidden ? "1" : "0"], cb, true);
+        const seq = ++root._listSeq;
+        const req = {
+            seq: seq,
+            cb: cb || null,
+            args: ["list", "--path", String(path ?? ""), "--hidden", showHidden ? "1" : "0"]
+        };
+        if (listProc.running) {
+            root._pendingList = req;
+            listProc.running = false;
+            return;
+        }
+        root._startList(req);
+    }
+
+    function _startList(req): void {
+        root._pendingList = null;
+        root._listCb = req.cb;
+        listProc._seq = req.seq;
+        listProc._buf = "";
+        listProc.command = root.helperReady
+            ? [root.helperBinPath].concat(req.args)
+            : ["python3", root.helperPyPath].concat(req.args);
+        listProc.running = true;
     }
 
     function searchDir(rootPath: string, query: string, showHidden: bool, limit: int, cb): void {
@@ -369,13 +410,142 @@ Singleton {
         ], cb, true);
     }
 
+    function _formatMakerModel(maker, model, fallbackName): string {
+        const mk = String(maker ?? "").trim();
+        const md = String(model ?? "").trim();
+        if (mk.length > 0 && md.length > 0) {
+            const mkCap = mk.charAt(0).toUpperCase() + mk.slice(1);
+            if (md.toLowerCase().startsWith(mk.toLowerCase()))
+                return md;
+            return `${mkCap} ${md}`;
+        }
+        return md || String(fallbackName ?? "");
+    }
+
+    function _formatPhoneLink(net, addr): string {
+        const parts = ["ii-tools"];
+        const netType = String(net?.type ?? "").toLowerCase();
+        if (netType === "wifi")
+            parts.push("Wi-Fi");
+        else if (netType === "cellular" || netType === "mobile")
+            parts.push("Mobile");
+        else if (netType.length > 0 && netType !== "none")
+            parts.push(netType);
+        const ip = String(addr ?? "").trim();
+        if (ip.length > 0)
+            parts.push(ip);
+        return parts.join(" · ");
+    }
+
+    function _mergeRoots(): void {
+        const raw = Array.isArray(root._rawRoots) ? root._rawRoots : [];
+        const phones = Array.isArray(root.iiLinkPhones) ? root.iiLinkPhones : [];
+        const matchedPhones = {};
+        const out = [];
+
+        for (let i = 0; i < raw.length; i++) {
+            const r = raw[i];
+            if (!r)
+                continue;
+            let merged = r;
+            if (r.type === "phone" || r.fs === "SFTP" || r.fs === "fuse.sshfs" || String(r.id ?? "").indexOf("/ii-tools/") >= 0) {
+                for (let j = 0; j < phones.length; j++) {
+                    const p = phones[j];
+                    if (!p || !p.dev)
+                        continue;
+                    const mBase = String(p.mountPath ?? "");
+                    const mOpen = String(p.openPath ?? "");
+                    const rId = String(r.id ?? "");
+                    const rMnt = String(r.mount ?? "");
+                    const hit = (mBase.length > 0 && (rId === mBase || rMnt === mOpen || rMnt.startsWith(mBase + "/")))
+                        || (String(r.label ?? "").toLowerCase() === String(p.name ?? "").toLowerCase() && rId.indexOf("/ii-tools/") >= 0);
+                    if (hit) {
+                        matchedPhones[p.dev] = true;
+                        const stTotal = Number(p.storage?.total ?? 0);
+                        const stFree = Number(p.storage?.free ?? 0);
+                        const total = stTotal > 0 ? stTotal : Number(r.total ?? 0);
+                        const free = stTotal > 0 ? stFree : Number(r.free ?? 0);
+                        const used = total > 0 ? Math.max(0, total - free) : 0;
+                        merged = Object.assign({}, r, {
+                            type: "phone",
+                            icon: "smartphone",
+                            fs: "SFTP",
+                            label: String(p.name || r.label || p.dev),
+                            model: root._formatMakerModel(p.maker, p.model, p.name || r.label),
+                            android: String(p.android ?? ""),
+                            iiLinkDev: String(p.dev),
+                            mountBase: mBase || rId,
+                            mount: mOpen || rMnt,
+                            mounted: true,
+                            mounting: false,
+                            removable: true,
+                            ejectable: true,
+                            total: total,
+                            used: used,
+                            free: free,
+                            battery: (p.battery && p.battery.level !== undefined && p.battery.level !== null) ? Number(p.battery.level) : -1,
+                            charging: Boolean(p.battery?.charging),
+                            batteryTemp: (p.battery && p.battery.temp !== undefined && p.battery.temp !== null) ? Number(p.battery.temp) : null,
+                            link: root._formatPhoneLink(p.net, p.addr),
+                            shellStorage: p.shellStorage ?? null
+                        });
+                        break;
+                    }
+                }
+            }
+            out.push(merged);
+        }
+
+        for (let j = 0; j < phones.length; j++) {
+            const p = phones[j];
+            if (!p || !p.dev || matchedPhones[p.dev])
+                continue;
+            if (!p.canFiles && !p.mounted)
+                continue;
+            const stTotal = Number(p.storage?.total ?? 0);
+            const stFree = Number(p.storage?.free ?? 0);
+            const used = stTotal > 0 ? Math.max(0, stTotal - stFree) : 0;
+            const mBase = String(p.mountPath ?? "");
+            const mOpen = String(p.openPath ?? "");
+            out.push({
+                id: "iilink:" + String(p.dev),
+                type: "phone",
+                label: String(p.name || p.dev),
+                model: root._formatMakerModel(p.maker, p.model, p.name),
+                android: String(p.android ?? ""),
+                device: "ii-tools",
+                icon: "smartphone",
+                total: stTotal,
+                used: used,
+                free: stFree,
+                fs: "SFTP",
+                mount: p.mounted ? (mOpen || mBase) : "",
+                mountBase: mBase,
+                uri: "",
+                mounted: Boolean(p.mounted && (mOpen.length > 0 || mBase.length > 0)),
+                mounting: Boolean(p.mounting),
+                removable: true,
+                ejectable: Boolean(p.mounted),
+                iiLinkDev: String(p.dev),
+                battery: (p.battery && p.battery.level !== undefined && p.battery.level !== null) ? Number(p.battery.level) : -1,
+                charging: Boolean(p.battery?.charging),
+                batteryTemp: (p.battery && p.battery.temp !== undefined && p.battery.temp !== null) ? Number(p.battery.temp) : null,
+                link: root._formatPhoneLink(p.net, p.addr),
+                shellStorage: p.shellStorage ?? null
+            });
+        }
+
+        root.roots = out;
+        root.rootsUpdated();
+    }
+
     function loadRoots(cb): void {
         root.loadingRoots = true;
         root._enqueue(["roots"], res => {
             root.loadingRoots = false;
             if (res && res.ok && Array.isArray(res.roots)) {
-                root.roots = res.roots;
-                root.rootsUpdated();
+                root._rawRoots = res.roots;
+                root._mergeRoots();
             }
             if (cb)
                 cb(res);
@@ -395,9 +565,82 @@ Singleton {
         root._enqueue(["meta", "--path", String(path ?? "")], cb, true);
     }
 
-    function loadDu(path: string, limit: int, cb): void {
+    function _startDu(req): void {
+        root._pendingDu = null;
+        duProc._seq = req.seq;
+        duProc._path = req.path;
+        duProc._buf = "";
+        const args = ["du", "--path", req.path, "--limit", String(req.limit)];
+        duProc.command = root.helperReady
+            ? [root.helperBinPath].concat(args)
+            : ["python3", root.helperPyPath].concat(args);
+        duProc.running = true;
+    }
+
+    function loadDu(path: string, limit: int, cb, force): void {
+        const key = String(path ?? "");
         const lim = limit > 0 ? limit : 6;
-        root._enqueue(["du", "--path", String(path ?? ""), "--limit", String(lim)], cb, true);
+        if (!force && key.length > 0) {
+            const hit = root._duCache[key];
+            if (hit && (Date.now() - hit.at) < 120000) {
+                if (cb)
+                    cb({ ok: true, items: hit.items });
+                return;
+            }
+        }
+        const seq = ++root._duSeq;
+        root._duCb = cb || null;
+        const req = { path: key, limit: lim, seq: seq };
+        if (duProc.running) {
+            root._pendingDu = req;
+            duProc.running = false;
+            return;
+        }
+        root._startDu(req);
+    }
+
+    function mountDevice(device: string, cb): void {
+        if (!device || root._mountActive || mountProc.running) {
+            if (cb) cb({ ok: false, error: "Mount already in progress" });
+            return;
+        }
+        root._mountActive = true;
+        root._mountCb = cb || null;
+        mountProc._buf = "";
+        const args = ["mount-device", "--device", String(device)];
+        mountProc.command = root.helperReady
+            ? [root.helperBinPath].concat(args)
+            : ["python3", root.helperPyPath].concat(args);
+        mountProc.running = true;
+    }
+
+    function mountNetwork(uri: string, username: string, domain: string, password: string, anonymous: bool, cb): void {
+        if (!uri || root._netMountActive || netMountProc.running) {
+            if (cb) cb({ ok: false, error: "Network mount already in progress" });
+            return;
+        }
+        root._netMountActive = true;
+        root._netMountCb = cb || null;
+        netMountProc._buf = "";
+        const cmd = ["python3", root.netMountScriptPath, "--action", "mount", "--uri", String(uri)];
+        if (username && username.length > 0) { cmd.push("--username"); cmd.push(String(username)); }
+        if (domain && domain.length > 0) { cmd.push("--domain"); cmd.push(String(domain)); }
+        if (password && password.length > 0) { cmd.push("--password"); cmd.push(String(password)); }
+        if (anonymous) cmd.push("--anonymous");
+        netMountProc.command = cmd;
+        netMountProc.running = true;
+    }
+
+    function unmountNetwork(target: string, cb): void {
+        if (!target || root._netMountActive || netMountProc.running) {
+            if (cb) cb({ ok: false, error: "Network operation already in progress" });
+            return;
+        }
+        root._netMountActive = true;
+        root._netMountCb = cb || null;
+        netMountProc._buf = "";
+        netMountProc.command = ["python3", root.netMountScriptPath, "--action", "unmount", "--uri", String(target)];
+        netMountProc.running = true;
     }
 
     function createFolder(parentPath: string, name: string, cb): void {
@@ -429,7 +672,34 @@ Singleton {
     }
 
     function ejectMount(mountPoint: string, cb): void {
-        root._enqueue(["eject", "--mount", String(mountPoint ?? "")], cb, true);
+        const target = String(mountPoint ?? "");
+        const list = root.roots ?? [];
+        for (let i = 0; i < list.length; i++) {
+            const r = list[i];
+            if (r && r.iiLinkDev && (r.mount === target || r.mountBase === target || r.id === target)) {
+                root.ejectIiLinkPhone(String(r.iiLinkDev), cb);
+                return;
+            }
+        }
+        root._enqueue(["eject", "--mount", target], cb, true);
+    }
+
+    function ejectIiLinkPhone(dev: string, cb): void {
+        if (!dev) {
+            if (cb) cb({ ok: false, error: "No phone device specified" });
+            return;
+        }
+        Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "iiLink", "unmountPhone", String(dev)]);
+        rootsRefreshDebounce.restart();
+        if (cb)
+            cb({ ok: true });
+    }
+
+    function refreshPhoneStorage(dev: string): void {
+        if (!dev)
+            return;
+        Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "iiLink", "refreshPhoneStorage", String(dev)]);
+        iiLinkStorageRefreshTimer.restart();
     }
 
     function compressItems(paths, destArchive: string, cb): void {
@@ -918,5 +1188,254 @@ Singleton {
         }
     }
 
-    Component.onCompleted: root.checkHelper()
+
+    Process {
+        id: listProc
+        property string _buf: ""
+        property int _seq: 0
+        stdout: StdioCollector {
+            onStreamFinished: listProc._buf = text
+        }
+        onExited: (exitCode, exitStatus) => {
+            const seq = listProc._seq;
+            const raw = listProc._buf.trim();
+            listProc._buf = "";
+            if (root._pendingList !== null) {
+                const nextReq = root._pendingList;
+                root._startList(nextReq);
+                return;
+            }
+            if (seq !== root._listSeq)
+                return;
+            let parsed = null;
+            if (raw.length > 0) {
+                try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
+            }
+            const cb = root._listCb;
+            root._listCb = null;
+            if (cb) {
+                try { cb(parsed || { ok: false, error: `List exited with code ${exitCode}` }); } catch (e) {}
+            }
+        }
+    }
+    Process {
+        id: duProc
+        property string _buf: ""
+        property string _path: ""
+        property int _seq: 0
+        stdout: StdioCollector {
+            id: duStdout
+            onStreamFinished: duProc._buf = text
+        }
+        onExited: (exitCode, exitStatus) => {
+            const seq = duProc._seq;
+            const pth = duProc._path;
+            const raw = (duProc._buf || duStdout.text || "").trim();
+            duProc._buf = "";
+            if (root._pendingDu !== null) {
+                const nextReq = root._pendingDu;
+                root._startDu(nextReq);
+                return;
+            }
+            if (seq !== root._duSeq)
+                return;
+            let parsed = null;
+            if (raw.length > 0) {
+                try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
+            }
+            if (parsed && parsed.ok && Array.isArray(parsed.items) && parsed.items.length > 0 && pth.length > 0) {
+                const nextCache = Object.assign({}, root._duCache);
+                nextCache[pth] = { items: parsed.items, at: Date.now() };
+                root._duCache = nextCache;
+            }
+            const cb = root._duCb;
+            root._duCb = null;
+            if (cb) {
+                try { cb(parsed || { ok: false, items: [] }); } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: mountProc
+        property string _buf: ""
+        stdout: StdioCollector {
+            onStreamFinished: mountProc._buf = text
+        }
+        onExited: (exitCode, exitStatus) => {
+            root._mountActive = false;
+            const raw = mountProc._buf.trim();
+            mountProc._buf = "";
+            let parsed = null;
+            if (raw.length > 0) {
+                try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
+            }
+            if (!parsed)
+                parsed = { ok: false, error: `Mount exited with code ${exitCode}` };
+            if (parsed.ok)
+                root.loadRoots(null);
+            const cb = root._mountCb;
+            root._mountCb = null;
+            if (cb) {
+                try { cb(parsed); } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: netMountProc
+        property string _buf: ""
+        stdout: StdioCollector {
+            onStreamFinished: netMountProc._buf = text
+        }
+        onExited: (exitCode, exitStatus) => {
+            root._netMountActive = false;
+            const raw = netMountProc._buf.trim();
+            netMountProc._buf = "";
+            let parsed = null;
+            if (raw.length > 0) {
+                try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
+            }
+            if (!parsed)
+                parsed = { ok: false, error: `Network mount exited with code ${exitCode}` };
+            if (parsed.ok)
+                root.loadRoots(null);
+            const cb = root._netMountCb;
+            root._netMountCb = null;
+            if (cb) {
+                try { cb(parsed); } catch (e) {}
+            }
+        }
+    }
+
+    // ── Real-time volume/mount watcher (USB, partitions, MTP, SMB, SFTP) ──
+    Timer {
+        id: rootsRefreshDebounce
+        interval: 250
+        repeat: false
+        onTriggered: {
+            root.loadRoots(null);
+            root.loadIiLinkPhones();
+        }
+    }
+
+    Process {
+        id: mountMonitorProc
+        command: ["gio", "mount", "-o"]
+        running: true
+        stdout: SplitParser {
+            onRead: line => {
+                if (line && line.trim().length > 0)
+                    rootsRefreshDebounce.restart();
+            }
+        }
+    }
+
+    function loadIiLinkPhones(): void {
+        if (root._iiLinkPhonesActive || iiLinkPhonesProc.running)
+            return;
+        root._iiLinkPhonesActive = true;
+        iiLinkPhonesProc._buf = "";
+        iiLinkPhonesProc.command = ["qs", "-c", "ii", "ipc", "call", "iiLink", "phoneFilesStatus"];
+        iiLinkPhonesProc.running = true;
+    }
+
+    function mountIiLinkPhone(dev: string, cb): void {
+        if (!dev) {
+            if (cb) cb({ ok: false, error: "No phone device specified" });
+            return;
+        }
+        root._iiLinkMountDev = String(dev);
+        root._iiLinkMountCb = cb || null;
+        root._iiLinkMountTries = 0;
+        Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "iiLink", "mountPhone", String(dev)]);
+        iiLinkMountPoll.restart();
+    }
+
+    Process {
+        id: iiLinkPhonesProc
+        property string _buf: ""
+        stdout: StdioCollector {
+            onStreamFinished: iiLinkPhonesProc._buf = text
+        }
+        onExited: (exitCode, exitStatus) => {
+            root._iiLinkPhonesActive = false;
+            const raw = iiLinkPhonesProc._buf.trim();
+            iiLinkPhonesProc._buf = "";
+            if (exitCode === 0 && raw.length > 0) {
+                try {
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed)) {
+                        root.iiLinkPhones = parsed;
+                        root._mergeRoots();
+                        for (let i = 0; i < parsed.length; i++) {
+                            const p = parsed[i];
+                            if (p && p.dev && p.canPerf && !(p.storage && Number(p.storage.total) > 0)) {
+                                const tries = Number(root._storageProbeRetries[p.dev] ?? 0);
+                                if (tries < 2) {
+                                    const nextR = Object.assign({}, root._storageProbeRetries);
+                                    nextR[p.dev] = tries + 1;
+                                    root._storageProbeRetries = nextR;
+                                    root.refreshPhoneStorage(String(p.dev));
+                                }
+                            }
+                        }
+                    }
+                } catch (e) {}
+            }
+            if (root._iiLinkMountDev.length > 0) {
+                const list = root.iiLinkPhones ?? [];
+                for (let i = 0; i < list.length; i++) {
+                    if (list[i].dev === root._iiLinkMountDev && list[i].mounted && list[i].mountPath) {
+                        const target = String(list[i].openPath || list[i].mountPath);
+                        const cb = root._iiLinkMountCb;
+                        root._iiLinkMountDev = "";
+                        root._iiLinkMountCb = null;
+                        iiLinkMountPoll.stop();
+                        root.loadRoots(null);
+                        if (cb) {
+                            try { cb({ ok: true, mount: target }); } catch (e) {}
+                        }
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    Timer {
+        id: iiLinkStorageRefreshTimer
+        interval: 2600
+        repeat: false
+        onTriggered: root.loadIiLinkPhones()
+    }
+
+    Timer {
+        id: iiLinkMountPoll
+        interval: 450
+        repeat: true
+        onTriggered: {
+            root._iiLinkMountTries += 1;
+            if (root._iiLinkMountTries > 18) {
+                iiLinkMountPoll.stop();
+                const cb = root._iiLinkMountCb;
+                root._iiLinkMountDev = "";
+                root._iiLinkMountCb = null;
+                if (cb) {
+                    try { cb({ ok: false, error: "Timed out waiting for phone SFTP mount" }); } catch (e) {}
+                }
+                return;
+            }
+            root.loadIiLinkPhones();
+        }
+    }
+
+    Component.onCompleted: {
+        root.checkHelper();
+        root.loadIiLinkPhones();
+    }
+
+    Component.onDestruction: {
+        mountMonitorProc.running = false;
+    }
 }

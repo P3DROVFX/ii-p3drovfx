@@ -30,6 +30,7 @@ QtObject {
     property var starredPaths: []             // array of absolute paths
     property var fileTags: ({})               // { path: [tagName, ...] }
     property var folderIcons: ({})            // { path: { icon: "...", hue: "..." } }
+    property var savedServers: []             // [{ uri, label, protocol, username, domain }]
 
     // ── Live session UI state ───────────────────────────────────────────
     property var tabs: []
@@ -40,6 +41,7 @@ QtObject {
     property string repoSel: ""               // selected repo path/id when loc === "repos"
     property var toast: null                  // { id, text, icon, undoLabel, undoFn } | null
     property bool prefsLoaded: false
+    property bool connectServerOpen: false
 
     // ── In-window drag-and-drop state (Phase 5) ─────────────────────────
     property bool dragActive: false
@@ -722,6 +724,8 @@ QtObject {
             store.fileTags = parsed.fileTags;
         if (parsed.folderIcons && typeof parsed.folderIcons === "object")
             store.folderIcons = parsed.folderIcons;
+        if (Array.isArray(parsed.savedServers))
+            store.savedServers = parsed.savedServers;
         store.prefsLoaded = true;
     }
 
@@ -740,13 +744,46 @@ QtObject {
             trackedRepos: store.trackedRepos,
             starredPaths: store.starredPaths,
             fileTags: store.fileTags,
-            folderIcons: store.folderIcons
+            folderIcons: store.folderIcons,
+            savedServers: store.savedServers
         }, null, 2);
         Quickshell.execDetached([
             "sh", "-c",
             'mkdir -p "$(dirname "$1")" && printf %s "$2" > "$1.tmp" && mv -f "$1.tmp" "$1"',
             "sh", store.stateFilePath, payload
         ]);
+    }
+
+    function addSavedServer(uri: string, label: string, protocol: string, username: string, domain: string): void {
+        const clean = String(uri ?? "").trim();
+        if (!clean)
+            return;
+        const next = [];
+        next.push({
+            uri: clean,
+            label: String(label || clean),
+            protocol: String(protocol || (clean.startsWith("sftp://") ? "sftp" : "smb")),
+            username: String(username ?? ""),
+            domain: String(domain ?? "")
+        });
+        const cur = store.savedServers ?? [];
+        for (let i = 0; i < cur.length; i++) {
+            if (cur[i] && cur[i].uri !== clean)
+                next.push(cur[i]);
+        }
+        store.savedServers = next.slice(0, 20);
+        store.scheduleSave();
+    }
+
+    function removeSavedServer(uri: string): void {
+        const cur = store.savedServers ?? [];
+        const next = [];
+        for (let i = 0; i < cur.length; i++) {
+            if (cur[i] && cur[i].uri !== uri)
+                next.push(cur[i]);
+        }
+        store.savedServers = next;
+        store.scheduleSave();
     }
 
     // ── Internal children ───────────────────────────────────────────────

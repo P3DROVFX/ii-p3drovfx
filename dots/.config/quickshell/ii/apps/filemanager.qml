@@ -41,6 +41,11 @@ ApplicationWindow {
         Qt.quit();
     }
 
+    onActiveChanged: {
+        if (root.active)
+            FileManagerService.loadIiLinkPhones();
+    }
+
     Connections {
         target: TransferService
         function onTransferFinished(job) {
@@ -299,6 +304,12 @@ ApplicationWindow {
                             id: detailsPanel
                             store: root.fmStore
                             onTrashMutated: sidebar.refreshTrashCount()
+                        }
+
+                        // Connect to Server Side Sheet (Phase 11.1 — SMB/SFTP; animated M3ESideSheetSlot, 0 RAM when closed)
+                        ConnectServerSheet {
+                            id: connectServerSheet
+                            store: root.fmStore
                         }
                     }
                 }
