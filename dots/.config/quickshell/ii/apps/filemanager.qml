@@ -28,20 +28,32 @@ ApplicationWindow {
     visible: true
     // The sidebar is always open, so the bento grid needs the full desktop width.
     // Height is intentionally unchanged from Phase 0.
-    width: Math.min(1920, Math.round((Screen.width || 1920) * 0.96))
-    height: Math.min(900, Math.round((Screen.height || 1080) * 0.84))
+    width: store.windowWidth >= 880 ? store.windowWidth : Math.min(1920, Math.round((Screen.width || 1920) * 0.96))
+    height: store.windowHeight >= 560 ? store.windowHeight : Math.min(900, Math.round((Screen.height || 1080) * 0.84))
     minimumWidth: 880
     minimumHeight: 560
     title: "File Manager"
     color: FileManagerStyle.colSurface
 
+    onWidthChanged: geomDebounce.restart()
+    onHeightChanged: geomDebounce.restart()
+
+    Timer {
+        id: geomDebounce
+        interval: 400
+        repeat: false
+        onTriggered: store.saveWindowGeometry(Math.round(root.width), Math.round(root.height))
+    }
+
     onClosing: {
+        store.captureOpenTabs();
+        store.saveWindowGeometry(Math.round(root.width), Math.round(root.height));
+        store.savePrefs();
         TransferService.shutdown();
         GitService.shutdown();
         FileManagerService.releasePhoneGallery();
         Qt.quit();
     }
-
     onActiveChanged: {
         if (root.active)
             FileManagerService.loadIiLinkPhones();
@@ -72,6 +84,17 @@ ApplicationWindow {
         onDetailsVisibilityChanged: if (!store.detailsVisible) gcTimer.restart()
 
         onDragMoved: (winX, winY, copyMode) => {
+            // Hand off to native OS drag-out while pointer is still grabbed near window edge
+            if (winX < 18 || winY < 18 || winX > windowSurface.width - 18 || winY > windowSurface.height - 18) {
+                const paths = (store.dragPaths ?? []).slice();
+                if (paths.length > 0 && !externalDragProxy.active) {
+                    sidebar.clearDropHover();
+                    panesHost.clearDropHover();
+                    externalDragProxy.launch(paths);
+                    store.cancelDrag();
+                    return;
+                }
+            }
             const sideHit = sidebar.hitTestDrop(winX, winY);
             if (sideHit) {
                 panesHost.clearDropHover();
@@ -151,7 +174,10 @@ ApplicationWindow {
         }
     }
 
-    Component.onCompleted: FileManagerService.loadRoots(null)
+    Component.onCompleted: {
+        FileManagerService.loadRoots(null);
+        FileManagerService.loadRcloneRemotes(null);
+    }
 
     // Reclaim destroyed Loader subtrees and textures promptly after page/tab switches.
     Timer {
@@ -181,7 +207,11 @@ ApplicationWindow {
         }
 
         function quit(): void {
+            store.captureOpenTabs();
+            store.saveWindowGeometry(Math.round(root.width), Math.round(root.height));
+            store.savePrefs();
             TransferService.shutdown();
+            GitService.shutdown();
             FileManagerService.releasePhoneGallery();
             Qt.quit();
         }
@@ -303,13 +333,15 @@ ApplicationWindow {
                         // Contextual Details Side Sheet (Phase 7 — lazily loaded; 0 RAM when hidden)
                         DetailsPanel {
                             id: detailsPanel
+                            visible: open || shouldMount || implicitWidth > 0
                             store: root.fmStore
                             onTrashMutated: sidebar.refreshTrashCount()
                         }
 
-                        // Connect to Server Side Sheet (Phase 11.1 — SMB/SFTP; animated M3ESideSheetSlot, 0 RAM when closed)
+                        // Connect to Server Side Sheet (Phase 11.1 — SMB/SFTP/rclone; 0 RAM & 0 layout gap when closed)
                         ConnectServerSheet {
                             id: connectServerSheet
+                            visible: open || shouldMount || implicitWidth > 0
                             store: root.fmStore
                         }
                     }
@@ -366,6 +398,34 @@ ApplicationWindow {
                         font.variableAxes: FileManagerStyle.axesRound
                         color: store.dragCopyMode ? FileManagerStyle.colOnTertiaryContainer : FileManagerStyle.colOnPrimaryContainer
                     }
+                }
+            }
+
+            // Native OS Drag-Out Proxy (allows dragging files out of File Manager into other apps)
+            Item {
+                id: externalDragProxy
+                width: 1
+                height: 1
+                property bool active: false
+                Drag.dragType: Drag.Automatic
+                Drag.supportedActions: Qt.CopyAction | Qt.MoveAction
+
+                function launch(paths): void {
+                    const uris = [];
+                    for (let i = 0; i < paths.length; i++) {
+                        const p = String(paths[i] ?? "");
+                        if (p.length > 0)
+                            uris.push("file://" + encodeURI(p));
+                    }
+                    if (uris.length === 0)
+                        return;
+                    externalDragProxy.active = true;
+                    externalDragProxy.Drag.mimeData = {
+                        "text/uri-list": uris.join("\r\n") + "\r\n",
+                        "text/plain": paths.join("\n")
+                    };
+                    externalDragProxy.Drag.startDrag(Qt.CopyAction | Qt.MoveAction);
+                    externalDragProxy.active = false;
                 }
             }
 

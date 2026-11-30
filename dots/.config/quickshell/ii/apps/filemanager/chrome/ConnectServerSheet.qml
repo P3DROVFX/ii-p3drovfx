@@ -35,7 +35,7 @@ M3ESideSheetSlot {
 
         Rectangle {
             id: panel
-            property string protocol: "smb" // "smb" | "sftp"
+            property string protocol: "smb" // "smb" | "sftp" | "rclone"
             property bool anonymous: false
             property bool rememberServer: true
             property bool connecting: false
@@ -177,13 +177,24 @@ M3ESideSheetSlot {
                             panel.errorText = "";
                         }
                     }
+
+                    M3EChip {
+                        label: Translation.tr("Cloud (rclone)")
+                        symbol: "cloud"
+                        selected: panel.protocol === "rclone"
+                        onClicked: {
+                            panel.protocol = "rclone";
+                            panel.errorText = "";
+                            FileManagerService.loadRcloneRemotes(null);
+                        }
+                    }
                 }
 
                 // Server URI field
                 ColumnLayout {
+                    visible: panel.protocol !== "rclone"
                     Layout.fillWidth: true
                     spacing: 6
-
                     StyledText {
                         text: Translation.tr("Server address")
                         font.pixelSize: 12
@@ -233,8 +244,7 @@ M3ESideSheetSlot {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 8
-                    visible: !(panel.protocol === "smb" && panel.anonymous)
-
+                    visible: panel.protocol !== "rclone" && !(panel.protocol === "smb" && panel.anonymous)
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 8
@@ -351,9 +361,9 @@ M3ESideSheetSlot {
 
                 // Option chips (M3EChip with dashed unselected outline)
                 Flow {
+                    visible: panel.protocol !== "rclone"
                     Layout.fillWidth: true
                     spacing: 8
-
                     M3EChip {
                         visible: panel.protocol === "smb"
                         label: Translation.tr("Anonymous")
@@ -401,6 +411,7 @@ M3ESideSheetSlot {
 
                 // Connect primary button
                 RippleButton {
+                    visible: panel.protocol !== "rclone"
                     Layout.fillWidth: true
                     implicitHeight: 42
                     buttonRadius: 21
@@ -426,6 +437,256 @@ M3ESideSheetSlot {
                                 font.weight: Font.Bold
                                 font.variableAxes: FileManagerStyle.axesRound
                                 color: FileManagerStyle.colOnPrimary
+                            }
+                        }
+                    }
+                }
+
+                // ── Cloud (rclone) Accounts & Step-by-Step Guide ────────
+                Flickable {
+                    visible: panel.protocol === "rclone"
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    contentWidth: width
+                    contentHeight: rcloneCol.implicitHeight
+                    clip: true
+
+                    ColumnLayout {
+                        id: rcloneCol
+                        width: parent.width
+                        spacing: 10
+
+                        // Detected rclone status
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: rcloneStatusRow.implicitHeight + 18
+                            radius: 16
+                            color: FileManagerService.rcloneInstalled
+                                ? FileManagerStyle.colPrimaryContainer
+                                : FileManagerStyle.colErrorContainer
+
+                            RowLayout {
+                                id: rcloneStatusRow
+                                anchors.fill: parent
+                                anchors.margins: 10
+                                spacing: 8
+
+                                MaterialSymbol {
+                                    text: FileManagerService.rcloneInstalled ? "cloud_done" : "cloud_off"
+                                    iconSize: 18
+                                    color: FileManagerService.rcloneInstalled
+                                        ? FileManagerStyle.colOnPrimaryContainer
+                                        : FileManagerStyle.colOnErrorContainer
+                                }
+
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.WordWrap
+                                    text: FileManagerService.rcloneInstalled
+                                        ? `${FileManagerService.rcloneVersion || "rclone"} · ${(FileManagerService.rcloneRemotes ?? []).length} ${Translation.tr("remote(s)")}`
+                                        : Translation.tr("rclone is not installed. Install rclone to mount cloud accounts.")
+                                    font.pixelSize: 12
+                                    font.weight: Font.DemiBold
+                                    color: FileManagerService.rcloneInstalled
+                                        ? FileManagerStyle.colOnPrimaryContainer
+                                        : FileManagerStyle.colOnErrorContainer
+                                }
+                            }
+                        }
+
+                        // Detected remotes list (including shell's ii-gdrive)
+                        Repeater {
+                            model: FileManagerService.rcloneRemotes ?? []
+                            delegate: Rectangle {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                implicitHeight: 48
+                                radius: 16
+                                color: FileManagerStyle.colSurface
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 8
+                                    spacing: 8
+
+                                    MaterialSymbol {
+                                        text: modelData.mounted ? "cloud_done" : "cloud"
+                                        iconSize: 18
+                                        color: modelData.mounted ? FileManagerStyle.colPrimary : FileManagerStyle.colSubtext
+                                    }
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 0
+                                        StyledText {
+                                            Layout.fillWidth: true
+                                            elide: Text.ElideRight
+                                            text: String(modelData.label || modelData.name)
+                                            font.pixelSize: 13
+                                            font.weight: Font.DemiBold
+                                            color: FileManagerStyle.colOnSurface
+                                        }
+                                        StyledText {
+                                            text: `${modelData.type || "cloud"} · ${modelData.mounted ? Translation.tr("Mounted") : Translation.tr("Ready to mount")}`
+                                            font.pixelSize: 11
+                                            color: FileManagerStyle.colSubtext
+                                        }
+                                    }
+
+                                    RippleButton {
+                                        implicitHeight: 30
+                                        implicitWidth: remBtnLbl.implicitWidth + 18
+                                        buttonRadius: 15
+                                        colBackground: modelData.mounted ? FileManagerStyle.colSecondaryContainer : FileManagerStyle.colPrimaryContainer
+                                        colBackgroundHover: modelData.mounted ? FileManagerStyle.colSecondaryContainerHover : FileManagerStyle.colPrimaryContainerHover
+                                        onClicked: {
+                                            if (modelData.mounted && modelData.mount) {
+                                                root.store.connectServerOpen = false;
+                                                root.store.navigate(String(modelData.mount));
+                                                return;
+                                            }
+                                            panel.connecting = true;
+                                            panel.errorText = "";
+                                            FileManagerService.mountRcloneRemote(String(modelData.name), res => {
+                                                panel.connecting = false;
+                                                if (res && res.ok && res.mount) {
+                                                    root.store.connectServerOpen = false;
+                                                    root.store.navigate(String(res.mount));
+                                                    root.store.showToast(Translation.tr("Connected to %1").arg(String(modelData.label || modelData.name)), "cloud_done", "", null);
+                                                } else {
+                                                    panel.errorText = String(res?.error ?? Translation.tr("Failed to mount remote"));
+                                                }
+                                            });
+                                        }
+                                        contentItem: StyledText {
+                                            id: remBtnLbl
+                                            anchors.centerIn: parent
+                                            text: modelData.mounted ? Translation.tr("Open") : Translation.tr("Mount")
+                                            font.pixelSize: 12
+                                            font.weight: Font.Bold
+                                            color: modelData.mounted ? FileManagerStyle.colOnSecondaryContainer : FileManagerStyle.colOnPrimaryContainer
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Step-by-step guide to add cloud accounts via rclone
+                        StyledText {
+                            Layout.topMargin: 4
+                            text: Translation.tr("ADD A CLOUD ACCOUNT VIA RCLONE")
+                            font.pixelSize: 11
+                            font.weight: Font.Bold
+                            color: FileManagerStyle.colSubtext
+                        }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: guideCol.implicitHeight + 22
+                            radius: 18
+                            color: FileManagerStyle.colSurface
+
+                            ColumnLayout {
+                                id: guideCol
+                                anchors.fill: parent
+                                anchors.margins: 12
+                                spacing: 8
+
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.WordWrap
+                                    text: Translation.tr("Cloud drives (Google Drive, OneDrive, Dropbox, S3, Nextcloud…) are added exclusively through rclone. If Google Drive Backup is configured in Shell Settings, it appears automatically.")
+                                    font.pixelSize: 12
+                                    color: FileManagerStyle.colSubtext
+                                }
+
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.WordWrap
+                                    text: Translation.tr("1. Click \"Open rclone config\" below (or run `rclone config` in a terminal).")
+                                    font.pixelSize: 12
+                                    font.weight: Font.Medium
+                                    color: FileManagerStyle.colOnSurface
+                                }
+
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.WordWrap
+                                    text: Translation.tr("2. Type `n` for New remote, pick a name (e.g. `gdrive` or `onedrive`), and choose your cloud provider.")
+                                    font.pixelSize: 12
+                                    font.weight: Font.Medium
+                                    color: FileManagerStyle.colOnSurface
+                                }
+
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.WordWrap
+                                    text: Translation.tr("3. Complete the browser OAuth login, confirm with `y`, and quit (`q`).")
+                                    font.pixelSize: 12
+                                    font.weight: Font.Medium
+                                    color: FileManagerStyle.colOnSurface
+                                }
+
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.WordWrap
+                                    text: Translation.tr("4. Click \"Refresh remotes\" — your account will appear automatically in Network & cloud.")
+                                    font.pixelSize: 12
+                                    font.weight: Font.Medium
+                                    color: FileManagerStyle.colOnSurface
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Layout.topMargin: 4
+                                    spacing: 8
+
+                                    RippleButton {
+                                        Layout.fillWidth: true
+                                        implicitHeight: 38
+                                        buttonRadius: 19
+                                        colBackground: FileManagerStyle.colPrimary
+                                        colBackgroundHover: FileManagerStyle.colPrimaryHover
+                                        onClicked: FileManagerService.openRcloneConfigTerminal()
+                                        contentItem: Row {
+                                            anchors.centerIn: parent
+                                            spacing: 6
+                                            MaterialSymbol {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: "terminal"
+                                                iconSize: 16
+                                                color: FileManagerStyle.colOnPrimary
+                                            }
+                                            StyledText {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: Translation.tr("Open rclone config")
+                                                font.pixelSize: 12
+                                                font.weight: Font.Bold
+                                                color: FileManagerStyle.colOnPrimary
+                                            }
+                                        }
+                                    }
+
+                                    RippleButton {
+                                        implicitHeight: 38
+                                        implicitWidth: 38
+                                        buttonRadius: 19
+                                        colBackground: FileManagerStyle.colSecondaryContainer
+                                        colBackgroundHover: FileManagerStyle.colSecondaryContainerHover
+                                        onClicked: {
+                                            FileManagerService.loadRcloneRemotes(() => {
+                                                root.store.showToast(Translation.tr("Refreshed rclone remotes"), "refresh", "", null);
+                                            });
+                                        }
+                                        contentItem: MaterialSymbol {
+                                            anchors.centerIn: parent
+                                            text: "refresh"
+                                            iconSize: 17
+                                            color: FileManagerStyle.colOnSecondaryContainer
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

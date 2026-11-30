@@ -46,6 +46,13 @@ Singleton {
     property bool _mountActive: false
     property var _netMountCb: null
     property bool _netMountActive: false
+    property bool rcloneInstalled: false
+    property string rcloneVersion: ""
+    property var rcloneRemotes: []
+    property bool _rcloneListActive: false
+    property var _rcloneListCbs: []
+    property bool _extraOpActive: false
+    property var _extraOpCb: null
 
     // ── Phase 8C: real home storage / system insights (lazy, 0 idle children) ─
     property var homeInsights: null
@@ -641,6 +648,171 @@ Singleton {
         netMountProc._buf = "";
         netMountProc.command = ["python3", root.netMountScriptPath, "--action", "unmount", "--uri", String(target)];
         netMountProc.running = true;
+    }
+
+    function loadRcloneRemotes(cb): void {
+        if (cb)
+            root._rcloneListCbs.push(cb);
+        if (root._rcloneListActive || rcloneListProc.running)
+            return;
+        root._rcloneListActive = true;
+        rcloneListProc._buf = "";
+        rcloneListProc.command = ["python3", root.netMountScriptPath, "--action", "list-rclone"];
+        rcloneListProc.running = true;
+    }
+
+    function mountRcloneRemote(remote: string, cb): void {
+        if (!remote || root._netMountActive || netMountProc.running) {
+            if (cb) cb({ ok: false, error: "Network operation already in progress" });
+            return;
+        }
+        root._netMountActive = true;
+        root._netMountCb = res => {
+            root.loadRcloneRemotes(null);
+            if (cb) cb(res);
+        };
+        netMountProc._buf = "";
+        netMountProc.command = ["python3", root.netMountScriptPath, "--action", "mount-rclone", "--uri", String(remote)];
+        netMountProc.running = true;
+    }
+
+    function unmountRcloneRemote(mountPath: string, cb): void {
+        if (!mountPath || root._netMountActive || netMountProc.running) {
+            if (cb) cb({ ok: false, error: "Network operation already in progress" });
+            return;
+        }
+        root._netMountActive = true;
+        root._netMountCb = res => {
+            root.loadRcloneRemotes(null);
+            if (cb) cb(res);
+        };
+        netMountProc._buf = "";
+        netMountProc.command = ["python3", root.netMountScriptPath, "--action", "unmount-rclone", "--uri", String(mountPath)];
+        netMountProc.running = true;
+    }
+
+    function openRcloneConfigTerminal(): void {
+        const term = String(Config.options?.apps?.terminal ?? "kitty");
+        Quickshell.execDetached(["bash", "-lc", `${term} -e bash -lc 'rclone config; echo ""; read -p "Press Enter to close..."'`]);
+    }
+
+    function _runExtraOp(pyCode: string, args, cb): void {
+        if (root._extraOpActive || extraOpProc.running) {
+            if (cb) cb({ ok: false, error: "Operation already in progress" });
+            return;
+        }
+        root._extraOpActive = true;
+        root._extraOpCb = cb || null;
+        extraOpProc._buf = "";
+        const cmd = ["python3", "-c", pyCode];
+        if (Array.isArray(args)) {
+            for (let i = 0; i < args.length; i++)
+                cmd.push(String(args[i]));
+        }
+        extraOpProc.command = cmd;
+        extraOpProc.running = true;
+    }
+
+    function duplicateItems(paths, cb): void {
+        const py = [
+            "import json, os, shutil, sys",
+            "paths = json.loads(sys.argv[1])",
+            "created = []",
+            "for p in paths:",
+            "  if not os.path.exists(p): continue",
+            "  d, base = os.path.dirname(p), os.path.basename(p)",
+            "  stem, ext = (base, '') if os.path.isdir(p) else os.path.splitext(base)",
+            "  cand = os.path.join(d, f'{stem} (copy){ext}')",
+            "  n = 2",
+            "  while os.path.exists(cand):",
+            "    cand = os.path.join(d, f'{stem} (copy {n}){ext}')",
+            "    n += 1",
+            "  if os.path.isdir(p): shutil.copytree(p, cand, symlinks=True)",
+            "  else: shutil.copy2(p, cand)",
+            "  created.append(cand)",
+            "print(json.dumps({'ok': True, 'created': created}))"
+        ].join("\n");
+        root._runExtraOp(py, [JSON.stringify(paths ?? [])], cb);
+    }
+
+    function createSymlink(targetPath: string, cb): void {
+        const py = [
+            "import json, os, sys",
+            "p = sys.argv[1]",
+            "if not os.path.exists(p): print(json.dumps({'ok': False, 'error': 'Source not found'})); sys.exit(0)",
+            "d, base = os.path.dirname(p), os.path.basename(p)",
+            "cand = os.path.join(d, f'{base} (link)')",
+            "n = 2",
+            "while os.path.lexists(cand):",
+            "  cand = os.path.join(d, f'{base} (link {n})')",
+            "  n += 1",
+            "os.symlink(p, cand)",
+            "print(json.dumps({'ok': True, 'link': cand}))"
+        ].join("\n");
+        root._runExtraOp(py, [String(targetPath ?? "")], cb);
+    }
+
+    function listOpenWithApps(filePath: string, cb): void {
+        const py = [
+            "import json, os, subprocess, sys",
+            "p = sys.argv[1]",
+            "mime = ''",
+            "try:",
+            "  r = subprocess.run(['gio', 'info', '-a', 'standard::content-type', p], capture_output=True, text=True, timeout=5)",
+            "  for ln in r.stdout.splitlines():",
+            "    if 'standard::content-type:' in ln: mime = ln.split(':', 2)[-1].strip(); break",
+            "except Exception: pass",
+            "apps = []",
+            "if mime:",
+            "  try:",
+            "    r = subprocess.run(['gio', 'mime', mime], capture_output=True, text=True, timeout=5)",
+            "    seen = set()",
+            "    for ln in r.stdout.splitlines():",
+            "      ln = ln.strip()",
+            "      if ln.endswith('.desktop') and ln not in seen:",
+            "        seen.add(ln)",
+            "        label = ln[:-8].split('.')[-1].replace('-', ' ').title()",
+            "        apps.append({'desktop': ln, 'label': label})",
+            "  except Exception: pass",
+            "print(json.dumps({'ok': True, 'mime': mime, 'apps': apps[:8]}))"
+        ].join("\n");
+        root._runExtraOp(py, [String(filePath ?? "")], cb);
+    }
+
+    function openWithApp(desktopId: string, filePath: string): void {
+        if (!desktopId || !filePath) return;
+        Quickshell.execDetached(["gtk-launch", String(desktopId), String(filePath)]);
+    }
+
+    function getThumbCacheStats(cb): void {
+        const py = [
+            "import json, os",
+            "base = os.path.expanduser('~/.cache/thumbnails')",
+            "total = 0; count = 0",
+            "if os.path.isdir(base):",
+            "  for r, _, files in os.walk(base):",
+            "    for f in files:",
+            "      try: total += os.path.getsize(os.path.join(r, f)); count += 1",
+            "      except OSError: pass",
+            "print(json.dumps({'ok': True, 'bytes': total, 'count': count}))"
+        ].join("\n");
+        root._runExtraOp(py, [], cb);
+    }
+
+    function clearThumbCache(cb): void {
+        const py = [
+            "import json, os, shutil",
+            "base = os.path.expanduser('~/.cache/thumbnails')",
+            "for sub in ('normal', 'large', 'fail'):",
+            "  p = os.path.join(base, sub)",
+            "  if os.path.isdir(p): shutil.rmtree(p, ignore_errors=True)",
+            "print(json.dumps({'ok': True}))"
+        ].join("\n");
+        root._runExtraOp(py, [], res => {
+            root._thumbCache = ({});
+            root.thumbRev += 1;
+            if (cb) cb(res);
+        });
     }
 
     function createFolder(parentPath: string, name: string, cb): void {
@@ -1302,6 +1474,57 @@ Singleton {
                 root.loadRoots(null);
             const cb = root._netMountCb;
             root._netMountCb = null;
+            if (cb) {
+                try { cb(parsed); } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: rcloneListProc
+        property string _buf: ""
+        stdout: StdioCollector {
+            onStreamFinished: rcloneListProc._buf = text
+        }
+        onExited: (exitCode, exitStatus) => {
+            root._rcloneListActive = false;
+            const raw = rcloneListProc._buf.trim();
+            rcloneListProc._buf = "";
+            let parsed = null;
+            if (raw.length > 0) {
+                try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
+            }
+            if (parsed && parsed.ok) {
+                root.rcloneInstalled = !!parsed.installed;
+                root.rcloneVersion = String(parsed.version ?? "");
+                root.rcloneRemotes = Array.isArray(parsed.remotes) ? parsed.remotes : [];
+            }
+            const cbs = root._rcloneListCbs.slice();
+            root._rcloneListCbs = [];
+            for (let i = 0; i < cbs.length; i++) {
+                try { cbs[i](parsed); } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: extraOpProc
+        property string _buf: ""
+        stdout: StdioCollector {
+            onStreamFinished: extraOpProc._buf = text
+        }
+        onExited: (exitCode, exitStatus) => {
+            root._extraOpActive = false;
+            const raw = extraOpProc._buf.trim();
+            extraOpProc._buf = "";
+            let parsed = null;
+            if (raw.length > 0) {
+                try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
+            }
+            if (!parsed)
+                parsed = { ok: false, error: `Operation failed (code ${exitCode})` };
+            const cb = root._extraOpCb;
+            root._extraOpCb = null;
             if (cb) {
                 try { cb(parsed); } catch (e) {}
             }

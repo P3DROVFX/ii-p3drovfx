@@ -31,6 +31,22 @@ QtObject {
     property var fileTags: ({})               // { path: [tagName, ...] }
     property var folderIcons: ({})            // { path: { icon: "...", hue: "..." } }
     property var savedServers: []             // [{ uri, label, protocol, username, domain }]
+    property int windowWidth: 0
+    property int windowHeight: 0
+    property bool detailsWide: false
+    property var sidebarSections: ({ places: true, drives: true, network: true })
+    property string defaultSort: "name"       // "name" | "size" | "mtime" | "kind"
+    property int defaultSortDir: 1            // 1 (asc) | -1 (desc)
+    property bool smoothScroll: true
+    property string startupBehavior: "home"   // "home" | "restore"
+    property bool continueLastLocation: false
+    property string lastLocation: ""
+    property var savedTabs: []                // array of paths for startup restore
+    property bool rememberFolderView: false   // per-folder view/sort/dir/tile memory
+    property var folderPrefs: ({})            // { path: { view, sort, dir, tile } }
+    property var pinnedFolders: []            // array of absolute folder paths
+    property var placesOrder: []              // custom order of Places IDs/paths
+    property var recentSearches: []           // up to 10 recent search strings
 
     // ── Live session UI state ───────────────────────────────────────────
     property var tabs: []
@@ -42,6 +58,7 @@ QtObject {
     property var toast: null                  // { id, text, icon, undoLabel, undoFn } | null
     property bool prefsLoaded: false
     property bool connectServerOpen: false
+    property bool settingsOpen: false
 
     // ── In-window drag-and-drop state (Phase 5) ─────────────────────────
     property bool dragActive: false
@@ -116,7 +133,8 @@ QtObject {
         recent: { name: "Recent", icon: "schedule" },
         starred: { name: "Starred", icon: "star" },
         trash: { name: "Trash", icon: "delete" },
-        repos: { name: "Repositories", icon: "commit" }
+        repos: { name: "Repositories", icon: "commit" },
+        settings: { name: "Settings", icon: "tune" }
     })
 
     function defaultHomeBlocks(): var {
@@ -274,14 +292,38 @@ QtObject {
         return p;
     }
 
+    function _folderPrefPatch(loc: string): var {
+        if (!store.rememberFolderView || store.isVirtual(loc))
+            return {};
+        const prefs = (store.folderPrefs && store.folderPrefs[loc]) ? store.folderPrefs[loc] : null;
+        if (!prefs)
+            return {
+                view: store.defaultView,
+                sort: store.defaultSort,
+                dir: store.defaultSortDir,
+                tile: store.defaultTileSize
+            };
+        const patch = {};
+        if (prefs.view === "grid" || prefs.view === "list")
+            patch.view = prefs.view;
+        if (prefs.sort)
+            patch.sort = prefs.sort;
+        if (prefs.dir === 1 || prefs.dir === -1)
+            patch.dir = prefs.dir;
+        if (typeof prefs.tile === "number" && prefs.tile >= 88 && prefs.tile <= 240)
+            patch.tile = prefs.tile;
+        return patch;
+    }
+
     function navigate(loc: string, paneIndex): void {
         const target = store.normalizePath(loc);
+        const prefPatch = store._folderPrefPatch(target);
         store._updatePane(p => {
             const cur = p.history[p.idx];
             if (cur === target)
                 return Object.assign({}, p, { sel: [], query: "", renaming: "" });
             const nextHistory = p.history.slice(0, p.idx + 1).concat([target]);
-            return Object.assign({}, p, {
+            return Object.assign({}, p, prefPatch, {
                 history: nextHistory,
                 idx: nextHistory.length - 1,
                 sel: [],
@@ -292,6 +334,11 @@ QtObject {
                 scrollY: 0
             });
         }, paneIndex);
+        if (target !== "settings") {
+            store.lastLocation = target;
+            if (store.continueLastLocation)
+                store.scheduleSave();
+        }
         store.navigationChanged();
     }
 
@@ -348,15 +395,45 @@ QtObject {
     }
 
     function setPane(patch, paneIndex): void {
-        store._updatePane(p => Object.assign({}, p, patch), paneIndex);
+        let targetLoc = "";
+        let nextPaneState = null;
+        store._updatePane(p => {
+            const merged = Object.assign({}, p, patch);
+            targetLoc = merged.history[merged.idx] ?? "";
+            nextPaneState = merged;
+            return merged;
+        }, paneIndex);
+        let dirty = false;
         if (patch && patch.view !== undefined) {
             store.defaultView = patch.view;
-            store.scheduleSave();
+            dirty = true;
         }
         if (patch && patch.tile !== undefined) {
             store.defaultTileSize = patch.tile;
-            store.scheduleSave();
+            dirty = true;
         }
+        if (patch && patch.sort !== undefined) {
+            store.defaultSort = patch.sort;
+            dirty = true;
+        }
+        if (patch && patch.dir !== undefined) {
+            store.defaultSortDir = patch.dir;
+            dirty = true;
+        }
+        if (store.rememberFolderView && targetLoc && !store.isVirtual(targetLoc) && nextPaneState
+                && (patch.view !== undefined || patch.sort !== undefined || patch.dir !== undefined || patch.tile !== undefined)) {
+            const copy = Object.assign({}, store.folderPrefs ?? {});
+            copy[targetLoc] = {
+                view: nextPaneState.view,
+                sort: nextPaneState.sort,
+                dir: nextPaneState.dir,
+                tile: nextPaneState.tile
+            };
+            store.folderPrefs = copy;
+            dirty = true;
+        }
+        if (dirty)
+            store.scheduleSave();
     }
 
     function newTab(loc: string): void {
@@ -726,7 +803,55 @@ QtObject {
             store.folderIcons = parsed.folderIcons;
         if (Array.isArray(parsed.savedServers))
             store.savedServers = parsed.savedServers;
+        if (typeof parsed.windowWidth === "number" && parsed.windowWidth >= 880)
+            store.windowWidth = Math.round(parsed.windowWidth);
+        if (typeof parsed.windowHeight === "number" && parsed.windowHeight >= 560)
+            store.windowHeight = Math.round(parsed.windowHeight);
+        if (typeof parsed.detailsWide === "boolean")
+            store.detailsWide = parsed.detailsWide;
+        if (parsed.sidebarSections && typeof parsed.sidebarSections === "object")
+            store.sidebarSections = Object.assign({ places: true, drives: true, network: true }, parsed.sidebarSections);
+        if (typeof parsed.defaultSort === "string" && parsed.defaultSort.length > 0)
+            store.defaultSort = parsed.defaultSort;
+        if (parsed.defaultSortDir === 1 || parsed.defaultSortDir === -1)
+            store.defaultSortDir = parsed.defaultSortDir;
+        if (typeof parsed.smoothScroll === "boolean")
+            store.smoothScroll = parsed.smoothScroll;
+        if (parsed.startupBehavior === "home" || parsed.startupBehavior === "restore")
+            store.startupBehavior = parsed.startupBehavior;
+        if (Array.isArray(parsed.savedTabs))
+            store.savedTabs = parsed.savedTabs;
+        if (typeof parsed.continueLastLocation === "boolean")
+            store.continueLastLocation = parsed.continueLastLocation;
+        if (typeof parsed.lastLocation === "string")
+            store.lastLocation = parsed.lastLocation;
+        if (typeof parsed.rememberFolderView === "boolean")
+            store.rememberFolderView = parsed.rememberFolderView;
+        if (parsed.folderPrefs && typeof parsed.folderPrefs === "object")
+            store.folderPrefs = parsed.folderPrefs;
+        if (Array.isArray(parsed.pinnedFolders))
+            store.pinnedFolders = parsed.pinnedFolders;
+        if (Array.isArray(parsed.placesOrder))
+            store.placesOrder = parsed.placesOrder;
+        if (Array.isArray(parsed.recentSearches))
+            store.recentSearches = parsed.recentSearches;
         store.prefsLoaded = true;
+
+        // If Component.onCompleted already mounted the default "home" tab before FileView loaded,
+        // apply continueLastLocation now so the app reopens in the last visited folder/page.
+        const initialEnv = String(Quickshell.env("II_FILEMANAGER_INITIAL_PATH") ?? "").trim();
+        if (initialEnv.length === 0 && store.continueLastLocation && store.lastLocation.length > 0 && store.lastLocation !== "settings") {
+            const list = store.tabs ?? [];
+            if (list.length === 1 && list[0].panes && list[0].panes.length === 1) {
+                const p0 = list[0].panes[0];
+                if (p0.history && p0.history.length === 1 && p0.history[0] === "home") {
+                    const restored = store._makeTab(store.normalizePath(store.lastLocation));
+                    store.tabs = [restored];
+                    store.activeTabId = restored.id;
+                    store.navigationChanged();
+                }
+            }
+        }
     }
 
     function scheduleSave(): void {
@@ -745,7 +870,23 @@ QtObject {
             starredPaths: store.starredPaths,
             fileTags: store.fileTags,
             folderIcons: store.folderIcons,
-            savedServers: store.savedServers
+            savedServers: store.savedServers,
+            windowWidth: store.windowWidth,
+            windowHeight: store.windowHeight,
+            detailsWide: store.detailsWide,
+            sidebarSections: store.sidebarSections,
+            defaultSort: store.defaultSort,
+            defaultSortDir: store.defaultSortDir,
+            smoothScroll: store.smoothScroll,
+            startupBehavior: store.startupBehavior,
+            savedTabs: store.savedTabs,
+            continueLastLocation: store.continueLastLocation,
+            lastLocation: store.lastLocation,
+            rememberFolderView: store.rememberFolderView,
+            folderPrefs: store.folderPrefs,
+            pinnedFolders: store.pinnedFolders,
+            placesOrder: store.placesOrder,
+            recentSearches: store.recentSearches
         }, null, 2);
         Quickshell.execDetached([
             "sh", "-c",
@@ -786,6 +927,88 @@ QtObject {
         store.scheduleSave();
     }
 
+    function setSidebarSectionOpen(key: string, open: bool): void {
+        const next = Object.assign({ places: true, drives: true, network: true }, store.sidebarSections ?? {});
+        next[key] = !!open;
+        store.sidebarSections = next;
+        store.scheduleSave();
+    }
+
+    function saveWindowGeometry(w: int, h: int): void {
+        if (w < 880 || h < 560)
+            return;
+        if (store.windowWidth === w && store.windowHeight === h)
+            return;
+        store.windowWidth = w;
+        store.windowHeight = h;
+        store.scheduleSave();
+    }
+
+    function captureOpenTabs(): void {
+        const list = store.tabs ?? [];
+        const locs = [];
+        for (let i = 0; i < list.length; i++) {
+            const t = list[i];
+            const p = t && t.panes ? t.panes[t.activePane ?? 0] : null;
+            const loc = p && p.history ? p.history[p.idx] : "home";
+            if (loc)
+                locs.push(String(loc));
+        }
+        store.savedTabs = locs.slice(0, 12);
+    }
+
+    function isPinnedFolder(path: string): bool {
+        const clean = store.normalizePath(path);
+        return (store.pinnedFolders ?? []).indexOf(clean) >= 0;
+    }
+
+    function pinFolder(path: string): void {
+        const clean = store.normalizePath(path);
+        if (!clean || store.isVirtual(clean))
+            return;
+        const cur = (store.pinnedFolders ?? []).slice();
+        if (cur.indexOf(clean) >= 0)
+            return;
+        cur.push(clean);
+        store.pinnedFolders = cur;
+        store.scheduleSave();
+    }
+
+    function unpinFolder(path: string): void {
+        const clean = store.normalizePath(path);
+        const cur = (store.pinnedFolders ?? []).filter(p => p !== clean);
+        store.pinnedFolders = cur;
+        store.scheduleSave();
+    }
+
+    function reorderPlaces(fromId: string, toId: string, currentIds): void {
+        if (!fromId || !toId || fromId === toId)
+            return;
+        const arr = Array.isArray(currentIds) ? currentIds.slice() : [];
+        const fi = arr.indexOf(fromId);
+        const ti = arr.indexOf(toId);
+        if (fi < 0 || ti < 0)
+            return;
+        const moved = arr.splice(fi, 1)[0];
+        arr.splice(ti, 0, moved);
+        store.placesOrder = arr;
+        store.scheduleSave();
+    }
+
+    function addRecentSearch(q: string): void {
+        const clean = String(q ?? "").trim();
+        if (clean.length < 2)
+            return;
+        const next = [clean].concat((store.recentSearches ?? []).filter(s => s !== clean)).slice(0, 10);
+        store.recentSearches = next;
+        store.scheduleSave();
+    }
+
+    function clearRecentSearches(): void {
+        store.recentSearches = [];
+        store.scheduleSave();
+    }
+
     // ── Internal children ───────────────────────────────────────────────
     property FileView _prefsFile: FileView {
         id: prefsFile
@@ -812,9 +1035,24 @@ QtObject {
 
     Component.onCompleted: {
         const initialEnv = String(Quickshell.env("II_FILEMANAGER_INITIAL_PATH") ?? "").trim();
-        const initialLoc = initialEnv.length > 0 ? store.normalizePath(initialEnv) : "home";
-        const firstTab = store._makeTab(initialLoc);
-        store.tabs = [firstTab];
-        store.activeTabId = firstTab.id;
+        if (initialEnv.length > 0) {
+            const firstTab = store._makeTab(store.normalizePath(initialEnv));
+            store.tabs = [firstTab];
+            store.activeTabId = firstTab.id;
+        } else if (store.continueLastLocation && store.lastLocation.length > 0 && store.lastLocation !== "settings") {
+            const firstTab = store._makeTab(store.normalizePath(store.lastLocation));
+            store.tabs = [firstTab];
+            store.activeTabId = firstTab.id;
+        } else if (store.startupBehavior === "restore" && Array.isArray(store.savedTabs) && store.savedTabs.length > 0) {
+            const restored = [];
+            for (let i = 0; i < store.savedTabs.length; i++)
+                restored.push(store._makeTab(store.normalizePath(store.savedTabs[i])));
+            store.tabs = restored;
+            store.activeTabId = restored[0].id;
+        } else {
+            const firstTab = store._makeTab("home");
+            store.tabs = [firstTab];
+            store.activeTabId = firstTab.id;
+        }
     }
 }

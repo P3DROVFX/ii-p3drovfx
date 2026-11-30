@@ -26,6 +26,7 @@ Item {
     property string customHue: ""
     property Item dragSurface: null
     property bool dragEnabled: true
+    property int tileSize: 146
 
     signal clicked(var mouse)
     signal doubleClicked()
@@ -50,7 +51,13 @@ Item {
         : (String(root.item?.kind ?? "") === "image" ? ("file://" + String(root.item?.path ?? "")) : "")
     readonly property int childCount: Number(root.item?.childCount ?? 0)
 
-    implicitHeight: 50
+    readonly property real sizeT: Math.max(0, Math.min(1, (root.tileSize - 88) / 152.0))
+    readonly property int thumbDim: Math.round(28 + sizeT * 46)
+    readonly property int thumbBucket: thumbDim <= 40 ? 64 : (thumbDim <= 64 ? 128 : 192)
+    readonly property bool compactWidth: root.width > 0 && root.width < 540
+    readonly property bool tightWidth: root.width > 0 && root.width < 380
+
+    implicitHeight: Math.round(38 + sizeT * 50)
     opacity: root.cut ? 0.45 : 1.0
 
     HoverHandler {
@@ -65,7 +72,7 @@ Item {
         // Separate hover & selection layers (zero flicker on click)
         Rectangle {
             anchors.fill: parent
-            radius: 24
+            radius: Math.min(24, Math.round(root.implicitHeight * 0.42))
             color: Qt.alpha(FileManagerStyle.colOnSurface, 0.06)
             opacity: (!root.selected && !root.dropOver && rowHover.hovered) ? 1.0 : 0.0
             Behavior on opacity {
@@ -76,7 +83,7 @@ Item {
 
         Rectangle {
             anchors.fill: parent
-            radius: 24
+            radius: Math.min(24, Math.round(root.implicitHeight * 0.42))
             color: root.dropOver ? FileManagerStyle.colTertiaryContainer : FileManagerStyle.colSecondaryContainer
             opacity: (root.selected || root.dropOver) ? 1.0 : 0.0
             Behavior on opacity {
@@ -164,9 +171,9 @@ Item {
                 spacing: 12
 
                 ClippingRectangle {
-                    implicitWidth: 36
-                    implicitHeight: 36
-                    radius: root.selected ? 18 : 11
+                    implicitWidth: root.thumbDim
+                    implicitHeight: root.thumbDim
+                    radius: root.selected ? Math.round(root.thumbDim / 2) : Math.round(8 + root.sizeT * 8)
                     color: root.mediaSource.length > 0 ? FileManagerStyle.colSurfaceHigh : root.hue.container
 
                     Behavior on radius {
@@ -184,18 +191,17 @@ Item {
                         autoTransform: true
                         smooth: true
                         mipmap: true
-                        sourceSize: Qt.size(72, 72)
+                        sourceSize: Qt.size(root.thumbBucket, root.thumbBucket)
                     }
 
                     MaterialSymbol {
                         anchors.centerIn: parent
                         visible: root.mediaSource.length === 0
                         text: (root.isDir && root.customIcon.length > 0) ? root.customIcon : Fmt.iconForItem(root.item)
-                        iconSize: 19
+                        iconSize: Math.round(16 + root.sizeT * 14)
                         fill: 1
                         color: root.hue.onContainer
                     }
-
                     Rectangle {
                         anchors.fill: parent
                         visible: root.isHidden
@@ -242,16 +248,34 @@ Item {
                     }
                 }
 
-                StyledText {
+                ColumnLayout {
                     visible: !root.renaming
                     Layout.fillWidth: true
-                    elide: Text.ElideRight
-                    text: String(root.item?.name ?? "")
-                    font.pixelSize: 14
-                    font.weight: root.selected ? Font.Bold : Font.Medium
-                    color: root.selected
-                        ? FileManagerStyle.colOnSecondaryContainer
-                        : (root.isHidden ? FileManagerStyle.colSubtext : FileManagerStyle.colOnSurface)
+                    spacing: 1
+
+                    StyledText {
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                        text: String(root.item?.name ?? "")
+                        font.pixelSize: Math.round(12 + root.sizeT * 3)
+                        font.weight: root.selected ? Font.Bold : Font.Medium
+                        color: root.selected
+                            ? FileManagerStyle.colOnSecondaryContainer
+                            : (root.isHidden ? FileManagerStyle.colSubtext : FileManagerStyle.colOnSurface)
+                    }
+
+                    StyledText {
+                        visible: root.implicitHeight >= 56
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                        text: root.subText.length > 0
+                            ? root.subText
+                            : (root.isDir
+                                ? `${root.childCount} ${root.childCount === 1 ? Translation.tr("item") : Translation.tr("items")}`
+                                : Fmt.kindInfo(root.item?.kind).label)
+                        font.pixelSize: 11
+                        color: root.selected ? Qt.alpha(FileManagerStyle.colOnSecondaryContainer, 0.72) : FileManagerStyle.colSubtext
+                    }
                 }
 
                 MaterialSymbol {
@@ -265,20 +289,22 @@ Item {
 
             // Modified column (150px)
             StyledText {
-                Layout.preferredWidth: 150
+                visible: !root.tightWidth
+                Layout.preferredWidth: root.compactWidth ? 105 : 150
                 elide: Text.ElideRight
                 text: root.subText.length > 0 ? root.subText : Fmt.fmtAgo(root.item?.mtime ?? 0)
-                font.pixelSize: 13
+                font.pixelSize: Math.round(12 + root.sizeT * 1.5)
                 font.variableAxes: FileManagerStyle.axesCondensed
                 color: root.selected ? Qt.alpha(FileManagerStyle.colOnSecondaryContainer, 0.8) : FileManagerStyle.colSubtext
             }
 
-            // Type column (140px)
+            // Type column (140px, hidden on compact widths)
             StyledText {
+                visible: !root.compactWidth
                 Layout.preferredWidth: 140
                 elide: Text.ElideRight
-                text: root.isDir ? "Folder" : Fmt.kindInfo(root.item?.kind).label
-                font.pixelSize: 13
+                text: root.isDir ? Translation.tr("Folder") : Fmt.kindInfo(root.item?.kind).label
+                font.pixelSize: Math.round(12 + root.sizeT * 1.5)
                 color: root.selected ? Qt.alpha(FileManagerStyle.colOnSecondaryContainer, 0.8) : FileManagerStyle.colSubtext
             }
 

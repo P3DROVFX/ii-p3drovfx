@@ -82,7 +82,7 @@ Item {
                     return h.length > 0 ? String(h[i] || "home") : "home";
                 }
                 readonly property bool isActive: root.activePaneIndex === index
-                readonly property bool isFolderPage: loc !== "home" && loc !== "repos"
+                readonly property bool isFolderPage: loc !== "home" && loc !== "repos" && loc !== "settings"
                 readonly property var folderViewItem: folderLoader.item
 
                 Layout.fillWidth: true
@@ -262,6 +262,16 @@ Item {
                             sourceComponent: ReposView {
                                 store: root.store
                                 menuHost: root.menuHost
+                                paneIndex: paneBox.index
+                            }
+                        }
+
+                        Loader {
+                            id: settingsLoader
+                            anchors.fill: parent
+                            active: paneBox.loc === "settings"
+                            sourceComponent: SettingsView {
+                                store: root.store
                                 paneIndex: paneBox.index
                             }
                         }

@@ -145,9 +145,140 @@ def unmount_uri(target: str):
     return {"ok": False, "error": err}
 
 
+def _rclone_mounts() -> dict:
+    """Return {remote_name: mount_point} for all currently active fuse.rclone mounts."""
+    mounts = {}
+    try:
+        with open("/proc/mounts", "r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                parts = line.split()
+                if len(parts) < 3:
+                    continue
+                src, target, fstype = parts[0], parts[1], parts[2]
+                if fstype == "fuse.rclone" or fstype == "rclone":
+                    remote = src.split(":", 1)[0].strip()
+                    if remote:
+                        mounts[remote] = target.replace("\\040", " ")
+    except OSError:
+        pass
+    return mounts
+
+
+def list_rclone():
+    """List configured rclone remotes, their types, and whether they are mounted."""
+    installed = False
+    version = ""
+    remotes = []
+    try:
+        ver = subprocess.run(["rclone", "version"], capture_output=True, text=True, timeout=5)
+        if ver.returncode == 0:
+            installed = True
+            lines = (ver.stdout or "").strip().splitlines()
+            version = lines[0] if lines else "rclone"
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        return {"ok": True, "installed": False, "version": "", "remotes": []}
+
+    active = _rclone_mounts()
+    try:
+        res = subprocess.run(["rclone", "listremotes", "--long"], capture_output=True, text=True, timeout=8)
+        if res.returncode == 0:
+            for raw in (res.stdout or "").splitlines():
+                line = raw.strip()
+                if not line or ":" not in line:
+                    continue
+                name, rest = line.split(":", 1)
+                name = name.strip()
+                rtype = rest.strip()
+                if not name:
+                    continue
+                mount_path = active.get(name, "")
+                is_ii_gdrive = (name == "ii-gdrive")
+                label = "Google Drive" if is_ii_gdrive else name
+                remotes.append({
+                    "name": name,
+                    "label": label,
+                    "type": rtype or "cloud",
+                    "mounted": bool(mount_path),
+                    "mount": mount_path,
+                    "isShellDrive": is_ii_gdrive,
+                })
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        pass
+
+    return {"ok": True, "installed": installed, "version": version, "remotes": remotes}
+
+
+def mount_rclone(remote: str, timeout: float = 15.0):
+    remote = remote.strip().rstrip(":")
+    if not remote:
+        return {"ok": False, "error": "No rclone remote specified"}
+    active = _rclone_mounts()
+    if remote in active:
+        return {"ok": True, "mount": active[remote], "remote": remote}
+
+    base_dir = f"/run/user/{os.getuid()}/ii-rclone"
+    mount_dir = os.path.join(base_dir, remote)
+    try:
+        os.makedirs(mount_dir, exist_ok=True)
+    except OSError as exc:
+        return {"ok": False, "error": f"Cannot create mount directory: {exc}"}
+
+    try:
+        res = subprocess.run(
+            [
+                "rclone", "mount", f"{remote}:", mount_dir,
+                "--vfs-cache-mode", "writes",
+                "--dir-cache-time", "30s",
+                "--daemon",
+                "--daemon-wait", "10s",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except FileNotFoundError:
+        return {"ok": False, "error": "rclone is not installed"}
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": "rclone mount timed out"}
+    except OSError as exc:
+        return {"ok": False, "error": str(exc)}
+
+    if res.returncode == 0:
+        # Verify mount appeared in /proc/mounts
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            if remote in _rclone_mounts():
+                return {"ok": True, "mount": mount_dir, "remote": remote}
+            time.sleep(0.15)
+        return {"ok": True, "mount": mount_dir, "remote": remote}
+
+    err = (res.stderr or res.stdout or "").strip() or f"rclone mount failed (code {res.returncode})"
+    return {"ok": False, "error": err.splitlines()[-1]}
+
+
+def unmount_rclone(target: str):
+    target = target.strip()
+    if not target:
+        return {"ok": False, "error": "No mount target specified"}
+    for cmd in (["fusermount3", "-u", target], ["fusermount", "-u", target], ["umount", target]):
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+            if res.returncode == 0:
+                return {"ok": True}
+        except FileNotFoundError:
+            continue
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+    return {"ok": False, "error": "Failed to unmount rclone remote"}
+
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--action", choices=["mount", "unmount"], required=True)
+    p.add_argument(
+        "--action",
+        choices=["mount", "unmount", "list-rclone", "mount-rclone", "unmount-rclone"],
+        required=True,
+    )
     p.add_argument("--uri", default="")
     p.add_argument("--username", default="")
     p.add_argument("--domain", default="")
@@ -157,10 +288,15 @@ def main():
 
     if args.action == "mount":
         res = mount_uri(args.uri.strip(), args.username, args.domain, args.password, args.anonymous)
-    else:
+    elif args.action == "unmount":
         res = unmount_uri(args.uri.strip())
+    elif args.action == "list-rclone":
+        res = list_rclone()
+    elif args.action == "mount-rclone":
+        res = mount_rclone(args.uri.strip())
+    else:
+        res = unmount_rclone(args.uri.strip())
     print(json.dumps(res, ensure_ascii=False))
-
 
 if __name__ == "__main__":
     main()

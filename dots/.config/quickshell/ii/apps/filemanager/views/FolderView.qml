@@ -447,7 +447,6 @@ FocusScope {
             root.store.setSel([item.path], item.path, root.paneIndex);
         root.store.startDrag(paths, String(item.name ?? ""), String(root.pane?.id ?? ""), winX, winY, copyMode);
     }
-
     function updateDropHover(winX: real, winY: real): var {
         if (!root.store?.dragActive || !root.dragSurface) {
             root.clearDropHover();
@@ -726,24 +725,100 @@ FocusScope {
         }
 
         const isDir = !!(item.isDir || item.kind === "folder");
-        const g1 = [{ icon: "open_in_new", label: isDir ? Translation.tr("Open") : Translation.tr("Open"), shortcut: "Enter", onClick: () => root.openItem(item) }];
+        const lowerName = String(item.name ?? "").toLowerCase();
+        const isArchive = !isDir && (lowerName.endsWith(".zip") || lowerName.endsWith(".tar") || lowerName.endsWith(".tar.gz")
+            || lowerName.endsWith(".tgz") || lowerName.endsWith(".tar.xz") || lowerName.endsWith(".tar.bz2")
+            || lowerName.endsWith(".tar.zst") || lowerName.endsWith(".7z") || lowerName.endsWith(".rar"));
+        const g1 = [{ icon: "open_in_new", label: Translation.tr("Open"), shortcut: "Enter", onClick: () => root.openItem(item) }];
         if (isDir) {
             g1.push({ icon: "tab", label: Translation.tr("Open in new tab"), onClick: () => root.store.newTab(item.path) });
             if (root.split && root.otherIndex >= 0)
                 g1.push({ icon: "view_column_2", label: Translation.tr("Open in other pane"), onClick: () => root.store.navigate(item.path, root.otherIndex) });
+            g1.push({ icon: "terminal", label: Translation.tr("Open in terminal"), onClick: () => FileManagerService.openInTerminal(item.path) });
         }
 
         const g2 = [
             { icon: "content_cut", label: Translation.tr("Cut"), shortcut: "Ctrl+X", disabled: !root.canWrite, onClick: () => root.store.setClip(ids, "cut") },
-            { icon: "content_copy", label: Translation.tr("Copy"), shortcut: "Ctrl+C", onClick: () => root.store.setClip(ids, "copy") }
+            { icon: "content_copy", label: Translation.tr("Copy"), shortcut: "Ctrl+C", onClick: () => root.store.setClip(ids, "copy") },
+            { icon: "file_copy", label: Translation.tr("Duplicate"), disabled: !root.canWrite, onClick: () => {
+                FileManagerService.duplicateItems(ids, res => {
+                    if (res && res.ok) {
+                        FileManagerService.directoryMutated(root.loc);
+                        root.store.showToast(Translation.tr("Duplicated %1 %2").arg(ids.length).arg(ids.length === 1 ? Translation.tr("item") : Translation.tr("items")), "file_copy", "", null);
+                    } else {
+                        root.store.showToast(String(res?.error ?? Translation.tr("Duplicate failed")), "error", "", null);
+                    }
+                });
+            } }
         ];
         if (isDir && root.store?.clip && root.store.clip.paths && root.store.clip.paths.length > 0)
             g2.push({ icon: "content_paste", label: Translation.tr("Paste inside"), onClick: () => root.pasteHere(item.path) });
         g2.push({ icon: "drive_file_rename_outline", label: Translation.tr("Rename"), shortcut: "F2", disabled: many || !root.canWrite, onClick: () => root.store.setPane({ renaming: item.path }, root.paneIndex) });
+        if (!many && root.canWrite) {
+            g2.push({ icon: "link", label: Translation.tr("Create symlink"), onClick: () => {
+                FileManagerService.createSymlink(item.path, res => {
+                    if (res && res.ok) {
+                        FileManagerService.directoryMutated(root.loc);
+                        root.store.showToast(Translation.tr("Symlink created"), "link", "", null);
+                    } else {
+                        root.store.showToast(String(res?.error ?? Translation.tr("Symlink failed")), "error", "", null);
+                    }
+                });
+            } });
+        }
+        if (isArchive && !many && root.canWrite) {
+            g2.push({ icon: "folder_zip", label: Translation.tr("Extract here"), onClick: () => {
+                root.store.showToast(Translation.tr("Extracting %1…").arg(item.name), "folder_zip", "", null);
+                FileManagerService.extractArchive(item.path, root.loc, res => {
+                    if (res && res.ok) {
+                        FileManagerService.directoryMutated(root.loc);
+                        root.store.showToast(Translation.tr("Extracted %1").arg(item.name), "check_circle", "", null);
+                    } else {
+                        root.store.showToast(String(res?.error ?? Translation.tr("Extraction failed")), "error", "", null);
+                    }
+                });
+            } });
+        }
+        if (root.canWrite) {
+            g2.push({ icon: "archive", label: Translation.tr("Compress to .zip"), onClick: () => {
+                const archName = many ? "archive.zip" : (String(item.name ?? "archive") + ".zip");
+                const destArchive = root.loc.endsWith("/") ? (root.loc + archName) : (root.loc + "/" + archName);
+                FileManagerService.compressItems(ids, destArchive, res => {
+                    if (res && res.ok) {
+                        FileManagerService.directoryMutated(root.loc);
+                        root.store.showToast(Translation.tr("Created %1").arg(archName), "archive", "", null);
+                    } else {
+                        root.store.showToast(String(res?.error ?? Translation.tr("Compression failed")), "error", "", null);
+                    }
+                });
+            } });
+        }
+
         const g3 = [
-            { icon: "star", label: root.store.isStarred(item.path) ? Translation.tr("Remove from starred") : Translation.tr("Add to starred"), onClick: () => root.store.toggleStar(ids) },
-            { icon: "info", label: Translation.tr("Properties"), shortcut: "Alt+Enter", onClick: () => root.store.setDetails("pinned") }
+            { icon: "star", label: root.store.isStarred(item.path) ? Translation.tr("Remove from starred") : Translation.tr("Add to starred"), onClick: () => root.store.toggleStar(ids) }
         ];
+        if (isDir && !many) {
+            const isPinned = root.store.isPinnedFolder(item.path);
+            g3.push({
+                icon: isPinned ? "keep_off" : "push_pin",
+                label: isPinned ? Translation.tr("Unpin from sidebar") : Translation.tr("Pin to sidebar"),
+                onClick: () => {
+                    if (isPinned) {
+                        root.store.unpinFolder(item.path);
+                        root.store.showToast(Translation.tr("Unpinned %1").arg(item.name), "keep_off", "", null);
+                    } else {
+                        root.store.pinFolder(item.path);
+                        root.store.showToast(Translation.tr("Pinned %1 to sidebar").arg(item.name), "push_pin", "", null);
+                    }
+                }
+            });
+        }
+        g3.push({ icon: "content_paste_go", label: Translation.tr("Copy path"), onClick: () => {
+            Quickshell.clipboardText = ids.join("\n");
+            root.store.showToast(Translation.tr("Copied path"), "content_copy", "", null);
+        } });
+        g3.push({ icon: "info", label: Translation.tr("Properties"), shortcut: "Alt+Enter", onClick: () => root.store.setDetails("pinned") });
+
         const g4 = [
             { icon: "delete", label: Translation.tr("Move to trash"), shortcut: "Del", danger: true, disabled: !root.canWrite, onClick: () => root.trashSelection(ids) }
         ];
@@ -894,9 +969,9 @@ FocusScope {
                 }
             }
 
-            // M3E Tile Size Preview Slider (grid mode)
+            // M3E Item Size Preview Slider (grid & list modes)
             M3ESplitTrackSlider {
-                visible: root.viewMode === "grid" && !root.isTrash
+                visible: !root.isTrash
                 Layout.alignment: Qt.AlignBottom
                 from: 88
                 to: 240
@@ -1157,7 +1232,7 @@ FocusScope {
                     TouchpadScrollHandler {
                         id: listScroll
                         flickable: fileList
-                        forceEnabled: true
+                        forceEnabled: root.store ? root.store.smoothScroll : true
                         bounce: true
                         scrollAllowed: !root.marqueePressed && fileList.visible
                     }
@@ -1168,6 +1243,7 @@ FocusScope {
                         required property var modelData
                         width: fileList.width
                         item: modelData
+                        tileSize: root.tileSize
                         selected: !!root.selMap[modelData.path]
                         cut: !!root.cutMap[modelData.path]
                         dropOver: root.overFolderPath === modelData.path
@@ -1210,6 +1286,86 @@ FocusScope {
                     dashLength: 6
                     gapLength: 4
                     radius: 14
+                }
+            }
+
+            // ── External OS Drag-and-Drop target (drop files from outside apps) ─
+            DropArea {
+                id: externalDropArea
+                anchors.fill: parent
+                enabled: !root.isVirtual && root.loc.length > 0
+                z: 40
+
+                onEntered: drag => {
+                    if (drag.hasUrls && !root.store.dragActive) {
+                        drag.accept(drag.proposedAction === Qt.MoveAction ? Qt.MoveAction : Qt.CopyAction);
+                    } else {
+                        drag.accepted = false;
+                    }
+                }
+                onPositionChanged: drag => {
+                    if (drag.hasUrls && !root.store.dragActive)
+                        drag.accept(drag.proposedAction === Qt.MoveAction ? Qt.MoveAction : Qt.CopyAction);
+                }
+                onDropped: drop => {
+                    if (!drop.hasUrls || root.store.dragActive)
+                        return;
+                    const paths = [];
+                    for (let i = 0; i < drop.urls.length; i++) {
+                        const u = String(drop.urls[i]);
+                        if (u.startsWith("file://"))
+                            paths.push(decodeURIComponent(u.slice(7)));
+                    }
+                    if (paths.length === 0)
+                        return;
+                    const dest = root.loc;
+                    const op = (drop.proposedAction === Qt.MoveAction) ? "move" : "copy";
+                    TransferService.enqueue(paths, dest, op);
+                    drop.accept(op === "move" ? Qt.MoveAction : Qt.CopyAction);
+                }
+
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.margins: 8
+                    radius: 24
+                    color: Qt.alpha(FileManagerStyle.colTertiaryContainer, 0.24)
+                    visible: externalDropArea.containsDrag && !root.store.dragActive
+
+                    DashedBorder {
+                        anchors.fill: parent
+                        color: FileManagerStyle.colTertiary
+                        borderWidth: 2
+                        dashLength: 8
+                        gapLength: 6
+                        radius: 24
+                    }
+
+                    Rectangle {
+                        anchors.centerIn: parent
+                        implicitWidth: dropLabelRow.implicitWidth + 28
+                        implicitHeight: 42
+                        radius: 21
+                        color: FileManagerStyle.colTertiaryContainer
+
+                        Row {
+                            id: dropLabelRow
+                            anchors.centerIn: parent
+                            spacing: 8
+                            MaterialSymbol {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "download"
+                                iconSize: 18
+                                color: FileManagerStyle.colOnTertiaryContainer
+                            }
+                            StyledText {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: Translation.tr("Drop files into %1").arg(root.titleText)
+                                font.pixelSize: 13
+                                font.weight: Font.Bold
+                                color: FileManagerStyle.colOnTertiaryContainer
+                            }
+                        }
+                    }
                 }
             }
         }
