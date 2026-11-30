@@ -207,11 +207,14 @@ QtObject {
     }
 
     function isVirtual(loc: string): bool {
-        return !!store.virtualLocations[String(loc ?? "")];
+        const key = String(loc ?? "");
+        return key.startsWith("tag:") || !!store.virtualLocations[key];
     }
 
     function locationLabel(loc: string): string {
         const key = String(loc ?? "");
+        if (key.startsWith("tag:"))
+            return `${key.slice(4)} · tagged`;
         if (store.virtualLocations[key])
             return store.virtualLocations[key].name;
         if (key === "/" || key.length === 0)

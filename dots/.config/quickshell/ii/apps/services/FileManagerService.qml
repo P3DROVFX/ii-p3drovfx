@@ -26,6 +26,119 @@ Singleton {
     readonly property string buildScriptPath: `${Directories.scriptPath}/filemanager/build_helper.sh`
     readonly property string thumbScriptPath: `${Directories.scriptPath}/filemanager/thumb_helper.py`
     readonly property string homeMediaScriptPath: `${Directories.scriptPath}/filemanager/home_media_helper.py`
+    readonly property string homeInsightsScriptPath: `${Directories.scriptPath}/filemanager/home_insights_helper.py`
+    readonly property string contribScriptPath: `${Directories.scriptPath}/filemanager/contrib_helper.py`
+
+    // ── Phase 8C: real home storage / system insights (lazy, 0 idle children) ─
+    property var homeInsights: null
+    property bool homeInsightsLoading: false
+    property var _homeInsightsCbs: []
+    property bool _homeInsightsActive: false
+    property bool _insightsCleanActive: false
+    property var _insightsCleanCb: null
+    property var utilityInfo: null
+    // Live/last Google Drive backup state from the running shell service
+    // (scripts/gdrive via rclone). Read through its IPC "status" method — the
+    // standalone app must never import the shell's services/ tree.
+    property var googleDriveStatus: null
+    property var contributions: null
+    property bool _contribActive: false
+    property var _contribCbs: []
+    property bool _driveStatusActive: false
+    property var _driveStatusCbs: []
+    property var _utilityCbs: []
+    property bool _utilityActive: false
+    property bool _cloudToggleActive: false
+    property var _cloudToggleCb: null
+    property var _scannerCb: null
+    property bool _scannerActive: false
+    property var _serverCb: null
+    property bool _serverActive: false
+
+    function loadContributions(repos, cb): void {
+        if (cb)
+            root._contribCbs.push(cb);
+        if (root._contribActive || contribProc.running)
+            return;
+        root._contribActive = true;
+        contribProc.command = ["python3", root.contribScriptPath, "--repos-json", JSON.stringify(repos ?? [])];
+        contribProc.running = true;
+    }
+
+    function loadGoogleDriveStatus(cb): void {
+        if (cb)
+            root._driveStatusCbs.push(cb);
+        if (root._driveStatusActive || driveStatusProc.running)
+            return;
+        root._driveStatusActive = true;
+        driveStatusProc.command = ["qs", "-c", "ii", "ipc", "call", "googleDriveBackup", "status"];
+        driveStatusProc.running = true;
+    }
+
+    function openGoogleDriveSettings(): void {
+        Quickshell.execDetached([
+            "qs", "-c", "ii", "ipc", "call", "settings", "openSubPage",
+            "tasksAccounts", "widgets/GoogleDriveBackupConfig.qml"
+        ]);
+    }
+
+    function loadUtilityInfo(tagsJson, cb): void {
+        if (cb)
+            root._utilityCbs.push(cb);
+        if (root._utilityActive || utilityProc.running)
+            return;
+        root._utilityActive = true;
+        utilityProc.command = ["python3", root.homeInsightsScriptPath, "--action", "utility", "--tags-json", String(tagsJson ?? "{}")];
+        utilityProc.running = true;
+    }
+
+    function cloudToggle(cb): void {
+        if (root._cloudToggleActive || cloudToggleProc.running)
+            return;
+        root._cloudToggleActive = true;
+        root._cloudToggleCb = cb || null;
+        cloudToggleProc.command = ["python3", root.homeInsightsScriptPath, "--action", "cloud-toggle"];
+        cloudToggleProc.running = true;
+    }
+
+    function launchScanner(cb): void {
+        if (root._scannerActive || scannerProc.running)
+            return;
+        root._scannerActive = true;
+        root._scannerCb = cb || null;
+        scannerProc.command = ["simple-scan"];
+        scannerProc.running = true;
+    }
+
+    function openServerDialog(cb): void {
+        if (root._serverActive || serverProc.running)
+            return;
+        root._serverActive = true;
+        root._serverCb = cb || null;
+        serverProc.command = ["xdg-open", "smb://"];
+        serverProc.running = true;
+    }
+
+    function loadHomeInsights(cb, force): void {
+        if (cb)
+            root._homeInsightsCbs.push(cb);
+        if (root._homeInsightsActive || insightsProc.running)
+            return;
+        root._homeInsightsActive = true;
+        root.homeInsightsLoading = true;
+        insightsProc.command = ["python3", root.homeInsightsScriptPath, "--action", "overview"]
+            .concat(force ? ["--force"] : []);
+        insightsProc.running = true;
+    }
+
+    function cleanHomeInsights(targets, cb): void {
+        if (root._insightsCleanActive || insightsCleanProc.running)
+            return;
+        root._insightsCleanActive = true;
+        root._insightsCleanCb = cb || null;
+        insightsCleanProc.command = ["python3", root.homeInsightsScriptPath, "--action", "clean", "--targets-json", JSON.stringify(targets ?? [])];
+        insightsCleanProc.running = true;
+    }
 
     // ── Cached disk thumbnail map (path -> cached 320px jpg path) ───────
     property var thumbMap: ({})
@@ -387,6 +500,11 @@ Singleton {
         Quickshell.execDetached(["sh", "-c", 'cd "$1" && exec "$2"', "sh", dir, term]);
     }
 
+    function openTerminalWithCommand(command: string): void {
+        const term = String(Config.options?.apps?.terminal ?? "foot").trim() || "foot";
+        Quickshell.execDetached(["sh", "-c", 'exec "$1" sh -c "$2"', "sh", term, String(command ?? "")]);
+    }
+
     // ── Processes (one-shot only, 0 idle children) ──────────────────────
     Process {
         id: checkProc
@@ -507,6 +625,208 @@ Singleton {
                     console.warn("[FileManagerService] homeMedia callback error:", e);
                 }
             }
+        }
+    }
+
+    Process {
+        id: insightsProc
+        property string _buf: ""
+        stdout: StdioCollector {
+            onStreamFinished: insightsProc._buf = text
+        }
+        onExited: (exitCode, exitStatus) => {
+            root._homeInsightsActive = false;
+            root.homeInsightsLoading = false;
+            const raw = insightsProc._buf.trim();
+            insightsProc._buf = "";
+            let parsed = null;
+            if (exitCode === 0 && raw.length > 0) {
+                try {
+                    parsed = JSON.parse(raw);
+                } catch (e) {
+                    parsed = null;
+                }
+            }
+            if (parsed && parsed.ok)
+                root.homeInsights = parsed;
+            const cbs = root._homeInsightsCbs.slice();
+            root._homeInsightsCbs = [];
+            for (let i = 0; i < cbs.length; i++) {
+                try {
+                    cbs[i](parsed || { ok: false, error: "Home insights helper failed" });
+                } catch (e) {
+                    console.warn("[FileManagerService] homeInsights callback error:", e);
+                }
+            }
+        }
+    }
+
+    Process {
+        id: insightsCleanProc
+        property string _buf: ""
+        stdout: StdioCollector {
+            onStreamFinished: insightsCleanProc._buf = text
+        }
+        onExited: (exitCode, exitStatus) => {
+            root._insightsCleanActive = false;
+            const raw = insightsCleanProc._buf.trim();
+            insightsCleanProc._buf = "";
+            let parsed = null;
+            if (raw.length > 0) {
+                try {
+                    parsed = JSON.parse(raw);
+                } catch (e) {
+                    parsed = null;
+                }
+            }
+            if (!parsed)
+                parsed = { ok: false, error: `Cleanup exited with code ${exitCode}` };
+            const cb = root._insightsCleanCb;
+            root._insightsCleanCb = null;
+            if (cb) {
+                try {
+                    cb(parsed);
+                } catch (e) {
+                    console.warn("[FileManagerService] cleanHomeInsights callback error:", e);
+                }
+            }
+        }
+    }
+
+    Process {
+        id: contribProc
+        property string _buf: ""
+        stdout: StdioCollector {
+            onStreamFinished: contribProc._buf = text
+        }
+        onExited: (exitCode, exitStatus) => {
+            root._contribActive = false;
+            const raw = contribProc._buf.trim();
+            contribProc._buf = "";
+            let parsed = null;
+            if (raw.length > 0) {
+                try {
+                    parsed = JSON.parse(raw);
+                } catch (e) {
+                    parsed = null;
+                }
+            }
+            if (parsed && parsed.ok)
+                root.contributions = parsed;
+            const cbs = root._contribCbs.slice();
+            root._contribCbs = [];
+            for (let i = 0; i < cbs.length; i++) {
+                try {
+                    cbs[i](parsed);
+                } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: driveStatusProc
+        property string _buf: ""
+        stdout: StdioCollector {
+            onStreamFinished: driveStatusProc._buf = text
+        }
+        onExited: (exitCode, exitStatus) => {
+            root._driveStatusActive = false;
+            const raw = driveStatusProc._buf.trim();
+            driveStatusProc._buf = "";
+            let parsed = null;
+            if (raw.length > 0) {
+                try {
+                    parsed = JSON.parse(raw);
+                } catch (e) {
+                    parsed = null;
+                }
+            }
+            if (parsed && typeof parsed === "object")
+                root.googleDriveStatus = parsed;
+            const cbs = root._driveStatusCbs.slice();
+            root._driveStatusCbs = [];
+            for (let i = 0; i < cbs.length; i++) {
+                try {
+                    cbs[i](parsed);
+                } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: utilityProc
+        property string _buf: ""
+        stdout: StdioCollector {
+            onStreamFinished: utilityProc._buf = text
+        }
+        onExited: (exitCode, exitStatus) => {
+            root._utilityActive = false;
+            const raw = utilityProc._buf.trim();
+            utilityProc._buf = "";
+            let parsed = null;
+            if (raw.length > 0) {
+                try {
+                    parsed = JSON.parse(raw);
+                } catch (e) {
+                    parsed = null;
+                }
+            }
+            if (parsed && parsed.ok)
+                root.utilityInfo = parsed;
+            const cbs = root._utilityCbs.slice();
+            root._utilityCbs = [];
+            for (let i = 0; i < cbs.length; i++) {
+                try {
+                    cbs[i](parsed || { ok: false });
+                } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: cloudToggleProc
+        property string _buf: ""
+        stdout: StdioCollector {
+            onStreamFinished: cloudToggleProc._buf = text
+        }
+        onExited: (exitCode, exitStatus) => {
+            root._cloudToggleActive = false;
+            const raw = cloudToggleProc._buf.trim();
+            cloudToggleProc._buf = "";
+            let parsed = null;
+            if (raw.length > 0) {
+                try {
+                    parsed = JSON.parse(raw);
+                } catch (e) {
+                    parsed = null;
+                }
+            }
+            const cb = root._cloudToggleCb;
+            root._cloudToggleCb = null;
+            if (cb)
+                cb(parsed || { ok: false, error: `Cloud toggle exited with code ${exitCode}` });
+        }
+    }
+
+    Process {
+        id: scannerProc
+        onExited: (exitCode, exitStatus) => {
+            root._scannerActive = false;
+            const cb = root._scannerCb;
+            root._scannerCb = null;
+            if (cb)
+                cb({ ok: exitCode === 0, error: exitCode === 0 ? "" : `Scanner exited with code ${exitCode}` });
+        }
+    }
+
+    Process {
+        id: serverProc
+        onExited: (exitCode, exitStatus) => {
+            root._serverActive = false;
+            const cb = root._serverCb;
+            root._serverCb = null;
+            if (cb)
+                cb({ ok: exitCode === 0, error: exitCode === 0 ? "" : `Server dialog exited with code ${exitCode}` });
         }
     }
 

@@ -23,6 +23,7 @@ Singleton {
     // stays out of the app's heap.
     readonly property var sections: [
         "appearance", "interactions", "language", "time", "apps", "userProfile",
+        "googleDrive", // read-only: Home Cloud card shows the shell's last backup state
         "calendar", "calendarApp", "cheatsheet.timetableTodayFirst", "cheatsheet.enableTimetable",
         "clockApp", "weather.useUSCS",
         "bar.sizes", "bar.verbose", "bar.tooltips", "dock.height", "search.appearance", "background.widgets.gridStep"

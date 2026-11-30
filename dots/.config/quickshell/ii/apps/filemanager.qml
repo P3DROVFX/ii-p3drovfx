@@ -26,7 +26,9 @@ ApplicationWindow {
     id: root
 
     visible: true
-    width: Math.min(1600, Math.round((Screen.width || 1920) * 0.88))
+    // The sidebar is always open, so the bento grid needs the full desktop width.
+    // Height is intentionally unchanged from Phase 0.
+    width: Math.min(1920, Math.round((Screen.width || 1920) * 0.96))
     height: Math.min(900, Math.round((Screen.height || 1080) * 0.84))
     minimumWidth: 880
     minimumHeight: 560

@@ -24,7 +24,7 @@ Item {
 
     readonly property bool editing: root.store?.editHome ?? false
 
-    // Phase 8A + 8B implemented blocks (Phases 8C-8E add the remaining blocks seamlessly)
+    // Phase 8A + 8B + 8C + 8D + 8E: all 17 Home blocks implemented.
     readonly property var implementedIds: ({
         hero: true,
         disks: true,
@@ -32,10 +32,45 @@ Item {
         favorites: true,
         gallery: true,
         phone: true,
-        memory: true
+        memory: true,
+        types: true,
+        activity: true,
+        continue: true,
+        cleanup: true,
+        quick: true,
+        cloud: true,
+        tags: true,
+        clipboard: true,
+        trash: true,
+        contrib: true
     })
 
     property var homeMedia: null
+    property var contributions: null
+
+    function refreshContributions(): void {
+        FileManagerService.loadContributions(root.store?.trackedRepos ?? [], res => {
+            if (res && res.ok)
+                root.contributions = res;
+        });
+    }
+
+    property var homeInsights: null
+    property var utilityInfo: null
+
+    function refreshUtilityInfo(): void {
+        FileManagerService.loadUtilityInfo(JSON.stringify(root.store?.fileTags ?? {}), res => {
+            if (res && res.ok)
+                root.utilityInfo = res;
+        });
+    }
+
+    function refreshHomeInsights(): void {
+        FileManagerService.loadHomeInsights(res => {
+            if (res && res.ok)
+                root.homeInsights = res;
+        });
+    }
 
     function refreshHomeMedia(): void {
         FileManagerService.loadHomeMedia(res => {
@@ -63,7 +98,13 @@ Item {
         return "M";
     }
 
-    Component.onCompleted: root.refreshHomeMedia()
+    Component.onCompleted: {
+        root.refreshHomeMedia();
+        root.refreshHomeInsights();
+        root.refreshUtilityInfo();
+        FileManagerService.loadGoogleDriveStatus();
+        root.refreshContributions();
+    }
     Component.onDestruction: FileManagerService.releasePhoneGallery()
     readonly property var blockSpans: ({
         hero:      { S: [6, 2], M: [8, 2], L: [12, 2] },
@@ -321,7 +362,9 @@ Item {
 
                 // Fixed block keys keep delegates alive across reorders so x/y animate smoothly!
                 Repeater {
-                    model: ["hero", "disks", "recent", "favorites", "gallery", "phone", "memory"]
+                    model: ["hero", "disks", "recent", "favorites", "gallery", "phone", "memory",
+                        "types", "activity", "continue", "cleanup",
+                        "quick", "cloud", "tags", "clipboard", "trash", "contrib"]
                     delegate: Item {
                         id: blockWrap
                         required property string modelData
@@ -390,7 +433,17 @@ Item {
                                 if (blockWrap.modelData === "favorites") return compFavorites;
                                 if (blockWrap.modelData === "gallery") return compGallery;
                                 if (blockWrap.modelData === "phone") return compPhone;
-                                return compMemory;
+                                if (blockWrap.modelData === "memory") return compMemory;
+                                if (blockWrap.modelData === "types") return compTypes;
+                                if (blockWrap.modelData === "activity") return compActivity;
+                                if (blockWrap.modelData === "continue") return compContinue;
+                                if (blockWrap.modelData === "cleanup") return compCleanup;
+                                if (blockWrap.modelData === "quick") return compQuick;
+                                if (blockWrap.modelData === "cloud") return compCloud;
+                                if (blockWrap.modelData === "tags") return compTags;
+                                if (blockWrap.modelData === "clipboard") return compClipboard;
+                                if (blockWrap.modelData === "trash") return compTrash;
+                                return compContrib;
                             }
                         }
 
@@ -609,6 +662,95 @@ Item {
             blockId: "memory"
             blockSize: root.blockSizeOf("memory")
             mediaData: root.homeMedia
+        }
+    }
+    Component {
+        id: compTypes
+        HomeStorageBlocks {
+            store: root.store
+            paneIndex: root.paneIndex
+            blockId: "types"
+            insights: root.homeInsights
+        }
+    }
+    Component {
+        id: compActivity
+        HomeStorageBlocks {
+            store: root.store
+            paneIndex: root.paneIndex
+            blockId: "activity"
+            insights: root.homeInsights
+        }
+    }
+    Component {
+        id: compContinue
+        HomeStorageBlocks {
+            store: root.store
+            paneIndex: root.paneIndex
+            blockId: "continue"
+            insights: root.homeInsights
+        }
+    }
+    Component {
+        id: compCleanup
+        HomeStorageBlocks {
+            store: root.store
+            paneIndex: root.paneIndex
+            blockId: "cleanup"
+            insights: root.homeInsights
+        }
+    }
+    Component {
+        id: compQuick
+        HomeUtilityBlocks {
+            store: root.store
+            paneIndex: root.paneIndex
+            blockId: "quick"
+            utility: root.utilityInfo
+        }
+    }
+    Component {
+        id: compCloud
+        HomeUtilityBlocks {
+            store: root.store
+            paneIndex: root.paneIndex
+            blockId: "cloud"
+            utility: root.utilityInfo
+        }
+    }
+    Component {
+        id: compTags
+        HomeUtilityBlocks {
+            store: root.store
+            paneIndex: root.paneIndex
+            blockId: "tags"
+            utility: root.utilityInfo
+        }
+    }
+    Component {
+        id: compClipboard
+        HomeUtilityBlocks {
+            store: root.store
+            paneIndex: root.paneIndex
+            blockId: "clipboard"
+            utility: root.utilityInfo
+        }
+    }
+    Component {
+        id: compTrash
+        HomeUtilityBlocks {
+            store: root.store
+            paneIndex: root.paneIndex
+            blockId: "trash"
+            utility: root.utilityInfo
+        }
+    }
+    Component {
+        id: compContrib
+        HomeContribBlock {
+            store: root.store
+            paneIndex: root.paneIndex
+            contribData: root.contributions
         }
     }
 }

@@ -522,21 +522,68 @@ scripts/filemanager/
   - Logs (`qs -p apps/filemanager.qml`): **0 QML warnings, 0 errors**.
   - RAM (`/proc/<pid>/smaps_rollup`): `Home(8A+8B)` **199.1 MB PSS** (`Pss_Anon` **134.8 MB**) → `~/Downloads` **203.0 MB PSS** → `BackToHome` **216.7 MB PSS** | **Children: 0**.
 
-#### Phase 8C — Storage & System Insights (`HomeStorageBlocks.qml`, `HomeUtilityBlocks.qml`)
+#### Phase 8C — Storage & System Insights (`HomeStorageBlocks.qml`) — ✅ DONE (2026-11-29)
   8. `Types`: 60-cell (4×15) waffle chart showing real cached storage breakdown by category (Videos, Images, Documents, Audio, Archives, Code/Apps, Other) with staggered fade-in.
   9. `Activity`: 7-day (`M T W T F S S`) vertical pill bar chart of real file activity counts this week (today highlighted in `primary`).
   10. `Continue`: Real recently opened documents/media (from XDG `recently-used.xbel` / media progress where available) with progress bars.
   11. `Cleanup`: `secondary-container` card with real scannable targets (App cache `~/.cache`, Trash size, optional Duplicates scan) + harmony-colored `StyledSwitch`es + real `Clean now` action with confirmation/toast.
 
-#### Phase 8D — Utility Blocks (`HomeUtilityBlocks.qml`)
+- **Implemented files:**
+  - `scripts/filemanager/home_insights_helper.py` — One-shot stdlib backend with `overview` and `clean` actions: bounded home walk (20k files / 7 s, cross-device + dot-dir skip) for real category totals, per-day modified-file counts, verified duplicate groups, real XDG cache/Trash sizes, real `recently-used.xbel` + mpv `watch_later`/`ffprobe` playback positions; 30-min disk cache; duplicate cleanup moves verified copies to XDG Trash (reversible), cache cleanup removes real `~/.cache` entries, trash cleanup empties real XDG Trash.
+  - `apps/services/FileManagerService.qml` — Added `loadHomeInsights(cb, force)` / `cleanHomeInsights(targets, cb)`, cached `homeInsights`, and two one-shot `Process`es (0 idle children).
+  - `apps/filemanager/home/HomeStorageBlocks.qml` — The four blocks, mapped 1:1 to `Home.tsx` (28px radii, 20px padding, 46/52/48px `t-digits`, 4×15 3px-gap waffle with 8ms stagger and content-sized `shrink-0` left column / width-driven `aspect-square` cells / `flex-wrap` legend exactly as `Types()` (responsive in S/M/L), 7 pill bars with 50ms `grow-y`, 40px `FileThumb` rows with 12→20px radius morph, secondary-container switch family, 40px Clean now pill with two-step confirm). No `Repeater` on unbounded data, zero per-delegate `Canvas`/FBO/`OpacityMask`, quantized thumbs.
+  - `apps/filemanager/home/HomeView.qml` — Enabled `types`/`activity`/`continue`/`cleanup` in `implementedIds`, shared one-shot `loadHomeInsights()` fetch, four `Loader`-hosted block components; unloads 100% when leaving Home.
+- **Verification & Metrics:**
+  - Helper isolated-HOME test: real category bytes, 4 files counted on today's weekday, 2 MiB duplicate group detected; `clean ["duplicates"]` freed 2 MiB, moved one verified copy to Trash, kept one, invalidated cache: **100% PASS**.
+  - Logs (`qs -p apps/filemanager.qml` + IPC `open ~/Pictures`, `open home`, `quit`): **0 QML warnings, 0 errors**.
+  - RAM (`/proc/<pid>/smaps_rollup`): Idle Home **213.8 MB PSS** (**144.7 MB** anon) → `~/Pictures` **228.8 MB PSS** (**158.7 MB** anon) → back Home **230.2 MB PSS** → shell IPC floating launch **212.3 MB PSS** | **Children: 0** in every state, **0 processes after `quit`**.
+  - Floating (`qs -c ii ipc call filemanager open`): `floating: 1`, `size: 1440,860` — verified; Tiling (direct `qs -p`): `floating: 0` — verified (Phase 0 behavior unchanged).
+  - **Limitation:** per the operator's request, no screenshots were taken during this session, so pixel-level visual parity of the four blocks was verified by 1:1 code mapping against `Home.tsx` rather than by image diff. The `cache` and `trash` clean branches were implemented but **not executed** against the real home (only the reversible `duplicates` branch was exercised in an isolated HOME); they require an explicit user click to run.
+- **Next Phase (completed below):** **Phase 8D — Utility Blocks (`HomeUtilityBlocks.qml`: Quick, Cloud, Tags, Clipboard, TrashCard)**.
+
+#### Phase 8D — Utility Blocks (`HomeUtilityBlocks.qml`) — ✅ DONE (2026-11-29)
   12. `Quick`: 6 expressive tiles (`24px` → `40px` hover radius, circular icon → `14px` rounded square) wired to real actions (Scan/Phone, Connect server dialog, Downloads/Extract, Send to phone, Open Terminal, Back up).
-  13. `Cloud`: `blue-container` card wired to real `rclone`/GVFS cloud mount status with pause/resume sync toggle (or setup prompt if no cloud remote configured).
+  13. `Cloud`: `blue-container` card showing the **shell's Google Drive Backup service last state** (rclone via `scripts/gdrive`), read through `googleDriveBackup` IPC `status()` plus the read-only `Config.options.googleDrive` snapshot; every control opens Settings directly at `widgets/GoogleDriveBackupConfig.qml`.
   14. `Tags`: Dashed chips with real per-tag file counts; clicking filters/navigates to tagged files + `New` tag action.
   15. `Clipboard`: Notched ticket card (`amber-container` with semicircular side notches + dashed divider) reflecting real internal/system file clipboard + Clear button.
   16. `TrashCard`: Real trash count (`56px` digits), total size, and direct `Empty` button (`error-container`).
 
-#### Phase 8E — GitHub Contributions Home Block (`HomeContribBlock.qml`)
+- **Implemented files:**
+  - `scripts/filemanager/home_insights_helper.py` — Added `utility` (real XDG Trash size, real rclone sync PIDs with `T`-state pause detection, real `fuse.rclone`/GVFS cloud mounts, real binary capabilities, verified per-tag counts from a real path map) and `cloud-toggle` (real `SIGSTOP`/`SIGCONT` on detected rclone sync PIDs, honest error when none).
+  - `apps/services/FileManagerService.qml` — Added `loadUtilityInfo`, `loadGoogleDriveStatus` (one-shot `qs -c ii ipc call googleDriveBackup status`) and `openGoogleDriveSettings` (`settings openSubPage tasksAccounts widgets/GoogleDriveBackupConfig.qml`), plus `launchScanner`, `openServerDialog`, `openTerminalWithCommand`; all one-shot (0 idle children).
+  - `apps/filemanager/home/HomeUtilityBlocks.qml` — Five blocks mounted one at a time, mapped 1:1 to `Home.tsx` with responsive behavior: Quick shows **6 tiles at ≥672px** (prototype `@2xl` container query) and **4 below**; Cloud display type **24px → 30px at ≥384px** (`@sm`); Tags chips wrap via `Flow`; Clipboard notches + dashed divider; TrashCard 56px digits. All hues/labels bound to `FileManagerStyle`/`Translation.tr`.
+  - `apps/filemanager/home/HomeView.qml` — Enabled `quick`/`cloud`/`tags`/`clipboard`/`trash`, shared `loadUtilityInfo()` and `loadGoogleDriveStatus()` fetches, five lazy `Loader` components.
+  - `apps/modules/common/Config.qml` — Added read-only `googleDrive` section (last sync time/status, usage/quota, enabled) to the app snapshot; no writes from the app.
+  - `apps/filemanager.qml` + `GlobalStates.qml` — Window **width only** widened to `min(1920, 0.96·screenW)`; height stays at the Phase 0 `min(900, 0.84·screenH)`. Shell floating launch rule now `[float; center; size 1800 860]` so the always-open sidebar leaves room for the 12-column bento grid.
+  - **Layout fixes:** TrashCard shrinks its 56px digits to 40px and turns `Empty` into a 40px icon-only pill below 440px card width, with `Layout.minimumWidth: 0` + elided labels — no overlap beside the open sidebar in S. The Cloud and TrashCard page-opening buttons have **transparent hover backgrounds**; their hover feedback is scale-only (`visualScale` 1.02, gated on `reducedMotion`).
+  - `apps/filemanager/FileManagerStore.qml` + `apps/filemanager/views/FolderView.qml` — Real `tag:<name>` virtual location: `isVirtual`, `locationLabel`, and a virtualized list of real tagged paths; New tag writes real tags to `fileTags` via `addTag()`.
+  - `apps/filemanager/FileManagerStyle.qml` — Added harmonized `colOnBlue` pair for the blue-family sync switch.
+- **Verification & Metrics:**
+  - Helper isolated tests: real tag counts from existing paths (stale paths ignored), real trash bytes, real capabilities, honest `cloud-toggle` error with no rclone process: **100% PASS**.
+  - Logs (`qs -p apps/filemanager.qml` + IPC `open tag:Work`, `open ~/Pictures`, `quit`): **0 QML warnings, 0 errors**.
+  - RAM: idle Home **219.7 MB PSS** (**160.5 MB** anon) → `~/Pictures` **213.8 MB PSS** (**154.6 MB** anon) | **Children: 0**, clean exit.
+  - Cloud backend verified against the live shell service (`googleDriveBackup status` reported `configured: true, syncing: true, progress: 1`), and `settings openSubPage tasksAccounts widgets/GoogleDriveBackupConfig.qml` opened the real Settings window.
+  - **Limitation:** no screenshots were taken (per operator request), so pixel parity was verified by 1:1 CSS mapping rather than image diff.
+- **Next Phase (completed below):** **Phase 8E — GitHub Contributions Home Block (`HomeContribBlock.qml`)**.
+
+#### Phase 8E — GitHub Contributions Home Block (`HomeContribBlock.qml`) — ✅ DONE (2026-11-30)
   17. `Contributions`: 53-week GitHub-style heatmap (`GH` 5-level intensity scale, responsive week count trimmed to card width, month labels, `Mon/Wed/Fri` row labels, today's cell highlighted + live-incremented on local commits, floating hover tooltip with date & count, `Current streak` / `Longest streak` / `Repositories` stat pills, Less→More legend). Data fetched from real `gh api graphql` contribution calendar (cached on disk for 30 min) with local git commit fallback when offline.
+
+- **Implemented files:**
+  - `scripts/filemanager/contrib_helper.py` — One-shot backend: real `gh api graphql` calendar flattened to 371 days ending today, 30-min `~/.cache/ii-filemanager/gh-contrib-cache.json`, real `git log` fallback across tracked repos (bounded author/date), today's real local commits incrementing cached data, computed total/current/longest streaks, honest empty result when both sources fail.
+  - `apps/services/FileManagerService.qml` — `loadContributions(repos, cb)` + one-shot `Process`, cached `contributions`.
+  - `apps/filemanager/home/HomeContribBlock.qml` — 1:1 `Home.tsx:Contributions`: `LABEL_W=30`, `STEP=clamp(12..19,(w-30)/53)`, `CELL=STEP-(>15?4:3)`, `weeks=clamp(10..53,(w-30)/STEP)`, month labels, Mon/Wed/Fri column, 371-cell grid with 9ms/stagger fade, today's inset ring (soft backing fill, no `border.width`), floating tooltip, `@xl` (576px) stat pills with 16/5 asymmetric radii, Less→More legend, repo navigation from header/footer buttons.
+  - `apps/filemanager/FileManagerStyle.qml` — `ghColors` uses the **exact GitHub data-viz greens** from `Home.tsx:GH[]` (`#0e4429`, `#006d32`, `#26a641`, `#39d353`) for levels 1–4, with level 0 bound to the live theme surface; `ghLevel(count, maxCount)` maps the **real observed maximum** into four equal intensity bands instead of the prototype's fixed 4/7/10 mock thresholds. The helper emits `maxCount` (real 80 on this account: ≤20 → level 1, ≤40 → 2, ≤60 → 3, >60 → 4; measured distribution 113 empty / 214 / 36 / 4 / 4 days).
+  - `apps/filemanager/home/HomeView.qml` — Enabled the 17th/last block, shared `loadContributions()` fetch on Home mount, lazy `Loader` component; Home unloads completely when leaving.
+- **Verification & Metrics:**
+  - Helper live GitHub test: `source=github`, `login=P3DROVFX`, 371 days, total 2942, longest streak 67 — real data.
+  - Runtime fixes: (1) the block originally read `root.contribData` while its own id is `card`, so `root` resolved to the enclosing `HomeView` and every derived property stayed at zero — after switching to `card.contribData`, the mounted block reports `available=true`, `total=2942`, `days=371`; (2) the heatmap container had `bottom`/`topMargin` but **no `anchors.top`**, so it collapsed to the card bottom and the grid was clipped — adding `anchors.top: parent.top` places the grid right under the header (measured: card 312px, heat area y=96, grid y=112); (3) the QML `Grid` used `flow: Grid.LeftToRight`, which fills row-major while the prototype's `grid-flow-col` is column-major — switching to `Grid.TopToBottom` makes delegates fill each 7-day column top-to-bottom (verified positions: indexes 0–6 at x=0,y=0…72, index 7 at x=12,y=0). All verified through a temporary IPC probe, removed afterwards.
+  - Offline/cache tests: `gh` stub failure with empty cache → `source=git-local`, 371 days, total 2200 across 1 real repo; with cache → `source=cache`, total 2942 — **100% PASS**.
+  - Logs (`qs -p apps/filemanager.qml` + IPC `open repos`, `quit`): **0 QML warnings, 0 errors**.
+  - RAM: idle Home **244.7 MB PSS** (**176.4 MB** anon) → `repos` **236.2 MB PSS** (**167.8 MB** anon) | **Children: 0**, clean exit.
+  - **Limitation:** no screenshots were taken (per operator request), so pixel parity was verified by 1:1 CSS mapping rather than image diff.
+- **Phase 8 complete:** all 17 bento blocks render real data, reorder/resize/hide smoothly, persist, and unload completely when navigating away from `Home`.
+- **Next Phase:** **Phase 9 — Git & GitHub Integration**.
 
 **Exit Criteria:** All 17 blocks render with real data, reorder/resize/hide smoothly, persist across restarts, and **unload completely** when navigating away from `Home`.
 

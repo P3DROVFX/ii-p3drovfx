@@ -254,6 +254,27 @@ FocusScope {
             if (keepScroll) root._restoreScroll(savedY);
             return;
         }
+        if (target.startsWith("tag:")) {
+            root.loading = false;
+            root.dirInfo = null;
+            const tag = target.slice(4);
+            const map = root.store?.fileTags ?? {};
+            const out = [];
+            for (const p in map) {
+                const tags = Array.isArray(map[p]) ? map[p] : [];
+                if (tags.indexOf(tag) < 0)
+                    continue;
+                const slash = p.lastIndexOf("/");
+                out.push({
+                    path: p,
+                    name: slash >= 0 ? p.slice(slash + 1) : p,
+                    isDir: false, size: 0, mtime: 0, kind: "text", ext: ""
+                });
+            }
+            root.rawItems = out;
+            if (keepScroll) root._restoreScroll(savedY);
+            return;
+        }
         if (!root.canWrite) {
             root.loading = false;
             root.rawItems = [];

@@ -69,6 +69,7 @@ Singleton {
     // ── Harmonized semantic hues (adapt live to light/dark + matugen) ───
     // Derived from the active primary/container lightness so contrast holds in every scheme.
     readonly property color colBlue: ColorUtils.colorWithHueOf(colPrimary, "#4a8cff")
+    readonly property color colOnBlue: ColorUtils.colorWithHueOf(colOnPrimary, "#4a8cff")
     readonly property color colBlueContainer: ColorUtils.colorWithHueOf(colPrimaryContainer, "#4a8cff")
     readonly property color colOnBlueContainer: ColorUtils.colorWithHueOf(colOnPrimaryContainer, "#4a8cff")
 
@@ -83,6 +84,33 @@ Singleton {
     readonly property color colViolet: ColorUtils.colorWithHueOf(colPrimary, "#9370ff")
     readonly property color colVioletContainer: ColorUtils.colorWithHueOf(colPrimaryContainer, "#9370ff")
     readonly property color colOnVioletContainer: ColorUtils.colorWithHueOf(colOnPrimaryContainer, "#9370ff")
+
+    // GitHub contribution heatmap — exact GH[data-viz] greens from Home.tsx:GH[].
+    // These are the prototype's dedicated data-visualisation palette (literal in
+    // Home.tsx, not CSS variables), so they stay exact; the empty level follows
+    // the live theme. All binding still happens here, never in individual views.
+    readonly property var ghColors: [
+        colSurfaceHighest, // level 0 — theme surface
+        "#0e4429",         // level 1
+        "#006d32",         // level 2
+        "#26a641",         // level 3
+        "#39d353"          // level 4
+    ]
+
+    // GitHub's intensity is relative to the real maximum of the calendar, not
+    // to the prototype's fixed mock thresholds (4/7/10). The observed range is
+    // split into four equal bands, so a calendar with a max of 80 maps 1→dark
+    // green and 80→bright green instead of saturating every non-zero day.
+    function ghLevel(count: int, maxCount: int): int {
+        const n = Math.max(0, Number(count || 0));
+        if (n <= 0) return 0;
+        const m = Math.max(1, Number(maxCount || 0));
+        const ratio = n / m;
+        if (ratio <= 0.25) return 1;
+        if (ratio <= 0.50) return 2;
+        if (ratio <= 0.75) return 3;
+        return 4;
+    }
 
     function hueTokens(name: string): var {
         switch (name) {
