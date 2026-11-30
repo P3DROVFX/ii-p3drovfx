@@ -308,9 +308,10 @@ Rectangle {
                 }
 
                 // Real filesystem path segments
-                RowLayout {
+                Row {
                     visible: !root.breadcrumbEditing && !root.isVirtual
-                    Layout.maximumWidth: Math.max(80, breadcrumbBox.width - 52)
+                    width: Math.min(implicitWidth, Math.max(80, breadcrumbBox.width - 52))
+                    Layout.fillWidth: false
                     spacing: 0
                     clip: true
 
