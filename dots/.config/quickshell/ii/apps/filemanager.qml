@@ -37,6 +37,7 @@ ApplicationWindow {
 
     onClosing: {
         TransferService.shutdown();
+        GitService.shutdown();
         FileManagerService.releasePhoneGallery();
         Qt.quit();
     }

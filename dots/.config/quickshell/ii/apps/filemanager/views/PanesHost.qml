@@ -7,6 +7,7 @@ import qs.modules.common
 import qs.modules.common.widgets
 import ".."
 import "../home"
+import "../repos"
 
 /**
  * Dual side-by-side split-pane host matching Expressive File Manager's Panes.tsx.
@@ -254,37 +255,14 @@ Item {
                             }
                         }
 
-                        // Placeholder for Repos (implemented in Phase 9)
-                        ColumnLayout {
-                            visible: paneBox.loc === "repos"
-                            anchors.centerIn: parent
-                            spacing: 14
-
-                            MaterialShapeWrappedMaterialSymbol {
-                                Layout.alignment: Qt.AlignHCenter
-                                shape: MaterialShape.Shape.Flower
-                                text: root.store.locationIcon(paneBox.loc)
-                                iconSize: 44
-                                padding: 24
-                                color: FileManagerStyle.colPrimaryContainer
-                                colSymbol: FileManagerStyle.colOnPrimaryContainer
-                            }
-
-                            StyledText {
-                                Layout.alignment: Qt.AlignHCenter
-                                text: Translation.tr(root.store.locationLabel(paneBox.loc))
-                                font.family: FileManagerStyle.fontTitle
-                                font.pixelSize: 32
-                                font.variableAxes: FileManagerStyle.axesDisplay
-                                color: FileManagerStyle.colOnSurface
-                            }
-
-                            StyledText {
-                                Layout.alignment: Qt.AlignHCenter
-                                text: paneBox.loc
-                                font.pixelSize: 13
-                                font.variableAxes: FileManagerStyle.axesCondensed
-                                color: FileManagerStyle.colSubtext
+                        Loader {
+                            id: reposLoader
+                            anchors.fill: parent
+                            active: paneBox.loc === "repos"
+                            sourceComponent: ReposView {
+                                store: root.store
+                                menuHost: root.menuHost
+                                paneIndex: paneBox.index
                             }
                         }
                     }
