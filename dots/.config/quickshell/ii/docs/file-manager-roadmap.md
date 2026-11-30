@@ -497,23 +497,30 @@ scripts/filemanager/
 
 **Goal:** Build the customizable 12-column dense bento `HomeView` (`Home.tsx`) in modular sub-batches, backed 100% by real system data.
 
-#### Phase 8A — Bento Grid Engine, Edit Mode & Core Blocks
-- **`HomeView.qml`:**
-  - 12-column responsive dense grid (`150px` row unit) placing each block according to its `SPANS[id][size]` (`S`/`M`/`L`) with smooth animated reflow on reorder/resize.
-  - **Edit Mode Sticky Banner:** `"Editing home"`, `Reset`, `Done`.
-  - Per-block hover drag handle + Edit Mode dashed outline + floating control pill (`S`/`M`/`L` size pills, `‹`/`›` nudge buttons, Hide eye button).
-  - **Hidden Cards Recovery Bar** at bottom with `+ <CardName>` chips.
-  - Layout persisted in `${Directories.appsState}/filemanager.json`.
-- **Core Blocks (`HomeHeroBlock.qml`, `HomeStorageBlocks.qml`):**
-  1. `Hero`: `cookie12` + `clover8` clipped ornaments, time-of-day greeting with real OS username (`$USER` / GECOS), live date, real summary (free space on internal disks, new phone files, active transfers), global search form (`Ctrl+K`), quick nav pills (Downloads/Pictures/Projects), Customize Home button.
-  2. `Disks`: Grid of `84px` `M3EWavyProgressRing`s for real connected drives/devices (amber >65%, primary otherwise) with free space.
-  3. `Recent`: Clock-digit (`22px` `t-digits`) vertical timeline of real recently modified/used files.
-  4. `Favorites`: Negative-space colored tiles (`22px` → `34px` hover radius morph) for real starred items.
+#### Phase 8A — Bento Grid Engine, Edit Mode & Core Blocks — ✅ DONE (2026-11-29)
+- **Implemented files:**
+  - `apps/filemanager/home/HomeView.qml` — 12-column responsive dense bento grid (`150px` row unit, `12px` gap, collapsing gracefully to 6 cols in narrow split panes) with smooth spatial `x`/`y`/`width`/`height` reflow animations, Edit Mode sticky banner (`Editing home`, `Reset`, `Done`), per-block drag handle with drag-to-reorder, dashed edit outlines, top-right floating control pill (`S`/`M`/`L` size pills, `‹`/`›` nudge, Hide eye), and bottom Hidden Cards Recovery Bar (`M3EChip`s). Hosted inside a lazy `Loader` in `PanesHost.qml` so navigating away from Home unloads 100% of its tree.
+  - `apps/filemanager/FileManagerStore.qml` — Added persisted `setEditHome`, `sizeBlock`, `hideBlock`, `moveBlock`, `nudgeBlock`, and `resetHomeBlocks` mutations saved atomically to `${Directories.appsState}/filemanager.json`.
+  - `apps/filemanager/home/HomeHeroBlock.qml` — `Cookie12Sided` + `Clover8Leaf` ornaments, live date, time-of-day greeting with real OS `$USER`, real free disk space + starred + active transfers summary, working global search form, quick nav pills (`Downloads`/`Pictures`/`Projects`), and `Customize home` button.
+  - `apps/filemanager/home/HomeDisksBlock.qml` — Real connected drives/devices grid with `82×82` `M3EWavyProgressRing`s (`amber` >65%, `primary` otherwise) and free space.
+  - `apps/filemanager/home/HomeRecentBlock.qml` — Real recently used files vertical timeline with `20px` Google Sans Flex clock digits, hue timeline dots, and `FileThumb`s.
+  - `apps/filemanager/home/HomeFavoritesBlock.qml` — Negative-space colored tiles (`22px` → `34px` hover radius morph) for real `starredPaths` with clean empty state.
+- **Verification & Metrics:**
+  - Logs (`qs -p apps/filemanager.qml`): **0 QML warnings, 0 errors**.
+  - RAM (`/proc/<pid>/smaps_rollup`): `Home(Bento)` **154.7 MB PSS** → `~/Downloads` (Home unloaded) **182.3 MB PSS** → `BackToHome` **187.6 MB PSS** | **Children: 0**.
 
-#### Phase 8B — Media & Phone Blocks (`HomeMediaBlocks.qml`)
-  5. `Gallery`: M3E multi-browse hover-expanding photo carousel (6 recent real images from `Pictures`, smooth `flexGrow`-style width redistribution on hover, bottom gradient caption on focused photo, quantized thumbnails).
-  6. `Phone`: Device bezel frame showing real files received from phone (via `iiLink` / KDE Connect / `Downloads/Received` or MTP device) + live battery/Wi-Fi badge + `Open folder` & `Browse device` buttons (clean disconnected state if no phone paired).
-  7. `Memory`: Full-bleed photo card with `cookie9`-clipped secondary photo from real past-year photos in `Pictures` (matched by EXIF/mtime date; gracefully picks a real album/trip folder if no exact 1-year match exists).
+#### Phase 8B — Media & Phone Blocks (`HomeMediaBlocks.qml`) — ✅ DONE (2026-11-29)
+  5. `Gallery`: M3E multi-browse hover-expanding photo carousel (4–6 recent real images from `Pictures`, smooth `x`/`width` spatial redistribution on hover, bottom gradient caption on focused photo, quantized `320×320` thumbnails).
+  6. `Phone`: Device bezel frame showing real paired/connected phone status & received files (via `org.kde.kdeconnect` DBus, `iiLink` `peers.json`/`incoming`, `Downloads/Received`, `Pictures/Phone`, or GVFS MTP) + live Wi-Fi/battery badge + `Open folder` & `Browse device` (on-demand KDE Connect SFTP mount) buttons (honest offline/disconnected state when unreachable or unpaired).
+  7. `Memory`: Full-bleed photo card with `Cookie9Sided`-clipped secondary photo (`MaskMultiEffect`) from real past-year or album photos in `Pictures` (with honest empty state when `Pictures` has no images).
+- **Implemented files:**
+  - `scripts/filemanager/home_media_helper.py` — One-shot Python helper querying real `XDG_PICTURES_DIR`, KDE Connect DBus, `iiLink` peers/incoming, GVFS MTP mounts, and on-demand SFTP mounting (`0` idle children).
+  - `apps/services/FileManagerService.qml` — Added `loadHomeMedia(cb)` and `mountPhoneSftp(deviceId, cb)` with one-shot `Process` lifecycle (`_homeMediaActive` / `_sftpMountActive` guards).
+  - `apps/filemanager/home/HomeMediaBlocks.qml` — `Gallery`, `Phone`, and `Memory` blocks (lazily mounted per blockId via `Loader`).
+  - `apps/filemanager/home/HomeView.qml` — Enabled `gallery`, `phone`, and `memory` in `implementedIds` and shared a single `loadHomeMedia()` fetch across the three blocks.
+- **Verification & Metrics:**
+  - Logs (`qs -p apps/filemanager.qml`): **0 QML warnings, 0 errors**.
+  - RAM (`/proc/<pid>/smaps_rollup`): `Home(8A+8B)` **199.1 MB PSS** (`Pss_Anon` **134.8 MB**) → `~/Downloads` **203.0 MB PSS** → `BackToHome` **216.7 MB PSS** | **Children: 0**.
 
 #### Phase 8C — Storage & System Insights (`HomeStorageBlocks.qml`, `HomeUtilityBlocks.qml`)
   8. `Types`: 60-cell (4×15) waffle chart showing real cached storage breakdown by category (Videos, Images, Documents, Audio, Archives, Code/Apps, Other) with staggered fade-in.

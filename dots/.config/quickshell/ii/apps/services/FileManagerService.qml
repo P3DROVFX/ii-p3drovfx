@@ -25,13 +25,71 @@ Singleton {
     readonly property string helperPyPath: `${Directories.scriptPath}/filemanager/fs_helper.py`
     readonly property string buildScriptPath: `${Directories.scriptPath}/filemanager/build_helper.sh`
     readonly property string thumbScriptPath: `${Directories.scriptPath}/filemanager/thumb_helper.py`
+    readonly property string homeMediaScriptPath: `${Directories.scriptPath}/filemanager/home_media_helper.py`
 
     // ── Cached disk thumbnail map (path -> cached 320px jpg path) ───────
     property var thumbMap: ({})
     property int thumbRev: 0
     property var _thumbPending: []
     property var _thumbInFlight: ({})
+    property bool _thumbActive: false
+    property var _homeMediaCbs: []
+    property bool _homeMediaActive: false
+    property var _sftpMountCb: null
+    property bool _sftpMountActive: false
+    property var _phoneOnlyCb: null
+    property bool _phoneOnlyActive: false
+    property var _phoneSaveCb: null
+    property bool _phoneSaveActive: false
 
+    function loadHomeMedia(cb): void {
+        if (cb)
+            root._homeMediaCbs.push(cb);
+        if (root._homeMediaActive || homeMediaProc.running)
+            return;
+        root._homeMediaActive = true;
+        homeMediaProc.command = ["python3", root.homeMediaScriptPath];
+        homeMediaProc.running = true;
+    }
+
+    function mountPhoneSftp(deviceId: string, cb): void {
+        if (root._sftpMountActive || sftpMountProc.running)
+            return;
+        root._sftpMountActive = true;
+        root._sftpMountCb = cb || null;
+        sftpMountProc.command = ["python3", root.homeMediaScriptPath, "--action", "mount-sftp", "--device-id", String(deviceId ?? "")];
+        sftpMountProc.running = true;
+    }
+    function loadPhoneOnly(cb): void {
+        if (root._phoneOnlyActive || phoneOnlyProc.running)
+            return;
+        root._phoneOnlyActive = true;
+        root._phoneOnlyCb = cb || null;
+        phoneOnlyProc.command = ["python3", root.homeMediaScriptPath, "--action", "phone-only"];
+        phoneOnlyProc.running = true;
+    }
+
+    function mountIiLinkFiles(cb): void {
+        if (root._sftpMountActive || sftpMountProc.running)
+            return;
+        root._sftpMountActive = true;
+        root._sftpMountCb = cb || null;
+        sftpMountProc.command = ["python3", root.homeMediaScriptPath, "--action", "mount-iilink"];
+        sftpMountProc.running = true;
+    }
+
+    function savePhoneMedia(itemId: string, cb): void {
+        if (root._phoneSaveActive || phoneSaveProc.running)
+            return;
+        root._phoneSaveActive = true;
+        root._phoneSaveCb = cb || null;
+        phoneSaveProc.command = ["python3", root.homeMediaScriptPath, "--action", "save-phone-item", "--item-id", String(itemId ?? "")];
+        phoneSaveProc.running = true;
+    }
+
+    function releasePhoneGallery(): void {
+        Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "phoneGallery", "watchRecents", "false"]);
+    }
     function thumbFor(path: string): string {
         return String(root.thumbMap[String(path ?? "")] ?? "");
     }
@@ -66,8 +124,9 @@ Singleton {
     }
 
     function _pumpThumbs(): void {
-        if (thumbProc.running || root._thumbPending.length === 0)
+        if (root._thumbActive || thumbProc.running || root._thumbPending.length === 0)
             return;
+        root._thumbActive = true;
         const chunk = root._thumbPending.shift();
         thumbProc.command = ["python3", root.thumbScriptPath, "--items-json", JSON.stringify(chunk), "--size", "320"];
         thumbProc.running = true;
@@ -117,16 +176,17 @@ Singleton {
         root._queue.push({
             args: args,
             cb: cb || null,
-            usedCpp: root.helperReady,
+            usedCpp: false,
             allowFallback: allowFallback !== false
         });
         root._pumpQueue();
     }
 
     function _pumpQueue(): void {
-        if (workerProc.running || root._queue.length === 0)
+        if (root._activeJob !== null || workerProc.running || root._queue.length === 0)
             return;
         const job = root._queue.shift();
+        job.usedCpp = job.allowFallback && root.helperReady;
         root._activeJob = job;
         const cmd = job.usedCpp
             ? [root.helperBinPath].concat(job.args)
@@ -401,6 +461,7 @@ Singleton {
             onStreamFinished: thumbProc._buf = text
         }
         onExited: (exitCode, exitStatus) => {
+            root._thumbActive = false;
             const raw = thumbProc._buf.trim();
             thumbProc._buf = "";
             if (exitCode === 0 && raw.length > 0) {
@@ -414,6 +475,126 @@ Singleton {
                 } catch (e) {}
             }
             root._pumpThumbs();
+        }
+    }
+
+    Process {
+        id: homeMediaProc
+        property string _buf: ""
+        stdout: StdioCollector {
+            onStreamFinished: homeMediaProc._buf = text
+        }
+        onExited: (exitCode, exitStatus) => {
+            root._homeMediaActive = false;
+            const raw = homeMediaProc._buf.trim();
+            homeMediaProc._buf = "";
+            let parsed = null;
+            if (exitCode === 0 && raw.length > 0) {
+                try {
+                    parsed = JSON.parse(raw);
+                } catch (e) {
+                    parsed = null;
+                }
+            }
+            if (!parsed)
+                parsed = { ok: false, error: "Home media helper failed" };
+            const cbs = root._homeMediaCbs.slice();
+            root._homeMediaCbs = [];
+            for (let i = 0; i < cbs.length; i++) {
+                try {
+                    cbs[i](parsed);
+                } catch (e) {
+                    console.warn("[FileManagerService] homeMedia callback error:", e);
+                }
+            }
+        }
+    }
+
+    Process {
+        id: sftpMountProc
+        property string _buf: ""
+        stdout: StdioCollector {
+            onStreamFinished: sftpMountProc._buf = text
+        }
+        onExited: (exitCode, exitStatus) => {
+            root._sftpMountActive = false;
+            const raw = sftpMountProc._buf.trim();
+            sftpMountProc._buf = "";
+            let parsed = null;
+            if (raw.length > 0) {
+                try {
+                    parsed = JSON.parse(raw);
+                } catch (e) {
+                    parsed = null;
+                }
+            }
+            if (!parsed)
+                parsed = { ok: false, error: `SFTP mount exited with code ${exitCode}` };
+            const cb = root._sftpMountCb;
+            root._sftpMountCb = null;
+            if (cb) {
+                try {
+                    cb(parsed);
+                } catch (e) {
+                    console.warn("[FileManagerService] sftpMount callback error:", e);
+                }
+            }
+        }
+    }
+
+    Process {
+        id: phoneOnlyProc
+        property string _buf: ""
+        stdout: StdioCollector {
+            onStreamFinished: phoneOnlyProc._buf = text
+        }
+        onExited: (exitCode, exitStatus) => {
+            root._phoneOnlyActive = false;
+            const raw = phoneOnlyProc._buf.trim();
+            phoneOnlyProc._buf = "";
+            let parsed = null;
+            if (exitCode === 0 && raw.length > 0) {
+                try {
+                    parsed = JSON.parse(raw);
+                } catch (e) {
+                    parsed = null;
+                }
+            }
+            const cb = root._phoneOnlyCb;
+            root._phoneOnlyCb = null;
+            if (cb) {
+                try {
+                    cb(parsed || { ok: false });
+                } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: phoneSaveProc
+        property string _buf: ""
+        stdout: StdioCollector {
+            onStreamFinished: phoneSaveProc._buf = text
+        }
+        onExited: (exitCode, exitStatus) => {
+            root._phoneSaveActive = false;
+            const raw = phoneSaveProc._buf.trim();
+            phoneSaveProc._buf = "";
+            let parsed = null;
+            if (raw.length > 0) {
+                try {
+                    parsed = JSON.parse(raw);
+                } catch (e) {
+                    parsed = null;
+                }
+            }
+            const cb = root._phoneSaveCb;
+            root._phoneSaveCb = null;
+            if (cb) {
+                try {
+                    cb(parsed || { ok: false, error: `Save exited with code ${exitCode}` });
+                } catch (e) {}
+            }
         }
     }
 

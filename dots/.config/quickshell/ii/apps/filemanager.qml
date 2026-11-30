@@ -35,6 +35,7 @@ ApplicationWindow {
 
     onClosing: {
         TransferService.shutdown();
+        FileManagerService.releasePhoneGallery();
         Qt.quit();
     }
 
@@ -173,6 +174,7 @@ ApplicationWindow {
 
         function quit(): void {
             TransferService.shutdown();
+            FileManagerService.releasePhoneGallery();
             Qt.quit();
         }
     }

@@ -921,9 +921,10 @@ Singleton {
     // ── Standalone Gallery app IPC bridge ───────────────────────────────
     // Lets apps/gallery.qml browse the phone gallery, download items, and send
     // PC files to the phone without booting IiLinkService in the app process.
+    property bool _ipcRecentsWatch: false
+
     IpcHandler {
         target: "phoneGallery"
-
         function status(): string {
             const dev = root.activeDev;
             const peer = IiLinkService.peers.find(p => String(p.id) === dev) ?? null;
@@ -941,6 +942,7 @@ Singleton {
                 album: root.album,
                 albums: root.albums,
                 items: root.items,
+                recents: root.recents,
                 totalCount: root.totalCount,
                 more: root.more,
                 loading: root.loading,
@@ -965,6 +967,24 @@ Singleton {
 
         function close(): void {
             root.close();
+        }
+        function watchRecents(on: bool): void {
+            const want = !!on;
+            if (want === root._ipcRecentsWatch)
+                return;
+            root._ipcRecentsWatch = want;
+            root.watchRecents(want);
+        }
+
+        function mountFiles(): string {
+            const dev = root.activeDev;
+            if (dev === "")
+                return "no_phone";
+            const existing = IiLinkService.filesMounts[dev];
+            if (existing)
+                return String(existing.dir ?? "");
+            const ok = IiLinkService.mountPhoneFiles(dev, null);
+            return ok ? "mounting" : "unavailable";
         }
 
         function refresh(): string {

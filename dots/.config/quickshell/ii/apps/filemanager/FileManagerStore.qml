@@ -476,6 +476,77 @@ QtObject {
         store.scheduleSave();
     }
 
+    function setEditHome(on: bool): void {
+        store.editHome = !!on;
+    }
+
+    function sizeBlock(blockId: string, newSize: string): void {
+        const list = store.homeBlocks ?? [];
+        const next = [];
+        for (let i = 0; i < list.length; i++) {
+            const b = list[i];
+            next.push(b.id === blockId ? Object.assign({}, b, { size: newSize }) : b);
+        }
+        store.homeBlocks = next;
+        store.scheduleSave();
+    }
+
+    function hideBlock(blockId: string, hidden: bool): void {
+        const list = store.homeBlocks ?? [];
+        const next = [];
+        for (let i = 0; i < list.length; i++) {
+            const b = list[i];
+            next.push(b.id === blockId ? Object.assign({}, b, { hidden: !!hidden }) : b);
+        }
+        store.homeBlocks = next;
+        store.scheduleSave();
+    }
+
+    function moveBlock(fromId: string, toId: string): void {
+        if (!fromId || !toId || fromId === toId)
+            return;
+        const list = (store.homeBlocks ?? []).slice();
+        let fi = -1, ti = -1;
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id === fromId) fi = i;
+            if (list[i].id === toId) ti = i;
+        }
+        if (fi < 0 || ti < 0 || fi === ti)
+            return;
+        const item = list.splice(fi, 1)[0];
+        list.splice(ti, 0, item);
+        store.homeBlocks = list;
+        store.scheduleSave();
+    }
+
+    function nudgeBlock(blockId: string, delta: int): void {
+        const list = (store.homeBlocks ?? []).slice();
+        const visIdx = [];
+        for (let i = 0; i < list.length; i++) {
+            if (!list[i].hidden)
+                visIdx.push(i);
+        }
+        let pos = -1;
+        for (let i = 0; i < visIdx.length; i++) {
+            if (list[visIdx[i]].id === blockId) { pos = i; break; }
+        }
+        const targetPos = pos + delta;
+        if (pos < 0 || targetPos < 0 || targetPos >= visIdx.length)
+            return;
+        const a = visIdx[pos];
+        const b = visIdx[targetPos];
+        const tmp = list[a];
+        list[a] = list[b];
+        list[b] = tmp;
+        store.homeBlocks = list;
+        store.scheduleSave();
+    }
+
+    function resetHomeBlocks(): void {
+        store.homeBlocks = store.defaultHomeBlocks();
+        store.scheduleSave();
+    }
+
     function setShowHidden(show: bool): void {
         if (store.showHidden === show)
             return;
