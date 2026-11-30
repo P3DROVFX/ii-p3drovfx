@@ -403,9 +403,9 @@ Rectangle {
                     description: HealthService.qtHookBusy ? Translation.tr("Waiting for the password…")
                         : HealthService.qtHookError === "cancelled" ? Translation.tr("The password prompt was dismissed; nothing changed.")
                         : HealthService.qtHookError.length > 0 ? Translation.tr("It did not work: %1").arg(HealthService.qtHookError)
-                        : HealthService.qtHookStatus === "installed" ? Translation.tr("A pacman hook checks Quickshell after every Qt update and says so in the update and on screen.")
+                        : HealthService.qtHookStatus === "installed" ? Translation.tr("A pacman hook checks Quickshell after every Qt update, says so in the update and offers the rebuild on screen.")
                         : HealthService.qtHookStatus === "outdated" ? Translation.tr("The pacman hook is from an older version of ii.")
-                        : Translation.tr("Recommended. A pacman hook would say so during the update itself, while the shell still runs.")
+                        : Translation.tr("Recommended. A pacman hook would say so during the update itself and offer the rebuild, while the shell still runs.")
                     ClockButton {
                         enabled: !HealthService.qtHookBusy
                         label: HealthService.qtHookStatus === "installed" ? Translation.tr("Remove")

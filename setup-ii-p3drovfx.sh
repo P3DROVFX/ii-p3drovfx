@@ -1701,8 +1701,8 @@ plan_helper_rebuild() {
 
 # offer_qt_hook <target_dir> — offer the pacman hook that says, during the update
 # itself, when a Qt update leaves Quickshell needing a rebuild: the running shell
-# keeps working until it restarts, so that is the moment to rebuild. Default yes
-# (it only reads and warns), asked once: a "no" is remembered, and Settings can
+# keeps working until it restarts, so that is the moment to rebuild (the shell
+# offers it). Default yes (it only reads and warns), asked once: a "no" is remembered, and Settings can
 # install it later. An installed hook from an older ii is updated after asking.
 offer_qt_hook() {
     local script="$1/scripts/quickshell-guard/install-hook.sh" status
@@ -1721,7 +1721,7 @@ offer_qt_hook() {
         ui_confirm "Update the pacman hook that checks Quickshell after Qt updates?" yes || return 0
     else
         ui_note "After a Qt update, Quickshell needs a rebuild or the shell may not start."
-        ui_note "A pacman hook can say so during the update itself, while the shell still runs."
+        ui_note "A pacman hook can say so during the update, and the running shell then offers the rebuild."
         if ! ui_confirm "Install it? Recommended (Settings can remove it)" yes; then
             mkdir -p "$SETUP_STATE_DIR" && : >"$declined"
             return 0

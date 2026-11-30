@@ -84,6 +84,11 @@ die() {
     exit 1
 }
 have() { command -v "$1" >/dev/null 2>&1; }
+# Without a terminal (the shell's own rebuild, services/QuickshellRebuild.qml)
+# sudo has nowhere to ask for the password. pkexec asks through the session's
+# polkit agent instead, which the shell is.
+ROOT=(sudo)
+{ : </dev/tty; } 2>/dev/null || ROOT=(pkexec)
 ask() {
     [[ "$YES" == true ]] && return 0
     local a
@@ -103,7 +108,7 @@ ask() {
 # keep_sudo — in records mode the tools' output is hidden, so sudo must not ask
 # again halfway through a long build: keep its timestamp fresh until we exit.
 keep_sudo() {
-    [[ -n "$RECORDS" ]] || return 0
+    [[ -n "$RECORDS" && "${ROOT[0]}" == sudo ]] || return 0
     (while kill -0 "$$" 2>/dev/null && sudo -n -v 2>/dev/null; do sleep 45; done) </dev/null >/dev/null 2>&1 &
 }
 KEEP_WORK=false
@@ -418,8 +423,8 @@ EOF
 build_arch() {
     have makepkg || die "makepkg not found (pacman's base-devel)."
     ((EUID != 0)) || die "Run this as your user, not root: makepkg refuses to build as root."
-    have git || sudo pacman -S --needed --noconfirm git
-    pacman -Qq base-devel >/dev/null 2>&1 || sudo pacman -S --needed --noconfirm base-devel
+    have git || "${ROOT[@]}" pacman -S --needed --noconfirm git
+    pacman -Qq base-devel >/dev/null 2>&1 || "${ROOT[@]}" pacman -S --needed --noconfirm base-devel
 
     # cpptrace (crash handler: Quickshell restarts itself after a crash) is in
     # extra; without it the build still works, only that handler is off.
@@ -452,16 +457,24 @@ build_arch() {
     before="$(pacman -Qdtq 2>/dev/null | sort || true)"
 
     step "Installing $(basename "$pkgfile")"
+    # A rebuild started after a repository update can finish while an AUR helper
+    # still installs what it built: wait for its transaction instead of failing.
+    local i
+    for ((i = 0; i < 300; i++)); do
+        [[ -e /var/lib/pacman/db.lck ]] || break
+        ((i == 0)) && say "Waiting for another package transaction to finish..."
+        sleep 1
+    done
     local -a pflags=(-U)
     # --ask=4 answers "remove the conflicting package?" with yes under --noconfirm.
     [[ "$YES" == true || -n "$RECORDS" ]] && pflags+=(--noconfirm --ask=4)
-    sudo pacman "${pflags[@]}" "$pkgfile" || die "pacman -U failed."
+    "${ROOT[@]}" pacman "${pflags[@]}" "$pkgfile" || die "pacman -U failed."
 
     after="$(pacman -Qdtq 2>/dev/null | sort || true)"
     local -a stranded=()
     mapfile -t stranded < <(comm -13 <(printf '%s\n' "$before") <(printf '%s\n' "$after") | grep -v '^$' || true)
     if ((${#stranded[@]} > 0)); then
-        sudo pacman -D -q --asexplicit "${stranded[@]}" >/dev/null &&
+        "${ROOT[@]}" pacman -D -q --asexplicit "${stranded[@]}" >/dev/null &&
             say "Kept ${#stranded[@]} Qt packages the old quickshell package had pulled in."
     fi
 }
@@ -607,7 +620,7 @@ build_fedora() {
     local -a missing=()
     mapfile -t missing < <(rpm_missing "${FEDORA_BUILD_DEPS[@]}")
     if ((${#missing[@]} > 0)); then
-        sudo dnf install -y "${missing[@]}" || die "Could not install the build dependencies."
+        "${ROOT[@]}" dnf install -y "${missing[@]}" || die "Could not install the build dependencies."
     else
         say "all installed"
     fi
@@ -616,7 +629,8 @@ build_fedora() {
     # install enables. Without it the build still works, only that handler is off.
     local crash=OFF
     mapfile -t missing < <(rpm_missing "${FEDORA_CRASH_DEPS[@]}")
-    if ((${#missing[@]} == 0)) || sudo dnf install -y "${missing[@]}" >/dev/null 2>&1; then
+    # Not through pkexec: a password prompt for packages that may not even exist.
+    if ((${#missing[@]} == 0)) || { [[ "${ROOT[0]}" == sudo ]] && sudo dnf install -y "${missing[@]}" >/dev/null 2>&1; }; then
         if cpptrace_unwinds; then
             crash=ON
         else
@@ -650,8 +664,9 @@ build_fedora() {
     fi
 
     # The base install builds quickshell-git itself and pins it with versionlock;
-    # the lock would keep dnf from replacing it.
-    if sudo dnf versionlock list 2>/dev/null | grep -q '^quickshell-git'; then
+    # the lock would keep dnf from replacing it. Only that first swap meets the
+    # lock, and it runs in a terminal: pkexec would ask a password just to list.
+    if [[ "${ROOT[0]}" == sudo ]] && sudo dnf versionlock list 2>/dev/null | grep -q '^quickshell-git'; then
         sudo dnf versionlock delete quickshell-git >/dev/null 2>&1 || true
     fi
     step "Installing $(basename "$rpm")"
@@ -665,7 +680,7 @@ build_fedora() {
         flags=(reinstall)
     fi
     [[ "$YES" == true || -n "$RECORDS" ]] && flags+=(-y)
-    sudo dnf "${flags[@]}" "$rpm" || die "dnf ${flags[0]} failed."
+    "${ROOT[@]}" dnf "${flags[@]}" "$rpm" || die "dnf ${flags[0]} failed."
 }
 
 restore_fedora() {
@@ -745,8 +760,13 @@ case "$CMD" in
             say "Left as is."
             exit 1
         }
-        sudo -v || die "sudo is needed to install the package."
-        keep_sudo
+        if [[ "${ROOT[0]}" == sudo ]]; then
+            sudo -v || die "sudo is needed to install the package."
+            keep_sudo
+        elif printf '%s\n' "${need[@]}" | grep -qv -e '^$' -e '(if available)$'; then
+            # makepkg and dnf would install them through sudo, which cannot ask here.
+            die "Building needs packages that are not installed yet (${need[*]}): rebuild in a terminal."
+        fi
         case "$FAMILY" in
             arch) build_arch ;;
             fedora) build_fedora ;;

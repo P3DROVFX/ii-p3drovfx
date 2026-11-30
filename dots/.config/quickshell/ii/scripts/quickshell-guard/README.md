@@ -6,11 +6,11 @@ scripts cover the three moments that matters, without needing the shell:
 
 | When | What | Script |
 |---|---|---|
-| During the update | A pacman hook runs `quickshell --private-check-compat` after a Qt or Quickshell upgrade. On a mismatch it warns in pacman's output and on every running Hyprland session: rebuild before you log out or reboot. | `ii-quickshell-qt.hook`, `quickshell-qt-check.sh` |
+| During the update | A pacman hook runs `quickshell --private-check-compat` after a Qt or Quickshell upgrade. On a mismatch it warns in pacman's output and tells the running shell, which offers the rebuild in a notification (island or popup) and runs it in the background, asking for the password through polkit; ii's `quickshell-ii-git` only, anything else opens `qs-rebuild.sh` in a terminal. A shell that does not answer (not running, older, do not disturb) gets Hyprland's own notification instead. | `ii-quickshell-qt.hook`, `quickshell-qt-check.sh`, `services/QuickshellRebuild.qml` |
 | At login and on Ctrl+Super+R | Hyprland starts the shell through the guard. A shell that crashes twice in its first 30 s, or whose config never answers over IPC, has not started: the guard says so, and when Qt is the reason it opens a terminal on the rebuild script. A later crash restarts it, at most 3 times in 10 minutes. | `qs-guard.sh` |
 | To fix it | Rebuilds the package after asking: `../quickshell-build/qs-build.sh rebuild` for ii's patched `quickshell-ii-git` (Arch and Fedora), `yay -S --rebuild` for an AUR build, a full update (then `quickshell-git`) for a repository package. Then starts the shell again. | `qs-rebuild.sh` |
 
-Messages use `hyprctl notify`, which Hyprland draws itself.
+The guard's messages use `hyprctl notify`, which Hyprland draws itself.
 
 ## Settings
 
