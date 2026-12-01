@@ -120,6 +120,14 @@ QtObject {
         // Re-resolve every icon when the icon theme regenerates.
         void TaskbarApps.iconThemeRevision;
 
+        // Scrolling-layout columns share an x position. Workspaces say which
+        // layout owns them, so read the list as a dependency too: changing a
+        // workspace's layout has to re-group its icons.
+        void HyprlandData.workspaces;
+        const layoutByWs = {};
+        for (const ws of HyprlandData.workspaces ?? [])
+            layoutByWs[ws.id] = ws.tiledLayout;
+
         const monitorId = model.monitorData?.id;
         const list = HyprlandData.windowList.filter(win => win.monitor === monitorId
             && (win.workspace?.id ?? 0) >= 1
@@ -129,16 +137,38 @@ QtObject {
         const iconByClass = {};
         const windows = {};
         const counts = {};
+        const columnCounts = {};
         for (const win of list) {
             const wsId = win.workspace.id;
             counts[wsId] = (counts[wsId] ?? 0) + 1;
+
+            // null outside scrolling layout: each window is its own column.
+            const column = layoutByWs[wsId] === "scrolling" && win.at
+                ? Math.round(win.at[0])
+                : null;
+            if (column !== null) {
+                const key = wsId + ":" + column;
+                columnCounts[key] = (columnCounts[key] ?? 0) + 1;
+            }
+
             if (!windows[wsId])
                 windows[wsId] = [];
             if (windows[wsId].length >= model.windowLimit)
                 continue;
             if (!(win.class in iconByClass))
                 iconByClass[win.class] = Quickshell.iconPath(AppSearch.guessIcon(win.class), "image-missing");
-            windows[wsId].push({ "icon": iconByClass[win.class] });
+            windows[wsId].push({
+                "icon": iconByClass[win.class],
+                "column": column,
+                // Filled in after the whole list is counted, including the
+                // windows past windowLimit that decide "more than 3".
+                "columnSize": 1
+            });
+        }
+        for (const wsId in windows) {
+            for (const win of windows[wsId])
+                if (win.column !== null)
+                    win.columnSize = columnCounts[wsId + ":" + win.column] ?? 1;
         }
         // Per workspace, so a window moving on one workspace leaves the
         // others' icon rows alone.
