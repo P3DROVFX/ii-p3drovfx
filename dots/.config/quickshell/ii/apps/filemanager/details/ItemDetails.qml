@@ -560,12 +560,13 @@ ColumnLayout {
                     { icon: "delete", label: Translation.tr("Trash"), accent: false, run: () => {
                         FileManagerService.trashItems([root.itemPath], res => {
                             if (res && res.ok) {
+                                root.store.recordTrash([root.itemPath]);
                                 root.store.setSel([], "");
                                 const sl = root.itemPath.lastIndexOf("/");
                                 FileManagerService.directoryMutated(sl <= 0 ? "/" : root.itemPath.slice(0, sl));
                                 FileManagerService.directoryMutated("trash");
                                 root.trashMutated();
-                                root.store.showToast(Translation.tr("Moved to trash"), "delete", "", null);
+                                root.store.showToast(Translation.tr("Moved to trash"), "delete", Translation.tr("Undo"), () => root.store.undo());
                             }
                         });
                     }}

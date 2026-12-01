@@ -64,9 +64,14 @@ ApplicationWindow {
         function onTransferFinished(job) {
             if (!job) return;
             const verb = job.op === "move" ? Translation.tr("Moved") : Translation.tr("Copied");
+            if (job.op === "move")
+                store.recordMove(job.paths, job.toDir, job.destPaths);
+            else
+                store.recordCreated(job.destPaths, Translation.tr("Copy"));
             store.showToast(
                 `${verb} ${job.count} ${job.count === 1 ? Translation.tr("item") : Translation.tr("items")} → ${job.toName}`,
-                job.op === "move" ? "drive_file_move" : "content_copy", "", null
+                job.op === "move" ? "drive_file_move" : "content_copy",
+                Translation.tr("Undo"), () => store.undo()
             );
         }
         function onTransferFailed(job) {
@@ -76,6 +81,15 @@ ApplicationWindow {
     }
 
     readonly property alias fmStore: store
+
+    // Global file shortcuts must not hijack typing in inline rename, search, breadcrumb or sheets.
+    readonly property bool textFieldFocused: {
+        const item = root.activeFocusItem;
+        if (!item)
+            return false;
+        return (item instanceof TextInput) || (item instanceof TextArea);
+    }
+    readonly property bool fileShortcutsEnabled: !root.textFieldFocused && !store.activeRenameInput
 
     FileManagerStore {
         id: store
@@ -138,7 +152,7 @@ ApplicationWindow {
         }
     }
 
-    // Global window shortcuts (Tab / Search / Location / Navigation)
+    // ── Global window shortcuts (see Settings → Keyboard & mouse) ───────
     Shortcut { sequence: "Ctrl+T"; onActivated: store.newTab("home") }
     Shortcut { sequence: "Ctrl+W"; onActivated: store.closeTab(store.activeTabId) }
     Shortcut { sequence: "Ctrl+F"; onActivated: toolbar.focusSearch() }
@@ -146,6 +160,38 @@ ApplicationWindow {
     Shortcut { sequence: "Alt+Left"; onActivated: store.back() }
     Shortcut { sequence: "Alt+Right"; onActivated: store.forward() }
     Shortcut { sequence: "Alt+Up"; onActivated: store.up() }
+
+    // Reversible file operations. Gated while a text field owns focus.
+    Shortcut {
+        sequence: "Ctrl+Z"
+        enabled: root.fileShortcutsEnabled
+        onActivated: store.undo()
+    }
+    Shortcut {
+        sequence: "Ctrl+R"
+        enabled: root.fileShortcutsEnabled
+        onActivated: {
+            const fv = panesHost.activeFolderView();
+            const sel = store.activePane?.sel ?? [];
+            if (fv && fv.canWrite && sel.length === 1)
+                store.setPane({ renaming: sel[0] });
+        }
+    }
+    Shortcut {
+        sequence: "Ctrl+D"
+        enabled: root.fileShortcutsEnabled
+        onActivated: {
+            const fv = panesHost.activeFolderView();
+            const sel = store.activePane?.sel ?? [];
+            if (fv && sel.length > 0)
+                fv.duplicateSelection(sel);
+        }
+    }
+    Shortcut {
+        sequence: "Ctrl+S"
+        enabled: root.fileShortcutsEnabled
+        onActivated: store.toggleSplit()
+    }
 
     ScreenFitScale {
         anchors.fill: parent
@@ -420,6 +466,29 @@ ApplicationWindow {
             M3ESnackbar {
                 toast: store.toast
                 onDismissed: store.dismissToast()
+            }
+
+            // Mouse side buttons walk the focused pane's saved page history, exactly like
+            // Alt+Left / Alt+Right. Only the side buttons are accepted, so left/right click,
+            // wheel and marquee dragging still reach the views underneath. cursorShape is
+            // explicitly undefined so this overlay never overrides the hover pointer of the
+            // buttons and text fields below it.
+            MouseArea {
+                id: historyMouseButtons
+                anchors.fill: parent
+                z: 9999
+                hoverEnabled: false
+                cursorShape: undefined
+                acceptedButtons: Qt.BackButton | Qt.ForwardButton | Qt.XButton1 | Qt.XButton2
+                onPressed: mouse => {
+                    if (mouse.button === Qt.BackButton || mouse.button === Qt.XButton1) {
+                        store.back();
+                        mouse.accepted = true;
+                    } else if (mouse.button === Qt.ForwardButton || mouse.button === Qt.XButton2) {
+                        store.forward();
+                        mouse.accepted = true;
+                    }
+                }
             }
         }
     }

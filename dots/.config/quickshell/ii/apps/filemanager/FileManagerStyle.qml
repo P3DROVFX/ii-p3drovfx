@@ -163,6 +163,8 @@ Singleton {
     readonly property var axesDigits: ({ "wght": 760, "wdth": 32, "ROND": 100 })
     readonly property var axesDisplay: ({ "wght": 740, "wdth": 112, "ROND": 100 })
     readonly property var axesRound: ({ "wght": 620, "wdth": 100, "ROND": 100 })
+    // t-round + font-bold (prototype's FAB/menu labels): rounded, full-width, bold.
+    readonly property var axesRoundBold: ({ "wght": 700, "wdth": 100, "ROND": 100 })
     readonly property var axesCondensed: ({ "wght": 600, "wdth": 68, "ROND": 60 })
     readonly property var axesWide: ({ "wght": 700, "wdth": 122, "ROND": 100 })
     readonly property var axesCaption: ({ "wght": 700, "wdth": 110, "ROND": 60 })

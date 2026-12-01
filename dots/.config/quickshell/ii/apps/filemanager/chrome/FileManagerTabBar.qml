@@ -235,6 +235,10 @@ Item {
                 animation: FileManagerStyle.motionSmall.numberAnimation.createObject(this)
             }
 
+            StyledToolTip {
+                text: root.split ? Translation.tr("Dual pane (Ctrl+S)") : Translation.tr("Split view (Ctrl+S)")
+            }
+
             contentItem: Item {
                 anchors.fill: parent
 

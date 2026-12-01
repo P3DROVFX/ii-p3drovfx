@@ -503,6 +503,7 @@ FocusScope {
 
     // ── Selection & File Actions ────────────────────────────────────────
     function selectItem(item, mouse): void {
+        root.commitActiveRenameNow();
         root.store.focusPane(root.paneIndex);
         const path = String(item?.path ?? "");
         const list = root.visibleItems ?? [];
@@ -574,9 +575,11 @@ FocusScope {
             return;
         FileManagerService.createFolder(root.loc, "", res => {
             if (res && res.ok && res.item) {
+                root.store.recordCreated([res.item.path], Translation.tr("New folder"));
                 root.reload();
                 root.store.setSel([res.item.path], res.item.path, root.paneIndex);
                 root.store.setPane({ renaming: res.item.path }, root.paneIndex);
+                root.store.showToast(Translation.tr("Folder created"), "create_new_folder", Translation.tr("Undo"), () => root.store.undo());
             } else {
                 root.store.showToast(String(res?.error ?? Translation.tr("Failed to create folder")), "error", "", null);
             }
@@ -588,24 +591,40 @@ FocusScope {
             return;
         FileManagerService.createFile(root.loc, name, res => {
             if (res && res.ok && res.item) {
+                root.store.recordCreated([res.item.path], Translation.tr("New file"));
                 root.reload();
                 root.store.setSel([res.item.path], res.item.path, root.paneIndex);
                 root.store.setPane({ renaming: res.item.path }, root.paneIndex);
+                root.store.showToast(Translation.tr("File created"), "note_add", Translation.tr("Undo"), () => root.store.undo());
             } else {
                 root.store.showToast(String(res?.error ?? Translation.tr("Failed to create file")), "error", "", null);
             }
         });
     }
 
+    // A left click on the page (empty space or another item) saves the open rename.
+    function commitActiveRenameNow(): void {
+        const path = String(root.renamingPath ?? "");
+        if (path.length === 0)
+            return;
+        const input = root.store.activeRenameInput;
+        const typed = (input && typeof input.text === "string") ? input.text : "";
+        const slash = path.lastIndexOf("/");
+        root.commitRename({ path: path, name: slash >= 0 ? path.slice(slash + 1) : path }, typed);
+    }
+
     function commitRename(item, newName: string): void {
+        root.store.activeRenameInput = null;
         root.store.setPane({ renaming: "" }, root.paneIndex);
         const clean = String(newName ?? "").trim();
         if (clean.length === 0 || clean === String(item?.name ?? ""))
             return;
         FileManagerService.renameItem(item.path, clean, res => {
             if (res && res.ok) {
+                root.store.recordRename(item.path, res.newPath, item.name);
                 root.reload();
                 root.store.setSel([res.newPath], res.newPath, root.paneIndex);
+                root.store.showToast(Translation.tr("Renamed"), "drive_file_rename_outline", Translation.tr("Undo"), () => root.store.undo());
             } else {
                 root.store.showToast(String(res?.error ?? Translation.tr("Rename failed")), "error", "", null);
             }
@@ -618,15 +637,35 @@ FocusScope {
             return;
         FileManagerService.trashItems(list, res => {
             if (res && res.ok) {
+                root.store.recordTrash(list);
                 root.store.setSel([], "", root.paneIndex);
                 root.reload();
                 root.trashMutated();
                 root.store.showToast(
                     Translation.tr("%1 %2 moved to trash").arg(list.length).arg(list.length === 1 ? Translation.tr("item") : Translation.tr("items")),
-                    "delete", "", null
+                    "delete", Translation.tr("Undo"), () => root.store.undo()
                 );
             } else {
                 root.store.showToast(String(res?.error ?? Translation.tr("Failed to move to trash")), "error", "", null);
+            }
+        });
+    }
+
+    function duplicateSelection(paths): void {
+        const list = Array.isArray(paths) ? paths.filter(Boolean).slice() : [];
+        if (list.length === 0 || !root.canWrite)
+            return;
+        FileManagerService.duplicateItems(list, res => {
+            if (res && res.ok) {
+                const created = Array.isArray(res.created) ? res.created : [];
+                root.store.recordCreated(created, Translation.tr("Duplicate"));
+                FileManagerService.directoryMutated(root.loc);
+                root.store.showToast(
+                    Translation.tr("Duplicated %1 %2").arg(list.length).arg(list.length === 1 ? Translation.tr("item") : Translation.tr("items")),
+                    "file_copy", Translation.tr("Undo"), () => root.store.undo()
+                );
+            } else {
+                root.store.showToast(String(res?.error ?? Translation.tr("Duplicate failed")), "error", "", null);
             }
         });
     }
@@ -728,20 +767,11 @@ FocusScope {
         const g2 = [
             { icon: "content_cut", label: Translation.tr("Cut"), shortcut: "Ctrl+X", disabled: !root.canWrite, onClick: () => root.store.setClip(ids, "cut") },
             { icon: "content_copy", label: Translation.tr("Copy"), shortcut: "Ctrl+C", onClick: () => root.store.setClip(ids, "copy") },
-            { icon: "file_copy", label: Translation.tr("Duplicate"), disabled: !root.canWrite, onClick: () => {
-                FileManagerService.duplicateItems(ids, res => {
-                    if (res && res.ok) {
-                        FileManagerService.directoryMutated(root.loc);
-                        root.store.showToast(Translation.tr("Duplicated %1 %2").arg(ids.length).arg(ids.length === 1 ? Translation.tr("item") : Translation.tr("items")), "file_copy", "", null);
-                    } else {
-                        root.store.showToast(String(res?.error ?? Translation.tr("Duplicate failed")), "error", "", null);
-                    }
-                });
-            } }
+            { icon: "file_copy", label: Translation.tr("Duplicate"), shortcut: "Ctrl+D", disabled: !root.canWrite, onClick: () => root.duplicateSelection(ids) }
         ];
         if (isDir && root.store?.clip && root.store.clip.paths && root.store.clip.paths.length > 0)
             g2.push({ icon: "content_paste", label: Translation.tr("Paste inside"), onClick: () => root.pasteHere(item.path) });
-        g2.push({ icon: "drive_file_rename_outline", label: Translation.tr("Rename"), shortcut: "F2", disabled: many || !root.canWrite, onClick: () => root.store.setPane({ renaming: item.path }, root.paneIndex) });
+        g2.push({ icon: "drive_file_rename_outline", label: Translation.tr("Rename"), shortcut: "F2 · Ctrl+R", disabled: many || !root.canWrite, onClick: () => root.store.setPane({ renaming: item.path }, root.paneIndex) });
         if (!many && root.canWrite) {
             g2.push({ icon: "link", label: Translation.tr("Create symlink"), onClick: () => {
                 FileManagerService.createSymlink(item.path, res => {
@@ -842,6 +872,11 @@ FocusScope {
     Keys.onPressed: event => {
         if (!root.active || root.renamingPath.length > 0)
             return;
+        if (newFabMenu.open && event.key === Qt.Key_Escape) {
+            newFabMenu.close();
+            event.accepted = true;
+            return;
+        }
         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0;
         const shift = (event.modifiers & Qt.ShiftModifier) !== 0;
         if (ctrl && event.key === Qt.Key_A) {
@@ -1014,6 +1049,7 @@ FocusScope {
                 preventStealing: true
                 onPressed: mouse => {
                     if (mouse.button === Qt.LeftButton) {
+                        root.commitActiveRenameNow();
                         root.beginMarquee(mouse.x, mouse.y, mouse.modifiers);
                     } else if (mouse.button === Qt.RightButton) {
                         root.forceActiveFocus();
@@ -1128,7 +1164,11 @@ FocusScope {
                     onDoubleClicked: root.openItem(modelData)
                     onContextMenuRequested: (gx, gy) => root.openItemContextMenu(modelData, gx, gy)
                     onRenameCommitted: newName => root.commitRename(modelData, newName)
-                    onRenameCancelled: root.store.setPane({ renaming: "" }, root.paneIndex)
+                    onRenameCancelled: {
+                        root.store.activeRenameInput = null;
+                        root.store.setPane({ renaming: "" }, root.paneIndex);
+                    }
+                    onRenameInputActivated: input => root.store.activeRenameInput = input
                     onDragPrepared: copyMode => root.prepareItemDrag(modelData, copyMode)
                     onDragStarted: copyMode => root.startItemDrag(modelData, copyMode)
                 }
@@ -1245,7 +1285,11 @@ FocusScope {
                         onDoubleClicked: root.openItem(modelData)
                         onContextMenuRequested: (gx, gy) => root.openItemContextMenu(modelData, gx, gy)
                         onRenameCommitted: newName => root.commitRename(modelData, newName)
-                        onRenameCancelled: root.store.setPane({ renaming: "" }, root.paneIndex)
+                        onRenameCancelled: {
+                            root.store.activeRenameInput = null;
+                            root.store.setPane({ renaming: "" }, root.paneIndex);
+                        }
+                        onRenameInputActivated: input => root.store.activeRenameInput = input
                         onDragPrepared: copyMode => root.prepareItemDrag(modelData, copyMode)
                         onDragStarted: copyMode => root.startItemDrag(modelData, copyMode)
                     }
@@ -1454,13 +1498,15 @@ FocusScope {
                     if (samePaneImmediate) {
                         FileManagerService.moveItems(filtered, dest, res => {
                             if (res && res.ok) {
+                                const destPaths = (res && Array.isArray(res.destPaths)) ? res.destPaths : [];
+                                root.store.recordMove(filtered, dest, destPaths);
                                 root.store.setSel([], "");
                                 root.store.showToast(
                                     Translation.tr("Moved %1 %2 to %3")
                                         .arg(filtered.length)
                                         .arg(filtered.length === 1 ? Translation.tr("item") : Translation.tr("items"))
                                         .arg(target.label),
-                                    "drive_file_move", "", null
+                                    "drive_file_move", Translation.tr("Undo"), () => root.store.undo()
                                 );
                             } else {
                                 root.store.showToast(String(res?.error ?? Translation.tr("Transfer failed")), "error", "", null);
@@ -1723,83 +1769,50 @@ FocusScope {
         }
     }
 
-    // ── Bottom-right Hover-Expanding FAB (slides away when selection bar open) ─
-    RippleButton {
-        id: fab
+    // ── Bottom-right "New" FAB menu (Actions.tsx:FabMenu) ──────────────
+    // Replaces the old single-action folder FAB: hover label, staggered action
+    // pills, primary paste pill and real file/folder creation via the service.
+    M3EFabMenu {
+        id: newFabMenu
         visible: root.canWrite
-        readonly property bool hiddenBySel: root.selList.length > 0
+        enabled: root.canWrite
+        hidden: root.selList.length > 0
+        label: Translation.tr("New")
+        labelAxes: FileManagerStyle.axesRoundBold
+
+        colFab: FileManagerStyle.colTertiaryContainer
+        colFabHover: FileManagerStyle.colTertiaryContainerHover
+        colOnFab: FileManagerStyle.colOnTertiaryContainer
+        colFabOpen: FileManagerStyle.colTertiary
+        colOnFabOpen: FileManagerStyle.colOnTertiary
+        colPill: FileManagerStyle.colTertiaryContainer
+        colPillHover: FileManagerStyle.colTertiaryContainerHover
+        colOnPill: FileManagerStyle.colOnTertiaryContainer
+        colPrimaryPill: FileManagerStyle.colPrimary
+        colPrimaryPillHover: FileManagerStyle.colPrimaryHover
+        colOnPrimaryPill: FileManagerStyle.colOnPrimary
+
         readonly property bool hasClip: !!(root.store?.clip && root.store.clip.paths && root.store.clip.paths.length > 0)
 
-        anchors.right: parent.right
-        anchors.rightMargin: 20
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: hiddenBySel ? -72 : 20
-        opacity: hiddenBySel ? 0.0 : 1.0
-        enabled: !hiddenBySel
-        z: 20
-
-        implicitHeight: 56
-        implicitWidth: fab.hovered ? (fabLbl.implicitWidth + 78) : 56
-        buttonRadius: 18
-        padding: 0
-        colBackground: FileManagerStyle.colTertiaryContainer
-        colBackgroundHover: FileManagerStyle.colTertiaryContainerHover
-
-        Behavior on anchors.bottomMargin {
-            enabled: !FileManagerStyle.reducedMotion
-            animation: FileManagerStyle.motionDefault.numberAnimation.createObject(this)
-        }
-        Behavior on opacity {
-            enabled: !FileManagerStyle.reducedMotion
-            animation: FileManagerStyle.motionFast.numberAnimation.createObject(this)
-        }
-        Behavior on implicitWidth {
-            enabled: !FileManagerStyle.reducedMotion
-            animation: FileManagerStyle.motionDefault.numberAnimation.createObject(this)
-        }
-
-        StyledRectangularShadow {
-            target: fab
-        }
-
-        onClicked: fab.hasClip ? root.pasteHere("") : root.createNewFolder()
-
-        contentItem: Item {
-            anchors.fill: parent
-            clip: true
-
-            Row {
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 0
-
-                StyledText {
-                    id: fabLbl
-                    anchors.verticalCenter: parent.verticalCenter
-                    leftPadding: 20
-                    rightPadding: 4
-                    opacity: fab.hovered ? 1.0 : 0.0
-                    text: fab.hasClip
-                        ? Translation.tr("Paste %1").arg(root.store.clip.paths.length)
-                        : Translation.tr("New folder")
-                    font.pixelSize: 14
-                    font.weight: Font.Bold
-                    font.variableAxes: FileManagerStyle.axesRound
-                    color: FileManagerStyle.colOnTertiaryContainer
-                }
-
-                Item {
-                    width: 56
-                    height: 56
-                    MaterialSymbol {
-                        anchors.centerIn: parent
-                        text: fab.hasClip ? "content_paste" : "create_new_folder"
-                        iconSize: 24
-                        fill: 1
-                        color: FileManagerStyle.colOnTertiaryContainer
-                    }
-                }
+        actions: {
+            const list = [];
+            if (root.hasClip) {
+                const n = root.store.clip.paths.length;
+                list.push({
+                    icon: "content_paste",
+                    label: Translation.tr("Paste %1 %2").arg(n).arg(n === 1 ? Translation.tr("item") : Translation.tr("items")),
+                    primary: true,
+                    onClick: () => root.pasteHere("")
+                });
             }
+            list.push({ icon: "create_new_folder", label: Translation.tr("Folder"), onClick: () => root.createNewFolder() });
+            list.push({ icon: "note_add", label: Translation.tr("Text file"), onClick: () => root.createNewFile("New file.txt") });
+            list.push({ icon: "markdown", label: Translation.tr("Markdown note"), onClick: () => root.createNewFile("Note.md") });
+            list.push({ icon: "code", label: Translation.tr("Python script"), onClick: () => root.createNewFile("script.py") });
+            list.push({ icon: "description", label: Translation.tr("Document"), onClick: () => root.createNewFile("Untitled document.docx") });
+            list.push({ icon: "table_chart", label: Translation.tr("Spreadsheet"), onClick: () => root.createNewFile("Untitled spreadsheet.xlsx") });
+            list.push({ icon: "slideshow", label: Translation.tr("Presentation"), onClick: () => root.createNewFile("Untitled presentation.pptx") });
+            return list;
         }
     }
 }

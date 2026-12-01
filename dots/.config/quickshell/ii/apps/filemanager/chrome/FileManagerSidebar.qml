@@ -787,6 +787,7 @@ Item {
             if (hit.kind === "trash") {
                 FileManagerService.trashItems(paths, res => {
                     if (res && res.ok) {
+                        root.store.recordTrash(paths);
                         if (internal)
                             root.store.setSel([], "");
                         root.refreshTrashCount();
@@ -803,7 +804,7 @@ Item {
                         FileManagerService.directoryMutated("trash");
                         root.store.showToast(
                             Translation.tr("%1 %2 moved to trash").arg(paths.length).arg(paths.length === 1 ? Translation.tr("item") : Translation.tr("items")),
-                            "delete", "", null
+                            "delete", Translation.tr("Undo"), () => root.store.undo()
                         );
                     } else {
                         root.store.showToast(String(res?.error ?? Translation.tr("Failed to move to trash")), "error", "", null);

@@ -36,6 +36,7 @@ Item {
     signal contextMenuRequested(real globalX, real globalY)
     signal renameCommitted(string newName)
     signal renameCancelled()
+    signal renameInputActivated(var input)
     signal dragPrepared(bool copyMode)
     signal dragStarted(bool copyMode)
 
@@ -295,15 +296,42 @@ Item {
                 }
             }
 
-            // Filename or inline RenameInput
+            // Filename or inline RenameInput. Focus is deferred until the freshly
+            // created delegate is laid out, so typing works immediately after
+            // "New file"/"New folder" without an extra click.
             Loader {
+                id: renameLoader
                 Layout.fillWidth: true
                 active: root.renaming
                 visible: active
                 sourceComponent: Rectangle {
+                    id: renameBox
+                    width: renameLoader.width
                     implicitHeight: 28
                     radius: 10
                     color: FileManagerStyle.colSurface
+
+                    property bool focusedOnce: false
+
+                    function focusAndSelect(): void {
+                        renameEdit.forceActiveFocus();
+                        if (!renameEdit.activeFocus)
+                            return;
+                        focusedOnce = true;
+                        const dot = renameEdit.text.lastIndexOf(".");
+                        if (!root.isDir && dot > 0)
+                            renameEdit.select(0, dot);
+                        else
+                            renameEdit.selectAll();
+                    }
+
+                    // One retry covers delegates created in the same frame as a reload.
+                    Timer {
+                        id: focusRetry
+                        interval: 40
+                        repeat: false
+                        onTriggered: renameBox.focusAndSelect()
+                    }
 
                     TextInput {
                         id: renameEdit
@@ -321,18 +349,32 @@ Item {
                         font.weight: Font.DemiBold
                         clip: true
 
-                        Component.onCompleted: {
-                            forceActiveFocus();
-                            const dot = text.lastIndexOf(".");
-                            if (!root.isDir && dot > 0)
-                                select(0, dot);
-                            else
-                                selectAll();
-                        }
+                        Component.onCompleted: Qt.callLater(function() {
+                            root.renameInputActivated(renameEdit);
+                            renameBox.focusAndSelect();
+                            if (!renameBox.focusedOnce)
+                                focusRetry.restart();
+                        })
                         onAccepted: root.renameCommitted(text)
                         Keys.onEscapePressed: root.renameCancelled()
-                        onActiveFocusChanged: if (!activeFocus) root.renameCommitted(text)
+                        onActiveFocusChanged: {
+                            if (activeFocus)
+                                focusRetry.stop();
+                            else if (renameBox.focusedOnce && root.renaming)
+                                root.renameCommitted(text);
+                        }
                     }
+                }
+            }
+
+            Connections {
+                target: root
+                function onRenamingChanged() {
+                    if (root.renaming)
+                        Qt.callLater(function() {
+                            if (renameLoader.item)
+                                renameLoader.item.focusAndSelect();
+                        });
                 }
             }
 

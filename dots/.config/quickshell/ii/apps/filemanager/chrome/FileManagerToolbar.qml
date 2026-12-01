@@ -39,6 +39,7 @@ Rectangle {
     readonly property bool hasSelection: sel.length > 0
     readonly property bool hasClip: !!(root.store?.clip && root.store.clip.paths && root.store.clip.paths.length > 0)
     readonly property bool detailsVisible: root.store?.detailsVisible ?? false
+    readonly property bool searchInputActiveFocus: searchInput.activeFocus
 
     property bool moreExpanded: false
     property bool searchOpen: false
@@ -564,7 +565,7 @@ Rectangle {
                     { icon: "content_cut", tip: Translation.tr("Cut (Ctrl+X)"), disabled: !root.hasSelection || !root.isFolder, run: () => root.copyRequested(true) },
                     { icon: "content_copy", tip: Translation.tr("Copy (Ctrl+C)"), disabled: !root.hasSelection, run: () => root.copyRequested(false) },
                     { icon: "content_paste", tip: Translation.tr("Paste (Ctrl+V)"), disabled: !root.hasClip || !root.isFolder, run: () => root.pasteRequested() },
-                    { icon: "drive_file_rename_outline", tip: Translation.tr("Rename (F2)"), disabled: root.sel.length !== 1 || !root.isFolder, run: () => root.renameRequested() },
+                    { icon: "drive_file_rename_outline", tip: Translation.tr("Rename (F2 / Ctrl+R)"), disabled: root.sel.length !== 1 || !root.isFolder, run: () => root.renameRequested() },
                     { icon: "delete", tip: Translation.tr("Move to trash (Del)"), disabled: !root.hasSelection || root.loc === "trash", run: () => root.trashRequested() }
                 ]
 

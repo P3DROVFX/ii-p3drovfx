@@ -37,6 +37,25 @@ Item {
 
     Component.onCompleted: root.refreshCacheStats()
 
+    component ShortcutPill: Rectangle {
+        required property var modelData
+        readonly property string caption: String(modelData ?? "")
+        implicitHeight: 28
+        implicitWidth: pillText.implicitWidth + 18
+        radius: Math.round(9 * Appearance.rounding.scale)
+        color: FileManagerStyle.colSurfaceHigh
+
+        StyledText {
+            id: pillText
+            anchors.centerIn: parent
+            text: parent.caption
+            font.pixelSize: 12
+            font.weight: Font.Bold
+            font.variableAxes: FileManagerStyle.axesCondensed
+            color: FileManagerStyle.colOnSurface
+        }
+    }
+
     component SettingsSectionHeader: RowLayout {
         property string label: ""
         property string icon: ""
@@ -507,6 +526,88 @@ Item {
                                 text: "delete"
                                 iconSize: 18
                                 color: FileManagerStyle.colOnSurfaceVariant
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── Section: Keyboard & mouse shortcuts (always last) ──────
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 3
+
+                Repeater {
+                    model: [
+                        {
+                            header: "FILES & FOLDERS", icon: "folder_open", rows: [
+                                { icon: "undo", title: "Undo last action", subtitle: "Reverses the last rename, move, copy, duplicate or trash action.", keys: ["Ctrl+Z"] },
+                                { icon: "drive_file_rename_outline", title: "Rename", subtitle: "Rename the single selected item in place.", keys: ["F2", "Ctrl+R"] },
+                                { icon: "file_copy", title: "Duplicate", subtitle: "Copy the selection next to the originals.", keys: ["Ctrl+D"] },
+                                { icon: "delete", title: "Move to trash", subtitle: "Send the selection to XDG Trash (undoable).", keys: ["Delete"] },
+                                { icon: "create_new_folder", title: "New folder", subtitle: "Create a folder in the current location.", keys: ["Ctrl+Shift+N"] },
+                                { icon: "select_all", title: "Select all", subtitle: "Select every visible item.", keys: ["Ctrl+A"] },
+                                { icon: "content_copy", title: "Copy", subtitle: "Copy the selection to the internal clipboard.", keys: ["Ctrl+C"] },
+                                { icon: "content_cut", title: "Cut", subtitle: "Cut the selection for a move on paste.", keys: ["Ctrl+X"] },
+                                { icon: "content_paste", title: "Paste", subtitle: "Paste the clipboard into the current folder.", keys: ["Ctrl+V"] },
+                                { icon: "open_in_new", title: "Open", subtitle: "Open the selected item.", keys: ["Enter"] },
+                                { icon: "close", title: "Clear selection", subtitle: "Deselect all items.", keys: ["Esc"] }
+                            ]
+                        },
+                        {
+                            header: "TABS, PANES & NAVIGATION", icon: "tab", rows: [
+                                { icon: "tab", title: "New tab", subtitle: "Open a new tab at Home.", keys: ["Ctrl+T"] },
+                                { icon: "tab_close", title: "Close tab", subtitle: "Close the current tab.", keys: ["Ctrl+W", "Middle click"] },
+                                { icon: "splitscreen_right", title: "Split view", subtitle: "Toggle the dual-pane layout.", keys: ["Ctrl+S"] },
+                                { icon: "arrow_back", title: "Go back", subtitle: "Return to the previous saved page of the focused pane.", keys: ["Alt+Left", "Backspace", "Mouse back"] },
+                                { icon: "arrow_forward", title: "Go forward", subtitle: "Proceed to the next saved page of the focused pane.", keys: ["Alt+Right", "Mouse forward"] },
+                                { icon: "arrow_upward", title: "Parent folder", subtitle: "Navigate to the parent folder.", keys: ["Alt+Up"] },
+                                { icon: "search", title: "Focus search", subtitle: "Jump to the search field.", keys: ["Ctrl+F"] },
+                                { icon: "edit_location", title: "Edit location", subtitle: "Type a path directly in the breadcrumb.", keys: ["Ctrl+L"] },
+                                { icon: "info", title: "Properties", subtitle: "Show item properties in the details panel.", keys: ["Alt+Enter"] }
+                            ]
+                        },
+                        {
+                            header: "MOUSE & POINTER", icon: "mouse", rows: [
+                                { icon: "menu", title: "Context menu", subtitle: "Open the grouped actions menu.", keys: ["Right click"] },
+                                { icon: "select_all", title: "Marquee select", subtitle: "Drag on empty space to select a group of items.", keys: ["Left drag"] },
+                                { icon: "add", title: "Add to selection", subtitle: "Hold Ctrl while clicking or dragging to extend the selection.", keys: ["Ctrl + click"] }
+                            ]
+                        }
+                    ]
+
+                    delegate: ColumnLayout {
+                        required property var modelData
+                        property var group: modelData
+                        Layout.fillWidth: true
+                        spacing: 3
+
+                        SettingsSectionHeader {
+                            icon: group.icon
+                            label: Translation.tr(group.header)
+                        }
+
+                        Repeater {
+                            model: group.rows
+
+                            delegate: SettingsRow {
+                                required property var modelData
+                                required property int index
+                                property var row: modelData
+                                position: group.rows.length <= 1 ? "single" : (index === 0 ? "top" : (index === group.rows.length - 1 ? "bottom" : "middle"))
+                                icon: row.icon
+                                title: Translation.tr(row.title)
+                                subtitle: Translation.tr(row.subtitle)
+
+                                RowLayout {
+                                    Layout.alignment: Qt.AlignVCenter | Qt.AlignRight
+                                    spacing: 6
+
+                                    Repeater {
+                                        model: row.keys
+                                        delegate: ShortcutPill {}
+                                    }
+                                }
                             }
                         }
                     }
