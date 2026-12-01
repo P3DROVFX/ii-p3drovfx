@@ -558,7 +558,7 @@ ContentPage {
         }
 
         ContentSubsection {
-            title: Translation.tr("Workspace")
+            title: Translation.tr("Icon Merge")
             icon: "dashboard"
             Layout.fillWidth: true
             visible: tab.engine === "scrolling"
