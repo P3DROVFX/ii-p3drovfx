@@ -561,6 +561,7 @@ ContentPage {
             title: Translation.tr("Workspace")
             icon: "dashboard"
             Layout.fillWidth: true
+            visible: tab.engine === "scrolling"
 
             ConfigSelectionArray {
                 currentValue: Config.options.hyprland.layout?.scrolling?.workspace?.columnIcons ?? "none"
