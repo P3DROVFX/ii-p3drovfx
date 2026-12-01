@@ -60,10 +60,30 @@ ColumnLayout {
 
     // Segmented 36px bar (explicit Layout.preferredHeight/minimumHeight so ColumnLayout never collapses it)
     RowLayout {
+        id: barRow
         Layout.fillWidth: true
         Layout.preferredHeight: 36
         Layout.minimumHeight: 36
         spacing: 3
+
+        property real growProgress: FileManagerStyle.reducedMotion ? 1.0 : 0.0
+        Component.onCompleted: {
+            if (!FileManagerStyle.reducedMotion)
+                Qt.callLater(() => { barRow.growProgress = 1.0; });
+        }
+        Behavior on growProgress {
+            enabled: !FileManagerStyle.reducedMotion
+            NumberAnimation {
+                duration: 520
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: Appearance.animationCurves.emphasizedDecel
+            }
+        }
+        transform: Scale {
+            origin.x: 0
+            origin.y: barRow.height / 2
+            xScale: barRow.growProgress
+        }
 
         Repeater {
             model: root.breakdown
@@ -86,7 +106,12 @@ ColumnLayout {
                 topRightRadius: isLast ? 14 : 4
                 bottomRightRadius: isLast ? 14 : 4
 
+                HoverHandler {
+                    id: segHover
+                }
+
                 StyledToolTip {
+                    extraVisibleCondition: segHover.hovered
                     text: modelData.useCounts
                         ? `${modelData.label}: ${modelData.count}`
                         : `${modelData.label}: ${Fmt.fmtSize(modelData.bytes)}`

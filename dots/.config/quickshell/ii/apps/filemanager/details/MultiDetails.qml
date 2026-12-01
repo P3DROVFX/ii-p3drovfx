@@ -1,7 +1,9 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
+import Quickshell.Widgets
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -11,6 +13,10 @@ import "../FileManagerFormat.js" as Fmt
 
 /**
  * Multi-selection contextual details view matching Details.tsx:MultiDetails.
+ *
+ * Renders up to 3 fanned preview cards with unclipped drop shadows underneath
+ * each card, spatial fan/entrance animations, centered 88px expressive count
+ * digits, composition bar, and real Compress to .zip action.
  */
 ColumnLayout {
     id: root
@@ -30,74 +36,139 @@ ColumnLayout {
     Layout.fillWidth: true
     spacing: 0
 
-    // Fanned 3-card preview stack
+    // Fanned 3-card preview stack with unclipped shadows + spatial entrance
     Item {
         Layout.alignment: Qt.AlignHCenter
-        Layout.topMargin: 6
+        Layout.topMargin: 8
         implicitWidth: 230
-        implicitHeight: 186
+        implicitHeight: 190
 
         Repeater {
             model: root.stackItems
 
-            delegate: Rectangle {
-                id: stackCard
+            delegate: Item {
+                id: cardSlot
                 required property var modelData
                 required property int index
 
                 readonly property real offsetIdx: index - (root.stackItems.length - 1) / 2.0
                 readonly property bool isDir: !!(modelData?.isDir || modelData?.kind === "folder")
+                readonly property real targetX: 40 + offsetIdx * 44
+                readonly property real targetY: 20 + Math.abs(offsetIdx) * 12
 
-                width: 146
-                height: 146
-                x: 42 + offsetIdx * 42
-                y: 18 + Math.abs(offsetIdx) * 12
+                property bool entered: FileManagerStyle.reducedMotion
+
+                width: 150
+                height: 150
+                x: entered ? targetX : 40
+                y: entered ? targetY : (targetY + 14)
                 z: index === Math.floor(root.stackItems.length / 2) ? 3 : 1
-                radius: 24
-                color: FileManagerStyle.colSurfaceHighest
-                clip: true
+                opacity: entered ? 1.0 : 0.0
+                scale: entered ? 1.0 : 0.88
 
-                StyledRectangularShadow {
-                    target: stackCard
+                Component.onCompleted: {
+                    if (!FileManagerStyle.reducedMotion)
+                        enterTimer.start();
                 }
 
-                FolderArt {
-                    visible: stackCard.isDir
-                    anchors.centerIn: parent
-                    width: 108
-                    height: 86
-                    item: stackCard.modelData
+                Timer {
+                    id: enterTimer
+                    interval: Math.max(1, cardSlot.index * 45)
+                    repeat: false
+                    onTriggered: cardSlot.entered = true
                 }
 
-                FileThumb {
-                    visible: !stackCard.isDir
+                Behavior on x {
+                    enabled: !FileManagerStyle.reducedMotion
+                    NumberAnimation {
+                        duration: 500
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Appearance.animationCurves.expressiveDefaultSpatial
+                    }
+                }
+                Behavior on y {
+                    enabled: !FileManagerStyle.reducedMotion
+                    NumberAnimation {
+                        duration: 500
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Appearance.animationCurves.expressiveDefaultSpatial
+                    }
+                }
+                Behavior on scale {
+                    enabled: !FileManagerStyle.reducedMotion
+                    NumberAnimation {
+                        duration: 460
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Appearance.animationCurves.expressiveDefaultSpatial
+                    }
+                }
+                Behavior on opacity {
+                    enabled: !FileManagerStyle.reducedMotion
+                    NumberAnimation { duration: 220 }
+                }
+
+                // Unclipped drop shadow underneath each card (matching Details.tsx shadow-[0_10px_24px_rgba(0,0,0,.35)])
+                // Uses RectangularShadow directly so it remains visible even when shell popup transparency is on.
+                RectangularShadow {
+                    anchors.fill: cardSurface
+                    radius: cardSurface.radius
+                    blur: 24
+                    spread: 0
+                    offset: Qt.vector2d(0, 10)
+                    color: Qt.rgba(0, 0, 0, 0.34)
+                    cached: true
+                }
+
+                ClippingRectangle {
+                    id: cardSurface
                     anchors.fill: parent
-                    item: stackCard.modelData
-                    thumbBucket: 256
                     radius: 24
+                    color: FileManagerStyle.colSurfaceHighest
+
+                    FolderArt {
+                        visible: cardSlot.isDir
+                        anchors.centerIn: parent
+                        width: 110
+                        height: 88
+                        item: cardSlot.modelData
+                        customIcon: root.store?.folderCustomIcon(cardSlot.modelData?.path ?? "") ?? ""
+                        customHue: root.store?.folderCustomHue(cardSlot.modelData?.path ?? "") ?? ""
+                    }
+
+                    FileThumb {
+                        visible: !cardSlot.isDir
+                        anchors.fill: parent
+                        item: cardSlot.modelData
+                        thumbBucket: 256
+                        radius: 24
+                    }
                 }
             }
         }
     }
 
-    // 88px count digits + summary
+    // 88px count digits + centered summary
     ColumnLayout {
         Layout.fillWidth: true
-        Layout.topMargin: 6
+        Layout.topMargin: 8
         spacing: 2
 
         StyledText {
-            Layout.alignment: Qt.AlignHCenter
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
             text: String((root.items ?? []).length)
             font.family: FileManagerStyle.fontDigits
-            font.pixelSize: 84
+            font.pixelSize: 88
             font.weight: Font.Bold
             font.variableAxes: FileManagerStyle.axesDigits
+            lineHeight: 0.88
             color: FileManagerStyle.colOnSurface
         }
 
         StyledText {
-            Layout.alignment: Qt.AlignHCenter
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            horizontalAlignment: Text.AlignHCenter
             text: Translation.tr("items selected")
             font.pixelSize: 15
             font.weight: Font.Bold
@@ -106,7 +177,8 @@ ColumnLayout {
         }
 
         StyledText {
-            Layout.alignment: Qt.AlignHCenter
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
             text: Translation.tr("%1 in total").arg(Fmt.fmtSize(root.totalBytes))
             font.pixelSize: 13
             color: FileManagerStyle.colSubtext

@@ -941,6 +941,14 @@ FocusScope {
             return;
         }
         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0;
+        const alt = (event.modifiers & Qt.AltModifier) !== 0;
+        const meta = (event.modifiers & Qt.MetaModifier) !== 0;
+        if (!ctrl && !alt && !meta && root.store?.searchOnType &&
+            event.text && event.text.length === 1 && event.text.charCodeAt(0) > 32) {
+            root.store.typeToSearchRequested(event.text);
+            event.accepted = true;
+            return;
+        }
         const shift = (event.modifiers & Qt.ShiftModifier) !== 0;
         if (ctrl && event.key === Qt.Key_A) {
             root.selectAll();
@@ -996,6 +1004,8 @@ FocusScope {
                 spacing: 4
 
                 StyledText {
+                    id: folderTitleText
+                    property real titleWeight: 740
                     Layout.fillWidth: true
                     elide: Text.ElideRight
                     text: root.searchQuery.length > 0
@@ -1003,8 +1013,29 @@ FocusScope {
                         : Translation.tr(root.store.locationLabel(root.loc))
                     font.family: FileManagerStyle.fontTitle
                     font.pixelSize: root.split ? 30 : 40
-                    font.variableAxes: FileManagerStyle.axesDisplay
+                    font.variableAxes: ({ "wght": Math.round(titleWeight), "wdth": 112, "ROND": 100 })
                     color: FileManagerStyle.colOnSurface
+
+                    onTextChanged: {
+                        if (FileManagerStyle.reducedMotion) {
+                            titleWeight = 740;
+                            return;
+                        }
+                        weightAnim.stop();
+                        titleWeight = 250;
+                        weightAnim.start();
+                    }
+
+                    NumberAnimation {
+                        id: weightAnim
+                        target: folderTitleText
+                        property: "titleWeight"
+                        from: 250
+                        to: 740
+                        duration: 950
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Appearance.animationCurves.emphasizedDecel
+                    }
                 }
 
                 StyledText {
@@ -1024,7 +1055,7 @@ FocusScope {
                 visible: root.searchQuery.length > 0
                 Layout.alignment: Qt.AlignBottom
                 implicitHeight: 40
-                implicitWidth: saveSmartRow.implicitWidth + 28
+                implicitWidth: saveSmartRow.implicitWidth + 32
                 buttonRadius: 20
                 padding: 0
                 colBackground: FileManagerStyle.colSecondaryContainer
@@ -1044,12 +1075,28 @@ FocusScope {
                     }, root.paneIndex);
                 }
 
-                contentItem: Row {
-                    id: saveSmartRow
-                    anchors.centerIn: parent
-                    spacing: 8
-                    MaterialSymbol { anchors.verticalCenter: parent.verticalCenter; text: "folder_special"; iconSize: 18; color: FileManagerStyle.colOnSecondaryContainer }
-                    StyledText { anchors.verticalCenter: parent.verticalCenter; text: Translation.tr("Save as smart folder"); font.pixelSize: 13; font.weight: Font.Bold; color: FileManagerStyle.colOnSecondaryContainer }
+                contentItem: Item {
+                    anchors.fill: parent
+                    Row {
+                        id: saveSmartRow
+                        anchors.centerIn: parent
+                        spacing: 8
+                        MaterialSymbol {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "folder_special"
+                            iconSize: 18
+                            fill: 1
+                            color: FileManagerStyle.colOnSecondaryContainer
+                        }
+                        StyledText {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: Translation.tr("Save as smart folder")
+                            font.pixelSize: 13
+                            font.weight: Font.Bold
+                            font.variableAxes: FileManagerStyle.axesRoundBold
+                            color: FileManagerStyle.colOnSecondaryContainer
+                        }
+                    }
                 }
             }
 
@@ -1242,9 +1289,11 @@ FocusScope {
 
                 delegate: FileTileDelegate {
                     required property var modelData
+                    required property int index
                     width: fileGrid.cellWidth
                     height: fileGrid.cellHeight
                     item: modelData
+                    itemIndex: index
                     tileSize: root.tileSize
                     selected: !!root.selMap[modelData.path]
                     cut: !!root.cutMap[modelData.path]
@@ -1254,6 +1303,30 @@ FocusScope {
                     subText: root.isTrash && modelData.origDir ? ("from " + modelData.origDir.split("/").pop()) : ""
                     customIcon: String(root.store?.folderIcons?.[modelData.path]?.icon ?? "")
                     customHue: String(root.store?.folderIcons?.[modelData.path]?.hue ?? "")
+                    repoBranch: {
+                        if (!(modelData.isDir || modelData.kind === "folder")) return "";
+                        const p = String(modelData.path ?? "");
+                        const gitList = GitService.repos ?? [];
+                        for (let i = 0; i < gitList.length; i++) {
+                            if (String(gitList[i]?.path ?? "") === p) {
+                                const b = String(gitList[i]?.branch ?? "git");
+                                return b.indexOf("/") >= 0 ? b.split("/").pop() : b;
+                            }
+                        }
+                        const tracked = root.store?.trackedRepos ?? [];
+                        for (let j = 0; j < tracked.length; j++) {
+                            if (String(tracked[j]) === p)
+                                return "git";
+                        }
+                        return "";
+                    }
+                    fromPhone: {
+                        const p = String(modelData.path ?? "");
+                        return String(modelData.origin ?? "") === "phone" ||
+                               p.indexOf("/Received/") >= 0 || p.endsWith("/Received") ||
+                               p.indexOf("/gvfs/mtp:") >= 0 || p.indexOf("iilink") >= 0;
+                    }
+                    tags: root.store.tagsFor(modelData.path)
                     dragSurface: root.dragSurface
                     dragEnabled: !root.isTrash
 
@@ -1375,6 +1448,13 @@ FocusScope {
                         subText: root.isTrash && modelData.origDir ? ("from " + modelData.origDir.split("/").pop()) : ""
                         customIcon: String(root.store?.folderIcons?.[modelData.path]?.icon ?? "")
                         customHue: String(root.store?.folderIcons?.[modelData.path]?.hue ?? "")
+                        fromPhone: {
+                            const p = String(modelData.path ?? "");
+                            return String(modelData.origin ?? "") === "phone" ||
+                                   p.indexOf("/Received/") >= 0 || p.endsWith("/Received") ||
+                                   p.indexOf("/gvfs/mtp:") >= 0 || p.indexOf("iilink") >= 0;
+                        }
+                        tags: root.store.tagsFor(modelData.path)
                         dragSurface: root.dragSurface
                         dragEnabled: !root.isTrash
 
@@ -1754,115 +1834,31 @@ FocusScope {
         }
     }
 
-    // ── Bottom-center Floating Selection Toolbar ────────────────────────
-    Rectangle {
-        id: selBar
-        visible: root.selList.length > 0
+    // ── Bottom-center Type-Aware Contextual SelectionBar (lazy-loaded) ──
+    Loader {
+        id: selBarLoader
+        active: root.selList.length > 0
+        visible: active
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 16
-        implicitHeight: 54
-        implicitWidth: selBarRow.implicitWidth + 24
-        radius: 27
-        color: FileManagerStyle.colPrimaryContainer
         z: 25
 
-        StyledRectangularShadow {
-            target: selBar
-        }
+        sourceComponent: SelectionBar {
+            store: root.store
+            items: root.selectedItemObjects()
+            selList: root.selList
+            isTrash: root.isTrash
+            compact: root.split || root.width < 760
+            paneIndex: root.paneIndex
+            canCopyOther: root.split && root.otherIndex >= 0
+            maxWidth: Math.max(280, root.width - 24)
 
-        RowLayout {
-            id: selBarRow
-            anchors.centerIn: parent
-            spacing: 4
-
-            StyledText {
-                Layout.leftMargin: 8
-                text: String(root.selList.length)
-                font.family: FileManagerStyle.fontDigits
-                font.pixelSize: 28
-                font.weight: Font.Bold
-                font.variableAxes: FileManagerStyle.axesDigits
-                color: FileManagerStyle.colOnPrimaryContainer
-            }
-
-            ColumnLayout {
-                Layout.leftMargin: 4
-                Layout.rightMargin: 8
-                spacing: 0
-
-                StyledText {
-                    text: Translation.tr("selected")
-                    font.pixelSize: 11
-                    font.weight: Font.DemiBold
-                    color: FileManagerStyle.colOnPrimaryContainer
-                }
-                StyledText {
-                    text: Fmt.fmtSize(root.selectedBytes)
-                    font.pixelSize: 11
-                    font.variableAxes: FileManagerStyle.axesCondensed
-                    opacity: 0.75
-                    color: FileManagerStyle.colOnPrimaryContainer
-                }
-            }
-
-            Repeater {
-                model: {
-                    if (root.isTrash) {
-                        return [
-                            { icon: "restore_from_trash", tip: Translation.tr("Restore"), run: () => root.restoreSelectedTrash(root.selectedItemObjects()) },
-                            { icon: "delete_forever", tip: Translation.tr("Delete permanently"), run: () => root.deleteSelectedTrash(root.selectedItemObjects()) }
-                        ];
-                    }
-                    const btns = [
-                        { icon: "content_copy", tip: Translation.tr("Copy"), run: () => root.store.setClip(root.selList, "copy") },
-                        { icon: "content_cut", tip: Translation.tr("Cut"), run: () => root.store.setClip(root.selList, "cut") },
-                        { icon: "star", tip: Translation.tr("Star"), run: () => root.store.toggleStar(root.selList) }
-                    ];
-                    if (root.split && root.otherIndex >= 0)
-                        btns.push({ icon: "arrow_split", tip: Translation.tr("Copy to other pane"), run: () => root.copySelectionToOtherPane() });
-                    btns.push({ icon: "delete", tip: Translation.tr("Move to trash"), run: () => root.trashSelection(root.selList) });
-                    return btns;
-                }
-
-                delegate: RippleButton {
-                    id: sbBtn
-                    required property var modelData
-                    implicitWidth: 40
-                    implicitHeight: 40
-                    buttonRadius: 20
-                    colBackground: "transparent"
-                    colBackgroundHover: Qt.alpha(FileManagerStyle.colOnPrimaryContainer, 0.12)
-                    onClicked: modelData.run()
-
-                    contentItem: MaterialSymbol {
-                        anchors.centerIn: parent
-                        text: sbBtn.modelData.icon
-                        iconSize: 20
-                        fill: 1
-                        color: FileManagerStyle.colOnPrimaryContainer
-                    }
-                    StyledToolTip { text: sbBtn.modelData.tip }
-                }
-            }
-
-            RippleButton {
-                Layout.leftMargin: 4
-                implicitWidth: 40
-                implicitHeight: 40
-                buttonRadius: 14
-                colBackground: Qt.alpha(FileManagerStyle.colOnPrimaryContainer, 0.12)
-                colBackgroundHover: Qt.alpha(FileManagerStyle.colOnPrimaryContainer, 0.20)
-                onClicked: root.store.setSel([], "", root.paneIndex)
-
-                contentItem: MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: "close"
-                    iconSize: 20
-                    color: FileManagerStyle.colOnPrimaryContainer
-                }
-                StyledToolTip { text: Translation.tr("Clear selection") }
-            }
+            onCopyOtherRequested: root.copySelectionToOtherPane()
+            onTrashRequested: root.trashSelection(root.selList)
+            onRestoreRequested: root.restoreSelectedTrash(root.selectedItemObjects())
+            onDeleteForeverRequested: root.deleteSelectedTrash(root.selectedItemObjects())
+            onClearRequested: root.store.setSel([], "", root.paneIndex)
         }
     }
 

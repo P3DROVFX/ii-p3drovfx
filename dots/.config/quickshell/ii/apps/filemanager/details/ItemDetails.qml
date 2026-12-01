@@ -42,7 +42,21 @@ ColumnLayout {
 
     property var asyncMeta: ({})
     property var folderChildren: []
-    property real folderTotalBytes: -1
+    property bool folderListLoaded: false
+    property real folderSubdirBytes: -1
+    readonly property real folderDirectFileBytes: {
+        let sum = 0;
+        const list = root.folderChildren ?? [];
+        for (let i = 0; i < list.length; i++) {
+            const it = list[i];
+            if (it && !(it.isDir || it.kind === "folder"))
+                sum += Number(it.size ?? 0);
+        }
+        return sum;
+    }
+    readonly property real folderTotalBytes: (root.folderListLoaded || root.folderSubdirBytes >= 0)
+        ? (root.folderDirectFileBytes + Math.max(0, root.folderSubdirBytes))
+        : -1
     property bool videoPlaying: false
     property bool showIconPicker: false
     property bool showTagPicker: false
@@ -59,7 +73,8 @@ ColumnLayout {
         const p = root.itemPath;
         root.asyncMeta = ({});
         root.folderChildren = [];
-        root.folderTotalBytes = -1;
+        root.folderListLoaded = false;
+        root.folderSubdirBytes = -1;
         root.videoPlaying = false;
         if (!p)
             return;
@@ -76,6 +91,7 @@ ColumnLayout {
                     return;
                 if (res && res.ok && Array.isArray(res.items))
                     root.folderChildren = res.items;
+                root.folderListLoaded = true;
             });
             FileManagerService.loadDu(p, 500, res => {
                 if (tok !== root._metaToken)
@@ -84,9 +100,9 @@ ColumnLayout {
                     let sum = 0;
                     for (let i = 0; i < res.items.length; i++)
                         sum += Number(res.items[i]?.size ?? 0);
-                    root.folderTotalBytes = sum;
+                    root.folderSubdirBytes = sum;
                 } else {
-                    root.folderTotalBytes = 0;
+                    root.folderSubdirBytes = 0;
                 }
             });
         }
@@ -197,7 +213,10 @@ ColumnLayout {
             return root.isImage ? ("file://" + root.itemPath) : "";
         }
 
+        // Gallery-style dual-layer preview: fixed-size base image stays visible with
+        // zero re-decode flicker while the 960px hi-res overlay fades in on Enlarge.
         Image {
+            id: basePreviewImg
             anchors.fill: parent
             visible: !root.videoPlaying
             source: root.isImage ? ("file://" + root.itemPath) : mediaPreview.thumbSrc
@@ -207,7 +226,26 @@ ColumnLayout {
             autoTransform: true
             smooth: true
             mipmap: true
-            sourceSize: Qt.size(root.wide ? 720 : 480, root.wide ? 720 : 480)
+            sourceSize: Qt.size(512, 512)
+        }
+
+        Image {
+            id: hiResPreviewImg
+            anchors.fill: parent
+            visible: root.isImage && !root.videoPlaying && (root.wide || opacity > 0.01)
+            source: (root.isImage && root.wide && !root.videoPlaying) ? ("file://" + root.itemPath) : ""
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            cache: false
+            autoTransform: true
+            smooth: true
+            sourceSize: Qt.size(960, 960)
+            opacity: (root.wide && status === Image.Ready) ? 1.0 : 0.0
+
+            Behavior on opacity {
+                enabled: !FileManagerStyle.reducedMotion
+                NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+            }
         }
 
         // Lazy QtMultimedia video player (0 RAM until Play is clicked!)

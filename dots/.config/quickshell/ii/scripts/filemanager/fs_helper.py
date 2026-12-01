@@ -22,23 +22,38 @@ import urllib.parse
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+MD_EXTS = {"md", "mdx"}
+ROM_EXTS = {"nsp", "xci", "rvz", "gcm", "chd", "cso", "gba", "gb", "gbc", "sfc", "smc", "z64", "nds"}
+VEC_EXTS = {"svg", "eps", "ai"}
+FNT_EXTS = {"ttf", "otf", "woff", "woff2"}
+MDL_EXTS = {"obj", "glb", "gltf", "fbx", "stl", "dae", "3ds", "3mf"}
+EBK_EXTS = {"epub", "mobi", "azw3", "cbz", "cbr"}
+DB_EXTS = {"db", "sqlite", "sqlite3", "sqlitedb", "mdb"}
+KEY_EXTS = {"pem", "key", "pub", "crt", "cer", "p12", "gpg", "asc"}
+SUB_EXTS = {"srt", "vtt", "ass", "ssa", "sub"}
+COD_NAMES = {
+    "dockerfile", "docker-compose.yml", "makefile", "cmakelists.txt",
+    "package.json", "build.gradle.kts", ".gitignore", "nginx.conf", "tailwind.config.js",
+}
 IMG_EXTS = {
-    "jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif", "svg",
+    "jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif",
     "raw", "cr3", "nef", "arw", "dng", "tiff", "tif", "ico",
 }
 VID_EXTS = {"mp4", "mov", "mkv", "webm", "avi", "m4v", "flv", "wmv", "ogv", "3gp"}
 AUD_EXTS = {"mp3", "flac", "wav", "ogg", "m4a", "opus", "aac", "wma", "aiff"}
 DOC_EXTS = {"docx", "odt", "doc", "rtf"}
 SHT_EXTS = {"xlsx", "ods", "csv", "tsv", "xls"}
-SLD_EXTS = {"pptx", "odp", "key", "ppt"}
+SLD_EXTS = {"pptx", "odp", "ppt"}
 COD_EXTS = {
-    "ts", "tsx", "js", "jsx", "mjs", "cjs", "json", "py", "rs", "qml", "sh", "bash", "zsh", "fish",
-    "css", "scss", "html", "htm", "xml", "yaml", "yml", "toml", "conf", "ini", "lua", "c", "cc",
-    "cpp", "h", "hpp", "go", "java", "kt", "kts", "swift", "rb", "php", "sql", "cmake", "nix", "zig",
+    "ts", "tsx", "js", "jsx", "mjs", "cjs", "json", "py", "pyw", "ipynb", "rs", "qml", "sh", "bash", "zsh", "fish",
+    "css", "scss", "sass", "html", "htm", "xml", "yaml", "yml", "toml", "conf", "ini", "lua", "c", "cc",
+    "cpp", "cxx", "h", "hpp", "go", "java", "kt", "kts", "swift", "rb", "php", "cs", "dart", "sql", "r", "zig",
+    "hs", "ex", "exs", "erl", "scala", "vue", "svelte", "astro", "jl", "pl", "f90", "nim", "ml", "clj", "sol",
+    "wat", "wasm", "graphql", "gql", "tf", "tex", "cmake", "nix",
 }
 ARC_EXTS = {"zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "zst", "lz4"}
 APP_EXTS = {"deb", "exe", "appimage", "flatpak", "desktop", "apk", "rpm", "msi", "dmg", "pkg"}
-DES_EXTS = {"fig", "sketch", "psd", "blend", "kra", "xcf", "ai", "indd", "afdesign", "afphoto"}
+DES_EXTS = {"fig", "sketch", "psd", "blend", "kra", "xcf", "indd", "afdesign", "afphoto"}
 ISO_EXTS = {"iso", "img", "qcow2", "vdi", "vmdk"}
 REAL_FS = {
     "ext4", "ext3", "ext2", "btrfs", "xfs", "zfs", "ntfs", "ntfs3", "fuseblk",
@@ -74,7 +89,34 @@ def ext_of(name: str) -> str:
 def kind_from_name(name: str, is_dir: bool) -> str:
     if is_dir:
         return "folder"
+    low = name.lower()
     e = ext_of(name).lower()
+    if e in MD_EXTS:
+        return "markdown"
+    if e in ROM_EXTS:
+        return "rom"
+    if e in VEC_EXTS:
+        return "vector"
+    if e in FNT_EXTS:
+        return "font"
+    if e in MDL_EXTS:
+        return "model"
+    if e in EBK_EXTS:
+        return "ebook"
+    if e == "ics":
+        return "calendar"
+    if e == "vcf":
+        return "contact"
+    if e in DB_EXTS:
+        return "database"
+    if e == "log":
+        return "log"
+    if e in KEY_EXTS:
+        return "key"
+    if e in SUB_EXTS:
+        return "subtitle"
+    if low in COD_NAMES or e in COD_EXTS:
+        return "code"
     if e in IMG_EXTS:
         return "image"
     if e in VID_EXTS:
@@ -89,8 +131,6 @@ def kind_from_name(name: str, is_dir: bool) -> str:
         return "sheet"
     if e in SLD_EXTS:
         return "slides"
-    if e in COD_EXTS:
-        return "code"
     if e in ARC_EXTS:
         return "archive"
     if e in APP_EXTS:

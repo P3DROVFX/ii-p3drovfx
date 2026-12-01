@@ -785,6 +785,14 @@ Item {
             Layout.fillHeight: true
             clip: true
 
+            // Mask all 4 rounded corners over scrolled rail groups (0 FBO overhead)
+            CornerCutouts {
+                anchors.fill: parent
+                radius: FileManagerStyle.radiusLarge
+                color: FileManagerStyle.colSurface
+                z: 50
+            }
+
             Flickable {
                 id: railFlick
                 anchors.fill: parent

@@ -53,6 +53,15 @@ Rectangle {
         searchInput.selectAll();
     }
 
+    function focusSearchWithText(ch: string): void {
+        const next = String(root.pane?.query ?? "") + String(ch ?? "");
+        root.searchOpen = true;
+        root.store.setPane({ query: next });
+        searchInput.text = next;
+        searchInput.forceActiveFocus();
+        searchInput.cursorPosition = searchInput.text.length;
+    }
+
     function focusBreadcrumbEdit(): void {
         breadcrumbInput.text = root.displayFullPath();
         root.breadcrumbEditing = true;
@@ -791,6 +800,10 @@ Rectangle {
                         animation: FileManagerStyle.motionFast.numberAnimation.createObject(this)
                     }
                 }
+
+                StyledToolTip {
+                    text: Translation.tr("More creation options")
+                }
             }
         }
 
@@ -877,6 +890,10 @@ Rectangle {
                         enabled: !FileManagerStyle.reducedMotion
                         animation: FileManagerStyle.motionFast.numberAnimation.createObject(this)
                     }
+                }
+
+                StyledToolTip {
+                    text: Translation.tr("View & sort options")
                 }
             }
         }

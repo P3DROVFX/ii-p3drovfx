@@ -113,10 +113,25 @@ ColumnLayout {
                             color: Qt.alpha(FileManagerStyle.colOnSurface, 0.09)
 
                             Rectangle {
+                                id: fillBar
+                                property bool grown: FileManagerStyle.reducedMotion
+                                Component.onCompleted: {
+                                    if (!FileManagerStyle.reducedMotion)
+                                        Qt.callLater(() => { fillBar.grown = true; });
+                                }
                                 height: parent.height
-                                width: Math.max(6, parent.width * Math.min(1, Number(rkBtn.modelData?.size ?? 0) / root.maxBytes))
+                                width: grown ? Math.max(6, parent.width * Math.min(1, Number(rkBtn.modelData?.size ?? 0) / root.maxBytes)) : 0
                                 radius: 4
                                 color: rkBtn.accentCol
+
+                                Behavior on width {
+                                    enabled: !FileManagerStyle.reducedMotion
+                                    NumberAnimation {
+                                        duration: 500
+                                        easing.type: Easing.BezierSpline
+                                        easing.bezierCurve: Appearance.animationCurves.emphasizedDecel
+                                    }
+                                }
                             }
                         }
                     }

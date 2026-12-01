@@ -96,6 +96,7 @@ ApplicationWindow {
         onNavigationChanged: gcTimer.restart()
         onTabSwitched: gcTimer.restart()
         onDetailsVisibilityChanged: if (!store.detailsVisible) gcTimer.restart()
+        onTypeToSearchRequested: ch => toolbar.focusSearchWithText(ch)
 
         onDragChipPrepared: (count, label, copyMode) => {
             dragChip.chipCount = count;

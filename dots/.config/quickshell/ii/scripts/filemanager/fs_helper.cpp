@@ -127,37 +127,66 @@ static std::string ext_of(const std::string &name) {
 
 static std::string kind_from_name(const std::string &name, bool is_dir) {
     if (is_dir) return "folder";
+    std::string low = to_lower(name);
     std::string e = to_lower(ext_of(name));
+
+    static const std::unordered_set<std::string> md_ext  = {"md","mdx"};
+    static const std::unordered_set<std::string> rom_ext = {"nsp","xci","rvz","gcm","chd","cso","gba","gb","gbc","sfc","smc","z64","nds"};
+    static const std::unordered_set<std::string> vec_ext = {"svg","eps","ai"};
+    static const std::unordered_set<std::string> fnt_ext = {"ttf","otf","woff","woff2"};
+    static const std::unordered_set<std::string> mdl_ext = {"obj","glb","gltf","fbx","stl","dae","3ds","3mf"};
+    static const std::unordered_set<std::string> ebk_ext = {"epub","mobi","azw3","cbz","cbr"};
+    static const std::unordered_set<std::string> db_ext  = {"db","sqlite","sqlite3","sqlitedb","mdb"};
+    static const std::unordered_set<std::string> key_ext = {"pem","key","pub","crt","cer","p12","gpg","asc"};
+    static const std::unordered_set<std::string> sub_ext = {"srt","vtt","ass","ssa","sub"};
+    static const std::unordered_set<std::string> cod_names = {
+        "dockerfile","docker-compose.yml","makefile","cmakelists.txt",
+        "package.json","build.gradle.kts",".gitignore","nginx.conf","tailwind.config.js"
+    };
     static const std::unordered_set<std::string> img = {
-        "jpg","jpeg","png","webp","gif","bmp","heic","heif","avif","svg","raw","cr3","nef","arw","dng","tiff","tif","ico"
+        "jpg","jpeg","png","webp","gif","bmp","heic","heif","avif","raw","cr3","nef","arw","dng","tiff","tif","ico"
     };
     static const std::unordered_set<std::string> vid = {"mp4","mov","mkv","webm","avi","m4v","flv","wmv","ogv","3gp"};
     static const std::unordered_set<std::string> aud = {"mp3","flac","wav","ogg","m4a","opus","aac","wma","aiff"};
     static const std::unordered_set<std::string> doc = {"docx","odt","doc","rtf"};
     static const std::unordered_set<std::string> sht = {"xlsx","ods","csv","tsv","xls"};
-    static const std::unordered_set<std::string> sld = {"pptx","odp","key","ppt"};
+    static const std::unordered_set<std::string> sld = {"pptx","odp","ppt"};
     static const std::unordered_set<std::string> cod = {
-        "ts","tsx","js","jsx","mjs","cjs","json","py","rs","qml","sh","bash","zsh","fish",
-        "css","scss","html","htm","xml","yaml","yml","toml","conf","ini","lua","c","cc","cpp","h","hpp",
-        "go","java","kt","kts","swift","rb","php","sql","cmake","nix","zig"
+        "ts","tsx","js","jsx","mjs","cjs","json","py","pyw","ipynb","rs","qml","sh","bash","zsh","fish",
+        "css","scss","sass","html","htm","xml","yaml","yml","toml","conf","ini","lua","c","cc","cpp","cxx","h","hpp",
+        "go","java","kt","kts","swift","rb","php","cs","dart","sql","r","zig","hs","ex","exs","erl","scala",
+        "vue","svelte","astro","jl","pl","f90","nim","ml","clj","sol","wat","wasm","graphql","gql","tf","tex",
+        "cmake","nix"
     };
     static const std::unordered_set<std::string> arc = {"zip","tar","gz","tgz","bz2","xz","7z","rar","zst","lz4"};
     static const std::unordered_set<std::string> app = {"deb","exe","appimage","flatpak","desktop","apk","rpm","msi","dmg","pkg"};
-    static const std::unordered_set<std::string> des = {"fig","sketch","psd","blend","kra","xcf","ai","indd","afdesign","afphoto"};
+    static const std::unordered_set<std::string> des = {"fig","sketch","psd","blend","kra","xcf","indd","afdesign","afphoto"};
     static const std::unordered_set<std::string> iso = {"iso","img","qcow2","vdi","vmdk"};
 
-    if (img.count(e)) return "image";
-    if (vid.count(e)) return "video";
-    if (aud.count(e)) return "audio";
-    if (e == "pdf")   return "pdf";
-    if (doc.count(e)) return "doc";
-    if (sht.count(e)) return "sheet";
-    if (sld.count(e)) return "slides";
-    if (cod.count(e)) return "code";
-    if (arc.count(e)) return "archive";
-    if (app.count(e)) return "app";
-    if (des.count(e)) return "design";
-    if (iso.count(e)) return "iso";
+    if (md_ext.count(e))  return "markdown";
+    if (rom_ext.count(e)) return "rom";
+    if (vec_ext.count(e)) return "vector";
+    if (fnt_ext.count(e)) return "font";
+    if (mdl_ext.count(e)) return "model";
+    if (ebk_ext.count(e)) return "ebook";
+    if (e == "ics")       return "calendar";
+    if (e == "vcf")       return "contact";
+    if (db_ext.count(e))  return "database";
+    if (e == "log")       return "log";
+    if (key_ext.count(e)) return "key";
+    if (sub_ext.count(e)) return "subtitle";
+    if (cod_names.count(low) || cod.count(e)) return "code";
+    if (img.count(e))     return "image";
+    if (vid.count(e))     return "video";
+    if (aud.count(e))     return "audio";
+    if (e == "pdf")       return "pdf";
+    if (doc.count(e))     return "doc";
+    if (sht.count(e))     return "sheet";
+    if (sld.count(e))     return "slides";
+    if (arc.count(e))     return "archive";
+    if (app.count(e))     return "app";
+    if (des.count(e))     return "design";
+    if (iso.count(e))     return "iso";
     return "text";
 }
 

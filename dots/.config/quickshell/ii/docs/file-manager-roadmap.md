@@ -669,9 +669,24 @@ scripts/filemanager/
 
 ---
 
-### Phase 12 — Prototype v2 Visual Parity: Specialized File Icons, Contextual SelectionBar, Animations & Minor Details
+### Phase 12 — Prototype v2 Visual Parity: Specialized File Icons, Contextual SelectionBar, Animations & Minor Details — ✅ DONE (2026-12-01)
 
 **Goal:** Port all new visual art, 26 specialized file types & language/brand SVG icons, the type-aware contextual `SelectionBar`, and every animation and micro-interaction introduced in the updated React prototype (`FileTile.tsx`, `langs.ts`, `Actions.tsx`, `index.css`, `FolderView.tsx`).
+
+#### Status & Verified Results (2026-12-01)
+- **Implemented & updated files:**
+  - `scripts/filemanager/fs_helper.cpp` (rebuilt `scripts/filemanager/fs_helper`), `scripts/filemanager/fs_helper.py`, `apps/filemanager/FileManagerFormat.js` — Expanded classification to all **26 file kinds** (`markdown`, `rom`, `vector`, `font`, `model`, `ebook`, `calendar`, `contact`, `database`, `log`, `key`, `subtitle` + all 14 existing kinds + `ROM_PLATFORM` & `baseName`), verified 100% C++/Python parity.
+  - `apps/filemanager/FileManagerLangs.js` + `apps/filemanager/views/LangSvgIcon.qml` — Ported all 57 `simple-icons` 24×24 SVG paths, brand hex colors, and WCAG luminance contrast pairs from `langs.ts`; rendered via zero-Canvas `QtQuick.Shapes` (`Shape.CurveRenderer`) centered explicitly at `(12, 12)` so every language/brand icon has balanced margins and uniform aspect ratio.
+  - `apps/filemanager/views/FileThumb.qml` & `apps/filemanager/views/FileListDelegate.qml` — Implemented all **12 `SpecialThumb`s** (`markdown`, `rom`, `font`, `model`, `ebook`, `calendar`, `contact`, `database`, `log`, `key`, `subtitle`, `vector`) behind a kind-gated `Loader`, language-tinted `code` paper thumbs with circular SVG badges, `design` brand SVG tiles (`Figma`/`Blender`), prototype concentric `iso` disc, and `FileListDelegate` language/brand icons + phone/tag indicators.
+  - `apps/filemanager/views/FolderArt.qml` — Replaced overlapping back rectangles with the exact prototype `QtQuick.Shapes` SVG silhouette (eliminating the bottom-left tab corner pinch) and added the sequential `40ms`-staggered hover/drop-open lift animation on the 2nd peeking sheet.
+  - `apps/filemanager/details/MultiDetails.qml` — Moved `StyledRectangularShadow` outside the clipped card surface so each of the 3 fanned cards renders a crisp shadow underneath, added staggered spatial entrance/fan animations, and centered the `88px` count digits and summary text.
+  - `apps/filemanager/details/DetailsPanel.qml` & `apps/filemanager/views/PanesHost.qml` — Added zero-FBO `CornerCutouts` matching `FileManagerStyle.radiusPane` so scrolled sidebar/details/pane content never pokes past rounded corners.
+  - `apps/filemanager/views/SelectionBar.qml` & `apps/filemanager/views/FolderView.qml` — Replaced the generic floating bar with the lazy-loaded type-aware contextual `SelectionBar` (21 file families wired to real Linux commands: wallpaper, rotate/WebP, ffmpeg extract/normalize, archive extract/test, editor/run-in-terminal/diff, ISO mount/SHA-256, font install, Blender, sqlitebrowser/sqlite3, tail/grep, ssh-add/wl-copy, Inkscape/PNG export, pin/tab/git/terminal), added `weight-in` folder title animation (`wght 250 → 740`), one-shot `rise` tile entrance (capped to first 24 items), and Git branch pill / `smartphone` origin / colored tag dot badges on `FileTileDelegate.qml`.
+  - `apps/filemanager/details/DetailsComposition.qml` & `DetailsRanked.qml` — Added one-shot `grow-x` entrance animations on composition and ranked space bars.
+- **Verification & Metrics:**
+  - C++/Python 26-kind parity test: **100% PASS** (25 file kinds + `folder`).
+  - Logs (`qs -p ~/.config/quickshell/ii/apps/filemanager.qml` across `home`, 26-kind test folder, `showProperties`, `~/Pictures`, `games`, `home`, `quit`): **0 QML warnings, 0 errors**, exit code `0`, **0 residual processes**.
+  - RAM (`/proc/<pid>/smaps_rollup`): Idle Home **287.4 MB PSS** (`200.7 MB` anon) → 26-kind folder **330.0 MB PSS** → selected + `DetailsPanel` + `SelectionBar` **330.5 MB PSS** → `~/Pictures` **340.0 MB PSS** → `games` **360.0 MB PSS** → back Home **357.9 MB PSS** (strictly within the 400–500 MB hard cap).
 
 #### Phase 12A — 26 File Kinds, Language/Brand SVG Logos & 12 `SpecialThumb`s
 1. **Expand File Kind Classification (`scripts/filemanager/fs_helper.cpp`, `fs_helper.py`, `apps/filemanager/FileManagerFormat.js`):**

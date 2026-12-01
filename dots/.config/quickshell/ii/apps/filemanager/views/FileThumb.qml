@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Shapes
 import Quickshell.Widgets
 import qs.services
 import qs.modules.common
@@ -9,13 +10,14 @@ import qs.modules.common.functions
 import qs.modules.common.widgets
 import ".."
 import "../FileManagerFormat.js" as Fmt
+import "../FileManagerLangs.js" as Langs
 
 /**
  * Material 3 Expressive file thumbnail & procedural kind art (FileTile.tsx:Thumb).
  *
- * Uses Gallery's fast disk-cached thumbnail strategy (`FileManagerService.thumbFor`)
- * for both images and videos with ClippingRectangle (NO layer.enabled / OpacityMask)
- * and quantized sourceSize buckets so previews appear instantaneously at low RAM.
+ * Supports all 26 prototype file kinds including 12 SpecialThumbs, 60+ language
+ * and design brand SVG logos (via zero-Canvas QtQuick.Shapes), and fast
+ * disk-cached quantized thumbnails for images and videos.
  */
 ClippingRectangle {
     id: root
@@ -26,10 +28,21 @@ ClippingRectangle {
     property bool dimmed: false
 
     readonly property string kind: String(root.item?.kind ?? "text")
+    readonly property string fileName: String(root.item?.name ?? "")
     readonly property var hue: FileManagerStyle.hueTokens(Fmt.hueForItem(root.item))
-    readonly property int seed: Fmt.hashStr(root.item?.name ?? "")
+    readonly property int seed: Fmt.hashStr(root.fileName)
+    readonly property var langInfo: (kind === "code" || kind === "markdown") ? Langs.langOf(root.fileName) : null
+    readonly property var brandInfo: kind === "design" ? Langs.brandOf(root.fileName) : null
     readonly property bool isImage: kind === "image" && String(root.item?.path ?? "").length > 0
     readonly property bool isVideo: kind === "video" && String(root.item?.path ?? "").length > 0
+    readonly property bool isSpecial: (
+        kind === "markdown" || kind === "rom" || kind === "font" || kind === "model" ||
+        kind === "ebook" || kind === "calendar" || kind === "contact" || kind === "database" ||
+        kind === "log" || kind === "key" || kind === "subtitle" || kind === "vector"
+    )
+    readonly property bool isPaper: !root.isImage && !root.isVideo && !root.isSpecial &&
+        kind !== "audio" && kind !== "archive" && kind !== "iso" && kind !== "app" && kind !== "design"
+
     readonly property string cachedThumb: {
         void FileManagerService.thumbRev;
         return (isImage || isVideo) ? FileManagerService.thumbFor(root.item?.path ?? "") : "";
@@ -37,15 +50,24 @@ ClippingRectangle {
     readonly property string mediaSource: {
         if (cachedThumb.length > 0)
             return "file://" + cachedThumb;
-        // For images, allow direct quantized fallback only if cache hasn't landed yet
         if (isImage)
             return "file://" + String(root.item?.path ?? "");
         return "";
     }
 
-    color: (root.isImage || (root.isVideo && root.cachedThumb.length > 0))
-        ? FileManagerStyle.colSurfaceHigh
-        : root.hue.container
+    function fs(smallPx: real, largePx: real): int {
+        return Math.round(root.big ? largePx : smallPx);
+    }
+
+    color: {
+        if (root.isImage || (root.isVideo && root.cachedThumb.length > 0))
+            return FileManagerStyle.colSurfaceHigh;
+        if (root.brandInfo)
+            return ColorUtils.mix(root.brandInfo.hex, "#23271f", 0.26);
+        if (root.kind === "code" && root.langInfo)
+            return ColorUtils.mix(root.langInfo.hex, "#23271f", 0.30);
+        return root.hue.container;
+    }
 
     // ── 1. Fast Disk-Cached Image & Video Thumbnail ─────────────────────
     Image {
@@ -78,7 +100,7 @@ ClippingRectangle {
         opacity: 0.45
     }
 
-    // ── 2. Video Play Badge (over real video frame or tinted surface) ───
+    // ── 2. Video Play Badge ─────────────────────────────────────────────
     Item {
         anchors.fill: parent
         visible: root.isVideo
@@ -93,14 +115,14 @@ ClippingRectangle {
             MaterialSymbol {
                 anchors.centerIn: parent
                 text: "play_arrow"
-                iconSize: root.big ? 36 : 22
+                iconSize: Math.max(20, Math.round(parent.width * 0.56))
                 fill: 1
                 color: root.cachedThumb.length > 0 ? "#ffffff" : root.hue.onContainer
             }
         }
     }
 
-    // ── 3. Audio (exact FileTile.tsx: 18 bars, 10% gap, 14% padding, 34% height) ─
+    // ── 3. Audio (18 bars) ──────────────────────────────────────────────
     Item {
         anchors.fill: parent
         visible: root.kind === "audio"
@@ -174,14 +196,14 @@ ClippingRectangle {
             MaterialSymbol {
                 anchors.centerIn: parent
                 text: "folder_zip"
-                iconSize: root.big ? 38 : 24
+                iconSize: Math.max(20, Math.round(parent.width * 0.56))
                 fill: 1
                 color: root.hue.container
             }
         }
     }
 
-    // ── 5. ISO / Disk Image (concentric disc) ───────────────────────────
+    // ── 5. ISO / Disk Image (prototype concentric disc) ─────────────────
     Item {
         anchors.fill: parent
         visible: root.kind === "iso"
@@ -196,51 +218,897 @@ ClippingRectangle {
             width: Math.round(Math.min(parent.width, parent.height) * 0.66)
             height: width
             radius: width / 2
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: FileManagerStyle.colTertiary }
-                GradientStop { position: 0.35; color: FileManagerStyle.colViolet }
-                GradientStop { position: 0.7; color: FileManagerStyle.colAmber }
-                GradientStop { position: 1.0; color: FileManagerStyle.colPrimary }
+            color: FileManagerStyle.colSecondary
+
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: Math.round(parent.width * 0.09)
+                radius: width / 2
+                color: "#cad8bf"
+                clip: true
+
+                Rectangle {
+                    anchors.top: parent.top
+                    anchors.right: parent.right
+                    width: Math.round(parent.width * 0.5)
+                    height: Math.round(parent.height * 0.5)
+                    topRightRadius: width
+                    color: "#dfe9d5"
+                }
             }
 
             Rectangle {
                 anchors.centerIn: parent
-                width: Math.round(parent.width * 0.28)
+                width: Math.round(parent.width * 0.34)
                 height: width
                 radius: width / 2
-                color: FileManagerStyle.colSurfaceHighest
+                color: FileManagerStyle.colSecondaryContainer
+
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: Math.round(parent.width * 0.42)
+                    height: width
+                    radius: width / 2
+                    color: FileManagerStyle.colSurfaceHighest
+                }
             }
         }
     }
 
-    // ── 6. App / Design (tinted rounded-square badge) ───────────────────
+    // ── 6. App / Design (brand SVG logo for Figma/Blender, or tinted badge) ─
     Item {
         anchors.fill: parent
         visible: root.kind === "app" || root.kind === "design"
 
         Rectangle {
             anchors.centerIn: parent
-            width: Math.round(Math.min(parent.width, parent.height) * 0.48)
+            width: Math.round(Math.min(parent.width, parent.height) * (root.brandInfo ? 0.50 : 0.48))
             height: width
-            radius: root.kind === "app" ? Math.round(width * 0.28) : Math.round(width * 0.44)
-            color: root.hue.accent
+            radius: (root.kind === "app" || root.brandInfo) ? Math.round(width * 0.28) : Math.round(width * 0.44)
+            color: root.brandInfo ? root.brandInfo.hex : root.hue.accent
+
+            LangSvgIcon {
+                visible: !!root.brandInfo
+                anchors.centerIn: parent
+                svgPath: root.brandInfo ? root.brandInfo.path : ""
+                glyph: root.brandInfo ? (root.brandInfo.glyph || "") : ""
+                color: root.brandInfo ? root.brandInfo.on : "#ffffff"
+                iconSize: Math.round(parent.width * 0.52)
+            }
 
             MaterialSymbol {
+                visible: !root.brandInfo
                 anchors.centerIn: parent
                 text: Fmt.kindInfo(root.kind).icon
-                iconSize: root.big ? 42 : 26
+                iconSize: Math.max(22, Math.round(parent.width * 0.56))
                 fill: 1
                 color: root.hue.container
             }
         }
     }
 
-    // ── 7. Paper-like Documents (pdf, doc, sheet, slides, code, text) ───
+    // ── 7. All 12 SpecialThumbs (lazy-loaded ONLY for specialized kinds) ─
+    Loader {
+        anchors.fill: parent
+        active: root.isSpecial
+        visible: active
+        sourceComponent: {
+            switch (root.kind) {
+            case "markdown": return compMarkdown;
+            case "rom":      return compRom;
+            case "font":     return compFont;
+            case "model":    return compModel;
+            case "ebook":    return compEbook;
+            case "calendar": return compCalendar;
+            case "contact":  return compContact;
+            case "database": return compDatabase;
+            case "log":      return compLog;
+            case "key":      return compKey;
+            case "subtitle": return compSubtitle;
+            case "vector":   return compVector;
+            default:         return null;
+            }
+        }
+    }
+
+    // 7.1 Markdown
+    Component {
+        id: compMarkdown
+        Rectangle {
+            color: "#1b1f19"
+
+            Column {
+                anchors.fill: parent
+                anchors.margins: Math.round(parent.width * 0.13)
+                spacing: Math.max(4, Math.round(parent.height * 0.055))
+
+                Row {
+                    width: parent.width
+                    spacing: Math.max(4, Math.round(parent.width * 0.06))
+
+                    StyledText {
+                        id: hashSym
+                        text: "#"
+                        font.pixelSize: root.fs(18, 30)
+                        font.weight: Font.ExtraBold
+                        color: FileManagerStyle.colTertiary
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    Rectangle {
+                        width: Math.max(12, parent.width - hashSym.implicitWidth - parent.spacing)
+                        height: Math.max(6, Math.round(root.height * 0.07))
+                        radius: height / 2
+                        color: Qt.rgba(0.89, 0.90, 0.85, 0.72)
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                }
+
+                Rectangle { width: parent.width * 0.82; height: Math.max(3, Math.round(root.height * 0.036)); radius: height / 2; color: Qt.rgba(0.89, 0.90, 0.85, 0.25) }
+                Rectangle { width: parent.width * 0.64; height: Math.max(3, Math.round(root.height * 0.036)); radius: height / 2; color: Qt.rgba(0.89, 0.90, 0.85, 0.25) }
+                Rectangle { width: parent.width * 0.74; height: Math.max(3, Math.round(root.height * 0.036)); radius: height / 2; color: Qt.rgba(0.89, 0.90, 0.85, 0.25) }
+
+                Row {
+                    width: parent.width
+                    spacing: Math.max(4, Math.round(parent.width * 0.05))
+                    Rectangle {
+                        width: Math.max(7, Math.round(root.width * 0.08))
+                        height: width
+                        radius: 3
+                        color: FileManagerStyle.colPrimary
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    Rectangle {
+                        width: parent.width * 0.68
+                        height: Math.max(3, Math.round(root.height * 0.036))
+                        radius: height / 2
+                        color: Qt.rgba(0.89, 0.90, 0.85, 0.25)
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                }
+
+                Row {
+                    width: parent.width
+                    spacing: Math.max(4, Math.round(parent.width * 0.05))
+                    Rectangle {
+                        width: Math.max(7, Math.round(root.width * 0.08))
+                        height: width
+                        radius: 3
+                        color: Qt.rgba(0.89, 0.90, 0.85, 0.25)
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    Rectangle {
+                        width: parent.width * 0.56
+                        height: Math.max(3, Math.round(root.height * 0.036))
+                        radius: height / 2
+                        color: Qt.rgba(0.89, 0.90, 0.85, 0.25)
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                }
+            }
+
+            LangSvgIcon {
+                visible: !!root.langInfo
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.rightMargin: Math.round(parent.width * 0.10)
+                anchors.bottomMargin: Math.round(parent.height * 0.10)
+                svgPath: root.langInfo ? root.langInfo.path : ""
+                color: Qt.rgba(0.89, 0.90, 0.85, 0.72)
+                iconSize: Math.max(18, Math.round(parent.width * 0.24))
+            }
+        }
+    }
+
+    // 7.2 Game ROM Cartridge
+    Component {
+        id: compRom
+        Rectangle {
+            readonly property var hues: ["violet", "rose", "blue", "tertiary", "amber"]
+            readonly property var c: FileManagerStyle.hueTokens(hues[Math.abs(root.seed) % 5])
+            readonly property string plat: Fmt.romPlatform(root.fileName)
+            readonly property string labelTitle: Fmt.baseName(root.fileName).split(" ").slice(0, 3).join(" ")
+
+            color: c.container
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: Math.round(parent.width * 0.56)
+                height: Math.round(width * 1.25)
+                topLeftRadius: Math.round(width * 0.10)
+                topRightRadius: Math.round(width * 0.10)
+                bottomLeftRadius: Math.round(width * 0.14)
+                bottomRightRadius: Math.round(width * 0.14)
+                color: "#d9dcd2"
+
+                // Top cartridge notch
+                Rectangle {
+                    anchors.top: parent.top
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.round(parent.width * 0.40)
+                    height: Math.max(4, Math.round(parent.height * 0.06))
+                    bottomLeftRadius: 6
+                    bottomRightRadius: 6
+                    color: c.container
+                }
+
+                // Cover art sticker
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.bottom: platLbl.top
+                    anchors.leftMargin: Math.round(parent.width * 0.08)
+                    anchors.rightMargin: Math.round(parent.width * 0.08)
+                    anchors.topMargin: Math.round(parent.height * 0.14)
+                    anchors.bottomMargin: Math.round(parent.height * 0.06)
+                    radius: Math.round(width * 0.08)
+                    color: c.accent
+                    clip: true
+
+                    StyledText {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        anchors.margins: Math.round(parent.width * 0.10)
+                        text: labelTitle
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 3
+                        elide: Text.ElideRight
+                        font.family: FileManagerStyle.fontTitle
+                        font.pixelSize: root.fs(9, 16)
+                        font.weight: Font.Bold
+                        font.variableAxes: FileManagerStyle.axesDisplay
+                        lineHeight: 1.0
+                        color: c.container
+                    }
+                }
+
+                StyledText {
+                    id: platLbl
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: Math.round(parent.height * 0.06)
+                    text: plat.toUpperCase()
+                    font.pixelSize: root.fs(7, 11)
+                    font.weight: Font.Bold
+                    font.letterSpacing: 0.6
+                    font.variableAxes: FileManagerStyle.axesCondensed
+                    color: "#4a4f45"
+                }
+            }
+        }
+    }
+
+    // 7.3 Font Specimen
+    Component {
+        id: compFont
+        Rectangle {
+            readonly property string fam: Fmt.baseName(root.fileName).split(" ")[0] || "Font"
+            color: "#ece8dc"
+
+            StyledText {
+                anchors.left: parent.left
+                anchors.top: parent.top
+                anchors.margins: Math.round(parent.width * 0.12)
+                text: "Aa"
+                font.family: FileManagerStyle.fontTitle
+                font.pixelSize: root.fs(44, 88)
+                font.weight: Font.ExtraBold
+                font.variableAxes: FileManagerStyle.axesDisplay
+                lineHeight: 0.95
+                color: "#2a2618"
+            }
+
+            RowLayout {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.margins: Math.round(parent.width * 0.12)
+                spacing: 4
+
+                StyledText {
+                    Layout.fillWidth: true
+                    text: fam
+                    elide: Text.ElideRight
+                    font.pixelSize: root.fs(10, 16)
+                    font.weight: Font.Bold
+                    color: "#2a2618"
+                }
+                StyledText {
+                    text: "Rg Bd It"
+                    font.pixelSize: root.fs(9, 13)
+                    font.weight: Font.DemiBold
+                    font.variableAxes: FileManagerStyle.axesCondensed
+                    color: Qt.rgba(0.16, 0.15, 0.09, 0.62)
+                }
+            }
+        }
+    }
+
+    // 7.4 3D Model (Isometric cube over perspective grid)
+    Component {
+        id: compModel
+        Rectangle {
+            color: FileManagerStyle.colBlueContainer
+
+            Shape {
+                width: 100
+                height: 100
+                preferredRendererType: Shape.CurveRenderer
+                transform: Scale {
+                    xScale: parent.width / 100.0
+                    yScale: parent.height / 100.0
+                }
+
+                // Horizon grid
+                ShapePath {
+                    strokeColor: Qt.rgba(0.66, 0.78, 1.0, 0.16)
+                    strokeWidth: 0.7
+                    fillColor: "transparent"
+                    PathSvg {
+                        path: "M0 70 H100 M0 75 H100 M0 80 H100 M0 85 H100 M0 90 H100 M0 95 H100 M50 70 L0 100 M50 70 L20 100 M50 70 L35 100 M50 70 L50 100 M50 70 L65 100 M50 70 L80 100 M50 70 L100 100"
+                    }
+                }
+                // Top face
+                ShapePath {
+                    strokeWidth: -1
+                    fillColor: "#d5e3ff"
+                    PathSvg { path: "M50 24 L74 37 L50 50 L26 37 Z" }
+                }
+                // Left face
+                ShapePath {
+                    strokeWidth: -1
+                    fillColor: "#7da5e8"
+                    PathSvg { path: "M26 37 L50 50 L50 77 L26 64 Z" }
+                }
+                // Right face
+                ShapePath {
+                    strokeWidth: -1
+                    fillColor: "#4a6fae"
+                    PathSvg { path: "M74 37 L50 50 L50 77 L74 64 Z" }
+                }
+                // Edge highlights
+                ShapePath {
+                    strokeColor: Qt.rgba(0.91, 0.94, 1.0, 0.70)
+                    strokeWidth: 0.9
+                    fillColor: "transparent"
+                    PathSvg { path: "M50 24 L74 37 L74 64 L50 77 L26 64 L26 37 Z M50 50 L50 77 M50 50 L74 37 M50 50 L26 37" }
+                }
+            }
+        }
+    }
+
+    // 7.5 E-book Cover
+    Component {
+        id: compEbook
+        Rectangle {
+            readonly property var hues: ["tertiary", "amber", "violet", "blue", "primary"]
+            readonly property var cover: FileManagerStyle.hueTokens(hues[Math.abs(root.seed) % 5])
+            readonly property string bookTitle: Fmt.baseName(root.fileName)
+            readonly property string extTag: String(root.item?.ext || "EPUB").toUpperCase()
+
+            color: root.hue.container
+
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: Math.round(parent.width * 0.10)
+                anchors.rightMargin: Math.round(parent.width * 0.10)
+                anchors.topMargin: Math.round(parent.height * 0.10)
+                topLeftRadius: 8
+                topRightRadius: 8
+                bottomRightRadius: 8
+                bottomLeftRadius: 0
+                color: cover.accent
+                clip: true
+
+                // Darker left spine
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    width: Math.max(6, Math.round(parent.width * 0.09))
+                    color: ColorUtils.mix(cover.accent, "#000000", 0.70)
+                }
+
+                Column {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.leftMargin: Math.round(parent.width * 0.18)
+                    anchors.rightMargin: Math.round(parent.width * 0.10)
+                    anchors.topMargin: Math.round(parent.height * 0.12)
+                    spacing: Math.round(parent.height * 0.08)
+
+                    StyledText {
+                        width: parent.width
+                        text: bookTitle
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 3
+                        elide: Text.ElideRight
+                        font.family: FileManagerStyle.fontTitle
+                        font.pixelSize: root.fs(12, 24)
+                        font.weight: Font.Bold
+                        font.variableAxes: FileManagerStyle.axesDisplay
+                        lineHeight: 1.02
+                        color: cover.container
+                    }
+
+                    Rectangle {
+                        width: parent.width * 0.34
+                        height: 3
+                        radius: 1.5
+                        color: cover.container
+                        opacity: 0.6
+                    }
+                }
+
+                StyledText {
+                    anchors.left: parent.left
+                    anchors.bottom: parent.bottom
+                    anchors.leftMargin: Math.round(parent.width * 0.18)
+                    anchors.bottomMargin: Math.round(parent.height * 0.10)
+                    text: extTag + " · " + Fmt.fmtSize(root.item?.size ?? 0, 1)
+                    font.pixelSize: root.fs(8, 12)
+                    font.weight: Font.DemiBold
+                    font.variableAxes: FileManagerStyle.axesCondensed
+                    color: cover.container
+                    opacity: 0.78
+                }
+            }
+        }
+    }
+
+    // 7.6 Calendar Tear-Off Card (from real mtimeMs)
+    Component {
+        id: compCalendar
+        Rectangle {
+            readonly property var dt: new Date(Number(root.item?.mtimeMs ?? 0) > 0 ? Number(root.item.mtimeMs) : Date.now())
+            readonly property var months: ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"]
+            readonly property var days: ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"]
+
+            color: root.hue.container
+
+            ClippingRectangle {
+                anchors.centerIn: parent
+                width: Math.round(parent.width * 0.64)
+                height: Math.round(parent.height * 0.72)
+                radius: Math.round(width * 0.18)
+                color: "#f3efe8"
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 0
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Math.max(16, Math.round(parent.height * 0.24))
+                        color: FileManagerStyle.colRose
+
+                        StyledText {
+                            anchors.centerIn: parent
+                            text: months[dt.getMonth()]
+                            font.pixelSize: root.fs(9, 15)
+                            font.weight: Font.Bold
+                            font.letterSpacing: 0.6
+                            color: FileManagerStyle.colOnRose
+                        }
+                    }
+
+                    StyledText {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        text: String(dt.getDate())
+                        font.family: FileManagerStyle.fontDigits
+                        font.pixelSize: root.fs(32, 60)
+                        font.weight: Font.Bold
+                        font.variableAxes: FileManagerStyle.axesDigits
+                        color: "#3a1d27"
+                    }
+
+                    StyledText {
+                        Layout.fillWidth: true
+                        Layout.bottomMargin: Math.round(parent.height * 0.08)
+                        horizontalAlignment: Text.AlignHCenter
+                        text: days[dt.getDay()]
+                        font.pixelSize: root.fs(8, 13)
+                        font.weight: Font.DemiBold
+                        color: Qt.rgba(0.23, 0.11, 0.15, 0.62)
+                    }
+                }
+            }
+        }
+    }
+
+    // 7.7 Contact Card
+    Component {
+        id: compContact
+        Rectangle {
+            readonly property string contactName: Fmt.baseName(root.fileName) || "Contact"
+            readonly property string initials: {
+                const parts = contactName.trim().split(/\s+/);
+                let out = "";
+                for (let i = 0; i < Math.min(2, parts.length); i++) {
+                    if (parts[i].length > 0)
+                        out += parts[i][0].toUpperCase();
+                }
+                return out || "?";
+            }
+
+            color: root.hue.container
+
+            Column {
+                anchors.centerIn: parent
+                width: parent.width * 0.78
+                spacing: Math.max(4, Math.round(parent.height * 0.06))
+
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.max(32, Math.round(root.width * 0.40))
+                    height: width
+                    radius: width / 2
+                    color: root.hue.onContainer
+
+                    StyledText {
+                        anchors.centerIn: parent
+                        text: initials
+                        font.pixelSize: root.fs(17, 32)
+                        font.weight: Font.Bold
+                        color: root.hue.container
+                    }
+                }
+
+                StyledText {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
+                    text: contactName
+                    font.pixelSize: root.fs(10, 16)
+                    font.weight: Font.Bold
+                    color: root.hue.onContainer
+                }
+
+                Row {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: Math.max(4, Math.round(root.width * 0.04))
+
+                    Repeater {
+                        model: ["call", "mail", "chat"]
+                        delegate: Rectangle {
+                            required property string modelData
+                            width: Math.max(16, Math.round(root.width * 0.14))
+                            height: width
+                            radius: width / 2
+                            color: Qt.alpha(root.hue.onContainer, 0.16)
+
+                            MaterialSymbol {
+                                anchors.centerIn: parent
+                                text: modelData
+                                iconSize: root.fs(10, 16)
+                                fill: 1
+                                color: root.hue.onContainer
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 7.8 Database (3-tier stacked cylinder)
+    Component {
+        id: compDatabase
+        Rectangle {
+            color: root.hue.container
+
+            Shape {
+                anchors.centerIn: parent
+                anchors.verticalCenterOffset: -Math.round(parent.height * 0.04)
+                width: 60
+                height: 70
+                preferredRendererType: Shape.CurveRenderer
+                scale: (parent.width * 0.44) / 60.0
+                transformOrigin: Item.Center
+
+                // Tier 3 (bottom)
+                ShapePath {
+                    strokeWidth: -1
+                    fillColor: "#5fb0b8"
+                    PathSvg { path: "M4 50 v12 a26 8 0 0 0 52 0 v-12 Z" }
+                }
+                ShapePath {
+                    strokeWidth: -1
+                    fillColor: "#bcebef"
+                    PathSvg { path: "M4 50 a26 8 0 1 0 52 0 a26 8 0 1 0 -52 0 Z" }
+                }
+                // Tier 2 (middle)
+                ShapePath {
+                    strokeWidth: -1
+                    fillColor: "#8fd0d6"
+                    PathSvg { path: "M4 32 v12 a26 8 0 0 0 52 0 v-12 Z" }
+                }
+                ShapePath {
+                    strokeWidth: -1
+                    fillColor: "#bcebef"
+                    PathSvg { path: "M4 32 a26 8 0 1 0 52 0 a26 8 0 1 0 -52 0 Z" }
+                }
+                // Tier 1 (top)
+                ShapePath {
+                    strokeWidth: -1
+                    fillColor: "#bcebef"
+                    PathSvg { path: "M4 14 v12 a26 8 0 0 0 52 0 v-12 Z" }
+                }
+                ShapePath {
+                    strokeWidth: -1
+                    fillColor: "#e0f7f8"
+                    PathSvg { path: "M4 14 a26 8 0 1 0 52 0 a26 8 0 1 0 -52 0 Z" }
+                }
+            }
+
+            StyledText {
+                anchors.left: parent.left
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: Math.round(parent.width * 0.10)
+                anchors.bottomMargin: Math.round(parent.height * 0.09)
+                text: String(root.item?.ext || "DB").toUpperCase()
+                font.pixelSize: root.fs(9, 13)
+                font.weight: Font.Bold
+                font.variableAxes: FileManagerStyle.axesCondensed
+                color: root.hue.onContainer
+            }
+        }
+    }
+
+    // 7.9 Log Terminal Preview
+    Component {
+        id: compLog
+        Rectangle {
+            color: "#0d100c"
+
+            Column {
+                anchors.fill: parent
+                anchors.margins: Math.round(parent.width * 0.10)
+                spacing: Math.max(2, Math.round(parent.height * 0.03))
+
+                Repeater {
+                    model: [
+                        { lvl: "INFO", msg: "service started", c: "#a6d495" },
+                        { lvl: "INFO", msg: "GET /status 200", c: "#a6d495" },
+                        { lvl: "WARN", msg: "slow query 812ms", c: "#efc16f" },
+                        { lvl: "INFO", msg: "cache warmed", c: "#a6d495" },
+                        { lvl: "ERR ", msg: "write retry", c: "#ffb1c5" },
+                        { lvl: "INFO", msg: "sync complete", c: "#a6d495" },
+                        { lvl: "DBG ", msg: "gc pause 4ms", c: "#a9c7ff" }
+                    ]
+                    delegate: Row {
+                        required property var modelData
+                        width: parent ? parent.width : 100
+                        spacing: 4
+
+                        StyledText {
+                            text: modelData.lvl
+                            font.family: Appearance.font.family.monospace
+                            font.pixelSize: root.fs(7, 11)
+                            font.weight: Font.Bold
+                            color: modelData.c
+                        }
+                        StyledText {
+                            width: Math.max(0, parent.width - 32)
+                            elide: Text.ElideRight
+                            text: modelData.msg
+                            font.family: Appearance.font.family.monospace
+                            font.pixelSize: root.fs(7, 11)
+                            color: Qt.rgba(0.89, 0.90, 0.85, 0.55)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 7.10 Cryptographic Key / Certificate
+    Component {
+        id: compKey
+        Rectangle {
+            readonly property bool isPub: root.fileName.toLowerCase().endsWith(".pub")
+            readonly property string keyLabel: {
+                const e = String(root.item?.ext || "KEY").toUpperCase();
+                if (e === "PUB") return "PUBLIC KEY";
+                if (e === "CRT" || e === "CER" || e === "PEM") return "CERTIFICATE";
+                if (e === "GPG" || e === "ASC") return "PGP KEY";
+                return e + " KEY";
+            }
+
+            color: root.hue.container
+
+            // Concentric radial rings via lightweight vector Shape
+            Shape {
+                anchors.centerIn: parent
+                width: 100
+                height: 100
+                preferredRendererType: Shape.CurveRenderer
+                transform: Scale {
+                    xScale: parent.width / 100.0
+                    yScale: parent.height / 100.0
+                }
+
+                ShapePath {
+                    strokeColor: Qt.alpha(root.hue.onContainer, 0.14)
+                    strokeWidth: 1.2
+                    fillColor: "transparent"
+                    PathSvg {
+                        path: "M50 22 a28 28 0 1 0 0 56 a28 28 0 1 0 0 -56 Z M50 12 a38 38 0 1 0 0 76 a38 38 0 1 0 0 -76 Z M50 2 a48 48 0 1 0 0 96 a48 48 0 1 0 0 -96 Z"
+                    }
+                }
+            }
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: Math.max(32, Math.round(Math.min(parent.width, parent.height) * 0.40))
+                height: width
+                radius: width / 2
+                color: root.hue.onContainer
+
+                MaterialSymbol {
+                    anchors.centerIn: parent
+                    text: isPub ? "key" : "encrypted"
+                    iconSize: root.fs(22, 40)
+                    fill: 1
+                    color: root.hue.container
+                }
+            }
+
+            StyledText {
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: Math.round(parent.height * 0.08)
+                text: keyLabel
+                font.pixelSize: root.fs(8, 12)
+                font.weight: Font.Bold
+                font.letterSpacing: 1.0
+                font.variableAxes: FileManagerStyle.axesCondensed
+                color: root.hue.onContainer
+            }
+        }
+    }
+
+    // 7.11 Subtitle (Letterbox + caption pills)
+    Component {
+        id: compSubtitle
+        Rectangle {
+            color: FileManagerStyle.colAmberContainer
+
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                height: Math.round(parent.height * 0.12)
+                color: "#000000"
+            }
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: Math.round(parent.height * 0.12)
+                color: "#000000"
+            }
+
+            MaterialSymbol {
+                anchors.left: parent.left
+                anchors.top: parent.top
+                anchors.leftMargin: Math.round(parent.width * 0.10)
+                anchors.topMargin: Math.round(parent.height * 0.16)
+                text: "closed_caption"
+                iconSize: root.fs(18, 30)
+                fill: 1
+                color: FileManagerStyle.colAmber
+            }
+
+            Column {
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: Math.round(parent.height * 0.18)
+                spacing: 4
+
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    implicitWidth: cap1.implicitWidth + 10
+                    implicitHeight: cap1.implicitHeight + 4
+                    radius: 3
+                    color: Qt.rgba(0, 0, 0, 0.72)
+
+                    StyledText {
+                        id: cap1
+                        anchors.centerIn: parent
+                        text: "Where are you going?"
+                        font.pixelSize: root.fs(7, 12)
+                        font.weight: Font.DemiBold
+                        color: "#ffffff"
+                    }
+                }
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    implicitWidth: cap2.implicitWidth + 10
+                    implicitHeight: cap2.implicitHeight + 4
+                    radius: 3
+                    color: Qt.rgba(0, 0, 0, 0.72)
+
+                    StyledText {
+                        id: cap2
+                        anchors.centerIn: parent
+                        text: "— To find my father."
+                        font.pixelSize: root.fs(7, 12)
+                        font.weight: Font.DemiBold
+                        color: "#ffde8a"
+                    }
+                }
+            }
+        }
+    }
+
+    // 7.12 Vector Graphic (Checkerboard + Bezier handles)
+    Component {
+        id: compVector
+        Rectangle {
+            color: "#f2f0f7"
+
+            Shape {
+                width: 100
+                height: 100
+                preferredRendererType: Shape.CurveRenderer
+                transform: Scale {
+                    xScale: parent.width / 100.0
+                    yScale: parent.height / 100.0
+                }
+
+                // Subtle checkerboard squares
+                ShapePath {
+                    strokeWidth: -1
+                    fillColor: "#e4e0ee"
+                    PathSvg {
+                        path: "M0 0h12.5v12.5H0ZM25 0h12.5v12.5H25ZM50 0h12.5v12.5H50ZM75 0h12.5v12.5H75ZM12.5 12.5H25V25H12.5ZM37.5 12.5H50V25H37.5ZM62.5 12.5H75V25H62.5ZM87.5 12.5H100V25H87.5ZM0 25h12.5v12.5H0ZM25 25h12.5v12.5H25ZM50 25h12.5v12.5H50ZM75 25h12.5v12.5H75ZM12.5 37.5H25V50H12.5ZM37.5 37.5H50V50H37.5ZM62.5 37.5H75V50H62.5ZM87.5 37.5H100V50H87.5ZM0 50h12.5v12.5H0ZM25 50h12.5v12.5H25ZM50 50h12.5v12.5H50ZM75 50h12.5v12.5H75ZM12.5 62.5H25V75H12.5ZM37.5 62.5H50V75H37.5ZM62.5 62.5H75V75H62.5ZM87.5 62.5H100V75H87.5ZM0 75h12.5v12.5H0ZM25 75h12.5v12.5H25ZM50 75h12.5v12.5H50ZM75 75h12.5v12.5H75ZM12.5 87.5H25V100H12.5ZM37.5 87.5H50V100H37.5ZM62.5 87.5H75V100H62.5ZM87.5 87.5H100V100H87.5Z"
+                    }
+                }
+                // Tangent handle lines
+                ShapePath {
+                    strokeColor: "#8a7bc8"
+                    strokeWidth: 1.2
+                    fillColor: "transparent"
+                    PathSvg { path: "M18 70 L30 20 M60 50 L55 20 M60 50 L70 78" }
+                }
+                // Bezier curve
+                ShapePath {
+                    strokeColor: "#4b3e86"
+                    strokeWidth: 4
+                    capStyle: ShapePath.RoundCap
+                    fillColor: "transparent"
+                    PathSvg { path: "M18 70 C 30 20, 55 20, 60 50 S 85 80, 84 30" }
+                }
+                // Anchor squares
+                ShapePath {
+                    strokeColor: "#4b3e86"
+                    strokeWidth: 1.5
+                    fillColor: "#ffffff"
+                    PathSvg { path: "M14.5 66.5 h7 v7 h-7 Z M56.5 46.5 h7 v7 h-7 Z M80.5 26.5 h7 v7 h-7 Z" }
+                }
+                // Handle circles
+                ShapePath {
+                    strokeWidth: -1
+                    fillColor: "#8a7bc8"
+                    PathSvg { path: "M30 17.4 a2.6 2.6 0 1 0 0 5.2 a2.6 2.6 0 1 0 0 -5.2 Z M55 17.4 a2.6 2.6 0 1 0 0 5.2 a2.6 2.6 0 1 0 0 -5.2 Z M70 75.4 a2.6 2.6 0 1 0 0 5.2 a2.6 2.6 0 1 0 0 -5.2 Z" }
+                }
+            }
+        }
+    }
+
+    // ── 8. Paper-like Documents (pdf, doc, sheet, slides, code, text) ───
     Item {
         anchors.fill: parent
-        visible: !root.isImage && root.kind !== "video" && root.kind !== "audio" &&
-                 root.kind !== "archive" && root.kind !== "iso" && root.kind !== "app" && root.kind !== "design"
+        visible: root.isPaper
 
         Rectangle {
             anchors.left: parent.left
@@ -293,7 +1161,7 @@ ClippingRectangle {
                 Rectangle { width: parent.width * 0.50; height: 5; radius: 2.5; color: "#c8cfc0" }
             }
 
-            // Code indented syntax-colored lines
+            // Code indented syntax-colored lines (tinted with language brand hex)
             Column {
                 visible: root.kind === "code"
                 anchors.fill: parent
@@ -304,7 +1172,9 @@ ClippingRectangle {
                     model: root.kind === "code" ? 6 : 0
                     delegate: Rectangle {
                         required property int index
-                        readonly property var palette: ["#7aa874", "#6c8fc7", "#b5859e", "#a39064"]
+                        readonly property var palette: root.langInfo
+                            ? [root.langInfo.hex, "#8a9384", "#b6bdae", root.langInfo.hex]
+                            : ["#7aa874", "#6c8fc7", "#b5859e", "#a39064"]
                         readonly property real pw: parent ? parent.width : 0
                         readonly property int s: root ? Math.abs(root.seed) : 0
                         x: ((s >>> index) % 3) * (pw * 0.12)
@@ -312,14 +1182,14 @@ ClippingRectangle {
                         height: 5
                         radius: 2.5
                         color: palette[(s + index) % 4]
+                        opacity: index % 3 === 1 ? 0.55 : 1.0
                     }
                 }
             }
 
             // Generic doc / pdf / text lines
             Column {
-                readonly property bool isGenericDoc: !root.isImage && root.kind !== "video" && root.kind !== "audio" &&
-                    root.kind !== "archive" && root.kind !== "iso" && root.kind !== "app" && root.kind !== "design" &&
+                readonly property bool isGenericDoc: root.isPaper &&
                     root.kind !== "sheet" && root.kind !== "slides" && root.kind !== "code"
                 visible: isGenericDoc
                 anchors.fill: parent
@@ -342,21 +1212,31 @@ ClippingRectangle {
             }
         }
 
-        // Bottom-right kind badge
+        // Bottom-right language SVG badge or kind icon badge
         Rectangle {
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             anchors.rightMargin: Math.round(parent.width * 0.08)
             anchors.bottomMargin: Math.round(parent.height * 0.08)
-            width: Math.max(24, Math.round(parent.width * 0.26))
+            width: Math.max(24, Math.round(parent.width * (root.langInfo ? 0.30 : 0.26)))
             height: width
             radius: width / 2
-            color: root.hue.accent
+            color: root.langInfo ? root.langInfo.hex : root.hue.accent
+
+            LangSvgIcon {
+                visible: !!root.langInfo
+                anchors.centerIn: parent
+                svgPath: root.langInfo ? root.langInfo.path : ""
+                glyph: root.langInfo ? (root.langInfo.glyph || "") : ""
+                color: root.langInfo ? root.langInfo.on : "#ffffff"
+                iconSize: Math.round(parent.width * 0.54)
+            }
 
             MaterialSymbol {
+                visible: !root.langInfo
                 anchors.centerIn: parent
                 text: Fmt.kindInfo(root.kind).icon
-                iconSize: root.big ? 24 : 15
+                iconSize: Math.max(15, Math.round(parent.width * 0.56))
                 fill: 1
                 color: root.hue.container
             }

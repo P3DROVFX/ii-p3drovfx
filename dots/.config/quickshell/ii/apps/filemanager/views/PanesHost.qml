@@ -94,6 +94,13 @@ Item {
                 color: FileManagerStyle.colSurfaceLow
                 clip: true
 
+                CornerCutouts {
+                    anchors.fill: parent
+                    radius: FileManagerStyle.radiusPane
+                    color: FileManagerStyle.colSurface
+                    z: 50
+                }
+
                 function updateDropHover(winX: real, winY: real): var {
                     if (!folderLoader.item)
                         return null;

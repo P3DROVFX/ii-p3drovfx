@@ -28,6 +28,10 @@ Item {
     property string subText: ""
     property string customIcon: ""
     property string customHue: ""
+    property string repoBranch: ""
+    property bool fromPhone: false
+    property var tags: []
+    property int itemIndex: 0
     property Item dragSurface: null
     property bool dragEnabled: true
 
@@ -49,7 +53,19 @@ Item {
     readonly property string extText: String(root.item?.ext ?? "")
     readonly property bool shellTranslucent: Appearance.shellTransparent
 
-    opacity: root.cut ? 0.45 : 1.0
+    property bool _entered: FileManagerStyle.reducedMotion || root.itemIndex >= 24
+
+    Component.onCompleted: {
+        if (!root._entered)
+            riseTimer.start();
+    }
+
+    Timer {
+        id: riseTimer
+        interval: Math.max(1, Math.min(root.itemIndex, 24) * 18)
+        repeat: false
+        onTriggered: root._entered = true
+    }
 
     HoverHandler {
         id: tileHover
@@ -59,6 +75,33 @@ Item {
         id: bg
         anchors.fill: parent
         anchors.margins: 6
+        transform: Translate {
+            y: root._entered ? 0 : 16
+            Behavior on y {
+                enabled: !FileManagerStyle.reducedMotion && root.itemIndex < 24
+                NumberAnimation {
+                    duration: 420
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Appearance.animationCurves.emphasizedDecel
+                }
+            }
+        }
+
+        // Solid surface veil fades out over the whole tile during rise entrance so
+        // multi-layer FolderArt never exhibits X-ray see-through (zero FBO cost).
+        Rectangle {
+            anchors.fill: parent
+            radius: bg.tileRadius
+            color: FileManagerStyle.colSurfaceLow
+            opacity: root._entered ? 0.0 : 1.0
+            visible: opacity > 0.01
+            z: 60
+
+            Behavior on opacity {
+                enabled: !FileManagerStyle.reducedMotion && root.itemIndex < 24
+                NumberAnimation { duration: 280; easing.type: Easing.OutCubic }
+            }
+        }
 
         readonly property real tileRadius: Math.round(24 * Appearance.rounding.scale)
 
@@ -164,7 +207,7 @@ Item {
                     customHue: root.customHue
                     hovered: tileHover.hovered
                     dropOver: root.dropOver
-                    dimmed: root.isHidden
+                    dimmed: root.isHidden || root.cut
                 }
 
                 // File thumbnail / procedural art (morphs radius on select)
@@ -174,7 +217,7 @@ Item {
                     anchors.margins: Math.round(parent.width * 0.05)
                     item: root.item
                     thumbBucket: root.thumbBucket
-                    dimmed: root.isHidden
+                    dimmed: root.isHidden || root.cut
                     radius: Math.round(root.tileSize * (root.selected ? 0.24 : 0.13) * Appearance.rounding.scale)
 
                     Behavior on radius {
@@ -275,23 +318,133 @@ Item {
                     }
                 }
 
-                // Selection checkmark badge (lazy-loaded ONLY while hovered or selected -> 0 idle Canvas cost)
-                Loader {
-                    active: root.selected || tileHover.hovered
+                // Git repository branch pill badge on folder tiles (FileTile.tsx:274-279)
+                Rectangle {
+                    visible: root.isDir && root.repoBranch.length > 0 && !root.compact
+                    anchors.left: parent.left
+                    anchors.bottom: parent.bottom
+                    anchors.leftMargin: Math.round(parent.width * 0.10)
+                    anchors.bottomMargin: Math.round(parent.height * 0.16)
+                    implicitHeight: 22
+                    implicitWidth: Math.min(parent.width * 0.62, gitRow.implicitWidth + 10)
+                    radius: 11
+                    color: FileManagerStyle.colSecondaryContainer
+
+                    Row {
+                        id: gitRow
+                        anchors.centerIn: parent
+                        spacing: 2
+
+                        MaterialSymbol {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "commit"
+                            iconSize: 14
+                            fill: 1
+                            color: FileManagerStyle.colOnSecondaryContainer
+                        }
+
+                        StyledText {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: root.repoBranch
+                            elide: Text.ElideRight
+                            font.pixelSize: 10
+                            font.weight: Font.Bold
+                            font.variableAxes: FileManagerStyle.axesCondensed
+                            color: FileManagerStyle.colOnSecondaryContainer
+                        }
+                    }
+                }
+
+                // Smartphone origin badge (FileTile.tsx:280-284)
+                Rectangle {
+                    visible: root.fromPhone && !root.compact && !(root.isDir && root.repoBranch.length > 0)
+                    anchors.left: parent.left
+                    anchors.bottom: parent.bottom
+                    anchors.leftMargin: root.isDir ? Math.round(parent.width * 0.10) : 8
+                    anchors.bottomMargin: root.isDir ? Math.round(parent.height * 0.16) : 8
+                    width: 24
+                    height: 24
+                    radius: 12
+                    color: FileManagerStyle.colTertiary
+
+                    MaterialSymbol {
+                        anchors.centerIn: parent
+                        text: "smartphone"
+                        iconSize: 14
+                        fill: 1
+                        color: FileManagerStyle.colOnTertiary
+                    }
+                }
+
+                // Up to 3 colored tag dots with contrast halo on tagged file tiles (FileTile.tsx:285-291)
+                Row {
+                    visible: !root.isDir && !root.compact && Array.isArray(root.tags) && root.tags.length > 0
+                    anchors.top: parent.top
+                    anchors.right: parent.right
+                    anchors.topMargin: 10
+                    anchors.rightMargin: root.starred ? 38 : 10
+                    spacing: 3
+
+                    Repeater {
+                        model: (!root.isDir && Array.isArray(root.tags)) ? root.tags.slice(0, 3) : []
+                        delegate: Rectangle {
+                            required property var modelData
+                            width: 10
+                            height: 10
+                            radius: 5
+                            color: Qt.rgba(0, 0, 0, 0.32)
+
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: 7
+                                height: 7
+                                radius: 3.5
+                                color: FileManagerStyle.tagColor(String(modelData))
+                            }
+                        }
+                    }
+                }
+
+                // Selection checkmark badge (smooth fade + scale in/out, lazy-loaded -> 0 idle Canvas cost)
+                Item {
+                    id: checkHost
+                    readonly property bool shown: root.selected || tileHover.hovered
                     anchors.left: parent.left
                     anchors.top: parent.top
                     anchors.leftMargin: root.isDir ? Math.round(parent.width * 0.06) : 4
                     anchors.topMargin: root.isDir ? Math.round(parent.height * 0.12) : 4
                     width: 28
                     height: 28
+                    z: 5
+                    opacity: shown ? 1.0 : 0.0
+                    scale: shown ? 1.0 : 0.72
+                    transformOrigin: Item.Center
 
-                    sourceComponent: MaterialShapeWrappedMaterialSymbol {
-                        shape: root.selected ? MaterialShape.Shape.Cookie9Sided : MaterialShape.Shape.Circle
-                        text: "check"
-                        iconSize: 16
-                        padding: 6
-                        color: root.selected ? FileManagerStyle.colPrimary : Qt.rgba(0, 0, 0, 0.42)
-                        colSymbol: root.selected ? FileManagerStyle.colOnPrimary : Qt.rgba(1, 1, 1, 0.85)
+                    Behavior on opacity {
+                        enabled: !FileManagerStyle.reducedMotion
+                        NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+                    }
+                    Behavior on scale {
+                        enabled: !FileManagerStyle.reducedMotion
+                        NumberAnimation {
+                            duration: 280
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Appearance.animationCurves.expressiveFastSpatial
+                        }
+                    }
+
+                    Loader {
+                        anchors.fill: parent
+                        active: checkHost.shown || checkHost.opacity > 0.01
+
+                        sourceComponent: MaterialShapeWrappedMaterialSymbol {
+                            shape: root.selected ? MaterialShape.Shape.Cookie9Sided : MaterialShape.Shape.Circle
+                            text: "check"
+                            iconSize: 16
+                            padding: 6
+                            color: root.selected ? FileManagerStyle.colPrimary : Qt.rgba(0, 0, 0, 0.42)
+                            colSymbol: root.selected ? FileManagerStyle.colOnPrimary : Qt.rgba(1, 1, 1, 0.85)
+                        }
                     }
                 }
             }

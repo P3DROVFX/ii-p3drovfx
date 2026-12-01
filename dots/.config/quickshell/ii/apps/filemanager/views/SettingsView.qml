@@ -417,7 +417,7 @@ Item {
                 }
 
                 SettingsRow {
-                    position: "bottom"
+                    position: "middle"
                     icon: "visibility"
                     title: Translation.tr("Show hidden files")
                     subtitle: Translation.tr("Display dotfiles and hidden directories by default")
@@ -426,6 +426,22 @@ Item {
                         Layout.alignment: Qt.AlignVCenter
                         checked: root.store.showHidden
                         onClicked: root.store.toggleHidden()
+                    }
+                }
+
+                SettingsRow {
+                    position: "bottom"
+                    icon: "search"
+                    title: Translation.tr("Search when typing")
+                    subtitle: Translation.tr("Start searching immediately when typing in a folder, without pressing Ctrl+F")
+
+                    StyledSwitch {
+                        Layout.alignment: Qt.AlignVCenter
+                        checked: root.store.searchOnType
+                        onClicked: {
+                            root.store.searchOnType = checked;
+                            root.store.scheduleSave();
+                        }
                     }
                 }
             }

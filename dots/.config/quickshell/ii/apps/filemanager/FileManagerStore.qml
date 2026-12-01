@@ -39,6 +39,8 @@ QtObject {
     property string defaultSort: "name"       // "name" | "size" | "mtime" | "kind"
     property int defaultSortDir: 1            // 1 (asc) | -1 (desc)
     property bool smoothScroll: true
+    property bool searchOnType: false
+    signal typeToSearchRequested(string ch)
     property string startupBehavior: "home"   // "home" | "restore"
     property bool continueLastLocation: false
     property string lastLocation: ""
@@ -1273,6 +1275,8 @@ QtObject {
             store.defaultSortDir = parsed.defaultSortDir;
         if (typeof parsed.smoothScroll === "boolean")
             store.smoothScroll = parsed.smoothScroll;
+        if (typeof parsed.searchOnType === "boolean")
+            store.searchOnType = parsed.searchOnType;
         if (parsed.startupBehavior === "home" || parsed.startupBehavior === "restore")
             store.startupBehavior = parsed.startupBehavior;
         if (Array.isArray(parsed.savedTabs))
@@ -1365,6 +1369,7 @@ QtObject {
             defaultSort: store.defaultSort,
             defaultSortDir: store.defaultSortDir,
             smoothScroll: store.smoothScroll,
+            searchOnType: store.searchOnType,
             startupBehavior: store.startupBehavior,
             savedTabs: store.savedTabs,
             continueLastLocation: store.continueLastLocation,

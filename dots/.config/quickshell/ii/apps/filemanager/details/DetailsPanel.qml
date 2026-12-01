@@ -86,6 +86,12 @@ M3ESideSheetSlot {
         return Translation.tr("This folder");
     }
 
+    readonly property string contextKey: {
+        if (root.singleItem) return "item:" + String(root.singleItem.path ?? "");
+        if (root.selectedObjects.length > 1) return "multi:" + root.selectedObjects.length;
+        return root.contextMode + ":" + root.loc + ":" + String(root.store?.repoSel ?? "");
+    }
+
     onCanEnlargeChanged: if (!canEnlarge && wide) wide = false
 
     open: root.store?.detailsVisible ?? false
@@ -104,6 +110,14 @@ M3ESideSheetSlot {
             radius: FileManagerStyle.radiusPane
             color: FileManagerStyle.colSurfaceHigh
             clip: true
+
+            // Mask all 4 rounded corners over scrolled body content (0 FBO overhead)
+            CornerCutouts {
+                anchors.fill: parent
+                radius: FileManagerStyle.radiusPane
+                color: FileManagerStyle.colSurface
+                z: 50
+            }
 
             ColumnLayout {
                 anchors.fill: parent
@@ -215,27 +229,75 @@ M3ESideSheetSlot {
                     }
                 }
 
-                // ── Scrollable Contextual Body ──────────────────────────
-                Flickable {
-                    id: detailsFlick
+                // ── Scrollable Contextual Body (with rounded top/bottom viewport mask) ─
+                Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    contentWidth: width
-                    contentHeight: bodyHost.implicitHeight + 24
-                    boundsBehavior: Flickable.StopAtBounds
                     clip: true
 
-                    TouchpadScrollHandler {
-                        flickable: detailsFlick
+                    CornerCutouts {
+                        anchors.fill: parent
+                        radius: FileManagerStyle.radiusPane
+                        color: FileManagerStyle.colSurfaceHigh
+                        z: 50
                     }
 
-                    ScrollBar.vertical: StyledScrollBar {}
+                    Flickable {
+                        id: detailsFlick
+                        anchors.fill: parent
+                        contentWidth: width
+                        contentHeight: bodyHost.implicitHeight + 24
+                        boundsBehavior: Flickable.StopAtBounds
+                        clip: true
 
-                    Item {
-                        id: bodyHost
-                        x: 16
-                        width: Math.max(0, detailsFlick.width - 32)
-                        implicitHeight: activeViewLoader.item ? activeViewLoader.item.implicitHeight : 0
+                        TouchpadScrollHandler {
+                            flickable: detailsFlick
+                        }
+
+                        ScrollBar.vertical: StyledScrollBar {}
+
+                        Item {
+                            id: bodyHost
+                            x: 16
+                            width: Math.max(0, detailsFlick.width - 32)
+                            implicitHeight: activeViewLoader.item ? activeViewLoader.item.implicitHeight : 0
+
+                        property real shiftY: 0
+                        transform: Translate { y: bodyHost.shiftY }
+
+                        ParallelAnimation {
+                            id: detailsSwapAnim
+                            NumberAnimation {
+                                target: bodyHost
+                                property: "opacity"
+                                from: 0.35
+                                to: 1.0
+                                duration: 200
+                                easing.type: Easing.OutCubic
+                            }
+                            NumberAnimation {
+                                target: bodyHost
+                                property: "shiftY"
+                                from: 10
+                                to: 0
+                                duration: 260
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: Appearance.animationCurves.emphasizedDecel
+                            }
+                        }
+
+                        Connections {
+                            target: root
+                            function onContextKeyChanged() {
+                                detailsFlick.contentY = 0;
+                                if (FileManagerStyle.reducedMotion) {
+                                    bodyHost.opacity = 1.0;
+                                    bodyHost.shiftY = 0;
+                                    return;
+                                }
+                                detailsSwapAnim.restart();
+                            }
+                        }
 
                         Loader {
                             id: activeViewLoader
@@ -254,6 +316,7 @@ M3ESideSheetSlot {
                 }
             }
         }
+    }
     }
 
     Component {

@@ -116,7 +116,11 @@ ColumnLayout {
                         radius: 5
                         color: FileManagerStyle.hueTokens(hues[index % hues.length]).accent
                         opacity: 0.35 + ratio * 0.65
-                        StyledToolTip { text: `${modelData.label}: ${Fmt.fmtSize(modelData.used, 0)} / ${Fmt.fmtSize(modelData.total, 0)}` }
+                        HoverHandler { id: drvSegHover }
+                        StyledToolTip {
+                            extraVisibleCondition: drvSegHover.hovered
+                            text: `${modelData.label}: ${Fmt.fmtSize(modelData.used, 0)} / ${Fmt.fmtSize(modelData.total, 0)}`
+                        }
                     }
                 }
             }

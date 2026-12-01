@@ -75,23 +75,45 @@ Item {
                         anchors.bottom: tabBg.bottom
                     }
 
-                    Rectangle {
+                    Item {
                         id: tabBg
                         anchors.fill: parent
-                        color: tabItem.isActive
-                            ? FileManagerStyle.colSurfaceLow
-                            : (tabHover.hovered ? FileManagerStyle.colLayer2 : "transparent")
-                        topLeftRadius: Math.round(20 * Appearance.rounding.scale)
-                        topRightRadius: topLeftRadius
-                        bottomLeftRadius: tabItem.isActive ? 0 : topLeftRadius
-                        bottomRightRadius: tabItem.isActive ? 0 : topLeftRadius
 
-                        Behavior on color {
-                            enabled: !FileManagerStyle.reducedMotion
-                            animation: FileManagerStyle.motionFast.colorAnimation.createObject(this)
+                        readonly property real tabR: Math.round(20 * Appearance.rounding.scale)
+
+                        // Separate opacity layers prevent RGB-through-black color flashing on hover/click
+                        Rectangle {
+                            anchors.fill: parent
+                            topLeftRadius: tabBg.tabR
+                            topRightRadius: tabBg.tabR
+                            bottomLeftRadius: tabItem.isActive ? 0 : tabBg.tabR
+                            bottomRightRadius: tabItem.isActive ? 0 : tabBg.tabR
+                            color: tabMouse.pressed ? FileManagerStyle.colLayer2Active : FileManagerStyle.colLayer2
+                            opacity: (!tabItem.isActive && (tabHover.hovered || tabMouse.pressed)) ? 1.0 : 0.0
+
+                            Behavior on opacity {
+                                enabled: !FileManagerStyle.reducedMotion
+                                NumberAnimation { duration: 130; easing.type: Easing.OutCubic }
+                            }
+                        }
+
+                        Rectangle {
+                            anchors.fill: parent
+                            topLeftRadius: tabBg.tabR
+                            topRightRadius: tabBg.tabR
+                            bottomLeftRadius: 0
+                            bottomRightRadius: 0
+                            color: FileManagerStyle.colSurfaceLow
+                            opacity: tabItem.isActive ? 1.0 : 0.0
+
+                            Behavior on opacity {
+                                enabled: !FileManagerStyle.reducedMotion
+                                NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                            }
                         }
 
                         MouseArea {
+                            id: tabMouse
                             anchors.fill: parent
                             acceptedButtons: Qt.LeftButton | Qt.MiddleButton
                             cursorShape: Qt.PointingHandCursor

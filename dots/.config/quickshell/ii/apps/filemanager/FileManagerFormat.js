@@ -6,21 +6,62 @@ var GB = MB * 1024;
 var TB = GB * 1024;
 
 var KIND_MAP = {
-    folder:  { icon: "folder",          label: "Folder",       hue: "primary"   },
-    image:   { icon: "image",           label: "Image",        hue: "tertiary"  },
-    video:   { icon: "movie",           label: "Video",        hue: "violet"    },
-    audio:   { icon: "music_note",      label: "Audio",        hue: "rose"      },
-    pdf:     { icon: "picture_as_pdf",  label: "PDF document", hue: "rose"      },
-    doc:     { icon: "description",     label: "Document",     hue: "blue"      },
-    sheet:   { icon: "table_chart",     label: "Spreadsheet",  hue: "primary"   },
-    slides:  { icon: "slideshow",       label: "Presentation", hue: "amber"     },
-    code:    { icon: "code",            label: "Source code",  hue: "secondary" },
-    archive: { icon: "folder_zip",      label: "Archive",      hue: "amber"     },
-    app:     { icon: "deployed_code",   label: "Application",  hue: "blue"      },
-    text:    { icon: "article",         label: "Text",         hue: "secondary" },
-    design:  { icon: "design_services", label: "Design",       hue: "violet"    },
-    iso:     { icon: "album",           label: "Disk image",   hue: "secondary" }
+    folder:   { icon: "folder",          label: "Folder",            hue: "primary"   },
+    image:    { icon: "image",           label: "Image",             hue: "tertiary"  },
+    video:    { icon: "movie",           label: "Video",             hue: "violet"    },
+    audio:    { icon: "music_note",      label: "Audio",             hue: "rose"      },
+    pdf:      { icon: "picture_as_pdf",  label: "PDF document",      hue: "rose"      },
+    doc:      { icon: "description",     label: "Document",          hue: "blue"      },
+    sheet:    { icon: "table_chart",     label: "Spreadsheet",       hue: "primary"   },
+    slides:   { icon: "slideshow",       label: "Presentation",      hue: "amber"     },
+    code:     { icon: "code",            label: "Source code",       hue: "secondary" },
+    archive:  { icon: "folder_zip",      label: "Archive",           hue: "amber"     },
+    app:      { icon: "deployed_code",   label: "Application",       hue: "blue"      },
+    text:     { icon: "article",         label: "Text",              hue: "secondary" },
+    design:   { icon: "design_services", label: "Design",            hue: "violet"    },
+    iso:      { icon: "album",           label: "Disk image",        hue: "secondary" },
+    markdown: { icon: "markdown",        label: "Markdown",          hue: "secondary" },
+    font:     { icon: "font_download",   label: "Font",              hue: "amber"     },
+    model:    { icon: "view_in_ar",      label: "3D model",          hue: "blue"      },
+    ebook:    { icon: "menu_book",       label: "E-book",            hue: "rose"      },
+    calendar: { icon: "event",           label: "Calendar event",    hue: "rose"      },
+    contact:  { icon: "contact_page",    label: "Contact card",      hue: "blue"      },
+    database: { icon: "database",        label: "Database",          hue: "tertiary"  },
+    log:      { icon: "receipt_long",    label: "Log file",          hue: "secondary" },
+    key:      { icon: "key",             label: "Key / certificate", hue: "violet"    },
+    subtitle: { icon: "closed_caption",  label: "Subtitles",         hue: "amber"     },
+    vector:   { icon: "draw",            label: "Vector image",      hue: "violet"    },
+    rom:      { icon: "videogame_asset", label: "Game ROM",          hue: "violet"    }
 };
+
+var ROM_PLATFORM = {
+    nsp: "Switch",
+    xci: "Switch",
+    rvz: "GameCube",
+    gcm: "GameCube",
+    chd: "PS2",
+    cso: "PSP",
+    gba: "GBA",
+    gb:  "Game Boy",
+    gbc: "Game Boy",
+    sfc: "SNES",
+    smc: "SNES",
+    z64: "N64",
+    nds: "DS"
+};
+
+function romPlatform(name) {
+    var s = String(name || "");
+    var dot = s.lastIndexOf(".");
+    if (dot < 0 || dot + 1 >= s.length)
+        return "ROM";
+    var e = s.slice(dot + 1).toLowerCase();
+    return ROM_PLATFORM[e] || "ROM";
+}
+
+function baseName(name) {
+    return String(name || "").replace(/\.[^.]+$/, "").replace(/[-_]/g, " ");
+}
 
 var SPECIAL_FOLDERS = {
     Desktop:   { icon: "desktop_windows", hue: "secondary" },

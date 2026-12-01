@@ -169,6 +169,19 @@ Singleton {
     readonly property var axesWide: ({ "wght": 700, "wdth": 122, "ROND": 100 })
     readonly property var axesCaption: ({ "wght": 700, "wdth": 110, "ROND": 60 })
 
+    // ── Tag accent helper (FileTile.tsx:TAGS) ───────────────────────────
+    function tagColor(tagName: string): color {
+        switch (String(tagName || "")) {
+        case "Work":     return colBlue;
+        case "Finance":  return colAmber;
+        case "College":  return colViolet;
+        case "Personal": return colRose;
+        case "Travel":   return colTertiary;
+        case "Ideas":    return colPrimary;
+        default:         return colSecondary;
+        }
+    }
+
     // ── Motion tokens ───────────────────────────────────────────────────
     readonly property bool reducedMotion: Appearance.reducedMotion
     readonly property var motionFast: Appearance.animation.elementMoveFast
