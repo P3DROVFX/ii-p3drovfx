@@ -342,7 +342,12 @@ Item {
                         padding: 0
                         colBackground: FileManagerStyle.colSurfaceContainer
                         colBackgroundHover: FileManagerStyle.colSurfaceHigh
-                        onClicked: Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "modes", "open"])
+                        onClicked: {
+                            if (FileManagerService.iiShellRunning)
+                                FileManagerService.callShellIpc(["modes", "open"]);
+                            else
+                                root.store.showToast(Translation.tr("Standalone mode — rules still run locally via rules_engine.py"), "auto_awesome", "", null);
+                        }
 
                         contentItem: Item {
                             anchors.fill: parent
@@ -351,7 +356,15 @@ Item {
                                 anchors.centerIn: parent
                                 spacing: 6
                                 MaterialSymbol { anchors.verticalCenter: parent.verticalCenter; text: "auto_awesome"; iconSize: 15; color: FileManagerStyle.colPrimary }
-                                StyledText { anchors.verticalCenter: parent.verticalCenter; text: Translation.tr("Synced with Modes & Routines"); font.pixelSize: 11; font.weight: Font.DemiBold; color: FileManagerStyle.colOnSurfaceVariant }
+                                StyledText {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: FileManagerService.iiShellRunning
+                                        ? Translation.tr("Synced with Modes & Routines")
+                                        : Translation.tr("Standalone mode · local runner")
+                                    font.pixelSize: 11
+                                    font.weight: Font.DemiBold
+                                    color: FileManagerStyle.colOnSurfaceVariant
+                                }
                             }
                         }
                     }

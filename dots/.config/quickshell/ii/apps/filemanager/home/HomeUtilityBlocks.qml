@@ -256,7 +256,9 @@ Item {
             }
 
             function manage(): void {
-                FileManagerService.openGoogleDriveSettings();
+                if (!FileManagerService.openGoogleDriveSettings()) {
+                    root.toast(Translation.tr("Start the ii shell to open Google Drive backup settings"), "cloud_off");
+                }
             }
 
             RowLayout {

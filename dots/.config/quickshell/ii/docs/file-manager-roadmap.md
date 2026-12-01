@@ -779,9 +779,27 @@ scripts/filemanager/
 
 ---
 
-### Phase 14 — Deep Linux Desktop Integration: Shell-Independent Mode, `.desktop`, Hyprland `Super + E`, D-Bus `FileManager1` & XDG Portal (`FileChooser`)
+### Phase 14 — Deep Linux Desktop Integration: Shell-Independent Mode, `.desktop`, Hyprland `Super + E`, D-Bus `FileManager1` & XDG Portal (`FileChooser`) — ✅ DONE (2026-12-01)
 
-**Goal:** Make the Expressive File Manager a **first-class, standalone Linux desktop file manager** that launches and works reliably even when the `ii` Quickshell shell is NOT running, opens with `Super + E` in Hyprland, registers as the system's default `.desktop` / `inode/directory` / `FileManager1` handler, and serves as the native **XDG Desktop Portal FileChooser** for all apps (browsers, GTK, Qt, Electron, Flatpak).
+**Goal:** Make the Expressive File Manager a **first-class, standalone Linux desktop file manager** that launches and works reliably even when the `ii` Quickshell shell is NOT running, opens with `Super + E` in Hyprland, registers as the system's default `.desktop` / `inode/directory` / `FileManager1` handler, and serves as the native **XDG Desktop Portal FileChooser** for all apps (browsers, GTK, Qt, Electron, Flatpak) — with every system-level change strictly **opt-in via toggles and 100% reversible**.
+
+#### Status & Verified Results (2026-12-01)
+- **Implemented files:**
+  - `scripts/filemanager/launch.sh` — Shell-independent smart launcher resolving canonical `~/.config/quickshell/ii/apps/filemanager.qml`, decoding POSIX paths & percent-encoded `file://` URIs, supporting `--new-tab`, `--select`, `--properties`, `--floating`, `--tiling`, single-instance IPC reuse (`open`, `openTab`, `revealItem`, `showProperties`), and direct `qs -p` cold start with `II_FM_INITIAL_PATH` / `II_FM_SELECT_PATH` / `II_FM_OPEN_DETAILS` (zero dependency on `qs -c ii`).
+  - `apps/filemanager.qml`, `apps/filemanager/FileManagerStore.qml`, `apps/filemanager/views/FolderView.qml` — Added startup env-var path/reveal/details handling (no `Home` flash on cold open), IPC `openPath` / `revealItem` / `showProperties`, and automatic item selection + scroll-into-view (`applyPendingReveal`).
+  - `apps/services/FileManagerService.qml`, `apps/filemanager/home/HomeUtilityBlocks.qml`, `apps/filemanager/hubs/RulesView.qml` — Hardened every `qs -c ii` IPC call for shell-offline standalone mode (`iiShellRunning` tracking, silent `callShellIpc`, read-only `Config.options.googleDrive` fallback, honest standalone labels/toasts) + one-shot `loadSystemIntegrationStatus` / `runSystemIntegration` bridge.
+  - `assets/icons/ii-filemanager.svg` — Expressive scalable M3E app icon installed on demand by the `.desktop` toggle.
+  - `scripts/filemanager/system_integration.py` + `scripts/filemanager/install_system_integration.sh` — Opt-in, 100% reversible CLI manager (`status`, `install-desktop`/`uninstall-desktop`, `enable-default-fm`/`disable-default-fm`, `enable-hypr-keybind`/`disable-hypr-keybind`, `enable-portal`/`disable-portal`, `set-portal-fallback`) storing backups in `${XDG_STATE_HOME}/quickshell/user/apps/filemanager-integration.json`, using delimited managed blocks (`-- >>> ii-filemanager:begin` / `end`) in `~/.config/hypr/custom/{variables,rules}.lua`, and a rootless `XDG_DESKTOP_PORTAL_DIR` systemd user drop-in for `xdg-desktop-portal 1.22.1`.
+  - `scripts/filemanager/filemanager1_dbus.py` — On-demand D-Bus activatable `org.freedesktop.FileManager1` micro-service (`ShowFolders`, `ShowItems`, `ShowItemProperties`) with 30s idle auto-exit (0 MB idle RAM).
+  - `apps/filemanager/views/SettingsView.qml` — Added M3E **System Integration** segmented section with live status and 1-click reversible toggles for `.desktop`, default file manager (`inode/directory` + `FileManager1`), Hyprland `Super + E`, XDG `FileChooser` portal, and detected portal fallback chips (`gnome`/`gtk`/`kde`).
+  - `scripts/filemanager/xdg_portal_filechooser.py` + `apps/filemanager-picker.qml` — Full `org.freedesktop.impl.portal.FileChooser` v4 D-Bus backend (`OpenFile`, `SaveFile`, `SaveFiles`, async `Request.Close`, 45s idle exit) + lightweight standalone M3E picker window (Places/Drives rail, breadcrumb + `Ctrl+L`, filter search + `Ctrl+F`, inline new folder + `Ctrl+Shift+N`, hidden files + `Ctrl+H`, virtualized grid/list with quantized `128px` thumbs, real MIME/glob filter dropdown, portal `choices` chips/menus, overwrite warning banner, atomic JSON response + immediate `Qt.quit()`).
+- **Verification & Metrics:**
+  - `filemanager1_dbus.py --self-test` & `xdg_portal_filechooser.py --self-test`: **100% PASS**.
+  - Isolated temp-`$HOME` toggle-on + revert test across all 4 integrations: **100% PASS** (byte-for-byte restoration of `variables.lua`, `rules.lua`, `hyprland-portals.conf`, and `mimeapps.list`; live user system kept untouched/off by default until user toggles them on).
+  - `qs -p ~/.config/quickshell/ii/apps/filemanager.qml` + `launch.sh` (`settings`, `--select`, `--properties`, `--new-tab file:///tmp`, cold `--tiling --select`, IPC `quit`): **0 QML warnings, 0 errors**; **PSS 287.9–319.9 MB** (`Pss_Anon 204.2–204.5 MB`); **0 residual processes** after `quit`.
+  - `qs -p ~/.config/quickshell/ii/apps/filemanager-picker.qml` (SaveFile + filters + choices): **0 QML warnings, 0 errors**; **PSS 204.9 MB** (`Pss_Anon 100.4 MB`); **0 residual processes** after exit.
+  - `scripts/apps/sync_app_appearance.py --check`: **up to date**.
+- **Next Phase:** **Phase 15 — Essential Real-World File Manager Features (Daily-Driver Completeness)** (or **Phase 12** Prototype v2 Visual Parity if desired).
 
 #### Phase 14A — Shell-Independent Runtime & Smart Launcher (`scripts/filemanager/launch.sh`)
 1. **Standalone Launcher Script (`scripts/filemanager/launch.sh`, symlinked to `~/.local/bin/ii-filemanager`):**

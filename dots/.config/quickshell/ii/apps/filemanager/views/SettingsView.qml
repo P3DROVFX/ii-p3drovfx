@@ -25,6 +25,8 @@ Item {
     property bool clearingCache: false
     property bool rebuildingHelper: false
     property string rebuildMsg: ""
+    property bool sysIntBusy: false
+    property var sysInt: FileManagerService.systemIntegrationStatus ?? ({})
 
     function refreshCacheStats(): void {
         FileManagerService.getThumbCacheStats(res => {
@@ -35,7 +37,35 @@ Item {
         });
     }
 
-    Component.onCompleted: root.refreshCacheStats()
+    function refreshSystemIntegration(): void {
+        FileManagerService.loadSystemIntegrationStatus(res => {
+            if (res && res.ok)
+                root.sysInt = res.status || res;
+        });
+    }
+
+    function applySystemIntegration(action: string, arg: string): void {
+        if (root.sysIntBusy)
+            return;
+        root.sysIntBusy = true;
+        FileManagerService.runSystemIntegration(action, arg || "", res => {
+            root.sysIntBusy = false;
+            if (res && res.ok) {
+                if (res.status)
+                    root.sysInt = res.status;
+                if (res.message)
+                    root.store.showToast(String(res.message), "check_circle", "", null);
+            } else {
+                root.store.showToast(String(res?.error ?? Translation.tr("Integration update failed")), "error", "", null);
+                root.refreshSystemIntegration();
+            }
+        });
+    }
+
+    Component.onCompleted: {
+        root.refreshCacheStats();
+        root.refreshSystemIntegration();
+    }
 
     component ShortcutPill: Rectangle {
         required property var modelData
@@ -484,6 +514,141 @@ Item {
                             font.pixelSize: 13
                             font.weight: Font.Bold
                             color: FileManagerStyle.colOnPrimaryContainer
+                        }
+                    }
+                }
+            }
+
+            // ── Section: System Integration (Phase 14 — all toggles opt-in & reversible) ─
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 3
+
+                SettingsSectionHeader {
+                    icon: "desktop_windows"
+                    label: Translation.tr("SYSTEM INTEGRATION")
+                }
+
+                SettingsRow {
+                    position: "top"
+                    icon: "apps"
+                    accentIcon: !!root.sysInt.desktopInstalled
+                    title: Translation.tr("Desktop launcher & .desktop entry")
+                    subtitle: root.sysInt.desktopInstalled
+                        ? Translation.tr("Installed (~/.local/share/applications/ii-filemanager.desktop & ~/.local/bin/ii-filemanager)")
+                        : Translation.tr("Optional standalone desktop entry and CLI launcher (reversible)")
+
+                    StyledSwitch {
+                        Layout.alignment: Qt.AlignVCenter
+                        enabled: !root.sysIntBusy
+                        checked: !!root.sysInt.desktopInstalled
+                        onClicked: {
+                            const want = !root.sysInt.desktopInstalled;
+                            checked = Qt.binding(() => !!root.sysInt.desktopInstalled);
+                            root.applySystemIntegration(want ? "install-desktop" : "uninstall-desktop", "");
+                        }
+                    }
+                }
+
+                SettingsRow {
+                    position: "middle"
+                    icon: "folder_special"
+                    accentIcon: !!root.sysInt.isDefaultFileManager
+                    title: Translation.tr("Default file manager & Show in folder")
+                    subtitle: {
+                        if (root.sysInt.isDefaultFileManager) {
+                            const prev = String(root.sysInt.savedPreviousMime || "");
+                            return prev.length > 0
+                                ? Translation.tr("Active (inode/directory + FileManager1 D-Bus · toggle off to restore %1)").arg(prev)
+                                : Translation.tr("Active (inode/directory + FileManager1 D-Bus)");
+                        }
+                        const cur = String(root.sysInt.currentDefaultMime || "");
+                        return cur.length > 0
+                            ? Translation.tr("Currently %1 — toggle on to handle xdg-open & browser 'Show in folder'").arg(cur)
+                            : Translation.tr("Handle inode/directory and org.freedesktop.FileManager1 D-Bus requests");
+                    }
+
+                    StyledSwitch {
+                        Layout.alignment: Qt.AlignVCenter
+                        enabled: !root.sysIntBusy
+                        checked: !!root.sysInt.isDefaultFileManager
+                        onClicked: {
+                            const want = !root.sysInt.isDefaultFileManager;
+                            checked = Qt.binding(() => !!root.sysInt.isDefaultFileManager);
+                            root.applySystemIntegration(want ? "enable-default-fm" : "disable-default-fm", "");
+                        }
+                    }
+                }
+
+                SettingsRow {
+                    position: "middle"
+                    icon: "keyboard"
+                    accentIcon: !!root.sysInt.hyprKeybindEnabled
+                    title: Translation.tr("Hyprland Super + E keybind")
+                    subtitle: {
+                        if (root.sysInt.hyprKeybindEnabled)
+                            return Translation.tr("Active in ~/.config/hypr/custom/variables.lua — works even when the ii shell is stopped");
+                        const cur = String(root.sysInt.hyprCurrentFileManager || "");
+                        return cur.length > 0
+                            ? Translation.tr("Currently '%1' — toggle on to launch Files standalone with Super + E (reversible)").arg(cur)
+                            : Translation.tr("Bind Super + E to Expressive File Manager standalone in custom/variables.lua");
+                    }
+
+                    StyledSwitch {
+                        Layout.alignment: Qt.AlignVCenter
+                        enabled: !root.sysIntBusy
+                        checked: !!root.sysInt.hyprKeybindEnabled
+                        onClicked: {
+                            const want = !root.sysInt.hyprKeybindEnabled;
+                            checked = Qt.binding(() => !!root.sysInt.hyprKeybindEnabled);
+                            root.applySystemIntegration(want ? "enable-hypr-keybind" : "disable-hypr-keybind", "");
+                        }
+                    }
+                }
+
+                SettingsRow {
+                    position: "middle"
+                    icon: "upload_file"
+                    accentIcon: !!root.sysInt.portalEnabled
+                    title: Translation.tr("XDG Desktop Portal (Open / Save dialogs)")
+                    subtitle: {
+                        if (root.sysInt.portalEnabled)
+                            return Translation.tr("Active (org.freedesktop.impl.portal.FileChooser · rootless user override)");
+                        const cur = String(root.sysInt.portalCurrentBackend || "gnome");
+                        return Translation.tr("Currently '%1' — toggle on to use Files for app Open/Save dialogs").arg(cur);
+                    }
+
+                    StyledSwitch {
+                        Layout.alignment: Qt.AlignVCenter
+                        enabled: !root.sysIntBusy
+                        checked: !!root.sysInt.portalEnabled
+                        onClicked: {
+                            const want = !root.sysInt.portalEnabled;
+                            checked = Qt.binding(() => !!root.sysInt.portalEnabled);
+                            const fb = String(root.sysInt.portalSavedFallback || "gnome");
+                            root.applySystemIntegration(want ? "enable-portal" : "disable-portal", fb);
+                        }
+                    }
+                }
+
+                SettingsRow {
+                    position: "bottom"
+                    icon: "restore"
+                    title: Translation.tr("Portal fallback backend")
+                    subtitle: Translation.tr("Portal restored when disabling Expressive File Manager's FileChooser")
+
+                    Repeater {
+                        model: (root.sysInt.portalAvailableFallbacks && root.sysInt.portalAvailableFallbacks.length > 0)
+                            ? root.sysInt.portalAvailableFallbacks
+                            : ["gnome", "gtk", "kde"]
+                        delegate: M3EChip {
+                            required property var modelData
+                            readonly property string backendName: String(modelData || "")
+                            Layout.alignment: Qt.AlignVCenter
+                            label: backendName
+                            selected: String(root.sysInt.portalSavedFallback || "") === backendName
+                            enabled: !root.sysIntBusy
+                            onClicked: root.applySystemIntegration("set-portal-fallback", backendName)
                         }
                     }
                 }

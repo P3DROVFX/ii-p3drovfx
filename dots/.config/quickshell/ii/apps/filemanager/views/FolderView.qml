@@ -340,10 +340,45 @@ FocusScope {
                 root.rawItems = Array.isArray(res.items) ? res.items : [];
                 if (keepScroll) root._restoreScroll(savedY);
                 FileManagerService.requestThumbs(root.rawItems);
+                root.applyPendingReveal();
             } else {
                 root.rawItems = [];
                 root.store.showToast(String(res?.error ?? Translation.tr("Could not open folder")), "error", "", null);
             }
+        });
+    }
+
+    function applyPendingReveal(): void {
+        const want = String(root.store?.pendingRevealPath ?? "").trim();
+        if (want.length === 0 || !root.active)
+            return;
+        const list = root.visibleItems ?? [];
+        let foundIdx = -1;
+        for (let i = 0; i < list.length; i++) {
+            if (String(list[i]?.path ?? "") === want) {
+                foundIdx = i;
+                break;
+            }
+        }
+        if (foundIdx < 0) {
+            if (root.loc === root.store._parentOfPath(want)) {
+                root.store.pendingRevealPath = "";
+                root.store.pendingOpenDetails = false;
+            }
+            return;
+        }
+        root.store.setPane({ sel: [want], anchor: want }, root.paneIndex);
+        if (root.store.pendingOpenDetails && root.store.detailsMode !== "pinned") {
+            root.store.detailsMode = "pinned";
+            root.store.detailsVisibilityChanged();
+        }
+        root.store.pendingRevealPath = "";
+        root.store.pendingOpenDetails = false;
+        Qt.callLater(() => {
+            if (root.viewMode === "grid")
+                fileGrid.positionViewAtIndex(foundIdx, GridView.Contain);
+            else
+                fileList.positionViewAtIndex(foundIdx, ListView.Contain);
         });
     }
 
@@ -367,6 +402,7 @@ FocusScope {
     Connections {
         target: root.store
         function onShowHiddenChanged() { root.reload(); }
+        function onRevealRequested(path) { root.applyPendingReveal(); }
     }
     Connections {
         target: FileManagerService

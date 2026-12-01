@@ -277,22 +277,22 @@ Singleton {
     }
 
     /// Standalone File Manager app (apps/filemanager.qml). Runs in its own qs -p process so closing
-    /// it returns 100% of its memory to the OS; reuses the running instance via IPC when open.
+    /// it returns 100% of its memory to the OS; allows multiple simultaneous windows and respects
+    /// `fileManagerApp.openFloating` from Settings -> Apps & overlays.
     function openFileManagerApp(path = "", newTab = false): void {
         if (!(Config.options?.fileManagerApp?.enable ?? true))
             return;
-        const entry = Quickshell.shellPath("apps/filemanager.qml");
+        const launcher = Quickshell.shellPath("scripts/filemanager/launch.sh");
         const cleanPath = String(path ?? "").trim();
         const floating = Config.options?.fileManagerApp?.openFloating ?? true;
-        const launchScript = floating
-            ? "hyprctl dispatch \"hl.dsp.exec_cmd(\\\"[float; center; size 1800 860] env II_FILEMANAGER_INITIAL_PATH=$TARGET qs -p $ENTRY\\\")\" 2>/dev/null | grep -qi '^ok' || hyprctl dispatch exec \"[float; center; size 1800 860] env II_FILEMANAGER_INITIAL_PATH=$TARGET qs -p $ENTRY\" 2>/dev/null | grep -qi '^ok' || II_FILEMANAGER_INITIAL_PATH=\"$TARGET\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null"
-            : "II_FILEMANAGER_INITIAL_PATH=\"$TARGET\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
-        const ipcMethod = newTab ? "openTab" : "open";
-        Quickshell.execDetached([
-            "bash", "-c",
-            "ENTRY=\"$1\"; TARGET=\"$2\"; qs -p \"$ENTRY\" ipc call filemanager " + ipcMethod + " \"$TARGET\" >/dev/null 2>&1 || { " + launchScript + "; }",
-            "--", entry, cleanPath
-        ]);
+        const args = [launcher, floating ? "--floating" : "--tiling"];
+        if (newTab)
+            args.push("--new-tab");
+        else
+            args.push("--new-window");
+        if (cleanPath.length > 0)
+            args.push(cleanPath);
+        Quickshell.execDetached(args);
     }
 
     /// The ii Vitals window (Super+H), built on demand like the clock app.

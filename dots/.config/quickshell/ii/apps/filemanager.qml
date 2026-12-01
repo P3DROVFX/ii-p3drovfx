@@ -134,9 +134,29 @@ ApplicationWindow {
             root.requestActivate();
         }
 
+        function openPath(path: string): void {
+            open(path);
+        }
+
         function openTab(path: string): void {
             const target = String(path ?? "").trim();
             store.newTab(target.length > 0 ? target : "home");
+            root.raise();
+            root.requestActivate();
+        }
+
+        function revealItem(path: string): void {
+            const target = String(path ?? "").trim();
+            if (target.length > 0)
+                store.revealItem(target, false);
+            root.raise();
+            root.requestActivate();
+        }
+
+        function showProperties(path: string): void {
+            const target = String(path ?? "").trim();
+            if (target.length > 0)
+                store.revealItem(target, true);
             root.raise();
             root.requestActivate();
         }

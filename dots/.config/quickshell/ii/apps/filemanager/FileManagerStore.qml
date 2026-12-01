@@ -73,6 +73,8 @@ QtObject {
     property bool connectServerOpen: false
     property bool settingsOpen: false
     property var activeRenameInput: null   // live TextInput of the open inline rename
+    property string pendingRevealPath: ""  // Phase 14A: select & scroll to item after folder loads
+    property bool pendingOpenDetails: false
 
     // Undo stack for reversible file operations (rename / trash / move / copy / duplicate / create).
     // Session-only by design: an undo callback cannot survive the process that performed the action.
@@ -107,6 +109,7 @@ QtObject {
     signal navigationChanged()
     signal tabSwitched()
     signal detailsVisibilityChanged()
+    signal revealRequested(string path)
 
     // ── Virtual location metadata ───────────────────────────────────────
     readonly property var virtualLocations: ({
@@ -757,6 +760,44 @@ QtObject {
         store.navigationChanged();
     }
 
+    function _parentOfPath(p: string): string {
+        const clean = store.normalizePath(p);
+        if (clean.length === 0 || store.isVirtual(clean))
+            return clean || "home";
+        if (clean === "/")
+            return "/";
+        const trimmed = clean.endsWith("/") ? clean.slice(0, -1) : clean;
+        const sl = trimmed.lastIndexOf("/");
+        return sl <= 0 ? "/" : trimmed.slice(0, sl);
+    }
+
+    function revealItem(targetPath: string, openDetails: bool): void {
+        const clean = store.normalizePath(targetPath);
+        if (clean.length === 0)
+            return;
+        if (store.isVirtual(clean)) {
+            store.navigate(clean);
+            if (openDetails) {
+                store.detailsMode = "pinned";
+                store.detailsVisibilityChanged();
+            }
+            return;
+        }
+        const parentDir = store._parentOfPath(clean);
+        store.pendingRevealPath = clean;
+        store.pendingOpenDetails = !!openDetails;
+        if (openDetails && store.detailsMode !== "pinned") {
+            store.detailsMode = "pinned";
+            store.detailsVisibilityChanged();
+        }
+        const curLoc = store.activeLoc;
+        if (curLoc === parentDir) {
+            store.revealRequested(clean);
+        } else {
+            store.navigate(parentDir);
+        }
+    }
+
     function back(paneIndex): void {
         store._updatePane(p => {
             if (p.idx <= 0)
@@ -1279,8 +1320,9 @@ QtObject {
         // If Component.onCompleted already mounted the default "home" tab before FileView loaded,
         // apply continueLastLocation now so the app reopens in the last visited folder/page,
         // including its previously saved pages (Back/Forward history).
-        const initialEnv = String(Quickshell.env("II_FILEMANAGER_INITIAL_PATH") ?? "").trim();
-        if (initialEnv.length === 0 && store.continueLastLocation && store.lastLocation.length > 0 && store.lastLocation !== "settings") {
+        const initialEnv = String(Quickshell.env("II_FM_INITIAL_PATH") ?? Quickshell.env("II_FILEMANAGER_INITIAL_PATH") ?? "").trim();
+        const selectEnv = String(Quickshell.env("II_FM_SELECT_PATH") ?? "").trim();
+        if (initialEnv.length === 0 && selectEnv.length === 0 && store.continueLastLocation && store.lastLocation.length > 0 && store.lastLocation !== "settings") {
             const list = store.tabs ?? [];
             if (list.length === 1 && list[0].panes && list[0].panes.length === 1) {
                 const p0 = list[0].panes[0];
@@ -1958,12 +2000,14 @@ QtObject {
                 }
             ]
         });
-        Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "modes", "upsertRoutine", payload]);
+        if (FileManagerService.iiShellRunning)
+            FileManagerService.callShellIpc(["modes", "upsertRoutine", payload]);
     }
 
     function removeRuleFromModes(ruleId: string): void {
         const routineId = "fm-rule-" + String(ruleId).replace(/[^a-zA-Z0-9_-]/g, "");
-        Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "modes", "removeRoutine", routineId]);
+        if (FileManagerService.iiShellRunning)
+            FileManagerService.callShellIpc(["modes", "removeRoutine", routineId]);
     }
 
     // ── Games Hub (Phase 13F) ───────────────────────────────────────────
@@ -2063,9 +2107,23 @@ QtObject {
     }
 
     Component.onCompleted: {
-        const initialEnv = String(Quickshell.env("II_FILEMANAGER_INITIAL_PATH") ?? "").trim();
+        const initialEnv = String(Quickshell.env("II_FM_INITIAL_PATH") ?? Quickshell.env("II_FILEMANAGER_INITIAL_PATH") ?? "").trim();
+        const selectEnv = String(Quickshell.env("II_FM_SELECT_PATH") ?? "").trim();
+        const openDetailsEnv = String(Quickshell.env("II_FM_OPEN_DETAILS") ?? "").trim() === "1";
         const hasHistory = Array.isArray(store.savedTabHistory) && store.savedTabHistory.length > 0;
-        if (initialEnv.length > 0) {
+        if (selectEnv.length > 0) {
+            const cleanSel = store.normalizePath(selectEnv);
+            const parentDir = store._parentOfPath(cleanSel);
+            store.pendingRevealPath = cleanSel;
+            store.pendingOpenDetails = openDetailsEnv;
+            if (openDetailsEnv)
+                store.detailsMode = "pinned";
+            const firstTab = store._makeTab(parentDir);
+            store.tabs = [firstTab];
+            store.activeTabId = firstTab.id;
+        } else if (initialEnv.length > 0) {
+            if (openDetailsEnv)
+                store.detailsMode = "pinned";
             const firstTab = store._makeTab(store.normalizePath(initialEnv));
             store.tabs = [firstTab];
             store.activeTabId = firstTab.id;

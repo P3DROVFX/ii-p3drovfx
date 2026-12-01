@@ -31,6 +31,43 @@ Singleton {
     readonly property string netMountScriptPath: `${Directories.scriptPath}/filemanager/net_mount_helper.py`
     readonly property string smartScriptPath: `${Directories.scriptPath}/filemanager/smart_helper.py`
     readonly property string spaceLensScriptPath: `${Directories.scriptPath}/filemanager/spacelens_helper.py`
+    readonly property string sysIntegrationScriptPath: `${Directories.scriptPath}/filemanager/install_system_integration.sh`
+
+    property bool iiShellRunning: true
+    property var systemIntegrationStatus: null
+    property bool _sysIntActive: false
+    property var _sysIntCbs: []
+
+    function callShellIpc(args): void {
+        if (!Array.isArray(args) || args.length === 0)
+            return;
+        Quickshell.execDetached(["bash", "-c", "qs -c ii ipc call \"$@\" >/dev/null 2>&1 || true", "--"].concat(args));
+    }
+
+    function loadSystemIntegrationStatus(cb): void {
+        if (cb)
+            root._sysIntCbs.push(cb);
+        if (root._sysIntActive || sysIntProc.running)
+            return;
+        root._sysIntActive = true;
+        sysIntProc._buf = "";
+        sysIntProc.command = [root.sysIntegrationScriptPath, "status"];
+        sysIntProc.running = true;
+    }
+
+    function runSystemIntegration(action: string, arg: string, cb): void {
+        if (cb)
+            root._sysIntCbs.push(cb);
+        if (root._sysIntActive || sysIntProc.running)
+            return;
+        root._sysIntActive = true;
+        sysIntProc._buf = "";
+        const cmd = [root.sysIntegrationScriptPath, String(action || "status")];
+        if (arg && String(arg).length > 0)
+            cmd.push(String(arg));
+        sysIntProc.command = cmd;
+        sysIntProc.running = true;
+    }
     property var _smartCb: null
     property int _smartSeq: 0
     property var _pendingSmart: null
@@ -108,11 +145,14 @@ Singleton {
         driveStatusProc.running = true;
     }
 
-    function openGoogleDriveSettings(): void {
-        Quickshell.execDetached([
-            "qs", "-c", "ii", "ipc", "call", "settings", "openSubPage",
+    function openGoogleDriveSettings(): bool {
+        if (!root.iiShellRunning)
+            return false;
+        root.callShellIpc([
+            "settings", "openSubPage",
             "tasksAccounts", "widgets/GoogleDriveBackupConfig.qml"
         ]);
+        return true;
     }
 
     function loadUtilityInfo(tagsJson, cb): void {
@@ -234,7 +274,8 @@ Singleton {
     }
 
     function releasePhoneGallery(): void {
-        Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "phoneGallery", "watchRecents", "false"]);
+        if (root.iiShellRunning)
+            root.callShellIpc(["phoneGallery", "watchRecents", "false"]);
     }
     function thumbFor(path: string): string {
         return String(root.thumbMap[String(path ?? "")] ?? "");
@@ -870,16 +911,20 @@ Singleton {
             if (cb) cb({ ok: false, error: "No phone device specified" });
             return;
         }
-        Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "iiLink", "unmountPhone", String(dev)]);
+        if (!root.iiShellRunning) {
+            if (cb) cb({ ok: false, error: "ii shell is not running" });
+            return;
+        }
+        root.callShellIpc(["iiLink", "unmountPhone", String(dev)]);
         rootsRefreshDebounce.restart();
         if (cb)
             cb({ ok: true });
     }
 
     function refreshPhoneStorage(dev: string): void {
-        if (!dev)
+        if (!dev || !root.iiShellRunning)
             return;
-        Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "iiLink", "refreshPhoneStorage", String(dev)]);
+        root.callShellIpc(["iiLink", "refreshPhoneStorage", String(dev)]);
         iiLinkStorageRefreshTimer.restart();
     }
 
@@ -1198,13 +1243,63 @@ Singleton {
                     parsed = null;
                 }
             }
-            if (parsed && typeof parsed === "object")
+            if (exitCode === 0 && parsed && typeof parsed === "object") {
+                root.iiShellRunning = true;
                 root.googleDriveStatus = parsed;
+            } else {
+                if (exitCode !== 0)
+                    root.iiShellRunning = false;
+                const opts = Config.options?.googleDrive ?? ({});
+                const fallback = {
+                    configured: !!opts.enabled || Number(opts.totalDriveUsageMb ?? 0) > 0,
+                    syncing: false,
+                    progress: 0,
+                    standalone: true
+                };
+                root.googleDriveStatus = fallback;
+                parsed = fallback;
+            }
             const cbs = root._driveStatusCbs.slice();
             root._driveStatusCbs = [];
             for (let i = 0; i < cbs.length; i++) {
                 try {
                     cbs[i](parsed);
+                } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: sysIntProc
+        property string _buf: ""
+        stdout: StdioCollector {
+            onStreamFinished: sysIntProc._buf = text
+        }
+        onExited: (exitCode, exitStatus) => {
+            root._sysIntActive = false;
+            const raw = sysIntProc._buf.trim();
+            sysIntProc._buf = "";
+            let parsed = null;
+            if (raw.length > 0) {
+                try {
+                    parsed = JSON.parse(raw);
+                } catch (e) {
+                    parsed = null;
+                }
+            }
+            if (parsed && typeof parsed === "object") {
+                if (typeof parsed.iiShellRunning === "boolean")
+                    root.iiShellRunning = parsed.iiShellRunning;
+                if (parsed.status && typeof parsed.status === "object")
+                    root.systemIntegrationStatus = parsed.status;
+                else if (typeof parsed.desktopInstalled === "boolean")
+                    root.systemIntegrationStatus = parsed;
+            }
+            const cbs = root._sysIntCbs.slice();
+            root._sysIntCbs = [];
+            for (let i = 0; i < cbs.length; i++) {
+                try {
+                    cbs[i](parsed || { ok: false, error: `System integration helper exited with code ${exitCode}` });
                 } catch (e) {}
             }
         }
@@ -1583,10 +1678,14 @@ Singleton {
             if (cb) cb({ ok: false, error: "No phone device specified" });
             return;
         }
+        if (!root.iiShellRunning) {
+            if (cb) cb({ ok: false, error: "ii shell is not running" });
+            return;
+        }
         root._iiLinkMountDev = String(dev);
         root._iiLinkMountCb = cb || null;
         root._iiLinkMountTries = 0;
-        Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "iiLink", "mountPhone", String(dev)]);
+        root.callShellIpc(["iiLink", "mountPhone", String(dev)]);
         iiLinkMountPoll.restart();
     }
 
@@ -1600,6 +1699,11 @@ Singleton {
             root._iiLinkPhonesActive = false;
             const raw = iiLinkPhonesProc._buf.trim();
             iiLinkPhonesProc._buf = "";
+            if (exitCode !== 0) {
+                root.iiShellRunning = false;
+            } else {
+                root.iiShellRunning = true;
+            }
             if (exitCode === 0 && raw.length > 0) {
                 try {
                     const parsed = JSON.parse(raw);
