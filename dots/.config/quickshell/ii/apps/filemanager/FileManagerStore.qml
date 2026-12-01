@@ -49,6 +49,11 @@ QtObject {
     property var placesOrder: []              // custom order of Places IDs/paths
     property var recentSearches: []           // up to 10 recent search strings
     property var savedTabHistory: []          // [{ history: [...], idx: n }] per saved tab (session restore)
+    property var sidebarGroups: defaultSidebarGroups() // [{ id, title, hidden, custom, order:[], hiddenRows:[], pins:[] }]
+    property var smartFolders: defaultSmartFolders()   // [{ id: "smart:...", name, icon, hue, scope, recursive, includeFolders, conds: [{ id, field, op, value }] }]
+    property var workspaces: defaultWorkspaces()       // [{ id, name, desc, icon, hue, items:[], columns:[], notes }]
+    property var rules: defaultRules()                 // [{ id, name, enabled, event, schedule, folder, recursive, conds:[], actions:[], runsToday, total, last, history:[], hue }]
+    property var games: []                             // [{ id, title, source, platform, runner, file, folder, size, playtime, last, hue, genre, appid, launch, fav }]
 
     // ── Live session UI state ───────────────────────────────────────────
     property var tabs: []
@@ -56,7 +61,13 @@ QtObject {
     property var activeItems: []              // current active FolderView's visible items
     property var clip: null                   // { paths: [...], op: "copy" | "cut" } | null
     property bool editHome: false
+    property bool sideEdit: false
     property string repoSel: ""               // selected repo path/id when loc === "repos"
+    property string wsSel: ""                 // selected workspace id when loc === "workspaces"
+    property string ruleSel: ""               // selected rule id when loc === "rules"
+    property string gameSel: ""               // selected game id when loc === "games"
+    property var playingGame: null            // { id, title, since, pid } | null
+    property string lensRoot: ""              // selected drive mount when loc === "spacelens"
     property var toast: null                  // { id, text, icon, undoLabel, undoFn } | null
     property bool prefsLoaded: false
     property bool connectServerOpen: false
@@ -104,8 +115,211 @@ QtObject {
         starred: { name: "Starred", icon: "star" },
         trash: { name: "Trash", icon: "delete" },
         repos: { name: "Repositories", icon: "commit" },
+        games: { name: "Games", icon: "sports_esports" },
+        rules: { name: "Rules", icon: "automation" },
+        spacelens: { name: "Space Lens", icon: "donut_large" },
+        workspaces: { name: "Workspaces", icon: "workspaces" },
         settings: { name: "Settings", icon: "tune" }
     })
+
+    function defaultSmartFolders(): var {
+        const home = FileUtils.trimFileProtocol(Directories.home) || "/home";
+        const dl = FileUtils.trimFileProtocol(Directories.downloads) || (home + "/Downloads");
+        return [
+            {
+                id: "smart:recent-downloads",
+                name: Translation.tr("Recent downloads · 7d"),
+                icon: "download",
+                hue: "blue",
+                scope: dl,
+                recursive: true,
+                includeFolders: false,
+                conds: [
+                    { id: "cd-dl-age", field: "age", op: "newer than", value: "7" }
+                ]
+            },
+            {
+                id: "smart:large-files",
+                name: Translation.tr("Large files · >100 MB"),
+                icon: "weight",
+                hue: "amber",
+                scope: "everywhere",
+                recursive: true,
+                includeFolders: false,
+                conds: [
+                    { id: "cd-lg-sz", field: "size", op: "larger than", value: "100" }
+                ]
+            },
+            {
+                id: "smart:recent-docs",
+                name: Translation.tr("Documents & PDFs · 30d"),
+                icon: "description",
+                hue: "rose",
+                scope: "everywhere",
+                recursive: true,
+                includeFolders: false,
+                conds: [
+                    { id: "cd-doc-type", field: "type", op: "is", value: "Document" },
+                    { id: "cd-doc-age", field: "age", op: "newer than", value: "30" }
+                ]
+            },
+            {
+                id: "smart:images",
+                name: Translation.tr("Images & screenshots"),
+                icon: "image",
+                hue: "tertiary",
+                scope: "everywhere",
+                recursive: true,
+                includeFolders: false,
+                conds: [
+                    { id: "cd-img-type", field: "type", op: "is", value: "Image" }
+                ]
+            }
+        ];
+    }
+
+    function defaultWorkspaces(): var {
+        const home = FileUtils.trimFileProtocol(Directories.home) || "/home";
+        const dl = FileUtils.trimFileProtocol(Directories.downloads) || (home + "/Downloads");
+        const docs = FileUtils.trimFileProtocol(Directories.documents) || (home + "/Documents");
+        return [
+            {
+                id: "ws-projects",
+                name: Translation.tr("Active Projects"),
+                desc: Translation.tr("Repositories, specs & assets linked from Projects"),
+                icon: "code_blocks",
+                hue: "blue",
+                items: [home + "/Projects"],
+                columns: [
+                    { id: "c-p-todo", title: Translation.tr("To do"), cards: [{ id: "k-p-1", title: Translation.tr("Link key project files here"), files: [], due: "", done: false }] },
+                    { id: "c-p-doing", title: Translation.tr("In progress"), cards: [] },
+                    { id: "c-p-done", title: Translation.tr("Done"), cards: [] }
+                ],
+                notes: Translation.tr("Files linked here stay in their original folders. Click “Add files” to link any file or folder.")
+            },
+            {
+                id: "ws-downloads",
+                name: Translation.tr("Downloads Triage"),
+                desc: Translation.tr("Sort incoming files, receipts & archives"),
+                icon: "inbox",
+                hue: "amber",
+                items: [dl],
+                columns: [
+                    { id: "c-d-todo", title: Translation.tr("To sort"), cards: [{ id: "k-d-1", title: Translation.tr("Review recent downloads"), files: [], due: "", done: false }] },
+                    { id: "c-d-doing", title: Translation.tr("In progress"), cards: [] },
+                    { id: "c-d-done", title: Translation.tr("Filed"), cards: [] }
+                ],
+                notes: ""
+            },
+            {
+                id: "ws-docs",
+                name: Translation.tr("Documents & Study"),
+                desc: Translation.tr("PDFs, notes & references in one context"),
+                icon: "school",
+                hue: "violet",
+                items: [docs],
+                columns: [
+                    { id: "c-s-todo", title: Translation.tr("Reading"), cards: [] },
+                    { id: "c-s-doing", title: Translation.tr("Writing"), cards: [] },
+                    { id: "c-s-done", title: Translation.tr("Completed"), cards: [] }
+                ],
+                notes: ""
+            }
+        ];
+    }
+
+    function defaultRules(): var {
+        const home = FileUtils.trimFileProtocol(Directories.home) || "/home";
+        const dl = FileUtils.trimFileProtocol(Directories.downloads) || (home + "/Downloads");
+        const pics = FileUtils.trimFileProtocol(Directories.pictures) || (home + "/Pictures");
+        const docs = FileUtils.trimFileProtocol(Directories.documents) || (home + "/Documents");
+        return [
+            {
+                id: "rule-sort-images",
+                name: Translation.tr("Sort downloaded images → Pictures"),
+                enabled: false,
+                event: "added",
+                schedule: { freq: "daily", day: "Mon", time: "21:00" },
+                folder: dl,
+                recursive: false,
+                conds: [{ id: "rc-img-1", field: "type", op: "is", value: "Image" }],
+                actions: [{ id: "ac-img-1", kind: "move", arg: pics }],
+                runsToday: 0,
+                total: 0,
+                last: 0,
+                history: [],
+                hue: "tertiary"
+            },
+            {
+                id: "rule-sort-docs",
+                name: Translation.tr("Organize PDFs & Docs → Documents"),
+                enabled: false,
+                event: "added",
+                schedule: { freq: "daily", day: "Mon", time: "21:00" },
+                folder: dl,
+                recursive: false,
+                conds: [{ id: "rc-doc-1", field: "type", op: "is", value: "Document" }],
+                actions: [{ id: "ac-doc-1", kind: "move", arg: docs }],
+                runsToday: 0,
+                total: 0,
+                last: 0,
+                history: [],
+                hue: "blue"
+            },
+            {
+                id: "rule-clean-installers",
+                name: Translation.tr("Clean old installers (>14d)"),
+                enabled: false,
+                event: "schedule",
+                schedule: { freq: "weekly", day: "Sun", time: "22:00" },
+                folder: dl,
+                recursive: false,
+                conds: [
+                    { id: "rc-inst-1", field: "ext", op: "is", value: "appimage, deb, rpm, iso, exe" },
+                    { id: "rc-inst-2", field: "age", op: "older than", value: "14" }
+                ],
+                actions: [{ id: "ac-inst-1", kind: "trash", arg: "" }],
+                runsToday: 0,
+                total: 0,
+                last: 0,
+                history: [],
+                hue: "rose"
+            },
+            {
+                id: "rule-tag-large",
+                name: Translation.tr("Tag large downloads (>100 MB)"),
+                enabled: false,
+                event: "manual",
+                schedule: { freq: "daily", day: "Mon", time: "21:00" },
+                folder: dl,
+                recursive: true,
+                conds: [{ id: "rc-lg-1", field: "size", op: "larger than", value: "100" }],
+                actions: [
+                    { id: "ac-lg-1", kind: "tag", arg: "Large" },
+                    { id: "ac-lg-2", kind: "notify", arg: "Large files tagged in Downloads" }
+                ],
+                runsToday: 0,
+                total: 0,
+                last: 0,
+                history: [],
+                hue: "amber"
+            }
+        ];
+    }
+
+    function defaultSidebarGroups(): var {
+        return [
+            { id: "quick", title: "Quick", hidden: false, custom: false, order: [], hiddenRows: [], pins: [] },
+            { id: "hubs", title: "Hubs", hidden: false, custom: false, order: [], hiddenRows: [], pins: [] },
+            { id: "workspaces", title: "Workspaces", hidden: false, custom: false, order: [], hiddenRows: [], pins: [] },
+            { id: "smart", title: "Smart folders", hidden: false, custom: false, order: [], hiddenRows: [], pins: [] },
+            { id: "github", title: "GitHub", hidden: false, custom: false, order: [], hiddenRows: [], pins: [] },
+            { id: "places", title: "Places", hidden: false, custom: false, order: [], hiddenRows: [], pins: [] },
+            { id: "drives", title: "Drives", hidden: false, custom: false, order: [], hiddenRows: [], pins: [] },
+            { id: "devices", title: "Devices", hidden: false, custom: false, order: [], hiddenRows: [], pins: [] },
+            { id: "network", title: "Network & cloud", hidden: false, custom: false, order: [], hiddenRows: [], pins: [] }
+        ];
+    }
 
     function defaultHomeBlocks(): var {
         return [
@@ -226,13 +440,27 @@ QtObject {
 
     function isVirtual(loc: string): bool {
         const key = String(loc ?? "");
-        return key.startsWith("tag:") || !!store.virtualLocations[key];
+        return key.startsWith("tag:") || key.startsWith("smart:") || !!store.virtualLocations[key];
+    }
+
+    function findSmartFolder(id: string): var {
+        const key = String(id ?? "");
+        const list = store.smartFolders ?? [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i] && list[i].id === key)
+                return list[i];
+        }
+        return null;
     }
 
     function locationLabel(loc: string): string {
         const key = String(loc ?? "");
         if (key.startsWith("tag:"))
             return `${key.slice(4)} · tagged`;
+        if (key.startsWith("smart:")) {
+            const sf = store.findSmartFolder(key);
+            return sf ? String(sf.name || "Smart folder") : "Smart folder";
+        }
         if (store.virtualLocations[key])
             return store.virtualLocations[key].name;
         if (key === "/" || key.length === 0)
@@ -246,6 +474,10 @@ QtObject {
 
     function locationIcon(loc: string): string {
         const key = String(loc ?? "");
+        if (key.startsWith("smart:")) {
+            const sf = store.findSmartFolder(key);
+            return sf ? String(sf.icon || "folder_special") : "folder_special";
+        }
         if (store.virtualLocations[key])
             return store.virtualLocations[key].icon;
         if (key === store.homePath)
@@ -1020,6 +1252,28 @@ QtObject {
             store.recentSearches = parsed.recentSearches;
         if (Array.isArray(parsed.savedTabHistory))
             store.savedTabHistory = parsed.savedTabHistory;
+        if (Array.isArray(parsed.sidebarGroups) && parsed.sidebarGroups.length > 0)
+            store.sidebarGroups = store._mergeSidebarGroups(parsed.sidebarGroups);
+        if (Array.isArray(parsed.smartFolders) && parsed.smartFolders.length > 0) {
+            const dl = FileUtils.trimFileProtocol(Directories.downloads) || ((FileUtils.trimFileProtocol(Directories.home) || "/home") + "/Downloads");
+            store.smartFolders = parsed.smartFolders.map(sf => {
+                if (sf && sf.id === "smart:recent-downloads" && (!sf.scope || sf.scope === "everywhere"))
+                    return Object.assign({}, sf, { scope: dl });
+                return sf;
+            });
+        } else {
+            store.smartFolders = store.defaultSmartFolders();
+        }
+        if (Array.isArray(parsed.workspaces) && parsed.workspaces.length > 0)
+            store.workspaces = parsed.workspaces;
+        else
+            store.workspaces = store.defaultWorkspaces();
+        if (Array.isArray(parsed.rules) && parsed.rules.length > 0)
+            store.rules = parsed.rules;
+        else
+            store.rules = store.defaultRules();
+        if (Array.isArray(parsed.games))
+            store.games = parsed.games;
         store.prefsLoaded = true;
 
         // If Component.onCompleted already mounted the default "home" tab before FileView loaded,
@@ -1078,7 +1332,12 @@ QtObject {
             pinnedFolders: store.pinnedFolders,
             placesOrder: store.placesOrder,
             recentSearches: store.recentSearches,
-            savedTabHistory: store.savedTabHistory
+            savedTabHistory: store.savedTabHistory,
+            sidebarGroups: store.sidebarGroups,
+            smartFolders: store.smartFolders,
+            workspaces: store.workspaces,
+            rules: store.rules,
+            games: store.games
         }, null, 2);
         Quickshell.execDetached([
             "sh", "-c",
@@ -1208,6 +1467,575 @@ QtObject {
     function clearRecentSearches(): void {
         store.recentSearches = [];
         store.scheduleSave();
+    }
+
+    // ── Sidebar Customization (Phase 13A) ───────────────────────────────
+    function _mergeSidebarGroups(saved): var {
+        const defs = store.defaultSidebarGroups();
+        const defMap = {};
+        for (let i = 0; i < defs.length; i++)
+            defMap[defs[i].id] = defs[i];
+        const out = [];
+        const seen = {};
+        for (let i = 0; i < saved.length; i++) {
+            const g = saved[i];
+            if (!g || !g.id)
+                continue;
+            const id = String(g.id);
+            seen[id] = true;
+            out.push({
+                id: id,
+                title: String(g.title || (defMap[id] ? defMap[id].title : "Group")),
+                hidden: !!g.hidden,
+                custom: !!g.custom,
+                order: Array.isArray(g.order) ? g.order.slice() : [],
+                hiddenRows: Array.isArray(g.hiddenRows) ? g.hiddenRows.slice() : [],
+                pins: Array.isArray(g.pins) ? g.pins.slice() : []
+            });
+        }
+        // Ensure any newly introduced built-in groups exist
+        for (let i = 0; i < defs.length; i++) {
+            if (!seen[defs[i].id])
+                out.splice(Math.min(i, out.length), 0, defs[i]);
+        }
+        return out;
+    }
+
+    function setSideEdit(on: bool): void {
+        store.sideEdit = !!on;
+        if (store.sideEdit && store.railCollapsed)
+            store.setRail(false);
+    }
+
+    function patchSideGroup(id: string, patch): void {
+        const list = store.sidebarGroups ?? [];
+        const next = [];
+        for (let i = 0; i < list.length; i++) {
+            const g = list[i];
+            if (g.id === id)
+                next.push(Object.assign({}, g, patch));
+            else
+                next.push(g);
+        }
+        store.sidebarGroups = next;
+        store.scheduleSave();
+    }
+
+    function moveSideGroup(fromId: string, toId: string): void {
+        if (!fromId || !toId || fromId === toId)
+            return;
+        const next = (store.sidebarGroups ?? []).slice();
+        let fi = -1;
+        let ti = -1;
+        for (let i = 0; i < next.length; i++) {
+            if (next[i].id === fromId) fi = i;
+            if (next[i].id === toId) ti = i;
+        }
+        if (fi < 0 || ti < 0)
+            return;
+        const moved = next.splice(fi, 1)[0];
+        next.splice(ti, 0, moved);
+        store.sidebarGroups = next;
+        store.scheduleSave();
+    }
+
+    function nudgeSideGroup(id: string, delta: int): void {
+        const next = (store.sidebarGroups ?? []).slice();
+        let fi = -1;
+        for (let i = 0; i < next.length; i++) {
+            if (next[i].id === id) {
+                fi = i;
+                break;
+            }
+        }
+        const ti = fi + delta;
+        if (fi < 0 || ti < 0 || ti >= next.length)
+            return;
+        const moved = next.splice(fi, 1)[0];
+        next.splice(ti, 0, moved);
+        store.sidebarGroups = next;
+        store.scheduleSave();
+    }
+
+    function addSideGroup(): void {
+        const next = (store.sidebarGroups ?? []).slice();
+        next.push({
+            id: store._newId("sg"),
+            title: Translation.tr("New group"),
+            hidden: false,
+            custom: true,
+            order: [],
+            hiddenRows: [],
+            pins: []
+        });
+        store.sidebarGroups = next;
+        store.scheduleSave();
+    }
+
+    function removeSideGroup(id: string): void {
+        const next = (store.sidebarGroups ?? []).filter(g => g.id !== id || !g.custom);
+        store.sidebarGroups = next;
+        store.scheduleSave();
+    }
+
+    function toggleSideRow(groupId: string, rowKey: string): void {
+        const list = store.sidebarGroups ?? [];
+        for (let i = 0; i < list.length; i++) {
+            const g = list[i];
+            if (g.id !== groupId)
+                continue;
+            const hr = (g.hiddenRows ?? []).slice();
+            const idx = hr.indexOf(rowKey);
+            if (idx >= 0)
+                hr.splice(idx, 1);
+            else
+                hr.push(rowKey);
+            store.patchSideGroup(groupId, { hiddenRows: hr });
+            return;
+        }
+    }
+
+    function nudgeSideRow(groupId: string, rowKey: string, currentKeys, delta: int): void {
+        const keys = Array.isArray(currentKeys) ? currentKeys.slice() : [];
+        const fi = keys.indexOf(rowKey);
+        const ti = fi + delta;
+        if (fi < 0 || ti < 0 || ti >= keys.length)
+            return;
+        const moved = keys.splice(fi, 1)[0];
+        keys.splice(ti, 0, moved);
+        store.patchSideGroup(groupId, { order: keys });
+    }
+
+    function pinFolderToGroup(path: string, groupId: string): void {
+        const clean = store.normalizePath(path);
+        if (!clean || store.isVirtual(clean))
+            return;
+        const targetId = String(groupId || "places");
+        const list = store.sidebarGroups ?? [];
+        for (let i = 0; i < list.length; i++) {
+            const g = list[i];
+            if (g.id !== targetId)
+                continue;
+            const pins = (g.pins ?? []).slice();
+            if (pins.indexOf(clean) < 0) {
+                pins.push(clean);
+                store.patchSideGroup(targetId, { pins: pins });
+            }
+            if (targetId === "places")
+                store.pinFolder(clean);
+            store.showToast(Translation.tr("Pinned %1 to sidebar").arg(store.locationLabel(clean)), "push_pin", "", null);
+            return;
+        }
+    }
+
+    function unpinFolderFromGroup(path: string, groupId: string): void {
+        const clean = store.normalizePath(path);
+        const targetId = String(groupId || "places");
+        const list = store.sidebarGroups ?? [];
+        for (let i = 0; i < list.length; i++) {
+            const g = list[i];
+            if (g.id !== targetId)
+                continue;
+            const pins = (g.pins ?? []).filter(p => store.normalizePath(p) !== clean);
+            store.patchSideGroup(targetId, { pins: pins });
+            break;
+        }
+        if (targetId === "places")
+            store.unpinFolder(clean);
+        store.showToast(Translation.tr("Unpinned %1").arg(store.locationLabel(clean)), "keep_off", "", null);
+    }
+
+    function resetSidebar(): void {
+        store.sidebarGroups = store.defaultSidebarGroups();
+        store.pinnedFolders = [];
+        store.placesOrder = [];
+        store.scheduleSave();
+        store.showToast(Translation.tr("Sidebar reset to defaults"), "restart_alt", "", null);
+    }
+
+    // ── Smart Folders (Phase 13B) ───────────────────────────────────────
+    function addSmartFolder(spec, paneIndex): string {
+        const id = "smart:" + store._newId("sf").replace(/^sf-/, "");
+        const item = {
+            id: id,
+            name: String(spec?.name || Translation.tr("New smart folder")),
+            icon: String(spec?.icon || "folder_special"),
+            hue: String(spec?.hue || "violet"),
+            scope: String(spec?.scope || "everywhere"),
+            conds: Array.isArray(spec?.conds) ? spec.conds.slice() : [
+                { id: store._newId("cd"), field: "type", op: "is", value: "Image" }
+            ]
+        };
+        const next = (store.smartFolders ?? []).slice();
+        next.push(item);
+        store.smartFolders = next;
+        store.scheduleSave();
+        store.navigate(id, paneIndex);
+        return id;
+    }
+
+    function patchSmartFolder(id: string, patch): void {
+        const list = store.smartFolders ?? [];
+        const next = [];
+        for (let i = 0; i < list.length; i++) {
+            const sf = list[i];
+            if (sf && sf.id === id)
+                next.push(Object.assign({}, sf, patch));
+            else
+                next.push(sf);
+        }
+        store.smartFolders = next;
+        store.scheduleSave();
+    }
+
+    function deleteSmartFolder(id: string): void {
+        store.smartFolders = (store.smartFolders ?? []).filter(sf => sf && sf.id !== id);
+        store.scheduleSave();
+        if (store.currentLocation === id)
+            store.navigate("home");
+        store.showToast(Translation.tr("Smart folder deleted"), "delete", "", null);
+    }
+
+    // ── Space Lens (Phase 13C) ──────────────────────────────────────────
+    function setLensRoot(mountPath: string): void {
+        store.lensRoot = String(mountPath ?? "");
+    }
+
+    // ── Workspaces (Phase 13D) ──────────────────────────────────────────
+    function openWs(id: string, paneIndex): void {
+        store.wsSel = String(id ?? "");
+        store.navigate("workspaces", paneIndex);
+    }
+
+    function addWs(paneIndex): string {
+        const hues = ["blue", "amber", "violet", "tertiary", "rose", "primary"];
+        const idx = (store.workspaces ?? []).length;
+        const id = store._newId("ws");
+        const ws = {
+            id: id,
+            name: Translation.tr("New workspace"),
+            desc: Translation.tr("Files, board & notes"),
+            icon: "workspaces",
+            hue: hues[idx % hues.length],
+            items: [],
+            columns: [
+                { id: store._newId("col"), title: Translation.tr("To do"), cards: [] },
+                { id: store._newId("col"), title: Translation.tr("Doing"), cards: [] },
+                { id: store._newId("col"), title: Translation.tr("Done"), cards: [] }
+            ],
+            notes: ""
+        };
+        store.workspaces = (store.workspaces ?? []).concat([ws]);
+        store.scheduleSave();
+        store.openWs(id, paneIndex);
+        return id;
+    }
+
+    function addWsPreset(presetId: string, paneIndex): string {
+        const presets = store.defaultWorkspaces();
+        let found = null;
+        for (let i = 0; i < presets.length; i++) {
+            if (presets[i].id === presetId) {
+                found = presets[i];
+                break;
+            }
+        }
+        if (!found)
+            return store.addWs(paneIndex);
+        const id = store._newId("ws");
+        const ws = Object.assign({}, found, { id: id });
+        store.workspaces = (store.workspaces ?? []).concat([ws]);
+        store.scheduleSave();
+        store.openWs(id, paneIndex);
+        return id;
+    }
+
+    function patchWs(id: string, patch): void {
+        const list = store.workspaces ?? [];
+        const next = [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id === id)
+                next.push(Object.assign({}, list[i], patch));
+            else
+                next.push(list[i]);
+        }
+        store.workspaces = next;
+        store.scheduleSave();
+    }
+
+    function deleteWs(id: string): void {
+        store.workspaces = (store.workspaces ?? []).filter(w => w && w.id !== id);
+        if (store.wsSel === id)
+            store.wsSel = "";
+        store.scheduleSave();
+        store.showToast(Translation.tr("Workspace deleted"), "delete", "", null);
+    }
+
+    function addToWs(wsId: string, paths): void {
+        const arr = Array.isArray(paths) ? paths.filter(Boolean) : [];
+        if (arr.length === 0)
+            return;
+        const list = store.workspaces ?? [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id !== wsId)
+                continue;
+            const cur = (list[i].items ?? []).slice();
+            let added = 0;
+            for (let j = 0; j < arr.length; j++) {
+                const p = store.normalizePath(arr[j]);
+                if (p && cur.indexOf(p) < 0) {
+                    cur.push(p);
+                    added++;
+                }
+            }
+            if (added > 0) {
+                store.patchWs(wsId, { items: cur });
+                store.showToast(Translation.tr("Linked %1 %2 to workspace").arg(added).arg(added === 1 ? Translation.tr("item") : Translation.tr("items")), "link", "", null);
+            }
+            return;
+        }
+    }
+
+    function removeFromWs(wsId: string, path: string): void {
+        const list = store.workspaces ?? [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id !== wsId)
+                continue;
+            store.patchWs(wsId, { items: (list[i].items ?? []).filter(p => p !== path) });
+            return;
+        }
+    }
+
+    function addWsCard(wsId: string, colId: string, title: string): void {
+        const t = String(title ?? "").trim();
+        if (!t)
+            return;
+        const list = store.workspaces ?? [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id !== wsId)
+                continue;
+            const cols = (list[i].columns ?? []).map(c => {
+                if (c.id !== colId)
+                    return c;
+                const cards = (c.cards ?? []).concat([{ id: store._newId("card"), title: t, files: [], due: "", done: false }]);
+                return Object.assign({}, c, { cards: cards });
+            });
+            store.patchWs(wsId, { columns: cols });
+            return;
+        }
+    }
+
+    function patchWsCard(wsId: string, cardId: string, patch): void {
+        const list = store.workspaces ?? [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id !== wsId)
+                continue;
+            const cols = (list[i].columns ?? []).map(c => {
+                const cards = (c.cards ?? []).map(k => k.id === cardId ? Object.assign({}, k, patch) : k);
+                return Object.assign({}, c, { cards: cards });
+            });
+            store.patchWs(wsId, { columns: cols });
+            return;
+        }
+    }
+
+    function moveWsCard(wsId: string, cardId: string, targetColId: string): void {
+        const list = store.workspaces ?? [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id !== wsId)
+                continue;
+            let moved = null;
+            const stripped = (list[i].columns ?? []).map(c => {
+                const rem = [];
+                const cs = c.cards ?? [];
+                for (let j = 0; j < cs.length; j++) {
+                    if (cs[j].id === cardId)
+                        moved = cs[j];
+                    else
+                        rem.push(cs[j]);
+                }
+                return Object.assign({}, c, { cards: rem });
+            });
+            if (!moved)
+                return;
+            const lastColId = stripped.length > 0 ? stripped[stripped.length - 1].id : "";
+            const updatedCard = Object.assign({}, moved, { done: targetColId === lastColId ? true : moved.done });
+            const cols = stripped.map(c => c.id === targetColId ? Object.assign({}, c, { cards: c.cards.concat([updatedCard]) }) : c);
+            store.patchWs(wsId, { columns: cols });
+            return;
+        }
+    }
+
+    function deleteWsCard(wsId: string, cardId: string): void {
+        const list = store.workspaces ?? [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id !== wsId)
+                continue;
+            const cols = (list[i].columns ?? []).map(c => Object.assign({}, c, { cards: (c.cards ?? []).filter(k => k.id !== cardId) }));
+            store.patchWs(wsId, { columns: cols });
+            return;
+        }
+    }
+
+    // ── Automation Rules (Phase 13E, synced with Modes & Routines) ──────
+    function selectRule(id: string): void {
+        store.ruleSel = String(id ?? "");
+    }
+
+    function addRule(spec): string {
+        const id = store._newId("rl");
+        const r = Object.assign({
+            id: id,
+            name: Translation.tr("New rule"),
+            enabled: true,
+            event: "added",
+            folder: FileUtils.trimFileProtocol(Directories.downloads),
+            conds: [],
+            actions: [{ id: store._newId("ac"), kind: "notify", arg: "This PC" }],
+            runsToday: 0,
+            total: 0,
+            last: 0,
+            history: [],
+            hue: "violet"
+        }, spec || {}, { id: id });
+        store.rules = [r].concat(store.rules ?? []);
+        store.ruleSel = id;
+        store.scheduleSave();
+        store.syncRuleToModes(r);
+        return id;
+    }
+
+    function patchRule(id: string, patch): void {
+        const list = store.rules ?? [];
+        let updated = null;
+        const next = [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id === id) {
+                updated = Object.assign({}, list[i], patch);
+                next.push(updated);
+            } else {
+                next.push(list[i]);
+            }
+        }
+        store.rules = next;
+        store.scheduleSave();
+        if (updated)
+            store.syncRuleToModes(updated);
+    }
+
+    function deleteRule(id: string): void {
+        store.rules = (store.rules ?? []).filter(r => r && r.id !== id);
+        if (store.ruleSel === id)
+            store.ruleSel = store.rules.length > 0 ? store.rules[0].id : "";
+        store.scheduleSave();
+        store.removeRuleFromModes(id);
+        store.showToast(Translation.tr("Rule deleted"), "delete", "", null);
+    }
+
+    function syncRuleToModes(rule): void {
+        if (!rule || !rule.id)
+            return;
+        const script = `${Directories.scriptPath}/filemanager/rules_engine.py`;
+        const routineId = "fm-rule-" + String(rule.id).replace(/[^a-zA-Z0-9_-]/g, "");
+        const triggers = [];
+        if (rule.event === "schedule") {
+            triggers.push({ type: "schedule", from: "09:00", to: "09:05", days: [0, 1, 2, 3, 4, 5, 6] });
+        }
+        const payload = JSON.stringify({
+            id: routineId,
+            name: `[Files] ${rule.name}`,
+            icon: "automation",
+            enabled: !!rule.enabled,
+            kind: "once",
+            match: "all",
+            cooldownSec: 60,
+            triggers: triggers,
+            actions: [
+                {
+                    type: "shell",
+                    command: `python3 "${script}" run "${rule.id}"`,
+                    track: true
+                }
+            ]
+        });
+        Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "modes", "upsertRoutine", payload]);
+    }
+
+    function removeRuleFromModes(ruleId: string): void {
+        const routineId = "fm-rule-" + String(ruleId).replace(/[^a-zA-Z0-9_-]/g, "");
+        Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "modes", "removeRoutine", routineId]);
+    }
+
+    // ── Games Hub (Phase 13F) ───────────────────────────────────────────
+    function selectGame(id: string): void {
+        store.gameSel = String(id ?? "");
+    }
+
+    function addGame(gameObj): void {
+        if (!gameObj || !gameObj.id)
+            return;
+        const cur = (store.games ?? []).slice();
+        for (let i = 0; i < cur.length; i++) {
+            if (cur[i].id === gameObj.id)
+                return;
+        }
+        cur.unshift(gameObj);
+        store.games = cur;
+        store.scheduleSave();
+    }
+
+    function mergeImportedGames(importedList): int {
+        const incoming = Array.isArray(importedList) ? importedList : [];
+        const cur = (store.games ?? []).slice();
+        const existing = {};
+        for (let i = 0; i < cur.length; i++)
+            existing[String(cur[i].id)] = i;
+        let added = 0;
+        for (let i = 0; i < incoming.length; i++) {
+            const g = incoming[i];
+            if (!g || !g.id)
+                continue;
+            const key = String(g.id);
+            if (existing[key] !== undefined) {
+                // Update playtime/size/last from Steam while keeping user fav/hue
+                const prev = cur[existing[key]];
+                cur[existing[key]] = Object.assign({}, prev, {
+                    size: g.size || prev.size,
+                    playtime: Math.max(Number(prev.playtime || 0), Number(g.playtime || 0)),
+                    last: g.last || prev.last,
+                    folder: g.folder || prev.folder,
+                    cover: g.cover || prev.cover || "",
+                    launch: g.launch || prev.launch || ""
+                });
+            } else {
+                cur.push(g);
+                added++;
+            }
+        }
+        store.games = cur;
+        store.scheduleSave();
+        return added;
+    }
+
+    function patchGame(id: string, patch): void {
+        const list = store.games ?? [];
+        const next = [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id === id)
+                next.push(Object.assign({}, list[i], patch));
+            else
+                next.push(list[i]);
+        }
+        store.games = next;
+        store.scheduleSave();
+    }
+
+    function removeGame(id: string): void {
+        store.games = (store.games ?? []).filter(g => g && g.id !== id);
+        if (store.gameSel === id)
+            store.gameSel = "";
+        store.scheduleSave();
+        store.showToast(Translation.tr("Removed from library"), "bookmark_remove", "", null);
     }
 
     // ── Internal children ───────────────────────────────────────────────

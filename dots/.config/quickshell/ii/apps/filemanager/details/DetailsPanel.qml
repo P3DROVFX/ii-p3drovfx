@@ -51,14 +51,20 @@ M3ESideSheetSlot {
         if (root.selectedObjects.length > 0)
             return null;
         const list = FileManagerService.roots ?? [];
+        const target = root.loc === "spacelens"
+            ? (String(root.store?.lensRoot ?? "") || "/")
+            : root.loc;
         for (let i = 0; i < list.length; i++) {
-            if (list[i].mount === root.loc)
+            if (list[i].mount === target)
                 return list[i];
         }
-        return null;
+        return (root.loc === "spacelens" && list.length > 0) ? list[0] : null;
     }
 
     readonly property string contextMode: {
+        if (root.loc === "workspaces") return "workspaces";
+        if (root.loc === "rules") return "rules";
+        if (root.loc === "games") return "games";
         if (root.singleItem) return "item";
         if (root.selectedObjects.length > 1) return "multi";
         if (root.currentDiskRoot) return "disk";
@@ -235,6 +241,7 @@ M3ESideSheetSlot {
                             id: activeViewLoader
                             width: parent.width
                             sourceComponent: {
+                                if (root.contextMode === "workspaces" || root.contextMode === "rules" || root.contextMode === "games") return compHub;
                                 if (root.contextMode === "item") return compItem;
                                 if (root.contextMode === "multi") return compMulti;
                                 if (root.contextMode === "disk") return compDisk;
@@ -298,6 +305,14 @@ M3ESideSheetSlot {
         id: compRepo
         RepoDetails {
             store: root.store
+        }
+    }
+
+    Component {
+        id: compHub
+        HubDetails {
+            store: root.store
+            hubKind: root.contextMode
         }
     }
 }

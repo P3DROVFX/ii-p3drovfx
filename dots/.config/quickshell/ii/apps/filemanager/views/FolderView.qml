@@ -278,6 +278,33 @@ FocusScope {
             if (keepScroll) root._restoreScroll(savedY);
             return;
         }
+        if (target.startsWith("smart:")) {
+            const sf = root.store?.findSmartFolder(target);
+            if (!sf) {
+                root.loading = false;
+                root.dirInfo = null;
+                root.rawItems = [];
+                return;
+            }
+            FileManagerService.querySmartFolder(
+                String(sf.scope || "everywhere"),
+                sf.conds || [],
+                root.store?.fileTags || {},
+                hidden,
+                res => {
+                    if (token !== root._loadToken)
+                        return;
+                    root.loading = false;
+                    root.dirInfo = null;
+                    root.rawItems = (res && res.ok && Array.isArray(res.items)) ? res.items : [];
+                    if (keepScroll) root._restoreScroll(savedY);
+                    FileManagerService.requestThumbs(root.rawItems);
+                },
+                sf.recursive !== false,
+                !!sf.includeFolders
+            );
+            return;
+        }
         if (target.startsWith("tag:")) {
             root.loading = false;
             root.dirInfo = null;
@@ -953,6 +980,40 @@ FocusScope {
                     font.pixelSize: 13
                     font.weight: Font.Medium
                     color: FileManagerStyle.colSubtext
+                }
+            }
+
+            // "Save as smart folder" tonal button when searching (FolderView.tsx:325-333)
+            RippleButton {
+                visible: root.searchQuery.length > 0
+                Layout.alignment: Qt.AlignBottom
+                implicitHeight: 40
+                implicitWidth: saveSmartRow.implicitWidth + 28
+                buttonRadius: 20
+                padding: 0
+                colBackground: FileManagerStyle.colSecondaryContainer
+                colBackgroundHover: FileManagerStyle.colSecondaryContainerHover
+                onClicked: {
+                    const q = root.searchQuery;
+                    const isRealDir = root.canWrite && !root.loc.startsWith("smart:");
+                    const label = isRealDir
+                        ? `“${q}” in ${root.store.locationLabel(root.loc)}`
+                        : `“${q}”`;
+                    root.store.addSmartFolder({
+                        name: label,
+                        icon: "search",
+                        hue: "violet",
+                        scope: isRealDir ? root.loc : "everywhere",
+                        conds: [{ id: "cd-" + Date.now(), field: "name", op: "contains", value: q }]
+                    }, root.paneIndex);
+                }
+
+                contentItem: Row {
+                    id: saveSmartRow
+                    anchors.centerIn: parent
+                    spacing: 8
+                    MaterialSymbol { anchors.verticalCenter: parent.verticalCenter; text: "folder_special"; iconSize: 18; color: FileManagerStyle.colOnSecondaryContainer }
+                    StyledText { anchors.verticalCenter: parent.verticalCenter; text: Translation.tr("Save as smart folder"); font.pixelSize: 13; font.weight: Font.Bold; color: FileManagerStyle.colOnSecondaryContainer }
                 }
             }
 

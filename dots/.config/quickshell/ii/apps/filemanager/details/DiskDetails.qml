@@ -31,23 +31,28 @@ ColumnLayout {
         const hues = ["primary", "tertiary", "blue", "amber", "violet", "rose"];
         const out = [];
         let known = 0;
+        let hasSystemBucket = false;
         for (let i = 0; i < items.length; i++) {
             const e = items[i];
-            known += Number(e.size ?? 0);
+            const sz = Number(e.size ?? 0);
+            known += sz;
+            const eid = String(e.path ?? e.id ?? "");
+            if (eid === "__other" || eid.startsWith("__system"))
+                hasSystemBucket = true;
             out.push({
-                id: String(e.path ?? ""),
+                id: eid,
                 name: String(e.name ?? ""),
-                size: Number(e.size ?? 0),
-                hue: hues[i % hues.length],
-                icon: e.isDir ? "folder" : "description"
+                size: sz,
+                hue: eid.startsWith("__system") ? "outline" : hues[i % hues.length],
+                icon: eid.startsWith("__system") ? "memory" : (e.isDir ? "folder" : "description")
             });
         }
-        if (root.hasStorage) {
+        if (root.hasStorage && !hasSystemBucket) {
             const other = Math.max(0, root.usedBytes - known);
-            if (other > 1024 * 1024 * 16) {
+            if (other > 1024 * 1024 * 64) {
                 out.push({
                     id: "__other",
-                    name: root.diskRoot?.type === "disk" ? Translation.tr("System & other") : Translation.tr("Other files"),
+                    name: root.mountPath === "/" ? Translation.tr("System (outside Home)") : Translation.tr("Other files"),
                     size: other,
                     hue: "outline",
                     icon: "more_horiz"
@@ -55,7 +60,7 @@ ColumnLayout {
             }
         }
         out.sort((a, b) => b.size - a.size);
-        return out;
+        return out.slice(0, 8);
     }
 
     readonly property bool isPhone: root.diskRoot?.type === "phone"
@@ -130,13 +135,30 @@ ColumnLayout {
             FileManagerService.refreshPhoneStorage(String(root.diskRoot.iiLinkDev));
         const tok = ++root._duToken;
         root.duLoading = true;
-        FileManagerService.loadDu(root.mountPath, 6, res => {
-            if (tok !== root._duToken)
-                return;
-            root.duLoading = false;
-            if (res && res.ok && Array.isArray(res.items))
-                root._rawDuItems = res.items;
-        }, false);
+        if (root.mountPath === "/") {
+            FileManagerService.scanSpaceLens("/", false, res => {
+                if (tok !== root._duToken)
+                    return;
+                root.duLoading = false;
+                const ch = res?.tree?.children ?? [];
+                if (res && res.ok && Array.isArray(ch) && ch.length > 0) {
+                    root._rawDuItems = ch.slice(0, 8).map(c => ({
+                        path: String(c.id || ""),
+                        name: String(c.name || ""),
+                        size: Number(c.size || 0),
+                        isDir: !!c.isDir
+                    }));
+                }
+            });
+        } else {
+            FileManagerService.loadDu(root.mountPath, 7, res => {
+                if (tok !== root._duToken)
+                    return;
+                root.duLoading = false;
+                if (res && res.ok && Array.isArray(res.items))
+                    root._rawDuItems = res.items;
+            }, false);
+        }
     }
 
     onMountPathChanged: root.loadUsage()
@@ -300,7 +322,7 @@ ColumnLayout {
         visible: root.duRows.length > 0
         rows: root.duRows
         onRowClicked: id => {
-            if (id && id !== "__other")
+            if (id && !String(id).startsWith("__"))
                 root.store.navigate(id);
         }
     }

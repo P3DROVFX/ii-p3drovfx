@@ -150,6 +150,18 @@ ApplicationWindow {
             FileManagerService.releasePhoneGallery();
             Qt.quit();
         }
+
+        function setWindowSize(w: int, h: int): void {
+            if (w >= 880) root.width = w;
+            if (h >= 560) root.height = h;
+        }
+
+        function screenshot(path: string): void {
+            const out = String(path || "/tmp/fm-shot.png").trim();
+            windowSurface.grabToImage(result => {
+                result.saveToFile(out);
+            });
+        }
     }
 
     // ── Global window shortcuts (see Settings → Keyboard & mouse) ───────
@@ -212,6 +224,7 @@ ApplicationWindow {
                     id: sidebar
                     Layout.fillHeight: true
                     store: store
+                    menuHost: contextMenu
                     dragSurface: windowSurface
                     forceCollapsed: root.width < 1100
                 }

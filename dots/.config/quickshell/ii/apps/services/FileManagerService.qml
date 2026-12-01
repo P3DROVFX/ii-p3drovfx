@@ -29,6 +29,14 @@ Singleton {
     readonly property string homeInsightsScriptPath: `${Directories.scriptPath}/filemanager/home_insights_helper.py`
     readonly property string contribScriptPath: `${Directories.scriptPath}/filemanager/contrib_helper.py`
     readonly property string netMountScriptPath: `${Directories.scriptPath}/filemanager/net_mount_helper.py`
+    readonly property string smartScriptPath: `${Directories.scriptPath}/filemanager/smart_helper.py`
+    readonly property string spaceLensScriptPath: `${Directories.scriptPath}/filemanager/spacelens_helper.py`
+    property var _smartCb: null
+    property int _smartSeq: 0
+    property var _pendingSmart: null
+    property var _spaceLensCb: null
+    property int _spaceLensSeq: 0
+    property var _pendingSpaceLens: null
     property var _listCb: null
     property int _listSeq: 0
     property var _pendingList: null
@@ -1660,6 +1668,131 @@ Singleton {
         }
     }
 
+    function querySmartFolder(scope: string, conds, fileTags, showHidden: bool, cb, recursive, includeFolders): void {
+        const req = {
+            seq: ++root._smartSeq,
+            payload: JSON.stringify({
+                scope: String(scope || "everywhere"),
+                conds: Array.isArray(conds) ? conds : [],
+                fileTags: fileTags || {},
+                showHidden: !!showHidden,
+                recursive: recursive === undefined ? true : !!recursive,
+                includeFolders: !!includeFolders,
+                limit: 500
+            }),
+            cb: cb
+        };
+        if (smartProc.running) {
+            root._pendingSmart = req;
+            smartProc.running = false;
+            return;
+        }
+        root._startSmartReq(req);
+    }
+
+    function _startSmartReq(req): void {
+        root._smartCb = req.cb;
+        smartProc._seq = req.seq;
+        smartProc._buf = "";
+        smartProc.command = ["python3", "-c", "import sys,subprocess; p=subprocess.run(['python3',sys.argv[1]],input=sys.argv[2],text=True,capture_output=True); sys.stdout.write(p.stdout)", root.smartScriptPath, req.payload];
+        smartProc.running = true;
+    }
+
+    Process {
+        id: smartProc
+        property int _seq: 0
+        property string _buf: ""
+        stdout: SplitParser {
+            splitMarker: ""
+            onRead: chunk => { smartProc._buf += chunk; }
+        }
+        onExited: (code, status) => {
+            const cb = root._smartCb;
+            const seq = smartProc._seq;
+            const raw = smartProc._buf;
+            root._smartCb = null;
+            smartProc._buf = "";
+            if (root._pendingSmart) {
+                const next = root._pendingSmart;
+                root._pendingSmart = null;
+                root._startSmartReq(next);
+                return;
+            }
+            if (seq !== root._smartSeq || !cb)
+                return;
+            let parsed = { ok: false, items: [] };
+            try { parsed = JSON.parse(raw); } catch (e) {}
+            try { cb(parsed); } catch (e) {}
+        }
+    }
+
+    property var _spaceLensCbs: []
+    property string _spaceLensMount: ""
+
+    function scanSpaceLens(mountPath: string, force: bool, cb): void {
+        const mp = String(mountPath || "/");
+        if (spaceLensProc.running && root._spaceLensMount === mp && !force) {
+            if (cb)
+                root._spaceLensCbs.push(cb);
+            return;
+        }
+        const req = {
+            seq: ++root._spaceLensSeq,
+            mountPath: mp,
+            force: !!force,
+            cb: cb
+        };
+        if (spaceLensProc.running) {
+            root._pendingSpaceLens = req;
+            spaceLensProc.running = false;
+            return;
+        }
+        root._startSpaceLensReq(req);
+    }
+
+    function _startSpaceLensReq(req): void {
+        root._spaceLensCbs = req.cb ? [req.cb] : [];
+        root._spaceLensMount = req.mountPath;
+        spaceLensProc._seq = req.seq;
+        spaceLensProc._buf = "";
+        const cmd = ["python3", root.spaceLensScriptPath, req.mountPath];
+        if (req.force)
+            cmd.push("--force");
+        spaceLensProc.command = cmd;
+        spaceLensProc.running = true;
+    }
+
+    Process {
+        id: spaceLensProc
+        property int _seq: 0
+        property string _buf: ""
+        stdout: SplitParser {
+            splitMarker: ""
+            onRead: chunk => { spaceLensProc._buf += chunk; }
+        }
+        onExited: (code, status) => {
+            const cbs = root._spaceLensCbs.slice();
+            const seq = spaceLensProc._seq;
+            const raw = spaceLensProc._buf;
+            root._spaceLensCbs = [];
+            root._spaceLensMount = "";
+            spaceLensProc._buf = "";
+            if (root._pendingSpaceLens) {
+                const next = root._pendingSpaceLens;
+                root._pendingSpaceLens = null;
+                root._startSpaceLensReq(next);
+                return;
+            }
+            if (seq !== root._spaceLensSeq || cbs.length === 0)
+                return;
+            let parsed = { ok: false };
+            try { parsed = JSON.parse(raw); } catch (e) {}
+            for (let i = 0; i < cbs.length; i++) {
+                try { cbs[i](parsed); } catch (e) {}
+            }
+        }
+    }
+
     Component.onCompleted: {
         root.checkHelper();
         root.loadIiLinkPhones();
@@ -1667,5 +1800,7 @@ Singleton {
 
     Component.onDestruction: {
         mountMonitorProc.running = false;
+        smartProc.running = false;
+        spaceLensProc.running = false;
     }
 }
