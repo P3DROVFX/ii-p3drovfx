@@ -60,64 +60,26 @@ QtObject {
     property bool connectServerOpen: false
     property bool settingsOpen: false
 
-    // ── In-window drag-and-drop state (Phase 5) ─────────────────────────
+    // ── Native Linux / Wayland Drag-and-Drop state ──────────────────────
     property bool dragActive: false
     property var dragPaths: []
     property string dragLabel: ""
     property string dragSourcePaneId: ""
-    property real dragWindowX: 0
-    property real dragWindowY: 0
     property bool dragCopyMode: false
-    property string dragTargetLabel: ""
+    property bool internalDropHandled: false
 
-    signal dragMoved(real winX, real winY, bool copyMode)
-    signal dragDropped(real winX, real winY, bool copyMode)
-    signal dragEnded()
+    signal dragChipPrepared(int count, string label, bool copyMode)
+    signal nativeDragRequested(var paths, string label, string sourcePaneId, bool copyMode)
 
-    function startDrag(paths, label: string, sourcePaneId: string, winX: real, winY: real, copyMode: bool): void {
+    function prepareDragChip(count: int, label: string, copyMode: bool): void {
+        store.dragChipPrepared(Math.max(1, count), String(label ?? ""), !!copyMode);
+    }
+
+    function startNativeDrag(paths, label: string, sourcePaneId: string, copyMode: bool): void {
         const list = Array.isArray(paths) ? paths.filter(Boolean) : [];
-        if (list.length === 0)
+        if (list.length === 0 || store.dragActive)
             return;
-        store.dragPaths = list;
-        store.dragLabel = String(label ?? "");
-        store.dragSourcePaneId = String(sourcePaneId ?? "");
-        store.dragWindowX = winX;
-        store.dragWindowY = winY;
-        store.dragCopyMode = !!copyMode;
-        store.dragTargetLabel = "";
-        store.dragActive = true;
-        store.dragMoved(winX, winY, !!copyMode);
-    }
-
-    function updateDrag(winX: real, winY: real, copyMode: bool): void {
-        if (!store.dragActive)
-            return;
-        store.dragWindowX = winX;
-        store.dragWindowY = winY;
-        store.dragCopyMode = !!copyMode;
-        store.dragMoved(winX, winY, !!copyMode);
-    }
-
-    function finishDrag(winX: real, winY: real, copyMode: bool): void {
-        if (!store.dragActive)
-            return;
-        store.dragWindowX = winX;
-        store.dragWindowY = winY;
-        store.dragCopyMode = !!copyMode;
-        store.dragDropped(winX, winY, !!copyMode);
-        store.cancelDrag();
-    }
-
-    function cancelDrag(): void {
-        if (!store.dragActive && store.dragPaths.length === 0)
-            return;
-        store.dragActive = false;
-        store.dragPaths = [];
-        store.dragLabel = "";
-        store.dragSourcePaneId = "";
-        store.dragCopyMode = false;
-        store.dragTargetLabel = "";
-        store.dragEnded();
+        store.nativeDragRequested(list, String(label ?? ""), String(sourcePaneId ?? ""), !!copyMode);
     }
 
     // Sequence counter for unique tab/pane/toast IDs

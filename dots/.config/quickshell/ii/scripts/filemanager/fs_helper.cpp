@@ -235,6 +235,75 @@ static int run_cmd(const std::vector<std::string> &args, std::string &stdout_out
     return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
+// Extended subprocess runner supporting optional working directory, stdout-to-file redirection, and stderr capture.
+static int run_cmd_ex(const std::vector<std::string> &args, const std::string &cwd,
+                      std::string &stdout_out, std::string &stderr_out,
+                      const std::string &out_file = "", size_t max_bytes = 2 * 1024 * 1024) {
+    int outpipe[2] = {-1, -1};
+    int errpipe[2] = {-1, -1};
+    if (out_file.empty() && pipe(outpipe) != 0) return -1;
+    if (pipe(errpipe) != 0) {
+        if (outpipe[0] >= 0) close(outpipe[0]);
+        if (outpipe[1] >= 0) close(outpipe[1]);
+        return -1;
+    }
+    pid_t pid = fork();
+    if (pid < 0) {
+        if (outpipe[0] >= 0) close(outpipe[0]);
+        if (outpipe[1] >= 0) close(outpipe[1]);
+        close(errpipe[0]);
+        close(errpipe[1]);
+        return -1;
+    }
+    if (pid == 0) {
+        if (!cwd.empty() && chdir(cwd.c_str()) != 0) _exit(126);
+        if (!out_file.empty()) {
+            int fd = open(out_file.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+            if (fd < 0) _exit(126);
+            dup2(fd, STDOUT_FILENO);
+            close(fd);
+        } else {
+            close(outpipe[0]);
+            dup2(outpipe[1], STDOUT_FILENO);
+            close(outpipe[1]);
+        }
+        close(errpipe[0]);
+        dup2(errpipe[1], STDERR_FILENO);
+        close(errpipe[1]);
+        std::vector<char *> argv;
+        argv.reserve(args.size() + 1);
+        for (const auto &a : args) argv.push_back(const_cast<char *>(a.c_str()));
+        argv.push_back(nullptr);
+        execvp(argv[0], argv.data());
+        _exit(127);
+    }
+    if (outpipe[1] >= 0) close(outpipe[1]);
+    close(errpipe[1]);
+    stdout_out.clear();
+    stderr_out.clear();
+    char buf[8192];
+    ssize_t n;
+    if (outpipe[0] >= 0) {
+        while ((n = read(outpipe[0], buf, sizeof(buf))) > 0) {
+            if (stdout_out.size() < max_bytes) {
+                size_t take = std::min(static_cast<size_t>(n), max_bytes - stdout_out.size());
+                stdout_out.append(buf, take);
+            }
+        }
+        close(outpipe[0]);
+    }
+    while ((n = read(errpipe[0], buf, sizeof(buf))) > 0) {
+        if (stderr_out.size() < 4096) {
+            size_t take = std::min(static_cast<size_t>(n), 4096 - stderr_out.size());
+            stderr_out.append(buf, take);
+        }
+    }
+    close(errpipe[0]);
+    int status = 0;
+    waitpid(pid, &status, 0);
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
 static long long stat_mtime_ms(const struct stat &st) {
     return static_cast<long long>(st.st_mtim.tv_sec) * 1000LL +
            static_cast<long long>(st.st_mtim.tv_nsec) / 1000000LL;
@@ -1337,20 +1406,55 @@ static int cmd_eject(const std::string &mount_or_dev) {
 }
 
 static int cmd_compress(const std::string &paths_json, const std::string &dest) {
-    auto paths = parse_json_string_array(paths_json);
-    if (paths.empty()) {
+    auto raw_paths = parse_json_string_array(paths_json);
+    if (raw_paths.empty()) {
         std::cout << "{\"ok\":false,\"error\":\"No paths provided\"}\n";
         return 1;
     }
-    std::string out_path = expand_path(dest);
-    std::vector<std::string> args = {"zip", "-r", "-q", out_path};
-    for (const auto &p : paths) args.push_back(expand_path(p));
-    std::string out;
-    if (run_cmd(args, out) == 0) {
-        std::cout << "{\"ok\":true,\"backend\":\"cpp\",\"dest\":" << jstr(out_path) << "}\n";
+    std::error_code ec;
+    fs::path out_path = fs::absolute(expand_path(dest), ec);
+    if (ec) out_path = fs::path(expand_path(dest));
+
+    std::vector<fs::path> abs_paths;
+    abs_paths.reserve(raw_paths.size());
+    for (const auto &p : raw_paths) {
+        fs::path ap = fs::absolute(expand_path(p), ec);
+        if (ec) { ec.clear(); ap = fs::path(expand_path(p)); }
+        abs_paths.push_back(ap.lexically_normal());
+    }
+
+    // Find common parent directory so archives store clean relative paths (never home/user/...)
+    fs::path base_dir = abs_paths[0].parent_path();
+    if (base_dir.empty()) base_dir = "/";
+    for (size_t i = 1; i < abs_paths.size(); ++i) {
+        fs::path cur = abs_paths[i].parent_path();
+        while (!base_dir.empty() && base_dir != base_dir.root_path()) {
+            std::string b = base_dir.string();
+            std::string c = cur.string();
+            if (c == b || c.rfind(b == "/" ? "/" : (b + "/"), 0) == 0)
+                break;
+            base_dir = base_dir.parent_path();
+        }
+    }
+    if (base_dir.empty()) base_dir = "/";
+
+    std::vector<std::string> args = {"zip", "-r", "-q", out_path.string()};
+    for (const auto &ap : abs_paths) {
+        fs::path rel = ap.lexically_relative(base_dir);
+        std::string rs = rel.string();
+        if (rs.empty() || rs == ".") rs = ap.filename().string();
+        args.push_back(rs);
+    }
+    // Remove stale target zip so we create a fresh archive cleanly
+    fs::remove(out_path, ec);
+    std::string out, err;
+    if (run_cmd_ex(args, base_dir.string(), out, err) == 0) {
+        std::cout << "{\"ok\":true,\"backend\":\"cpp\",\"dest\":" << jstr(out_path.string()) << "}\n";
         return 0;
     }
-    std::cout << "{\"ok\":false,\"error\":\"zip failed\"}\n";
+    std::string msg = err.empty() ? "zip failed" : err;
+    while (!msg.empty() && (msg.back() == '\n' || msg.back() == '\r')) msg.pop_back();
+    std::cout << "{\"ok\":false,\"error\":" << jstr(msg) << "}\n";
     return 1;
 }
 
@@ -1427,22 +1531,190 @@ static int cmd_transfer_op(const std::string &paths_json, const std::string &raw
     return 0;
 }
 
+static bool has_suffix(const std::string &s, const std::string &suf) {
+    return s.size() >= suf.size() && s.compare(s.size() - suf.size(), suf.size(), suf) == 0;
+}
+
+static std::string strip_archive_ext(const std::string &filename) {
+    std::string lower = to_lower(filename);
+    static const char *compound[] = {
+        ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tar.lz4", ".tar.lzma", ".tar.lz"
+    };
+    for (const char *ext : compound) {
+        std::string e(ext);
+        if (has_suffix(lower, e) && filename.size() > e.size())
+            return filename.substr(0, filename.size() - e.size());
+    }
+    std::string stem = fs::path(filename).stem().string();
+    return stem.empty() ? (filename + "_extracted") : stem;
+}
+
 static int cmd_extract(const std::string &raw_path, const std::string &raw_dest) {
     std::string path = expand_path(raw_path);
     std::string dest = expand_path(raw_dest);
     std::error_code ec;
     fs::create_directories(dest, ec);
-    std::string e = to_lower(ext_of(path));
-    std::string out;
-    int rc = -1;
-    if (e == "zip") rc = run_cmd({"unzip", "-q", "-o", path, "-d", dest}, out);
-    else rc = run_cmd({"tar", "-xf", path, "-C", dest}, out);
-    if (rc == 0) {
-        std::cout << "{\"ok\":true,\"backend\":\"cpp\",\"dest\":" << jstr(dest) << "}\n";
-        return 0;
+    std::string lower = to_lower(path);
+    fs::path dest_dir(dest);
+
+    // Single-file compressed streams (.gz, .bz2, .xz, .zst, .lz4 — excluding .tar.*)
+    bool is_tar = has_suffix(lower, ".tar") || has_suffix(lower, ".tar.gz") || has_suffix(lower, ".tgz") ||
+        has_suffix(lower, ".tar.bz2") || has_suffix(lower, ".tbz2") || has_suffix(lower, ".tbz") ||
+        has_suffix(lower, ".tar.xz") || has_suffix(lower, ".txz") ||
+        has_suffix(lower, ".tar.zst") || has_suffix(lower, ".tzst") ||
+        has_suffix(lower, ".tar.lz4") || has_suffix(lower, ".tar.lzma") || has_suffix(lower, ".tar.lz");
+
+    if (!is_tar && (has_suffix(lower, ".gz") || has_suffix(lower, ".bz2") || has_suffix(lower, ".xz") ||
+                    has_suffix(lower, ".zst") || has_suffix(lower, ".lz4"))) {
+        std::string stem = fs::path(path).stem().string();
+        if (stem.empty()) stem = fs::path(path).filename().string() + ".out";
+        fs::path out_file = unique_dest_path(dest_dir, stem);
+        std::string out, err;
+        int rc = 127;
+        std::string tool_name;
+        if (has_suffix(lower, ".gz")) {
+            tool_name = "gzip";
+            rc = run_cmd_ex({"gzip", "-dc", path}, "", out, err, out_file.string());
+        } else if (has_suffix(lower, ".bz2")) {
+            tool_name = "bzip2";
+            rc = run_cmd_ex({"bzip2", "-dc", path}, "", out, err, out_file.string());
+        } else if (has_suffix(lower, ".xz")) {
+            tool_name = "xz";
+            rc = run_cmd_ex({"xz", "-dc", path}, "", out, err, out_file.string());
+        } else if (has_suffix(lower, ".zst")) {
+            tool_name = "zstd";
+            rc = run_cmd_ex({"zstd", "-d", "-f", "-q", path, "-o", out_file.string()}, "", out, err);
+        } else if (has_suffix(lower, ".lz4")) {
+            tool_name = "lz4";
+            rc = run_cmd_ex({"lz4", "-d", "-f", "-q", path, out_file.string()}, "", out, err);
+        }
+        if (rc == 0) {
+            std::cout << "{\"ok\":true,\"backend\":\"cpp\",\"dest\":" << jstr(dest)
+                      << ",\"extractedPath\":" << jstr(out_file.string()) << "}\n";
+            return 0;
+        }
+        fs::remove(out_file, ec);
+        std::string msg = (rc == 127) ? (tool_name + " not found")
+                                      : (err.empty() ? "Extraction failed" : err);
+        while (!msg.empty() && (msg.back() == '\n' || msg.back() == '\r')) msg.pop_back();
+        std::cout << "{\"ok\":false,\"error\":" << jstr(msg) << "}\n";
+        return 1;
     }
-    std::cout << "{\"ok\":false,\"error\":\"Extraction failed\"}\n";
-    return 1;
+
+    // Smart Extract: stage inside dest (same filesystem for instant O(1) rename).
+    // 1 top-level item -> move directly into dest; 2+ top-level items -> wrap in <archive-stem>/ folder.
+    fs::path stage = dest_dir / (".fm-extract-" + std::to_string(getpid()) + "-" + std::to_string(std::time(nullptr)));
+    fs::remove_all(stage, ec);
+    ec.clear();
+    fs::create_directories(stage, ec);
+    std::string stage_s = stage.string();
+
+    auto try_extract = [&](const std::vector<std::vector<std::string>> &candidates,
+                           const std::string &missing_hint) -> int {
+        std::string last_err;
+        bool any_ran = false;
+        bool ok = false;
+        for (const auto &cmd : candidates) {
+            std::string out, err;
+            int rc = run_cmd_ex(cmd, "", out, err);
+            if (rc == 0) {
+                ok = true;
+                break;
+            }
+            if (rc != 127) {
+                any_ran = true;
+                std::string detail = !err.empty() ? err : out;
+                while (!detail.empty() && (detail.back() == '\n' || detail.back() == '\r')) detail.pop_back();
+                if (!detail.empty()) last_err = detail;
+            }
+        }
+        if (!ok) {
+            fs::remove_all(stage, ec);
+            std::string msg = any_ran ? (last_err.empty() ? "Extraction failed" : last_err) : missing_hint;
+            std::cout << "{\"ok\":false,\"error\":" << jstr(msg) << "}\n";
+            return 1;
+        }
+
+        std::vector<fs::path> entries;
+        for (const auto &ent : fs::directory_iterator(stage, ec))
+            entries.push_back(ent.path());
+        if (entries.empty()) {
+            fs::remove_all(stage, ec);
+            std::cout << "{\"ok\":false,\"error\":\"Archive is empty\"}\n";
+            return 1;
+        }
+
+        fs::path final_path;
+        if (entries.size() == 1) {
+            final_path = unique_dest_path(dest_dir, entries[0].filename().string());
+            ec.clear();
+            fs::rename(entries[0], final_path, ec);
+            if (ec) {
+                std::cout << "{\"ok\":false,\"error\":" << jstr(ec.message()) << "}\n";
+                fs::remove_all(stage, ec);
+                return 1;
+            }
+            fs::remove_all(stage, ec);
+        } else {
+            std::string folder_name = strip_archive_ext(fs::path(path).filename().string());
+            final_path = unique_dest_path(dest_dir, folder_name);
+            ec.clear();
+            fs::rename(stage, final_path, ec);
+            if (ec) {
+                std::cout << "{\"ok\":false,\"error\":" << jstr(ec.message()) << "}\n";
+                fs::remove_all(stage, ec);
+                return 1;
+            }
+        }
+        std::cout << "{\"ok\":true,\"backend\":\"cpp\",\"dest\":" << jstr(dest)
+                  << ",\"extractedPath\":" << jstr(final_path.string()) << "}\n";
+        return 0;
+    };
+
+    if (is_tar) {
+        std::vector<std::vector<std::string>> cmds = {{"tar", "-xf", path, "-C", stage_s}};
+        if (has_suffix(lower, ".tar.zst") || has_suffix(lower, ".tzst"))
+            cmds.push_back({"tar", "--zstd", "-xf", path, "-C", stage_s});
+        if (has_suffix(lower, ".tar.lz4"))
+            cmds.push_back({"tar", "-I", "lz4", "-xf", path, "-C", stage_s});
+        cmds.push_back({"bsdtar", "-xf", path, "-C", stage_s});
+        return try_extract(cmds, "tar/bsdtar not found");
+    }
+
+    if (has_suffix(lower, ".zip") || has_suffix(lower, ".jar") || has_suffix(lower, ".apk") ||
+        has_suffix(lower, ".cbz") || has_suffix(lower, ".epub")) {
+        return try_extract({
+            {"unzip", "-q", "-o", path, "-d", stage_s},
+            {"7z", "x", "-y", "-o" + stage_s, path},
+            {"7za", "x", "-y", "-o" + stage_s, path},
+            {"bsdtar", "-xf", path, "-C", stage_s}
+        }, "Install unzip or 7z to extract ZIP archives");
+    }
+
+    if (has_suffix(lower, ".7z")) {
+        return try_extract({
+            {"7z", "x", "-y", "-o" + stage_s, path},
+            {"7za", "x", "-y", "-o" + stage_s, path},
+            {"7zz", "x", "-y", "-o" + stage_s, path},
+            {"bsdtar", "-xf", path, "-C", stage_s}
+        }, "Install p7zip (7z) to extract .7z archives");
+    }
+
+    if (has_suffix(lower, ".rar") || has_suffix(lower, ".cbr")) {
+        std::string stage_slash = stage_s.empty() || stage_s.back() == '/' ? stage_s : (stage_s + "/");
+        return try_extract({
+            {"unrar", "x", "-o+", "-y", path, stage_slash},
+            {"unar", "-f", "-o", stage_s, path},
+            {"7z", "x", "-y", "-o" + stage_s, path},
+            {"bsdtar", "-xf", path, "-C", stage_s}
+        }, "Install unrar, unar, or 7z to extract .rar archives");
+    }
+
+    return try_extract({
+        {"7z", "x", "-y", "-o" + stage_s, path},
+        {"bsdtar", "-xf", path, "-C", stage_s},
+        {"tar", "-xf", path, "-C", stage_s}
+    }, "Unsupported archive format");
 }
 
 int main(int argc, char **argv) {

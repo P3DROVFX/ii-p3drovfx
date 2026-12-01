@@ -279,6 +279,7 @@ Singleton {
     property string helperCompiler: ""
     property string helperDistro: ""
     readonly property string activeBackend: helperReady ? "cpp" : "python"
+    readonly property bool usingNativeHelper: helperReady
 
     // ── Cached live roots (shared by Sidebar, Home, Details) ────────────
     property var roots: []
@@ -974,30 +975,36 @@ Singleton {
 
     Process {
         id: buildProc
+        property string _buf: ""
         stdout: StdioCollector {
-            onStreamFinished: {
-                let parsed = null;
+            onStreamFinished: buildProc._buf = text
+        }
+        onExited: (exitCode, exitStatus) => {
+            const raw = buildProc._buf.trim();
+            buildProc._buf = "";
+            let parsed = null;
+            if (raw.length > 0) {
                 try {
-                    parsed = JSON.parse(text.trim());
+                    parsed = JSON.parse(raw);
                 } catch (e) {
                     parsed = null;
                 }
-                root.helperBuilding = false;
-                if (parsed && parsed.ok && parsed.ready) {
-                    root.helperReady = true;
-                    root.helperBuildError = "";
-                    root.helperCompiler = String(parsed.compiler ?? root.helperCompiler);
-                    root.helperDistro = String(parsed.distro ?? root.helperDistro);
-                } else {
-                    root.helperReady = false;
-                    root.helperBuildError = String(parsed?.error ?? "Build failed");
-                }
-                root.helperStatusChanged();
-                const cb = root._rebuildCallback;
-                root._rebuildCallback = null;
-                if (cb)
-                    cb(root.helperReady, root.helperBuildError);
             }
+            root.helperBuilding = false;
+            if (exitCode === 0 && parsed && parsed.ok && parsed.ready) {
+                root.helperReady = true;
+                root.helperBuildError = "";
+                root.helperCompiler = String(parsed.compiler ?? root.helperCompiler);
+                root.helperDistro = String(parsed.distro ?? root.helperDistro);
+            } else {
+                root.helperReady = false;
+                root.helperBuildError = String(parsed?.error ?? "Build failed");
+            }
+            root.helperStatusChanged();
+            const cb = root._rebuildCallback;
+            root._rebuildCallback = null;
+            if (cb)
+                cb({ ok: root.helperReady, error: root.helperBuildError, compiler: root.helperCompiler, distro: root.helperDistro });
         }
     }
 

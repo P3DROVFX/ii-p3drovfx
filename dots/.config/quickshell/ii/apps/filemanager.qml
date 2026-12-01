@@ -83,94 +83,15 @@ ApplicationWindow {
         onTabSwitched: gcTimer.restart()
         onDetailsVisibilityChanged: if (!store.detailsVisible) gcTimer.restart()
 
-        onDragMoved: (winX, winY, copyMode) => {
-            // Hand off to native OS drag-out while pointer is still grabbed near window edge
-            if (winX < 18 || winY < 18 || winX > windowSurface.width - 18 || winY > windowSurface.height - 18) {
-                const paths = (store.dragPaths ?? []).slice();
-                if (paths.length > 0 && !externalDragProxy.active) {
-                    sidebar.clearDropHover();
-                    panesHost.clearDropHover();
-                    externalDragProxy.launch(paths);
-                    store.cancelDrag();
-                    return;
-                }
-            }
-            const sideHit = sidebar.hitTestDrop(winX, winY);
-            if (sideHit) {
-                panesHost.clearDropHover();
-                store.dragTargetLabel = sideHit.label;
-                return;
-            }
-            const paneHit = panesHost.hitTestDrop(winX, winY);
-            store.dragTargetLabel = paneHit ? paneHit.label : "";
+        onDragChipPrepared: (count, label, copyMode) => {
+            dragChip.chipCount = count;
+            dragChip.chipLabel = label;
+            dragChip.chipCopy = copyMode;
+            dragChipGrabTimer.restart();
         }
 
-        onDragDropped: (winX, winY, copyMode) => {
-            const paths = (store.dragPaths ?? []).slice();
-            if (paths.length === 0)
-                return;
-            const hit = sidebar.hitTestDrop(winX, winY) || panesHost.hitTestDrop(winX, winY);
-            sidebar.clearDropHover();
-            panesHost.clearDropHover();
-            if (!hit || !hit.dest)
-                return;
-
-            if (hit.kind === "trash") {
-                FileManagerService.trashItems(paths, res => {
-                    if (res && res.ok) {
-                        store.setSel([], "");
-                        sidebar.refreshTrashCount();
-                        const parents = {};
-                        for (let i = 0; i < paths.length; i++) {
-                            const p = String(paths[i] ?? "");
-                            const sl = p.lastIndexOf("/");
-                            const par = sl <= 0 ? "/" : p.slice(0, sl);
-                            if (!parents[par]) {
-                                parents[par] = true;
-                                FileManagerService.directoryMutated(par);
-                            }
-                        }
-                        FileManagerService.directoryMutated("trash");
-                        store.showToast(
-                            Translation.tr("%1 %2 moved to trash").arg(paths.length).arg(paths.length === 1 ? Translation.tr("item") : Translation.tr("items")),
-                            "delete", "", null
-                        );
-                    } else {
-                        store.showToast(String(res?.error ?? Translation.tr("Failed to move to trash")), "error", "", null);
-                    }
-                });
-                return;
-            }
-
-            const dest = String(hit.dest);
-            const sameRoot = FileManagerService.rootMountOf(paths[0]) === FileManagerService.rootMountOf(dest);
-            const doCopy = copyMode || !sameRoot;
-            const samePaneImmediate = !doCopy && hit.kind === "folder" && hit.paneId === store.dragSourcePaneId;
-            if (samePaneImmediate) {
-                FileManagerService.moveItems(paths, dest, res => {
-                    if (res && res.ok) {
-                        store.setSel([], "");
-                        store.showToast(
-                            Translation.tr("Moved %1 %2 to %3")
-                                .arg(paths.length)
-                                .arg(paths.length === 1 ? Translation.tr("item") : Translation.tr("items"))
-                                .arg(hit.label),
-                            "drive_file_move", "", null
-                        );
-                    } else {
-                        store.showToast(String(res?.error ?? Translation.tr("Transfer failed")), "error", "", null);
-                    }
-                });
-            } else {
-                if (!doCopy)
-                    store.setSel([], "");
-                TransferService.enqueue(paths, dest, doCopy ? "copy" : "move");
-            }
-        }
-
-        onDragEnded: {
-            sidebar.clearDropHover();
-            panesHost.clearDropHover();
+        onNativeDragRequested: (paths, label, sourcePaneId, copyMode) => {
+            nativeDragProxy.execDrag(paths, label, sourcePaneId, copyMode);
         }
     }
 
@@ -348,24 +269,21 @@ ApplicationWindow {
                 }
             }
 
-            // Floating M3E Drag Ghost Pill (Phase 5)
+            // Off-screen M3E Drag Chip Template (snapshotted into Wayland/X11 native QDrag cursor)
             Rectangle {
-                id: dragGhost
-                visible: store.dragActive
-                x: Math.max(8, Math.min(windowSurface.width - width - 8, store.dragWindowX + 14))
-                y: Math.max(8, Math.min(windowSurface.height - height - 8, store.dragWindowY + 14))
+                id: dragChip
+                property int chipCount: 1
+                property string chipLabel: ""
+                property bool chipCopy: false
+                x: -2000
+                y: -2000
                 implicitHeight: 40
-                implicitWidth: Math.min(280, dragGhostRow.implicitWidth + 24)
+                implicitWidth: Math.min(280, dragChipRow.implicitWidth + 24)
                 radius: 20
-                color: store.dragCopyMode ? FileManagerStyle.colTertiaryContainer : FileManagerStyle.colPrimaryContainer
-                z: 100
-
-                StyledRectangularShadow {
-                    target: dragGhost
-                }
+                color: chipCopy ? FileManagerStyle.colTertiaryContainer : FileManagerStyle.colPrimaryContainer
 
                 Row {
-                    id: dragGhostRow
+                    id: dragChipRow
                     anchors.centerIn: parent
                     spacing: 8
 
@@ -374,15 +292,15 @@ ApplicationWindow {
                         width: 24
                         height: 24
                         radius: 12
-                        color: store.dragCopyMode ? FileManagerStyle.colTertiary : FileManagerStyle.colPrimary
+                        color: dragChip.chipCopy ? FileManagerStyle.colTertiary : FileManagerStyle.colPrimary
 
                         StyledText {
                             anchors.centerIn: parent
-                            text: String((store.dragPaths ?? []).length)
+                            text: String(dragChip.chipCount)
                             font.pixelSize: 12
                             font.weight: Font.Bold
                             font.variableAxes: FileManagerStyle.axesDigits
-                            color: store.dragCopyMode ? FileManagerStyle.colOnTertiary : FileManagerStyle.colOnPrimary
+                            color: dragChip.chipCopy ? FileManagerStyle.colOnTertiary : FileManagerStyle.colOnPrimary
                         }
                     }
 
@@ -390,42 +308,107 @@ ApplicationWindow {
                         anchors.verticalCenter: parent.verticalCenter
                         width: Math.min(180, implicitWidth)
                         elide: Text.ElideRight
-                        text: store.dragTargetLabel.length > 0
-                            ? `${store.dragCopyMode ? Translation.tr("Copy to") : Translation.tr("Move to")} ${store.dragTargetLabel}`
-                            : store.dragLabel
+                        text: dragChip.chipLabel
                         font.pixelSize: 13
                         font.weight: Font.Bold
                         font.variableAxes: FileManagerStyle.axesRound
-                        color: store.dragCopyMode ? FileManagerStyle.colOnTertiaryContainer : FileManagerStyle.colOnPrimaryContainer
+                        color: dragChip.chipCopy ? FileManagerStyle.colOnTertiaryContainer : FileManagerStyle.colOnPrimaryContainer
                     }
                 }
             }
 
-            // Native OS Drag-Out Proxy (allows dragging files out of File Manager into other apps)
-            Item {
-                id: externalDragProxy
-                width: 1
-                height: 1
-                property bool active: false
-                Drag.dragType: Drag.Automatic
-                Drag.supportedActions: Qt.CopyAction | Qt.MoveAction
+            Timer {
+                id: dragChipGrabTimer
+                interval: 1
+                repeat: false
+                onTriggered: {
+                    if (dragChip.width > 0 && dragChip.height > 0) {
+                        dragChip.grabToImage(result => {
+                            nativeDragProxy.chipImage = result.url;
+                        });
+                    }
+                }
+            }
 
-                function launch(paths): void {
+            // Synchronous Native Linux/Wayland QDrag Proxy (FileDragArea pattern: works across workspaces, scratchpads, and all apps)
+            Item {
+                id: nativeDragProxy
+                visible: false
+                property url chipImage: ""
+
+                Drag.dragType: Drag.None
+                Drag.supportedActions: Qt.CopyAction | Qt.MoveAction | Qt.LinkAction
+                Drag.proposedAction: Qt.MoveAction
+                Drag.hotSpot.x: 0
+                Drag.hotSpot.y: 0
+
+                function _pathToFileUri(p: string): string {
+                    const parts = p.split("/");
+                    for (let i = 0; i < parts.length; i++)
+                        parts[i] = encodeURIComponent(parts[i]);
+                    return "file://" + parts.join("/");
+                }
+
+                function execDrag(paths, label: string, sourcePaneId: string, copyMode: bool): void {
                     const uris = [];
+                    const dirSet = {};
+                    const dirs = [];
                     for (let i = 0; i < paths.length; i++) {
                         const p = String(paths[i] ?? "");
-                        if (p.length > 0)
-                            uris.push("file://" + encodeURI(p));
+                        if (p.length === 0)
+                            continue;
+                        uris.push(_pathToFileUri(p));
+                        const sl = p.lastIndexOf("/");
+                        const par = sl <= 0 ? "/" : p.slice(0, sl);
+                        if (!dirSet[par]) {
+                            dirSet[par] = true;
+                            dirs.push(par);
+                        }
                     }
                     if (uris.length === 0)
                         return;
-                    externalDragProxy.active = true;
-                    externalDragProxy.Drag.mimeData = {
-                        "text/uri-list": uris.join("\r\n") + "\r\n",
-                        "text/plain": paths.join("\n")
-                    };
-                    externalDragProxy.Drag.startDrag(Qt.CopyAction | Qt.MoveAction);
-                    externalDragProxy.active = false;
+
+                    store.dragPaths = paths.slice();
+                    store.dragLabel = label;
+                    store.dragSourcePaneId = sourcePaneId;
+                    store.dragCopyMode = copyMode;
+                    store.internalDropHandled = false;
+                    store.dragActive = true;
+
+                    let dropAction = Qt.IgnoreAction;
+                    try {
+                        nativeDragProxy.Drag.mimeData = {
+                            "text/uri-list": uris.join("\r\n") + "\r\n",
+                            "text/plain": paths.join("\n"),
+                            "application/x-ii-fm-drag": JSON.stringify({
+                                paths: paths,
+                                sourcePaneId: sourcePaneId
+                            })
+                        };
+                        nativeDragProxy.Drag.imageSource = nativeDragProxy.chipImage.toString().length > 0
+                            ? nativeDragProxy.chipImage
+                            : Quickshell.iconPath("text-x-generic");
+                        nativeDragProxy.Drag.proposedAction = copyMode ? Qt.CopyAction : Qt.MoveAction;
+                        nativeDragProxy.Drag.active = true;
+                        dropAction = nativeDragProxy.Drag.startDrag(Qt.CopyAction | Qt.MoveAction | Qt.LinkAction);
+                    } finally {
+                        nativeDragProxy.Drag.active = false;
+                        nativeDragProxy.Drag.mimeData = ({});
+                        nativeDragProxy.Drag.imageSource = "";
+                        const handledInternally = store.internalDropHandled;
+                        store.dragActive = false;
+                        store.dragPaths = [];
+                        store.dragLabel = "";
+                        store.dragSourcePaneId = "";
+                        store.dragCopyMode = false;
+                        store.internalDropHandled = false;
+                        sidebar.clearDropHover();
+                        panesHost.clearDropHover();
+                        if (!handledInternally && dropAction === Qt.MoveAction) {
+                            for (let i = 0; i < dirs.length; i++)
+                                FileManagerService.directoryMutated(dirs[i]);
+                        }
+                    }
                 }
             }
 

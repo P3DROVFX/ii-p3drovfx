@@ -36,10 +36,8 @@ Item {
     signal contextMenuRequested(real globalX, real globalY)
     signal renameCommitted(string newName)
     signal renameCancelled()
-    signal dragStarted(real winX, real winY, bool copyMode)
-    signal dragMoved(real winX, real winY, bool copyMode)
-    signal dragDropped(real winX, real winY, bool copyMode)
-    signal dragCancelled()
+    signal dragPrepared(bool copyMode)
+    signal dragStarted(bool copyMode)
 
     readonly property bool isDir: !!(root.item?.isDir || root.item?.kind === "folder")
     readonly property bool isHidden: !!(root.item?.hidden || String(root.item?.name ?? "").startsWith("."))
@@ -103,37 +101,25 @@ Item {
                 if (mouse.button === Qt.LeftButton && !root.renaming) {
                     pressX = mouse.x;
                     pressY = mouse.y;
+                    if (root.dragEnabled)
+                        root.dragPrepared((mouse.modifiers & Qt.ControlModifier) !== 0);
                 }
             }
             onPositionChanged: mouse => {
-                if (!(mouse.buttons & Qt.LeftButton) || !root.dragEnabled || root.renaming || !root.dragSurface)
+                if (!(mouse.buttons & Qt.LeftButton) || dragging || !root.dragEnabled || root.renaming)
                     return;
-                const copyMod = (mouse.modifiers & Qt.ControlModifier) !== 0;
-                if (!dragging) {
-                    if (Math.abs(mouse.x - pressX) > 6 || Math.abs(mouse.y - pressY) > 6) {
-                        dragging = true;
-                        const pt = mapToItem(root.dragSurface, mouse.x, mouse.y);
-                        root.dragStarted(pt.x, pt.y, copyMod);
-                    }
-                } else {
-                    const pt = mapToItem(root.dragSurface, mouse.x, mouse.y);
-                    root.dragMoved(pt.x, pt.y, copyMod);
+                if (Math.abs(mouse.x - pressX) + Math.abs(mouse.y - pressY) >= 8) {
+                    dragging = true;
+                    justDragged = true;
+                    root.dragStarted((mouse.modifiers & Qt.ControlModifier) !== 0);
+                    dragging = false;
                 }
             }
             onReleased: mouse => {
-                if (dragging) {
-                    dragging = false;
-                    justDragged = true;
-                    const pt = mapToItem(root.dragSurface, mouse.x, mouse.y);
-                    root.dragDropped(pt.x, pt.y, (mouse.modifiers & Qt.ControlModifier) !== 0);
-                }
+                dragging = false;
             }
             onCanceled: {
-                if (dragging) {
-                    dragging = false;
-                    justDragged = true;
-                    root.dragCancelled();
-                }
+                dragging = false;
             }
             onClicked: mouse => {
                 if (justDragged) {

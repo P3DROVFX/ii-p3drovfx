@@ -37,25 +37,40 @@ Item {
     }
 
     function hitTestDrop(winX: real, winY: real): var {
-        if (!root.dragSurface || !root.store?.dragActive) {
+        if (!root.dragSurface) {
             root.dragOverKey = "";
             return null;
         }
-        const groups = [placesGroup, drivesGroup, devicesGroup, networkGroup, trashGroup];
-        for (let g = 0; g < groups.length; g++) {
-            const grp = groups[g];
-            if (!grp || !grp.visible)
-                continue;
-            const hit = grp.hitTestRow(root.dragSurface, winX, winY);
-            if (hit && hit.row && hit.row.loc) {
-                const loc = String(hit.row.loc);
-                if (loc === "trash" || !root.store.isVirtual(loc)) {
-                    root.dragOverKey = String(hit.row.key ?? "");
-                    return {
-                        kind: loc === "trash" ? "trash" : "sidebar",
-                        dest: loc,
-                        label: String(hit.row.label ?? loc)
-                    };
+        if (trashGroup && trashGroup.visible) {
+            const trashHit = trashGroup.hitTestRow(root.dragSurface, winX, winY);
+            if (trashHit && trashHit.row && String(trashHit.row.loc ?? "") === "trash") {
+                root.dragOverKey = String(trashHit.row.key ?? "trash");
+                return {
+                    kind: "trash",
+                    dest: "trash",
+                    label: String(trashHit.row.label ?? "Trash")
+                };
+            }
+        }
+        // 2. Check scrollable groups ONLY when the pointer is inside railFlick's visible viewport
+        const sp = root.dragSurface.mapToItem(railFlick, winX, winY);
+        if (sp.x >= 0 && sp.y >= 0 && sp.x <= railFlick.width && sp.y <= railFlick.height) {
+            const groups = [placesGroup, drivesGroup, devicesGroup, networkGroup];
+            for (let g = 0; g < groups.length; g++) {
+                const grp = groups[g];
+                if (!grp || !grp.visible)
+                    continue;
+                const hit = grp.hitTestRow(root.dragSurface, winX, winY);
+                if (hit && hit.row && hit.row.loc) {
+                    const loc = String(hit.row.loc);
+                    if (!root.store.isVirtual(loc)) {
+                        root.dragOverKey = String(hit.row.key ?? "");
+                        return {
+                            kind: "sidebar",
+                            dest: loc,
+                            label: String(hit.row.label ?? loc)
+                        };
+                    }
                 }
             }
         }
@@ -659,6 +674,170 @@ Item {
                 }
             ]
             onRowTriggered: row => root.handleRowClick(row)
+        }
+    }
+
+    // ── Native Linux / Wayland DropArea (internal & external drops onto Places/Drives/Trash) ─
+    DropArea {
+        id: sidebarDropArea
+        anchors.fill: parent
+        keys: ["text/uri-list"]
+        z: 30
+
+        function hasUriOffer(ev): bool {
+            if (!ev)
+                return false;
+            if (ev.hasUrls)
+                return true;
+            const fmts = ev.formats ?? [];
+            return fmts.indexOf("text/uri-list") !== -1;
+        }
+
+        function _uriToLocalPath(raw: string): string {
+            const s = String(raw ?? "").trim();
+            if (s.length === 0 || s.startsWith("#"))
+                return "";
+            let rest = "";
+            if (s.startsWith("file://localhost/"))
+                rest = s.slice(16);
+            else if (s.startsWith("file:///"))
+                rest = s.slice(7);
+            else if (s.startsWith("file://"))
+                rest = s.slice(7);
+            else
+                return "";
+            try {
+                rest = decodeURIComponent(rest);
+            } catch (e) {}
+            return rest.startsWith("/") ? rest : "";
+        }
+
+        function extractPaths(drop): var {
+            const out = [];
+            const seen = {};
+            const add = raw => {
+                const p = _uriToLocalPath(raw);
+                if (p.length > 0 && !seen[p]) {
+                    seen[p] = true;
+                    out.push(p);
+                }
+            };
+            const urls = drop.urls ?? [];
+            for (let i = 0; i < urls.length; i++)
+                add(urls[i]);
+            if (out.length === 0 && typeof drop.getDataAsString === "function") {
+                const text = String(drop.getDataAsString("text/uri-list") ?? "");
+                const lines = text.split(/\r?\n/);
+                for (let i = 0; i < lines.length; i++)
+                    add(lines[i]);
+            }
+            if (out.length === 0 && root.store?.dragActive) {
+                const localPaths = root.store.dragPaths ?? [];
+                for (let i = 0; i < localPaths.length; i++) {
+                    const p = String(localPaths[i] ?? "");
+                    if (p.length > 0 && !seen[p]) {
+                        seen[p] = true;
+                        out.push(p);
+                    }
+                }
+            }
+            return out;
+        }
+
+        function _handleMove(drag): void {
+            if (!root.dragSurface || !sidebarDropArea.hasUriOffer(drag)) {
+                root.clearDropHover();
+                drag.accepted = false;
+                return;
+            }
+            const pt = sidebarDropArea.mapToItem(root.dragSurface, drag.x, drag.y);
+            const hit = root.hitTestDrop(pt.x, pt.y);
+            if (!hit || !hit.dest) {
+                // Keep drag.accepted = true so onPositionChanged keeps firing across sidebar rows
+                drag.accepted = true;
+                return;
+            }
+            drag.accept(hit.kind === "trash" ? Qt.MoveAction : (drag.proposedAction === Qt.MoveAction ? Qt.MoveAction : Qt.CopyAction));
+        }
+
+        onEntered: drag => sidebarDropArea._handleMove(drag)
+        onPositionChanged: drag => sidebarDropArea._handleMove(drag)
+        onExited: root.clearDropHover()
+        onDropped: drop => {
+            if (!root.dragSurface) {
+                drop.accepted = false;
+                return;
+            }
+            const pt = sidebarDropArea.mapToItem(root.dragSurface, drop.x, drop.y);
+            const hit = root.hitTestDrop(pt.x, pt.y);
+            root.clearDropHover();
+            if (!hit || !hit.dest) {
+                drop.accepted = false;
+                return;
+            }
+            const paths = sidebarDropArea.extractPaths(drop);
+            if (paths.length === 0) {
+                drop.accepted = false;
+                return;
+            }
+            const internal = !!(root.store?.dragActive);
+            if (internal)
+                root.store.internalDropHandled = true;
+
+            if (hit.kind === "trash") {
+                FileManagerService.trashItems(paths, res => {
+                    if (res && res.ok) {
+                        if (internal)
+                            root.store.setSel([], "");
+                        root.refreshTrashCount();
+                        const parents = {};
+                        for (let i = 0; i < paths.length; i++) {
+                            const p = String(paths[i] ?? "");
+                            const sl = p.lastIndexOf("/");
+                            const par = sl <= 0 ? "/" : p.slice(0, sl);
+                            if (!parents[par]) {
+                                parents[par] = true;
+                                FileManagerService.directoryMutated(par);
+                            }
+                        }
+                        FileManagerService.directoryMutated("trash");
+                        root.store.showToast(
+                            Translation.tr("%1 %2 moved to trash").arg(paths.length).arg(paths.length === 1 ? Translation.tr("item") : Translation.tr("items")),
+                            "delete", "", null
+                        );
+                    } else {
+                        root.store.showToast(String(res?.error ?? Translation.tr("Failed to move to trash")), "error", "", null);
+                    }
+                });
+                drop.accept(Qt.MoveAction);
+                return;
+            }
+
+            const dest = String(hit.dest);
+            const sameRoot = FileManagerService.rootMountOf(paths[0]) === FileManagerService.rootMountOf(dest);
+            const doCopy = internal
+                ? (root.store.dragCopyMode || drop.proposedAction === Qt.CopyAction || !sameRoot)
+                : (drop.proposedAction !== Qt.MoveAction);
+            const op = doCopy ? "copy" : "move";
+            const filtered = [];
+            for (let i = 0; i < paths.length; i++) {
+                const p = paths[i];
+                if (p === dest || dest.startsWith(p + "/"))
+                    continue;
+                const sl = p.lastIndexOf("/");
+                const par = sl <= 0 ? "/" : p.slice(0, sl);
+                if (op === "move" && par === dest)
+                    continue;
+                filtered.push(p);
+            }
+            if (filtered.length === 0) {
+                drop.accepted = false;
+                return;
+            }
+            if (internal && op === "move")
+                root.store.setSel([], "");
+            TransferService.enqueue(filtered, dest, op);
+            drop.accept(op === "move" ? Qt.MoveAction : Qt.CopyAction);
         }
     }
 }
