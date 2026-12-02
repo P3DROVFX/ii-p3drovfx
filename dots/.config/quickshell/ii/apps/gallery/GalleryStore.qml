@@ -709,35 +709,47 @@ QtObject {
         const target = String(path ?? "").trim();
         if (!target)
             return;
+        store._pendingExternalTarget = target;
         const hit = (store.items ?? []).find(it => it.path === target);
         if (hit) {
             const folderSiblings = store.items.filter(it => it.folder === hit.folder);
             store.openLocalViewer(hit.path, folderSiblings.length > 0 ? folderSiblings : store.items, null);
-            return;
+        } else {
+            const fname = target.split("/").pop() || target;
+            const dot = fname.lastIndexOf(".");
+            const ext = dot > 0 ? fname.slice(dot + 1).toUpperCase() : "";
+            const stem = dot > 0 ? fname.slice(0, dot) : fname;
+            const title = stem.replace(/[_-]+/g, " ").trim() || fname;
+            const isVid = /\.(mp4|mkv|webm|mov|avi|m4v|3gp|ogv|ts|flv|wmv)$/i.test(fname);
+            store.openLocalViewer(target, [{
+                id: target,
+                path: target,
+                file: fname,
+                title: title,
+                ext: ext,
+                type: isVid ? "video" : "photo",
+                root: "",
+                folder: target.split("/").slice(0, -1).join("/"),
+                isSub: false,
+                mtime: Date.now(),
+                size: 0,
+                w: 0,
+                h: 0,
+                dur: 0,
+                thumb: ""
+            }], null);
         }
-        const fname = target.split("/").pop() || target;
-        const dot = fname.lastIndexOf(".");
-        const ext = dot > 0 ? fname.slice(dot + 1).toUpperCase() : "";
-        const stem = dot > 0 ? fname.slice(0, dot) : fname;
-        const title = stem.replace(/[_-]+/g, " ").trim() || fname;
-        const isVid = /\.(mp4|mkv|webm|mov|avi|m4v|3gp|ogv|ts|flv|wmv)$/i.test(fname);
-        store.openLocalViewer(target, [{
-            id: target,
-            path: target,
-            file: fname,
-            title: title,
-            ext: ext,
-            type: isVid ? "video" : "photo",
-            root: "",
-            folder: target.split("/").slice(0, -1).join("/"),
-            isSub: false,
-            mtime: Date.now(),
-            size: 0,
-            w: 0,
-            h: 0,
-            dur: 0,
-            thumb: ""
-        }], null);
+        // Always scan the exact parent folder so the gallery roll shows all media in that
+        // folder (handles cold start before library scan finishes, unindexed folders, and new files).
+        if (externalDirProc.running)
+            externalDirProc.running = false;
+        externalDirProc.targetPath = target;
+        externalDirProc.command = [
+            "python3", store.scanScriptPath, "scan-dir",
+            "--path", target,
+            "--show-videos", store.showVideos ? "1" : "0"
+        ];
+        externalDirProc.running = true;
     }
 
     function checkDefaultViewer(): void {
@@ -904,6 +916,7 @@ QtObject {
 
     property bool _rescanPending: false
     property bool _prefsLoaded: false
+    property string _pendingExternalTarget: ""
 
     function loadPrefs(content): void {
         try {
@@ -1034,6 +1047,41 @@ QtObject {
             store._prefsLoaded = true;
             if (!store.loadedOnce)
                 store.rescan();
+        }
+    }
+
+    property Process _externalDirProc: Process {
+        id: externalDirProc
+        property string targetPath: ""
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const data = JSON.parse(this.text || "{}");
+                    if (!data.ok || !Array.isArray(data.items) || data.items.length === 0)
+                        return;
+                    if (!store.viewerOpen || store.viewerSource !== "local")
+                        return;
+                    const reqTarget = externalDirProc.targetPath;
+                    if (reqTarget !== store._pendingExternalTarget)
+                        return;
+                    const curItem = (store.viewerIndex >= 0 && store.viewerIndex < store.viewerList.length)
+                        ? store.viewerList[store.viewerIndex]
+                        : null;
+                    const curPath = curItem ? String(curItem.path || "") : "";
+                    if (curPath !== reqTarget && curPath !== String(data.target || ""))
+                        return;
+                    const ordered = store.sortOrder === "asc"
+                        ? data.items.slice().reverse()
+                        : data.items;
+                    const idx = ordered.findIndex(it => it.path === data.target || it.path === reqTarget);
+                    if (idx < 0)
+                        return;
+                    store.viewerList = ordered;
+                    store.viewerIndex = idx;
+                } catch (e) {
+                    console.warn("[Gallery] Failed to parse external dir scan:", e);
+                }
+            }
         }
     }
 

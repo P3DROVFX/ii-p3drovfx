@@ -11,6 +11,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 import qs
@@ -465,12 +466,24 @@ ApplicationWindow {
                                 shape: MaterialShape.Shape.Cookie9Sided
                                 color: Appearance.colors.colPrimaryContainer
 
-                                MaterialSymbol {
+                                Image {
+                                    id: defaultPopupLogoSrc
                                     anchors.centerIn: parent
-                                    text: "photo_library"
-                                    fill: 1
-                                    iconSize: 26
-                                    color: Appearance.colors.colOnPrimaryContainer
+                                    width: 30
+                                    height: 30
+                                    source: Qt.resolvedUrl("../assets/icons/ii-gallery-symbolic.svg")
+                                    sourceSize: Qt.size(96, 96)
+                                    fillMode: Image.PreserveAspectFit
+                                    smooth: true
+                                    mipmap: true
+                                    visible: false
+                                }
+
+                                MultiEffect {
+                                    anchors.fill: defaultPopupLogoSrc
+                                    source: defaultPopupLogoSrc
+                                    colorization: 1.0
+                                    colorizationColor: Appearance.colors.colOnPrimaryContainer
                                 }
                             }
 

@@ -33,13 +33,18 @@ Item {
     property bool galleryIsDefaultViewer: false
     property bool galleryDefaultBusy: false
     property int fmBrandingRev: 0
+    property int galleryBrandingRev: 0
     readonly property string fmBrandingScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/filemanager/render_branding.py`
     readonly property string fmGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-filemanager.png`
+    readonly property string galleryBrandingScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/gallery/render_icon.py`
+    readonly property string galleryGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-gallery.png`
     readonly property string galleryDefaultScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/gallery/set_default_viewer.sh`
 
     function refreshFileManagerBranding() {
         if (!fmBrandingProc.running)
             fmBrandingProc.running = true;
+        if (!galleryBrandingProc.running)
+            galleryBrandingProc.running = true;
     }
 
     Timer {
@@ -61,6 +66,16 @@ Item {
         onExited: (code, status) => {
             if (code === 0)
                 overlaysConfigRoot.fmBrandingRev += 1;
+        }
+    }
+
+    Process {
+        id: galleryBrandingProc
+        running: true
+        command: ["python3", overlaysConfigRoot.galleryBrandingScript]
+        onExited: (code, status) => {
+            if (code === 0)
+                overlaysConfigRoot.galleryBrandingRev += 1;
         }
     }
 
@@ -476,6 +491,8 @@ Item {
                 height: shelf.cardHeight
                 accent: "tertiary"
                 symbol: "photo_library"
+                customLogoSource: `file://${overlaysConfigRoot.galleryGeneratedLogoPath}?r=${overlaysConfigRoot.galleryBrandingRev}`
+                customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-gallery.svg")}`
                 shape: MaterialShape.Shape.Cookie9Sided
                 title: Translation.tr("Gallery")
                 summary: Translation.tr("Standalone photo & video gallery with Albums and ii tools Phone Gallery. Runs in its own process and frees all RAM on close.")

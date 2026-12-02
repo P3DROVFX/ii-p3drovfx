@@ -1390,13 +1390,15 @@ def _generate_locked(token):
     base_count = sum(1 for r in results if r)
     print(f"[Phase 1] Done! {base_count} base icons recolored.")
     print(f"[Phase 2] Injected {svg_count} scavenged SVG + {raster_count} Pillow-recolored raster icons")
-    # Sync File Manager dynamic branding (colored + ii-icon-pack monochrome glyph)
-    fm_branding = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "filemanager", "render_branding.py")
-    if os.path.isfile(fm_branding):
-        try:
-            subprocess.run([sys.executable, fm_branding, "--force"], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except Exception:
-            pass
+    # Sync File Manager & Gallery dynamic branding (colored + ii-icon-pack monochrome glyph)
+    scripts_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for rel_script in (("filemanager", "render_branding.py"), ("gallery", "render_icon.py")):
+        brand_script = os.path.join(scripts_root, *rel_script)
+        if os.path.isfile(brand_script):
+            try:
+                subprocess.run([sys.executable, brand_script, "--force"], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except Exception:
+                pass
 
     # ── Phase 3: Finalize ────────────────────────────────────────────────
     # Create lowercase symlinks for case-insensitive lookup

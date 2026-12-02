@@ -44,7 +44,19 @@ Singleton {
         { id: "easyEffects", name: "EasyEffects", icon: "graphic_eq", category: "shell", searchable: true, enabled: () => Config.options.easyEffects?.appEnable ?? true },
         { id: "email", name: "Email", icon: "mail", category: "shell", searchable: true, enabled: () => Config.options.emailApp?.enable ?? true },
         { id: "calendar", name: "Calendar", icon: "calendar_month", category: "shell", searchable: true, enabled: () => Config.options.calendarApp?.enable ?? true },
-        { id: "gallery", name: "Gallery", icon: "photo_library", category: "shell", searchable: true, enabled: () => Config.options.galleryApp?.enable ?? true },
+        {
+            id: "gallery",
+            name: "Gallery",
+            icon: "photo_library",
+            customLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-gallery.png`,
+            customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-gallery.svg")}`,
+            customMonoLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-gallery-mono.png`,
+            customMonoLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-gallery-symbolic.svg")}`,
+            customIiPackLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-gallery-iipack.png`,
+            category: "shell",
+            searchable: true,
+            enabled: () => Config.options.galleryApp?.enable ?? true
+        },
         {
             id: "filemanager",
             name: "File Manager",

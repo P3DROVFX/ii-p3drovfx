@@ -305,6 +305,126 @@ def cmd_scan(args):
     return 0
 
 
+def cmd_scan_dir(args):
+    """Fast non-recursive scan of the single directory containing a target file (or a directory itself)."""
+    target = expand_path(args.path)
+    if os.path.isdir(target):
+        parent_dir = target
+        target_file = ""
+    else:
+        parent_dir = os.path.dirname(target)
+        target_file = target
+
+    if not parent_dir or not os.path.isdir(parent_dir):
+        print(json.dumps({"ok": False, "dir": parent_dir, "target": target, "items": []}, ensure_ascii=False))
+        return 1
+
+    cache_dir = os.path.join(
+        os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"),
+        "quickshell", "gallery_thumbs"
+    )
+    os.makedirs(cache_dir, exist_ok=True)
+
+    show_videos = bool(args.show_videos)
+    home = os.path.abspath(os.path.expanduser("~"))
+    if parent_dir == home:
+        rel_folder = "~"
+    elif parent_dir.startswith(home + os.sep):
+        rel_folder = parent_dir[len(home) + 1:].replace(os.sep, "/")
+    else:
+        rel_folder = parent_dir.replace(os.sep, "/")
+    root_name = rel_folder.split("/")[0] if rel_folder else os.path.basename(parent_dir)
+
+    target_is_vid = bool(target_file) and os.path.splitext(target_file)[1].lower() in VIDEO_EXTS
+    items = []
+    seen = set()
+
+    def _build_item(full_path: str, name: str, st) -> dict:
+        dot = name.rfind(".")
+        ext = name[dot:].lower() if dot > 0 else ""
+        is_vid = ext in VIDEO_EXTS
+        mtime_ms = int(st.st_mtime * 1000)
+        tp = media_thumb_path(full_path, st.st_mtime, cache_dir)
+        thumb = tp if os.path.isfile(tp) else ""
+        dur = 0
+        w = 0
+        h = 0
+        if is_vid:
+            meta_path = tp + ".meta"
+            if os.path.isfile(meta_path):
+                try:
+                    parts = open(meta_path, "r", encoding="utf-8").read().strip().split(",")
+                    if len(parts) >= 3:
+                        dur, w, h = int(parts[0]), int(parts[1]), int(parts[2])
+                except Exception:
+                    pass
+        stem = name[:dot] if dot > 0 else name
+        title = stem.replace("_", " ").replace("-", " ").strip() or name
+        return {
+            "id": full_path,
+            "path": full_path,
+            "file": name,
+            "title": title,
+            "ext": ext.lstrip(".").upper(),
+            "type": "video" if is_vid else "photo",
+            "root": root_name,
+            "folder": rel_folder,
+            "isSub": "/" in rel_folder,
+            "mtime": mtime_ms,
+            "size": int(st.st_size),
+            "w": w,
+            "h": h,
+            "dur": dur,
+            "thumb": thumb,
+        }
+
+    try:
+        with os.scandir(parent_dir) as it:
+            for entry in it:
+                name = entry.name
+                full_path = os.path.join(parent_dir, name)
+                is_target = bool(target_file) and (full_path == target_file)
+                if name.startswith(".") and not is_target:
+                    continue
+                try:
+                    if not entry.is_file(follow_symlinks=True):
+                        continue
+                except OSError:
+                    continue
+                dot = name.rfind(".")
+                ext = name[dot:].lower() if dot > 0 else ""
+                is_img = ext in IMAGE_EXTS
+                is_vid = ext in VIDEO_EXTS
+                if not is_target and not is_img and not (is_vid and (show_videos or target_is_vid)):
+                    continue
+                try:
+                    st = entry.stat(follow_symlinks=True)
+                except OSError:
+                    continue
+                if st.st_size <= 0 and not is_target:
+                    continue
+                seen.add(full_path)
+                items.append(_build_item(full_path, name, st))
+    except OSError:
+        pass
+
+    if target_file and target_file not in seen and os.path.isfile(target_file):
+        try:
+            st = os.stat(target_file)
+            items.append(_build_item(target_file, os.path.basename(target_file), st))
+        except OSError:
+            pass
+
+    items.sort(key=lambda x: x["mtime"], reverse=True)
+    print(json.dumps({
+        "ok": True,
+        "dir": parent_dir,
+        "target": target_file or target,
+        "items": items,
+    }, ensure_ascii=False))
+    return 0
+
+
 def cmd_thumb(args):
     path = expand_path(args.path)
     if not os.path.isfile(path):
@@ -540,6 +660,10 @@ def main():
     p_scan.add_argument("--show-videos", type=int, default=1)
     p_scan.add_argument("--max-items", type=int, default=3000)
 
+    p_scandir = sub.add_parser("scan-dir")
+    p_scandir.add_argument("--path", required=True)
+    p_scandir.add_argument("--show-videos", type=int, default=1)
+
     p_thumb = sub.add_parser("thumb")
     p_thumb.add_argument("--path", required=True)
     p_thumb.add_argument("--out-dir", default="")
@@ -565,6 +689,8 @@ def main():
     args = parser.parse_args()
     if args.cmd == "scan":
         return cmd_scan(args)
+    if args.cmd == "scan-dir":
+        return cmd_scan_dir(args)
     if args.cmd == "thumb":
         return cmd_thumb(args)
     if args.cmd == "thumbs-batch":

@@ -74,13 +74,16 @@ recolor_icons_in_background() {
 }
 
 render_filemanager_branding_in_background() {
-    local script="$HOME/.config/quickshell/ii/scripts/filemanager/render_branding.py"
-    [[ -f "$script" ]] || return 0
-    if command -v setsid >/dev/null 2>&1; then
-        setsid -f python3 "$script" >/dev/null 2>&1 </dev/null
-    else
-        nohup python3 "$script" >/dev/null 2>&1 </dev/null &
-    fi
+    local fm_script="$HOME/.config/quickshell/ii/scripts/filemanager/render_branding.py"
+    local gal_script="$HOME/.config/quickshell/ii/scripts/gallery/render_icon.py"
+    for script in "$fm_script" "$gal_script"; do
+        [[ -f "$script" ]] || continue
+        if command -v setsid >/dev/null 2>&1; then
+            setsid -f python3 "$script" >/dev/null 2>&1 </dev/null
+        else
+            nohup python3 "$script" >/dev/null 2>&1 </dev/null &
+        fi
+    done
 }
 
 handle_kde_material_you_colors() {

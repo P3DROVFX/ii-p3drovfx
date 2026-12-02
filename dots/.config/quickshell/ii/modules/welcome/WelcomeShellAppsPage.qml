@@ -27,6 +27,8 @@ Item {
     readonly property bool modesAvailable: ["ii", "waffle"].includes(PanelFamily.current)
     readonly property string fmGeneratedLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-filemanager.png`
     readonly property string fmFallbackLogo: `file://${Quickshell.shellPath("assets/icons/ii-filemanager.svg")}`
+    readonly property string galleryGeneratedLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-gallery.png`
+    readonly property string galleryFallbackLogo: `file://${Quickshell.shellPath("assets/icons/ii-gallery.svg")}`
 
     readonly property var appEntries: {
         const list = [
@@ -68,8 +70,8 @@ Item {
                 title: Translation.tr("Gallery"),
                 summary: Translation.tr("Photos, albums & ii-tools phone gallery"),
                 symbol: "photo_library",
-                customLogo: "",
-                customLogoFallback: "",
+                customLogo: root.galleryGeneratedLogo,
+                customLogoFallback: root.galleryFallbackLogo,
                 shape: MaterialShape.Shape.Clover4Leaf,
                 enabled: Config.options.galleryApp?.enable ?? true,
                 canOpen: true

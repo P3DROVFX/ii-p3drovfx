@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <clipPath id="gal-frame">
+      <rect x="34" y="48" width="188" height="176" rx="44"/>
+    </clipPath>
+    <mask id="gal-back-cut">
+      <rect width="256" height="256" fill="#ffffff"/>
+      <!-- Clean gap separating peeking back photo card from front squircle frame -->
+      <rect x="24" y="38" width="208" height="196" rx="52" fill="#000000"/>
+    </mask>
+  </defs>
+
+  <!-- Peeking back photo card -->
+  <g mask="url(#gal-back-cut)">
+    <rect x="52" y="24" width="152" height="120" rx="34" fill="#ffffff" opacity="0.52"/>
+  </g>
+
+  <!-- Main M3E squircle photo frame with minimalist landscape -->
+  <g clip-path="url(#gal-frame)">
+    <rect x="34" y="48" width="188" height="176" rx="44" fill="#ffffff" opacity="0.34"/>
+    <path d="M 110 228 L 110 162 Q 168 112 228 160 L 228 228 Z" fill="#ffffff" opacity="0.68"/>
+    <path d="M 28 228 L 28 164 Q 88 106 144 166 Q 164 188 188 176 Q 208 166 228 182 L 228 228 Z" fill="#ffffff"/>
+    <circle cx="173" cy="98" r="19" fill="#ffffff"/>
+  </g>
+</svg>
