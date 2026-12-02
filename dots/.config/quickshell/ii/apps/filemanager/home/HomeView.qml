@@ -50,6 +50,8 @@ Item {
 
     function refreshContributions(): void {
         FileManagerService.loadContributions(root.store?.trackedRepos ?? [], res => {
+            if (!root)
+                return;
             if (res && res.ok)
                 root.contributions = res;
         });
@@ -60,6 +62,8 @@ Item {
 
     function refreshUtilityInfo(): void {
         FileManagerService.loadUtilityInfo(JSON.stringify(root.store?.fileTags ?? {}), res => {
+            if (!root)
+                return;
             if (res && res.ok)
                 root.utilityInfo = res;
         });
@@ -67,6 +71,8 @@ Item {
 
     function refreshHomeInsights(): void {
         FileManagerService.loadHomeInsights(res => {
+            if (!root)
+                return;
             if (res && res.ok)
                 root.homeInsights = res;
         });
@@ -74,6 +80,8 @@ Item {
 
     function refreshHomeMedia(): void {
         FileManagerService.loadHomeMedia(res => {
+            if (!root)
+                return;
             if (res && res.ok) {
                 root.homeMedia = res;
                 const thumbs = [];
@@ -98,13 +106,32 @@ Item {
         return "M";
     }
 
-    Component.onCompleted: {
-        root.refreshHomeMedia();
-        root.refreshHomeInsights();
-        root.refreshUtilityInfo();
-        FileManagerService.loadGoogleDriveStatus();
-        root.refreshContributions();
+    property bool _mediaRequested: false
+    property bool _insightsRequested: false
+    property bool _utilityRequested: false
+    property bool _contribRequested: false
+    property bool _gdriveRequested: false
+
+    function ensureDataForBlock(id: string): void {
+        if ((id === "gallery" || id === "phone" || id === "memory") && !root._mediaRequested) {
+            root._mediaRequested = true;
+            root.refreshHomeMedia();
+        } else if ((id === "types" || id === "activity" || id === "continue" || id === "cleanup") && !root._insightsRequested) {
+            root._insightsRequested = true;
+            root.refreshHomeInsights();
+        } else if ((id === "quick" || id === "cloud" || id === "tags" || id === "clipboard" || id === "trash") && !root._utilityRequested) {
+            root._utilityRequested = true;
+            root.refreshUtilityInfo();
+        } else if (id === "contrib" && !root._contribRequested) {
+            root._contribRequested = true;
+            root.refreshContributions();
+        }
+        if (id === "cloud" && !root._gdriveRequested) {
+            root._gdriveRequested = true;
+            FileManagerService.loadGoogleDriveStatus();
+        }
     }
+
     Component.onDestruction: FileManagerService.releasePhoneGallery()
     readonly property var blockSpans: ({
         hero:      { S: [6, 2], M: [8, 2], L: [12, 2] },
@@ -379,6 +406,19 @@ Item {
                         }
                         readonly property var rect: root.layoutCalc.rects[blockWrap.modelData] || null
                         readonly property var availSizes: Object.keys(root.blockSpans[blockWrap.modelData] || { M: [6, 2] })
+                        readonly property bool inViewport: visible && homeFlick.height > 0 && (
+                            root.editing ||
+                            ((y + height) >= (homeFlick.contentY - 220) && y <= (homeFlick.contentY + homeFlick.height + 220))
+                        )
+
+                        onInViewportChanged: {
+                            if (inViewport)
+                                root.ensureDataForBlock(blockWrap.modelData);
+                        }
+                        Component.onCompleted: {
+                            if (inViewport)
+                                root.ensureDataForBlock(blockWrap.modelData);
+                        }
 
                         visible: !blockObj.hidden && rect !== null
                         x: rect ? rect.x : 0
@@ -390,19 +430,19 @@ Item {
 
                         Behavior on x {
                             enabled: !FileManagerStyle.reducedMotion
-                            animation: FileManagerStyle.motionDefault.numberAnimation.createObject(this)
+                            NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
                         }
                         Behavior on y {
                             enabled: !FileManagerStyle.reducedMotion
-                            animation: FileManagerStyle.motionDefault.numberAnimation.createObject(this)
+                            NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
                         }
                         Behavior on width {
                             enabled: !FileManagerStyle.reducedMotion
-                            animation: FileManagerStyle.motionDefault.numberAnimation.createObject(this)
+                            NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
                         }
                         Behavior on height {
                             enabled: !FileManagerStyle.reducedMotion
-                            animation: FileManagerStyle.motionDefault.numberAnimation.createObject(this)
+                            NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
                         }
 
                         HoverHandler {
@@ -422,10 +462,19 @@ Item {
                             z: 10
                         }
 
-                        // Actual Block Content
-                        Loader {
+                        // Lightweight placeholder when scrolled off-screen (0 child QObjects)
+                        Rectangle {
                             anchors.fill: parent
-                            active: blockWrap.visible
+                            visible: !blockContentLoader.active
+                            radius: 28
+                            color: FileManagerStyle.colSurfaceContainer
+                        }
+
+                        // Viewport-virtualized Block Content (0 RAM for off-screen bento cards)
+                        Loader {
+                            id: blockContentLoader
+                            anchors.fill: parent
+                            active: blockWrap.inViewport
                             sourceComponent: {
                                 if (blockWrap.modelData === "hero") return compHero;
                                 if (blockWrap.modelData === "disks") return compDisks;

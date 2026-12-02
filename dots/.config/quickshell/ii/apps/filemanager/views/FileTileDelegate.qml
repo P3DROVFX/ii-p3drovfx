@@ -54,6 +54,16 @@ Item {
     readonly property bool shellTranslucent: Appearance.shellTransparent
 
     property bool _entered: FileManagerStyle.reducedMotion || root.itemIndex >= 24
+    property bool _pooled: false
+
+    GridView.onPooled: {
+        riseTimer.stop();
+        root._pooled = true;
+    }
+    GridView.onReused: {
+        root._pooled = false;
+        root._entered = true;
+    }
 
     Component.onCompleted: {
         if (!root._entered)
@@ -188,41 +198,54 @@ Item {
             anchors.margins: 8
             spacing: 4
 
-            // Square art / thumbnail box
+            // Square art / thumbnail box (single Loader: never mounts FolderArt and FileThumb together)
             Item {
                 id: artBox
                 Layout.fillWidth: true
                 Layout.preferredHeight: width
 
-                // Folder art
-                FolderArt {
-                    visible: root.isDir
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.verticalCenterOffset: Math.round(parent.height * 0.04)
-                    width: Math.round(parent.width * 0.88)
-                    height: Math.round(width / 1.25)
-                    item: root.item
-                    customIcon: root.customIcon
-                    customHue: root.customHue
-                    hovered: tileHover.hovered
-                    dropOver: root.dropOver
-                    dimmed: root.isHidden || root.cut
+                Loader {
+                    id: artLoader
+                    anchors.fill: parent
+                    active: !root._pooled && !!root.item && String(root.item.path ?? "").length > 0
+                    sourceComponent: root.isDir ? folderArtComp : fileThumbComp
                 }
 
-                // File thumbnail / procedural art (morphs radius on select)
-                FileThumb {
-                    visible: !root.isDir
-                    anchors.fill: parent
-                    anchors.margins: Math.round(parent.width * 0.05)
-                    item: root.item
-                    thumbBucket: root.thumbBucket
-                    dimmed: root.isHidden || root.cut
-                    radius: Math.round(root.tileSize * (root.selected ? 0.24 : 0.13) * Appearance.rounding.scale)
+                Component {
+                    id: folderArtComp
+                    Item {
+                        FolderArt {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.verticalCenterOffset: Math.round(parent.height * 0.04)
+                            width: Math.round(parent.width * 0.88)
+                            height: Math.round(width / 1.25)
+                            item: root.item
+                            customIcon: root.customIcon
+                            customHue: root.customHue
+                            hovered: tileHover.hovered
+                            dropOver: root.dropOver
+                            dimmed: root.isHidden || root.cut
+                        }
+                    }
+                }
 
-                    Behavior on radius {
-                        enabled: !FileManagerStyle.reducedMotion
-                        animation: FileManagerStyle.motionDefault.numberAnimation.createObject(this)
+                Component {
+                    id: fileThumbComp
+                    Item {
+                        FileThumb {
+                            anchors.fill: parent
+                            anchors.margins: Math.round(parent.width * 0.05)
+                            item: root.item
+                            thumbBucket: root.thumbBucket
+                            dimmed: root.isHidden || root.cut
+                            radius: Math.round(root.tileSize * (root.selected ? 0.24 : 0.13) * Appearance.rounding.scale)
+
+                            Behavior on radius {
+                                enabled: !FileManagerStyle.reducedMotion
+                                NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
+                            }
+                        }
                     }
                 }
 
@@ -239,13 +262,14 @@ Item {
                         ? (root.onImage ? Qt.rgba(0, 0, 0, 0.50) : Qt.alpha(FileManagerStyle.colSurface, 0.72))
                         : FileManagerStyle.colSurfaceHighest
 
-                    StyledText {
+                    Text {
                         id: extLbl
                         anchors.centerIn: parent
+                        renderType: Text.QtRendering
                         text: root.extText
+                        font.family: FileManagerStyle.fontMain
                         font.pixelSize: 10
                         font.weight: Font.Bold
-                        font.variableAxes: FileManagerStyle.axesCondensed
                         color: (root.shellTranslucent && root.onImage) ? "#ffffff" : FileManagerStyle.colOnSurface
                     }
                 }
@@ -263,13 +287,14 @@ Item {
                         ? (root.onImage ? Qt.rgba(0, 0, 0, 0.50) : Qt.alpha(FileManagerStyle.colSurface, 0.72))
                         : FileManagerStyle.colSurfaceHighest
 
-                    StyledText {
+                    Text {
                         id: szLbl
                         anchors.centerIn: parent
+                        renderType: Text.QtRendering
                         text: Fmt.fmtSize(root.item?.size ?? 0, 0)
+                        font.family: FileManagerStyle.fontMain
                         font.pixelSize: 10
                         font.weight: Font.Bold
-                        font.variableAxes: FileManagerStyle.axesCondensed
                         color: (root.shellTranslucent && root.onImage) ? "#ffffff" : FileManagerStyle.colOnSurface
                     }
                 }
@@ -286,13 +311,14 @@ Item {
                     radius: 11
                     color: FileManagerStyle.colSurface
 
-                    StyledText {
+                    Text {
                         id: cntLbl
                         anchors.centerIn: parent
+                        renderType: Text.QtRendering
                         text: String(root.childCount)
+                        font.family: FileManagerStyle.fontMain
                         font.pixelSize: 11
                         font.weight: Font.Bold
-                        font.variableAxes: FileManagerStyle.axesCondensed
                         color: FileManagerStyle.colOnSurface
                     }
                 }
@@ -343,13 +369,14 @@ Item {
                             color: FileManagerStyle.colOnSecondaryContainer
                         }
 
-                        StyledText {
+                        Text {
                             anchors.verticalCenter: parent.verticalCenter
+                            renderType: Text.QtRendering
                             text: root.repoBranch
                             elide: Text.ElideRight
+                            font.family: FileManagerStyle.fontMain
                             font.pixelSize: 10
                             font.weight: Font.Bold
-                            font.variableAxes: FileManagerStyle.axesCondensed
                             color: FileManagerStyle.colOnSecondaryContainer
                         }
                     }
@@ -531,14 +558,17 @@ Item {
                 }
             }
 
-            StyledText {
+            Text {
                 visible: !root.renaming
                 Layout.fillWidth: true
+                renderType: Text.QtRendering
                 horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
                 maximumLineCount: 2
                 wrapMode: Text.WrapAnywhere
                 elide: Text.ElideRight
                 text: String(root.item?.name ?? "")
+                font.family: FileManagerStyle.fontMain
                 font.pixelSize: root.compact ? 12 : 13
                 font.weight: root.selected ? Font.Bold : Font.Medium
                 color: root.selected
@@ -546,18 +576,20 @@ Item {
                     : (root.isHidden ? FileManagerStyle.colSubtext : FileManagerStyle.colOnSurface)
             }
 
-            StyledText {
+            Text {
                 visible: !root.compact && !root.renaming
                 Layout.fillWidth: true
+                renderType: Text.QtRendering
                 horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideRight
                 text: root.subText.length > 0
                     ? root.subText
                     : (root.isDir
                         ? `${root.childCount} ${root.childCount === 1 ? "item" : "items"}`
                         : Fmt.fmtAgo(root.item?.mtime ?? 0))
+                font.family: FileManagerStyle.fontMain
                 font.pixelSize: 11
-                font.variableAxes: FileManagerStyle.axesCondensed
                 color: root.selected
                     ? Qt.alpha(FileManagerStyle.colOnSecondaryContainer, 0.78)
                     : FileManagerStyle.colSubtext

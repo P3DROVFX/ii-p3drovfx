@@ -859,7 +859,8 @@ Singleton {
             "print(json.dumps({'ok': True}))"
         ].join("\n");
         root._runExtraOp(py, [], res => {
-            root._thumbCache = ({});
+            root.thumbMap = ({});
+            root.thumbRev += 1;
             root.thumbRev += 1;
             if (cb) cb(res);
         });
@@ -1253,7 +1254,10 @@ Singleton {
                 try {
                     const parsed = JSON.parse(raw);
                     if (parsed && parsed.ok && parsed.thumbs) {
-                        const next = Object.assign({}, root.thumbMap, parsed.thumbs);
+                        const prev = root.thumbMap ?? {};
+                        const prevKeys = Object.keys(prev);
+                        const base = prevKeys.length > 300 ? {} : Object.assign({}, prev);
+                        const next = Object.assign(base, parsed.thumbs);
                         root.thumbMap = next;
                         root.thumbRev += 1;
                     }
@@ -1692,6 +1696,11 @@ Singleton {
             }
             if (parsed && parsed.ok && Array.isArray(parsed.items) && parsed.items.length > 0 && pth.length > 0) {
                 const nextCache = Object.assign({}, root._duCache);
+                const keys = Object.keys(nextCache);
+                if (keys.length >= 16) {
+                    keys.sort((a, b) => (nextCache[a]?.at ?? 0) - (nextCache[b]?.at ?? 0));
+                    delete nextCache[keys[0]];
+                }
                 nextCache[pth] = { items: parsed.items, at: Date.now() };
                 root._duCache = nextCache;
             }

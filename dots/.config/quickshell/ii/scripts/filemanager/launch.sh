@@ -241,6 +241,20 @@ elif [[ ${#TARGETS[@]} -gt 0 ]]; then
     INIT_PATH="${TARGETS[0]}"
 fi
 
+# Optional per-machine environment overrides (outside git, e.g. GPU/RHI backend selection).
+# Format: KEY=VALUE lines in ~/.config/illogical-impulse/filemanager.env
+USER_ENV_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/illogical-impulse/filemanager.env"
+EXTRA_ENV_ARGS=()
+if [[ -f "$USER_ENV_FILE" ]]; then
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        line="${line#"${line%%[![:space:]]*}"}"
+        [[ -z "$line" || "$line" == \#* ]] && continue
+        if [[ "$line" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then
+            EXTRA_ENV_ARGS+=("$line")
+        fi
+    done < "$USER_ENV_FILE"
+fi
+
 launch_new_instance() {
     if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && command -v hyprctl >/dev/null 2>&1; then
         local rule_prefix
@@ -251,10 +265,11 @@ launch_new_instance() {
         fi
 
         local lua_call plain_cmd
-        read -r -d '' lua_call < <(python3 - "$rule_prefix" "$INIT_PATH" "$SEL_ENV" "$DETAILS_ENV" "$ENTRY" <<'PY'
+        read -r -d '' lua_call < <(python3 - "$rule_prefix" "$INIT_PATH" "$SEL_ENV" "$DETAILS_ENV" "$ENTRY" "${EXTRA_ENV_ARGS[@]}" <<'PY'
 import shlex, sys
 rule, init_p, sel_p, det_p, entry = sys.argv[1:6]
-parts = ["env"]
+extra_env = sys.argv[6:]
+parts = ["env"] + extra_env
 if init_p:
     parts.append("II_FM_INITIAL_PATH=" + init_p)
 if sel_p:
@@ -275,10 +290,11 @@ PY
         fi
 
         # Fallback to standard non-Lua Hyprland `dispatch exec`
-        plain_cmd="$(python3 - "$rule_prefix" "$INIT_PATH" "$SEL_ENV" "$DETAILS_ENV" "$ENTRY" <<'PY'
+        plain_cmd="$(python3 - "$rule_prefix" "$INIT_PATH" "$SEL_ENV" "$DETAILS_ENV" "$ENTRY" "${EXTRA_ENV_ARGS[@]}" <<'PY'
 import shlex, sys
 rule, init_p, sel_p, det_p, entry = sys.argv[1:6]
-parts = ["env"]
+extra_env = sys.argv[6:]
+parts = ["env"] + extra_env
 if init_p:
     parts.append("II_FM_INITIAL_PATH=" + init_p)
 if sel_p:
@@ -294,9 +310,10 @@ PY
         fi
     fi
 
-    II_FM_INITIAL_PATH="$INIT_PATH" \
-    II_FM_SELECT_PATH="$SEL_ENV" \
-    II_FM_OPEN_DETAILS="$DETAILS_ENV" \
+    env "${EXTRA_ENV_ARGS[@]}" \
+        II_FM_INITIAL_PATH="$INIT_PATH" \
+        II_FM_SELECT_PATH="$SEL_ENV" \
+        II_FM_OPEN_DETAILS="$DETAILS_ENV" \
         setsid -f qs -p "$ENTRY" >/dev/null 2>&1 </dev/null
 }
 

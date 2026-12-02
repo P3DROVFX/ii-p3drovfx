@@ -62,6 +62,10 @@ Item {
 
     implicitHeight: Math.round(38 + sizeT * 50)
     opacity: root.cut ? 0.45 : 1.0
+    property bool _pooled: false
+
+    ListView.onPooled: root._pooled = true
+    ListView.onReused: root._pooled = false
 
     HoverHandler {
         id: rowHover
@@ -176,14 +180,14 @@ Item {
 
                     Image {
                         anchors.fill: parent
-                        visible: root.mediaSource.length > 0
-                        source: root.mediaSource
+                        visible: !root._pooled && root.mediaSource.length > 0
+                        source: root._pooled ? "" : root.mediaSource
                         fillMode: Image.PreserveAspectCrop
                         asynchronous: true
-                        cache: true
+                        cache: false
                         autoTransform: true
                         smooth: true
-                        mipmap: true
+                        mipmap: false
                         sourceSize: Qt.size(root.thumbBucket, root.thumbBucket)
                     }
 
@@ -295,10 +299,13 @@ Item {
                     Layout.fillWidth: true
                     spacing: 1
 
-                    StyledText {
+                    Text {
                         Layout.fillWidth: true
+                        renderType: Text.QtRendering
+                        verticalAlignment: Text.AlignVCenter
                         elide: Text.ElideRight
                         text: String(root.item?.name ?? "")
+                        font.family: FileManagerStyle.fontMain
                         font.pixelSize: Math.round(12 + root.sizeT * 3)
                         font.weight: root.selected ? Font.Bold : Font.Medium
                         color: root.selected
@@ -306,15 +313,18 @@ Item {
                             : (root.isHidden ? FileManagerStyle.colSubtext : FileManagerStyle.colOnSurface)
                     }
 
-                    StyledText {
+                    Text {
                         visible: root.implicitHeight >= 56
                         Layout.fillWidth: true
+                        renderType: Text.QtRendering
+                        verticalAlignment: Text.AlignVCenter
                         elide: Text.ElideRight
                         text: root.subText.length > 0
                             ? root.subText
                             : (root.isDir
                                 ? `${root.childCount} ${root.childCount === 1 ? Translation.tr("item") : Translation.tr("items")}`
                                 : Fmt.kindInfo(root.item?.kind).label)
+                        font.family: FileManagerStyle.fontMain
                         font.pixelSize: 11
                         color: root.selected ? Qt.alpha(FileManagerStyle.colOnSecondaryContainer, 0.72) : FileManagerStyle.colSubtext
                     }
@@ -353,37 +363,44 @@ Item {
             }
 
             // Modified column (150px)
-            StyledText {
+            Text {
                 visible: !root.tightWidth
                 Layout.preferredWidth: root.compactWidth ? 105 : 150
+                renderType: Text.QtRendering
+                verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideRight
                 text: root.subText.length > 0 ? root.subText : Fmt.fmtAgo(root.item?.mtime ?? 0)
+                font.family: FileManagerStyle.fontMain
                 font.pixelSize: Math.round(12 + root.sizeT * 1.5)
-                font.variableAxes: FileManagerStyle.axesCondensed
                 color: root.selected ? Qt.alpha(FileManagerStyle.colOnSecondaryContainer, 0.8) : FileManagerStyle.colSubtext
             }
 
             // Type column (140px, hidden on compact widths)
-            StyledText {
+            Text {
                 visible: !root.compactWidth
                 Layout.preferredWidth: 140
+                renderType: Text.QtRendering
+                verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideRight
                 text: root.isDir ? Translation.tr("Folder") : Fmt.kindInfo(root.item?.kind).label
+                font.family: FileManagerStyle.fontMain
                 font.pixelSize: Math.round(12 + root.sizeT * 1.5)
                 color: root.selected ? Qt.alpha(FileManagerStyle.colOnSecondaryContainer, 0.8) : FileManagerStyle.colSubtext
             }
 
             // Size column (90px, right-aligned)
-            StyledText {
+            Text {
                 Layout.preferredWidth: 90
+                renderType: Text.QtRendering
                 horizontalAlignment: Text.AlignRight
+                verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideRight
                 text: root.isDir
                     ? `${root.childCount} ${root.childCount === 1 ? "item" : "items"}`
                     : Fmt.fmtSize(root.item?.size ?? 0)
+                font.family: FileManagerStyle.fontMain
                 font.pixelSize: 13
                 font.weight: Font.DemiBold
-                font.variableAxes: FileManagerStyle.axesCondensed
                 color: root.selected ? FileManagerStyle.colOnSecondaryContainer : FileManagerStyle.colOnSurface
             }
         }

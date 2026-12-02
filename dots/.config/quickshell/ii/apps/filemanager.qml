@@ -131,9 +131,20 @@ ApplicationWindow {
     }
 
     // Reclaim destroyed Loader subtrees and textures promptly after page/tab switches.
+    // Two-pass GC collects deleteLater QObjects first, then JS wrappers so jemalloc memtrim returns RAM to OS.
     Timer {
         id: gcTimer
         interval: 280
+        repeat: false
+        onTriggered: {
+            gc();
+            gcFollowupTimer.restart();
+        }
+    }
+
+    Timer {
+        id: gcFollowupTimer
+        interval: 1200
         repeat: false
         onTriggered: gc()
     }

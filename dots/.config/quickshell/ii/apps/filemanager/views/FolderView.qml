@@ -88,6 +88,8 @@ FocusScope {
     }
     Component.onDestruction: {
         watchRestartTimer.stop();
+        FileManagerService.cancelPendingThumbs();
+        root.rawItems = [];
         if (dirWatchProc.running) {
             try { dirWatchProc.write("stop\n"); } catch (e) {}
             dirWatchProc.running = false;
@@ -1216,7 +1218,7 @@ FocusScope {
 
                 StyledText {
                     id: folderTitleText
-                    property real titleWeight: 740
+                    property real titleSlideY: 0
                     Layout.fillWidth: true
                     elide: Text.ElideRight
                     text: root.searchQuery.length > 0
@@ -1224,28 +1226,38 @@ FocusScope {
                         : Translation.tr(root.store.locationLabel(root.loc))
                     font.family: FileManagerStyle.fontTitle
                     font.pixelSize: root.split ? 30 : 40
-                    font.variableAxes: ({ "wght": Math.round(titleWeight), "wdth": 112, "ROND": 100 })
+                    font.variableAxes: FileManagerStyle.axesDisplay
                     color: FileManagerStyle.colOnSurface
+                    transform: Translate { y: folderTitleText.titleSlideY }
 
                     onTextChanged: {
                         if (FileManagerStyle.reducedMotion) {
-                            titleWeight = 740;
+                            titleSlideY = 0;
+                            opacity = 1.0;
                             return;
                         }
-                        weightAnim.stop();
-                        titleWeight = 250;
-                        weightAnim.start();
+                        titleEnterAnim.restart();
                     }
 
-                    NumberAnimation {
-                        id: weightAnim
-                        target: folderTitleText
-                        property: "titleWeight"
-                        from: 250
-                        to: 740
-                        duration: 950
-                        easing.type: Easing.BezierSpline
-                        easing.bezierCurve: Appearance.animationCurves.emphasizedDecel
+                    ParallelAnimation {
+                        id: titleEnterAnim
+                        NumberAnimation {
+                            target: folderTitleText
+                            property: "titleSlideY"
+                            from: 6
+                            to: 0
+                            duration: 240
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Appearance.animationCurves.emphasizedDecel
+                        }
+                        NumberAnimation {
+                            target: folderTitleText
+                            property: "opacity"
+                            from: 0.45
+                            to: 1.0
+                            duration: 200
+                            easing.type: Easing.OutCubic
+                        }
                     }
                 }
 
@@ -1525,7 +1537,8 @@ FocusScope {
                 anchors.rightMargin: root.split ? 12 : 20
                 bottomMargin: 96
                 clip: true
-                cacheBuffer: 420
+                cacheBuffer: 180
+                reuseItems: true
                 interactive: false
 
                 readonly property int cols: Math.max(1, Math.floor(width / (root.tileSize + 14)))
@@ -1679,7 +1692,8 @@ FocusScope {
                     Layout.fillHeight: true
                     bottomMargin: 96
                     clip: true
-                    cacheBuffer: 420
+                    cacheBuffer: 180
+                    reuseItems: true
                     spacing: 4
                     interactive: false
                     model: root.viewMode === "list" ? root.visibleItems : []

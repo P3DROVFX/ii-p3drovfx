@@ -253,8 +253,8 @@ Item {
                 sourceSize.width: 320
                 sourceSize.height: 440
                 asynchronous: true
-                cache: true
-                mipmap: true
+                cache: false
+                mipmap: false
             }
 
             // Lightweight quantized texture for bottom progressive blur shader (avoids cyclic FBO)
@@ -267,7 +267,7 @@ Item {
                 sourceSize.width: 96
                 sourceSize.height: 128
                 asynchronous: true
-                cache: true
+                cache: false
             }
 
             // Progressive bottom blur mask (transparent at top -> opaque at bottom)

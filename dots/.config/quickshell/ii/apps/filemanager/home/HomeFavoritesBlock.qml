@@ -183,7 +183,7 @@ ColumnLayout {
                                 source: favTile.modelData.isImage ? ("file://" + favTile.modelData.path) : ""
                                 fillMode: Image.PreserveAspectCrop
                                 asynchronous: true
-                                cache: true
+                                cache: false
                                 autoTransform: true
                                 smooth: true
                                 sourceSize: Qt.size(128, 128)
@@ -259,7 +259,7 @@ ColumnLayout {
                                     source: favTile.modelData.isImage ? ("file://" + favTile.modelData.path) : ""
                                     fillMode: Image.PreserveAspectCrop
                                     asynchronous: true
-                                    cache: true
+                                    cache: false
                                     autoTransform: true
                                     smooth: true
                                     sourceSize: Qt.size(128, 128)

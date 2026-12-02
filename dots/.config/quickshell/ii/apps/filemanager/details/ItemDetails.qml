@@ -280,10 +280,10 @@ ColumnLayout {
             source: root.isImage ? ("file://" + root.itemPath) : mediaPreview.thumbSrc
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
-            cache: true
+            cache: false
             autoTransform: true
             smooth: true
-            mipmap: true
+            mipmap: false
             sourceSize: Qt.size(512, 512)
         }
 

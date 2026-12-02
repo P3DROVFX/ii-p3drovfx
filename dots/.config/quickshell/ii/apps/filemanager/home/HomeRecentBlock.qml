@@ -26,6 +26,8 @@ ClippingRectangle {
 
     function refreshRecent(): void {
         FileManagerService.loadRecent(7, res => {
+            if (!root)
+                return;
             if (res && res.ok && Array.isArray(res.items)) {
                 root.recentList = res.items;
                 FileManagerService.requestThumbs(res.items);

@@ -228,7 +228,7 @@ Item {
                                 fillMode: Image.PreserveAspectCrop
                                 asynchronous: true
                                 cache: false
-                                sourceSize: Qt.size(320, 320)
+                                sourceSize: Qt.size(256, 256)
                             }
 
                             // Bottom gradient caption (visible on focused tile)
@@ -818,17 +818,18 @@ Item {
                     }
                 }
 
-                // Top-right Cookie9Sided-clipped secondary photo
-                Item {
+                // Top-right rounded secondary photo (zero-FBO ClippingRectangle, avoids QSGRhiLayer bloat)
+                ClippingRectangle {
                     visible: String(memWrap.mem?.insetPath ?? "").length > 0
                     anchors.top: parent.top
                     anchors.right: parent.right
                     anchors.margins: 16
                     width: 64
                     height: 64
+                    radius: 22
+                    color: FileManagerStyle.colSurfaceHighest
 
                     Image {
-                        id: insetPhoto
                         anchors.fill: parent
                         source: String(memWrap.mem?.insetPath ?? "").length > 0
                             ? ("file://" + String(memWrap.mem.insetPath))
@@ -837,23 +838,6 @@ Item {
                         asynchronous: true
                         cache: false
                         sourceSize: Qt.size(128, 128)
-                        visible: false
-                    }
-
-                    MaterialShape {
-                        id: cookieMask
-                        anchors.fill: parent
-                        shape: MaterialShape.Shape.Cookie9Sided
-                        implicitSize: 64
-                        color: "#ffffff"
-                        visible: false
-                        layer.enabled: true
-                    }
-
-                    MaskMultiEffect {
-                        anchors.fill: parent
-                        source: insetPhoto
-                        maskSource: cookieMask
                     }
                 }
 

@@ -154,7 +154,10 @@ Singleton {
         return Math.min(h / 2, radiusFull);
     }
 
-    // ── Typography (fixed small set of variable faces to avoid FreeType mmap bloat) ─
+    // ── Typography (minimal variable-axis faces to prevent FreeType mmap bloat) ─
+    // Each unique (family, variableAxes, weight) tuple causes Qt6/FreeType to mmap
+    // the 3.9 MB variable TTF again. Keep only the 2 expressive hero/digit voices
+    // distinct and share Appearance.font.variableAxes.main for all body/UI labels.
     readonly property string fontMain: Appearance.font.family.main
     readonly property string fontTitle: Appearance.font.family.title
     readonly property string fontDigits: Appearance.font.family.title
@@ -162,12 +165,11 @@ Singleton {
 
     readonly property var axesDigits: ({ "wght": 760, "wdth": 32, "ROND": 100 })
     readonly property var axesDisplay: ({ "wght": 740, "wdth": 112, "ROND": 100 })
-    readonly property var axesRound: ({ "wght": 620, "wdth": 100, "ROND": 100 })
-    // t-round + font-bold (prototype's FAB/menu labels): rounded, full-width, bold.
-    readonly property var axesRoundBold: ({ "wght": 700, "wdth": 100, "ROND": 100 })
-    readonly property var axesCondensed: ({ "wght": 600, "wdth": 68, "ROND": 60 })
-    readonly property var axesWide: ({ "wght": 700, "wdth": 122, "ROND": 100 })
-    readonly property var axesCaption: ({ "wght": 700, "wdth": 110, "ROND": 60 })
+    readonly property var axesRound: Appearance.font.variableAxes.main
+    readonly property var axesRoundBold: Appearance.font.variableAxes.main
+    readonly property var axesCondensed: Appearance.font.variableAxes.main
+    readonly property var axesWide: axesDisplay
+    readonly property var axesCaption: Appearance.font.variableAxes.main
 
     // ── Tag accent helper (FileTile.tsx:TAGS) ───────────────────────────
     function tagColor(tagName: string): color {

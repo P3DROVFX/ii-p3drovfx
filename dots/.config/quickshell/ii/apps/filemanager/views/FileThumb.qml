@@ -77,10 +77,10 @@ ClippingRectangle {
         source: root.mediaSource
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
-        cache: true
+        cache: false
         autoTransform: true
         smooth: true
-        mipmap: true
+        mipmap: false
         sourceSize: Qt.size(root.thumbBucket, root.thumbBucket)
         opacity: status === Image.Ready ? 1.0 : 0.0
         Behavior on opacity {
@@ -100,200 +100,26 @@ ClippingRectangle {
         opacity: 0.45
     }
 
-    // ── 2. Video Play Badge ─────────────────────────────────────────────
-    Item {
-        anchors.fill: parent
-        visible: root.isVideo
-
-        Rectangle {
-            anchors.centerIn: parent
-            width: root.big ? 72 : Math.max(36, Math.round(Math.min(parent.width, parent.height) * 0.36))
-            height: width
-            radius: Math.round(width * 0.38)
-            color: root.cachedThumb.length > 0 ? Qt.rgba(0, 0, 0, 0.50) : Qt.alpha(root.hue.accent, 0.28)
-
-            MaterialSymbol {
-                anchors.centerIn: parent
-                text: "play_arrow"
-                iconSize: Math.max(20, Math.round(parent.width * 0.56))
-                fill: 1
-                color: root.cachedThumb.length > 0 ? "#ffffff" : root.hue.onContainer
-            }
-        }
-    }
-
-    // ── 3. Audio (18 bars) ──────────────────────────────────────────────
-    Item {
-        anchors.fill: parent
-        visible: root.kind === "audio"
-
-        Column {
-            anchors.centerIn: parent
-            width: Math.round(parent.width * 0.72)
-            spacing: Math.max(6, Math.round(parent.height * 0.10))
-
-            MaterialSymbol {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: "graphic_eq"
-                iconSize: root.big ? 40 : 26
-                fill: 1
-                color: root.hue.onContainer
-            }
-
-            Row {
-                anchors.horizontalCenter: parent.horizontalCenter
-                height: Math.max(18, Math.round(root.height * 0.34))
-                spacing: Math.max(1.5, root.width * 0.022)
-
-                Repeater {
-                    model: root.kind === "audio" ? 18 : 0
-                    delegate: Rectangle {
-                        required property int index
-                        readonly property int s: root ? Math.abs(root.seed) : 0
-                        readonly property real factor: Math.min(1.0, 0.25 + (((s >>> (index % 16)) & 7) / 7.0) * 0.75 * Math.sin((index / 17.0) * Math.PI) + 0.1)
-                        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-                        width: Math.max(2, root.width * 0.026)
-                        height: Math.max(4, Math.round((parent ? parent.height : 24) * factor))
-                        radius: width / 2
-                        color: root.hue.onContainer
-                        opacity: 0.75
-                    }
-                }
-            }
-        }
-    }
-
-    // ── 4. Archive (zipper track + badge) ───────────────────────────────
-    Item {
-        anchors.fill: parent
-        visible: root.kind === "archive"
-
-        Column {
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            spacing: 5
-            opacity: 0.35
-
-            Repeater {
-                model: root.kind === "archive" ? 14 : 0
-                delegate: Rectangle {
-                    width: Math.max(6, Math.round(root.width * 0.08))
-                    height: 5
-                    radius: 2
-                    color: root.hue.onContainer
-                }
-            }
-        }
-
-        Rectangle {
-            anchors.centerIn: parent
-            width: Math.max(34, Math.round(Math.min(parent.width, parent.height) * 0.42))
-            height: width
-            radius: Math.round(width * 0.30)
-            color: root.hue.onContainer
-
-            MaterialSymbol {
-                anchors.centerIn: parent
-                text: "folder_zip"
-                iconSize: Math.max(20, Math.round(parent.width * 0.56))
-                fill: 1
-                color: root.hue.container
-            }
-        }
-    }
-
-    // ── 5. ISO / Disk Image (prototype concentric disc) ─────────────────
-    Item {
-        anchors.fill: parent
-        visible: root.kind === "iso"
-
-        Rectangle {
-            anchors.fill: parent
-            color: FileManagerStyle.colSurfaceHighest
-        }
-
-        Rectangle {
-            anchors.centerIn: parent
-            width: Math.round(Math.min(parent.width, parent.height) * 0.66)
-            height: width
-            radius: width / 2
-            color: FileManagerStyle.colSecondary
-
-            Rectangle {
-                anchors.fill: parent
-                anchors.margins: Math.round(parent.width * 0.09)
-                radius: width / 2
-                color: "#cad8bf"
-                clip: true
-
-                Rectangle {
-                    anchors.top: parent.top
-                    anchors.right: parent.right
-                    width: Math.round(parent.width * 0.5)
-                    height: Math.round(parent.height * 0.5)
-                    topRightRadius: width
-                    color: "#dfe9d5"
-                }
-            }
-
-            Rectangle {
-                anchors.centerIn: parent
-                width: Math.round(parent.width * 0.34)
-                height: width
-                radius: width / 2
-                color: FileManagerStyle.colSecondaryContainer
-
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: Math.round(parent.width * 0.42)
-                    height: width
-                    radius: width / 2
-                    color: FileManagerStyle.colSurfaceHighest
-                }
-            }
-        }
-    }
-
-    // ── 6. App / Design (brand SVG logo for Figma/Blender, or tinted badge) ─
-    Item {
-        anchors.fill: parent
-        visible: root.kind === "app" || root.kind === "design"
-
-        Rectangle {
-            anchors.centerIn: parent
-            width: Math.round(Math.min(parent.width, parent.height) * (root.brandInfo ? 0.50 : 0.48))
-            height: width
-            radius: (root.kind === "app" || root.brandInfo) ? Math.round(width * 0.28) : Math.round(width * 0.44)
-            color: root.brandInfo ? root.brandInfo.hex : root.hue.accent
-
-            LangSvgIcon {
-                visible: !!root.brandInfo
-                anchors.centerIn: parent
-                svgPath: root.brandInfo ? root.brandInfo.path : ""
-                glyph: root.brandInfo ? (root.brandInfo.glyph || "") : ""
-                color: root.brandInfo ? root.brandInfo.on : "#ffffff"
-                iconSize: Math.round(parent.width * 0.52)
-            }
-
-            MaterialSymbol {
-                visible: !root.brandInfo
-                anchors.centerIn: parent
-                text: Fmt.kindInfo(root.kind).icon
-                iconSize: Math.max(22, Math.round(parent.width * 0.56))
-                fill: 1
-                color: root.hue.container
-            }
-        }
-    }
-
-    // ── 7. All 12 SpecialThumbs (lazy-loaded ONLY for specialized kinds) ─
+    // ── 2. Video Play Badge (only loaded for videos) ────────────────────
     Loader {
         anchors.fill: parent
-        active: root.isSpecial
+        active: root.isVideo
+        visible: active
+        sourceComponent: compVideoOverlay
+    }
+
+    // ── 3. Lazy-loaded procedural kind art (0 QObjects for images/videos) ─
+    Loader {
+        anchors.fill: parent
+        active: !root.isImage && !root.isVideo
         visible: active
         sourceComponent: {
             switch (root.kind) {
+            case "audio":    return compAudio;
+            case "archive":  return compArchive;
+            case "iso":      return compIso;
+            case "app":
+            case "design":   return compAppDesign;
             case "markdown": return compMarkdown;
             case "rom":      return compRom;
             case "font":     return compFont;
@@ -306,7 +132,193 @@ ClippingRectangle {
             case "key":      return compKey;
             case "subtitle": return compSubtitle;
             case "vector":   return compVector;
-            default:         return null;
+            default:         return compPaper;
+            }
+        }
+    }
+
+    Component {
+        id: compVideoOverlay
+        Item {
+            Rectangle {
+                anchors.centerIn: parent
+                width: root.big ? 72 : Math.max(36, Math.round(Math.min(parent.width, parent.height) * 0.36))
+                height: width
+                radius: Math.round(width * 0.38)
+                color: root.cachedThumb.length > 0 ? Qt.rgba(0, 0, 0, 0.50) : Qt.alpha(root.hue.accent, 0.28)
+
+                MaterialSymbol {
+                    anchors.centerIn: parent
+                    text: "play_arrow"
+                    iconSize: Math.max(20, Math.round(parent.width * 0.56))
+                    fill: 1
+                    color: root.cachedThumb.length > 0 ? "#ffffff" : root.hue.onContainer
+                }
+            }
+        }
+    }
+
+    // ── 3. Audio (18 bars) ──────────────────────────────────────────────
+    Component {
+        id: compAudio
+        Item {
+            Column {
+                anchors.centerIn: parent
+                width: Math.round(parent.width * 0.72)
+                spacing: Math.max(6, Math.round(parent.height * 0.10))
+
+                MaterialSymbol {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: "graphic_eq"
+                    iconSize: root.big ? 40 : 26
+                    fill: 1
+                    color: root.hue.onContainer
+                }
+
+                Row {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    height: Math.max(18, Math.round(root.height * 0.34))
+                    spacing: Math.max(1.5, root.width * 0.022)
+
+                    Repeater {
+                        model: 18
+                        delegate: Rectangle {
+                            required property int index
+                            readonly property int s: root ? Math.abs(root.seed) : 0
+                            readonly property real factor: Math.min(1.0, 0.25 + (((s >>> (index % 16)) & 7) / 7.0) * 0.75 * Math.sin((index / 17.0) * Math.PI) + 0.1)
+                            anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+                            width: Math.max(2, root.width * 0.026)
+                            height: Math.max(4, Math.round((parent ? parent.height : 24) * factor))
+                            radius: width / 2
+                            color: root.hue.onContainer
+                            opacity: 0.75
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ── 4. Archive (zipper track + badge) ───────────────────────────────
+    Component {
+        id: compArchive
+        Item {
+            Column {
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                spacing: 5
+                opacity: 0.35
+
+                Repeater {
+                    model: 14
+                    delegate: Rectangle {
+                        width: Math.max(6, Math.round(root.width * 0.08))
+                        height: 5
+                        radius: 2
+                        color: root.hue.onContainer
+                    }
+                }
+            }
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: Math.max(34, Math.round(Math.min(parent.width, parent.height) * 0.42))
+                height: width
+                radius: Math.round(width * 0.30)
+                color: root.hue.onContainer
+
+                MaterialSymbol {
+                    anchors.centerIn: parent
+                    text: "folder_zip"
+                    iconSize: Math.max(20, Math.round(parent.width * 0.56))
+                    fill: 1
+                    color: root.hue.container
+                }
+            }
+        }
+    }
+
+    // ── 5. ISO / Disk Image (prototype concentric disc) ─────────────────
+    Component {
+        id: compIso
+        Item {
+            Rectangle {
+                anchors.fill: parent
+                color: FileManagerStyle.colSurfaceHighest
+            }
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: Math.round(Math.min(parent.width, parent.height) * 0.66)
+                height: width
+                radius: width / 2
+                color: FileManagerStyle.colSecondary
+
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.margins: Math.round(parent.width * 0.09)
+                    radius: width / 2
+                    color: "#cad8bf"
+                    clip: true
+
+                    Rectangle {
+                        anchors.top: parent.top
+                        anchors.right: parent.right
+                        width: Math.round(parent.width * 0.5)
+                        height: Math.round(parent.height * 0.5)
+                        topRightRadius: width
+                        color: "#dfe9d5"
+                    }
+                }
+
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: Math.round(parent.width * 0.34)
+                    height: width
+                    radius: width / 2
+                    color: FileManagerStyle.colSecondaryContainer
+
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: Math.round(parent.width * 0.42)
+                        height: width
+                        radius: width / 2
+                        color: FileManagerStyle.colSurfaceHighest
+                    }
+                }
+            }
+        }
+    }
+
+    // ── 6. App / Design (brand SVG logo for Figma/Blender, or tinted badge) ─
+    Component {
+        id: compAppDesign
+        Item {
+            Rectangle {
+                anchors.centerIn: parent
+                width: Math.round(Math.min(parent.width, parent.height) * (root.brandInfo ? 0.50 : 0.48))
+                height: width
+                radius: (root.kind === "app" || root.brandInfo) ? Math.round(width * 0.28) : Math.round(width * 0.44)
+                color: root.brandInfo ? root.brandInfo.hex : root.hue.accent
+
+                LangSvgIcon {
+                    visible: !!root.brandInfo
+                    anchors.centerIn: parent
+                    svgPath: root.brandInfo ? root.brandInfo.path : ""
+                    glyph: root.brandInfo ? (root.brandInfo.glyph || "") : ""
+                    color: root.brandInfo ? root.brandInfo.on : "#ffffff"
+                    iconSize: Math.round(parent.width * 0.52)
+                }
+
+                MaterialSymbol {
+                    visible: !root.brandInfo
+                    anchors.centerIn: parent
+                    text: Fmt.kindInfo(root.kind).icon
+                    iconSize: Math.max(22, Math.round(parent.width * 0.56))
+                    fill: 1
+                    color: root.hue.container
+                }
             }
         }
     }
@@ -1129,139 +1141,139 @@ ClippingRectangle {
     }
 
     // ── 8. Paper-like Documents (pdf, doc, sheet, slides, code, text) ───
-    Item {
-        anchors.fill: parent
-        visible: root.isPaper
+    Component {
+        id: compPaper
+        Item {
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: Math.round(parent.width * 0.13)
+                anchors.rightMargin: Math.round(parent.width * 0.13)
+                anchors.topMargin: Math.round(parent.height * 0.13)
+                topLeftRadius: 10
+                topRightRadius: 10
+                bottomLeftRadius: 0
+                bottomRightRadius: 0
+                color: "#eef1e7"
 
-        Rectangle {
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            anchors.leftMargin: Math.round(parent.width * 0.13)
-            anchors.rightMargin: Math.round(parent.width * 0.13)
-            anchors.topMargin: Math.round(parent.height * 0.13)
-            topLeftRadius: 10
-            topRightRadius: 10
-            bottomLeftRadius: 0
-            bottomRightRadius: 0
-            color: "#eef1e7"
+                // Spreadsheet 4x4 mini grid
+                Grid {
+                    visible: root.kind === "sheet"
+                    anchors.fill: parent
+                    anchors.margins: Math.max(6, Math.round(parent.width * 0.11))
+                    columns: 4
+                    spacing: 3
 
-            // Spreadsheet 4x4 mini grid
-            Grid {
-                visible: root.kind === "sheet"
-                anchors.fill: parent
-                anchors.margins: Math.max(6, Math.round(parent.width * 0.11))
-                columns: 4
-                spacing: 3
+                    Repeater {
+                        model: root.kind === "sheet" ? 16 : 0
+                        delegate: Rectangle {
+                            required property int index
+                            width: Math.max(6, ((parent ? parent.width : 40) - 9) / 4)
+                            height: 7
+                            radius: 2
+                            color: index < 4 ? root.hue.container : (index % 4 === 0 ? "#c9d7c0" : "#dde3d6")
+                        }
+                    }
+                }
 
-                Repeater {
-                    model: root.kind === "sheet" ? 16 : 0
-                    delegate: Rectangle {
-                        required property int index
-                        width: Math.max(6, ((parent ? parent.width : 40) - 9) / 4)
-                        height: 7
-                        radius: 2
-                        color: index < 4 ? root.hue.container : (index % 4 === 0 ? "#c9d7c0" : "#dde3d6")
+                // Slides hero + lines
+                Column {
+                    visible: root.kind === "slides"
+                    anchors.fill: parent
+                    anchors.margins: Math.max(6, Math.round(parent.width * 0.11))
+                    spacing: 6
+
+                    Rectangle {
+                        width: parent.width
+                        height: Math.round(parent.width * 0.52)
+                        radius: 4
+                        color: root.hue.accent
+                    }
+                    Rectangle { width: parent.width * 0.75; height: 5; radius: 2.5; color: "#c8cfc0" }
+                    Rectangle { width: parent.width * 0.50; height: 5; radius: 2.5; color: "#c8cfc0" }
+                }
+
+                // Code indented syntax-colored lines (tinted with language brand hex)
+                Column {
+                    visible: root.kind === "code"
+                    anchors.fill: parent
+                    anchors.margins: Math.max(6, Math.round(parent.width * 0.11))
+                    spacing: 5
+
+                    Repeater {
+                        model: root.kind === "code" ? 6 : 0
+                        delegate: Rectangle {
+                            required property int index
+                            readonly property var palette: root.langInfo
+                                ? [root.langInfo.hex, "#8a9384", "#b6bdae", root.langInfo.hex]
+                                : ["#7aa874", "#6c8fc7", "#b5859e", "#a39064"]
+                            readonly property real pw: parent ? parent.width : 0
+                            readonly property int s: root ? Math.abs(root.seed) : 0
+                            x: ((s >>> index) % 3) * (pw * 0.12)
+                            width: Math.max(0, Math.min(pw - x, pw * (0.30 + (((s >>> (index * 2)) % 45) / 100.0))))
+                            height: 5
+                            radius: 2.5
+                            color: palette[(s + index) % 4]
+                            opacity: index % 3 === 1 ? 0.55 : 1.0
+                        }
+                    }
+                }
+
+                // Generic doc / pdf / text lines
+                Column {
+                    readonly property bool isGenericDoc: root.isPaper &&
+                        root.kind !== "sheet" && root.kind !== "slides" && root.kind !== "code"
+                    visible: isGenericDoc
+                    anchors.fill: parent
+                    anchors.margins: Math.max(6, Math.round(parent.width * 0.11))
+                    spacing: 6
+
+                    Rectangle { width: parent.width * 0.66; height: 8; radius: 4; color: root.hue.container }
+                    Repeater {
+                        model: parent.isGenericDoc ? 5 : 0
+                        delegate: Rectangle {
+                            required property int index
+                            readonly property real pw: parent ? parent.width : 0
+                            readonly property int s: root ? Math.abs(root.seed) : 0
+                            width: pw * (0.68 + (((s >>> index) % 28) / 100.0))
+                            height: 4
+                            radius: 2
+                            color: "#cfd6c7"
+                        }
                     }
                 }
             }
 
-            // Slides hero + lines
-            Column {
-                visible: root.kind === "slides"
-                anchors.fill: parent
-                anchors.margins: Math.max(6, Math.round(parent.width * 0.11))
-                spacing: 6
+            // Bottom-right language SVG badge or kind icon badge
+            Rectangle {
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.rightMargin: Math.round(parent.width * 0.08)
+                anchors.bottomMargin: Math.round(parent.height * 0.08)
+                width: Math.max(24, Math.round(parent.width * (root.langInfo ? 0.30 : 0.26)))
+                height: width
+                radius: width / 2
+                color: root.langInfo ? root.langInfo.hex : root.hue.accent
 
-                Rectangle {
-                    width: parent.width
-                    height: Math.round(parent.width * 0.52)
-                    radius: 4
-                    color: root.hue.accent
+                LangSvgIcon {
+                    visible: !!root.langInfo
+                    anchors.centerIn: parent
+                    svgPath: root.langInfo ? root.langInfo.path : ""
+                    glyph: root.langInfo ? (root.langInfo.glyph || "") : ""
+                    color: root.langInfo ? root.langInfo.on : "#ffffff"
+                    iconSize: Math.round(parent.width * 0.54)
                 }
-                Rectangle { width: parent.width * 0.75; height: 5; radius: 2.5; color: "#c8cfc0" }
-                Rectangle { width: parent.width * 0.50; height: 5; radius: 2.5; color: "#c8cfc0" }
-            }
 
-            // Code indented syntax-colored lines (tinted with language brand hex)
-            Column {
-                visible: root.kind === "code"
-                anchors.fill: parent
-                anchors.margins: Math.max(6, Math.round(parent.width * 0.11))
-                spacing: 5
-
-                Repeater {
-                    model: root.kind === "code" ? 6 : 0
-                    delegate: Rectangle {
-                        required property int index
-                        readonly property var palette: root.langInfo
-                            ? [root.langInfo.hex, "#8a9384", "#b6bdae", root.langInfo.hex]
-                            : ["#7aa874", "#6c8fc7", "#b5859e", "#a39064"]
-                        readonly property real pw: parent ? parent.width : 0
-                        readonly property int s: root ? Math.abs(root.seed) : 0
-                        x: ((s >>> index) % 3) * (pw * 0.12)
-                        width: Math.max(0, Math.min(pw - x, pw * (0.30 + (((s >>> (index * 2)) % 45) / 100.0))))
-                        height: 5
-                        radius: 2.5
-                        color: palette[(s + index) % 4]
-                        opacity: index % 3 === 1 ? 0.55 : 1.0
-                    }
+                MaterialSymbol {
+                    visible: !root.langInfo
+                    anchors.centerIn: parent
+                    text: Fmt.kindInfo(root.kind).icon
+                    iconSize: Math.max(15, Math.round(parent.width * 0.56))
+                    fill: 1
+                    color: root.hue.container
                 }
-            }
-
-            // Generic doc / pdf / text lines
-            Column {
-                readonly property bool isGenericDoc: root.isPaper &&
-                    root.kind !== "sheet" && root.kind !== "slides" && root.kind !== "code"
-                visible: isGenericDoc
-                anchors.fill: parent
-                anchors.margins: Math.max(6, Math.round(parent.width * 0.11))
-                spacing: 6
-
-                Rectangle { width: parent.width * 0.66; height: 8; radius: 4; color: root.hue.container }
-                Repeater {
-                    model: parent.isGenericDoc ? 5 : 0
-                    delegate: Rectangle {
-                        required property int index
-                        readonly property real pw: parent ? parent.width : 0
-                        readonly property int s: root ? Math.abs(root.seed) : 0
-                        width: pw * (0.68 + (((s >>> index) % 28) / 100.0))
-                        height: 4
-                        radius: 2
-                        color: "#cfd6c7"
-                    }
-                }
-            }
-        }
-
-        // Bottom-right language SVG badge or kind icon badge
-        Rectangle {
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            anchors.rightMargin: Math.round(parent.width * 0.08)
-            anchors.bottomMargin: Math.round(parent.height * 0.08)
-            width: Math.max(24, Math.round(parent.width * (root.langInfo ? 0.30 : 0.26)))
-            height: width
-            radius: width / 2
-            color: root.langInfo ? root.langInfo.hex : root.hue.accent
-
-            LangSvgIcon {
-                visible: !!root.langInfo
-                anchors.centerIn: parent
-                svgPath: root.langInfo ? root.langInfo.path : ""
-                glyph: root.langInfo ? (root.langInfo.glyph || "") : ""
-                color: root.langInfo ? root.langInfo.on : "#ffffff"
-                iconSize: Math.round(parent.width * 0.54)
-            }
-
-            MaterialSymbol {
-                visible: !root.langInfo
-                anchors.centerIn: parent
-                text: Fmt.kindInfo(root.kind).icon
-                iconSize: Math.max(15, Math.round(parent.width * 0.56))
-                fill: 1
-                color: root.hue.container
             }
         }
     }
