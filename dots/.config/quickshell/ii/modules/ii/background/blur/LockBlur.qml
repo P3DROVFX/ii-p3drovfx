@@ -24,7 +24,7 @@ Item {
     property bool suppressed: false
 
     property bool wallpaperIsVideo: false
-    // The blur radius is animated independently from the layer opacity. This keeps the lock
+    // The blurred copy fades in independently from the layer opacity. This keeps the lock
     // entrance progressive even though the Gaussian effect is created lazily.
     property real blurProgress: 0.0
 
@@ -147,10 +147,13 @@ Item {
             GaussianBlur {
                 anchors.fill: blurSource
                 source: blurSource
-                radius: lockBlurRoot.configuredBlurRadius * lockBlurRoot.blurProgress
-                // Keep the kernel quality stable while radius animates, avoiding shader churn
-                // and preserving smooth intermediate values throughout the lock transition.
+                // Never animate the radius: Qt5Compat writes the Gaussian weights into the shader
+                // source, so every radius value is a new shader, and the wallpaper window keeps a
+                // GL pipeline for each until it closes (~35 MiB per lock/unlock). The entrance
+                // fades this blurred copy in over the sharp wallpaper instead.
+                radius: lockBlurRoot.configuredBlurRadius
                 samples: Math.max(3, Math.round(lockBlurRoot.configuredBlurRadius * 2 + 1))
+                opacity: lockBlurRoot.blurProgress
                 transparentBorder: false
             }
 
