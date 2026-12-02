@@ -495,8 +495,11 @@ On the Wi-Fi side WebSocket `/iilink/1/screen` (link's TLS port, `transport:"ws"
 - PC → phone binary: `[u8 kind][u64 pts µs BE][Annex-B H.264]` (same packet as USB without
   the `u32` length).
 - Phone → PC binary: the same `[1]`/`[2]`/`[3]` input frames as USB, one per WS message.
+- PC → phone text (immediately when an encoder goes live):
+  `{"t":"encoder","encoder":"nvenc"|"vaapi"|"x264","refresh":bool}` so the phone knows
+  whether intra refresh is active before the first frames arrive.
 - PC → phone text (every 1 s while live):
-  `{"t":"stats","bitrate":bps,"max":bps,"kbps":measured_out_kbps,"fps":frames_sent_last_s,"dropped":frames_dropped_last_s,"encoder":"nvenc"|"vaapi"|"x264","fec":pct|null,"cap":ms|null,"capmax":ms|null}`
+  `{"t":"stats","bitrate":bps,"max":bps,"kbps":measured_out_kbps,"fps":frames_sent_last_s,"dropped":frames_dropped_last_s,"encoder":"nvenc"|"vaapi"|"x264","refresh":bool,"fec":pct|null,"cap":ms|null,"capmax":ms|null}`
   (`cap`/`capmax`: capture → send, mean and max over the second, with ii-wf-recorder).
 - Phone → PC text:
   - `{"t":"ping","id":n}` → `{"t":"pong","id":n,"now":µs}` through the same ordered writer
@@ -505,7 +508,11 @@ On the Wi-Fi side WebSocket `/iilink/1/screen` (link's TLS port, `transport:"ws"
     and each frame's send → decoded latency (the phone logs it each second, tag `iiStream`).
   - `{"t":"quality","bitrate":bps,"adaptive":bool}` → live max (clamped 1–80 Mbit/s) and
     adaptive toggle; encoder restarts only if the target bitrate changes.
-  - `{"t":"idr"}` → restarts the encoder for a fresh key frame (at most once per 500 ms).
+  - `{"t":"idr","force"?:bool}` → restarts the encoder (or requests a key frame with
+    `ii-wf-recorder`) at most once per 500 ms. Ignored while intra refresh is active unless
+    `"force":true` (used when the phone never decoded a key frame or stalled).
+  - `{"t":"udp","on":false}` → immediately stops sending video/audio over UDP and falls
+    back to the WebSocket (used if UDP packets stop arriving while the PC is sending).
   - `{"t":"net","loss":pct,"lost":frames}` (UDP sessions, every 1 s) → the parity follows
     (below). With adaptive on, two seconds within 3 s that each lost ≥ 3 frames the parity
     couldn't rebuild lower the bitrate ×0.7 (UDP has no queue to back up, so this is its
