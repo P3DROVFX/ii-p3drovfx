@@ -10,4 +10,6 @@ QtObject {
     property var page
     property var images
     property string message
+    property bool isError: false
+    property bool needsAuth: false
 }
