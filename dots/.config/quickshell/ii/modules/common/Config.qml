@@ -6686,6 +6686,19 @@ Singleton {
                 // Settings -> Hyprland shows only what a normal desktop needs until this is on.
                 // Everything the compositor can be told, and the prose explaining why, is behind it.
                 property bool advancedSettings: false
+
+                // Shell-owned bar behavior for Hyprland's scrolling layout.
+                property JsonObject layout: JsonObject {
+                    property JsonObject scrolling: JsonObject {
+                        property JsonObject workspace: JsonObject {
+                            // Options: merge, none
+                            // merge: stacked windows in one column share one split icon.
+                            // none (default; "Do not merge" in GUI): one normal
+                            // icon per window, as before column merging.
+                            property string columnIcons: "none"
+                        }
+                    }
+                }
             }
 
             property JsonObject idle: JsonObject {

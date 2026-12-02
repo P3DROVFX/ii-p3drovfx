@@ -16445,5 +16445,10 @@
     "Allow Samsung Health to write all categories you want to see on your PC.": "Permita que o Samsung Health grave todas as categorias que você quer ver no PC.",
     "If your ii tools build includes the Samsung Health SDK, Samsung Health can also be read directly for faster heart-rate updates and Energy Score.": "Se sua build do ii tools incluir o Samsung Health SDK, o Samsung Health também pode ser lido diretamente para batimentos mais rápidos e Pontuação de energia.",
     "Missing metrics or unsupported brand? Use Health Sync": "Faltando métricas ou marca sem suporte? Use o Health Sync",
-    "Health Sync (Play Store) bridges apps that lack full Health Connect support — such as Huawei Health, Polar, Suunto, Coros or Fitbit — into Health Connect, including heart rate, sleep, workouts and historical sync. Once it writes to Health Connect, ii tools picks it up automatically.": "O Health Sync (Play Store) faz ponte de apps sem suporte completo ao Health Connect — como Huawei Saúde, Polar, Suunto, Coros ou Fitbit — para o Health Connect, incluindo batimentos, sono, treinos e histórico. Assim que ele grava no Health Connect, o ii tools lê automaticamente."
+    "Health Sync (Play Store) bridges apps that lack full Health Connect support — such as Huawei Health, Polar, Suunto, Coros or Fitbit — into Health Connect, including heart rate, sleep, workouts and historical sync. Once it writes to Health Connect, ii tools picks it up automatically.": "O Health Sync (Play Store) faz ponte de apps sem suporte completo ao Health Connect — como Huawei Saúde, Polar, Suunto, Coros ou Fitbit — para o Health Connect, incluindo batimentos, sono, treinos e histórico. Assim que ele grava no Health Connect, o ii tools lê automaticamente.",
+    "Merge icon in column": "Mesclar ícones na coluna",
+    "Do not merge": "Não mesclar",
+    "Icon Merge": "Mesclagem de ícones",
+    "Stacked windows in one scrolling column share one split workspace icon.": "Janelas empilhadas na mesma coluna do layout scrolling compartilham um ícone dividido no workspace.",
+    "Show one normal icon per window, as before column merging.": "Mostra um ícone normal por janela, sem mesclar colunas."
 }

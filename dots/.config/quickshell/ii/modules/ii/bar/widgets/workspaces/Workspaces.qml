@@ -26,6 +26,7 @@ Item {
         screen: root.QsWindow.window?.screen ?? null
         trackWindows: root.showIcons
         includeFloating: false
+        mergeScrollingColumns: (Config.options.hyprland.layout?.scrolling?.workspace?.columnIcons ?? "none") === "merge"
         windowLimit: Config.options.bar.workspaces.maxWindowCount
     }
 
@@ -656,8 +657,13 @@ Item {
 
     component WindowIcon: Item {
         id: iconContainer
-        required property var modelData
+        required property string icon
+        // Second window in the same scrolling column: the other half of this slot.
+        required property string secondIcon
+        // Windows past the two halves in the same scrolling column.
+        required property int extraCount
 
+        readonly property bool split: iconContainer.secondIcon !== ""
         readonly property bool enableShapeMask: Config.options.appearance.icons.enableShapeMask
         readonly property real baseIconSize: root.individualIconBoxHeight * root.iconRatio
 
@@ -679,13 +685,14 @@ Item {
 
         IconImage {
             id: mainAppIcon
+            visible: !iconContainer.split
             anchors {
                 left: parent.left
                 top: parent.top
                 leftMargin: wsModel.numbersByInteraction ? 15 : 2
                 topMargin: wsModel.numbersByInteraction ? 15 : 2
             }
-            source: iconContainer.modelData.icon
+            source: iconContainer.icon
             implicitSize: iconContainer.baseIconSize * (wsModel.numbersByInteraction ? 1 / 1.5 : 1)
 
             // Force reload when the icon theme regenerates; decode at the stable
@@ -713,15 +720,77 @@ Item {
             }
         }
 
+        // Both icons are drawn at full size, centred on the same seam, then
+        // clipped to their own top/bottom half. One window leaves secondIcon empty.
+        Item {
+            id: splitIcons
+            anchors.fill: parent
+            visible: iconContainer.split
+
+            Item {
+                id: splitArea
+                x: wsModel.numbersByInteraction ? 13 : 0
+                y: wsModel.numbersByInteraction ? 13 : 0
+                width: parent.width
+                height: parent.height
+                scale: wsModel.numbersByInteraction ? 1 / 1.5 : 1
+                transformOrigin: Item.TopLeft
+
+                Behavior on x {
+                    animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+                }
+                Behavior on y {
+                    animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+                }
+                Behavior on scale {
+                    animation: Appearance.animation.barResize.numberAnimation.createObject(this)
+                }
+
+                Item {
+                    anchors { left: parent.left; right: parent.right; top: parent.top }
+                    height: parent.height / 2
+                    clip: true
+
+                    IconImage {
+                        source: iconContainer.icon
+                        implicitSize: iconContainer.baseIconSize
+                        y: parent.height - implicitSize / 2
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        asynchronous: false
+                        backer.cache: false
+                        backer.sourceSize: Qt.size(iconContainer.baseIconSize + TaskbarApps.iconThemeRevision,
+                            iconContainer.baseIconSize + TaskbarApps.iconThemeRevision)
+                    }
+                }
+
+                Item {
+                    anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                    height: parent.height / 2
+                    clip: true
+
+                    IconImage {
+                        source: iconContainer.secondIcon
+                        implicitSize: iconContainer.baseIconSize
+                        y: -implicitSize / 2
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        asynchronous: false
+                        backer.cache: false
+                        backer.sourceSize: Qt.size(iconContainer.baseIconSize + TaskbarApps.iconThemeRevision,
+                            iconContainer.baseIconSize + TaskbarApps.iconThemeRevision)
+                    }
+                }
+            }
+        }
+
         Loader {
             active: Config.options.bar.workspaces.monochromeIcons
-            anchors.fill: mainAppIcon
+            anchors.fill: iconContainer.split ? splitIcons : mainAppIcon
             sourceComponent: Item {
                 Desaturate {
                     id: desaturatedIcon
                     visible: false
                     anchors.fill: parent
-                    source: mainAppIcon
+                    source: iconContainer.split ? splitIcons : mainAppIcon
                     desaturation: 0.8
                     layer.enabled: iconContainer.enableShapeMask
                     layer.effect: OpacityMask {
@@ -734,6 +803,29 @@ Item {
                     color: ColorUtils.transparentize(widgetPalette.colBackground, Config.options.appearance.iconTintPercentage)
                 }
             }
+        }
+
+        // Divider between top/bottom halves of a split icon (above monochrome overlay).
+        Rectangle {
+            visible: iconContainer.split
+            x: splitArea.x
+            y: splitArea.y + (splitArea.height * splitArea.scale) / 2 - height / 2
+            width: splitArea.width * splitArea.scale
+            height: 1
+            color: widgetPalette.colAccent
+        }
+
+        // Columns with 3+ windows get a marker on the top-left of the split icon.
+        Rectangle {
+            visible: iconContainer.extraCount > 0
+            x: splitArea.x + 2
+            y: splitArea.y + 2
+            width: 5
+            height: 5
+            radius: width / 2
+            color: widgetPalette.colAccent
+            border.width: 1
+            border.color: widgetPalette.colBackground
         }
     }
 

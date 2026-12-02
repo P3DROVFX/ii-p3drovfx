@@ -17144,5 +17144,10 @@
     "Allow Samsung Health to write all categories you want to see on your PC.": "Allow Samsung Health to write all categories you want to see on your PC.",
     "If your ii tools build includes the Samsung Health SDK, Samsung Health can also be read directly for faster heart-rate updates and Energy Score.": "If your ii tools build includes the Samsung Health SDK, Samsung Health can also be read directly for faster heart-rate updates and Energy Score.",
     "Missing metrics or unsupported brand? Use Health Sync": "Missing metrics or unsupported brand? Use Health Sync",
-    "Health Sync (Play Store) bridges apps that lack full Health Connect support — such as Huawei Health, Polar, Suunto, Coros or Fitbit — into Health Connect, including heart rate, sleep, workouts and historical sync. Once it writes to Health Connect, ii tools picks it up automatically.": "Health Sync (Play Store) bridges apps that lack full Health Connect support — such as Huawei Health, Polar, Suunto, Coros or Fitbit — into Health Connect, including heart rate, sleep, workouts and historical sync. Once it writes to Health Connect, ii tools picks it up automatically."
+    "Health Sync (Play Store) bridges apps that lack full Health Connect support — such as Huawei Health, Polar, Suunto, Coros or Fitbit — into Health Connect, including heart rate, sleep, workouts and historical sync. Once it writes to Health Connect, ii tools picks it up automatically.": "Health Sync (Play Store) bridges apps that lack full Health Connect support — such as Huawei Health, Polar, Suunto, Coros or Fitbit — into Health Connect, including heart rate, sleep, workouts and historical sync. Once it writes to Health Connect, ii tools picks it up automatically.",
+    "Merge icon in column": "Merge icon in column",
+    "Do not merge": "Do not merge",
+    "Icon Merge": "Icon Merge",
+    "Stacked windows in one scrolling column share one split workspace icon.": "Stacked windows in one scrolling column share one split workspace icon.",
+    "Show one normal icon per window, as before column merging.": "Show one normal icon per window, as before column merging."
 }
