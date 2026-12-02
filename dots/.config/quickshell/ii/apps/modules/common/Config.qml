@@ -25,6 +25,7 @@ Singleton {
         "appearance", "interactions", "language", "time", "apps", "userProfile",
         "googleDrive", // read-only: Home Cloud card shows the shell's last backup state
         "calendar", "calendarApp", "cheatsheet.timetableTodayFirst", "cheatsheet.enableTimetable",
+        "iiTools.calendar", // read-only: which phone calendars show, colors, write access
         "clockApp", "weather.useUSCS",
         "bar.sizes", "bar.verbose", "bar.tooltips", "dock.height", "search.appearance", "background.widgets.gridStep"
     ]

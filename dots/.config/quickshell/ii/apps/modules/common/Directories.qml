@@ -42,4 +42,8 @@ Singleton {
     readonly property string googleCalendarColorsPath: FileUtils.trimFileProtocol(`${state}/user/generated/google_calendar_colors.json`)
     readonly property string weatherCachePath: FileUtils.trimFileProtocol(`${state}/user/generated/weather.json`)
     readonly property string phoneContactsPath: FileUtils.trimFileProtocol(`${state}/user/iilink/contacts.json`)
+    // The shell's IiLinkService caches the phone's last calendar feed here; apps
+    // read it instead of booting the `ii_link` helper (see apps/services/CalendarService.qml).
+    readonly property string phoneCalendarPath: FileUtils.trimFileProtocol(`${state}/user/iilink/calendar.json`)
+    readonly property string phonePeersPath: FileUtils.trimFileProtocol(`${state}/user/iilink/peers.json`)
 }

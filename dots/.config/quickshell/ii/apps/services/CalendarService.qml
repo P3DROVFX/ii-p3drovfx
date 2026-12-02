@@ -1059,6 +1059,44 @@ Singleton {
         root.ensureDefaultCalendar();
     }
 
+    // The shell's IiLinkService owns the phone link (the `ii_link` helper) and
+    // caches the last feed the phone sent to `Directories.phoneCalendarPath`.
+    // A standalone app must never boot that helper (it would drag in half the
+    // shell), so read the cache the shell keeps and follow it: the events stay
+    // while the phone is away (read-only), and a change the shell writes shows
+    // up here live.
+    FileView {
+        id: phoneFeedFile
+        path: root.phoneEnabled ? Directories.phoneCalendarPath : ""
+        watchChanges: true
+        printErrors: false
+        onFileChanged: phoneFeedFile.reload()
+        onLoaded: root._loadPhoneFeed(phoneFeedFile.text())
+        onLoadFailed: root.setPhoneFeed(null, false)
+    }
+
+    onPhoneEnabledChanged: {
+        if (!root.phoneEnabled)
+            root.setPhoneFeed(null, false);
+    }
+
+    function _loadPhoneFeed(content) {
+        const text = String(content ?? "").trim();
+        if (text.length === 0) {
+            root.setPhoneFeed(null, false);
+            return;
+        }
+        let cached;
+        try {
+            cached = JSON.parse(text);
+        } catch (e) {
+            return; // the shell is mid-write: the next change event brings the full file
+        }
+        if (!cached || !Array.isArray(cached.events))
+            return;
+        root.setPhoneFeed(cached, false);
+    }
+
     function phoneCalendarShown(calendar) {
         const id = String(calendar?.id ?? "");
         if ((root.phoneOptions?.hidden ?? []).includes(id))
@@ -1071,14 +1109,14 @@ Singleton {
 
     function setPhoneCalendarShown(id, shown) {
         const key = String(id);
-        const hidden = Array.from(root.phoneOptions.hidden ?? []).filter(item => item !== key);
-        const visible = Array.from(root.phoneOptions.shown ?? []).filter(item => item !== key);
+        const hidden = Array.from(root.phoneOptions?.hidden ?? []).filter(item => item !== key);
+        const visible = Array.from(root.phoneOptions?.shown ?? []).filter(item => item !== key);
         if (shown)
             visible.push(key);
         else
             hidden.push(key);
-        root.phoneOptions.hidden = hidden;
-        root.phoneOptions.shown = visible;
+        Config.setShellOption("iiTools.calendar.hidden", hidden);
+        Config.setShellOption("iiTools.calendar.shown", visible);
     }
 
     readonly property var phoneCalendars: {
