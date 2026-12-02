@@ -32,6 +32,9 @@ Rectangle {
     }
 
     readonly property int cols: root.width > 740 ? 5 : (root.width > 420 ? 3 : 2)
+    readonly property var shownDisks: root.diskList.slice(0, root.cols * 2)
+    readonly property bool twoRows: root.shownDisks.length > root.cols
+    readonly property int ringSize: root.twoRows ? 64 : 82
 
     radius: 28
     color: FileManagerStyle.colSurfaceContainer
@@ -39,8 +42,8 @@ Rectangle {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 20
-        spacing: 12
+        anchors.margins: 18
+        spacing: 8
 
         RowLayout {
             Layout.fillWidth: true
@@ -68,10 +71,10 @@ Rectangle {
             Layout.fillHeight: true
             columns: root.cols
             columnSpacing: 8
-            rowSpacing: 10
+            rowSpacing: 6
 
             Repeater {
-                model: root.diskList.slice(0, root.cols * 2)
+                model: root.shownDisks
 
                 delegate: RippleButton {
                     id: drvBtn
@@ -83,8 +86,7 @@ Rectangle {
                     readonly property real pct: hasStorage ? Math.max(0, Math.min(1, usedB / totalB)) : 0
 
                     Layout.fillWidth: true
-                    Layout.alignment: Qt.AlignTop
-                    implicitHeight: 128
+                    Layout.fillHeight: true
                     buttonRadius: 20
                     padding: 0
                     colBackground: "transparent"
@@ -123,18 +125,18 @@ Rectangle {
 
                         Column {
                             anchors.centerIn: parent
-                            spacing: 4
+                            spacing: root.twoRows ? 2 : 4
 
                             Item {
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                width: 82
-                                height: 82
+                                width: root.ringSize
+                                height: root.ringSize
 
                                 M3EWavyProgressRing {
                                     anchors.fill: parent
                                     value: drvBtn.pct
-                                    strokeWidth: 7
-                                    amplitude: 2.2
+                                    strokeWidth: root.twoRows ? 6 : 7
+                                    amplitude: root.twoRows ? 1.8 : 2.2
                                     waves: 9
                                     indicatorColor: drvBtn.pct > 0.65 ? FileManagerStyle.colAmber : (modelData.type === "phone" ? FileManagerStyle.colTertiary : FileManagerStyle.colPrimary)
                                     trackColor: FileManagerStyle.colSurfaceHighest
@@ -146,7 +148,7 @@ Rectangle {
                                     StyledText {
                                         text: drvBtn.hasStorage ? String(Math.round(drvBtn.pct * 100)) : "—"
                                         font.family: FileManagerStyle.fontDigits
-                                        font.pixelSize: 22
+                                        font.pixelSize: root.twoRows ? 18 : 22
                                         font.weight: Font.Bold
                                         font.variableAxes: FileManagerStyle.axesDigits
                                         color: FileManagerStyle.colOnSurface
@@ -157,7 +159,7 @@ Rectangle {
                                         anchors.bottomMargin: 2
                                         text: "%"
                                         font.family: FileManagerStyle.fontDigits
-                                        font.pixelSize: 12
+                                        font.pixelSize: root.twoRows ? 10 : 12
                                         font.weight: Font.Bold
                                         opacity: 0.65
                                         color: FileManagerStyle.colOnSurface
@@ -167,11 +169,11 @@ Rectangle {
 
                             StyledText {
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                width: Math.min(implicitWidth, drvBtn.width - 12)
+                                width: Math.min(implicitWidth, drvBtn.width - 10)
                                 horizontalAlignment: Text.AlignHCenter
                                 elide: Text.ElideRight
                                 text: String(drvBtn.modelData.label ?? drvBtn.modelData.mount ?? "")
-                                font.pixelSize: 13
+                                font.pixelSize: root.twoRows ? 12 : 13
                                 font.weight: Font.Bold
                                 font.variableAxes: FileManagerStyle.axesRound
                                 color: FileManagerStyle.colOnSurface
@@ -179,6 +181,9 @@ Rectangle {
 
                             StyledText {
                                 anchors.horizontalCenter: parent.horizontalCenter
+                                width: Math.min(implicitWidth, drvBtn.width - 10)
+                                horizontalAlignment: Text.AlignHCenter
+                                elide: Text.ElideRight
                                 text: drvBtn.isMounted
                                     ? Translation.tr("%1 free").arg(Fmt.fmtSize(Math.max(0, drvBtn.totalB - drvBtn.usedB), 0))
                                     : Translation.tr("Unmounted · %1").arg(Fmt.fmtSize(drvBtn.totalB, 0))

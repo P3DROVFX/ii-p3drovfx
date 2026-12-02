@@ -392,6 +392,7 @@ ColumnLayout {
             anchors.fill: parent
             item: root.item
             thumbBucket: 320
+            big: true
             radius: 28
         }
     }

@@ -29,6 +29,7 @@ Item {
     signal rowEditToggleHide(var row)
     signal rowEditUnpin(var row)
     signal rowEditMove(var row, int delta)
+    signal rowEditIcon(var row, Item sourceItem)
     signal rowOrderCommitted(var orderedKeys)
     signal rowContextMenu(var row, Item sourceItem, real x, real y)
 
@@ -136,6 +137,7 @@ Item {
             id: wrapper
             required property var modelData
             property int visualIndex: DelegateModel.itemsIndex
+            readonly property Item railGroupOwner: root
 
             width: editListView.width
             height: root.entryH
@@ -186,6 +188,7 @@ Item {
                 }
 
                 Drag.active: wrapper.rowHeld
+                Drag.keys: ["m3e-rail-row"]
                 Drag.source: wrapper
                 Drag.hotSpot.x: width / 2
                 Drag.hotSpot.y: height / 2
@@ -208,6 +211,7 @@ Item {
 
                 onEditToggleHide: root.rowEditToggleHide(wrapper.modelData)
                 onEditUnpin: root.rowEditUnpin(wrapper.modelData)
+                onEditIconClicked: root.rowEditIcon(wrapper.modelData, editRowContent)
                 onEditMove: delta => {
                     const fromIdx = wrapper.visualIndex;
                     const toIdx = fromIdx + delta;
@@ -220,8 +224,9 @@ Item {
 
             DropArea {
                 anchors.fill: parent
+                keys: ["m3e-rail-row"]
                 onEntered: drag => {
-                    if (!drag.source || drag.source.visualIndex === undefined)
+                    if (!drag.source || drag.source.railGroupOwner !== root || drag.source.visualIndex === undefined)
                         return;
                     const fromIdx = drag.source.visualIndex;
                     const toIdx = wrapper.visualIndex;
@@ -266,12 +271,13 @@ Item {
                 }
             }
 
-            // Secondary drag handle on left icon + label area (leaves ↑/↓/eye buttons clickable)
+            // Secondary drag handle on left icon + label area (leaves icon-edit on pins & ↑/↓/eye buttons clickable)
             MouseArea {
                 id: leftDragArea
                 property bool held: false
 
                 anchors.left: parent.left
+                anchors.leftMargin: wrapper.modelData.pin ? 44 : 0
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
                 anchors.right: parent.right

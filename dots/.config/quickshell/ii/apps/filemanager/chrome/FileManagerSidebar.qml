@@ -1,7 +1,9 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
+import QtQml.Models
 import Quickshell
 import Quickshell.Io
 import qs.services
@@ -26,8 +28,10 @@ Item {
     property bool forceCollapsed: false
     property int trashCount: 0
     property string dragOverKey: ""
+    property string dragPinGroupId: ""
 
     readonly property bool editing: !!(root.store?.sideEdit && !root.collapsed)
+    readonly property bool dragHasFolders: !!(root.store?.dragActive && (root.store?.dragFolderPaths?.length ?? 0) > 0)
 
     function indexOfKey(rows, key: string): int {
         if (!key || !Array.isArray(rows))
@@ -42,12 +46,14 @@ Item {
     function hitTestDrop(winX: real, winY: real): var {
         if (!root.dragSurface) {
             root.dragOverKey = "";
+            root.dragPinGroupId = "";
             return null;
         }
         if (trashGroup && trashGroup.visible) {
             const trashHit = trashGroup.hitTestRow(root.dragSurface, winX, winY);
             if (trashHit && trashHit.row && String(trashHit.row.loc ?? "") === "trash") {
                 root.dragOverKey = String(trashHit.row.key ?? "trash");
+                root.dragPinGroupId = "";
                 return {
                     kind: "trash",
                     dest: "trash",
@@ -63,28 +69,57 @@ Item {
                 if (!sec || !sec.visible)
                     continue;
                 const grp = sec.railGroupItem;
-                if (!grp || !grp.visible)
-                    continue;
-                const hit = grp.hitTestRow(root.dragSurface, winX, winY);
-                if (hit && hit.row && hit.row.loc) {
-                    const loc = String(hit.row.loc);
-                    if (!root.store.isVirtual(loc)) {
-                        root.dragOverKey = String(hit.row.key ?? "");
+                if (grp && grp.visible) {
+                    const hit = grp.hitTestRow(root.dragSurface, winX, winY);
+                    if (hit && hit.row && hit.row.loc) {
+                        const loc = String(hit.row.loc);
+                        if (!root.store.isVirtual(loc)) {
+                            root.dragOverKey = String(hit.row.key ?? "");
+                            root.dragPinGroupId = "";
+                            return {
+                                kind: "sidebar",
+                                dest: loc,
+                                label: String(hit.row.label ?? loc)
+                            };
+                        }
+                    }
+                }
+                // 3. Check empty pin drop zone inside Places (or custom pinnable groups)
+                if (sec.canPin && !root.collapsed && !root.editing && (!root.store?.dragActive || root.dragHasFolders)) {
+                    const slot = sec.pinDropSlotItem;
+                    if (slot && slot.visible) {
+                        const spt = root.dragSurface.mapToItem(slot, winX, winY);
+                        if (spt.x >= 0 && spt.y >= -6 && spt.x <= slot.width && spt.y <= slot.height + 6) {
+                            root.dragOverKey = "";
+                            root.dragPinGroupId = sec.groupId;
+                            return {
+                                kind: "pin",
+                                dest: sec.groupId,
+                                label: String(sec.groupObj?.title ?? "Places")
+                            };
+                        }
+                    }
+                    const secPt = root.dragSurface.mapToItem(sec, winX, winY);
+                    if (secPt.x >= 0 && secPt.y >= 0 && secPt.x <= sec.width && secPt.y <= sec.height) {
+                        root.dragOverKey = "";
+                        root.dragPinGroupId = sec.groupId;
                         return {
-                            kind: "sidebar",
-                            dest: loc,
-                            label: String(hit.row.label ?? loc)
+                            kind: "pin",
+                            dest: sec.groupId,
+                            label: String(sec.groupObj?.title ?? "Places")
                         };
                     }
                 }
             }
         }
         root.dragOverKey = "";
+        root.dragPinGroupId = "";
         return null;
     }
 
     function clearDropHover(): void {
         root.dragOverKey = "";
+        root.dragPinGroupId = "";
     }
 
     readonly property bool collapsed: root.forceCollapsed || (root.store?.railCollapsed ?? false)
@@ -260,17 +295,20 @@ Item {
             { key: "projects", label: Translation.tr("Projects"), icon: "code_blocks", loc: home + "/Projects" }
         ];
         const pinned = root.store?.pinnedFolders ?? [];
+        const iconsMap = root.store?.folderIcons ?? {};
         for (let i = 0; i < pinned.length; i++) {
             const p = String(pinned[i] ?? "");
             if (!p)
                 continue;
             const parts = p.split("/").filter(Boolean);
             const name = parts.length > 0 ? parts[parts.length - 1] : "/";
+            const customIcon = String(iconsMap[p]?.icon ?? "");
             rows.push({
                 key: "pin:" + p,
                 label: name,
-                icon: "push_pin",
+                icon: customIcon.length > 0 ? customIcon : "push_pin",
                 loc: p,
+                pin: p,
                 trailingIcon: "close",
                 trailingClickable: true,
                 trailingTooltip: Translation.tr("Unpin"),
@@ -528,6 +566,7 @@ Item {
             existingKeys[String(base[i].key ?? "")] = true;
 
         const pins = Array.isArray(group.pins) ? group.pins : [];
+        const iconsMap = root.store?.folderIcons ?? {};
         for (let i = 0; i < pins.length; i++) {
             const p = String(pins[i] ?? "");
             if (!p)
@@ -538,10 +577,11 @@ Item {
             existingKeys[key] = true;
             const parts = p.split("/").filter(Boolean);
             const name = parts.length > 0 ? parts[parts.length - 1] : "/";
+            const customIcon = String(iconsMap[p]?.icon ?? "");
             base.push({
                 key: key,
                 label: name,
-                icon: "push_pin",
+                icon: customIcon.length > 0 ? customIcon : "push_pin",
                 loc: p,
                 pin: p,
                 trailingIcon: "push_pin",
@@ -572,6 +612,144 @@ Item {
             }
         }
         return out;
+    }
+
+    function openPinIconPicker(row, anchorItem: Item): void {
+        if (!row)
+            return;
+        const p = String(row.pin || row.unpinPath || row.loc || "");
+        if (!p)
+            return;
+        pinIconPopup.targetPath = p;
+        pinIconPopup.targetLabel = String(row.label ?? "");
+        const app = root.store?.folderIcons?.[p] ?? null;
+        pinIconPopup.currentIcon = String(app?.icon || row.icon || "push_pin");
+        pinIconPopup.currentHue = String(app?.hue || "primary");
+        if (anchorItem) {
+            const pt = anchorItem.mapToItem(root, 0, anchorItem.height + 6);
+            pinIconPopup.x = Math.max(4, Math.min(root.width - pinIconPopup.width - 4, pt.x));
+            pinIconPopup.y = Math.max(4, Math.min(root.height - pinIconPopup.height - 4, pt.y));
+        } else {
+            pinIconPopup.x = 8;
+            pinIconPopup.y = 80;
+        }
+        pinIconPopup.open();
+    }
+
+    readonly property var pinIconChoices: [
+        "push_pin", "folder", "star", "favorite", "work", "code_blocks",
+        "terminal", "palette", "photo_library", "music_note", "movie", "sports_esports",
+        "school", "book_2", "science", "rocket_launch", "cloud", "lock",
+        "archive", "build", "lightbulb", "home", "inventory_2", "bolt"
+    ]
+
+    Popup {
+        id: pinIconPopup
+        property string targetPath: ""
+        property string targetLabel: ""
+        property string currentIcon: "push_pin"
+        property string currentHue: "primary"
+
+        parent: root
+        width: 248
+        padding: 12
+        modal: false
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+        background: Rectangle {
+            id: pinPopupBg
+            radius: 22
+            color: FileManagerStyle.colSurfaceHighest
+
+            StyledRectangularShadow {
+                target: pinPopupBg
+            }
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 10
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+
+                StyledText {
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                    text: pinIconPopup.targetLabel.length > 0
+                        ? Translation.tr("Icon · %1").arg(pinIconPopup.targetLabel)
+                        : Translation.tr("Folder icon")
+                    font.pixelSize: 13
+                    font.weight: Font.Bold
+                    font.variableAxes: FileManagerStyle.axesRound
+                    color: FileManagerStyle.colOnSurface
+                }
+
+                RippleButton {
+                    visible: !!(root.store?.folderIcons?.[pinIconPopup.targetPath])
+                    implicitHeight: 24
+                    implicitWidth: pinResetLbl.implicitWidth + 14
+                    buttonRadius: 12
+                    padding: 0
+                    colBackground: "transparent"
+                    colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.08)
+                    onClicked: {
+                        root.store.resetFolderAppearance(pinIconPopup.targetPath);
+                        pinIconPopup.close();
+                    }
+
+                    contentItem: Item {
+                        anchors.fill: parent
+                        StyledText {
+                            id: pinResetLbl
+                            anchors.centerIn: parent
+                            text: Translation.tr("Reset")
+                            font.pixelSize: 11
+                            font.weight: Font.Bold
+                            color: FileManagerStyle.colPrimary
+                        }
+                    }
+                }
+            }
+
+            GridLayout {
+                Layout.fillWidth: true
+                columns: 6
+                columnSpacing: 4
+                rowSpacing: 4
+
+                Repeater {
+                    model: root.pinIconChoices
+
+                    delegate: RippleButton {
+                        id: icoBtn
+                        required property string modelData
+                        readonly property bool selected: pinIconPopup.currentIcon === modelData
+
+                        Layout.fillWidth: true
+                        implicitWidth: 34
+                        implicitHeight: 34
+                        buttonRadius: selected ? 11 : 17
+                        padding: 0
+                        colBackground: selected ? FileManagerStyle.colPrimary : "transparent"
+                        colBackgroundHover: selected ? FileManagerStyle.colPrimaryHover : Qt.alpha(FileManagerStyle.colOnSurface, 0.10)
+                        onClicked: {
+                            root.store.setFolderAppearance(pinIconPopup.targetPath, icoBtn.modelData, pinIconPopup.currentHue);
+                            pinIconPopup.close();
+                        }
+
+                        contentItem: MaterialSymbol {
+                            anchors.centerIn: parent
+                            text: icoBtn.modelData
+                            iconSize: 18
+                            fill: 1
+                            color: icoBtn.selected ? FileManagerStyle.colOnPrimary : FileManagerStyle.colOnSurfaceVariant
+                        }
+                    }
+                }
+            }
+        }
     }
 
     function openPinFolderMenu(anchorItem: Item, groupId: string): void {
@@ -810,9 +988,10 @@ Item {
                     width: railFlick.width
                     spacing: 0
 
+                    // ── Normal Mode: lightweight collapsible sections + Places drag-to-pin drop zone ─
                     Repeater {
                         id: sectionRepeater
-                        model: root.store?.sidebarGroups ?? []
+                        model: root.editing ? [] : (root.store?.sidebarGroups ?? [])
 
                         delegate: ColumnLayout {
                             id: secDelegate
@@ -826,175 +1005,23 @@ Item {
                             readonly property var computedRows: root.rowsForGroup(groupObj)
                             readonly property bool canPin: groupId === "places" || groupCustom
                             readonly property alias railGroupItem: secRailGroup
+                            readonly property alias pinDropSlotItem: pinDropSlot
 
-                            visible: root.editing || (!groupHidden && computedRows.length > 0)
+                            visible: !groupHidden && (computedRows.length > 0 || (canPin && root.dragHasFolders))
                             Layout.fillWidth: true
-                            Layout.topMargin: (groupId === "quick" && !root.editing) ? 4 : 0
+                            Layout.topMargin: groupId === "quick" ? 4 : 0
                             spacing: 0
-                            opacity: (root.editing && groupHidden) ? 0.5 : 1.0
 
-                            Behavior on opacity {
-                                enabled: !FileManagerStyle.reducedMotion
-                                NumberAnimation { duration: 180 }
-                            }
-
-                            // Edit-mode dashed group header (Sidebar.tsx:212-231)
-                            Item {
-                                visible: root.editing
-                                Layout.fillWidth: true
-                                Layout.topMargin: 12
-                                Layout.bottomMargin: 4
-                                implicitHeight: 36
-
-                                DashedBorder {
-                                    anchors.fill: parent
-                                    radius: 18
-                                    color: Qt.alpha(FileManagerStyle.colOutline, 0.55)
-                                    borderWidth: 1
-                                    dashLength: 5
-                                    gapLength: 4
-                                }
-
-                                RowLayout {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 8
-                                    anchors.rightMargin: 4
-                                    spacing: 2
-                                    z: 2
-
-                                    Item {
-                                        implicitWidth: 24
-                                        implicitHeight: 28
-
-                                        MaterialSymbol {
-                                            anchors.centerIn: parent
-                                            text: "drag_indicator"
-                                            iconSize: 18
-                                            color: FileManagerStyle.colSubtext
-                                        }
-
-                                        MouseArea {
-                                            anchors.fill: parent
-                                            preventStealing: true
-                                            cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-                                            property real lastColY: 0
-                                            onPressed: mouse => {
-                                                lastColY = mapToItem(railCol, 0, mouse.y).y;
-                                            }
-                                            onPositionChanged: mouse => {
-                                                if (!pressed)
-                                                    return;
-                                                const curY = mapToItem(railCol, 0, mouse.y).y;
-                                                const dy = curY - lastColY;
-                                                if (dy >= 48) {
-                                                    lastColY = curY;
-                                                    root.store.nudgeSideGroup(secDelegate.groupId, 1);
-                                                } else if (dy <= -48) {
-                                                    lastColY = curY;
-                                                    root.store.nudgeSideGroup(secDelegate.groupId, -1);
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    TextInput {
-                                        Layout.fillWidth: true
-                                        Layout.alignment: Qt.AlignVCenter
-                                        text: String(secDelegate.groupObj?.title ?? "")
-                                        font.family: FileManagerStyle.fontMain
-                                        font.pixelSize: 13
-                                        font.weight: Font.Bold
-                                        color: FileManagerStyle.colOnSurfaceVariant
-                                        selectionColor: FileManagerStyle.colPrimaryContainer
-                                        selectedTextColor: FileManagerStyle.colOnPrimaryContainer
-                                        clip: true
-                                        onEditingFinished: root.store.patchSideGroup(secDelegate.groupId, { title: text.trim() || secDelegate.groupObj.title })
-                                    }
-
-                                    RippleButton {
-                                        visible: secDelegate.index > 0
-                                        implicitWidth: 26
-                                        implicitHeight: 26
-                                        buttonRadius: 13
-                                        padding: 0
-                                        colBackground: "transparent"
-                                        colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.10)
-                                        onClicked: root.store.nudgeSideGroup(secDelegate.groupId, -1)
-                                        contentItem: MaterialSymbol {
-                                            anchors.centerIn: parent
-                                            text: "keyboard_arrow_up"
-                                            iconSize: 16
-                                            color: FileManagerStyle.colOnSurfaceVariant
-                                        }
-                                        StyledToolTip { text: Translation.tr("Move group up") }
-                                    }
-
-                                    RippleButton {
-                                        visible: secDelegate.index < ((root.store?.sidebarGroups?.length ?? 1) - 1)
-                                        implicitWidth: 26
-                                        implicitHeight: 26
-                                        buttonRadius: 13
-                                        padding: 0
-                                        colBackground: "transparent"
-                                        colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.10)
-                                        onClicked: root.store.nudgeSideGroup(secDelegate.groupId, 1)
-                                        contentItem: MaterialSymbol {
-                                            anchors.centerIn: parent
-                                            text: "keyboard_arrow_down"
-                                            iconSize: 16
-                                            color: FileManagerStyle.colOnSurfaceVariant
-                                        }
-                                        StyledToolTip { text: Translation.tr("Move group down") }
-                                    }
-
-                                    RippleButton {
-                                        implicitWidth: 28
-                                        implicitHeight: 28
-                                        buttonRadius: 14
-                                        padding: 0
-                                        colBackground: "transparent"
-                                        colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.10)
-                                        onClicked: root.store.patchSideGroup(secDelegate.groupId, { hidden: !secDelegate.groupHidden })
-                                        contentItem: MaterialSymbol {
-                                            anchors.centerIn: parent
-                                            text: secDelegate.groupHidden ? "visibility_off" : "visibility"
-                                            iconSize: 17
-                                            color: FileManagerStyle.colOnSurfaceVariant
-                                        }
-                                        StyledToolTip { text: secDelegate.groupHidden ? Translation.tr("Show group") : Translation.tr("Hide group") }
-                                    }
-
-                                    RippleButton {
-                                        visible: secDelegate.groupCustom
-                                        implicitWidth: 28
-                                        implicitHeight: 28
-                                        buttonRadius: 14
-                                        padding: 0
-                                        colBackground: "transparent"
-                                        colBackgroundHover: FileManagerStyle.colErrorContainer
-                                        onClicked: root.store.removeSideGroup(secDelegate.groupId)
-                                        contentItem: MaterialSymbol {
-                                            anchors.centerIn: parent
-                                            text: "delete"
-                                            iconSize: 17
-                                            color: FileManagerStyle.colOnSurfaceVariant
-                                        }
-                                        StyledToolTip { text: Translation.tr("Delete group") }
-                                    }
-                                }
-                            }
-
-                            // Normal-mode collapsible section wrapper
                             M3ECollapsibleSection {
                                 id: secWrapper
                                 Layout.fillWidth: true
-                                title: (root.editing || secDelegate.groupId === "quick")
+                                title: secDelegate.groupId === "quick"
                                     ? ""
                                     : Translation.tr(String(secDelegate.groupObj?.title ?? ""))
                                 collapsed: root.collapsed
-                                expanded: root.editing ? true : (root.store?.sidebarSections?.[secDelegate.groupId] !== false)
+                                expanded: root.store?.sidebarSections?.[secDelegate.groupId] !== false
                                 onExpandedChanged: {
-                                    if (!root.editing && !root.collapsed && secDelegate.groupId !== "quick")
+                                    if (!root.collapsed && secDelegate.groupId !== "quick")
                                         root.store.setSidebarSectionOpen(secDelegate.groupId, expanded);
                                 }
 
@@ -1003,124 +1030,498 @@ Item {
                                     visible: secDelegate.computedRows.length > 0
                                     Layout.fillWidth: true
                                     collapsed: root.collapsed
-                                    editing: root.editing
+                                    editing: false
                                     currentLoc: root.currentLoc
                                     rows: secDelegate.computedRows
                                     dragOverIdx: root.indexOfKey(secDelegate.computedRows, root.dragOverKey)
                                     onRowTriggered: row => root.handleRowClick(row)
                                     onTrailingTriggered: row => root.handleTrailingClick(row)
-                                    onRowEditToggleHide: row => root.store.toggleSideRow(secDelegate.groupId, String(row.key ?? ""))
-                                    onRowEditUnpin: row => root.store.unpinFolderFromGroup(String(row.pin || row.unpinPath || row.loc || ""), secDelegate.groupId)
-                                    onRowEditMove: (row, delta) => {
-                                        const keys = secDelegate.computedRows.map(r => String(r.key ?? ""));
-                                        root.store.nudgeSideRow(secDelegate.groupId, String(row.key ?? ""), keys, delta);
-                                    }
-                                    onRowOrderCommitted: orderedKeys => {
-                                        root.store.patchSideGroup(secDelegate.groupId, { order: orderedKeys });
-                                    }
                                     onRowContextMenu: (row, src, lx, ly) => root.openRowContextMenu(secDelegate.groupObj, row, src, lx, ly)
                                 }
 
-                                // Dashed "+ New smart folder" CTA in edit mode
+                                // Drag-to-pin drop slot inside Places (and custom pinnable groups)
                                 Item {
-                                    visible: root.editing && secDelegate.groupId === "smart"
+                                    id: pinDropSlot
+                                    readonly property bool isHot: root.dragPinGroupId === secDelegate.groupId
+                                    visible: !root.collapsed && secDelegate.canPin && (root.dragHasFolders || isHot)
                                     Layout.fillWidth: true
-                                    Layout.topMargin: 3
-                                    implicitHeight: 42
+                                    Layout.topMargin: secDelegate.computedRows.length > 0 ? 3 : 0
+                                    implicitHeight: 44
 
-                                    DashedBorder {
+                                    Rectangle {
                                         anchors.fill: parent
-                                        radius: 21
-                                        color: Qt.alpha(FileManagerStyle.colOutline, 0.5)
-                                        borderWidth: 1
-                                        dashLength: 5
-                                        gapLength: 4
-                                    }
+                                        radius: 22
+                                        color: pinDropSlot.isHot
+                                            ? FileManagerStyle.colTertiaryContainer
+                                            : Qt.alpha(FileManagerStyle.colTertiaryContainer, 0.22)
 
-                                    RippleButton {
-                                        anchors.fill: parent
-                                        buttonRadius: 21
-                                        colBackground: "transparent"
-                                        colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.06)
-                                        onClicked: root.store.addSmartFolder({
-                                            name: Translation.tr("New smart folder"),
-                                            icon: "folder_special",
-                                            hue: "violet",
-                                            scope: "everywhere",
-                                            conds: [{ id: "cd-" + Date.now(), field: "type", op: "is", value: "Image" }]
-                                        })
-                                        contentItem: Row {
-                                            anchors.centerIn: parent
-                                            spacing: 8
-                                            MaterialSymbol { text: "folder_special"; iconSize: 18; color: FileManagerStyle.colOnSurfaceVariant; anchors.verticalCenter: parent.verticalCenter }
-                                            StyledText { text: Translation.tr("New smart folder"); font.pixelSize: 13; font.weight: Font.DemiBold; color: FileManagerStyle.colOnSurfaceVariant; anchors.verticalCenter: parent.verticalCenter }
+                                        Behavior on color {
+                                            enabled: !FileManagerStyle.reducedMotion
+                                            animation: FileManagerStyle.motionFast.colorAnimation.createObject(this)
                                         }
                                     }
-                                }
-
-                                // Dashed "+ New workspace" CTA in edit mode
-                                Item {
-                                    visible: root.editing && secDelegate.groupId === "workspaces"
-                                    Layout.fillWidth: true
-                                    Layout.topMargin: 3
-                                    implicitHeight: 42
 
                                     DashedBorder {
                                         anchors.fill: parent
-                                        radius: 21
-                                        color: Qt.alpha(FileManagerStyle.colOutline, 0.5)
-                                        borderWidth: 1
+                                        radius: 22
+                                        color: pinDropSlot.isHot
+                                            ? FileManagerStyle.colTertiary
+                                            : Qt.alpha(FileManagerStyle.colTertiary, 0.55)
+                                        borderWidth: pinDropSlot.isHot ? 1.5 : 1
                                         dashLength: 5
                                         gapLength: 4
                                     }
 
-                                    RippleButton {
-                                        anchors.fill: parent
-                                        buttonRadius: 21
-                                        colBackground: "transparent"
-                                        colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.06)
-                                        onClicked: root.store.addWs()
-                                        contentItem: Row {
-                                            anchors.centerIn: parent
-                                            spacing: 8
-                                            MaterialSymbol { text: "add"; iconSize: 18; color: FileManagerStyle.colOnSurfaceVariant; anchors.verticalCenter: parent.verticalCenter }
-                                            StyledText { text: Translation.tr("New workspace"); font.pixelSize: 13; font.weight: Font.DemiBold; color: FileManagerStyle.colOnSurfaceVariant; anchors.verticalCenter: parent.verticalCenter }
+                                    Row {
+                                        anchors.centerIn: parent
+                                        spacing: 8
+
+                                        Rectangle {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: 24
+                                            height: 24
+                                            radius: 12
+                                            color: pinDropSlot.isHot
+                                                ? FileManagerStyle.colTertiary
+                                                : Qt.alpha(FileManagerStyle.colTertiary, 0.22)
+
+                                            MaterialSymbol {
+                                                anchors.centerIn: parent
+                                                text: "push_pin"
+                                                iconSize: 15
+                                                fill: 1
+                                                color: pinDropSlot.isHot
+                                                    ? FileManagerStyle.colOnTertiary
+                                                    : FileManagerStyle.colTertiary
+                                            }
                                         }
-                                    }
-                                }
 
-                                // Dashed "+ Add folder" CTA in edit mode (Places & custom groups)
-                                Item {
-                                    id: addFolderBtnSlot
-                                    visible: root.editing && secDelegate.canPin
-                                    Layout.fillWidth: true
-                                    Layout.topMargin: 3
-                                    implicitHeight: 42
-
-                                    DashedBorder {
-                                        anchors.fill: parent
-                                        radius: 21
-                                        color: Qt.alpha(FileManagerStyle.colOutline, 0.5)
-                                        borderWidth: 1
-                                        dashLength: 5
-                                        gapLength: 4
-                                    }
-
-                                    RippleButton {
-                                        anchors.fill: parent
-                                        buttonRadius: 21
-                                        colBackground: "transparent"
-                                        colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.06)
-                                        onClicked: root.openPinFolderMenu(addFolderBtnSlot, secDelegate.groupId)
-                                        contentItem: Row {
-                                            anchors.centerIn: parent
-                                            spacing: 8
-                                            MaterialSymbol { text: "create_new_folder"; iconSize: 18; color: FileManagerStyle.colOnSurfaceVariant; anchors.verticalCenter: parent.verticalCenter }
-                                            StyledText { text: Translation.tr("Add folder"); font.pixelSize: 13; font.weight: Font.DemiBold; color: FileManagerStyle.colOnSurfaceVariant; anchors.verticalCenter: parent.verticalCenter }
+                                        StyledText {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: pinDropSlot.isHot
+                                                ? Translation.tr("Release to pin to %1").arg(Translation.tr(String(secDelegate.groupObj?.title ?? "Places")))
+                                                : Translation.tr("Drop folder here to pin")
+                                            font.pixelSize: 13
+                                            font.weight: pinDropSlot.isHot ? Font.Bold : Font.DemiBold
+                                            color: pinDropSlot.isHot
+                                                ? FileManagerStyle.colOnTertiaryContainer
+                                                : FileManagerStyle.colOnSurfaceVariant
                                         }
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    // ── Edit Mode: DelegateModel + StyledListView animated group drag-to-reorder ─
+                    Item {
+                        id: editGroupsHost
+                        visible: root.editing
+                        Layout.fillWidth: true
+                        implicitHeight: editGroupsListView.contentHeight
+
+                        DelegateModel {
+                            id: editGroupsModel
+                            model: root.editing ? (root.store?.sidebarGroups ?? []) : []
+
+                            delegate: Item {
+                                id: groupWrapper
+                                required property var modelData
+                                property int visualIndex: DelegateModel.itemsIndex
+                                readonly property bool isGroupDragWrapper: true
+
+                                readonly property var groupObj: modelData
+                                readonly property string groupId: String(groupObj?.id ?? "")
+                                readonly property bool groupHidden: !!groupObj?.hidden
+                                readonly property bool groupCustom: !!groupObj?.custom
+                                readonly property var computedRows: root.rowsForGroup(groupObj)
+                                readonly property bool canPin: groupId === "places" || groupCustom
+                                property bool groupHeld: groupDragArea.held
+
+                                width: editGroupsListView.width
+                                height: groupContent.implicitHeight
+                                implicitHeight: groupContent.implicitHeight
+
+                                function orderedGroupIds(): var {
+                                    const ids = [];
+                                    for (let i = 0; i < editGroupsModel.items.count; i++) {
+                                        const entry = editGroupsModel.items.get(i).model;
+                                        const g = entry.modelData ?? entry;
+                                        ids.push(String(g?.id ?? ""));
+                                    }
+                                    return ids;
+                                }
+
+                                ColumnLayout {
+                                    id: groupContent
+                                    width: groupWrapper.width
+                                    spacing: 0
+                                    z: groupWrapper.groupHeld ? 50 : 1
+                                    scale: FileManagerStyle.reducedMotion ? 1.0 : (groupWrapper.groupHeld ? 1.015 : 1.0)
+                                    opacity: groupWrapper.groupHeld ? 0.90 : (groupWrapper.groupHidden ? 0.5 : 1.0)
+
+                                    Behavior on scale {
+                                        enabled: !FileManagerStyle.reducedMotion
+                                        animation: FileManagerStyle.motionFast.numberAnimation.createObject(this)
+                                    }
+                                    Behavior on opacity {
+                                        enabled: !FileManagerStyle.reducedMotion
+                                        NumberAnimation { duration: 160 }
+                                    }
+
+                                    Drag.active: groupWrapper.groupHeld
+                                    Drag.keys: ["fm-sidebar-group"]
+                                    Drag.source: groupWrapper
+                                    Drag.hotSpot.x: width / 2
+                                    Drag.hotSpot.y: 30
+
+                                    states: State {
+                                        when: groupWrapper.groupHeld
+                                        ParentChange {
+                                            target: groupContent
+                                            parent: editGroupsHost
+                                        }
+                                    }
+
+                                    // Edit-mode dashed group header (Sidebar.tsx:212-231)
+                                    Item {
+                                        Layout.fillWidth: true
+                                        Layout.topMargin: 12
+                                        Layout.bottomMargin: 4
+                                        implicitHeight: 36
+
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            radius: 18
+                                            color: groupWrapper.groupHeld
+                                                ? FileManagerStyle.colTertiaryContainer
+                                                : "transparent"
+
+                                            Behavior on color {
+                                                enabled: !FileManagerStyle.reducedMotion
+                                                animation: FileManagerStyle.motionFast.colorAnimation.createObject(this)
+                                            }
+                                        }
+
+                                        DashedBorder {
+                                            anchors.fill: parent
+                                            radius: 18
+                                            color: groupWrapper.groupHeld
+                                                ? FileManagerStyle.colTertiary
+                                                : Qt.alpha(FileManagerStyle.colOutline, 0.55)
+                                            borderWidth: 1
+                                            dashLength: 5
+                                            gapLength: 4
+                                        }
+
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 8
+                                            anchors.rightMargin: 4
+                                            spacing: 2
+                                            z: 2
+
+                                            Item {
+                                                implicitWidth: 24
+                                                implicitHeight: 28
+
+                                                MaterialSymbol {
+                                                    anchors.centerIn: parent
+                                                    text: "drag_indicator"
+                                                    iconSize: 18
+                                                    color: groupWrapper.groupHeld
+                                                        ? FileManagerStyle.colOnTertiaryContainer
+                                                        : FileManagerStyle.colSubtext
+                                                }
+
+                                                MouseArea {
+                                                    id: groupDragArea
+                                                    property bool held: false
+                                                    anchors.fill: parent
+                                                    preventStealing: true
+                                                    cursorShape: held ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+
+                                                    drag.target: held ? groupContent : undefined
+                                                    drag.axis: Drag.YAxis
+                                                    drag.minimumY: 0
+                                                    drag.maximumY: Math.max(0, editGroupsListView.contentHeight - 36)
+
+                                                    onPressed: {
+                                                        held = true;
+                                                    }
+                                                    onReleased: {
+                                                        if (held) {
+                                                            const ids = groupWrapper.orderedGroupIds();
+                                                            held = false;
+                                                            root.store.setSideGroupOrder(ids);
+                                                        }
+                                                    }
+                                                    onCanceled: {
+                                                        held = false;
+                                                    }
+                                                }
+                                            }
+
+                                            TextInput {
+                                                Layout.fillWidth: true
+                                                Layout.alignment: Qt.AlignVCenter
+                                                text: String(groupWrapper.groupObj?.title ?? "")
+                                                font.family: FileManagerStyle.fontMain
+                                                font.pixelSize: 13
+                                                font.weight: Font.Bold
+                                                color: groupWrapper.groupHeld
+                                                    ? FileManagerStyle.colOnTertiaryContainer
+                                                    : FileManagerStyle.colOnSurfaceVariant
+                                                selectionColor: FileManagerStyle.colPrimaryContainer
+                                                selectedTextColor: FileManagerStyle.colOnPrimaryContainer
+                                                clip: true
+                                                onEditingFinished: root.store.patchSideGroup(groupWrapper.groupId, { title: text.trim() || groupWrapper.groupObj.title })
+                                            }
+
+                                            RippleButton {
+                                                visible: groupWrapper.visualIndex > 0
+                                                implicitWidth: 26
+                                                implicitHeight: 26
+                                                buttonRadius: 13
+                                                padding: 0
+                                                colBackground: "transparent"
+                                                colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.10)
+                                                onClicked: {
+                                                    const fi = groupWrapper.visualIndex;
+                                                    if (fi > 0) {
+                                                        editGroupsModel.items.move(fi, fi - 1);
+                                                        root.store.setSideGroupOrder(groupWrapper.orderedGroupIds());
+                                                    }
+                                                }
+                                                contentItem: MaterialSymbol {
+                                                    anchors.centerIn: parent
+                                                    text: "keyboard_arrow_up"
+                                                    iconSize: 16
+                                                    color: FileManagerStyle.colOnSurfaceVariant
+                                                }
+                                                StyledToolTip { text: Translation.tr("Move group up") }
+                                            }
+
+                                            RippleButton {
+                                                visible: groupWrapper.visualIndex < (editGroupsModel.items.count - 1)
+                                                implicitWidth: 26
+                                                implicitHeight: 26
+                                                buttonRadius: 13
+                                                padding: 0
+                                                colBackground: "transparent"
+                                                colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.10)
+                                                onClicked: {
+                                                    const fi = groupWrapper.visualIndex;
+                                                    if (fi >= 0 && fi < editGroupsModel.items.count - 1) {
+                                                        editGroupsModel.items.move(fi, fi + 1);
+                                                        root.store.setSideGroupOrder(groupWrapper.orderedGroupIds());
+                                                    }
+                                                }
+                                                contentItem: MaterialSymbol {
+                                                    anchors.centerIn: parent
+                                                    text: "keyboard_arrow_down"
+                                                    iconSize: 16
+                                                    color: FileManagerStyle.colOnSurfaceVariant
+                                                }
+                                                StyledToolTip { text: Translation.tr("Move group down") }
+                                            }
+
+                                            RippleButton {
+                                                implicitWidth: 28
+                                                implicitHeight: 28
+                                                buttonRadius: 14
+                                                padding: 0
+                                                colBackground: "transparent"
+                                                colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.10)
+                                                onClicked: root.store.patchSideGroup(groupWrapper.groupId, { hidden: !groupWrapper.groupHidden })
+                                                contentItem: MaterialSymbol {
+                                                    anchors.centerIn: parent
+                                                    text: groupWrapper.groupHidden ? "visibility_off" : "visibility"
+                                                    iconSize: 17
+                                                    color: FileManagerStyle.colOnSurfaceVariant
+                                                }
+                                                StyledToolTip { text: groupWrapper.groupHidden ? Translation.tr("Show group") : Translation.tr("Hide group") }
+                                            }
+
+                                            RippleButton {
+                                                visible: groupWrapper.groupCustom
+                                                implicitWidth: 28
+                                                implicitHeight: 28
+                                                buttonRadius: 14
+                                                padding: 0
+                                                colBackground: "transparent"
+                                                colBackgroundHover: FileManagerStyle.colErrorContainer
+                                                onClicked: root.store.removeSideGroup(groupWrapper.groupId)
+                                                contentItem: MaterialSymbol {
+                                                    anchors.centerIn: parent
+                                                    text: "delete"
+                                                    iconSize: 17
+                                                    color: FileManagerStyle.colOnSurfaceVariant
+                                                }
+                                                StyledToolTip { text: Translation.tr("Delete group") }
+                                            }
+                                        }
+                                    }
+
+                                    M3ERailGroup {
+                                        visible: groupWrapper.computedRows.length > 0
+                                        Layout.fillWidth: true
+                                        collapsed: false
+                                        editing: true
+                                        currentLoc: root.currentLoc
+                                        rows: groupWrapper.computedRows
+                                        onRowEditToggleHide: row => root.store.toggleSideRow(groupWrapper.groupId, String(row.key ?? ""))
+                                        onRowEditUnpin: row => root.store.unpinFolderFromGroup(String(row.pin || row.unpinPath || row.loc || ""), groupWrapper.groupId)
+                                        onRowEditIcon: (row, src) => root.openPinIconPicker(row, src)
+                                        onRowEditMove: (row, delta) => {
+                                            const keys = groupWrapper.computedRows.map(r => String(r.key ?? ""));
+                                            root.store.nudgeSideRow(groupWrapper.groupId, String(row.key ?? ""), keys, delta);
+                                        }
+                                        onRowOrderCommitted: orderedKeys => {
+                                            root.store.patchSideGroup(groupWrapper.groupId, { order: orderedKeys });
+                                        }
+                                    }
+
+                                    // Dashed "+ New smart folder" CTA in edit mode
+                                    Item {
+                                        visible: groupWrapper.groupId === "smart"
+                                        Layout.fillWidth: true
+                                        Layout.topMargin: 3
+                                        implicitHeight: 42
+
+                                        DashedBorder {
+                                            anchors.fill: parent
+                                            radius: 21
+                                            color: Qt.alpha(FileManagerStyle.colOutline, 0.5)
+                                            borderWidth: 1
+                                            dashLength: 5
+                                            gapLength: 4
+                                        }
+
+                                        RippleButton {
+                                            anchors.fill: parent
+                                            buttonRadius: 21
+                                            padding: 0
+                                            colBackground: "transparent"
+                                            colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.06)
+                                            onClicked: root.store.addSmartFolder({
+                                                name: Translation.tr("New smart folder"),
+                                                icon: "folder_special",
+                                                hue: "violet",
+                                                scope: "everywhere",
+                                                conds: [{ id: "cd-" + Date.now(), field: "type", op: "is", value: "Image" }]
+                                            })
+                                            contentItem: Item {
+                                                anchors.fill: parent
+                                                Row {
+                                                    anchors.centerIn: parent
+                                                    spacing: 8
+                                                    MaterialSymbol { text: "folder_special"; iconSize: 18; color: FileManagerStyle.colOnSurfaceVariant; anchors.verticalCenter: parent.verticalCenter }
+                                                    StyledText { text: Translation.tr("New smart folder"); font.pixelSize: 13; font.weight: Font.DemiBold; color: FileManagerStyle.colOnSurfaceVariant; anchors.verticalCenter: parent.verticalCenter }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Dashed "+ New workspace" CTA in edit mode
+                                    Item {
+                                        visible: groupWrapper.groupId === "workspaces"
+                                        Layout.fillWidth: true
+                                        Layout.topMargin: 3
+                                        implicitHeight: 42
+
+                                        DashedBorder {
+                                            anchors.fill: parent
+                                            radius: 21
+                                            color: Qt.alpha(FileManagerStyle.colOutline, 0.5)
+                                            borderWidth: 1
+                                            dashLength: 5
+                                            gapLength: 4
+                                        }
+
+                                        RippleButton {
+                                            anchors.fill: parent
+                                            buttonRadius: 21
+                                            padding: 0
+                                            colBackground: "transparent"
+                                            colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.06)
+                                            onClicked: root.store.addWs()
+                                            contentItem: Item {
+                                                anchors.fill: parent
+                                                Row {
+                                                    anchors.centerIn: parent
+                                                    spacing: 8
+                                                    MaterialSymbol { text: "add"; iconSize: 18; color: FileManagerStyle.colOnSurfaceVariant; anchors.verticalCenter: parent.verticalCenter }
+                                                    StyledText { text: Translation.tr("New workspace"); font.pixelSize: 13; font.weight: Font.DemiBold; color: FileManagerStyle.colOnSurfaceVariant; anchors.verticalCenter: parent.verticalCenter }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Dashed "+ Add folder" CTA in edit mode (Places & custom groups)
+                                    Item {
+                                        id: addFolderBtnSlot
+                                        visible: groupWrapper.canPin
+                                        Layout.fillWidth: true
+                                        Layout.topMargin: 3
+                                        implicitHeight: 42
+
+                                        DashedBorder {
+                                            anchors.fill: parent
+                                            radius: 21
+                                            color: Qt.alpha(FileManagerStyle.colOutline, 0.5)
+                                            borderWidth: 1
+                                            dashLength: 5
+                                            gapLength: 4
+                                        }
+
+                                        RippleButton {
+                                            anchors.fill: parent
+                                            buttonRadius: 21
+                                            padding: 0
+                                            colBackground: "transparent"
+                                            colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.06)
+                                            onClicked: root.openPinFolderMenu(addFolderBtnSlot, groupWrapper.groupId)
+                                            contentItem: Item {
+                                                anchors.fill: parent
+                                                Row {
+                                                    anchors.centerIn: parent
+                                                    spacing: 8
+                                                    MaterialSymbol { text: "create_new_folder"; iconSize: 18; color: FileManagerStyle.colOnSurfaceVariant; anchors.verticalCenter: parent.verticalCenter }
+                                                    StyledText { text: Translation.tr("Add folder"); font.pixelSize: 13; font.weight: Font.DemiBold; color: FileManagerStyle.colOnSurfaceVariant; anchors.verticalCenter: parent.verticalCenter }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                DropArea {
+                                    anchors.fill: parent
+                                    keys: ["fm-sidebar-group"]
+                                    onEntered: drag => {
+                                        if (!drag.source || !drag.source.isGroupDragWrapper || drag.source.visualIndex === undefined)
+                                            return;
+                                        const fromIdx = drag.source.visualIndex;
+                                        const toIdx = groupWrapper.visualIndex;
+                                        if (fromIdx !== toIdx && fromIdx >= 0 && toIdx >= 0)
+                                            editGroupsModel.items.move(fromIdx, toIdx);
+                                    }
+                                }
+                            }
+                        }
+
+                        StyledListView {
+                            id: editGroupsListView
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            height: contentHeight
+                            interactive: false
+                            spacing: 0
+                            cacheBuffer: 0
+                            model: editGroupsModel
+                            animatePopulate: false
+                            animateAppearance: !Appearance.reducedMotion
+                            animateMovement: !Appearance.reducedMotion
                         }
                     }
 
@@ -1135,15 +1536,19 @@ Item {
                             Layout.fillWidth: true
                             implicitHeight: 40
                             buttonRadius: 20
+                            padding: 0
                             colBackground: FileManagerStyle.colSecondaryContainer
                             colBackgroundHover: FileManagerStyle.colSecondaryContainerHover
                             onClicked: root.store.addSideGroup()
 
-                            contentItem: Row {
-                                anchors.centerIn: parent
-                                spacing: 6
-                                MaterialSymbol { text: "playlist_add"; iconSize: 18; color: FileManagerStyle.colOnSecondaryContainer; anchors.verticalCenter: parent.verticalCenter }
-                                StyledText { text: Translation.tr("New group"); font.pixelSize: 13; font.weight: Font.Bold; color: FileManagerStyle.colOnSecondaryContainer; anchors.verticalCenter: parent.verticalCenter }
+                            contentItem: Item {
+                                anchors.fill: parent
+                                Row {
+                                    anchors.centerIn: parent
+                                    spacing: 6
+                                    MaterialSymbol { text: "playlist_add"; iconSize: 18; color: FileManagerStyle.colOnSecondaryContainer; anchors.verticalCenter: parent.verticalCenter }
+                                    StyledText { text: Translation.tr("New group"); font.pixelSize: 13; font.weight: Font.Bold; color: FileManagerStyle.colOnSecondaryContainer; anchors.verticalCenter: parent.verticalCenter }
+                                }
                             }
                         }
 
@@ -1163,15 +1568,19 @@ Item {
                             RippleButton {
                                 anchors.fill: parent
                                 buttonRadius: 20
+                                padding: 0
                                 colBackground: "transparent"
                                 colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.06)
                                 onClicked: root.store.resetSidebar()
 
-                                contentItem: Row {
-                                    anchors.centerIn: parent
-                                    spacing: 6
-                                    MaterialSymbol { text: "restart_alt"; iconSize: 18; color: FileManagerStyle.colOnSurface; anchors.verticalCenter: parent.verticalCenter }
-                                    StyledText { text: Translation.tr("Reset"); font.pixelSize: 13; font.weight: Font.DemiBold; color: FileManagerStyle.colOnSurface; anchors.verticalCenter: parent.verticalCenter }
+                                contentItem: Item {
+                                    anchors.fill: parent
+                                    Row {
+                                        anchors.centerIn: parent
+                                        spacing: 6
+                                        MaterialSymbol { text: "restart_alt"; iconSize: 18; color: FileManagerStyle.colOnSurface; anchors.verticalCenter: parent.verticalCenter }
+                                        StyledText { text: Translation.tr("Reset"); font.pixelSize: 13; font.weight: Font.DemiBold; color: FileManagerStyle.colOnSurface; anchors.verticalCenter: parent.verticalCenter }
+                                    }
                                 }
                             }
                         }
@@ -1296,6 +1705,10 @@ Item {
                 drag.accepted = true;
                 return;
             }
+            if (hit.kind === "pin") {
+                drag.accept(Qt.LinkAction);
+                return;
+            }
             drag.accept(hit.kind === "trash" ? Qt.MoveAction : (drag.proposedAction === Qt.MoveAction ? Qt.MoveAction : Qt.CopyAction));
         }
 
@@ -1322,6 +1735,19 @@ Item {
             const internal = !!(root.store?.dragActive);
             if (internal)
                 root.store.internalDropHandled = true;
+
+            if (hit.kind === "pin") {
+                const targetGroup = String(hit.dest || "places");
+                const toPin = internal ? (root.store?.dragFolderPaths ?? []) : paths;
+                if (toPin.length === 0) {
+                    drop.accepted = false;
+                    return;
+                }
+                for (let i = 0; i < toPin.length; i++)
+                    root.store.pinFolderToGroup(String(toPin[i]), targetGroup);
+                drop.accept(Qt.LinkAction);
+                return;
+            }
 
             if (hit.kind === "trash") {
                 FileManagerService.trashItems(paths, res => {

@@ -51,7 +51,14 @@ Singleton {
     readonly property list<DesktopEntry> list: {
         const seen = new Set();
         const arr = [];
+        // Keep the .desktop file available for xdg-mime and non-shell launchers,
+        // but hide it from the shell's Search when the Shell App entry is active
+        // so File Manager never appears twice.
+        const hideFileManagerDesktop = (Config.options.search?.modules?.shellActions ?? true)
+            && (Config.options.fileManagerApp?.enable ?? true);
         for (const app of DesktopEntries.applications.values) {
+            if (hideFileManagerDesktop && (app.id === "ii-filemanager" || app.id === "ii-filemanager.desktop"))
+                continue;
             if (seen.has(app.id))
                 continue;
             seen.add(app.id);

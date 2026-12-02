@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import qs
 import qs.modules.common
+import qs.modules.common.functions
 
 // Compatibility-first facade. Touch gestures keep their public API while the
 // Search consumes this shell-wide registry as its single action source.
@@ -44,7 +45,19 @@ Singleton {
         { id: "email", name: "Email", icon: "mail", category: "shell", searchable: true, enabled: () => Config.options.emailApp?.enable ?? true },
         { id: "calendar", name: "Calendar", icon: "calendar_month", category: "shell", searchable: true, enabled: () => Config.options.calendarApp?.enable ?? true },
         { id: "gallery", name: "Gallery", icon: "photo_library", category: "shell", searchable: true, enabled: () => Config.options.galleryApp?.enable ?? true },
-        { id: "filemanager", name: "File Manager", icon: "folder_open", category: "shell", searchable: true, enabled: () => Config.options.fileManagerApp?.enable ?? true },
+        {
+            id: "filemanager",
+            name: "File Manager",
+            icon: "folder_open",
+            customLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-filemanager.png`,
+            customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-filemanager.svg")}`,
+            customMonoLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-filemanager-mono.png`,
+            customMonoLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-filemanager-symbolic.svg")}`,
+            customIiPackLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-filemanager-iipack.png`,
+            category: "shell",
+            searchable: true,
+            enabled: () => Config.options.fileManagerApp?.enable ?? true
+        },
         { id: "vitals", name: "Vitals", icon: "ecg_heart", category: "shell", searchable: true, enabled: () => true }
     ]
 

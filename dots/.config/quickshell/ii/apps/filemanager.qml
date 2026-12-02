@@ -119,8 +119,8 @@ ApplicationWindow {
             dragChipGrabTimer.restart();
         }
 
-        onNativeDragRequested: (paths, label, sourcePaneId, copyMode) => {
-            nativeDragProxy.execDrag(paths, label, sourcePaneId, copyMode);
+        onNativeDragRequested: (paths, label, sourcePaneId, copyMode, folderPaths) => {
+            nativeDragProxy.execDrag(paths, label, sourcePaneId, copyMode, folderPaths);
         }
     }
 
@@ -197,6 +197,18 @@ ApplicationWindow {
             windowSurface.grabToImage(result => {
                 result.saveToFile(out);
             });
+        }
+
+        function showOnboarding(): void {
+            store.openOnboardingWelcome();
+            root.raise();
+            root.requestActivate();
+        }
+
+        function startTour(): void {
+            store.startOnboardingTour();
+            root.raise();
+            root.requestActivate();
         }
     }
 
@@ -343,7 +355,7 @@ ApplicationWindow {
                     store: store
                     menuHost: contextMenu
                     dragSurface: windowSurface
-                    forceCollapsed: root.width < 1100
+                    forceCollapsed: root.width < 1100 && !store.sideEdit
                 }
 
                 // ── Main content column ─────────────────────────────────
@@ -538,7 +550,7 @@ ApplicationWindow {
                     return "file://" + parts.join("/");
                 }
 
-                function execDrag(paths, label: string, sourcePaneId: string, copyMode: bool): void {
+                function execDrag(paths, label: string, sourcePaneId: string, copyMode: bool, folderPaths): void {
                     const uris = [];
                     const dirSet = {};
                     const dirs = [];
@@ -558,6 +570,7 @@ ApplicationWindow {
                         return;
 
                     store.dragPaths = paths.slice();
+                    store.dragFolderPaths = Array.isArray(folderPaths) ? folderPaths.slice() : [];
                     store.dragLabel = label;
                     store.dragSourcePaneId = sourcePaneId;
                     store.dragCopyMode = copyMode;
@@ -587,6 +600,7 @@ ApplicationWindow {
                         const handledInternally = store.internalDropHandled;
                         store.dragActive = false;
                         store.dragPaths = [];
+                        store.dragFolderPaths = [];
                         store.dragLabel = "";
                         store.dragSourcePaneId = "";
                         store.dragCopyMode = false;
@@ -602,6 +616,19 @@ ApplicationWindow {
             }
 
             // Window-level overlays (0 RAM when closed via internal Loaders)
+            Loader {
+                id: onboardingLoader
+                anchors.fill: parent
+                z: 8500
+                active: store.onboardingMode !== ""
+                onActiveChanged: if (!active) gcTimer.restart()
+                sourceComponent: FileManagerOnboarding {
+                    store: root.fmStore
+                    sidebarTarget: sidebar
+                    contentTarget: panesHost
+                }
+            }
+
             M3EGroupedMenu {
                 id: contextMenu
             }

@@ -642,9 +642,12 @@ RippleButton {
                         readonly property real size: root.expressive ? 44 : 36
                         // Expressive rows stand app and symbol icons on a shape
                         // instead of the clipping circle.
+                        readonly property bool isShellLogoImage: root.iconType === LauncherSearchResult.IconType.Image
+                            && String(root.entry?.id ?? "").startsWith("shell:")
                         readonly property bool onShape: root.expressive
                             && (root.iconType === LauncherSearchResult.IconType.System
-                                || root.iconType === LauncherSearchResult.IconType.Material)
+                                || root.iconType === LauncherSearchResult.IconType.Material
+                                || isShellLogoImage)
                         // Lifts past its size on the overshooting accent curve and
                         // settles at a slightly larger resting size while selected.
                         transform: Scale {
@@ -738,12 +741,12 @@ RippleButton {
                         // a rectangle dropped into it.
                         ClippingRectangle {
                             anchors.centerIn: parent
-                            implicitWidth: 32
-                            implicitHeight: 32
+                            implicitWidth: iconContainer.isShellLogoImage ? 28 : 32
+                            implicitHeight: iconContainer.isShellLogoImage ? 28 : 32
                             visible: root.iconType === LauncherSearchResult.IconType.Image
                                 && resultImage.status === Image.Ready
                             color: "transparent"
-                            radius: Appearance.rounding.verysmall
+                            radius: iconContainer.isShellLogoImage ? 0 : Appearance.rounding.verysmall
 
                             StyledImage {
                                 id: resultImage
@@ -758,9 +761,9 @@ RippleButton {
                                 // here never let the load start.
                                 visible: root.iconType === LauncherSearchResult.IconType.Image
                                 source: root.iconType === LauncherSearchResult.IconType.Image ? root.iconName : ""
-                                fillMode: Image.PreserveAspectCrop
+                                fillMode: iconContainer.isShellLogoImage ? Image.PreserveAspectFit : Image.PreserveAspectCrop
                                 asynchronous: true
-                                cache: true
+                                cache: !iconContainer.isShellLogoImage
                             }
                         }
 

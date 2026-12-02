@@ -35,6 +35,11 @@ Singleton {
                 name: Translation.tr(shellAction.name),
                 icon: "material:" + shellAction.icon,
                 materialIcon: shellAction.icon,
+                customLogo: shellAction.customLogo ?? "",
+                customLogoFallback: shellAction.customLogoFallback ?? "",
+                customMonoLogo: shellAction.customMonoLogo ?? "",
+                customMonoLogoFallback: shellAction.customMonoLogoFallback ?? "",
+                customIiPackLogo: shellAction.customIiPackLogo ?? "",
                 isShellApp: true,
                 shellActionId: shellAction.id,
                 execute: () => ShellActionRegistry.trigger(shellAction.id)

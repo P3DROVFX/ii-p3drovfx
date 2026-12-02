@@ -56,8 +56,10 @@ QtObject {
     property var workspaces: defaultWorkspaces()       // [{ id, name, desc, icon, hue, items:[], columns:[], notes }]
     property var rules: defaultRules()                 // [{ id, name, enabled, event, schedule, folder, recursive, conds:[], actions:[], runsToday, total, last, history:[], hue }]
     property var games: []                             // [{ id, title, source, platform, runner, file, folder, size, playtime, last, hue, genre, appid, launch, fav }]
+    property bool onboardingSeen: false                // First-run welcome card & guided tour (opens once)
 
     // ── Live session UI state ───────────────────────────────────────────
+    property string onboardingMode: ""                 // "" | "welcome" | "tour"
     property var tabs: []
     property string activeTabId: ""
     property var activeItems: []              // current active FolderView's visible items
@@ -86,23 +88,25 @@ QtObject {
     // ── Native Linux / Wayland Drag-and-Drop state ──────────────────────
     property bool dragActive: false
     property var dragPaths: []
+    property var dragFolderPaths: []
     property string dragLabel: ""
     property string dragSourcePaneId: ""
     property bool dragCopyMode: false
     property bool internalDropHandled: false
 
     signal dragChipPrepared(int count, string label, bool copyMode)
-    signal nativeDragRequested(var paths, string label, string sourcePaneId, bool copyMode)
+    signal nativeDragRequested(var paths, string label, string sourcePaneId, bool copyMode, var folderPaths)
 
     function prepareDragChip(count: int, label: string, copyMode: bool): void {
         store.dragChipPrepared(Math.max(1, count), String(label ?? ""), !!copyMode);
     }
 
-    function startNativeDrag(paths, label: string, sourcePaneId: string, copyMode: bool): void {
+    function startNativeDrag(paths, label: string, sourcePaneId: string, copyMode: bool, folderPaths): void {
         const list = Array.isArray(paths) ? paths.filter(Boolean) : [];
         if (list.length === 0 || store.dragActive)
             return;
-        store.nativeDragRequested(list, String(label ?? ""), String(sourcePaneId ?? ""), !!copyMode);
+        const dirs = Array.isArray(folderPaths) ? folderPaths.filter(Boolean) : [];
+        store.nativeDragRequested(list, String(label ?? ""), String(sourcePaneId ?? ""), !!copyMode, dirs);
     }
 
     // Sequence counter for unique tab/pane/toast IDs
@@ -333,11 +337,11 @@ QtObject {
 
     function defaultSidebarGroups(): var {
         return [
-            { id: "quick", title: "Quick", hidden: false, custom: false, order: [], hiddenRows: [], pins: [] },
-            { id: "hubs", title: "Hubs", hidden: false, custom: false, order: [], hiddenRows: [], pins: [] },
-            { id: "workspaces", title: "Workspaces", hidden: false, custom: false, order: [], hiddenRows: [], pins: [] },
-            { id: "smart", title: "Smart folders", hidden: false, custom: false, order: [], hiddenRows: [], pins: [] },
-            { id: "github", title: "GitHub", hidden: false, custom: false, order: [], hiddenRows: [], pins: [] },
+            { id: "quick", title: "Quick", hidden: true, custom: false, order: [], hiddenRows: [], pins: [] },
+            { id: "hubs", title: "Hubs", hidden: true, custom: false, order: [], hiddenRows: [], pins: [] },
+            { id: "workspaces", title: "Workspaces", hidden: true, custom: false, order: [], hiddenRows: [], pins: [] },
+            { id: "smart", title: "Smart folders", hidden: true, custom: false, order: [], hiddenRows: [], pins: [] },
+            { id: "github", title: "GitHub", hidden: true, custom: false, order: [], hiddenRows: [], pins: [] },
             { id: "places", title: "Places", hidden: false, custom: false, order: [], hiddenRows: [], pins: [] },
             { id: "drives", title: "Drives", hidden: false, custom: false, order: [], hiddenRows: [], pins: [] },
             { id: "devices", title: "Devices", hidden: false, custom: false, order: [], hiddenRows: [], pins: [] },
@@ -1444,7 +1448,11 @@ QtObject {
             store.rules = store.defaultRules();
         if (Array.isArray(parsed.games))
             store.games = parsed.games;
+        if (typeof parsed.onboardingSeen === "boolean")
+            store.onboardingSeen = parsed.onboardingSeen;
         store.prefsLoaded = true;
+        if (!store.onboardingSeen && store.onboardingMode === "")
+            store.onboardingMode = "welcome";
 
         // If Component.onCompleted already mounted the default "home" tab before FileView loaded,
         // apply continueLastLocation now so the app reopens in the last visited folder/page,
@@ -1509,7 +1517,8 @@ QtObject {
             smartFolders: store.smartFolders,
             workspaces: store.workspaces,
             rules: store.rules,
-            games: store.games
+            games: store.games,
+            onboardingSeen: store.onboardingSeen
         }, null, 2);
         Quickshell.execDetached([
             "sh", "-c",
@@ -1679,6 +1688,29 @@ QtObject {
             store.setRail(false);
     }
 
+    function openOnboardingWelcome(): void {
+        store.onboardingMode = "welcome";
+    }
+
+    function startOnboardingTour(): void {
+        if (!store.onboardingSeen) {
+            store.onboardingSeen = true;
+            store.savePrefs();
+        }
+        store.onboardingMode = "tour";
+    }
+
+    function dismissOnboarding(returnHome: bool): void {
+        const wasTour = store.onboardingMode === "tour";
+        store.onboardingSeen = true;
+        store.onboardingMode = "";
+        if (store.sideEdit)
+            store.setSideEdit(false);
+        if (wasTour && returnHome)
+            store.navigate("home");
+        store.savePrefs();
+    }
+
     function patchSideGroup(id: string, patch): void {
         const list = store.sidebarGroups ?? [];
         const next = [];
@@ -1725,6 +1757,31 @@ QtObject {
             return;
         const moved = next.splice(fi, 1)[0];
         next.splice(ti, 0, moved);
+        store.sidebarGroups = next;
+        store.scheduleSave();
+    }
+
+    function setSideGroupOrder(orderedIds): void {
+        if (!Array.isArray(orderedIds) || orderedIds.length === 0)
+            return;
+        const cur = (store.sidebarGroups ?? []).slice();
+        const byId = {};
+        for (let i = 0; i < cur.length; i++)
+            byId[String(cur[i].id ?? "")] = cur[i];
+        const next = [];
+        const seen = {};
+        for (let i = 0; i < orderedIds.length; i++) {
+            const id = String(orderedIds[i] ?? "");
+            if (id && byId[id] && !seen[id]) {
+                seen[id] = true;
+                next.push(byId[id]);
+            }
+        }
+        for (let i = 0; i < cur.length; i++) {
+            const id = String(cur[i].id ?? "");
+            if (!seen[id])
+                next.push(cur[i]);
+        }
         store.sidebarGroups = next;
         store.scheduleSave();
     }
@@ -2362,7 +2419,11 @@ QtObject {
         blockLoading: true
         printErrors: false
         onLoaded: store._applyLoadedJson(text())
-        onLoadFailed: store.prefsLoaded = true
+        onLoadFailed: {
+            store.prefsLoaded = true;
+            if (!store.onboardingSeen && store.onboardingMode === "")
+                store.onboardingMode = "welcome";
+        }
     }
 
     property Timer _saveDebounce: Timer {

@@ -612,7 +612,21 @@ FocusScope {
         const label = paths.length > 1
             ? `${String(item.name ?? "")} +${paths.length - 1}`
             : String(item.name ?? "");
-        root.store.startNativeDrag(paths, label, String(root.pane?.id ?? ""), copyMode);
+        const byPath = {};
+        const list = root.entries ?? [];
+        for (let i = 0; i < list.length; i++) {
+            const e = list[i];
+            if (e && e.path)
+                byPath[e.path] = e;
+        }
+        const folderPaths = [];
+        for (let i = 0; i < paths.length; i++) {
+            const p = paths[i];
+            const ent = byPath[p] || (p === item.path ? item : null);
+            if (ent && (ent.isDir || ent.kind === "folder"))
+                folderPaths.push(p);
+        }
+        root.store.startNativeDrag(paths, label, String(root.pane?.id ?? ""), copyMode, folderPaths);
     }
 
     function updateDropHover(winX: real, winY: real): var {

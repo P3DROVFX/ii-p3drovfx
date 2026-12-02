@@ -30,13 +30,33 @@ Item {
 
     readonly property bool isShellApp: root.desktopEntry?.isShellApp === true
     readonly property string shellMaterialIcon: String(root.desktopEntry?.materialIcon ?? "")
+    readonly property bool usesIiIconPack: {
+        const theme = String(Config.options?.appearance?.iconTheme ?? Config.options?.appearance?.icons?.iconTheme ?? "");
+        return theme === "ii-icon-pack";
+    }
+    readonly property bool usesIiPackComposite: root.isShellApp
+        && root.usesIiIconPack
+        && String(root.desktopEntry?.customIiPackLogo ?? "").length > 0
+    readonly property string shellCustomLogo: {
+        if (root.usesIiPackComposite)
+            return String(root.desktopEntry.customIiPackLogo);
+        if (root.usesIiIconPack && String(root.desktopEntry?.customMonoLogo ?? "").length > 0)
+            return String(root.desktopEntry.customMonoLogo);
+        return String(root.desktopEntry?.customLogo ?? "");
+    }
+    readonly property string shellCustomLogoFallback: {
+        if (root.usesIiIconPack && String(root.desktopEntry?.customMonoLogoFallback ?? "").length > 0)
+            return String(root.desktopEntry.customMonoLogoFallback);
+        return String(root.desktopEntry?.customLogoFallback ?? "");
+    }
+    readonly property bool hasShellCustomLogo: root.isShellApp && (root.shellCustomLogo.length > 0 || root.shellCustomLogoFallback.length > 0)
 
     // Match the active ii-icon-pack plate shape when ii-icon-pack is in use;
     // otherwise respect dock.shapeMask (when enabled) or fall back to Circle.
     readonly property string resolvedShellShape: {
         if (Config.options.dock.enableShapeMask)
             return Config.options.dock.shapeMask;
-        const theme = String(Config.options?.appearance?.icons?.iconTheme ?? "");
+        const theme = String(Config.options?.appearance?.iconTheme ?? Config.options?.appearance?.icons?.iconTheme ?? "");
         const usesIiPack = theme === "ii-icon-pack" || theme === "DynamicTheme" || IiIconPack.installed;
         const raw = usesIiPack ? String(Config.options?.appearance?.icons?.iiPack?.shape ?? "").trim().toLowerCase() : "";
         if (!raw)
@@ -117,7 +137,7 @@ Item {
     Loader {
         id: adaptiveBackgroundLoader
         anchors.fill: parent
-        active: Config.options.dock.enableShapeMask || root.isShellApp
+        active: (Config.options.dock.enableShapeMask || root.isShellApp) && !root.usesIiPackComposite
         sourceComponent: MaterialShape {
             anchors.fill: parent
             shapeString: root.isShellApp ? root.resolvedShellShape : Config.options.dock.shapeMask
@@ -128,7 +148,7 @@ Item {
     }
 
     MaterialSymbol {
-        visible: root.isShellApp && root.shellMaterialIcon.length > 0
+        visible: root.isShellApp && !root.hasShellCustomLogo && root.shellMaterialIcon.length > 0
         anchors.centerIn: parent
         text: root.shellMaterialIcon
         iconSize: Math.round(Math.min(root.width, root.height) * 0.54)
@@ -136,6 +156,28 @@ Item {
             ? Appearance.colors.colPrimary
             : Appearance.colors.colOnPrimaryContainer
         opacity: root.iconOpacity
+    }
+
+    Image {
+        id: shellLogoImg
+        visible: root.hasShellCustomLogo
+        anchors.centerIn: parent
+        width: root.usesIiPackComposite ? root.width : Math.round(Math.min(root.width, root.height) * 0.64)
+        height: root.usesIiPackComposite ? root.height : width
+        source: root.hasShellCustomLogo
+            ? (root.shellCustomLogo.length > 0 ? root.shellCustomLogo : root.shellCustomLogoFallback)
+            : ""
+        sourceSize: Qt.size(Math.max(64, Math.ceil(width * root.renderScale)), Math.max(64, Math.ceil(height * root.renderScale)))
+        fillMode: Image.PreserveAspectFit
+        asynchronous: true
+        cache: false
+        smooth: true
+        mipmap: true
+        opacity: root.iconOpacity
+        onStatusChanged: {
+            if (status === Image.Error && root.shellCustomLogoFallback.length > 0 && source.toString() !== root.shellCustomLogoFallback)
+                source = root.shellCustomLogoFallback;
+        }
     }
 
     Item {

@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import Quickshell.Widgets
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -11,8 +12,9 @@ import "../FileManagerFormat.js" as Fmt
 /**
  * Starred / Favorites Bento Block matching Home.tsx:Favorites.
  *
- * Negative-space colored tiles (22px -> 34px hover radius morph) for real
- * store.starredPaths, with clean empty state when nothing is starred yet.
+ * Adaptive colored tiles (compact horizontal rows for 1-3 items, dense 2/3-col grid
+ * for 4-6 items) with image thumbnails, folder icons, and parent location context
+ * to minimize wasted negative space.
  */
 ColumnLayout {
     id: root
@@ -24,24 +26,36 @@ ColumnLayout {
         const paths = (root.store?.starredPaths ?? []).slice(0, 6);
         const out = [];
         const hues = ["primary", "tertiary", "blue", "amber", "violet", "rose"];
+        const imgExts = { jpg: true, jpeg: true, png: true, webp: true, gif: true, avif: true, bmp: true };
         for (let i = 0; i < paths.length; i++) {
             const p = String(paths[i] ?? "");
             if (!p) continue;
             const trimmed = p.replace(/\/+$/, "");
             const sl = trimmed.lastIndexOf("/");
             const name = sl >= 0 ? trimmed.slice(sl + 1) : trimmed;
-            const hasExt = name.indexOf(".") > 0 && !name.startsWith(".");
+            const parPath = sl > 0 ? trimmed.slice(0, sl) : "/";
+            const parParts = parPath.split("/").filter(Boolean);
+            const parentLabel = parParts.length > 0 ? parParts[parParts.length - 1] : "/";
+            const dot = name.lastIndexOf(".");
+            const hasExt = dot > 0 && !name.startsWith(".");
+            const ext = hasExt ? name.slice(dot + 1).toLowerCase() : "";
+            const isImage = hasExt && !!imgExts[ext];
             const custom = root.store?.folderIcons?.[p] ?? null;
             out.push({
                 path: p,
                 name: name,
+                parentLabel: parentLabel,
+                typeLabel: hasExt ? ext.toUpperCase() : Translation.tr("Folder"),
                 isDir: !hasExt,
-                icon: custom?.icon || (hasExt ? "description" : "folder"),
+                isImage: isImage,
+                icon: custom?.icon || (isImage ? "image" : (hasExt ? "description" : "folder")),
                 hue: custom?.hue || hues[i % hues.length]
             });
         }
         return out;
     }
+
+    readonly property bool useHorizontalList: root.starredItems.length > 0 && root.starredItems.length <= 3
 
     spacing: 8
 
@@ -102,12 +116,12 @@ ColumnLayout {
         }
     }
 
-    // Negative-space colored tiles grid
+    // Adaptive colored tiles grid (horizontal rows for 1-3 items, compact grid for 4-6 items)
     GridLayout {
         visible: root.starredItems.length > 0
         Layout.fillWidth: true
         Layout.fillHeight: true
-        columns: root.width > 380 ? 3 : 2
+        columns: root.useHorizontalList ? 1 : (root.width > 380 ? 3 : 2)
         columnSpacing: 8
         rowSpacing: 8
 
@@ -121,7 +135,7 @@ ColumnLayout {
 
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                buttonRadius: favTile.hovered ? 34 : 22
+                buttonRadius: favTile.hovered ? 30 : 22
                 padding: 0
                 colBackground: hTok.container
                 colBackgroundHover: hTok.container
@@ -145,28 +159,153 @@ ColumnLayout {
 
                 contentItem: Item {
                     anchors.fill: parent
-                    ColumnLayout {
+
+                    // Horizontal layout for 1-3 starred items (eliminates vertical void)
+                    RowLayout {
+                        visible: root.useHorizontalList
                         anchors.fill: parent
-                        anchors.margins: 12
-                        spacing: 4
+                        anchors.leftMargin: 14
+                        anchors.rightMargin: 14
+                        anchors.topMargin: 10
+                        anchors.bottomMargin: 10
+                        spacing: 12
+
+                        ClippingRectangle {
+                            Layout.alignment: Qt.AlignVCenter
+                            Layout.preferredWidth: root.starredItems.length === 3 ? 44 : 54
+                            Layout.preferredHeight: Layout.preferredWidth
+                            radius: 16
+                            color: Qt.alpha(favTile.hTok.onContainer, 0.14)
+
+                            Image {
+                                anchors.fill: parent
+                                visible: favTile.modelData.isImage
+                                source: favTile.modelData.isImage ? ("file://" + favTile.modelData.path) : ""
+                                fillMode: Image.PreserveAspectCrop
+                                asynchronous: true
+                                cache: true
+                                autoTransform: true
+                                smooth: true
+                                sourceSize: Qt.size(128, 128)
+                            }
+
+                            MaterialSymbol {
+                                anchors.centerIn: parent
+                                visible: !favTile.modelData.isImage
+                                text: favTile.modelData.icon
+                                iconSize: root.starredItems.length === 3 ? 22 : 26
+                                fill: 1
+                                color: favTile.hTok.onContainer
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.alignment: Qt.AlignVCenter
+                            spacing: 3
+
+                            StyledText {
+                                Layout.fillWidth: true
+                                maximumLineCount: 1
+                                elide: Text.ElideRight
+                                text: favTile.modelData.name
+                                font.pixelSize: 14
+                                font.weight: Font.Bold
+                                font.variableAxes: FileManagerStyle.axesRound
+                                color: favTile.hTok.onContainer
+                            }
+
+                            StyledText {
+                                Layout.fillWidth: true
+                                maximumLineCount: 1
+                                elide: Text.ElideRight
+                                text: `${favTile.modelData.typeLabel} · ${favTile.modelData.parentLabel}`
+                                font.pixelSize: 12
+                                font.weight: Font.Medium
+                                opacity: 0.78
+                                color: favTile.hTok.onContainer
+                            }
+                        }
 
                         MaterialSymbol {
-                            text: favTile.modelData.icon
-                            iconSize: 24
-                            fill: 1
+                            Layout.alignment: Qt.AlignVCenter
+                            text: "chevron_right"
+                            iconSize: 18
+                            opacity: 0.65
                             color: favTile.hTok.onContainer
+                        }
+                    }
+
+                    // Compact tile layout for 4-6 starred items
+                    ColumnLayout {
+                        visible: !root.useHorizontalList
+                        anchors.fill: parent
+                        anchors.margins: 11
+                        spacing: 4
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            ClippingRectangle {
+                                Layout.preferredWidth: 34
+                                Layout.preferredHeight: 34
+                                radius: 11
+                                color: Qt.alpha(favTile.hTok.onContainer, 0.14)
+
+                                Image {
+                                    anchors.fill: parent
+                                    visible: favTile.modelData.isImage
+                                    source: favTile.modelData.isImage ? ("file://" + favTile.modelData.path) : ""
+                                    fillMode: Image.PreserveAspectCrop
+                                    asynchronous: true
+                                    cache: true
+                                    autoTransform: true
+                                    smooth: true
+                                    sourceSize: Qt.size(128, 128)
+                                }
+
+                                MaterialSymbol {
+                                    anchors.centerIn: parent
+                                    visible: !favTile.modelData.isImage
+                                    text: favTile.modelData.icon
+                                    iconSize: 19
+                                    fill: 1
+                                    color: favTile.hTok.onContainer
+                                }
+                            }
+
+                            Item { Layout.fillWidth: true }
+
+                            StyledText {
+                                text: favTile.modelData.typeLabel
+                                font.pixelSize: 10
+                                font.weight: Font.Bold
+                                font.variableAxes: FileManagerStyle.axesCondensed
+                                opacity: 0.70
+                                color: favTile.hTok.onContainer
+                            }
                         }
 
                         Item { Layout.fillHeight: true }
 
                         StyledText {
                             Layout.fillWidth: true
-                            maximumLineCount: 2
-                            wrapMode: Text.WrapAnywhere
+                            maximumLineCount: 1
                             elide: Text.ElideRight
                             text: favTile.modelData.name
-                            font.pixelSize: 12
+                            font.pixelSize: 13
                             font.weight: Font.Bold
+                            color: favTile.hTok.onContainer
+                        }
+
+                        StyledText {
+                            Layout.fillWidth: true
+                            maximumLineCount: 1
+                            elide: Text.ElideRight
+                            text: favTile.modelData.parentLabel
+                            font.pixelSize: 11
+                            opacity: 0.72
                             color: favTile.hTok.onContainer
                         }
                     }

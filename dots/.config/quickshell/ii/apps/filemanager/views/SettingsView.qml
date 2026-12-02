@@ -345,7 +345,7 @@ Item {
                 }
 
                 SettingsRow {
-                    position: "bottom"
+                    position: "middle"
                     icon: "view_quilt"
                     title: Translation.tr("Remember view & sort per folder")
                     subtitle: Translation.tr("Each folder keeps its own grid/list mode, sort order, and item size")
@@ -356,6 +356,47 @@ Item {
                         onClicked: {
                             root.store.rememberFolderView = checked;
                             root.store.scheduleSave();
+                        }
+                    }
+                }
+
+                SettingsRow {
+                    position: "bottom"
+                    icon: "explore"
+                    accentIcon: true
+                    title: Translation.tr("Welcome popup & guided tour")
+                    subtitle: Translation.tr("Turn on to show the first-run welcome card right now and on next launch")
+
+                    RowLayout {
+                        Layout.alignment: Qt.AlignVCenter
+                        spacing: 10
+
+                        RippleButtonWithIcon {
+                            implicitHeight: 34
+                            buttonRadius: Appearance.rounding.full
+                            colBackground: FileManagerStyle.colSecondaryContainer
+                            colBackgroundHover: FileManagerStyle.colSecondaryContainerHover
+                            colRipple: FileManagerStyle.colSecondaryContainerActive
+                            colText: FileManagerStyle.colOnSecondaryContainer
+                            materialIcon: "play_arrow"
+                            mainText: Translation.tr("Start tour")
+                            textPixelSize: 12
+                            iconPixelSize: 16
+                            onClicked: root.store.startOnboardingTour()
+                        }
+
+                        StyledSwitch {
+                            Layout.alignment: Qt.AlignVCenter
+                            checked: !root.store.onboardingSeen || root.store.onboardingMode !== ""
+                            onClicked: {
+                                if (checked) {
+                                    root.store.onboardingSeen = false;
+                                    root.store.savePrefs();
+                                    root.store.openOnboardingWelcome();
+                                } else {
+                                    root.store.dismissOnboarding(false);
+                                }
+                            }
                         }
                     }
                 }

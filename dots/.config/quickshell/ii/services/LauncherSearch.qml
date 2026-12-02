@@ -3870,14 +3870,17 @@ Singleton {
                     continue;
                 if (!root.shellActionMatches(action, shellActionQuery))
                     continue;
+                const useIiMono = String(Config.options?.appearance?.iconTheme ?? "") === "ii-icon-pack" && Boolean(action.customMonoLogo);
+                const resolvedShellLogo = useIiMono ? action.customMonoLogo : (action.customLogo || "");
                 result.push(resultComp.createObject(null, {
                     key: "shell:" + action.id,
                     id: "shell:" + action.id,
                     name: Translation.tr(action.name),
                     type: action.app ? Translation.tr("App") : Translation.tr("Shell"),
                     comment: action.app ? Translation.tr("Shell app") : Translation.tr(action.category),
-                    iconName: action.icon,
-                    iconType: LauncherSearchResult.IconType.Material,
+                    iconName: resolvedShellLogo ? resolvedShellLogo : action.icon,
+                    fallbackIconName: action.icon,
+                    iconType: resolvedShellLogo ? LauncherSearchResult.IconType.Image : LauncherSearchResult.IconType.Material,
                     verb: Translation.tr("Open"),
                     controlKind: action.id === "barToggle" ? "switch" : "",
                     controlValue: action.id === "barToggle" ? GlobalStates.barOpen : null,

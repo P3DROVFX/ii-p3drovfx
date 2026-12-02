@@ -41,12 +41,14 @@ RippleButton {
     property bool isPinRow: false
     property bool canMoveUp: false
     property bool canMoveDown: false
+    property string editIconTooltip: "Change icon"
 
     signal triggered()
     signal trailingClicked()
     signal editToggleHide()
     signal editUnpin()
     signal editMove(int delta)
+    signal editIconClicked()
     signal contextMenuRequested(real x, real y)
 
     readonly property bool isHot: root.current || root.down || root.dragOver
@@ -130,14 +132,18 @@ RippleButton {
                         ? Qt.alpha(Appearance.colors.colOnPrimary, 0.14)
                         : (root.dragOver
                             ? Qt.alpha(Appearance.colors.colOnTertiaryContainer, 0.14)
-                            : Appearance.colors.colLayer1)
+                            : ((root.editing && root.isPinRow)
+                                ? Appearance.colors.colSecondaryContainer
+                                : Appearance.colors.colLayer1))
 
                     MaterialSymbol {
                         anchors.centerIn: parent
                         text: root.dragOver ? "download" : root.symbol
                         iconSize: 18
                         fill: 1
-                        color: root.fgColor
+                        color: (!root.current && !root.dragOver && root.editing && root.isPinRow)
+                            ? Appearance.colors.colOnSecondaryContainer
+                            : root.fgColor
                     }
                 }
 
@@ -259,6 +265,27 @@ RippleButton {
                 opacity: 0.65
                 color: root.fgColor
             }
+        }
+    }
+
+    // Clickable icon-change overlay for pinned folders in edit mode (z: 10 above RippleButton)
+    RippleButton {
+        visible: !root.collapsed && root.editing && root.isPinRow
+        x: 7
+        anchors.verticalCenter: parent.verticalCenter
+        z: 10
+        implicitWidth: 32
+        implicitHeight: 32
+        width: 32
+        height: 32
+        buttonRadius: 16
+        padding: 0
+        colBackground: "transparent"
+        colBackgroundHover: Qt.alpha(root.current ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSecondaryContainer, 0.16)
+        onClicked: root.editIconClicked()
+
+        StyledToolTip {
+            text: root.editIconTooltip
         }
     }
 

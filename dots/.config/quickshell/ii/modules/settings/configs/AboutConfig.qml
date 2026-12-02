@@ -65,6 +65,39 @@ Item {
     // without probing the heavyweight Ai singleton just by opening Settings.
     property bool manualSummaryRequested: false
 
+    // Dynamic File Manager launch banner generated from the live shell palette
+    property int fmBannerRev: 0
+    readonly property string fmBrandingScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/filemanager/render_branding.py`
+    readonly property string fmGeneratedBannerPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/filemanager-launch-banner.png`
+    readonly property string fmFallbackBannerPath: Quickshell.shellPath("assets/banners/filemanager-launch-banner.png")
+
+    function refreshFileManagerBanner() {
+        if (!fmBannerProc.running)
+            fmBannerProc.running = true;
+    }
+
+    Timer {
+        id: fmBannerDebounce
+        interval: 350
+        repeat: false
+        onTriggered: root.refreshFileManagerBanner()
+    }
+
+    Connections {
+        target: Appearance.colors
+        function onColPrimaryChanged() { fmBannerDebounce.restart(); }
+    }
+
+    Process {
+        id: fmBannerProc
+        running: true
+        command: ["python3", root.fmBrandingScript]
+        onExited: (code, status) => {
+            if (code === 0)
+                root.fmBannerRev += 1;
+        }
+    }
+
     function confirm(kind, target, label) {
         root.pendingKind = kind;
         root.pendingTarget = target;
@@ -681,6 +714,43 @@ Item {
                     truncated: root.hasUpdate && ShellUpdates.commitsTruncated
                     rowColor: Appearance.colors.colLayer1
                     rowHoverColor: Appearance.colors.colLayer1Hover
+                }
+            }
+        }
+
+        // ── New App Launch Banner: File Manager (script-generated, live palette) ──
+        ClippingRectangle {
+            id: fmLaunchBannerCard
+            Layout.fillWidth: true
+            implicitHeight: Math.max(196, Math.min(340, Math.round(width * 780 / 1920)))
+            radius: Appearance.rounding.large
+            color: Appearance.colors.colLayer1
+
+            Image {
+                id: fmLaunchBannerImg
+                anchors.fill: parent
+                source: `file://${root.fmGeneratedBannerPath}?r=${root.fmBannerRev}`
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                cache: false
+                smooth: true
+                mipmap: true
+                onStatusChanged: {
+                    if (status === Image.Error && source.toString().indexOf(root.fmFallbackBannerPath) < 0)
+                        source = `file://${root.fmFallbackBannerPath}`;
+                }
+            }
+
+            RippleButton {
+                anchors.fill: parent
+                buttonRadius: fmLaunchBannerCard.radius
+                colBackground: "transparent"
+                colBackgroundHover: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.08)
+                colRipple: ColorUtils.applyAlpha(Appearance.colors.colPrimary, 0.18)
+                onClicked: GlobalStates.openFileManagerApp("")
+
+                StyledToolTip {
+                    text: Translation.tr("Launch the standalone File Manager app")
                 }
             }
         }

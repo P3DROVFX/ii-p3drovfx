@@ -407,13 +407,14 @@ ClippingRectangle {
             readonly property var c: FileManagerStyle.hueTokens(hues[Math.abs(root.seed) % 5])
             readonly property string plat: Fmt.romPlatform(root.fileName)
             readonly property string labelTitle: Fmt.baseName(root.fileName).split(" ").slice(0, 3).join(" ")
+            readonly property real minDim: Math.min(width, height)
 
             color: c.container
 
             Rectangle {
                 anchors.centerIn: parent
-                width: Math.round(parent.width * 0.56)
-                height: Math.round(width * 1.25)
+                height: Math.round(parent.minDim * 0.76)
+                width: Math.round(height / 1.25)
                 topLeftRadius: Math.round(width * 0.10)
                 topRightRadius: Math.round(width * 0.10)
                 bottomLeftRadius: Math.round(width * 0.14)
@@ -530,17 +531,17 @@ ClippingRectangle {
         id: compModel
         Rectangle {
             color: FileManagerStyle.colBlueContainer
+            clip: true
 
+            // Uniform-aspect horizon grid covering the container
             Shape {
+                anchors.centerIn: parent
                 width: 100
                 height: 100
                 preferredRendererType: Shape.CurveRenderer
-                transform: Scale {
-                    xScale: parent.width / 100.0
-                    yScale: parent.height / 100.0
-                }
+                scale: Math.max(parent.width, parent.height) / 100.0
+                transformOrigin: Item.Center
 
-                // Horizon grid
                 ShapePath {
                     strokeColor: Qt.rgba(0.66, 0.78, 1.0, 0.16)
                     strokeWidth: 0.7
@@ -549,6 +550,17 @@ ClippingRectangle {
                         path: "M0 70 H100 M0 75 H100 M0 80 H100 M0 85 H100 M0 90 H100 M0 95 H100 M50 70 L0 100 M50 70 L20 100 M50 70 L35 100 M50 70 L50 100 M50 70 L65 100 M50 70 L80 100 M50 70 L100 100"
                     }
                 }
+            }
+
+            // Strict 1:1 isometric cube
+            Shape {
+                anchors.centerIn: parent
+                width: 100
+                height: 100
+                preferredRendererType: Shape.CurveRenderer
+                scale: Math.min(parent.width, parent.height) / 100.0
+                transformOrigin: Item.Center
+
                 // Top face
                 ShapePath {
                     strokeWidth: -1
@@ -672,9 +684,10 @@ ClippingRectangle {
             color: root.hue.container
 
             ClippingRectangle {
+                readonly property real minDim: Math.min(parent.width, parent.height)
                 anchors.centerIn: parent
-                width: Math.round(parent.width * 0.64)
-                height: Math.round(parent.height * 0.72)
+                width: Math.round(minDim * 0.68)
+                height: Math.round(minDim * 0.76)
                 radius: Math.round(width * 0.18)
                 color: "#f3efe8"
 
@@ -742,13 +755,14 @@ ClippingRectangle {
             color: root.hue.container
 
             Column {
+                readonly property real minDim: Math.min(parent.width, parent.height)
                 anchors.centerIn: parent
                 width: parent.width * 0.78
-                spacing: Math.max(4, Math.round(parent.height * 0.06))
+                spacing: Math.max(4, Math.round(minDim * 0.06))
 
                 Rectangle {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    width: Math.max(32, Math.round(root.width * 0.40))
+                    width: Math.max(32, Math.round(parent.minDim * 0.40))
                     height: width
                     radius: width / 2
                     color: root.hue.onContainer
@@ -774,13 +788,13 @@ ClippingRectangle {
 
                 Row {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: Math.max(4, Math.round(root.width * 0.04))
+                    spacing: Math.max(4, Math.round(parent.minDim * 0.05))
 
                     Repeater {
                         model: ["call", "mail", "chat"]
                         delegate: Rectangle {
                             required property string modelData
-                            width: Math.max(16, Math.round(root.width * 0.14))
+                            width: Math.max(16, Math.round(Math.min(root.width, root.height) * 0.15))
                             height: width
                             radius: width / 2
                             color: Qt.alpha(root.hue.onContainer, 0.16)
@@ -811,7 +825,7 @@ ClippingRectangle {
                 width: 60
                 height: 70
                 preferredRendererType: Shape.CurveRenderer
-                scale: (parent.width * 0.44) / 60.0
+                scale: (Math.min(parent.width, parent.height) * 0.44) / 60.0
                 transformOrigin: Item.Center
 
                 // Tier 3 (bottom)
@@ -925,16 +939,14 @@ ClippingRectangle {
 
             color: root.hue.container
 
-            // Concentric radial rings via lightweight vector Shape
+            // Concentric radial rings via lightweight vector Shape (strict 1:1 circles)
             Shape {
                 anchors.centerIn: parent
                 width: 100
                 height: 100
                 preferredRendererType: Shape.CurveRenderer
-                transform: Scale {
-                    xScale: parent.width / 100.0
-                    yScale: parent.height / 100.0
-                }
+                scale: Math.max(parent.width, parent.height) / 100.0
+                transformOrigin: Item.Center
 
                 ShapePath {
                     strokeColor: Qt.alpha(root.hue.onContainer, 0.14)
@@ -1050,22 +1062,22 @@ ClippingRectangle {
         }
     }
 
-    // 7.12 Vector Graphic (Checkerboard + Bezier handles)
+    // 7.12 Vector Graphic (Checkerboard + Bezier handles, strict 1:1 aspect ratio)
     Component {
         id: compVector
         Rectangle {
             color: "#f2f0f7"
+            clip: true
 
+            // Uniform 1:1 checkerboard squares filling the container
             Shape {
+                anchors.centerIn: parent
                 width: 100
                 height: 100
                 preferredRendererType: Shape.CurveRenderer
-                transform: Scale {
-                    xScale: parent.width / 100.0
-                    yScale: parent.height / 100.0
-                }
+                scale: Math.max(parent.width, parent.height) / 100.0
+                transformOrigin: Item.Center
 
-                // Subtle checkerboard squares
                 ShapePath {
                     strokeWidth: -1
                     fillColor: "#e4e0ee"
@@ -1073,6 +1085,17 @@ ClippingRectangle {
                         path: "M0 0h12.5v12.5H0ZM25 0h12.5v12.5H25ZM50 0h12.5v12.5H50ZM75 0h12.5v12.5H75ZM12.5 12.5H25V25H12.5ZM37.5 12.5H50V25H37.5ZM62.5 12.5H75V25H62.5ZM87.5 12.5H100V25H87.5ZM0 25h12.5v12.5H0ZM25 25h12.5v12.5H25ZM50 25h12.5v12.5H50ZM75 25h12.5v12.5H75ZM12.5 37.5H25V50H12.5ZM37.5 37.5H50V50H37.5ZM62.5 37.5H75V50H62.5ZM87.5 37.5H100V50H87.5ZM0 50h12.5v12.5H0ZM25 50h12.5v12.5H25ZM50 50h12.5v12.5H50ZM75 50h12.5v12.5H75ZM12.5 62.5H25V75H12.5ZM37.5 62.5H50V75H37.5ZM62.5 62.5H75V75H62.5ZM87.5 62.5H100V75H87.5ZM0 75h12.5v12.5H0ZM25 75h12.5v12.5H25ZM50 75h12.5v12.5H50ZM75 75h12.5v12.5H75ZM12.5 87.5H25V100H12.5ZM37.5 87.5H50V100H37.5ZM62.5 87.5H75V100H62.5ZM87.5 87.5H100V100H87.5Z"
                     }
                 }
+            }
+
+            // Strict 1:1 Bezier curve + tangent handles + anchor squares + handle circles
+            Shape {
+                anchors.centerIn: parent
+                width: 100
+                height: 100
+                preferredRendererType: Shape.CurveRenderer
+                scale: Math.min(parent.width, parent.height) / 100.0
+                transformOrigin: Item.Center
+
                 // Tangent handle lines
                 ShapePath {
                     strokeColor: "#8a7bc8"
