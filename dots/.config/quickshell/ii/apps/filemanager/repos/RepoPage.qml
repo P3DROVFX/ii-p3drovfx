@@ -351,7 +351,7 @@ Item {
                 implicitWidth: 40; implicitHeight: 40; buttonRadius: 20; padding: 0
                 colBackground: "transparent"; colBackgroundHover: FileManagerStyle.colLayer2Hover
                 onClicked: {
-                    Quickshell.execDetached(["sh", "-c", `cd "$1" && \${TERMINAL:-kitty} &`, "_", root.r.folder]);
+                    FileManagerService.openInTerminal(root.r.folder);
                     root.store.showToast(Translation.tr("Terminal opened at %1").arg(root.r.name), "terminal", "", null);
                 }
                 contentItem: MaterialSymbol { anchors.centerIn: parent; text: "terminal"; iconSize: 20; color: FileManagerStyle.colOnSurface }

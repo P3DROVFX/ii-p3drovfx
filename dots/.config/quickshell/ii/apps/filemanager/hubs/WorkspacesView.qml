@@ -99,11 +99,7 @@ Item {
             dir = obj.isDir ? obj.path : obj.parent;
             break;
         }
-        Quickshell.execDetached([
-            "sh", "-c",
-            "for t in kitty alacritty foot wezterm ghostty konsole gnome-terminal xterm; do command -v $t >/dev/null && exec $t --working-directory \"$1\" 2>/dev/null || (command -v $t >/dev/null && cd \"$1\" && exec $t); done",
-            "sh", dir
-        ]);
+        FileManagerService.openInTerminal(dir);
         root.store.showToast(Translation.tr("Opened terminal in %1").arg(dir.split("/").pop() || dir), "terminal", "", null);
     }
 

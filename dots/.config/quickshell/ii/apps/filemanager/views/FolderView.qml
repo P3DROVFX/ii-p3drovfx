@@ -1487,8 +1487,11 @@ FocusScope {
                 actionIcon: root.isPermissionDenied ? "admin_panel_settings" : "create_new_folder"
                 onActionTriggered: {
                     if (root.isPermissionDenied) {
-                        Quickshell.execDetached(["sh", "-c", "pkexec sh -c 'ls -la \"$1\"' _ \"$1\" || true", "sh", root.loc]);
-                        root.store.showToast(Translation.tr("Elevated check requested via Polkit"), "admin_panel_settings", "", null);
+                        FileManagerService.openTerminalWithCommand(
+                            FileUtils.trimFileProtocol(Directories.home),
+                            `pkexec sh -c 'cd "$1" && exec "\${SHELL:-/bin/sh}"' _ '${root.loc.replace(/'/g, "'\\''")}'`
+                        );
+                        root.store.showToast(Translation.tr("Elevated terminal requested via Polkit"), "admin_panel_settings", "", null);
                     } else {
                         root.createNewFolder();
                     }

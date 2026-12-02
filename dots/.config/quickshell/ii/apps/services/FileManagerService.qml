@@ -742,8 +742,10 @@ Singleton {
     }
 
     function openRcloneConfigTerminal(): void {
-        const term = String(Config.options?.apps?.terminal ?? "kitty");
-        Quickshell.execDetached(["bash", "-lc", `${term} -e bash -lc 'rclone config; echo ""; read -p "Press Enter to close..."'`]);
+        root.openTerminalWithCommand(
+            FileUtils.trimFileProtocol(Directories.home),
+            'rclone config; echo ""; read -p "Press Enter to close..."'
+        );
     }
 
     function _runExtraOp(pyCode: string, args, cb): void {
@@ -1156,15 +1158,87 @@ Singleton {
         Quickshell.execDetached(["xdg-open", p]);
     }
 
-    function openInTerminal(dirPath: string): void {
-        const dir = String(dirPath ?? "").trim() || FileUtils.trimFileProtocol(Directories.home);
-        const term = String(Config.options?.apps?.terminal ?? "foot").trim() || "foot";
-        Quickshell.execDetached(["sh", "-c", 'cd "$1" && exec "$2"', "sh", dir, term]);
+    function _resolvedTerminalCmd(): string {
+        const cfg = String(Config.options?.apps?.terminal ?? "").trim();
+        if (cfg.length > 0)
+            return cfg;
+        const envTerm = String(Quickshell.env("TERMINAL") ?? "").trim();
+        if (envTerm.length > 0)
+            return envTerm;
+        return "kitty -1";
     }
 
-    function openTerminalWithCommand(command: string): void {
-        const term = String(Config.options?.apps?.terminal ?? "foot").trim() || "foot";
-        Quickshell.execDetached(["sh", "-c", 'exec "$1" sh -c "$2"', "sh", term, String(command ?? "")]);
+    function openInTerminal(dirPath: string): void {
+        const raw = String(dirPath ?? "").trim() || FileUtils.trimFileProtocol(Directories.home);
+        const term = root._resolvedTerminalCmd();
+        // Split configured terminal command safely (e.g. "kitty -1" has arguments, so
+        // `exec "$term"` would look for a binary literally named "kitty -1").
+        // For kitty, pass `--directory "$DIR"` so single-instance (`kitty -1`) always
+        // opens in the requested folder.
+        const script =
+            'DIR="$1"; TERM_CMD="$2"; ' +
+            'if [ -n "$DIR" ] && [ ! -d "$DIR" ]; then DIR="$(dirname -- "$DIR")"; fi; ' +
+            'if [ ! -d "$DIR" ]; then DIR="$HOME"; fi; ' +
+            'cd -- "$DIR" || exit 1; ' +
+            'read -r -a PARTS <<< "$TERM_CMD"; ' +
+            'BIN="${PARTS[0]}"; ' +
+            'if [ -n "$BIN" ] && command -v "$BIN" >/dev/null 2>&1; then ' +
+            '  case "$(basename -- "$BIN")" in ' +
+            '    kitty) exec "${PARTS[@]}" --directory "$DIR" ;; ' +
+            '    alacritty) exec "${PARTS[@]}" --working-directory "$DIR" ;; ' +
+            '    foot) exec "${PARTS[@]}" --working-directory="$DIR" ;; ' +
+            '    wezterm) exec "${PARTS[@]}" start --cwd "$DIR" ;; ' +
+            '    ghostty) exec "${PARTS[@]}" --working-directory="$DIR" ;; ' +
+            '    konsole) exec "${PARTS[@]}" --workdir "$DIR" ;; ' +
+            '    *) exec "${PARTS[@]}" ;; ' +
+            '  esac; ' +
+            'fi; ' +
+            'for t in kitty alacritty foot wezterm ghostty konsole gnome-terminal xterm; do ' +
+            '  if command -v "$t" >/dev/null 2>&1; then ' +
+            '    case "$t" in ' +
+            '      kitty) exec kitty -1 --directory "$DIR" ;; ' +
+            '      *) exec "$t" ;; ' +
+            '    esac; ' +
+            '  fi; ' +
+            'done';
+        Quickshell.execDetached(["bash", "-c", script, "bash", raw, term]);
+    }
+
+    // Alias used by SelectionBar.qml and older callers
+    function openTerminal(dirPath: string): void {
+        root.openInTerminal(dirPath);
+    }
+
+    // Supports both openTerminalWithCommand(cmd) and openTerminalWithCommand(dirPath, cmd)
+    function openTerminalWithCommand(arg1: string, arg2): void {
+        const hasTwo = (arg2 !== undefined && arg2 !== null && String(arg2).length > 0);
+        const rawDir = hasTwo ? String(arg1 ?? "").trim() : FileUtils.trimFileProtocol(Directories.home);
+        const cmdStr = hasTwo ? String(arg2 ?? "") : String(arg1 ?? "");
+        const term = root._resolvedTerminalCmd();
+        const script =
+            'DIR="$1"; TERM_CMD="$2"; CMD="$3"; ' +
+            'if [ -n "$DIR" ] && [ ! -d "$DIR" ]; then DIR="$(dirname -- "$DIR")"; fi; ' +
+            'if [ ! -d "$DIR" ]; then DIR="$HOME"; fi; ' +
+            'cd -- "$DIR" || exit 1; ' +
+            'read -r -a PARTS <<< "$TERM_CMD"; ' +
+            'BIN="${PARTS[0]}"; ' +
+            'if [ -n "$BIN" ] && command -v "$BIN" >/dev/null 2>&1; then ' +
+            '  case "$(basename -- "$BIN")" in ' +
+            '    kitty) exec "${PARTS[@]}" --directory "$DIR" bash -lc "$CMD" ;; ' +
+            '    wezterm) exec "${PARTS[@]}" start --cwd "$DIR" -- bash -lc "$CMD" ;; ' +
+            '    foot) exec "${PARTS[@]}" --working-directory="$DIR" bash -lc "$CMD" ;; ' +
+            '    alacritty) exec "${PARTS[@]}" --working-directory "$DIR" -e bash -lc "$CMD" ;; ' +
+            '    ghostty) exec "${PARTS[@]}" --working-directory="$DIR" -e bash -lc "$CMD" ;; ' +
+            '    konsole) exec "${PARTS[@]}" --workdir "$DIR" -e bash -lc "$CMD" ;; ' +
+            '    *) exec "${PARTS[@]}" -e bash -lc "$CMD" ;; ' +
+            '  esac; ' +
+            'fi; ' +
+            'for t in kitty alacritty foot wezterm ghostty konsole gnome-terminal xterm; do ' +
+            '  if command -v "$t" >/dev/null 2>&1; then ' +
+            '    exec "$t" -e bash -lc "$CMD"; ' +
+            '  fi; ' +
+            'done';
+        Quickshell.execDetached(["bash", "-c", script, "bash", rawDir, term, cmdStr]);
     }
 
     // ── Processes (one-shot only, 0 idle children) ──────────────────────

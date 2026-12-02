@@ -262,11 +262,7 @@ ApplicationWindow {
         onActivated: {
             const loc = store.currentLocation();
             const dir = (loc && loc.startsWith("/")) ? loc : (FileManagerService.homeDir || "/home");
-            Quickshell.execDetached([
-                "sh", "-c",
-                "for t in kitty alacritty foot wezterm ghostty konsole gnome-terminal xterm; do command -v $t >/dev/null && exec $t --working-directory \"$1\" 2>/dev/null || (command -v $t >/dev/null && cd \"$1\" && exec $t); done",
-                "sh", dir
-            ]);
+            FileManagerService.openInTerminal(dir);
             store.showToast(Translation.tr("Opened terminal"), "terminal", "", null);
         }
     }

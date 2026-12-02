@@ -282,37 +282,61 @@ Item {
 
                     RippleButton {
                         implicitHeight: 42
-                        implicitWidth: dismissLabel.implicitWidth + 32
+                        implicitWidth: dismissLabel.implicitWidth + 36
+                        padding: 0
                         buttonRadius: Appearance.rounding.full
                         colBackground: FileManagerStyle.colSecondaryContainer
                         colBackgroundHover: Appearance.colors.colSecondaryContainerHover
                         colRipple: Appearance.colors.colSecondaryContainerActive
                         onClicked: root.store.dismissOnboarding(false)
 
-                        contentItem: StyledText {
-                            id: dismissLabel
-                            anchors.centerIn: parent
-                            text: Translation.tr("Dismiss")
-                            font.pixelSize: Appearance.font.pixelSize.small
-                            font.weight: Font.DemiBold
-                            color: FileManagerStyle.colOnSecondaryContainer
+                        contentItem: Item {
+                            StyledText {
+                                id: dismissLabel
+                                anchors.centerIn: parent
+                                text: Translation.tr("Dismiss")
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                font.pixelSize: Appearance.font.pixelSize.small
+                                font.weight: Font.DemiBold
+                                color: FileManagerStyle.colOnSecondaryContainer
+                            }
                         }
                     }
 
-                    RippleButtonWithIcon {
+                    RippleButton {
                         implicitHeight: 42
-                        centerContent: true
-                        materialIcon: "explore"
-                        mainText: Translation.tr("Guide me")
-                        textPixelSize: Appearance.font.pixelSize.small
-                        iconPixelSize: Appearance.font.pixelSize.normal
+                        implicitWidth: guideRow.implicitWidth + 36
+                        padding: 0
                         buttonRadius: Appearance.rounding.full
-                        colText: FileManagerStyle.colOnPrimary
                         colBackground: FileManagerStyle.colPrimary
                         colBackgroundHover: Appearance.colors.colPrimaryHover
                         colBackgroundActive: Appearance.colors.colPrimaryActive
                         colRipple: Appearance.colors.colPrimaryActive
                         onClicked: root.store.startOnboardingTour()
+
+                        contentItem: Item {
+                            RowLayout {
+                                id: guideRow
+                                anchors.centerIn: parent
+                                spacing: 7
+
+                                MaterialSymbol {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    text: "explore"
+                                    iconSize: Appearance.font.pixelSize.normal
+                                    color: FileManagerStyle.colOnPrimary
+                                }
+
+                                StyledText {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    text: Translation.tr("Guide me")
+                                    font.pixelSize: Appearance.font.pixelSize.small
+                                    font.weight: Font.DemiBold
+                                    color: FileManagerStyle.colOnPrimary
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -483,7 +507,8 @@ Item {
 
                         RippleButton {
                             implicitHeight: 36
-                            implicitWidth: skipTourLabel.implicitWidth + 24
+                            implicitWidth: skipTourLabel.implicitWidth + 28
+                            padding: 0
                             buttonRadius: Appearance.rounding.full
                             colBackground: ColorUtils.transparentize(FileManagerStyle.colPrimaryContainer, 1)
                             colBackgroundHover: Appearance.colors.colPrimaryContainerHover
@@ -491,13 +516,17 @@ Item {
                             colRipple: Appearance.colors.colPrimaryContainerActive
                             onClicked: root.store.dismissOnboarding(true)
 
-                            contentItem: StyledText {
-                                id: skipTourLabel
-                                anchors.centerIn: parent
-                                text: Translation.tr("Skip tour")
-                                color: FileManagerStyle.colOnPrimaryContainer
-                                font.pixelSize: Appearance.font.pixelSize.small
-                                font.weight: Font.DemiBold
+                            contentItem: Item {
+                                StyledText {
+                                    id: skipTourLabel
+                                    anchors.centerIn: parent
+                                    text: Translation.tr("Skip tour")
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    color: FileManagerStyle.colOnPrimaryContainer
+                                    font.pixelSize: Appearance.font.pixelSize.small
+                                    font.weight: Font.DemiBold
+                                }
                             }
                         }
 
@@ -506,38 +535,70 @@ Item {
                         RippleButton {
                             visible: root.step > 0
                             implicitHeight: 36
-                            implicitWidth: backTourLabel.implicitWidth + 24
+                            implicitWidth: backTourLabel.implicitWidth + 28
+                            padding: 0
                             buttonRadius: Appearance.rounding.full
                             colBackground: ColorUtils.applyAlpha(FileManagerStyle.colOnPrimaryContainer, 0.10)
                             colBackgroundHover: ColorUtils.applyAlpha(FileManagerStyle.colOnPrimaryContainer, 0.18)
                             colRipple: ColorUtils.applyAlpha(FileManagerStyle.colOnPrimaryContainer, 0.24)
                             onClicked: root.prevStep()
 
-                            contentItem: StyledText {
-                                id: backTourLabel
-                                anchors.centerIn: parent
-                                text: Translation.tr("Back")
-                                color: FileManagerStyle.colOnPrimaryContainer
-                                font.pixelSize: Appearance.font.pixelSize.small
-                                font.weight: Font.DemiBold
+                            contentItem: Item {
+                                StyledText {
+                                    id: backTourLabel
+                                    anchors.centerIn: parent
+                                    text: Translation.tr("Back")
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    color: FileManagerStyle.colOnPrimaryContainer
+                                    font.pixelSize: Appearance.font.pixelSize.small
+                                    font.weight: Font.DemiBold
+                                }
                             }
                         }
 
-                        RippleButtonWithIcon {
+                        RippleButton {
                             implicitHeight: 36
-                            centerContent: true
-                            iconOnRight: !root.onLastStep
-                            materialIcon: root.onLastStep ? "check" : "arrow_forward"
-                            mainText: root.onLastStep ? Translation.tr("Got it") : Translation.tr("Next")
-                            textPixelSize: Appearance.font.pixelSize.small
-                            iconPixelSize: Appearance.font.pixelSize.normal
+                            implicitWidth: nextTourRow.implicitWidth + 28
+                            padding: 0
                             buttonRadius: Appearance.rounding.full
-                            colText: FileManagerStyle.colOnPrimary
                             colBackground: FileManagerStyle.colPrimary
                             colBackgroundHover: Appearance.colors.colPrimaryHover
                             colBackgroundActive: Appearance.colors.colPrimaryActive
                             colRipple: Appearance.colors.colPrimaryActive
                             onClicked: root.nextStep()
+
+                            contentItem: Item {
+                                RowLayout {
+                                    id: nextTourRow
+                                    anchors.centerIn: parent
+                                    spacing: 6
+
+                                    MaterialSymbol {
+                                        visible: root.onLastStep
+                                        Layout.alignment: Qt.AlignVCenter
+                                        text: "check"
+                                        iconSize: Appearance.font.pixelSize.normal
+                                        color: FileManagerStyle.colOnPrimary
+                                    }
+
+                                    StyledText {
+                                        Layout.alignment: Qt.AlignVCenter
+                                        text: root.onLastStep ? Translation.tr("Got it") : Translation.tr("Next")
+                                        font.pixelSize: Appearance.font.pixelSize.small
+                                        font.weight: Font.DemiBold
+                                        color: FileManagerStyle.colOnPrimary
+                                    }
+
+                                    MaterialSymbol {
+                                        visible: !root.onLastStep
+                                        Layout.alignment: Qt.AlignVCenter
+                                        text: "arrow_forward"
+                                        iconSize: Appearance.font.pixelSize.normal
+                                        color: FileManagerStyle.colOnPrimary
+                                    }
+                                }
+                            }
                         }
                     }
                 }
