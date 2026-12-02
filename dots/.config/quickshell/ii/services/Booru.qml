@@ -20,6 +20,8 @@ Singleton {
     property var responses: []
     property int runningRequests: 0
     property var defaultUserAgent: Config.options?.networking?.userAgent || "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36"
+    // Danbooru's API docs require a unique non-browser User-Agent; browser-spoofed UAs trigger Cloudflare 403 challenges.
+    property string danbooruUserAgent: "ii-quickshell/1.0"
     property var providerList: Object.keys(providers).filter(provider => provider !== "system" && providers[provider].api)
     property var providers: {
         "system": { "name": Translation.tr("System") },
@@ -124,26 +126,34 @@ Singleton {
             "api": "https://danbooru.donmai.us/posts.json",
             "description": Translation.tr("The popular one | Best quantity, but quality can vary wildly"),
             "mapFunc": (response) => {
-                return response.map(item => {
+                if (!Array.isArray(response)) return [];
+                return response.filter(item => {
+                    const hasUrl = Boolean(item.preview_file_url || item.large_file_url || item.file_url);
+                    return hasUrl && item.image_width > 0 && item.image_height > 0;
+                }).map(item => {
+                    const fileUrl = item.file_url ?? item.large_file_url ?? item.preview_file_url;
+                    const sampleUrl = item.large_file_url ?? item.file_url ?? item.preview_file_url;
+                    const previewUrl = item.preview_file_url ?? sampleUrl;
                     return {
                         "id": item.id,
                         "width": item.image_width,
                         "height": item.image_height,
                         "aspect_ratio": item.image_width / item.image_height,
-                        "tags": item.tag_string,
+                        "tags": item.tag_string ?? "",
                         "rating": item.rating,
-                        "is_nsfw": (item.rating != 's'),
-                        "md5": item.md5,
-                        "preview_url": item.preview_file_url,
-                        "sample_url": item.file_url ?? item.large_file_url,
-                        "file_url": item.large_file_url,
-                        "file_ext": item.file_ext,
-                        "source": getWorkingImageSource(item.source) ?? item.file_url,
+                        "is_nsfw": (item.rating !== 'g' && item.rating !== 's'),
+                        "md5": item.md5 ?? "",
+                        "preview_url": previewUrl,
+                        "sample_url": sampleUrl,
+                        "file_url": fileUrl,
+                        "file_ext": item.file_ext ?? "",
+                        "source": getWorkingImageSource(item.source) ?? fileUrl,
                     }
                 })
             },
-            "tagSearchTemplate": "https://danbooru.donmai.us/tags.json?limit=10&search[name_matches]={{query}}*",
+            "tagSearchTemplate": "https://danbooru.donmai.us/tags.json?limit=10&search[order]=count&search[hide_empty]=yes&search[name_matches]={{query}}*",
             "tagMapFunc": (response) => {
+                if (!Array.isArray(response)) return [];
                 return response.map(item => {
                     return {
                         "name": item.name,
@@ -276,6 +286,7 @@ Singleton {
     property var currentProvider: Persistent.states.booru.provider
 
     function getWorkingImageSource(url) {
+        if (!url || typeof url !== "string") return null;
         if (url.includes('pximg.net')) {
             return `https://www.pixiv.net/en/artworks/${url.substring(url.lastIndexOf('/') + 1).replace(/_p\d+\.(png|jpg|jpeg|gif)$/, '')}`;
         }
@@ -311,12 +322,12 @@ Singleton {
         var provider = providers[currentProvider]
         var baseUrl = provider.api
         var url = baseUrl
-        var tagString = tags.join(" ")
+        var tagString = tags.join(" ").trim()
         if (!nsfw && !(["zerochan", "waifu.im", "t.alcy.cc"].includes(currentProvider))) {
-            if (currentProvider == "gelbooru") 
-                tagString += " rating:general";
-            else 
-                tagString += " rating:safe";
+            const ratingTag = (currentProvider == "gelbooru" || currentProvider == "danbooru")
+                ? "rating:general"
+                : "rating:safe";
+            tagString = tagString.length > 0 ? `${tagString} ${ratingTag}` : ratingTag;
         }
         var params = []
         // Tags & limit
@@ -359,11 +370,13 @@ Singleton {
     }
 
     function makeRequest(tags, nsfw=false, limit=20, page=1) {
+        const requestProvider = currentProvider
+        const provider = providers[requestProvider]
         var url = constructRequestUrl(tags, nsfw, limit, page)
         console.log("[Booru] Making request to " + url)
 
         const newResponse = root.booruResponseDataComponent.createObject(null, {
-            "provider": currentProvider,
+            "provider": requestProvider,
             "tags": tags,
             "page": page,
             "images": [],
@@ -376,7 +389,6 @@ Singleton {
             if (xhr.readyState === XMLHttpRequest.DONE && xhr.status === 200) {
                 try {
                     // console.log("[Booru] Raw response: " + xhr.responseText)
-                    const provider = providers[currentProvider]
                     let response;
                     if (provider.manualParseFunc) {
                         response = provider.manualParseFunc(xhr.responseText)
@@ -398,19 +410,26 @@ Singleton {
             }
             else if (xhr.readyState === XMLHttpRequest.DONE) {
                 console.log("[Booru] Request failed with status: " + xhr.status)
-                newResponse.message = root.failMessage
+                let apiError = ""
+                try {
+                    const errJson = JSON.parse(xhr.responseText)
+                    if (errJson && errJson.message) apiError = errJson.message
+                } catch (e) {}
+                newResponse.message = apiError ? `${apiError}\n\n${root.failMessage}` : root.failMessage
                 root.runningRequests--;
                 root.responses = [...root.responses, newResponse]
             }
-            root.responseFinished()
+            if (xhr.readyState === XMLHttpRequest.DONE) {
+                root.responseFinished()
+            }
         }
 
         try {
             // Required for danbooru
-            if (currentProvider == "danbooru") {
-                xhr.setRequestHeader("User-Agent", defaultUserAgent)
+            if (requestProvider == "danbooru") {
+                xhr.setRequestHeader("User-Agent", danbooruUserAgent)
             }
-            else if (currentProvider == "zerochan") {
+            else if (requestProvider == "zerochan") {
                 const userAgent = Config.options?.sidebar?.booru?.zerochan?.username ? `Desktop sidebar booru viewer - username: ${Config.options.sidebar.booru.zerochan.username}` : defaultUserAgent
                 xhr.setRequestHeader("User-Agent", userAgent)
             }
@@ -427,7 +446,8 @@ Singleton {
             currentTagRequest.abort();
         }
 
-        var provider = providers[currentProvider]
+        const requestProvider = currentProvider
+        var provider = providers[requestProvider]
         if (provider.fixedTags) {
             root.tagSuggestion(query, provider.fixedTags)
             return provider.fixedTags;
@@ -459,8 +479,8 @@ Singleton {
 
         try {
             // Required for danbooru
-            if (currentProvider == "danbooru") {
-                xhr.setRequestHeader("User-Agent", defaultUserAgent)
+            if (requestProvider == "danbooru") {
+                xhr.setRequestHeader("User-Agent", danbooruUserAgent)
             }
             xhr.send()
         } catch (error) {

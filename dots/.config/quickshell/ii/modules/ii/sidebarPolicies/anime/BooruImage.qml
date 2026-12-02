@@ -20,17 +20,26 @@ Button {
     property string previewDownloadPath
     property string downloadPath
     property string nsfwPath
-    property string fileName: decodeURIComponent((imageData.file_url).substring((imageData.file_url).lastIndexOf('/') + 1))
-    property string filePath: `${root.previewDownloadPath}/${root.fileName}`
+    property string fileName: {
+        const url = imageData?.file_url ?? "";
+        return url ? decodeURIComponent(url.substring(url.lastIndexOf('/') + 1)) : "";
+    }
+    property string previewSourceUrl: root.imageData?.preview_url ?? root.imageData?.sample_url ?? root.imageData?.file_url ?? ""
+    property string previewFileName: {
+        const url = root.previewSourceUrl;
+        const base = url ? decodeURIComponent(url.substring(url.lastIndexOf('/') + 1)) : "";
+        return base || root.fileName;
+    }
+    property string filePath: `${root.previewDownloadPath}/${root.previewFileName}`
     property int maxTagStringLineLength: 50
     property real imageRadius: Appearance.rounding.small
 
     property bool showActions: false
     ImageDownloaderProcess {
         id: imageDownloader
-        running: root.manualDownload
+        running: root.manualDownload && root.previewSourceUrl.length > 0
         filePath: root.filePath
-        sourceUrl: root.imageData.preview_url ?? root.imageData.sample_url
+        sourceUrl: root.previewSourceUrl
         onDone: (path, width, height) => {
             imageObject.source = ""
             imageObject.source = path
@@ -66,7 +75,7 @@ Button {
             width: root.rowHeight * modelData.aspect_ratio
             height: root.rowHeight
             fillMode: Image.PreserveAspectFit
-            source: modelData.preview_url
+            source: root.manualDownload ? "" : modelData.preview_url
 
             layer.enabled: true
             layer.effect: OpacityMask {
@@ -173,7 +182,7 @@ Button {
                                 root.showActions = false;
                                 const targetPath = root.imageData.is_nsfw ? root.nsfwPath : root.downloadPath;
                                 Quickshell.execDetached(["bash", "-c", 
-                                    `mkdir -p '${targetPath}' && curl '${root.imageData.file_url}' -o '${targetPath}/${root.fileName}' && notify-send '${Translation.tr("Download complete")}' '${root.downloadPath}/${root.fileName}' -a 'Shell'`
+                                    `mkdir -p '${targetPath}' && curl -sSL '${root.imageData.file_url}' -o '${targetPath}/${root.fileName}' && notify-send '${Translation.tr("Download complete")}' '${targetPath}/${root.fileName}' -a 'Shell'`
                                 ])
                             }
                         }
