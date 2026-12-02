@@ -58,7 +58,7 @@ ColumnLayout {
             MaterialSymbol {
                 anchors.centerIn: parent
                 visible: appIconImage.status !== Image.Ready
-                text: "smartphone"
+                text: root.live?.iconName || "smartphone"
                 iconSize: 22 * root.zoom
                 color: root.colFg
             }

@@ -936,6 +936,171 @@ Singleton {
         root._enqueue(["extract", "--path", String(archivePath ?? ""), "--dest", String(destDir ?? "")], cb, true);
     }
 
+    function chmodPath(path: string, modeOctal: string, cb): void {
+        root._enqueue(["chmod", "--path", String(path ?? ""), "--mode", String(modeOctal ?? "")], cb, true);
+    }
+
+    function computeChecksum(path: string, cb): void {
+        root._enqueue(["checksum", "--path", String(path ?? "")], cb, true);
+    }
+
+    function listArchive(path: string, cb): void {
+        root._enqueue(["archive-list", "--path", String(path ?? "")], cb, false);
+    }
+
+    function mountIso(path: string, cb): void {
+        root._enqueue(["mount-iso", "--path", String(path ?? "")], res => {
+            if (res && res.ok)
+                root.loadRoots(null);
+            if (cb)
+                cb(res);
+        }, true);
+    }
+
+    function unmountIso(device: string, cb): void {
+        root._enqueue(["unmount-iso", "--device", String(device ?? "")], res => {
+            if (res && res.ok)
+                root.loadRoots(null);
+            if (cb)
+                cb(res);
+        }, true);
+    }
+
+    function completePath(prefix: string, cb): void {
+        root._enqueue(["complete", "--prefix", String(prefix ?? "")], cb, false);
+    }
+
+    function batchRename(pairs, cb): void {
+        const flat = [];
+        const list = Array.isArray(pairs) ? pairs : [];
+        for (let i = 0; i < list.length; i++) {
+            const p = list[i];
+            if (p && p.from && p.to) {
+                flat.push(String(p.from));
+                flat.push(String(p.to));
+            }
+        }
+        root._enqueue(["batch-rename", "--pairs-json", JSON.stringify(flat)], res => {
+            if (res && res.ok) {
+                const seen = {};
+                for (let i = 0; i < list.length; i++) {
+                    const p = String(list[i]?.from ?? "");
+                    const sl = p.lastIndexOf("/");
+                    const par = sl <= 0 ? "/" : p.slice(0, sl);
+                    if (!seen[par]) {
+                        seen[par] = true;
+                        root.directoryMutated(par);
+                    }
+                }
+            }
+            if (cb)
+                cb(res);
+        }, true);
+    }
+
+    function _pathToFileUri(p: string): string {
+        const parts = String(p ?? "").split("/");
+        for (let i = 0; i < parts.length; i++)
+            parts[i] = encodeURIComponent(parts[i]);
+        return "file://" + parts.join("/");
+    }
+
+    // Sync Ctrl+C / Ctrl+X with Wayland clipboard (text/uri-list + gnome-copied-files)
+    // so files copied here paste into Discord, Telegram, browsers, VS Code, Nautilus, etc.
+    function syncSystemClipboard(paths, mode: string): void {
+        const list = Array.isArray(paths) ? paths.filter(Boolean) : [];
+        if (list.length === 0)
+            return;
+        const uris = [];
+        for (let i = 0; i < list.length; i++)
+            uris.push(root._pathToFileUri(String(list[i])));
+        const uriPayload = uris.join("\r\n") + "\r\n";
+        const gnomePayload = (mode === "cut" ? "cut\n" : "copy\n") + uris.join("\n");
+        Quickshell.execDetached([
+            "sh", "-c",
+            "printf '%s' \"$1\" | wl-copy -t text/uri-list 2>/dev/null; printf '%s' \"$2\" | wl-copy -t x-special/gnome-copied-files 2>/dev/null || true",
+            "sh", uriPayload, gnomePayload
+        ]);
+    }
+
+    property var _clipReadCb: null
+    function readSystemClipboard(destDir: string, cb): void {
+        if (clipReadProc.running) {
+            if (cb) cb({ ok: false });
+            return;
+        }
+        root._clipReadCb = cb || null;
+        const script = [
+            "import os, subprocess, sys, json, urllib.parse, datetime",
+            "dest = sys.argv[1]",
+            "def run(cmd):",
+            "    try:",
+            "        return subprocess.run(cmd, capture_output=True, timeout=3)",
+            "    except Exception:",
+            "        return None",
+            "r = run(['wl-paste', '-l'])",
+            "if not r or r.returncode != 0:",
+            "    print(json.dumps({'ok': False}))",
+            "    raise SystemExit(0)",
+            "mimes = [m.strip() for m in r.stdout.decode('utf-8', 'ignore').splitlines() if m.strip()]",
+            "if 'x-special/gnome-copied-files' in mimes:",
+            "    d = run(['wl-paste', '-t', 'x-special/gnome-copied-files'])",
+            "    if d and d.returncode == 0:",
+            "        lines = [l.strip() for l in d.stdout.decode('utf-8', 'ignore').splitlines() if l.strip()]",
+            "        mode = 'cut' if (lines and lines[0] == 'cut') else 'copy'",
+            "        paths = []",
+            "        for l in lines[1:]:",
+            "            if l.startswith('file://'):",
+            "                p = urllib.parse.unquote(urllib.parse.urlparse(l).path)",
+            "                if os.path.exists(p): paths.append(p)",
+            "        if paths:",
+            "            print(json.dumps({'ok': True, 'kind': 'files', 'op': mode, 'paths': paths}))",
+            "            raise SystemExit(0)",
+            "if 'text/uri-list' in mimes:",
+            "    d = run(['wl-paste', '-t', 'text/uri-list'])",
+            "    if d and d.returncode == 0:",
+            "        paths = []",
+            "        for l in d.stdout.decode('utf-8', 'ignore').splitlines():",
+            "            l = l.strip()",
+            "            if l.startswith('file://'):",
+            "                p = urllib.parse.unquote(urllib.parse.urlparse(l).path)",
+            "                if os.path.exists(p): paths.append(p)",
+            "        if paths:",
+            "            print(json.dumps({'ok': True, 'kind': 'files', 'op': 'copy', 'paths': paths}))",
+            "            raise SystemExit(0)",
+            "if dest and os.path.isdir(dest) and ('image/png' in mimes or 'image/jpeg' in mimes):",
+            "    mime = 'image/png' if 'image/png' in mimes else 'image/jpeg'",
+            "    ext = '.png' if mime == 'image/png' else '.jpg'",
+            "    d = run(['wl-paste', '-t', mime])",
+            "    if d and d.returncode == 0 and len(d.stdout) > 64:",
+            "        ts = datetime.datetime.now().strftime('%Y-%m-%d %H-%M-%S')",
+            "        out_p = os.path.join(dest, f'Pasted image {ts}{ext}')",
+            "        with open(out_p, 'wb') as f: f.write(d.stdout)",
+            "        print(json.dumps({'ok': True, 'kind': 'image', 'path': out_p}))",
+            "        raise SystemExit(0)",
+            "print(json.dumps({'ok': False}))"
+        ].join("\n");
+        clipReadProc.command = ["python3", "-c", script, String(destDir ?? "")];
+        clipReadProc.running = true;
+    }
+
+    Process {
+        id: clipReadProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const cb = root._clipReadCb;
+                root._clipReadCb = null;
+                if (!cb) return;
+                try {
+                    const parsed = JSON.parse(String(text || "").trim() || "{}");
+                    cb(parsed);
+                } catch (e) {
+                    cb({ ok: false });
+                }
+            }
+        }
+    }
+
     function moveItems(paths, destDir: string, cb): void {
         const list = Array.isArray(paths) ? paths.slice() : [];
         const dest = String(destDir ?? "");

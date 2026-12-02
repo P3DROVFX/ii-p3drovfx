@@ -883,7 +883,7 @@ scripts/filemanager/
 
 ---
 
-### Phase 15 — Essential Real-World File Manager Features (Daily-Driver Completeness)
+### Phase 15 — Essential Real-World File Manager Features (Daily-Driver Completeness) — ✅ DONE (2026-12-01)
 
 **Goal:** Close every remaining functional gap required for Expressive File Manager to serve as a 100% reliable daily-driver replacement for Nautilus/Dolphin on Linux.
 

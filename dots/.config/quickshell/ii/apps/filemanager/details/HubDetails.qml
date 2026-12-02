@@ -115,11 +115,28 @@ ColumnLayout {
             }
         }
 
+        RippleButton {
+            visible: !!wsCol.selWs
+            Layout.fillWidth: true
+            Layout.topMargin: 14
+            implicitHeight: 44
+            buttonRadius: 22
+            colBackground: FileManagerStyle.colPrimaryContainer
+            colBackgroundHover: FileManagerStyle.colPrimaryContainerHover
+            onClicked: if (wsCol.selWs) root.store.openWorkspaceFoldersInTabs(wsCol.selWs.id)
+            contentItem: Row {
+                anchors.centerIn: parent
+                spacing: 8
+                MaterialSymbol { anchors.verticalCenter: parent.verticalCenter; text: "tab"; iconSize: 18; color: FileManagerStyle.colOnPrimaryContainer }
+                StyledText { anchors.verticalCenter: parent.verticalCenter; text: Translation.tr("Open folders in tabs"); font.pixelSize: 13; font.weight: Font.Bold; color: FileManagerStyle.colOnPrimaryContainer }
+            }
+        }
+
         // Export workspace .zip CTA (always visible when a workspace is open, matching Details.tsx)
         Item {
             visible: !!wsCol.selWs
             Layout.fillWidth: true
-            Layout.topMargin: 18
+            Layout.topMargin: 10
             implicitHeight: 44
 
             DashedBorder {
@@ -396,11 +413,20 @@ ColumnLayout {
             }
 
             DetailsInfoRows {
-                rows: [
-                    { icon: "cloud", label: "Steam", value: `${gamesCol.countSource("steam")} ${Translation.tr("games")}` },
-                    { icon: "terminal", label: Translation.tr("Executables"), value: `${gamesCol.countSource("exe")} ${Translation.tr("games")}` },
-                    { icon: "stadia_controller", label: Translation.tr("Emulators"), value: `${gamesCol.countSource("emu")} ${Translation.tr("games")}` }
-                ]
+                rows: {
+                    const out = [
+                        { icon: "cloud", label: "Steam", value: `${gamesCol.countSource("steam")} ${Translation.tr("games")}` }
+                    ];
+                    const hCnt = gamesCol.countSource("heroic");
+                    const lCnt = gamesCol.countSource("lutris");
+                    const oCnt = gamesCol.countSource("omikuji");
+                    if (hCnt > 0) out.push({ icon: "shield", label: "Heroic", value: `${hCnt} ${Translation.tr("games")}` });
+                    if (lCnt > 0) out.push({ icon: "sports_esports", label: "Lutris", value: `${lCnt} ${Translation.tr("games")}` });
+                    if (oCnt > 0) out.push({ icon: "auto_awesome", label: "Omikuji", value: `${oCnt} ${Translation.tr("games")}` });
+                    out.push({ icon: "terminal", label: Translation.tr("Executables"), value: `${gamesCol.countSource("exe")} ${Translation.tr("games")}` });
+                    out.push({ icon: "stadia_controller", label: Translation.tr("Emulators"), value: `${gamesCol.countSource("emu")} ${Translation.tr("games")}` });
+                    return out;
+                }
             }
         }
 
@@ -514,12 +540,30 @@ ColumnLayout {
                         { icon: "devices", label: Translation.tr("Platform"), value: String(g.platform || "PC") },
                         { icon: "straighten", label: Translation.tr("Size"), value: Fmt.fmtSize(g.size || 0) }
                     ];
+                    if (g.developer)
+                        r.push({ icon: "code", label: Translation.tr("Developer"), value: String(g.developer) });
+                    if (g.year)
+                        r.push({ icon: "calendar_today", label: Translation.tr("Year"), value: String(g.year) });
+                    if (Array.isArray(g.alsoIn) && g.alsoIn.length > 0)
+                        r.push({ icon: "hub", label: Translation.tr("Also in"), value: g.alsoIn.join(", ") });
                     if (g.folder)
                         r.push({ icon: "location_on", label: Translation.tr("Location"), value: String(g.folder), condensed: true });
                     if (g.launch)
                         r.push({ icon: "terminal", label: Translation.tr("Launch options"), value: String(g.launch), condensed: true });
                     return r;
                 }
+            }
+
+            StyledText {
+                visible: String(gamesCol.selGame?.description || "").length > 0
+                Layout.fillWidth: true
+                Layout.topMargin: 10
+                text: String(gamesCol.selGame?.description || "")
+                wrapMode: Text.WordWrap
+                maximumLineCount: 4
+                elide: Text.ElideRight
+                font.pixelSize: 12
+                color: FileManagerStyle.colOnSurfaceVariant
             }
 
             RowLayout {

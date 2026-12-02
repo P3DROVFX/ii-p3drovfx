@@ -717,6 +717,18 @@ def cmd_meta(args: argparse.Namespace) -> int:
         owner = pwd.getpwuid(st.st_uid).pw_name
     except KeyError:
         owner = str(st.st_uid)
+    try:
+        import grp as _grp
+        group = _grp.getgrgid(st.st_gid).gr_name
+    except Exception:
+        group = str(st.st_gid)
+    is_sym = stat.S_ISLNK(lst.st_mode)
+    sym_target = os.readlink(path) if is_sym else ""
+    sym_resolved = os.path.realpath(path) if is_sym and os.path.exists(path) else ""
+    perms = stat.S_IMODE(st.st_mode)
+    mode_str = stat.filemode(st.st_mode)[1:10]
+    is_exec = (not is_dir) and bool(st.st_mode & 0o111)
+    can_chmod = (st.st_uid == os.getuid() or os.getuid() == 0)
     meta: dict[str, str] = {}
     if kind == "image":
         dims = read_image_dimensions(path)
@@ -764,8 +776,17 @@ def cmd_meta(args: argparse.Namespace) -> int:
         "path": path,
         "size": int(st.st_size),
         "mtime": int(st.st_mtime * 1000),
-        "mode": f"{stat.S_IMODE(st.st_mode):04o}",
+        "mode": f"{perms:04o}",
+        "modeStr": mode_str,
+        "modeBits": int(perms),
         "owner": owner,
+        "group": group,
+        "isExecutable": is_exec,
+        "canChmod": can_chmod,
+        "isSymlink": is_sym,
+        "symlinkTarget": sym_target,
+        "symlinkResolved": sym_resolved,
+        "symlinkBroken": bool(is_sym and not os.path.exists(path)),
         "meta": meta,
     })
 
@@ -1046,6 +1067,156 @@ def cmd_extract(args: argparse.Namespace) -> int:
         ["tar", "-xf", path, "-C", stage],
     ], "Unsupported archive format")
 
+def cmd_chmod(args: argparse.Namespace) -> int:
+    path = expand_path(args.path)
+    try:
+        val = int(args.mode, 8)
+        os.chmod(path, val)
+        st = os.stat(path)
+        perms = stat.S_IMODE(st.st_mode)
+        return emit({
+            "ok": True,
+            "backend": "python",
+            "mode": f"{perms:04o}",
+            "modeStr": stat.filemode(st.st_mode)[1:10],
+            "modeBits": int(perms),
+            "isExecutable": (not stat.S_ISDIR(st.st_mode)) and bool(st.st_mode & 0o111),
+        })
+    except (OSError, ValueError) as exc:
+        return emit({"ok": False, "error": str(exc)}, 1)
+
+
+def cmd_checksum(args: argparse.Namespace) -> int:
+    import hashlib
+    path = expand_path(args.path)
+    if not os.path.isfile(path):
+        return emit({"ok": False, "error": "Not a readable file"}, 1)
+    h256 = hashlib.sha256()
+    hmd5 = hashlib.md5()
+    try:
+        with open(path, "rb") as f:
+            while True:
+                buf = f.read(256 * 1024)
+                if not buf:
+                    break
+                h256.update(buf)
+                hmd5.update(buf)
+        return emit({"ok": True, "backend": "python", "path": path, "sha256": h256.hexdigest(), "md5": hmd5.hexdigest()})
+    except OSError as exc:
+        return emit({"ok": False, "error": str(exc)}, 1)
+
+
+def cmd_archive_list(args: argparse.Namespace) -> int:
+    path = expand_path(args.path)
+    lower = path.lower()
+    entries: list[str] = []
+    try:
+        if lower.endswith((".zip", ".jar", ".apk", ".cbz")):
+            import zipfile
+            with zipfile.ZipFile(path, "r") as zf:
+                entries = zf.namelist()
+        elif lower.endswith((".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz")):
+            import tarfile
+            with tarfile.open(path, "r:*") as tf:
+                entries = [m.name + ("/" if m.isdir() else "") for m in tf.getmembers()]
+        else:
+            r = subprocess.run(["7z", "l", "-slt", path], capture_output=True, text=True, timeout=15)
+            if r.returncode == 0:
+                in_list = False
+                for line in r.stdout.splitlines():
+                    if line.strip() == "----------":
+                        in_list = True
+                        continue
+                    if in_list and line.startswith("Path = "):
+                        entries.append(line[7:])
+    except Exception as exc:
+        return emit({"ok": False, "error": str(exc)}, 1)
+    return emit({
+        "ok": True,
+        "backend": "python",
+        "path": path,
+        "totalCount": len(entries),
+        "entries": [{"name": e, "isDir": e.endswith("/")} for e in entries[:500]],
+    })
+
+
+def cmd_complete(args: argparse.Namespace) -> int:
+    prefix = expand_path(args.prefix or "") or (str(Path.home()) + "/")
+    if prefix.endswith("/"):
+        d, stem = prefix, ""
+    else:
+        d, stem = os.path.dirname(prefix) or "/", os.path.basename(prefix)
+    low = stem.lower()
+    show_hidden = stem.startswith(".")
+    matches = []
+    try:
+        with os.scandir(d) as it:
+            for ent in it:
+                if not ent.is_dir(follow_symlinks=True):
+                    continue
+                if not show_hidden and ent.name.startswith("."):
+                    continue
+                if low and not ent.name.lower().startswith(low):
+                    continue
+                matches.append(ent.path.rstrip("/") + "/")
+    except OSError:
+        pass
+    matches.sort()
+    return emit({"ok": True, "backend": "python", "items": matches[:16]})
+
+
+def cmd_batch_rename(args: argparse.Namespace) -> int:
+    flat = json.loads(args.pairs_json or "[]")
+    if len(flat) < 2 or len(flat) % 2 != 0:
+        return emit({"ok": False, "error": "Invalid rename pairs"}, 1)
+    tag = f"{os.getpid()}-{int(time.time())}"
+    staged = []
+    errs = []
+    for i in range(0, len(flat), 2):
+        s, d = expand_path(flat[i]), expand_path(flat[i + 1])
+        if s == d:
+            continue
+        tmp = os.path.join(os.path.dirname(s), f".fm-br-{tag}-{i // 2}")
+        try:
+            os.rename(s, tmp)
+            staged.append((s, d, tmp))
+        except OSError as exc:
+            errs.append(f"{os.path.basename(s)}: {exc}")
+    done = []
+    for s, d, tmp in staged:
+        try:
+            os.rename(tmp, d)
+            done.append({"from": s, "to": d})
+        except OSError as exc:
+            errs.append(f"{os.path.basename(d)}: {exc}")
+            try:
+                os.rename(tmp, s)
+            except OSError:
+                pass
+    return emit({"ok": bool(done or not errs), "backend": "python", "count": len(done), "renamed": done, "errors": errs}, 0 if (done or not errs) else 1)
+
+
+def cmd_watch(args: argparse.Namespace) -> int:
+    import select
+    path = expand_path(args.path)
+    last_sig = None
+    while True:
+        r, _, _ = select.select([sys.stdin], [], [], 1.0)
+        if r:
+            line = sys.stdin.readline()
+            if not line or "stop" in line or "quit" in line:
+                return 0
+        try:
+            st = os.stat(path)
+            sig = (st.st_mtime_ns, len(os.listdir(path)))
+        except OSError:
+            sig = None
+        if last_sig is not None and sig != last_sig:
+            sys.stdout.write(json.dumps({"event": "changed", "path": path}) + "\n")
+            sys.stdout.flush()
+        last_sig = sig
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(add_help=False)
     sub = ap.add_subparsers(dest="cmd")
@@ -1086,8 +1257,27 @@ def main() -> int:
     p_rn.add_argument("--path", default="")
     p_rn.add_argument("--name", default="")
 
+    p_br = sub.add_parser("batch-rename")
+    p_br.add_argument("--pairs-json", default="[]")
+
     p_mt = sub.add_parser("meta")
     p_mt.add_argument("--path", default="")
+
+    p_cm = sub.add_parser("chmod")
+    p_cm.add_argument("--path", default="")
+    p_cm.add_argument("--mode", default="")
+
+    p_cs = sub.add_parser("checksum")
+    p_cs.add_argument("--path", default="")
+
+    p_al = sub.add_parser("archive-list")
+    p_al.add_argument("--path", default="")
+
+    p_co = sub.add_parser("complete")
+    p_co.add_argument("--prefix", default="")
+
+    p_wa = sub.add_parser("watch")
+    p_wa.add_argument("--path", default=str(Path.home()))
 
     p_du = sub.add_parser("du")
     p_du.add_argument("--path", default=str(Path.home()))
@@ -1114,7 +1304,7 @@ def main() -> int:
 
     args, _unknown = ap.parse_known_args()
     handlers = {
-        "ping": lambda _a: emit({"ok": True, "backend": "python", "version": 1}),
+        "ping": lambda _a: emit({"ok": True, "backend": "python", "version": 2}),
         "list": cmd_list,
         "search": cmd_search,
         "roots": cmd_roots,
@@ -1127,7 +1317,13 @@ def main() -> int:
         "mkdir": cmd_mkdir,
         "touch": cmd_touch,
         "rename": cmd_rename,
+        "batch-rename": cmd_batch_rename,
         "meta": cmd_meta,
+        "chmod": cmd_chmod,
+        "checksum": cmd_checksum,
+        "archive-list": cmd_archive_list,
+        "complete": cmd_complete,
+        "watch": cmd_watch,
         "du": cmd_du,
         "eject": cmd_eject,
         "compress": cmd_compress,

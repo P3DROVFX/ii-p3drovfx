@@ -13,11 +13,13 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
 import urllib.parse
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 
 COVER_CACHE = Path.home() / ".cache" / "ii-filemanager" / "game-covers"
@@ -275,6 +277,523 @@ def discover_roms() -> list[dict]:
     return found
 
 
+def _norm_title(title: str) -> str:
+    s = re.sub(r"[™®©]", "", title or "")
+    s = re.sub(r"[^a-z0-9]+", "", s.lower())
+    return s
+
+
+def _dir_size_fast(path: str, max_files: int = 2500) -> int:
+    if not path or not os.path.isdir(path):
+        return 0
+    total = 0
+    seen = 0
+    try:
+        for root, _dirs, files in os.walk(path, followlinks=False):
+            for fn in files:
+                seen += 1
+                if seen > max_files:
+                    return total
+                try:
+                    total += os.lstat(os.path.join(root, fn)).st_size
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    return total
+
+
+def _parse_iso_or_epoch_ms(val) -> int:
+    if not val:
+        return 0
+    if isinstance(val, (int, float)):
+        v = float(val)
+        return int(v if v > 1e12 else v * 1000)
+    s = str(val).strip()
+    if s.isdigit():
+        v = int(s)
+        return v if v > 1e12 else v * 1000
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        return int(dt.timestamp() * 1000)
+    except Exception:
+        return 0
+
+
+def discover_lutris_games() -> tuple[bool, list[dict]]:
+    roots = [
+        Path.home() / ".local" / "share" / "lutris",
+        Path.home() / ".var" / "app" / "net.lutris.Lutris" / "data" / "lutris",
+    ]
+    found: list[dict] = []
+    detected = bool(shutil.which("lutris"))
+    for lroot in roots:
+        db_path = lroot / "pga.db"
+        if not db_path.is_file():
+            continue
+        detected = True
+        try:
+            conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=2.0)
+            conn.row_factory = sqlite3.Row
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(games)").fetchall()}
+            want = [c for c in ("id", "name", "slug", "runner", "directory", "installed",
+                                "playtime", "lastplayed", "platform", "service", "service_id",
+                                "configpath", "year", "description") if c in cols]
+            if "name" not in want:
+                conn.close()
+                continue
+            rows = conn.execute(f"SELECT {', '.join(want)} FROM games WHERE installed = 1").fetchall()
+            conn.close()
+        except Exception:
+            continue
+
+        for row in rows:
+            d = dict(row)
+            name = str(d.get("name") or "").strip()
+            if not name:
+                continue
+            gid = str(d.get("id") or "")
+            slug = str(d.get("slug") or "").strip()
+            runner = str(d.get("runner") or "").strip()
+            directory = str(d.get("directory") or "").strip()
+            service = str(d.get("service") or "").strip()
+            service_id = str(d.get("service_id") or "").strip()
+            cfg_name = str(d.get("configpath") or "").strip()
+            exe_path = ""
+            steam_appid = service_id if (runner == "steam" or service == "steam") and service_id.isdigit() else ""
+
+            # Read per-game YAML config for exe / appid / working dir
+            if cfg_name:
+                yml = lroot / "games" / (cfg_name if cfg_name.endswith(".yml") else f"{cfg_name}.yml")
+                if yml.is_file():
+                    try:
+                        txt = yml.read_text(encoding="utf-8", errors="ignore")
+                        m_exe = re.search(r"^\s*exe:\s*['\"]?([^'\"\n]+)['\"]?", txt, re.M)
+                        if m_exe:
+                            exe_path = os.path.expanduser(m_exe.group(1).strip())
+                        if not steam_appid:
+                            m_aid = re.search(r"^\s*appid:\s*['\"]?(\d+)['\"]?", txt, re.M)
+                            if m_aid:
+                                steam_appid = m_aid.group(1)
+                        if not directory and exe_path:
+                            directory = os.path.dirname(exe_path)
+                    except Exception:
+                        pass
+
+            # Local Lutris coverart / banner
+            cover = ""
+            if slug:
+                for sub in ("coverart", "banners"):
+                    for ext in (".jpg", ".png", ".webp"):
+                        cand = lroot / sub / f"{slug}{ext}"
+                        if cand.is_file() and cand.stat().st_size > 1024:
+                            cover = str(cand)
+                            break
+                    if cover:
+                        break
+
+            pt_hours = float(d.get("playtime") or 0.0)
+            pt_mins = int(round(pt_hours * 60)) if pt_hours > 0 else 0
+            last_ms = _parse_iso_or_epoch_ms(d.get("lastplayed"))
+            runner_label = f"Lutris · {runner.capitalize()}" if runner else "Lutris"
+            found.append({
+                "id": f"lutris:{gid or slug}",
+                "lutrisId": gid,
+                "appid": steam_appid,
+                "slug": slug,
+                "title": name,
+                "source": "lutris",
+                "platform": str(d.get("platform") or "PC"),
+                "runner": runner_label,
+                "launch": f"lutris:rungameid/{gid}" if gid else "",
+                "folder": directory if directory and os.path.isdir(directory) else "",
+                "file": exe_path if exe_path and os.path.isfile(exe_path) else "",
+                "size": _dir_size_fast(directory) if directory and os.path.isdir(directory) else 0,
+                "playtime": pt_mins,
+                "last": last_ms,
+                "hue": deterministic_hue(name),
+                "genre": f"Lutris ({service or runner or 'Game'})",
+                "year": str(d.get("year") or ""),
+                "description": str(d.get("description") or "").strip()[:280],
+                "cover": cover,
+                "fav": False,
+            })
+    return detected, found
+
+
+def _heroic_read_json(path: Path):
+    if not path.is_file():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8", errors="ignore"))
+    except Exception:
+        return None
+
+
+def _heroic_cache_cover(url: str, key: str) -> str:
+    if not url:
+        return ""
+    if os.path.isfile(url):
+        return url
+    if url.startswith("http"):
+        h = hashlib.sha1(f"heroic:{key}:{url}".encode("utf-8")).hexdigest()[:16]
+        dest = COVER_CACHE / f"heroic_{h}.jpg"
+        if dest.is_file() and dest.stat().st_size > 1024:
+            return str(dest)
+        if _download_file(url, dest):
+            return str(dest)
+    return ""
+
+
+def discover_heroic_games() -> tuple[bool, list[dict]]:
+    xdg_cfg = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config"))
+    roots = [
+        xdg_cfg / "heroic",
+        Path.home() / ".var" / "app" / "com.heroicgameslauncher.hgl" / "config" / "heroic",
+    ]
+    found: list[dict] = []
+    detected = bool(shutil.which("heroic"))
+    seen_roots: set[str] = set()
+
+    for hroot in roots:
+        if not hroot.is_dir():
+            continue
+        rp = str(hroot.resolve())
+        if rp in seen_roots:
+            continue
+        seen_roots.add(rp)
+        detected = True
+
+        timestamps = _heroic_read_json(hroot / "store" / "timestamp.json") or {}
+
+        # Load library metadata caches for rich info (art, developer, genre, description)
+        meta_by_app: dict[str, dict] = {}
+        for cache_file, list_key in (
+            (hroot / "store_cache" / "legendary_library.json", "library"),
+            (hroot / "store_cache" / "gog_library.json", "games"),
+            (hroot / "store_cache" / "nile_library.json", "library"),
+        ):
+            raw = _heroic_read_json(cache_file)
+            items = []
+            if isinstance(raw, dict):
+                items = raw.get(list_key) or raw.get("games") or raw.get("library") or []
+            elif isinstance(raw, list):
+                items = raw
+            for it in items:
+                if not isinstance(it, dict):
+                    continue
+                aid = str(it.get("app_name") or it.get("id") or "")
+                if aid:
+                    meta_by_app[aid] = it
+
+        def _ts_info(app_name: str) -> tuple[int, int]:
+            ts = timestamps.get(app_name) if isinstance(timestamps, dict) else None
+            if not isinstance(ts, dict):
+                return 0, 0
+            pt = int(ts.get("totalPlayed") or 0)
+            lp = _parse_iso_or_epoch_ms(ts.get("lastPlayed") or ts.get("firstPlayed"))
+            return pt, lp
+
+        def _add_heroic_entry(store: str, app_name: str, title: str, folder: str, exe: str, size: int, plat: str, meta_extra: dict | None = None):
+            m = meta_extra or meta_by_app.get(app_name) or {}
+            title = title or str(m.get("title") or app_name)
+            if not title:
+                return
+            pt, lp = _ts_info(app_name)
+            store_label = {"legendary": "Epic", "gog": "GOG", "nile": "Amazon", "sideload": "Sideload"}.get(store, store.title())
+            art = str(m.get("art_cover") or m.get("art_square") or m.get("art_box") or "")
+            cover = _heroic_cache_cover(art, app_name)
+            dev = str(m.get("developer") or "")
+            desc = str((m.get("extra") or {}).get("about", {}).get("shortDescription") or m.get("description") or "").strip()[:280]
+            genres = (m.get("extra") or {}).get("genres") or m.get("genres") or []
+            genre = ", ".join(str(g) for g in genres[:2]) if isinstance(genres, list) and genres else f"Heroic ({store_label})"
+            found.append({
+                "id": f"heroic:{store}:{app_name}",
+                "heroicAppName": app_name,
+                "heroicStore": store,
+                "title": title,
+                "source": "heroic",
+                "platform": plat or "PC",
+                "runner": f"Heroic · {store_label}",
+                "launch": f"heroic://launch/{store}/{app_name}",
+                "folder": folder if folder and os.path.isdir(folder) else "",
+                "file": exe if exe and os.path.isfile(exe) else "",
+                "size": int(size or 0),
+                "playtime": pt,
+                "last": lp,
+                "hue": deterministic_hue(title),
+                "genre": genre,
+                "developer": dev,
+                "description": desc,
+                "cover": cover,
+                "fav": False,
+            })
+
+        # 1. Legendary (Epic Games)
+        leg_inst = _heroic_read_json(hroot / "legendaryConfig" / "legendary" / "installed.json")
+        if isinstance(leg_inst, dict):
+            for app_name, info in leg_inst.items():
+                if not isinstance(info, dict):
+                    continue
+                folder = str(info.get("install_path") or "")
+                exe_rel = str(info.get("executable") or "")
+                exe = os.path.join(folder, exe_rel) if (folder and exe_rel and not os.path.isabs(exe_rel)) else exe_rel
+                _add_heroic_entry(
+                    "legendary", str(app_name), str(info.get("title") or ""),
+                    folder, exe, int(info.get("install_size") or 0), str(info.get("platform") or "Windows"),
+                )
+
+        # 2. GOG
+        gog_inst = _heroic_read_json(hroot / "gog_store" / "installed.json")
+        gog_list = gog_inst.get("installed", []) if isinstance(gog_inst, dict) else (gog_inst if isinstance(gog_inst, list) else [])
+        for info in gog_list:
+            if not isinstance(info, dict):
+                continue
+            app_name = str(info.get("appName") or info.get("app_name") or "")
+            if not app_name:
+                continue
+            folder = str(info.get("install_path") or "")
+            _add_heroic_entry(
+                "gog", app_name, str(info.get("title") or ""),
+                folder, "", int(info.get("install_size") or 0), str(info.get("platform") or "PC"),
+            )
+
+        # 3. Nile (Amazon Games)
+        nile_inst = _heroic_read_json(hroot / "nile_config" / "nile" / "installed.json")
+        if isinstance(nile_inst, list):
+            for info in nile_inst:
+                if not isinstance(info, dict):
+                    continue
+                app_name = str(info.get("id") or info.get("app_name") or "")
+                if not app_name:
+                    continue
+                folder = str(info.get("path") or "")
+                _add_heroic_entry(
+                    "nile", app_name, str(info.get("title") or ""),
+                    folder, "", int(info.get("size") or 0), "Windows",
+                )
+
+        # 4. Sideloaded apps
+        side = _heroic_read_json(hroot / "sideload_apps" / "library.json")
+        side_list = side.get("games", []) if isinstance(side, dict) else (side if isinstance(side, list) else [])
+        for info in side_list:
+            if not isinstance(info, dict):
+                continue
+            app_name = str(info.get("app_name") or "")
+            if not app_name:
+                continue
+            inst = info.get("install") or {}
+            exe = str(inst.get("executable") or "")
+            folder = str(info.get("folder_name") or (os.path.dirname(exe) if exe else ""))
+            _add_heroic_entry(
+                "sideload", app_name, str(info.get("title") or ""),
+                folder, exe, 0, str(inst.get("platform") or "PC"), meta_extra=info,
+            )
+
+    return detected, found
+
+
+def discover_omikuji_games() -> tuple[bool, list[dict]]:
+    data_dirs = [
+        Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share")) / "omikuji",
+        Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config")) / "omikuji",
+    ]
+    omi_bin = shutil.which("omikuji")
+    detected = bool(omi_bin) or any(d.is_dir() for d in data_dirs)
+    found: list[dict] = []
+    seen_ids: set[str] = set()
+
+    # 1. Inspect SQLite databases in ~/.local/share/omikuji/ (if present)
+    for d in data_dirs:
+        if not d.is_dir():
+            continue
+        for db_path in sorted(d.glob("*.db")) + sorted(d.glob("*.sqlite*")):
+            try:
+                conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=2.0)
+                conn.row_factory = sqlite3.Row
+                tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
+                if "games" not in tables:
+                    conn.close()
+                    continue
+                rows = conn.execute("SELECT * FROM games").fetchall()
+                conn.close()
+            except Exception:
+                continue
+            for row in rows:
+                rd = dict(row)
+                title = str(rd.get("title") or rd.get("name") or "").strip()
+                if not title:
+                    continue
+                oid = str(rd.get("slug") or rd.get("id") or title)
+                if oid in seen_ids:
+                    continue
+                seen_ids.add(oid)
+                folder = str(rd.get("install_path") or rd.get("directory") or rd.get("path") or "")
+                exe = str(rd.get("executable") or rd.get("exe") or "")
+                store = str(rd.get("source") or rd.get("store") or rd.get("runner") or "Library")
+                pt_sec = float(rd.get("playtime_seconds") or rd.get("playtime") or 0)
+                pt_mins = int(pt_sec // 60) if pt_sec > 3600 else int(pt_sec)
+                cover = str(rd.get("cover_path") or rd.get("cover") or "")
+                if cover and not os.path.isfile(cover):
+                    cover = ""
+                found.append({
+                    "id": f"omikuji:{oid}",
+                    "omikujiId": oid,
+                    "appid": str(rd.get("steam_app_id") or rd.get("appid") or ""),
+                    "title": title,
+                    "source": "omikuji",
+                    "platform": str(rd.get("platform") or "PC"),
+                    "runner": f"Omikuji · {store}",
+                    "launch": f"omikuji run {oid}",
+                    "folder": folder if folder and os.path.isdir(folder) else "",
+                    "file": exe if exe and os.path.isfile(exe) else "",
+                    "size": int(rd.get("size") or 0),
+                    "playtime": pt_mins,
+                    "last": _parse_iso_or_epoch_ms(rd.get("last_played") or rd.get("lastplayed")),
+                    "hue": deterministic_hue(title),
+                    "genre": str(rd.get("genre") or f"Omikuji ({store})"),
+                    "description": str(rd.get("description") or "").strip()[:280],
+                    "cover": cover,
+                    "fav": False,
+                })
+
+        # 2. Inspect JSON library files in ~/.local/share/omikuji/
+        for jf in (d / "library.json", d / "games.json"):
+            raw = _heroic_read_json(jf)
+            items = raw.get("games", []) if isinstance(raw, dict) else (raw if isinstance(raw, list) else [])
+            for it in items:
+                if not isinstance(it, dict):
+                    continue
+                title = str(it.get("title") or it.get("name") or "").strip()
+                if not title:
+                    continue
+                oid = str(it.get("slug") or it.get("id") or title)
+                if oid in seen_ids:
+                    continue
+                seen_ids.add(oid)
+                folder = str(it.get("install_path") or it.get("directory") or "")
+                exe = str(it.get("executable") or it.get("exe") or "")
+                store = str(it.get("source") or it.get("store") or "Library")
+                found.append({
+                    "id": f"omikuji:{oid}",
+                    "omikujiId": oid,
+                    "appid": str(it.get("steam_app_id") or it.get("appid") or ""),
+                    "title": title,
+                    "source": "omikuji",
+                    "platform": str(it.get("platform") or "PC"),
+                    "runner": f"Omikuji · {store}",
+                    "launch": f"omikuji run {oid}",
+                    "folder": folder if folder and os.path.isdir(folder) else "",
+                    "file": exe if exe and os.path.isfile(exe) else "",
+                    "size": int(it.get("size") or 0),
+                    "playtime": int(it.get("playtime") or 0),
+                    "last": _parse_iso_or_epoch_ms(it.get("last_played") or it.get("lastplayed")),
+                    "hue": deterministic_hue(title),
+                    "genre": str(it.get("genre") or f"Omikuji ({store})"),
+                    "description": str(it.get("description") or "").strip()[:280],
+                    "cover": str(it.get("cover") or "") if os.path.isfile(str(it.get("cover") or "")) else "",
+                    "fav": False,
+                })
+
+    # 3. Fallback: `omikuji list` CLI output if binary exists and DB/JSON yielded nothing
+    if omi_bin and not found:
+        try:
+            r = subprocess.run([omi_bin, "list"], capture_output=True, text=True, timeout=4)
+            if r.returncode == 0 and r.stdout.strip():
+                for line in r.stdout.splitlines():
+                    line = line.strip()
+                    if not line or line.startswith(("-", "=", "ID", "Name", "Title")):
+                        continue
+                    parts = re.split(r"\s{2,}|\t|\|", line)
+                    parts = [p.strip() for p in parts if p.strip()]
+                    if len(parts) >= 2:
+                        oid, title = parts[0], parts[1]
+                        if oid in seen_ids:
+                            continue
+                        seen_ids.add(oid)
+                        found.append({
+                            "id": f"omikuji:{oid}",
+                            "omikujiId": oid,
+                            "title": title,
+                            "source": "omikuji",
+                            "platform": "PC",
+                            "runner": "Omikuji",
+                            "launch": f"omikuji run {oid}",
+                            "folder": "",
+                            "file": "",
+                            "size": 0,
+                            "playtime": 0,
+                            "last": 0,
+                            "hue": deterministic_hue(title),
+                            "genre": "Omikuji",
+                            "cover": "",
+                            "fav": False,
+                        })
+        except Exception:
+            pass
+
+    return detected, found
+
+
+def deduplicate_and_merge_games(games: list[dict]) -> list[dict]:
+    """Deduplicate games across Steam, Heroic, Lutris, Omikuji, and ROMs while merging richer metadata."""
+    merged: list[dict] = []
+    by_appid: dict[str, dict] = {}
+    by_norm: dict[str, dict] = {}
+    by_path: dict[str, dict] = {}
+
+    for g in games:
+        appid = str(g.get("appid") or "").strip()
+        nt = _norm_title(str(g.get("title") or ""))
+        fpath = str(g.get("file") or g.get("folder") or "").strip()
+        rpath = os.path.realpath(fpath) if fpath and os.path.exists(fpath) else ""
+
+        existing = None
+        if appid and appid in by_appid:
+            existing = by_appid[appid]
+        elif rpath and rpath in by_path:
+            existing = by_path[rpath]
+        elif nt and nt in by_norm:
+            existing = by_norm[nt]
+
+        if existing is not None:
+            # Merge extra details from secondary launcher without duplicating the game
+            also = existing.setdefault("alsoIn", [])
+            src_label = str(g.get("source") or "").title()
+            if src_label and src_label.lower() != str(existing.get("source") or "").lower() and src_label not in also:
+                also.append(src_label)
+            if not existing.get("cover") and g.get("cover"):
+                existing["cover"] = g["cover"]
+            if not existing.get("description") and g.get("description"):
+                existing["description"] = g["description"]
+            if not existing.get("developer") and g.get("developer"):
+                existing["developer"] = g["developer"]
+            if not existing.get("year") and g.get("year"):
+                existing["year"] = g["year"]
+            if not existing.get("folder") and g.get("folder"):
+                existing["folder"] = g["folder"]
+            if not existing.get("file") and g.get("file"):
+                existing["file"] = g["file"]
+            if int(g.get("size") or 0) > int(existing.get("size") or 0):
+                existing["size"] = int(g["size"])
+            if int(g.get("playtime") or 0) > int(existing.get("playtime") or 0):
+                existing["playtime"] = int(g["playtime"])
+            if int(g.get("last") or 0) > int(existing.get("last") or 0):
+                existing["last"] = int(g["last"])
+            continue
+
+        merged.append(g)
+        if appid:
+            by_appid[appid] = g
+        if nt:
+            by_norm[nt] = g
+        if rpath:
+            by_path[rpath] = g
+
+    merged.sort(key=lambda x: int(x.get("last") or 0), reverse=True)
+    return merged
+
+
 def launch_game(game: dict) -> dict:
     src = str(game.get("source", ""))
     appid = str(game.get("appid", ""))
@@ -284,6 +803,23 @@ def launch_game(game: dict) -> dict:
     cmd: list[str] = []
     if src == "steam" and appid:
         cmd = ["steam", f"steam://rungameid/{appid}"]
+    elif src == "lutris" and game.get("lutrisId"):
+        lutris_bin = shutil.which("lutris")
+        if lutris_bin:
+            cmd = [lutris_bin, f"lutris:rungameid/{game['lutrisId']}"]
+        elif shutil.which("flatpak"):
+            cmd = ["flatpak", "run", "net.lutris.Lutris", f"lutris:rungameid/{game['lutrisId']}"]
+        else:
+            return {"ok": False, "error": "Lutris not found on PATH"}
+    elif src == "heroic" and game.get("heroicAppName"):
+        store = str(game.get("heroicStore") or "legendary")
+        app_name = str(game.get("heroicAppName"))
+        cmd = ["xdg-open", f"heroic://launch/{store}/{app_name}"]
+    elif src == "omikuji" and game.get("omikujiId"):
+        omi_bin = shutil.which("omikuji")
+        if not omi_bin:
+            return {"ok": False, "error": "Omikuji not found on PATH"}
+        cmd = [omi_bin, "run", str(game["omikujiId"])]
     elif src == "emu" and fpath and os.path.isfile(fpath):
         emu_bin = shutil.which(runner)
         if not emu_bin:
@@ -295,9 +831,9 @@ def launch_game(game: dict) -> dict:
         else:
             cmd = [fpath]
     else:
-        return {"ok": False, "error": "No executable or Steam appid configured"}
+        return {"ok": False, "error": "No executable or launcher target configured"}
 
-    if shutil.which("gamemoderun") and src != "steam":
+    if shutil.which("gamemoderun") and src not in ("steam", "lutris", "heroic", "omikuji"):
         cmd = ["gamemoderun"] + cmd
 
     try:
@@ -439,10 +975,17 @@ def main() -> int:
     cmd = sys.argv[1] if len(sys.argv) > 1 else "discover"
     if cmd == "discover":
         persona, steam_games = discover_steam_games()
+        has_heroic, heroic_games = discover_heroic_games()
+        has_lutris, lutris_games = discover_lutris_games()
+        has_omikuji, omikuji_games = discover_omikuji_games()
         roms = discover_roms()
-        all_games = attach_covers(steam_games + roms)
+        deduped = deduplicate_and_merge_games(steam_games + heroic_games + lutris_games + omikuji_games + roms)
+        all_games = attach_covers(deduped)
         tools = {
             "steam": bool(shutil.which("steam")),
+            "heroic": has_heroic,
+            "lutris": has_lutris,
+            "omikuji": has_omikuji,
             "gamemode": bool(shutil.which("gamemoderun")),
             "mangohud": bool(shutil.which("mangohud")),
         }

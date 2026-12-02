@@ -728,24 +728,34 @@ Item {
                                 { icon: "delete", title: "Move to trash", subtitle: "Send the selection to XDG Trash (undoable).", keys: ["Delete"] },
                                 { icon: "create_new_folder", title: "New folder", subtitle: "Create a folder in the current location.", keys: ["Ctrl+Shift+N"] },
                                 { icon: "select_all", title: "Select all", subtitle: "Select every visible item.", keys: ["Ctrl+A"] },
-                                { icon: "content_copy", title: "Copy", subtitle: "Copy the selection to the internal clipboard.", keys: ["Ctrl+C"] },
+                                { icon: "content_copy", title: "Copy", subtitle: "Copy the selection to the internal & system clipboard.", keys: ["Ctrl+C"] },
+                                { icon: "link", title: "Copy path", subtitle: "Copy selected path(s) or current folder path.", keys: ["Ctrl+Shift+C"] },
                                 { icon: "content_cut", title: "Cut", subtitle: "Cut the selection for a move on paste.", keys: ["Ctrl+X"] },
-                                { icon: "content_paste", title: "Paste", subtitle: "Paste the clipboard into the current folder.", keys: ["Ctrl+V"] },
-                                { icon: "open_in_new", title: "Open", subtitle: "Open the selected item.", keys: ["Enter"] },
+                                { icon: "content_paste", title: "Paste", subtitle: "Paste files or clipboard images into the current folder.", keys: ["Ctrl+V"] },
+                                { icon: "open_in_new", title: "Open / Open in new tab", subtitle: "Open selected item, or open folder in a new tab.", keys: ["Enter", "Ctrl+Enter"] },
+                                { icon: "open_with", title: "Move selection", subtitle: "Navigate items with arrows, Home/End; hold Shift for range.", keys: ["Arrows", "Shift+Arrows", "Home/End"] },
                                 { icon: "close", title: "Clear selection", subtitle: "Deselect all items.", keys: ["Esc"] }
                             ]
                         },
                         {
-                            header: "TABS, PANES & NAVIGATION", icon: "tab", rows: [
-                                { icon: "tab", title: "New tab", subtitle: "Open a new tab at Home.", keys: ["Ctrl+T"] },
+                            header: "TABS, PANES & VIEW", icon: "tab", rows: [
+                                { icon: "tab", title: "New / Reopen tab", subtitle: "Open a new tab or reopen the last closed tab.", keys: ["Ctrl+T", "Ctrl+Shift+T"] },
                                 { icon: "tab_close", title: "Close tab", subtitle: "Close the current tab.", keys: ["Ctrl+W", "Middle click"] },
-                                { icon: "splitscreen_right", title: "Split view", subtitle: "Toggle the dual-pane layout.", keys: ["Ctrl+S"] },
-                                { icon: "arrow_back", title: "Go back", subtitle: "Return to the previous saved page of the focused pane.", keys: ["Alt+Left", "Backspace", "Mouse back"] },
-                                { icon: "arrow_forward", title: "Go forward", subtitle: "Proceed to the next saved page of the focused pane.", keys: ["Alt+Right", "Mouse forward"] },
-                                { icon: "arrow_upward", title: "Parent folder", subtitle: "Navigate to the parent folder.", keys: ["Alt+Up"] },
+                                { icon: "swap_horiz", title: "Next / Previous tab", subtitle: "Cycle through open tabs.", keys: ["Ctrl+Tab", "Ctrl+Shift+Tab"] },
+                                { icon: "pin", title: "Jump to tab 1–9", subtitle: "Switch directly to a tab by number.", keys: ["Alt+1…9"] },
+                                { icon: "splitscreen_right", title: "Split view / Switch pane", subtitle: "Toggle dual-pane layout or move focus to the other pane.", keys: ["Ctrl+S", "F3", "Tab", "F6"] },
+                                { icon: "grid_view", title: "Grid / List view", subtitle: "Switch between Grid and List layouts.", keys: ["Ctrl+1", "Ctrl+2"] },
+                                { icon: "zoom_in", title: "Tile size", subtitle: "Increase, decrease, or reset grid tile size.", keys: ["Ctrl++", "Ctrl+-", "Ctrl+0"] },
+                                { icon: "visibility", title: "Toggle hidden files", subtitle: "Show or hide dotfiles.", keys: ["Ctrl+H"] },
+                                { icon: "dock_to_left", title: "Toggle sidebar", subtitle: "Collapse or expand the navigation rail.", keys: ["Ctrl+B"] },
+                                { icon: "info", title: "Toggle details panel", subtitle: "Show or hide the contextual properties sheet.", keys: ["Ctrl+I", "Alt+Enter"] },
+                                { icon: "arrow_back", title: "Go back / forward / up", subtitle: "Walk history or move to the parent folder.", keys: ["Alt+Left", "Alt+Right", "Alt+Up"] },
+                                { icon: "home", title: "Go to Home", subtitle: "Jump to the Home dashboard.", keys: ["Alt+Home"] },
+                                { icon: "refresh", title: "Reload folder", subtitle: "Refresh the current folder listing.", keys: ["F5"] },
+                                { icon: "terminal", title: "Open terminal here", subtitle: "Launch your terminal in the current folder.", keys: ["F4"] },
                                 { icon: "search", title: "Focus search", subtitle: "Jump to the search field.", keys: ["Ctrl+F"] },
-                                { icon: "edit_location", title: "Edit location", subtitle: "Type a path directly in the breadcrumb.", keys: ["Ctrl+L"] },
-                                { icon: "info", title: "Properties", subtitle: "Show item properties in the details panel.", keys: ["Alt+Enter"] }
+                                { icon: "edit_location", title: "Edit location", subtitle: "Type a path directly in the breadcrumb (Tab completes).", keys: ["Ctrl+L"] },
+                                { icon: "settings", title: "Open Settings", subtitle: "Jump directly to File Manager settings.", keys: ["Ctrl+,"] }
                             ]
                         },
                         {

@@ -153,8 +153,8 @@ Item {
             },
             {
                 icon: "screenshot_monitor",
-                label: Translation.tr("Tidy old screenshots (>7d)"),
-                onClick: () => root.store.addRule({ name: Translation.tr("Tidy old screenshots"), event: "schedule", schedule: { freq: "daily", day: "Mon", time: "21:00" }, folder: desk, recursive: false, conds: [{ id: "cd-1", field: "name", op: "starts with", value: "Screenshot" }, { id: "cd-2", field: "age", op: "older than", value: "7" }], actions: [{ id: "ac-1", kind: "move", arg: pics }], hue: "secondary" })
+                label: Translation.tr("Auto-delete old screenshots (>15d)"),
+                onClick: () => root.store.addRule({ name: Translation.tr("Auto-delete old screenshots (>15d)"), event: "schedule", schedule: { freq: "daily", day: "Mon", time: "22:00" }, folder: pics + "/Screenshots", recursive: false, conds: [{ id: "cd-1", field: "type", op: "is", value: "Image" }, { id: "cd-2", field: "age", op: "older than", value: "15" }], actions: [{ id: "ac-1", kind: "trash", arg: "" }], hue: "rose" })
             },
             {
                 icon: "delete_sweep",
@@ -178,6 +178,7 @@ Item {
             { label: "Downloads", icon: "download", path: FileUtils.trimFileProtocol(Directories.downloads) },
             { label: "Documents", icon: "description", path: FileUtils.trimFileProtocol(Directories.documents) },
             { label: "Pictures", icon: "image", path: FileUtils.trimFileProtocol(Directories.pictures) },
+            { label: "Screenshots", icon: "screenshot_monitor", path: FileUtils.trimFileProtocol(Directories.pictures) + "/Screenshots" },
             { label: "Videos", icon: "movie", path: FileUtils.trimFileProtocol(Directories.videos) },
             { label: "Music", icon: "music_note", path: FileUtils.trimFileProtocol(Directories.music) },
             { label: "Desktop", icon: "desktop_windows", path: FileUtils.trimFileProtocol(Directories.desktop) },

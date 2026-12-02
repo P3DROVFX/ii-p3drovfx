@@ -272,6 +272,25 @@ QtObject {
                 hue: "blue"
             },
             {
+                id: "rule-clean-screenshots",
+                name: Translation.tr("Auto-delete old screenshots (>15d)"),
+                enabled: false,
+                event: "schedule",
+                schedule: { freq: "daily", day: "Mon", time: "22:00" },
+                folder: pics + "/Screenshots",
+                recursive: false,
+                conds: [
+                    { id: "rc-shot-1", field: "type", op: "is", value: "Image" },
+                    { id: "rc-shot-2", field: "age", op: "older than", value: "15" }
+                ],
+                actions: [{ id: "ac-shot-1", kind: "trash", arg: "" }],
+                runsToday: 0,
+                total: 0,
+                last: 0,
+                history: [],
+                hue: "rose"
+            },
+            {
                 id: "rule-clean-installers",
                 name: Translation.tr("Clean old installers (>14d)"),
                 enabled: false,
@@ -620,6 +639,26 @@ QtObject {
         });
     }
 
+    function recordBatchRename(renamedPairs): void {
+        const list = Array.isArray(renamedPairs) ? renamedPairs.slice() : [];
+        if (list.length === 0)
+            return;
+        store.pushUndo(Translation.tr("Batch rename"), "drive_file_rename_outline", () => {
+            const reversePairs = [];
+            for (let i = list.length - 1; i >= 0; i--) {
+                if (list[i]?.to && list[i]?.from)
+                    reversePairs.push({ from: list[i].to, to: list[i].from });
+            }
+            FileManagerService.batchRename(reversePairs, res => {
+                if (res && res.ok) {
+                    store.showToast(Translation.tr("Batch rename undone"), "undo", "", null);
+                } else {
+                    store.showToast(String(res?.error ?? Translation.tr("Undo failed")), "error", "", null);
+                }
+            });
+        });
+    }
+
     function recordTrash(paths): void {
         const list = [];
         const src = Array.isArray(paths) ? paths : [];
@@ -902,6 +941,8 @@ QtObject {
         store.tabSwitched();
     }
 
+    property var _closedTabs: []
+
     function closeTab(tabId: string): void {
         const list = store.tabs ?? [];
         if (list.length <= 1) {
@@ -914,10 +955,15 @@ QtObject {
         let idx = 0;
         const next = [];
         for (let i = 0; i < list.length; i++) {
-            if (list[i].id === tabId)
+            if (list[i].id === tabId) {
                 idx = i;
-            else
+                const p = list[i].panes?.[list[i].active ?? 0];
+                const loc = p ? p.history?.[p.idx ?? 0] : "";
+                if (loc)
+                    store._closedTabs = (store._closedTabs ?? []).concat([loc]).slice(-12);
+            } else {
                 next.push(list[i]);
+            }
         }
         store.tabs = next;
         if (store.activeTabId === tabId)
@@ -925,11 +971,72 @@ QtObject {
         store.tabSwitched();
     }
 
+    function reopenClosedTab(): void {
+        const stack = (store._closedTabs ?? []).slice();
+        if (stack.length === 0)
+            return;
+        const loc = stack.pop();
+        store._closedTabs = stack;
+        store.newTab(String(loc || "home"));
+    }
+
     function switchTab(tabId: string): void {
         if (store.activeTabId === tabId)
             return;
         store.activeTabId = tabId;
         store.tabSwitched();
+    }
+
+    function cycleTab(delta: int): void {
+        const list = store.tabs ?? [];
+        if (list.length <= 1)
+            return;
+        let cur = 0;
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id === store.activeTabId) { cur = i; break; }
+        }
+        const nextIdx = (cur + delta + list.length) % list.length;
+        store.switchTab(list[nextIdx].id);
+    }
+
+    function switchTabIndex(oneBasedIdx: int): void {
+        const list = store.tabs ?? [];
+        if (list.length === 0)
+            return;
+        const idx = oneBasedIdx === 9 ? (list.length - 1) : Math.min(list.length - 1, Math.max(0, oneBasedIdx - 1));
+        if (idx >= 0 && idx < list.length)
+            store.switchTab(list[idx].id);
+    }
+
+    function toggleFocusOtherPane(): void {
+        const tab = store.activeTab;
+        if (!tab || !tab.panes || tab.panes.length < 2)
+            return;
+        store.focusPane(tab.active === 0 ? 1 : 0);
+        store.navigationChanged();
+    }
+
+    function toggleSidebar(): void {
+        store.railCollapsed = !store.railCollapsed;
+        store.scheduleSave();
+    }
+
+    function toggleDetailsPanel(): void {
+        if (store.detailsMode === "off")
+            store.detailsMode = "pin";
+        else if (store.detailsMode === "pin")
+            store.detailsMode = "off";
+        else
+            store.detailsMode = store.detailsVisible ? "off" : "pin";
+        store.scheduleSave();
+    }
+
+    function adjustTileSize(delta: int): void {
+        const p = store.activePane;
+        if (!p) return;
+        const cur = Number(p.tile ?? store.defaultTileSize ?? 144);
+        const next = delta === 0 ? (store.defaultTileSize || 144) : Math.max(88, Math.min(240, cur + delta));
+        store.setPane({ tile: next });
     }
 
     function toggleSplit(): void {
@@ -1188,12 +1295,30 @@ QtObject {
         store.scheduleSave();
     }
 
+    // Phase 15 lazy modal / sheet states (0 RAM when closed)
+    property bool batchRenameOpen: false
+    property var batchRenameItems: []
+
+    function openBatchRename(items): void {
+        const list = Array.isArray(items) ? items.slice() : [];
+        if (list.length < 2)
+            return;
+        store.batchRenameItems = list;
+        store.batchRenameOpen = true;
+    }
+
+    function closeBatchRename(): void {
+        store.batchRenameOpen = false;
+        store.batchRenameItems = [];
+    }
+
     function setClip(paths, op: string): void {
         const list = Array.isArray(paths) ? paths.filter(Boolean) : [];
         if (list.length === 0)
             return;
         const mode = op === "cut" ? "cut" : "copy";
         store.clip = { paths: list, op: mode };
+        FileManagerService.syncSystemClipboard(list, mode);
         store.showToast(
             `${list.length} ${list.length === 1 ? "item" : "items"} ${mode === "cut" ? "cut" : "copied"}`,
             mode === "cut" ? "content_cut" : "content_copy",
@@ -1905,12 +2030,155 @@ QtObject {
             });
             if (!moved)
                 return;
-            const lastColId = stripped.length > 0 ? stripped[stripped.length - 1].id : "";
-            const updatedCard = Object.assign({}, moved, { done: targetColId === lastColId ? true : moved.done });
+            const lastCol = stripped.length > 0 ? stripped[stripped.length - 1] : null;
+            const lastColId = lastCol ? lastCol.id : "";
+            const lastTitle = String(lastCol?.title ?? "").toLowerCase();
+            const isDoneCol = /(done|filed|completed|conclu|finaliz|pronto)/.test(lastTitle);
+            const updatedCard = Object.assign({}, moved, { done: (targetColId === lastColId && isDoneCol) ? true : moved.done });
             const cols = stripped.map(c => c.id === targetColId ? Object.assign({}, c, { cards: c.cards.concat([updatedCard]) }) : c);
             store.patchWs(wsId, { columns: cols });
             return;
         }
+    }
+
+    function addWsColumn(wsId: string, title: string): void {
+        const clean = String(title ?? "").trim();
+        if (!clean)
+            return;
+        const list = store.workspaces ?? [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id !== wsId)
+                continue;
+            const nextCol = { id: store._newId("col"), title: clean, cards: [] };
+            const cols = (list[i].columns ?? []).concat([nextCol]);
+            store.patchWs(wsId, { columns: cols });
+            return;
+        }
+    }
+
+    function deleteWsColumn(wsId: string, colId: string): void {
+        const list = store.workspaces ?? [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id !== wsId)
+                continue;
+            const cur = list[i].columns ?? [];
+            if (cur.length <= 1)
+                return;
+            const cols = cur.filter(c => c && c.id !== colId);
+            store.patchWs(wsId, { columns: cols });
+            return;
+        }
+    }
+
+    function renameWsColumn(wsId: string, colId: string, title: string): void {
+        const clean = String(title ?? "").trim();
+        if (!clean)
+            return;
+        const list = store.workspaces ?? [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id !== wsId)
+                continue;
+            const cols = (list[i].columns ?? []).map(c => c && c.id === colId ? Object.assign({}, c, { title: clean }) : c);
+            store.patchWs(wsId, { columns: cols });
+            return;
+        }
+    }
+
+    function attachFilesToWsCard(wsId: string, cardId: string, paths): void {
+        const add = Array.isArray(paths) ? paths.map(p => String(p ?? "")).filter(Boolean) : [];
+        if (add.length === 0)
+            return;
+        const list = store.workspaces ?? [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id !== wsId)
+                continue;
+            const cols = (list[i].columns ?? []).map(c => {
+                const cards = (c.cards ?? []).map(k => {
+                    if (!k || k.id !== cardId) return k;
+                    const cur = Array.isArray(k.files) ? k.files.slice() : [];
+                    for (let j = 0; j < add.length; j++) {
+                        if (cur.indexOf(add[j]) < 0)
+                            cur.push(add[j]);
+                    }
+                    return Object.assign({}, k, { files: cur });
+                });
+                return Object.assign({}, c, { cards: cards });
+            });
+            store.patchWs(wsId, { columns: cols });
+            store.addToWs(wsId, add);
+            return;
+        }
+    }
+
+    function detachFileFromWsCard(wsId: string, cardId: string, path: string): void {
+        const target = String(path ?? "");
+        const list = store.workspaces ?? [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id !== wsId)
+                continue;
+            const cols = (list[i].columns ?? []).map(c => {
+                const cards = (c.cards ?? []).map(k => {
+                    if (!k || k.id !== cardId) return k;
+                    const cur = (Array.isArray(k.files) ? k.files : []).filter(p => String(p) !== target);
+                    return Object.assign({}, k, { files: cur });
+                });
+                return Object.assign({}, c, { cards: cards });
+            });
+            store.patchWs(wsId, { columns: cols });
+            return;
+        }
+    }
+
+    function addWsCardWithFiles(wsId: string, colId: string, title: string, files): void {
+        const clean = String(title ?? "").trim();
+        if (!clean)
+            return;
+        const list = store.workspaces ?? [];
+        const fileList = Array.isArray(files) ? files.map(p => String(p ?? "")).filter(Boolean) : [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id !== wsId)
+                continue;
+            const cols = (list[i].columns ?? []).map(c => {
+                if (!c || c.id !== colId) return c;
+                const card = { id: store._newId("card"), title: clean, files: fileList, due: "", done: false };
+                return Object.assign({}, c, { cards: (c.cards ?? []).concat([card]) });
+            });
+            store.patchWs(wsId, { columns: cols });
+            if (fileList.length > 0)
+                store.addToWs(wsId, fileList);
+            return;
+        }
+    }
+
+    function openWorkspaceFoldersInTabs(wsId: string): void {
+        const list = store.workspaces ?? [];
+        let ws = null;
+        for (let i = 0; i < list.length; i++) {
+            if (list[i] && list[i].id === wsId) { ws = list[i]; break; }
+        }
+        if (!ws) return;
+        const dirs = [];
+        const seen = {};
+        const items = ws.items ?? [];
+        for (let i = 0; i < items.length; i++) {
+            const p = String(items[i] ?? "");
+            if (!p) continue;
+            const base = p.split("/").pop() || "";
+            const isLikelyFile = base.indexOf(".") > 0;
+            const dir = isLikelyFile ? store._parentOfPath(p) : p;
+            if (dir && !seen[dir]) {
+                seen[dir] = true;
+                dirs.push(dir);
+            }
+            if (dirs.length >= 5) break;
+        }
+        if (dirs.length === 0) {
+            store.showToast(Translation.tr("No linked folders to open"), "info", "", null);
+            return;
+        }
+        for (let i = 0; i < dirs.length; i++)
+            store.newTab(dirs[i]);
+        store.showToast(Translation.tr("Opened %1 workspace tabs").arg(dirs.length), "tab", "", null);
     }
 
     function deleteWsCard(wsId: string, cardId: string): void {

@@ -3,6 +3,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Quickshell
+import Quickshell.Io
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -41,6 +43,84 @@ FocusScope {
     property real marqueeW: 0
     property real marqueeH: 0
     property var _marqueeBaseSel: []
+
+    // ── Phase 15: Live inotify watch, EACCES state & Type-Ahead jump ────
+    property string loadError: ""
+    readonly property bool isPermissionDenied: /permission denied|eacces/i.test(loadError)
+    property string typeAheadQuery: ""
+
+    Timer {
+        id: typeAheadClearTimer
+        interval: 1200
+        repeat: false
+        onTriggered: root.typeAheadQuery = ""
+    }
+
+    function _jumpTypeAhead(ch: string): void {
+        root.typeAheadQuery = root.typeAheadQuery + ch;
+        typeAheadClearTimer.restart();
+        const q = root.typeAheadQuery.toLowerCase();
+        const list = root.visibleItems ?? [];
+        for (let i = 0; i < list.length; i++) {
+            const nm = String(list[i]?.name ?? "").toLowerCase();
+            if (nm.startsWith(q)) {
+                root.store.setSel([String(list[i].path)], String(list[i].path), root.paneIndex);
+                if (root.viewMode === "grid")
+                    fileGrid.positionViewAtIndex(i, GridView.Contain);
+                else
+                    fileList.positionViewAtIndex(i, ListView.Contain);
+                return;
+            }
+        }
+    }
+
+    // One lightweight inotify watch for the currently visible real folder (0 idle watches when closed/virtual).
+    readonly property string _watchTarget: (root.visible && root.canWrite && root.loc.startsWith("/")) ? root.loc : ""
+    on_WatchTargetChanged: {
+        if (dirWatchProc.running) {
+            try { dirWatchProc.write("stop\n"); } catch (e) {}
+            dirWatchProc.running = false;
+        }
+        if (root._watchTarget.length > 0)
+            watchRestartTimer.restart();
+        else
+            watchRestartTimer.stop();
+    }
+    Component.onDestruction: {
+        watchRestartTimer.stop();
+        if (dirWatchProc.running) {
+            try { dirWatchProc.write("stop\n"); } catch (e) {}
+            dirWatchProc.running = false;
+        }
+    }
+
+    Timer {
+        id: watchRestartTimer
+        interval: 180
+        repeat: false
+        onTriggered: {
+            if (root._watchTarget.length === 0)
+                return;
+            const bin = FileManagerService.cppAvailable
+                ? [FileManagerService.cppHelperPath, "watch", "--path", root._watchTarget]
+                : ["python3", "-u", FileManagerService.pyHelperPath, "watch", "--path", root._watchTarget];
+            dirWatchProc.command = bin;
+            dirWatchProc.running = true;
+        }
+    }
+
+    Process {
+        id: dirWatchProc
+        stdinEnabled: true
+        stdout: SplitParser {
+            onRead: line => {
+                if (!line || line.indexOf("\"changed\"") < 0)
+                    return;
+                if (root._watchTarget.length > 0 && !root.loading)
+                    root.reload(true);
+            }
+        }
+    }
 
     readonly property var pane: {
         const t = root.store?.activeTab;
@@ -336,6 +416,7 @@ FocusScope {
                 return;
             root.loading = false;
             if (res && res.ok) {
+                root.loadError = "";
                 root.dirInfo = res.dir || null;
                 root.rawItems = Array.isArray(res.items) ? res.items : [];
                 if (keepScroll) root._restoreScroll(savedY);
@@ -343,7 +424,9 @@ FocusScope {
                 root.applyPendingReveal();
             } else {
                 root.rawItems = [];
-                root.store.showToast(String(res?.error ?? Translation.tr("Could not open folder")), "error", "", null);
+                root.loadError = String(res?.error ?? Translation.tr("Could not open folder"));
+                if (!root.isPermissionDenied)
+                    root.store.showToast(root.loadError, "error", "", null);
             }
         });
     }
@@ -411,7 +494,15 @@ FocusScope {
                 root.reload(true);
         }
     }
-    Component.onCompleted: root.reload()
+    Component.onCompleted: {
+        root.reload();
+        if (root.active) {
+            Qt.callLater(() => {
+                if (root.active && !root.renamingPath)
+                    root.forceActiveFocus();
+            });
+        }
+    }
 
     // ── Rubber-band Marquee Multi-Selection (blocks scroll while dragging) ─
     function beginMarquee(hostX: real, hostY: real, mods): void {
@@ -534,16 +625,28 @@ FocusScope {
     }
 
     function pasteHere(targetDir): void {
-        const clip = root.store?.clip;
-        if (!clip || !Array.isArray(clip.paths) || clip.paths.length === 0)
-            return;
         const dest = String(targetDir ?? "").trim() || root.loc;
         if (!dest || root.store.isVirtual(dest))
             return;
-        const op = clip.op === "cut" ? "move" : "copy";
-        TransferService.enqueue(clip.paths, dest, op);
-        if (op === "move")
-            root.store.clearClip();
+        const clip = root.store?.clip;
+        if (clip && Array.isArray(clip.paths) && clip.paths.length > 0) {
+            const op = clip.op === "cut" ? "move" : "copy";
+            TransferService.enqueue(clip.paths, dest, op);
+            if (op === "move")
+                root.store.clearClip();
+            return;
+        }
+        // Fallback: check Wayland system clipboard (text/uri-list, gnome-copied-files, or pasted image)
+        FileManagerService.readSystemClipboard(dest, res => {
+            if (!res || !res.ok)
+                return;
+            if (res.kind === "files" && Array.isArray(res.paths) && res.paths.length > 0) {
+                TransferService.enqueue(res.paths, dest, res.op === "cut" ? "move" : "copy");
+            } else if (res.kind === "image" && res.path) {
+                FileManagerService.directoryMutated(dest);
+                root.store.showToast(Translation.tr("Pasted clipboard image"), "image", "", null);
+            }
+        });
     }
 
     function copySelectionToOtherPane(): void {
@@ -849,13 +952,18 @@ FocusScope {
         }
         if (isArchive && !many && root.canWrite) {
             g2.push({ icon: "folder_zip", label: Translation.tr("Extract here"), onClick: () => {
-                root.store.showToast(Translation.tr("Extracting %1…").arg(item.name), "folder_zip", "", null);
-                FileManagerService.extractArchive(item.path, root.loc, res => {
+                TransferService.enqueueExtract(item.path, root.loc);
+            } });
+        }
+        if (!isDir && !many && String(item.path ?? "").toLowerCase().endsWith(".iso")) {
+            g2.push({ icon: "album", label: Translation.tr("Mount ISO image"), onClick: () => {
+                FileManagerService.mountIso(item.path, res => {
                     if (res && res.ok) {
-                        FileManagerService.directoryMutated(root.loc);
-                        root.store.showToast(Translation.tr("Extracted %1").arg(item.name), "check_circle", "", null);
+                        root.store.showToast(res.mount ? `${Translation.tr("Mounted")} → ${res.mount}` : Translation.tr("ISO attached"), "album", "", null);
+                        if (res.mount)
+                            root.store.navigate(res.mount, root.paneIndex);
                     } else {
-                        root.store.showToast(String(res?.error ?? Translation.tr("Extraction failed")), "error", "", null);
+                        root.store.showToast(String(res?.error ?? Translation.tr("Failed to mount ISO")), "error", "", null);
                     }
                 });
             } });
@@ -864,14 +972,17 @@ FocusScope {
             g2.push({ icon: "archive", label: Translation.tr("Compress to .zip"), onClick: () => {
                 const archName = many ? "archive.zip" : (String(item.name ?? "archive") + ".zip");
                 const destArchive = root.loc.endsWith("/") ? (root.loc + archName) : (root.loc + "/" + archName);
-                FileManagerService.compressItems(ids, destArchive, res => {
-                    if (res && res.ok) {
-                        FileManagerService.directoryMutated(root.loc);
-                        root.store.showToast(Translation.tr("Created %1").arg(archName), "archive", "", null);
-                    } else {
-                        root.store.showToast(String(res?.error ?? Translation.tr("Compression failed")), "error", "", null);
-                    }
-                });
+                TransferService.enqueueCompress(ids, destArchive);
+            } });
+            g2.push({ icon: "inventory_2", label: Translation.tr("Compress to .tar.gz"), onClick: () => {
+                const archName = many ? "archive.tar.gz" : (String(item.name ?? "archive") + ".tar.gz");
+                const destArchive = root.loc.endsWith("/") ? (root.loc + archName) : (root.loc + "/" + archName);
+                TransferService.enqueueCompress(ids, destArchive);
+            } });
+        }
+        if (many && root.canWrite) {
+            g2.push({ icon: "drive_file_rename_outline", label: Translation.tr("Batch rename…"), shortcut: "F2", onClick: () => {
+                root.store.openBatchRename(root.selectedItemObjects());
             } });
         }
 
@@ -931,6 +1042,51 @@ FocusScope {
         ], { width: 240 });
     }
 
+    function _moveSelectionToIndex(nextIdx: int, extendRange: bool): void {
+        const list = root.visibleItems ?? [];
+        if (list.length === 0)
+            return;
+        const clamped = Math.max(0, Math.min(list.length - 1, nextIdx));
+        const targetPath = String(list[clamped]?.path ?? "");
+        if (!targetPath)
+            return;
+        if (extendRange && root.selList.length > 0) {
+            const anchorPath = String(root.pane?.anchor ?? root.selList[0] ?? targetPath);
+            let aIdx = -1;
+            for (let i = 0; i < list.length; i++) {
+                if (String(list[i]?.path ?? "") === anchorPath) { aIdx = i; break; }
+            }
+            if (aIdx >= 0) {
+                const lo = Math.min(aIdx, clamped);
+                const hi = Math.max(aIdx, clamped);
+                const range = [];
+                for (let i = lo; i <= hi; i++)
+                    range.push(String(list[i].path));
+                root.store.setSel(range, anchorPath, root.paneIndex);
+            } else {
+                root.store.setSel([targetPath], targetPath, root.paneIndex);
+            }
+        } else {
+            root.store.setSel([targetPath], targetPath, root.paneIndex);
+        }
+        if (root.viewMode === "grid")
+            fileGrid.positionViewAtIndex(clamped, GridView.Contain);
+        else
+            fileList.positionViewAtIndex(clamped, ListView.Contain);
+    }
+
+    function _currentFocusIndex(): int {
+        const list = root.visibleItems ?? [];
+        if (list.length === 0 || root.selList.length === 0)
+            return -1;
+        const lastSel = String(root.selList[root.selList.length - 1] ?? "");
+        for (let i = 0; i < list.length; i++) {
+            if (String(list[i]?.path ?? "") === lastSel)
+                return i;
+        }
+        return -1;
+    }
+
     // ── Keyboard shortcuts inside FolderView ────────────────────────────
     Keys.onPressed: event => {
         if (!root.active || root.renamingPath.length > 0)
@@ -943,13 +1099,47 @@ FocusScope {
         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0;
         const alt = (event.modifiers & Qt.AltModifier) !== 0;
         const meta = (event.modifiers & Qt.MetaModifier) !== 0;
-        if (!ctrl && !alt && !meta && root.store?.searchOnType &&
-            event.text && event.text.length === 1 && event.text.charCodeAt(0) > 32) {
-            root.store.typeToSearchRequested(event.text);
+        const shift = (event.modifiers & Qt.ShiftModifier) !== 0;
+
+        // Arrow / Home / End keyboard navigation across Grid & List
+        if (!ctrl && !alt && !meta && (event.key === Qt.Key_Left || event.key === Qt.Key_Right
+                || event.key === Qt.Key_Up || event.key === Qt.Key_Down
+                || event.key === Qt.Key_Home || event.key === Qt.Key_End)) {
+            const list = root.visibleItems ?? [];
+            if (list.length > 0) {
+                const cur = root._currentFocusIndex();
+                const cols = root.viewMode === "grid" ? Math.max(1, fileGrid.cols) : 1;
+                let nextIdx = 0;
+                if (event.key === Qt.Key_Home) nextIdx = 0;
+                else if (event.key === Qt.Key_End) nextIdx = list.length - 1;
+                else if (cur < 0) nextIdx = 0;
+                else if (event.key === Qt.Key_Right) nextIdx = cur + 1;
+                else if (event.key === Qt.Key_Left) nextIdx = cur - 1;
+                else if (event.key === Qt.Key_Down) nextIdx = cur + cols;
+                else if (event.key === Qt.Key_Up) nextIdx = cur - cols;
+                root._moveSelectionToIndex(nextIdx, shift);
+                event.accepted = true;
+                return;
+            }
+        }
+
+        // Tab switches focus to the other pane when Split View is open
+        if (!ctrl && !alt && !meta && event.key === Qt.Key_Tab && root.split) {
+            root.store.toggleFocusOtherPane();
             event.accepted = true;
             return;
         }
-        const shift = (event.modifiers & Qt.ShiftModifier) !== 0;
+
+        if (!ctrl && !alt && !meta &&
+            event.text && event.text.length === 1 && event.text.charCodeAt(0) > 32) {
+            if (root.store?.searchOnType) {
+                root.store.typeToSearchRequested(event.text);
+            } else {
+                root._jumpTypeAhead(event.text);
+            }
+            event.accepted = true;
+            return;
+        }
         if (ctrl && event.key === Qt.Key_A) {
             root.selectAll();
             event.accepted = true;
@@ -971,13 +1161,20 @@ FocusScope {
         } else if (event.key === Qt.Key_F2 && root.selList.length === 1 && root.canWrite) {
             root.store.setPane({ renaming: root.selList[0] }, root.paneIndex);
             event.accepted = true;
+        } else if (event.key === Qt.Key_F2 && root.selList.length >= 2 && root.canWrite) {
+            root.store.openBatchRename(root.selectedItemObjects());
+            event.accepted = true;
         } else if (event.key === Qt.Key_Escape) {
             root.store.setSel([], "", root.paneIndex);
             event.accepted = true;
-        } else if (event.key === Qt.Key_Return && root.selList.length === 1) {
+        } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && root.selList.length === 1) {
             const objs = root.selectedItemObjects();
-            if (objs.length === 1)
-                root.openItem(objs[0]);
+            if (objs.length === 1) {
+                if (ctrl && (objs[0].isDir || objs[0].kind === "folder"))
+                    root.store.newTab(objs[0].path);
+                else
+                    root.openItem(objs[0]);
+            }
             event.accepted = true;
         } else if (event.key === Qt.Key_Backspace) {
             root.store.back(root.paneIndex);
@@ -1236,25 +1433,73 @@ FocusScope {
                 }
             }
 
-            // Empty state
+            // Empty / Permission-Denied state
             M3EEmptyState {
                 anchors.centerIn: parent
                 visible: !root.loading && root.visibleItems.length === 0
-                shape: root.searchQuery.length > 0
-                    ? MaterialShape.Shape.Clover4Leaf
-                    : (root.isTrash ? MaterialShape.Shape.Scallop : MaterialShape.Shape.Flower)
-                icon: root.searchQuery.length > 0 ? "search_off" : (root.isTrash ? "recycling" : "folder_open")
-                title: root.searchQuery.length > 0
-                    ? Translation.tr("Nothing here")
-                    : (root.isTrash ? Translation.tr("Trash is spotless") : Translation.tr("Empty folder"))
-                subtitle: root.searchQuery.length > 0
-                    ? Translation.tr("Try another term or search from a parent folder.")
-                    : (root.isTrash
-                        ? Translation.tr("Nothing to delete. Removed items stay here for 30 days.")
-                        : Translation.tr("Drag files here or start by creating something new."))
-                actionLabel: (root.canWrite && root.searchQuery.length === 0) ? Translation.tr("New folder") : ""
-                actionIcon: "create_new_folder"
-                onActionTriggered: root.createNewFolder()
+                shape: root.isPermissionDenied
+                    ? MaterialShape.Shape.Cookie7Sided
+                    : (root.searchQuery.length > 0
+                        ? MaterialShape.Shape.Clover4Leaf
+                        : (root.isTrash ? MaterialShape.Shape.Scallop : MaterialShape.Shape.Flower))
+                icon: root.isPermissionDenied ? "lock" : (root.searchQuery.length > 0 ? "search_off" : (root.isTrash ? "recycling" : "folder_open"))
+                title: root.isPermissionDenied
+                    ? Translation.tr("Permission denied")
+                    : (root.searchQuery.length > 0
+                        ? Translation.tr("Nothing here")
+                        : (root.isTrash ? Translation.tr("Trash is spotless") : Translation.tr("Empty folder")))
+                subtitle: root.isPermissionDenied
+                    ? Translation.tr("You do not have permission to read %1.").arg(root.loc)
+                    : (root.searchQuery.length > 0
+                        ? Translation.tr("Try another term or search from a parent folder.")
+                        : (root.isTrash
+                            ? Translation.tr("Nothing to delete. Removed items stay here for 30 days.")
+                            : Translation.tr("Drag files here or start by creating something new.")))
+                actionLabel: root.isPermissionDenied
+                    ? Translation.tr("Open terminal as root (pkexec)")
+                    : ((root.canWrite && root.searchQuery.length === 0) ? Translation.tr("New folder") : "")
+                actionIcon: root.isPermissionDenied ? "admin_panel_settings" : "create_new_folder"
+                onActionTriggered: {
+                    if (root.isPermissionDenied) {
+                        Quickshell.execDetached(["sh", "-c", "pkexec sh -c 'ls -la \"$1\"' _ \"$1\" || true", "sh", root.loc]);
+                        root.store.showToast(Translation.tr("Elevated check requested via Polkit"), "admin_panel_settings", "", null);
+                    } else {
+                        root.createNewFolder();
+                    }
+                }
+            }
+
+            // Type-ahead floating mini pill (Phase 15 — clears after 1.2s)
+            Rectangle {
+                visible: root.typeAheadQuery.length > 0
+                anchors.left: parent.left
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: 20
+                anchors.bottomMargin: 20
+                z: 40
+                implicitHeight: 34
+                implicitWidth: taRow.implicitWidth + 24
+                radius: 17
+                color: FileManagerStyle.colInverseSurface
+
+                Row {
+                    id: taRow
+                    anchors.centerIn: parent
+                    spacing: 6
+                    MaterialSymbol {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "keyboard"
+                        iconSize: 15
+                        color: FileManagerStyle.colInverseOnSurface
+                    }
+                    StyledText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.typeAheadQuery
+                        font.pixelSize: 12
+                        font.weight: Font.Bold
+                        color: FileManagerStyle.colInverseOnSurface
+                    }
+                }
             }
 
             // ── GRID VIEW (Virtualized; interactive:false disables drag-flick so marquee works everywhere) ─

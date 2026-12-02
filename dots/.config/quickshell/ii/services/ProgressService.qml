@@ -262,4 +262,112 @@ Singleton {
             root.jobs = nextJobs;
         }
     }
+
+    // ── Standalone File Manager live transfer bridge (Dynamic Island + Live Notification) ──
+    property var _fmLiveNotifs: ({})
+
+    function _syncFmLiveNotification(id, data) {
+        const nid = root._fmLiveNotifs[id];
+        const existing = (nid !== undefined && nid !== null) ? Notifications.findTrackedNotification(nid) : null;
+        const pct = Math.max(0, Math.min(100, Number(data.percent ?? 0)));
+        const opIcon = data.icon || (data.op === "move" ? "drive_file_move"
+            : (data.op === "extract" || data.op === "compress" ? "folder_zip" : "content_copy"));
+        const statusText = String(data.message || data.label || Translation.tr("Transferring files…"));
+        const detailParts = [];
+        if (data.progressText) detailParts.push(String(data.progressText));
+        if (data.speedText) detailParts.push(String(data.speedText));
+        if (data.status === "paused") detailParts.push(Translation.tr("Paused"));
+        const detail = detailParts.join(" · ");
+        const liveData = {
+            appName: "File Manager",
+            iconName: opIcon,
+            iconPath: "",
+            status: statusText,
+            chipLabel: data.etaText ? "" : Translation.tr("Progress"),
+            chipValue: data.etaText ? String(data.etaText) : (pct + "%"),
+            detail: detail,
+            progress: pct / 100.0,
+            indeterminate: data.indeterminate === true
+        };
+        if (existing) {
+            existing.summary = statusText;
+            existing.body = detail;
+            existing.liveData = liveData;
+            return;
+        }
+        const createdId = Notifications.publishInternalNotification({
+            appName: "File Manager",
+            appIcon: "system-file-manager",
+            summary: statusText,
+            body: detail,
+            live: true,
+            liveData: liveData,
+            quiet: true
+        });
+        if (createdId !== null && createdId !== undefined) {
+            const next = Object.assign({}, root._fmLiveNotifs);
+            next[id] = createdId;
+            root._fmLiveNotifs = next;
+        }
+    }
+
+    function _clearFmLiveNotification(id) {
+        const nid = root._fmLiveNotifs[id];
+        if (nid !== undefined && nid !== null) {
+            if (Notifications.findTrackedNotification(nid))
+                Notifications.discardNotification(nid);
+            const next = Object.assign({}, root._fmLiveNotifs);
+            delete next[id];
+            root._fmLiveNotifs = next;
+        }
+    }
+
+    IpcHandler {
+        target: "fileTransfer"
+
+        function update(payloadJson: string): void {
+            let data;
+            try { data = JSON.parse(payloadJson); } catch (e) { return; }
+            const id = String(data.id ?? "").trim();
+            if (!id) return;
+            const pct = Math.max(0, Math.min(100, Math.round(Number(data.percent ?? 0))));
+            const opIcon = String(data.icon ?? (data.op === "move" ? "drive_file_move"
+                : (data.op === "extract" || data.op === "compress" ? "folder_zip" : "content_copy")));
+            root.reportShellJob("fm_" + id, {
+                appName: "File Manager",
+                appIcon: "system-file-manager",
+                icon: opIcon,
+                percent: pct,
+                message: String(data.message ?? data.label ?? ""),
+                speed: Number(data.speed ?? 0),
+                processed: Number(data.done ?? 0),
+                total: Number(data.total ?? 0),
+                speedText: String(data.speedText ?? ""),
+                progressText: String(data.progressText ?? ""),
+                etaText: String(data.etaText ?? "")
+            });
+            root._syncFmLiveNotification(id, data);
+        }
+
+        function finish(payloadJson: string): void {
+            let data;
+            try { data = JSON.parse(payloadJson); } catch (e) { return; }
+            const id = String(data.id ?? "").trim();
+            if (!id) return;
+            const state = String(data.state ?? "completed");
+            const doneText = String(data.doneText ?? "");
+            root.finishShellJob("fm_" + id, state, doneText);
+            root._clearFmLiveNotification(id);
+            if (data.notifyUnfocused === true && state !== "cleared") {
+                Notifications.publishInternalNotification({
+                    appName: "File Manager",
+                    appIcon: "system-file-manager",
+                    summary: String(data.summary ?? doneText ?? Translation.tr("Transfer complete")),
+                    body: String(data.body ?? ""),
+                    urgency: state === "failed" ? "critical" : "normal",
+                    sound: true
+                });
+            }
+        }
+    }
 }

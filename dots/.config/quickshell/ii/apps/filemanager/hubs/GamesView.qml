@@ -26,7 +26,16 @@ Item {
     required property var menuHost
     property int paneIndex: 0
 
-    property string sourceFilter: "all"     // "all" | "steam" | "exe" | "emu" | "fav"
+    function _sourceIcon(src: string): string {
+        if (src === "steam") return "cloud";
+        if (src === "heroic") return "shield";
+        if (src === "lutris") return "sports_esports";
+        if (src === "omikuji") return "auto_awesome";
+        if (src === "emu") return "stadia_controller";
+        return "terminal";
+    }
+
+    property string sourceFilter: "all"     // "all" | "steam" | "heroic" | "lutris" | "omikuji" | "exe" | "emu" | "fav"
     property string platformFilter: ""
     property string steamUser: ""
     property bool scanning: false
@@ -340,7 +349,7 @@ Item {
                         color: cov.pillBg
                         MaterialSymbol {
                             anchors.centerIn: parent
-                            text: cov.game?.source === "steam" ? "cloud" : (cov.game?.source === "emu" ? "stadia_controller" : "terminal")
+                            text: root._sourceIcon(String(cov.game?.source ?? ""))
                             iconSize: cov.compact ? 13 : 16
                             color: cov.fgText
                         }
@@ -703,7 +712,7 @@ Item {
                                                 color: recBtn.h.container
                                                 MaterialSymbol {
                                                     anchors.centerIn: parent
-                                                    text: recBtn.modelData.source === "steam" ? "cloud" : (recBtn.modelData.source === "emu" ? "stadia_controller" : "terminal")
+                                                    text: root._sourceIcon(String(recBtn.modelData.source ?? ""))
                                                     iconSize: 18
                                                     color: recBtn.h.onContainer
                                                 }
@@ -745,13 +754,23 @@ Item {
                     spacing: 8
 
                     Repeater {
-                        model: [
-                            { k: "all", l: Translation.tr("All"), i: "apps" },
-                            { k: "steam", l: "Steam", i: "cloud" },
-                            { k: "exe", l: Translation.tr("Executables"), i: "terminal" },
-                            { k: "emu", l: Translation.tr("Emulators"), i: "stadia_controller" },
-                            { k: "fav", l: Translation.tr("Favorites"), i: "favorite" }
-                        ]
+                        model: {
+                            const list = [
+                                { k: "all", l: Translation.tr("All"), i: "apps" },
+                                { k: "steam", l: "Steam", i: "cloud" }
+                            ];
+                            const has = s => (root.games ?? []).some(g => g.source === s);
+                            if (root.tools?.heroic || has("heroic"))
+                                list.push({ k: "heroic", l: "Heroic", i: "shield" });
+                            if (root.tools?.lutris || has("lutris"))
+                                list.push({ k: "lutris", l: "Lutris", i: "sports_esports" });
+                            if (root.tools?.omikuji || has("omikuji"))
+                                list.push({ k: "omikuji", l: "Omikuji", i: "auto_awesome" });
+                            list.push({ k: "exe", l: Translation.tr("Executables"), i: "terminal" });
+                            list.push({ k: "emu", l: Translation.tr("Emulators"), i: "stadia_controller" });
+                            list.push({ k: "fav", l: Translation.tr("Favorites"), i: "favorite" });
+                            return list;
+                        }
                         delegate: Item {
                             id: srcChipWrap
                             required property var modelData

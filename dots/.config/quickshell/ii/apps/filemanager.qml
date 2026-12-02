@@ -55,6 +55,7 @@ ApplicationWindow {
         Qt.quit();
     }
     onActiveChanged: {
+        TransferService.windowFocused = root.active;
         if (root.active)
             FileManagerService.loadIiLinkPhones();
     }
@@ -63,14 +64,18 @@ ApplicationWindow {
         target: TransferService
         function onTransferFinished(job) {
             if (!job) return;
-            const verb = job.op === "move" ? Translation.tr("Moved") : Translation.tr("Copied");
+            const verb = job.op === "move" ? Translation.tr("Moved")
+                : (job.op === "extract" ? Translation.tr("Extracted")
+                : (job.op === "compress" ? Translation.tr("Compressed") : Translation.tr("Copied")));
+            const icon = job.op === "move" ? "drive_file_move"
+                : ((job.op === "extract" || job.op === "compress") ? "folder_zip" : "content_copy");
             if (job.op === "move")
                 store.recordMove(job.paths, job.toDir, job.destPaths);
             else
-                store.recordCreated(job.destPaths, Translation.tr("Copy"));
+                store.recordCreated(job.destPaths, verb);
             store.showToast(
                 `${verb} ${job.count} ${job.count === 1 ? Translation.tr("item") : Translation.tr("items")} → ${job.toName}`,
-                job.op === "move" ? "drive_file_move" : "content_copy",
+                icon,
                 Translation.tr("Undo"), () => store.undo()
             );
         }
@@ -93,7 +98,16 @@ ApplicationWindow {
 
     FileManagerStore {
         id: store
-        onNavigationChanged: gcTimer.restart()
+        onNavigationChanged: {
+            gcTimer.restart();
+            Qt.callLater(() => {
+                if (!root.textFieldFocused && !store.activeRenameInput) {
+                    const fv = panesHost.activeFolderView();
+                    if (fv)
+                        fv.forceActiveFocus();
+                }
+            });
+        }
         onTabSwitched: gcTimer.restart()
         onDetailsVisibilityChanged: if (!store.detailsVisible) gcTimer.restart()
         onTypeToSearchRequested: ch => toolbar.focusSearchWithText(ch)
@@ -111,6 +125,7 @@ ApplicationWindow {
     }
 
     Component.onCompleted: {
+        TransferService.windowFocused = root.active;
         FileManagerService.loadRoots(null);
         FileManagerService.loadRcloneRemotes(null);
     }
@@ -185,14 +200,71 @@ ApplicationWindow {
         }
     }
 
-    // ── Global window shortcuts (see Settings → Keyboard & mouse) ───────
+    // ── Global window shortcuts (full keyboard-driven workflow) ─────────
     Shortcut { sequence: "Ctrl+T"; onActivated: store.newTab("home") }
+    Shortcut { sequence: "Ctrl+Shift+T"; onActivated: store.reopenClosedTab() }
     Shortcut { sequence: "Ctrl+W"; onActivated: store.closeTab(store.activeTabId) }
+    Shortcut { sequence: "Ctrl+Tab"; onActivated: store.cycleTab(1) }
+    Shortcut { sequence: "Ctrl+Shift+Tab"; onActivated: store.cycleTab(-1) }
+    Shortcut { sequence: "Ctrl+Backtab"; onActivated: store.cycleTab(-1) }
+    Shortcut { sequence: "Ctrl+PgDown"; onActivated: store.cycleTab(1) }
+    Shortcut { sequence: "Ctrl+PgUp"; onActivated: store.cycleTab(-1) }
+    Shortcut { sequence: "Alt+1"; onActivated: store.switchTabIndex(1) }
+    Shortcut { sequence: "Alt+2"; onActivated: store.switchTabIndex(2) }
+    Shortcut { sequence: "Alt+3"; onActivated: store.switchTabIndex(3) }
+    Shortcut { sequence: "Alt+4"; onActivated: store.switchTabIndex(4) }
+    Shortcut { sequence: "Alt+5"; onActivated: store.switchTabIndex(5) }
+    Shortcut { sequence: "Alt+6"; onActivated: store.switchTabIndex(6) }
+    Shortcut { sequence: "Alt+7"; onActivated: store.switchTabIndex(7) }
+    Shortcut { sequence: "Alt+8"; onActivated: store.switchTabIndex(8) }
+    Shortcut { sequence: "Alt+9"; onActivated: store.switchTabIndex(9) }
+
     Shortcut { sequence: "Ctrl+F"; onActivated: toolbar.focusSearch() }
     Shortcut { sequence: "Ctrl+L"; onActivated: toolbar.focusBreadcrumbEdit() }
     Shortcut { sequence: "Alt+Left"; onActivated: store.back() }
     Shortcut { sequence: "Alt+Right"; onActivated: store.forward() }
     Shortcut { sequence: "Alt+Up"; onActivated: store.up() }
+    Shortcut { sequence: "Alt+Home"; onActivated: store.navigate("home") }
+    Shortcut { sequence: "Ctrl+H"; onActivated: { store.showHidden = !store.showHidden; store.scheduleSave(); } }
+    Shortcut { sequence: "Ctrl+B"; onActivated: store.toggleSidebar() }
+    Shortcut { sequence: "Ctrl+I"; onActivated: store.toggleDetailsPanel() }
+    Shortcut { sequence: "Alt+Return"; onActivated: store.toggleDetailsPanel() }
+    Shortcut { sequence: "Ctrl+,"; onActivated: store.navigate("settings") }
+    Shortcut { sequence: "F3"; onActivated: store.toggleSplit() }
+    Shortcut { sequence: "F5"; onActivated: { const fv = panesHost.activeFolderView(); if (fv) fv.reload(true); } }
+    Shortcut { sequence: "F6"; onActivated: store.toggleFocusOtherPane() }
+    Shortcut {
+        sequence: "F4"
+        enabled: root.fileShortcutsEnabled
+        onActivated: {
+            const loc = store.currentLocation();
+            const dir = (loc && loc.startsWith("/")) ? loc : (FileManagerService.homeDir || "/home");
+            Quickshell.execDetached([
+                "sh", "-c",
+                "for t in kitty alacritty foot wezterm ghostty konsole gnome-terminal xterm; do command -v $t >/dev/null && exec $t --working-directory \"$1\" 2>/dev/null || (command -v $t >/dev/null && cd \"$1\" && exec $t); done",
+                "sh", dir
+            ]);
+            store.showToast(Translation.tr("Opened terminal"), "terminal", "", null);
+        }
+    }
+    Shortcut {
+        sequence: "Ctrl+Shift+C"
+        enabled: root.fileShortcutsEnabled
+        onActivated: {
+            const sel = store.activePane?.sel ?? [];
+            const p = sel.length > 0 ? sel.join("\n") : store.currentLocation();
+            if (p) {
+                Quickshell.execDetached(["wl-copy", p]);
+                store.showToast(Translation.tr("Path copied"), "content_copy", "", null);
+            }
+        }
+    }
+    Shortcut { sequence: "Ctrl+1"; enabled: root.fileShortcutsEnabled; onActivated: store.setPane({ view: "grid" }) }
+    Shortcut { sequence: "Ctrl+2"; enabled: root.fileShortcutsEnabled; onActivated: store.setPane({ view: "list" }) }
+    Shortcut { sequence: "Ctrl++"; enabled: root.fileShortcutsEnabled; onActivated: store.adjustTileSize(24) }
+    Shortcut { sequence: "Ctrl+="; enabled: root.fileShortcutsEnabled; onActivated: store.adjustTileSize(24) }
+    Shortcut { sequence: "Ctrl+-"; enabled: root.fileShortcutsEnabled; onActivated: store.adjustTileSize(-24) }
+    Shortcut { sequence: "Ctrl+0"; enabled: root.fileShortcutsEnabled; onActivated: store.adjustTileSize(0) }
 
     // Reversible file operations. Gated while a text field owns focus.
     Shortcut {
@@ -233,6 +305,30 @@ ApplicationWindow {
         Item {
             id: windowSurface
             anchors.fill: parent
+            focus: true
+
+            // Window-level type-to-search / type-ahead fallback: ensures typing works immediately
+            // even after clicking a sidebar destination, tab, or toolbar button.
+            Keys.onPressed: event => {
+                if (!root.fileShortcutsEnabled || store.batchRenameOpen)
+                    return;
+                const ctrl = (event.modifiers & Qt.ControlModifier) !== 0;
+                const alt = (event.modifiers & Qt.AltModifier) !== 0;
+                const meta = (event.modifiers & Qt.MetaModifier) !== 0;
+                if (ctrl || alt || meta)
+                    return;
+                if (!event.text || event.text.length !== 1 || event.text.charCodeAt(0) <= 32)
+                    return;
+                const fv = panesHost.activeFolderView();
+                if (!fv)
+                    return;
+                if (store.searchOnType) {
+                    toolbar.focusSearchWithText(event.text);
+                } else {
+                    fv._jumpTypeAhead(event.text);
+                }
+                event.accepted = true;
+            }
 
             // Main M3E window frame matching App.tsx (Sidebar + TabBar/Toolbar/Panes/Details).
             RowLayout {
@@ -342,6 +438,19 @@ ApplicationWindow {
                         // Connect to Server Side Sheet (Phase 11.1 — SMB/SFTP/rclone; 0 RAM & 0 layout gap when closed)
                         ConnectServerSheet {
                             id: connectServerSheet
+                            visible: open || shouldMount || implicitWidth > 0
+                            store: root.fmStore
+                        }
+
+                        // File Conflict Resolution Side Sheet (Phase 15 — 0 RAM when closed)
+                        ConflictSheet {
+                            id: conflictSheet
+                            visible: open || shouldMount || implicitWidth > 0
+                        }
+
+                        // Batch Rename Side Sheet (Phase 15 — 0 RAM when closed)
+                        BatchRenameSheet {
+                            id: batchRenameSheet
                             visible: open || shouldMount || implicitWidth > 0
                             store: root.fmStore
                         }

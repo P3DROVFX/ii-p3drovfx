@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import Quickshell.Widgets
 import qs.services
 import qs.modules.common
@@ -61,6 +62,59 @@ ColumnLayout {
     property bool showIconPicker: false
     property bool showTagPicker: false
     property int _metaToken: 0
+    property bool checksumLoading: false
+    property string sha256Hash: ""
+    property string md5Hash: ""
+    property string verifyInput: ""
+    readonly property bool isIsoFile: !root.isDir && root.itemPath.toLowerCase().endsWith(".iso")
+    readonly property bool isArchiveFile: !root.isDir && root.itemKind === "archive"
+    readonly property int currentModeBits: Number(root.asyncMeta?.modeBits ?? -1)
+    readonly property bool canChmod: root.asyncMeta?.canChmod === true && !root.inTrash
+    readonly property bool isSymlink: root.asyncMeta?.isSymlink === true
+    readonly property bool hashMatches: {
+        const v = String(root.verifyInput ?? "").trim().toLowerCase();
+        if (!v) return false;
+        return (root.sha256Hash && v === root.sha256Hash.toLowerCase())
+            || (root.md5Hash && v === root.md5Hash.toLowerCase());
+    }
+
+    function applyChmodBits(nextBits: int): void {
+        if (!root.canChmod || nextBits < 0)
+            return;
+        const oct = nextBits.toString(8).padStart(4, "0");
+        FileManagerService.chmodPath(root.itemPath, oct, res => {
+            if (res && res.ok) {
+                const merged = Object.assign({}, root.asyncMeta, {
+                    mode: res.mode,
+                    modeStr: res.modeStr,
+                    modeBits: res.modeBits,
+                    isExecutable: res.isExecutable
+                });
+                root.asyncMeta = merged;
+                root.store.showToast(`${Translation.tr("Permissions updated")}: ${res.modeStr} (${res.mode})`, "lock_open", "", null);
+            } else {
+                root.store.showToast(String(res?.error ?? Translation.tr("Failed to change permissions")), "error", "", null);
+            }
+        });
+    }
+
+    function computeHashes(): void {
+        if (root.isDir || !root.itemPath || root.checksumLoading)
+            return;
+        root.checksumLoading = true;
+        const tok = root._metaToken;
+        FileManagerService.computeChecksum(root.itemPath, res => {
+            if (tok !== root._metaToken)
+                return;
+            root.checksumLoading = false;
+            if (res && res.ok) {
+                root.sha256Hash = String(res.sha256 ?? "");
+                root.md5Hash = String(res.md5 ?? "");
+            } else {
+                root.store.showToast(String(res?.error ?? Translation.tr("Checksum failed")), "error", "", null);
+            }
+        });
+    }
 
     readonly property real displaySize: root.isDir
         ? (root.folderTotalBytes >= 0 ? root.folderTotalBytes : Number(root.item?.size ?? 0))
@@ -76,6 +130,10 @@ ColumnLayout {
         root.folderListLoaded = false;
         root.folderSubdirBytes = -1;
         root.videoPlaying = false;
+        root.checksumLoading = false;
+        root.sha256Hash = "";
+        root.md5Hash = "";
+        root.verifyInput = "";
         if (!p)
             return;
         const tok = ++root._metaToken;
@@ -655,6 +713,317 @@ ColumnLayout {
     // ── Information Rows ────────────────────────────────────────────────
     DetailsSectionTitle { title: Translation.tr("Information") }
     DetailsInfoRows { rows: root.infoRowsModel }
+
+    // ── Symlink Inspector (Phase 15) ────────────────────────────────────
+    DetailsSectionTitle {
+        visible: root.isSymlink
+        title: Translation.tr("Symbolic link")
+    }
+    Rectangle {
+        visible: root.isSymlink
+        Layout.fillWidth: true
+        implicitHeight: symCol.implicitHeight + 24
+        radius: 18
+        color: root.asyncMeta?.symlinkBroken ? FileManagerStyle.colErrorContainer : FileManagerStyle.colSurfaceHighest
+
+        ColumnLayout {
+            id: symCol
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 12
+            spacing: 8
+
+            StyledText {
+                Layout.fillWidth: true
+                text: String(root.asyncMeta?.symlinkTarget ?? "—")
+                wrapMode: Text.WrapAnywhere
+                font.pixelSize: 12
+                font.family: Appearance.font.family.monospace
+                color: root.asyncMeta?.symlinkBroken ? FileManagerStyle.colOnErrorContainer : FileManagerStyle.colOnSurface
+            }
+
+            RippleButton {
+                visible: !root.asyncMeta?.symlinkBroken && String(root.asyncMeta?.symlinkResolved ?? "").length > 0
+                implicitHeight: 32
+                buttonRadius: 16
+                colBackground: FileManagerStyle.colSecondaryContainer
+                colBackgroundHover: FileManagerStyle.colSecondaryContainerHover
+                onClicked: {
+                    const target = String(root.asyncMeta?.symlinkResolved ?? "");
+                    if (target)
+                        root.store.revealItem(target, true);
+                }
+                contentItem: Row {
+                    anchors.centerIn: parent
+                    spacing: 6
+                    MaterialSymbol { anchors.verticalCenter: parent.verticalCenter; text: "my_location"; iconSize: 16; color: FileManagerStyle.colOnSecondaryContainer }
+                    StyledText { anchors.verticalCenter: parent.verticalCenter; text: Translation.tr("Reveal target"); font.pixelSize: 12; font.weight: Font.Bold; color: FileManagerStyle.colOnSecondaryContainer }
+                }
+            }
+        }
+    }
+
+    // ── Permissions & Executable Toggle (Phase 15) ──────────────────────
+    DetailsSectionTitle {
+        visible: !root.inTrash && root.currentModeBits >= 0
+        title: Translation.tr("Permissions")
+        trailing: String(root.asyncMeta?.modeStr ?? "") + (root.asyncMeta?.mode ? (" · " + root.asyncMeta.mode) : "")
+    }
+    Rectangle {
+        visible: !root.inTrash && root.currentModeBits >= 0
+        Layout.fillWidth: true
+        implicitHeight: permCol.implicitHeight + 24
+        radius: 18
+        color: FileManagerStyle.colSurfaceHighest
+
+        ColumnLayout {
+            id: permCol
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 12
+            spacing: 10
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+                StyledText {
+                    Layout.fillWidth: true
+                    text: `${String(root.asyncMeta?.owner ?? "—")}:${String(root.asyncMeta?.group ?? "—")}`
+                    font.pixelSize: 12
+                    font.weight: Font.DemiBold
+                    color: FileManagerStyle.colOnSurfaceVariant
+                }
+                M3EChip {
+                    label: "R"
+                    selected: (root.currentModeBits & 0o400) !== 0
+                    enabled: root.canChmod
+                    onClicked: root.applyChmodBits(root.currentModeBits ^ 0o400)
+                }
+                M3EChip {
+                    label: "W"
+                    selected: (root.currentModeBits & 0o200) !== 0
+                    enabled: root.canChmod
+                    onClicked: root.applyChmodBits(root.currentModeBits ^ 0o200)
+                }
+                M3EChip {
+                    label: "X"
+                    selected: (root.currentModeBits & 0o100) !== 0
+                    enabled: root.canChmod
+                    onClicked: root.applyChmodBits(root.currentModeBits ^ 0o100)
+                }
+            }
+
+            RowLayout {
+                visible: !root.isDir
+                Layout.fillWidth: true
+                spacing: 8
+                StyledText {
+                    Layout.fillWidth: true
+                    text: Translation.tr("Allow executing file as program")
+                    font.pixelSize: 12
+                    font.weight: Font.Medium
+                    color: FileManagerStyle.colOnSurface
+                }
+                StyledSwitch {
+                    checked: root.asyncMeta?.isExecutable === true
+                    enabled: root.canChmod
+                    onToggled: {
+                        const next = checked ? (root.currentModeBits | 0o111) : (root.currentModeBits & ~0o111);
+                        root.applyChmodBits(next);
+                    }
+                }
+            }
+        }
+    }
+
+    // ── ISO Mount Quick Action (Phase 15) ───────────────────────────────
+    RowLayout {
+        visible: root.isIsoFile
+        Layout.fillWidth: true
+        Layout.topMargin: 12
+        spacing: 8
+
+        RippleButton {
+            visible: root.isIsoFile
+            Layout.fillWidth: true
+            implicitHeight: 40
+            buttonRadius: 20
+            colBackground: FileManagerStyle.colPrimaryContainer
+            colBackgroundHover: FileManagerStyle.colPrimaryContainerHover
+            onClicked: {
+                FileManagerService.mountIso(root.itemPath, res => {
+                    if (res && res.ok) {
+                        root.store.showToast(res.mount ? `${Translation.tr("Mounted")} → ${res.mount}` : Translation.tr("ISO attached"), "album", "", null);
+                        if (res.mount)
+                            root.store.navigate(res.mount);
+                    } else {
+                        root.store.showToast(String(res?.error ?? Translation.tr("Failed to mount ISO")), "error", "", null);
+                    }
+                });
+            }
+            contentItem: Row {
+                anchors.centerIn: parent
+                spacing: 6
+                MaterialSymbol { anchors.verticalCenter: parent.verticalCenter; text: "album"; iconSize: 18; color: FileManagerStyle.colOnPrimaryContainer }
+                StyledText { anchors.verticalCenter: parent.verticalCenter; text: Translation.tr("Mount ISO image"); font.pixelSize: 12; font.weight: Font.Bold; color: FileManagerStyle.colOnPrimaryContainer }
+            }
+        }
+    }
+
+    // ── Checksums & Integrity Verification (Phase 15) ───────────────────
+    DetailsSectionTitle {
+        visible: !root.isDir && !root.inTrash
+        title: Translation.tr("Checksums")
+    }
+    Rectangle {
+        visible: !root.isDir && !root.inTrash
+        Layout.fillWidth: true
+        implicitHeight: hashCol.implicitHeight + 24
+        radius: 18
+        color: FileManagerStyle.colSurfaceHighest
+
+        ColumnLayout {
+            id: hashCol
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 12
+            spacing: 8
+
+            RippleButton {
+                visible: !root.sha256Hash && !root.md5Hash
+                Layout.fillWidth: true
+                implicitHeight: 36
+                buttonRadius: 18
+                enabled: !root.checksumLoading
+                colBackground: FileManagerStyle.colSecondaryContainer
+                colBackgroundHover: FileManagerStyle.colSecondaryContainerHover
+                onClicked: root.computeHashes()
+                contentItem: Row {
+                    anchors.centerIn: parent
+                    spacing: 6
+                    MaterialSymbol { anchors.verticalCenter: parent.verticalCenter; text: root.checksumLoading ? "hourglass_top" : "verified_user"; iconSize: 17; color: FileManagerStyle.colOnSecondaryContainer }
+                    StyledText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.checksumLoading ? Translation.tr("Computing…") : Translation.tr("Compute SHA-256 & MD5")
+                        font.pixelSize: 12
+                        font.weight: Font.Bold
+                        color: FileManagerStyle.colOnSecondaryContainer
+                    }
+                }
+            }
+
+            ColumnLayout {
+                visible: root.sha256Hash.length > 0 || root.md5Hash.length > 0
+                Layout.fillWidth: true
+                spacing: 6
+
+                Repeater {
+                    model: [
+                        { label: "SHA-256", val: root.sha256Hash },
+                        { label: "MD5", val: root.md5Hash }
+                    ]
+                    delegate: RowLayout {
+                        id: hRow
+                        required property var modelData
+                        visible: modelData.val.length > 0
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 1
+                            StyledText { text: hRow.modelData.label; font.pixelSize: 10; font.weight: Font.Bold; color: FileManagerStyle.colSubtext }
+                            StyledText {
+                                Layout.fillWidth: true
+                                text: hRow.modelData.val
+                                elide: Text.ElideMiddle
+                                font.pixelSize: 11
+                                font.family: Appearance.font.family.monospace
+                                color: FileManagerStyle.colOnSurface
+                            }
+                        }
+
+                        RippleButton {
+                            implicitWidth: 28
+                            implicitHeight: 28
+                            buttonRadius: 14
+                            padding: 0
+                            colBackground: Qt.alpha(FileManagerStyle.colOnSurface, 0.06)
+                            colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.14)
+                            onClicked: {
+                                Quickshell.execDetached(["wl-copy", hRow.modelData.val]);
+                                root.store.showToast(`${hRow.modelData.label} ${Translation.tr("copied")}`, "content_copy", "", null);
+                            }
+                            contentItem: MaterialSymbol { anchors.centerIn: parent; text: "content_copy"; iconSize: 14; color: FileManagerStyle.colOnSurfaceVariant }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: 34
+                    radius: 12
+                    color: FileManagerStyle.colLayer2
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 8
+                        spacing: 6
+
+                        TextInput {
+                            Layout.fillWidth: true
+                            text: root.verifyInput
+                            onTextEdited: root.verifyInput = text
+                            font.pixelSize: 11
+                            font.family: Appearance.font.family.monospace
+                            color: FileManagerStyle.colOnSurface
+                            selectByMouse: true
+                            clip: true
+
+                            StyledText {
+                                visible: !parent.text
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: Translation.tr("Paste hash to verify…")
+                                font.pixelSize: 11
+                                color: FileManagerStyle.colSubtext
+                            }
+                        }
+
+                        Rectangle {
+                            visible: root.verifyInput.trim().length > 0
+                            implicitHeight: 22
+                            implicitWidth: vBadgeRow.implicitWidth + 12
+                            radius: 11
+                            color: root.hashMatches ? FileManagerStyle.colTertiaryContainer : FileManagerStyle.colErrorContainer
+
+                            Row {
+                                id: vBadgeRow
+                                anchors.centerIn: parent
+                                spacing: 4
+                                MaterialSymbol {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: root.hashMatches ? "check_circle" : "cancel"
+                                    iconSize: 13
+                                    color: root.hashMatches ? FileManagerStyle.colOnTertiaryContainer : FileManagerStyle.colOnErrorContainer
+                                }
+                                StyledText {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: root.hashMatches ? Translation.tr("Match") : Translation.tr("Mismatch")
+                                    font.pixelSize: 10
+                                    font.weight: Font.Bold
+                                    color: root.hashMatches ? FileManagerStyle.colOnTertiaryContainer : FileManagerStyle.colOnErrorContainer
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     // ── Folder Composition ──────────────────────────────────────────────
     DetailsSectionTitle {

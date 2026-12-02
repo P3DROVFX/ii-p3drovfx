@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Quickshell
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -35,7 +36,7 @@ Item {
     }
 
     function fileObjFromPath(p: string): var {
-        const clean = String(p ?? "");
+        const clean = String(p ?? "").replace(/\/+$/, "") || "/";
         const slash = clean.lastIndexOf("/");
         const name = slash >= 0 ? clean.slice(slash + 1) : clean;
         const parent = slash > 0 ? clean.slice(0, slash) : "/";
@@ -43,24 +44,171 @@ Item {
         const parentName = pSlash >= 0 ? (parent.slice(pSlash + 1) || "/") : parent;
         const dot = name.lastIndexOf(".");
         const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
-        let kind = "text";
-        if (["png", "jpg", "jpeg", "webp", "gif", "svg"].indexOf(ext) >= 0) kind = "image";
-        else if (["mp4", "mkv", "webm", "mov"].indexOf(ext) >= 0) kind = "video";
-        else if (["mp3", "flac", "ogg", "wav"].indexOf(ext) >= 0) kind = "audio";
-        else if (ext === "pdf") kind = "pdf";
-        else if (["doc", "docx", "odt"].indexOf(ext) >= 0) kind = "doc";
-        else if (["xls", "xlsx", "csv"].indexOf(ext) >= 0) kind = "sheet";
-        else if (["ppt", "pptx"].indexOf(ext) >= 0) kind = "slides";
-        else if (["zip", "tar", "gz", "xz", "7z"].indexOf(ext) >= 0) kind = "archive";
-        else if (["py", "js", "ts", "tsx", "qml", "cpp", "rs", "go", "md", "json"].indexOf(ext) >= 0) kind = "code";
-        return { path: clean, name: name, parent: parent, parentName: parentName, isDir: false, kind: kind, ext: ext };
+        let isDir = ext === "" && name !== "Makefile" && name !== "Dockerfile" && name !== "LICENSE" && name !== "README";
+        let kind = isDir ? "folder" : "text";
+        if (!isDir) {
+            if (["png", "jpg", "jpeg", "webp", "gif", "svg", "avif"].indexOf(ext) >= 0) kind = "image";
+            else if (["mp4", "mkv", "webm", "mov", "avi"].indexOf(ext) >= 0) kind = "video";
+            else if (["mp3", "flac", "ogg", "wav", "m4a"].indexOf(ext) >= 0) kind = "audio";
+            else if (ext === "pdf") kind = "pdf";
+            else if (["doc", "docx", "odt", "rtf"].indexOf(ext) >= 0) kind = "doc";
+            else if (["xls", "xlsx", "csv", "ods"].indexOf(ext) >= 0) kind = "sheet";
+            else if (["ppt", "pptx", "odp"].indexOf(ext) >= 0) kind = "slides";
+            else if (["zip", "tar", "gz", "xz", "zst", "7z", "rar", "iso"].indexOf(ext) >= 0) kind = "archive";
+            else if (["py", "js", "ts", "tsx", "jsx", "qml", "cpp", "c", "h", "rs", "go", "md", "json", "toml", "yaml", "yml", "sh", "lua", "css", "html"].indexOf(ext) >= 0) kind = "code";
+        }
+        return { path: clean, name: name, parent: parent, parentName: parentName, isDir: isDir, kind: kind, ext: ext };
     }
 
     function openLinkedFile(p: string): void {
         const obj = root.fileObjFromPath(p);
-        root.store.navigate(obj.parent, root.paneIndex);
-        root.store.setSel([obj.path], obj.path, root.paneIndex);
+        if (obj.isDir) {
+            root.store.navigate(obj.path, root.paneIndex);
+        } else {
+            FileManagerService.openWithDefault(obj.path);
+        }
     }
+
+    function revealLinkedFile(p: string): void {
+        root.store.revealItem(p, false);
+    }
+
+    function _extractDropPaths(drop): var {
+        const out = [];
+        if (drop && drop.hasUrls && drop.urls) {
+            for (let i = 0; i < drop.urls.length; i++) {
+                let u = String(drop.urls[i] ?? "");
+                if (u.startsWith("file://"))
+                    u = decodeURIComponent(u.slice(7));
+                if (u.startsWith("/"))
+                    out.push(u);
+            }
+        }
+        if (out.length === 0 && root.store?.dragActive && Array.isArray(root.store.dragPaths)) {
+            for (let i = 0; i < root.store.dragPaths.length; i++)
+                out.push(String(root.store.dragPaths[i]));
+        }
+        return out;
+    }
+
+    function openPrimaryTerminal(ws): void {
+        const items = ws?.items ?? [];
+        let dir = FileManagerService.homeDir || "/home";
+        for (let i = 0; i < items.length; i++) {
+            const obj = root.fileObjFromPath(String(items[i]));
+            dir = obj.isDir ? obj.path : obj.parent;
+            break;
+        }
+        Quickshell.execDetached([
+            "sh", "-c",
+            "for t in kitty alacritty foot wezterm ghostty konsole gnome-terminal xterm; do command -v $t >/dev/null && exec $t --working-directory \"$1\" 2>/dev/null || (command -v $t >/dev/null && cd \"$1\" && exec $t); done",
+            "sh", dir
+        ]);
+        root.store.showToast(Translation.tr("Opened terminal in %1").arg(dir.split("/").pop() || dir), "terminal", "", null);
+    }
+
+    function openAppearanceMenu(anchorItem: Item, ws): void {
+        if (!root.menuHost || !anchorItem || !ws)
+            return;
+        const hues = [
+            { k: "blue", l: "Blue" }, { k: "amber", l: "Amber" },
+            { k: "tertiary", l: "Teal" }, { k: "violet", l: "Violet" },
+            { k: "rose", l: "Rose" }, { k: "primary", l: "Primary" }
+        ];
+        const icons = [
+            { i: "workspaces", l: "Workspaces" }, { i: "inbox", l: "Inbox / Triage" },
+            { i: "code_blocks", l: "Code / Git" }, { i: "school", l: "Study / Docs" },
+            { i: "rocket_launch", l: "Launch" }, { i: "photo_library", l: "Media" },
+            { i: "palette", l: "Design" }, { i: "folder_special", l: "Archive" }
+        ];
+        const g1 = hues.map(h => ({
+            icon: ws.hue === h.k ? "check_circle" : "circle",
+            label: Translation.tr("Color: %1").arg(h.l),
+            onClick: () => root.store.patchWs(ws.id, { hue: h.k })
+        }));
+        const g2 = icons.map(ic => ({
+            icon: ic.i,
+            label: ic.l,
+            checked: ws.icon === ic.i,
+            onClick: () => root.store.patchWs(ws.id, { icon: ic.i })
+        }));
+        root.menuHost.openAtItem(anchorItem, [g1, g2], 230, "left");
+    }
+
+    function _fmtDueOffset(days: int): string {
+        const d = new Date(Date.now() + days * 86400000);
+        const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        return `${months[d.getMonth()]} ${d.getDate()}`;
+    }
+
+    function openCardMenu(anchorItem: Item, ws, col, card): void {
+        if (!root.menuHost || !anchorItem || !ws || !card)
+            return;
+        const gDue = [
+            { icon: "today", label: Translation.tr("Due today"), onClick: () => root.store.patchWsCard(ws.id, card.id, { due: root._fmtDueOffset(0) }) },
+            { icon: "event", label: Translation.tr("Due tomorrow"), onClick: () => root.store.patchWsCard(ws.id, card.id, { due: root._fmtDueOffset(1) }) },
+            { icon: "date_range", label: Translation.tr("Due in 3 days"), onClick: () => root.store.patchWsCard(ws.id, card.id, { due: root._fmtDueOffset(3) }) },
+            { icon: "calendar_month", label: Translation.tr("Due in 7 days"), onClick: () => root.store.patchWsCard(ws.id, card.id, { due: root._fmtDueOffset(7) }) }
+        ];
+        if (card.due)
+            gDue.push({ icon: "event_busy", label: Translation.tr("Clear due date"), onClick: () => root.store.patchWsCard(ws.id, card.id, { due: "" }) });
+
+        const curFiles = Array.isArray(card.files) ? card.files : [];
+        const wsItems = (ws.items ?? []).filter(p => curFiles.indexOf(String(p)) < 0).slice(0, 6);
+        const gAttach = wsItems.map(p => {
+            const obj = root.fileObjFromPath(String(p));
+            return {
+                icon: obj.isDir ? "folder" : "attach_file",
+                label: Translation.tr("Attach %1").arg(obj.name),
+                onClick: () => root.store.attachFilesToWsCard(ws.id, card.id, [obj.path])
+            };
+        });
+
+        const gMove = (ws.columns ?? []).filter(c => c.id !== col.id).map(c => ({
+            icon: "arrow_forward",
+            label: Translation.tr("Move to %1").arg(c.title),
+            onClick: () => root.store.moveWsCard(ws.id, card.id, c.id)
+        }));
+
+        const gDel = [
+            { icon: "delete", label: Translation.tr("Delete task"), danger: true, onClick: () => root.store.deleteWsCard(ws.id, card.id) }
+        ];
+
+        const groups = [gDue];
+        if (gAttach.length > 0) groups.push(gAttach);
+        if (gMove.length > 0) groups.push(gMove);
+        groups.push(gDel);
+        root.menuHost.openAtItem(anchorItem, groups, 250, "right");
+    }
+
+    function openLinkedFileMenu(anchorItem: Item, ws, path: string): void {
+        if (!root.menuHost || !anchorItem || !ws)
+            return;
+        const obj = root.fileObjFromPath(path);
+        const g1 = [
+            { icon: obj.isDir ? "folder_open" : "open_in_new", label: Translation.tr("Open"), onClick: () => root.openLinkedFile(path) },
+            { icon: "my_location", label: Translation.tr("Reveal in folder"), onClick: () => root.revealLinkedFile(path) },
+            { icon: "tab", label: Translation.tr("Open folder in new tab"), onClick: () => root.store.newTab(obj.isDir ? obj.path : obj.parent) }
+        ];
+        const firstCol = (ws.columns ?? [])[0];
+        const g2 = [];
+        if (firstCol) {
+            g2.push({
+                icon: "add_task",
+                label: Translation.tr("Create task card with file"),
+                onClick: () => root.store.addWsCardWithFiles(ws.id, firstCol.id, obj.name, [obj.path])
+            });
+        }
+        g2.push({
+            icon: "link_off",
+            label: Translation.tr("Remove from workspace"),
+            danger: true,
+            onClick: () => root.store.removeFromWs(ws.id, path)
+        });
+        root.menuHost.openAtItem(anchorItem, [g1, g2], 240, "right");
+    }
+
+    property string filesFilter: "all" // "all" | "folder" | "image" | "video" | "doc" | "code"
 
     property bool pickerOpen: false
     property string pickerDir: ""
@@ -104,6 +252,22 @@ Item {
         root.pickerOpen = !root.pickerOpen;
         if (root.pickerOpen) {
             root.loadPickerDir(root.pickerDir || FileManagerService.homeDir || "/home");
+        }
+    }
+
+    // Whole-workspace DropArea: drop files from split pane or external apps to link them
+    DropArea {
+        id: wsPageDropArea
+        anchors.fill: parent
+        enabled: !!root.selectedWs
+        z: 1
+        onDropped: drop => {
+            const paths = root._extractDropPaths(drop);
+            if (paths.length > 0 && root.selectedWs) {
+                root.store.addToWs(root.selectedWs.id, paths);
+                root.store.internalDropHandled = true;
+                drop.accept();
+            }
         }
     }
 
@@ -412,6 +576,25 @@ Item {
 
             readonly property var ws: root.selectedWs
             readonly property var hue: FileManagerStyle.hueTokens(String(ws?.hue ?? "blue"))
+            readonly property var wsStats: {
+                const cols = ws?.columns ?? [];
+                let totalCards = 0, doneCards = 0;
+                for (let i = 0; i < cols.length; i++) {
+                    const cs = cols[i]?.cards ?? [];
+                    totalCards += cs.length;
+                    for (let j = 0; j < cs.length; j++)
+                        if (cs[j]?.done) doneCards++;
+                }
+                const items = ws?.items ?? [];
+                const folderSet = {};
+                let folderCount = 0;
+                for (let i = 0; i < items.length; i++) {
+                    const obj = root.fileObjFromPath(String(items[i]));
+                    const key = obj.isDir ? obj.path : obj.parent;
+                    if (!folderSet[key]) { folderSet[key] = true; folderCount++; }
+                }
+                return { totalCards: totalCards, doneCards: doneCards, folderCount: folderCount };
+            }
 
             // Header
             RowLayout {
@@ -435,14 +618,26 @@ Item {
                     StyledToolTip { text: Translation.tr("All workspaces") }
                 }
 
-                MaterialShapeWrappedMaterialSymbol {
+                RippleButton {
+                    id: wsIconBtn
                     Layout.alignment: Qt.AlignTop
-                    shape: MaterialShape.Shape.Cookie6Sided
-                    text: String(wsDetailCol.ws?.icon ?? "workspaces")
-                    iconSize: 26
-                    padding: 13
-                    color: wsDetailCol.hue.container
-                    colSymbol: wsDetailCol.hue.onContainer
+                    implicitWidth: 52
+                    implicitHeight: 52
+                    buttonRadius: 26
+                    padding: 0
+                    colBackground: "transparent"
+                    colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.06)
+                    onClicked: root.openAppearanceMenu(wsIconBtn, wsDetailCol.ws)
+                    contentItem: MaterialShapeWrappedMaterialSymbol {
+                        anchors.centerIn: parent
+                        shape: MaterialShape.Shape.Cookie6Sided
+                        text: String(wsDetailCol.ws?.icon ?? "workspaces")
+                        iconSize: 26
+                        padding: 13
+                        color: wsDetailCol.hue.container
+                        colSymbol: wsDetailCol.hue.onContainer
+                    }
+                    StyledToolTip { text: Translation.tr("Customize icon & color") }
                 }
 
                 ColumnLayout {
@@ -475,10 +670,43 @@ Item {
                     }
 
                     StyledText {
-                        text: `${(wsDetailCol.ws?.items ?? []).length} ${Translation.tr("linked items")} · ${(wsDetailCol.ws?.columns ?? []).length} ${Translation.tr("columns")}`
+                        text: `${(wsDetailCol.ws?.items ?? []).length} ${Translation.tr("items")} · ${wsDetailCol.wsStats.folderCount} ${Translation.tr("folders")} · ${wsDetailCol.wsStats.doneCards}/${wsDetailCol.wsStats.totalCards} ${Translation.tr("done")}`
                         font.pixelSize: 12
                         color: FileManagerStyle.colSubtext
                     }
+                }
+
+                // Quick context actions: Open all folders in tabs + Open in terminal
+                RippleButton {
+                    Layout.alignment: Qt.AlignTop
+                    implicitHeight: 40
+                    implicitWidth: openTabsRow.implicitWidth + 24
+                    buttonRadius: 20
+                    padding: 0
+                    colBackground: FileManagerStyle.colSurfaceContainer
+                    colBackgroundHover: FileManagerStyle.colSurfaceHigh
+                    onClicked: if (wsDetailCol.ws) root.store.openWorkspaceFoldersInTabs(wsDetailCol.ws.id)
+                    contentItem: Row {
+                        id: openTabsRow
+                        anchors.centerIn: parent
+                        spacing: 6
+                        MaterialSymbol { anchors.verticalCenter: parent.verticalCenter; text: "tab"; iconSize: 17; color: FileManagerStyle.colOnSurface }
+                        StyledText { anchors.verticalCenter: parent.verticalCenter; text: Translation.tr("Open tabs"); font.pixelSize: 12; font.weight: Font.Bold; color: FileManagerStyle.colOnSurface }
+                    }
+                    StyledToolTip { text: Translation.tr("Open linked folders in new tabs") }
+                }
+
+                RippleButton {
+                    Layout.alignment: Qt.AlignTop
+                    implicitWidth: 40
+                    implicitHeight: 40
+                    buttonRadius: 20
+                    padding: 0
+                    colBackground: FileManagerStyle.colSurfaceContainer
+                    colBackgroundHover: FileManagerStyle.colSurfaceHigh
+                    onClicked: root.openPrimaryTerminal(wsDetailCol.ws)
+                    contentItem: MaterialSymbol { anchors.centerIn: parent; text: "terminal"; iconSize: 19; color: FileManagerStyle.colOnSurface }
+                    StyledToolTip { text: Translation.tr("Open terminal in workspace") }
                 }
 
                 RippleButton {
@@ -518,20 +746,51 @@ Item {
                 }
             }
 
-            // ── Kanban Board (Workspaces.tsx:151-257) ───────────────────
+            // ── Kanban Board (Workspaces.tsx:151-257 + Drag & Add Column) ────
             Flickable {
+                id: kanbanFlick
                 Layout.fillWidth: true
                 Layout.topMargin: 16
                 Layout.leftMargin: 28
                 Layout.rightMargin: 28
-                implicitHeight: kanbanRow.implicitHeight + 8
+                implicitHeight: Math.max(180, kanbanRow.implicitHeight + 12)
                 contentWidth: kanbanRow.implicitWidth
                 contentHeight: height
+                interactive: !kanbanRow.draggingActive
                 clip: true
 
                 Row {
                     id: kanbanRow
                     spacing: 12
+
+                    property string dragCardId: ""
+                    property string dragCardTitle: ""
+                    property string dragFromColId: ""
+                    property string dragOverColId: ""
+                    property real dragX: 0
+                    property real dragY: 0
+                    readonly property bool draggingActive: dragCardId.length > 0
+
+                    function resolveColAt(rowX: real): string {
+                        const cols = wsDetailCol.ws?.columns ?? [];
+                        const stride = 260 + kanbanRow.spacing;
+                        const idx = Math.floor(rowX / stride);
+                        if (idx >= 0 && idx < cols.length)
+                            return String(cols[idx].id ?? "");
+                        return "";
+                    }
+
+                    function endDrag(commit: bool): void {
+                        const cid = kanbanRow.dragCardId;
+                        const fromId = kanbanRow.dragFromColId;
+                        const toId = kanbanRow.dragOverColId;
+                        kanbanRow.dragCardId = "";
+                        kanbanRow.dragCardTitle = "";
+                        kanbanRow.dragFromColId = "";
+                        kanbanRow.dragOverColId = "";
+                        if (commit && cid && toId && toId !== fromId && wsDetailCol.ws)
+                            root.store.moveWsCard(wsDetailCol.ws.id, cid, toId);
+                    }
 
                     Repeater {
                         model: wsDetailCol.ws?.columns ?? []
@@ -541,11 +800,20 @@ Item {
                             required property var modelData
                             required property int index
                             readonly property var colsArr: wsDetailCol.ws?.columns ?? []
+                            readonly property bool isDropTarget: kanbanRow.draggingActive
+                                && kanbanRow.dragOverColId === String(colBox.modelData.id ?? "")
+                                && kanbanRow.dragFromColId !== String(colBox.modelData.id ?? "")
 
                             width: 260
                             implicitHeight: colContent.implicitHeight + 20
                             radius: Math.round(26 * Appearance.rounding.scale)
-                            color: FileManagerStyle.colSurfaceContainer
+                            color: colBox.isDropTarget ? FileManagerStyle.colPrimaryContainer : FileManagerStyle.colSurfaceContainer
+                            clip: true
+
+                            Behavior on color {
+                                enabled: !FileManagerStyle.reducedMotion
+                                ColorAnimation { duration: 140 }
+                            }
 
                             ColumnLayout {
                                 id: colContent
@@ -559,7 +827,7 @@ Item {
                                 RowLayout {
                                     Layout.fillWidth: true
                                     Layout.leftMargin: 8
-                                    Layout.rightMargin: 8
+                                    Layout.rightMargin: 4
                                     spacing: 8
 
                                     Rectangle {
@@ -571,13 +839,19 @@ Item {
                                             : (colBox.index === 0 ? FileManagerStyle.colOutline : FileManagerStyle.colAmber)
                                     }
 
-                                    StyledText {
+                                    TextInput {
                                         Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
                                         text: String(colBox.modelData.title || "")
+                                        font.family: FileManagerStyle.fontMain
                                         font.pixelSize: 14
                                         font.weight: Font.Bold
                                         font.variableAxes: FileManagerStyle.axesRound
-                                        color: FileManagerStyle.colOnSurface
+                                        color: colBox.isDropTarget ? FileManagerStyle.colOnPrimaryContainer : FileManagerStyle.colOnSurface
+                                        selectionColor: FileManagerStyle.colPrimaryContainer
+                                        selectedTextColor: FileManagerStyle.colOnPrimaryContainer
+                                        clip: true
+                                        onEditingFinished: if (wsDetailCol.ws) root.store.renameWsColumn(wsDetailCol.ws.id, colBox.modelData.id, text)
                                     }
 
                                     StyledText {
@@ -585,7 +859,20 @@ Item {
                                         font.pixelSize: 18
                                         font.weight: Font.Bold
                                         font.variableAxes: FileManagerStyle.axesDigits
-                                        color: FileManagerStyle.colSubtext
+                                        color: colBox.isDropTarget ? FileManagerStyle.colOnPrimaryContainer : FileManagerStyle.colSubtext
+                                    }
+
+                                    RippleButton {
+                                        visible: colBox.colsArr.length > 1
+                                        implicitWidth: 24
+                                        implicitHeight: 24
+                                        buttonRadius: 12
+                                        padding: 0
+                                        colBackground: "transparent"
+                                        colBackgroundHover: FileManagerStyle.colErrorContainer
+                                        onClicked: if (wsDetailCol.ws) root.store.deleteWsColumn(wsDetailCol.ws.id, colBox.modelData.id)
+                                        contentItem: MaterialSymbol { anchors.centerIn: parent; text: "close"; iconSize: 14; color: colBox.isDropTarget ? FileManagerStyle.colOnPrimaryContainer : FileManagerStyle.colSubtext }
+                                        StyledToolTip { text: Translation.tr("Remove column") }
                                     }
                                 }
 
@@ -596,10 +883,59 @@ Item {
                                     delegate: Rectangle {
                                         id: cardRect
                                         required property var modelData
+                                        readonly property bool isBeingDragged: kanbanRow.dragCardId === String(cardRect.modelData.id ?? "")
+
                                         Layout.fillWidth: true
                                         implicitHeight: cardInner.implicitHeight + 22
                                         radius: Math.round(18 * Appearance.rounding.scale)
                                         color: FileManagerStyle.colSurfaceHigh
+                                        opacity: cardRect.isBeingDragged ? 0.35 : 1.0
+                                        clip: true
+
+                                        // Drag handler on the card surface (behind interactive buttons)
+                                        MouseArea {
+                                            id: cardDragArea
+                                            anchors.fill: parent
+                                            acceptedButtons: Qt.LeftButton
+                                            cursorShape: kanbanRow.draggingActive ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                                            property real startX: 0
+                                            property real startY: 0
+                                            property bool started: false
+
+                                            onPressed: mouse => {
+                                                startX = mouse.x;
+                                                startY = mouse.y;
+                                                started = false;
+                                            }
+                                            onPositionChanged: mouse => {
+                                                if (!(mouse.buttons & Qt.LeftButton))
+                                                    return;
+                                                if (!started) {
+                                                    const dx = mouse.x - startX;
+                                                    const dy = mouse.y - startY;
+                                                    if (dx * dx + dy * dy < 36)
+                                                        return;
+                                                    started = true;
+                                                    kanbanRow.dragCardId = String(cardRect.modelData.id ?? "");
+                                                    kanbanRow.dragCardTitle = String(cardRect.modelData.title ?? "");
+                                                    kanbanRow.dragFromColId = String(colBox.modelData.id ?? "");
+                                                }
+                                                const pt = cardDragArea.mapToItem(kanbanRow, mouse.x, mouse.y);
+                                                kanbanRow.dragX = pt.x;
+                                                kanbanRow.dragY = pt.y;
+                                                kanbanRow.dragOverColId = kanbanRow.resolveColAt(pt.x);
+                                            }
+                                            onReleased: {
+                                                if (started)
+                                                    kanbanRow.endDrag(true);
+                                                started = false;
+                                            }
+                                            onCanceled: {
+                                                if (started)
+                                                    kanbanRow.endDrag(false);
+                                                started = false;
+                                            }
+                                        }
 
                                         ColumnLayout {
                                             id: cardInner
@@ -647,7 +983,10 @@ Item {
 
                                                 StyledText {
                                                     Layout.fillWidth: true
-                                                    wrapMode: Text.WordWrap
+                                                    Layout.minimumWidth: 0
+                                                    wrapMode: Text.WrapAnywhere
+                                                    maximumLineCount: 3
+                                                    elide: Text.ElideRight
                                                     text: String(cardRect.modelData.title || "")
                                                     font.pixelSize: 13
                                                     font.weight: Font.DemiBold
@@ -656,7 +995,90 @@ Item {
                                                 }
                                             }
 
-                                            // Move column left/right + delete card
+                                            // Attached files inside the Kanban card (Workspaces.tsx:219-228)
+                                            ColumnLayout {
+                                                visible: Array.isArray(cardRect.modelData.files) && cardRect.modelData.files.length > 0
+                                                Layout.fillWidth: true
+                                                spacing: 4
+
+                                                Repeater {
+                                                    model: Array.isArray(cardRect.modelData.files) ? cardRect.modelData.files : []
+                                                    delegate: Rectangle {
+                                                        id: cardFileRow
+                                                        required property var modelData
+                                                        readonly property var fObj: root.fileObjFromPath(String(modelData))
+                                                        Layout.fillWidth: true
+                                                        implicitHeight: 28
+                                                        radius: 10
+                                                        color: FileManagerStyle.colSurfaceHighest
+
+                                                        RowLayout {
+                                                            anchors.fill: parent
+                                                            anchors.leftMargin: 6
+                                                            anchors.rightMargin: 4
+                                                            spacing: 6
+
+                                                            MaterialSymbol {
+                                                                text: Fmt.iconForItem(cardFileRow.fObj)
+                                                                iconSize: 15
+                                                                color: cardFileRow.fObj.isDir ? FileManagerStyle.colPrimary : FileManagerStyle.colOnSurfaceVariant
+                                                            }
+
+                                                            StyledText {
+                                                                Layout.fillWidth: true
+                                                                Layout.minimumWidth: 0
+                                                                elide: Text.ElideMiddle
+                                                                text: cardFileRow.fObj.name
+                                                                font.pixelSize: 11
+                                                                font.weight: Font.Medium
+                                                                color: FileManagerStyle.colOnSurface
+                                                            }
+
+                                                            RippleButton {
+                                                                implicitWidth: 20
+                                                                implicitHeight: 20
+                                                                buttonRadius: 10
+                                                                padding: 0
+                                                                colBackground: "transparent"
+                                                                colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.12)
+                                                                onClicked: root.openLinkedFile(cardFileRow.fObj.path)
+                                                                contentItem: MaterialSymbol { anchors.centerIn: parent; text: "open_in_new"; iconSize: 12; color: FileManagerStyle.colSubtext }
+                                                                StyledToolTip { text: Translation.tr("Open") }
+                                                            }
+
+                                                            RippleButton {
+                                                                implicitWidth: 20
+                                                                implicitHeight: 20
+                                                                buttonRadius: 10
+                                                                padding: 0
+                                                                colBackground: "transparent"
+                                                                colBackgroundHover: FileManagerStyle.colErrorContainer
+                                                                onClicked: if (wsDetailCol.ws) root.store.detachFileFromWsCard(wsDetailCol.ws.id, cardRect.modelData.id, cardFileRow.fObj.path)
+                                                                contentItem: MaterialSymbol { anchors.centerIn: parent; text: "close"; iconSize: 12; color: FileManagerStyle.colSubtext }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            // Due date pill (Workspaces.tsx:229-234)
+                                            Rectangle {
+                                                visible: String(cardRect.modelData.due || "").length > 0
+                                                implicitHeight: 22
+                                                implicitWidth: duePillRow.implicitWidth + 14
+                                                radius: 11
+                                                color: FileManagerStyle.colAmberContainer
+
+                                                Row {
+                                                    id: duePillRow
+                                                    anchors.centerIn: parent
+                                                    spacing: 4
+                                                    MaterialSymbol { anchors.verticalCenter: parent.verticalCenter; text: "event"; iconSize: 13; color: FileManagerStyle.colOnAmberContainer }
+                                                    StyledText { anchors.verticalCenter: parent.verticalCenter; text: String(cardRect.modelData.due || ""); font.pixelSize: 11; font.weight: Font.Bold; color: FileManagerStyle.colOnAmberContainer }
+                                                }
+                                            }
+
+                                            // Move column left/right + card actions menu (due, attach, move, delete)
                                             RowLayout {
                                                 Layout.fillWidth: true
                                                 spacing: 4
@@ -698,6 +1120,19 @@ Item {
                                                 Item { Layout.fillWidth: true }
 
                                                 RippleButton {
+                                                    id: cardMoreBtn
+                                                    implicitWidth: 24
+                                                    implicitHeight: 24
+                                                    buttonRadius: 12
+                                                    padding: 0
+                                                    colBackground: "transparent"
+                                                    colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.10)
+                                                    onClicked: root.openCardMenu(cardMoreBtn, wsDetailCol.ws, colBox.modelData, cardRect.modelData)
+                                                    contentItem: MaterialSymbol { anchors.centerIn: parent; text: "more_horiz"; iconSize: 16; color: FileManagerStyle.colSubtext }
+                                                    StyledToolTip { text: Translation.tr("Due date, attach file, move…") }
+                                                }
+
+                                                RippleButton {
                                                     implicitWidth: 24
                                                     implicitHeight: 24
                                                     buttonRadius: 12
@@ -706,6 +1141,19 @@ Item {
                                                     colBackgroundHover: FileManagerStyle.colErrorContainer
                                                     onClicked: if (wsDetailCol.ws) root.store.deleteWsCard(wsDetailCol.ws.id, cardRect.modelData.id)
                                                     contentItem: MaterialSymbol { anchors.centerIn: parent; text: "close"; iconSize: 14; color: FileManagerStyle.colSubtext }
+                                                }
+                                            }
+                                        }
+
+                                        // Drop files directly onto a card to attach them!
+                                        DropArea {
+                                            anchors.fill: parent
+                                            onDropped: drop => {
+                                                const paths = root._extractDropPaths(drop);
+                                                if (paths.length > 0 && wsDetailCol.ws) {
+                                                    root.store.attachFilesToWsCard(wsDetailCol.ws.id, cardRect.modelData.id, paths);
+                                                    root.store.internalDropHandled = true;
+                                                    drop.accept();
                                                 }
                                             }
                                         }
@@ -751,6 +1199,101 @@ Item {
                             }
                         }
                     }
+
+                    // "+ Add column" card at the end of the Kanban board
+                    Item {
+                        width: 230
+                        height: 62
+
+                        DashedBorder {
+                            visible: !addColInput.activeFocus
+                            anchors.fill: parent
+                            radius: Math.round(22 * Appearance.rounding.scale)
+                            borderWidth: 1
+                            color: Qt.alpha(FileManagerStyle.colOutline, 0.55)
+                        }
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: Math.round(22 * Appearance.rounding.scale)
+                            color: addColInput.activeFocus ? FileManagerStyle.colSurfaceContainer : "transparent"
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 14
+                                anchors.rightMargin: 12
+                                spacing: 8
+
+                                MaterialSymbol {
+                                    text: "add_column_right"
+                                    iconSize: 18
+                                    color: addColInput.activeFocus ? FileManagerStyle.colPrimary : FileManagerStyle.colSubtext
+                                }
+
+                                TextInput {
+                                    id: addColInput
+                                    Layout.fillWidth: true
+                                    verticalAlignment: Text.AlignVCenter
+                                    font.family: FileManagerStyle.fontMain
+                                    font.pixelSize: 13
+                                    font.weight: Font.Bold
+                                    color: FileManagerStyle.colOnSurface
+                                    selectionColor: FileManagerStyle.colPrimaryContainer
+                                    selectedTextColor: FileManagerStyle.colOnPrimaryContainer
+                                    clip: true
+                                    onAccepted: {
+                                        if (wsDetailCol.ws && text.trim().length > 0) {
+                                            root.store.addWsColumn(wsDetailCol.ws.id, text.trim());
+                                            text = "";
+                                        }
+                                    }
+
+                                    StyledText {
+                                        visible: addColInput.text.length === 0
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: Translation.tr("+ Add column")
+                                        font.pixelSize: 13
+                                        font.weight: Font.Bold
+                                        color: FileManagerStyle.colSubtext
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Floating M3E Drag Ghost Pill while dragging a Kanban task
+                Rectangle {
+                    visible: kanbanRow.draggingActive
+                    z: 100
+                    x: Math.max(0, Math.min(kanbanRow.implicitWidth - width, kanbanRow.dragX - width / 2))
+                    y: Math.max(0, kanbanRow.dragY - height / 2)
+                    width: Math.min(240, ghostRow.implicitWidth + 28)
+                    height: 38
+                    radius: 19
+                    color: FileManagerStyle.colPrimaryContainer
+                    clip: true
+
+                    Row {
+                        id: ghostRow
+                        anchors.centerIn: parent
+                        spacing: 6
+                        MaterialSymbol {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "drag_indicator"
+                            iconSize: 16
+                            color: FileManagerStyle.colOnPrimaryContainer
+                        }
+                        StyledText {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.min(185, implicitWidth)
+                            elide: Text.ElideRight
+                            text: kanbanRow.dragCardTitle
+                            font.pixelSize: 12
+                            font.weight: Font.Bold
+                            color: FileManagerStyle.colOnPrimaryContainer
+                        }
+                    }
                 }
             }
 
@@ -785,7 +1328,31 @@ Item {
                             Layout.fillWidth: true
                             StyledText { text: Translation.tr("Files"); font.pixelSize: 15; font.weight: Font.Bold; font.variableAxes: FileManagerStyle.axesRound; color: FileManagerStyle.colOnSurface }
                             Item { Layout.fillWidth: true }
-                            StyledText { text: Translation.tr("linked, not moved"); font.pixelSize: 12; color: FileManagerStyle.colSubtext }
+                            StyledText { text: Translation.tr("linked, not moved · drag files here"); font.pixelSize: 12; color: FileManagerStyle.colSubtext }
+                        }
+
+                        // Filter chips by file type
+                        Flow {
+                            visible: (wsDetailCol.ws?.items ?? []).length > 0
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            Repeater {
+                                model: [
+                                    { k: "all", l: Translation.tr("All") },
+                                    { k: "folder", l: Translation.tr("Folders") },
+                                    { k: "image", l: Translation.tr("Images") },
+                                    { k: "video", l: Translation.tr("Videos") },
+                                    { k: "doc", l: Translation.tr("Docs") },
+                                    { k: "code", l: Translation.tr("Code") }
+                                ]
+                                delegate: M3EChip {
+                                    required property var modelData
+                                    label: modelData.l
+                                    selected: root.filesFilter === modelData.k
+                                    onClicked: root.filesFilter = modelData.k
+                                }
+                            }
                         }
 
                         StyledText {
@@ -793,75 +1360,132 @@ Item {
                             Layout.fillWidth: true
                             Layout.topMargin: 28
                             horizontalAlignment: Text.AlignHCenter
-                            text: Translation.tr("Use “Add files” above to link files from any folder.")
+                            text: Translation.tr("Drag files here from any pane, or use “Add files” above.")
                             font.pixelSize: 13
                             color: FileManagerStyle.colSubtext
                         }
 
-                        Flow {
+                        // Grouped by source folder (Workspaces.tsx:268-296)
+                        ColumnLayout {
+                            id: groupedFilesCol
                             visible: (wsDetailCol.ws?.items ?? []).length > 0
                             Layout.fillWidth: true
-                            spacing: 10
+                            spacing: 14
+
+                            readonly property var groups: {
+                                const raw = wsDetailCol.ws?.items ?? [];
+                                const f = root.filesFilter;
+                                const byParent = {};
+                                const order = [];
+                                for (let i = 0; i < raw.length; i++) {
+                                    const obj = root.fileObjFromPath(String(raw[i]));
+                                    if (f === "folder" && !obj.isDir) continue;
+                                    if (f === "image" && obj.kind !== "image") continue;
+                                    if (f === "video" && obj.kind !== "video") continue;
+                                    if (f === "doc" && ["pdf", "doc", "sheet", "slides", "text"].indexOf(obj.kind) < 0) continue;
+                                    if (f === "code" && obj.kind !== "code") continue;
+                                    const key = obj.parent;
+                                    if (!byParent[key]) {
+                                        byParent[key] = { parentPath: obj.parent, parentName: obj.parentName, items: [] };
+                                        order.push(key);
+                                    }
+                                    byParent[key].items.push(obj);
+                                }
+                                return order.map(k => byParent[k]);
+                            }
 
                             Repeater {
-                                model: wsDetailCol.ws?.items ?? []
-
-                                delegate: Item {
-                                    id: linkedTile
+                                model: groupedFilesCol.groups
+                                delegate: ColumnLayout {
+                                    id: fGroup
                                     required property var modelData
-                                    readonly property var obj: root.fileObjFromPath(String(modelData))
-                                    width: 98
-                                    height: 126
+                                    Layout.fillWidth: true
+                                    spacing: 6
 
                                     RippleButton {
-                                        anchors.fill: parent
-                                        buttonRadius: 18
+                                        implicitHeight: 24
+                                        implicitWidth: fgHdrRow.implicitWidth + 12
+                                        buttonRadius: 12
                                         padding: 0
                                         colBackground: "transparent"
                                         colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.06)
-                                        onClicked: root.openLinkedFile(String(linkedTile.modelData))
-
-                                        contentItem: Item {
-                                            anchors.fill: parent
-                                            Column {
-                                                anchors.fill: parent
-                                                anchors.margins: 6
-                                                spacing: 6
-
-                                                FileThumb {
-                                                    width: 86
-                                                    height: 86
-                                                    radius: 14
-                                                    item: linkedTile.obj
-                                                    thumbBucket: 128
-                                                }
-
-                                                StyledText {
-                                                    width: 86
-                                                    horizontalAlignment: Text.AlignHCenter
-                                                    elide: Text.ElideRight
-                                                    text: linkedTile.obj.name
-                                                    font.pixelSize: 11
-                                                    font.weight: Font.Medium
-                                                    color: FileManagerStyle.colOnSurface
-                                                }
-                                            }
+                                        onClicked: root.store.navigate(fGroup.modelData.parentPath, root.paneIndex)
+                                        contentItem: Row {
+                                            id: fgHdrRow
+                                            anchors.centerIn: parent
+                                            spacing: 5
+                                            MaterialSymbol { anchors.verticalCenter: parent.verticalCenter; text: "folder"; iconSize: 14; color: FileManagerStyle.colSubtext }
+                                            StyledText { anchors.verticalCenter: parent.verticalCenter; text: `${Translation.tr("from")} ${fGroup.modelData.parentName}`; font.pixelSize: 12; font.weight: Font.DemiBold; color: FileManagerStyle.colSubtext }
                                         }
                                     }
 
-                                    RippleButton {
-                                        anchors.top: parent.top
-                                        anchors.right: parent.right
-                                        anchors.margins: 4
-                                        z: 5
-                                        implicitWidth: 22
-                                        implicitHeight: 22
-                                        buttonRadius: 11
-                                        padding: 0
-                                        colBackground: Qt.rgba(0, 0, 0, 0.55)
-                                        colBackgroundHover: FileManagerStyle.colErrorContainer
-                                        onClicked: if (wsDetailCol.ws) root.store.removeFromWs(wsDetailCol.ws.id, String(linkedTile.modelData))
-                                        contentItem: MaterialSymbol { anchors.centerIn: parent; text: "close"; iconSize: 13; color: "#ffffff" }
+                                    Flow {
+                                        Layout.fillWidth: true
+                                        spacing: 10
+
+                                        Repeater {
+                                            model: fGroup.modelData.items
+
+                                            delegate: Item {
+                                                id: linkedTile
+                                                required property var modelData
+                                                readonly property var obj: modelData
+                                                width: 98
+                                                height: 126
+
+                                                RippleButton {
+                                                    anchors.fill: parent
+                                                    buttonRadius: 18
+                                                    padding: 0
+                                                    colBackground: "transparent"
+                                                    colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.06)
+                                                    onClicked: root.openLinkedFile(linkedTile.obj.path)
+
+                                                    contentItem: Item {
+                                                        anchors.fill: parent
+                                                        Column {
+                                                            anchors.fill: parent
+                                                            anchors.margins: 6
+                                                            spacing: 6
+
+                                                            FileThumb {
+                                                                width: 86
+                                                                height: 86
+                                                                radius: 14
+                                                                item: linkedTile.obj
+                                                                thumbBucket: 128
+                                                            }
+
+                                                            StyledText {
+                                                                width: 86
+                                                                horizontalAlignment: Text.AlignHCenter
+                                                                elide: Text.ElideRight
+                                                                text: linkedTile.obj.name
+                                                                font.pixelSize: 11
+                                                                font.weight: Font.Medium
+                                                                color: FileManagerStyle.colOnSurface
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                RippleButton {
+                                                    id: tileMenuBtn
+                                                    anchors.top: parent.top
+                                                    anchors.right: parent.right
+                                                    anchors.margins: 4
+                                                    z: 5
+                                                    implicitWidth: 22
+                                                    implicitHeight: 22
+                                                    buttonRadius: 11
+                                                    padding: 0
+                                                    colBackground: Qt.rgba(0, 0, 0, 0.55)
+                                                    colBackgroundHover: FileManagerStyle.colPrimary
+                                                    onClicked: root.openLinkedFileMenu(tileMenuBtn, wsDetailCol.ws, linkedTile.obj.path)
+                                                    contentItem: MaterialSymbol { anchors.centerIn: parent; text: "more_vert"; iconSize: 13; color: "#ffffff" }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
