@@ -1072,6 +1072,7 @@ Singleton {
         printErrors: false
         onFileChanged: phoneFeedFile.reload()
         onLoaded: root._loadPhoneFeed(phoneFeedFile.text())
+        onLoadFailed: root.setPhoneFeed(null, false)
     }
 
     onPhoneEnabledChanged: {
@@ -1081,8 +1082,10 @@ Singleton {
 
     function _loadPhoneFeed(content) {
         const text = String(content ?? "").trim();
-        if (text.length === 0)
+        if (text.length === 0) {
+            root.setPhoneFeed(null, false);
             return;
+        }
         let cached;
         try {
             cached = JSON.parse(text);
@@ -1106,14 +1109,14 @@ Singleton {
 
     function setPhoneCalendarShown(id, shown) {
         const key = String(id);
-        const hidden = Array.from(root.phoneOptions.hidden ?? []).filter(item => item !== key);
-        const visible = Array.from(root.phoneOptions.shown ?? []).filter(item => item !== key);
+        const hidden = Array.from(root.phoneOptions?.hidden ?? []).filter(item => item !== key);
+        const visible = Array.from(root.phoneOptions?.shown ?? []).filter(item => item !== key);
         if (shown)
             visible.push(key);
         else
             hidden.push(key);
-        root.phoneOptions.hidden = hidden;
-        root.phoneOptions.shown = visible;
+        Config.setShellOption("iiTools.calendar.hidden", hidden);
+        Config.setShellOption("iiTools.calendar.shown", visible);
     }
 
     readonly property var phoneCalendars: {

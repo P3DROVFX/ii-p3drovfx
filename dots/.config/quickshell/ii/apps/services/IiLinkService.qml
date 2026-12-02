@@ -21,15 +21,31 @@ Singleton {
 
     property bool usageEnabled: false
     property bool connected: false
-    /// A phone is paired (the shell's helper wrote peers.json).
+    property bool phoneConnected: false
+    property string calendarDev: ""
+    property bool calendarWritable: false
+    property real calendarAt: 0
+    /// A phone is paired (the shell's helper wrote a non-empty peers.json).
     property bool hasPeers: false
 
     function requestPhoneUsage() {}
 
+    function _parsePeers(content) {
+        try {
+            const list = JSON.parse(content);
+            root.hasPeers = Array.isArray(list) && list.length > 0;
+        } catch (e) {
+            root.hasPeers = false;
+        }
+    }
+
     FileView {
         id: peersFile
         path: Directories.phonePeersPath
+        watchChanges: true
         printErrors: false
-        onLoaded: root.hasPeers = peersFile.text().trim().length > 0
+        onFileChanged: peersFile.reload()
+        onLoaded: root._parsePeers(peersFile.text())
+        onLoadFailed: root.hasPeers = false
     }
 }
