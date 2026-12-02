@@ -26,6 +26,7 @@ Item {
         screen: root.QsWindow.window?.screen ?? null
         trackWindows: root.showIcons
         includeFloating: false
+        mergeScrollingColumns: (Config.options.hyprland.layout?.scrolling?.workspace?.columnIcons ?? "none") === "merge"
         windowLimit: Config.options.bar.workspaces.maxWindowCount
     }
 
@@ -582,69 +583,7 @@ Item {
                             rows: root.vertical ? 99 : 1
 
                             Repeater {
-                                // The Repeater's own bindings cannot see delegate context
-                                // properties (index/modelData), so build complete entries
-                                // here and let each entry supply the delegate through
-                                // required properties.
-                                readonly property var entries: {
-                                    if (!root.showIcons)
-                                        return [];
-                                    const wins = wsModel.windows[background.wsId] ?? root.noWindows;
-                                    if (wins.length === 0)
-                                        return [];
-
-                                    const columnIcons = Config.options.hyprland.layout?.scrolling?.workspace?.columnIcons ?? "none";
-                                    if (columnIcons === "none") {
-                                        // Old behavior: one normal icon per window.
-                                        return wins.map(win => ({
-                                            windowData: win,
-                                            secondIcon: "",
-                                            extraCount: 0
-                                        }));
-                                    }
-
-                                    // In merge mode, a scrolling column is a stack of
-                                    // windows at one x. Everywhere else each window is on its own.
-                                    const groups = new Map();
-                                    const order = [];
-                                    for (let i = 0; i < wins.length; i++) {
-                                        const win = wins[i];
-                                        const key = win.column !== null && win.column !== undefined
-                                            ? "c:" + win.column
-                                            : "w:" + i;
-                                        if (!groups.has(key)) {
-                                            groups.set(key, []);
-                                            order.push(key);
-                                        }
-                                        groups.get(key).push(win);
-                                    }
-
-                                    const list = [];
-                                    for (const key of order) {
-                                        const group = groups.get(key);
-                                        const size = group[0].columnSize ?? group.length;
-                                        // More than three in a column: no icon at all.
-                                        if (size > 3)
-                                            continue;
-                                        if (group.length === 1) {
-                                            list.push({
-                                                windowData: group[0],
-                                                secondIcon: "",
-                                                extraCount: 0
-                                            });
-                                        } else {
-                                            // Two or three: split the first two, and mark
-                                            // the icon when a third window shares the column.
-                                            list.push({
-                                                windowData: group[0],
-                                                secondIcon: group[1].icon,
-                                                extraCount: Math.max(0, size - 2)
-                                            });
-                                        }
-                                    }
-                                    return list;
-                                }
-                                model: entries
+                                model: root.showIcons ? (wsModel.windows[background.wsId] ?? root.noWindows) : root.noWindows
                                 delegate: WindowIcon {}
                             }
                         }
@@ -718,8 +657,8 @@ Item {
 
     component WindowIcon: Item {
         id: iconContainer
-        required property var windowData
-        // Second window of this workspace: the other half of this one slot.
+        required property string icon
+        // Second window in the same scrolling column: the other half of this slot.
         required property string secondIcon
         // Windows past the two halves in the same scrolling column.
         required property int extraCount
@@ -753,7 +692,7 @@ Item {
                 leftMargin: wsModel.numbersByInteraction ? 15 : 2
                 topMargin: wsModel.numbersByInteraction ? 15 : 2
             }
-            source: iconContainer.windowData.icon
+            source: iconContainer.icon
             implicitSize: iconContainer.baseIconSize * (wsModel.numbersByInteraction ? 1 / 1.5 : 1)
 
             // Force reload when the icon theme regenerates; decode at the stable
@@ -797,13 +736,23 @@ Item {
                 scale: wsModel.numbersByInteraction ? 1 / 1.5 : 1
                 transformOrigin: Item.TopLeft
 
+                Behavior on x {
+                    animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+                }
+                Behavior on y {
+                    animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+                }
+                Behavior on scale {
+                    animation: Appearance.animation.barResize.numberAnimation.createObject(this)
+                }
+
                 Item {
                     anchors { left: parent.left; right: parent.right; top: parent.top }
                     height: parent.height / 2
                     clip: true
 
                     IconImage {
-                        source: iconContainer.windowData.icon
+                        source: iconContainer.icon
                         implicitSize: iconContainer.baseIconSize
                         y: parent.height - implicitSize / 2
                         anchors.horizontalCenter: parent.horizontalCenter
@@ -833,31 +782,6 @@ Item {
             }
         }
 
-        // A third window in the column gets a marker on the first half; only
-        // two icons are ever drawn until the marker becomes a configurable
-        // three-way split.
-        Rectangle {
-            visible: iconContainer.extraCount > 0
-            x: 3
-            y: 3
-            width: 5
-            height: 5
-            radius: width / 2
-            color: widgetPalette.colAccent
-            border.width: 1
-            border.color: widgetPalette.colBackground
-        }
-
-        // Divider between top/bottom halves of a split icon.
-        Rectangle {
-            visible: iconContainer.split
-            x: splitArea.x
-            y: splitArea.y + (splitArea.height * splitArea.scale) / 2 - height / 2
-            width: splitArea.width * splitArea.scale
-            height: 1
-            color: widgetPalette.colAccent
-        }
-
         Loader {
             active: Config.options.bar.workspaces.monochromeIcons
             anchors.fill: iconContainer.split ? splitIcons : mainAppIcon
@@ -879,6 +803,29 @@ Item {
                     color: ColorUtils.transparentize(widgetPalette.colBackground, Config.options.appearance.iconTintPercentage)
                 }
             }
+        }
+
+        // Divider between top/bottom halves of a split icon (above monochrome overlay).
+        Rectangle {
+            visible: iconContainer.split
+            x: splitArea.x
+            y: splitArea.y + (splitArea.height * splitArea.scale) / 2 - height / 2
+            width: splitArea.width * splitArea.scale
+            height: 1
+            color: widgetPalette.colAccent
+        }
+
+        // Columns with 3+ windows get a marker on the top-left of the split icon.
+        Rectangle {
+            visible: iconContainer.extraCount > 0
+            x: splitArea.x + 2
+            y: splitArea.y + 2
+            width: 5
+            height: 5
+            radius: width / 2
+            color: widgetPalette.colAccent
+            border.width: 1
+            border.color: widgetPalette.colBackground
         }
     }
 

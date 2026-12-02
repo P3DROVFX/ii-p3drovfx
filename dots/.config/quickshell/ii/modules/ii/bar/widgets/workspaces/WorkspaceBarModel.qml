@@ -30,7 +30,9 @@ QtObject {
     // Window data is only built for styles that draw it.
     property bool trackWindows: false
     property bool includeFloating: true
-    // Windows kept per workspace, leftmost first. `windowCounts` is never capped.
+    // Merge stacked windows in the same Hyprland scrolling column into one slot.
+    property bool mergeScrollingColumns: false
+    // Icon slots kept per workspace, leftmost first. `windowCounts` is never capped.
     property int windowLimit: 3
 
     readonly property var cfg: Config.options.bar.workspaces
@@ -120,13 +122,16 @@ QtObject {
         // Re-resolve every icon when the icon theme regenerates.
         void TaskbarApps.iconThemeRevision;
 
-        // Scrolling-layout columns share an x position. Workspaces say which
-        // layout owns them, so read the list as a dependency too: changing a
-        // workspace's layout has to re-group its icons.
-        void HyprlandData.workspaces;
+        const mergeColumns = model.mergeScrollingColumns;
         const layoutByWs = {};
-        for (const ws of HyprlandData.workspaces ?? [])
-            layoutByWs[ws.id] = ws.tiledLayout;
+        if (mergeColumns) {
+            // Scrolling-layout columns share an x position. Workspaces say which
+            // layout owns them, so read the list as a dependency too: changing a
+            // workspace's layout has to re-group its icons.
+            void HyprlandData.workspaces;
+            for (const ws of HyprlandData.workspaces ?? [])
+                layoutByWs[ws.id] = ws.tiledLayout;
+        }
 
         const monitorId = model.monitorData?.id;
         const list = HyprlandData.windowList.filter(win => win.monitor === monitorId
@@ -137,38 +142,46 @@ QtObject {
         const iconByClass = {};
         const windows = {};
         const counts = {};
-        const columnCounts = {};
+        // wsId -> { columnX -> slot entry } so stacked windows in one scrolling
+        // column merge into one slot before `windowLimit` is applied, without
+        // leaking pixel x coordinates into the memoized result.
+        const slotsByColumn = {};
         for (const win of list) {
             const wsId = win.workspace.id;
             counts[wsId] = (counts[wsId] ?? 0) + 1;
 
-            // null outside scrolling layout: each window is its own column.
-            const column = layoutByWs[wsId] === "scrolling" && win.at
-                ? Math.round(win.at[0])
-                : null;
-            if (column !== null) {
-                const key = wsId + ":" + column;
-                columnCounts[key] = (columnCounts[key] ?? 0) + 1;
-            }
-
             if (!windows[wsId])
                 windows[wsId] = [];
+
+            const colKey = mergeColumns && !win.floating && layoutByWs[wsId] === "scrolling" && win.at
+                ? Math.round(win.at[0])
+                : null;
+            const wsCols = colKey !== null ? (slotsByColumn[wsId] ?? (slotsByColumn[wsId] = {})) : null;
+            const existing = wsCols ? wsCols[colKey] : null;
+            if (existing) {
+                if (existing.secondIcon === "") {
+                    if (!(win.class in iconByClass))
+                        iconByClass[win.class] = Quickshell.iconPath(AppSearch.guessIcon(win.class), "image-missing");
+                    existing.secondIcon = iconByClass[win.class];
+                } else {
+                    existing.extraCount += 1;
+                }
+                continue;
+            }
+
             if (windows[wsId].length >= model.windowLimit)
                 continue;
+
             if (!(win.class in iconByClass))
                 iconByClass[win.class] = Quickshell.iconPath(AppSearch.guessIcon(win.class), "image-missing");
-            windows[wsId].push({
+            const entry = {
                 "icon": iconByClass[win.class],
-                "column": column,
-                // Filled in after the whole list is counted, including the
-                // windows past windowLimit that decide "more than 3".
-                "columnSize": 1
-            });
-        }
-        for (const wsId in windows) {
-            for (const win of windows[wsId])
-                if (win.column !== null)
-                    win.columnSize = columnCounts[wsId + ":" + win.column] ?? 1;
+                "secondIcon": "",
+                "extraCount": 0
+            };
+            windows[wsId].push(entry);
+            if (wsCols)
+                wsCols[colKey] = entry;
         }
         // Per workspace, so a window moving on one workspace leaves the
         // others' icon rows alone.
