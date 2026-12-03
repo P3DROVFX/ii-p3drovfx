@@ -41,10 +41,54 @@ local M = { name = NAME }
 local rows = {}
 local row_sizes = {}
 local row_partitions = {}
+local last_recalc = {}
 local reordering = false
+local from_layout_msg = false
+local suppress_resize = false
+local drag = nil
+local drag_touched = false
+local drag_timer = nil
 -- Super+;/' changes capacity until the next reload; nil follows the global.
 local capacity_override = nil
 local last_capacity = nil
+
+local function clear_drag()
+    drag = nil
+    drag_touched = false
+end
+
+local function arm_drag_expiry()
+    drag_touched = true
+    if not drag_timer and hl.timer then
+        local function tick()
+            drag_timer = nil
+            if not drag then return end
+            if drag_touched then
+                drag_touched = false
+                drag_timer = hl.timer(tick, { timeout = 400, type = "oneshot" })
+            else
+                drag = nil
+            end
+        end
+        drag_timer = hl.timer(tick, { timeout = 400, type = "oneshot" })
+    end
+end
+
+local function config_number(name)
+    if not hl.get_config then return nil end
+    local ok, value = pcall(hl.get_config, name)
+    if not ok then return nil end
+    if type(value) == "boolean" then return value and 1 or 0 end
+    return tonumber(value)
+end
+
+local function super_down()
+    if not hl.is_key_down then return false end
+    local ok_l, l = pcall(hl.is_key_down, "Super_L")
+    if ok_l and l then return true end
+    local ok_r, r = pcall(hl.is_key_down, "Super_R")
+    return ok_r and r == true
+end
 
 local function bool_option(name, fallback)
     local value = _G[name]
@@ -222,7 +266,86 @@ local function sizes_for(ctx, packed, workspace)
     return result
 end
 
+-- Hyprland's Lua layout bridge (CLuaTiledAlgorithm::resizeTarget) does not
+-- forward drag deltas to Lua; it only calls recalculate() on each pointer
+-- motion during a border drag or Super+RMB resize. Detect those unmodified
+-- recalculate bursts and track the grabbed divider directly from cursor pos.
+local function maybe_mouse_resize(workspace, packed, sizes, row, area, center, lone)
+    if lone or area.w <= 0 then return end
+    local count = capacity()
+    if count <= 1 then return end
+    local active = active_workspace()
+    if not active or active.id ~= workspace.id then return end
+    local members = packed[row]
+    if not members then
+        clear_drag()
+        return
+    end
+    local max_divider = (#members < count and not center) and #members or (#members - 1)
+    if max_divider < 1 then
+        clear_drag()
+        return
+    end
+    if not hl.get_cursor_pos then return end
+    local cursor = hl.get_cursor_pos()
+    if not cursor or type(cursor.x) ~= "number" or type(cursor.y) ~= "number" then return end
+    local cx, cy = cursor.x, cursor.y
+    local fractions = sizes[row]
+    local occupied = 0
+    for c = 1, #members do occupied = occupied + fractions[c] end
+    local offset = center and math.floor((area.w - math.floor(area.w * occupied + 1e-7)) / 2) or 0
+
+    if not drag or drag.workspace_id ~= workspace.id then
+        local grab_margin = math.max(
+            32,
+            (config_number("general:extend_border_grab_area") or 15)
+                + (config_number("general:border_size") or 0) + 20
+        )
+        if cx < area.x - grab_margin or cx > area.x + area.w + grab_margin
+            or cy < area.y - grab_margin or cy > area.y + area.h + grab_margin then
+            return
+        end
+        local best_k, best_dist, best_div_x = nil, math.huge, nil
+        local acc = 0
+        for k = 1, max_divider do
+            acc = acc + fractions[k]
+            local div_x = area.x + offset + area.w * acc
+            local dist = math.abs(cx - div_x)
+            if dist < best_dist then
+                best_k, best_dist, best_div_x = k, dist, div_x
+            end
+        end
+        if not best_k then return end
+        if best_dist > grab_margin and not super_down() then return end
+        drag = {
+            workspace_id = workspace.id,
+            divider = best_k,
+            anchor_offset = cx - best_div_x,
+        }
+    end
+
+    local k = drag.divider
+    if k < 1 or k > max_divider then
+        clear_drag()
+        return
+    end
+    local start_frac = 0
+    for c = 1, k - 1 do start_frac = start_frac + fractions[c] end
+    local start_x = area.x + offset + area.w * start_frac
+    local pair_total = fractions[k] + fractions[k + 1]
+    local minimum = math.min(120 / area.w, pair_total / 2)
+    local desired_left = (cx - drag.anchor_offset - start_x) / area.w
+    local clamped_left = math.max(minimum, math.min(pair_total - minimum, desired_left))
+    fractions[k] = clamped_left
+    fractions[k + 1] = pair_total - clamped_left
+    arm_drag_expiry()
+end
+
 local function recalculate(ctx)
+    local was_layout_msg = from_layout_msg
+    from_layout_msg = false
+    local was_suppressed = suppress_resize
+    suppress_resize = false
     if reordering then return end
     local workspace = workspace_of(ctx)
     if not workspace or #ctx.targets == 0 then return end
@@ -236,6 +359,23 @@ local function recalculate(ctx)
     row = math.max(1, math.min(row, #packed))
     rows[workspace.id] = row
     local area = ctx.area
+    local cur_order = order_key(ctx.targets, full_width_classes())
+    local prev = last_recalc[workspace.id]
+    local same_state = prev ~= nil
+        and prev.order == cur_order
+        and prev.row == row
+        and prev.x == area.x and prev.y == area.y
+        and prev.w == area.w and prev.h == area.h
+    last_recalc[workspace.id] = {
+        order = cur_order,
+        row = row,
+        x = area.x, y = area.y, w = area.w, h = area.h,
+    }
+    if not same_state then
+        clear_drag()
+    elseif not was_layout_msg and not was_suppressed then
+        maybe_mouse_resize(workspace, packed, sizes, row, area, center, lone)
+    end
     for index, target in ipairs(ctx.targets) do
         local slot = slots[index]
         local fractions = sizes[slot.row]
@@ -339,9 +479,11 @@ local function swap_row(ctx, direction)
 end
 
 local function layout_msg(ctx, msg)
+    from_layout_msg = true
     if msg == "refresh" then
         return -- Hyprland calls recalculate after layout_msg returns.
     end
+    clear_drag()
     local row_direction = msg:match("^swaprow ([ud])$")
     if row_direction then return swap_row(ctx, row_direction) end
     local resize_delta = msg:match("^resize ([+-][%d.]+)$")
@@ -412,6 +554,8 @@ local function queue_refresh()
 end
 
 hl.on("window.open", function(win)
+    clear_drag()
+    suppress_resize = true
     local workspace = active_workspace()
     -- Do not steal focus for apps routed to a background/special workspace.
     if win and not win.floating and win.workspace and workspace
@@ -422,10 +566,25 @@ hl.on("window.open", function(win)
         queue_refresh()
     end
 end)
-hl.on("window.active", queue_refresh)
-hl.on("workspace.active", queue_refresh)
-hl.on("workspace.special_active", queue_refresh)
-hl.on("window.fullscreen", queue_refresh)
+hl.on("window.active", function()
+    suppress_resize = true
+    queue_refresh()
+end)
+hl.on("workspace.active", function()
+    clear_drag()
+    suppress_resize = true
+    queue_refresh()
+end)
+hl.on("workspace.special_active", function()
+    clear_drag()
+    suppress_resize = true
+    queue_refresh()
+end)
+hl.on("window.fullscreen", function()
+    clear_drag()
+    suppress_resize = true
+    queue_refresh()
+end)
 hl.on("workspace.removed", function(workspace)
     -- The Lua wrapper may survive the removed workspace; its id is then nil.
     local id = workspace and workspace.id
@@ -433,6 +592,10 @@ hl.on("workspace.removed", function(workspace)
         rows[id] = nil
         row_sizes[id] = nil
         row_partitions[id] = nil
+        last_recalc[id] = nil
+        if drag and drag.workspace_id == id then
+            clear_drag()
+        end
     end
 end)
 
@@ -521,13 +684,6 @@ local OVERVIEW_OVERRIDES = {
     ["cursor:warp_on_change_workspace"] = 0,
 }
 local overrides_were_set = false
-
-local function config_number(name)
-    local ok, value = pcall(hl.get_config, name)
-    if not ok then return nil end
-    if type(value) == "boolean" then return value and 1 or 0 end
-    return tonumber(value)
-end
 
 local function overview_overrides_applied()
     for name, value in pairs(OVERVIEW_OVERRIDES) do
