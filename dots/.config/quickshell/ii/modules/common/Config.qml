@@ -5265,6 +5265,7 @@ Singleton {
                 property bool wpeNoAutoMute: false
                 property bool wpeNoAudioProcessing: false
                 property int wpeFps: 30
+                property int wpeRecordDuration: 15
                 property string wpeScreenSpan: ""
                 property string wpeScaling: "default"
                 property bool wpeDisableMouse: false

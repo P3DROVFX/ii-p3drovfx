@@ -282,6 +282,17 @@ Item {
                     Process {
                         id: downloadProc
                         property string wallpaperId: ""
+                        onExited: {
+                            downloadProc.wallpaperId = "";
+                        }
+                    }
+
+                    Process {
+                        id: recordProc
+                        property string wallpaperId: ""
+                        onExited: {
+                            recordProc.wallpaperId = "";
+                        }
                     }
 
                     GridView {
@@ -434,57 +445,132 @@ Item {
                                         }
                                     }
 
-                                    // Download Button — saves video/preview to ~/Pictures/Wallpapers
-                                    Rectangle {
+                                    // Top-left action buttons: Screenshot Download & Video Recording
+                                    Row {
+                                        readonly property bool actionsHovered: presetButton.hovered || downloadMouseArea.containsMouse || recordMouseArea.containsMouse
                                         anchors {
                                             top: parent.top
                                             left: parent.left
                                             margins: 6
                                         }
-                                        width: 26
-                                        height: 26
-                                        radius: 13
-                                        color: Qt.rgba(0, 0, 0, 0.55)
-                                        visible: presetButton.hovered && !downloadProc.running
+                                        spacing: 4
                                         z: 5
 
-                                        MaterialSymbol {
-                                            anchors.centerIn: parent
-                                            text: "download"
-                                            iconSize: 15
-                                            color: "#ffffff"
-                                        }
+                                        // Download / Screenshot Button
+                                        Rectangle {
+                                            width: 26
+                                            height: 26
+                                            radius: 13
+                                            color: downloadMouseArea.containsMouse ? Qt.rgba(0, 0, 0, 0.78) : Qt.rgba(0, 0, 0, 0.55)
+                                            visible: parent.actionsHovered && !downloadProc.running && !recordProc.running
 
-                                        MouseArea {
-                                            anchors.fill: parent
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                const scriptPath = `${Directories.scriptPath}/colors/download_wpe_wallpaper.py`;
-                                                downloadProc.command = ["python3", scriptPath, model.id, "--quality", "full"];
-                                                downloadProc.running = true;
+                                            MaterialSymbol {
+                                                anchors.centerIn: parent
+                                                text: "download"
+                                                iconSize: 15
+                                                color: "#ffffff"
+                                            }
+
+                                            MouseArea {
+                                                id: downloadMouseArea
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    const scriptPath = `${Directories.scriptPath}/colors/download_wpe_wallpaper.py`;
+                                                    downloadProc.wallpaperId = model.id;
+                                                    downloadProc.command = ["python3", scriptPath, model.id, "--quality", "full"];
+                                                    downloadProc.running = true;
+                                                }
+                                            }
+
+                                            StyledToolTip {
+                                                text: Translation.tr("Save wallpaper screenshot")
+                                                extraVisibleCondition: downloadMouseArea.containsMouse
                                             }
                                         }
-                                    }
 
-                                    // Download progress indicator
-                                    Rectangle {
-                                        anchors {
-                                            top: parent.top
-                                            left: parent.left
-                                            margins: 6
+                                        // Download progress indicator
+                                        Rectangle {
+                                            width: 26
+                                            height: 26
+                                            radius: 13
+                                            color: Qt.rgba(0, 0, 0, 0.55)
+                                            visible: downloadProc.running && (downloadProc.wallpaperId === "" || downloadProc.wallpaperId === model.id)
+
+                                            MaterialSymbol {
+                                                anchors.centerIn: parent
+                                                text: "downloading"
+                                                iconSize: 15
+                                                color: Appearance.colors.colPrimary
+                                            }
                                         }
-                                        width: 26
-                                        height: 26
-                                        radius: 13
-                                        color: Qt.rgba(0, 0, 0, 0.55)
-                                        visible: downloadProc.running
-                                        z: 5
 
-                                        MaterialSymbol {
-                                            anchors.centerIn: parent
-                                            text: "downloading"
-                                            iconSize: 15
-                                            color: Appearance.colors.colPrimary
+                                        // Record Video Button (wf-recorder high quality)
+                                        Rectangle {
+                                            width: 26
+                                            height: 26
+                                            radius: 13
+                                            color: recordMouseArea.containsMouse ? Qt.rgba(0, 0, 0, 0.78) : Qt.rgba(0, 0, 0, 0.55)
+                                            visible: parent.actionsHovered && !downloadProc.running && !recordProc.running
+
+                                            MaterialSymbol {
+                                                anchors.centerIn: parent
+                                                text: "videocam"
+                                                iconSize: 15
+                                                color: "#ffffff"
+                                            }
+
+                                            MouseArea {
+                                                id: recordMouseArea
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    const scriptPath = `${Directories.scriptPath}/colors/download_wpe_wallpaper.py`;
+                                                    const duration = String(Config.options.background.wpeRecordDuration ?? 15);
+                                                    const fps = String(Math.max(60, Config.options.background.wpeFps ?? 60));
+                                                    recordProc.wallpaperId = model.id;
+                                                    recordProc.command = ["python3", scriptPath, model.id, "--quality", "record", "--duration", duration, "--fps", fps];
+                                                    recordProc.running = true;
+                                                }
+                                            }
+
+                                            StyledToolTip {
+                                                text: Translation.tr("Record wallpaper video (MP4)")
+                                                extraVisibleCondition: recordMouseArea.containsMouse
+                                            }
+                                        }
+
+                                        // Recording active / stop early button
+                                        Rectangle {
+                                            width: 26
+                                            height: 26
+                                            radius: 13
+                                            color: Appearance.colors.colError
+                                            visible: recordProc.running && recordProc.wallpaperId === model.id
+
+                                            MaterialSymbol {
+                                                anchors.centerIn: parent
+                                                text: "stop"
+                                                iconSize: 15
+                                                color: Appearance.colors.colOnError
+                                            }
+
+                                            MouseArea {
+                                                id: stopRecordMouseArea
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    recordProc.signal(15);
+                                                }
+                                            }
+
+                                            StyledToolTip {
+                                                text: Translation.tr("Stop recording and save")
+                                                extraVisibleCondition: stopRecordMouseArea.containsMouse
+                                            }
                                         }
                                     }
                                 }
@@ -619,6 +705,20 @@ Item {
                     if (Config.options.background.useWallpaperEngine && Config.options.background.wallpaperEngineId) {
                         Wallpapers.apply(Config.options.background.wallpaperEngineId);
                     }
+                }
+            }
+
+            ConfigSpinBox {
+                visible: Config.options.background.useWallpaperEngine
+                icon: "videocam"
+                text: Translation.tr("Recording Duration (seconds)")
+                value: Config.options.background.wpeRecordDuration ?? 15
+                from: 5
+                to: 120
+                stepSize: 5
+                onValueChanged: {
+                    if (Config.options.background.wpeRecordDuration === value) return;
+                    Config.options.background.wpeRecordDuration = value;
                 }
             }
 

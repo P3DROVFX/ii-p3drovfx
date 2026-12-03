@@ -16504,5 +16504,9 @@
     "Contribution helper exited with code %1": "Auxiliar de contribuições encerrou com código %1",
     "1x2 vertical heatmap of your GitHub contributions over the last year, with streaks and theme or GitHub green colors.": "Mapa de calor vertical 1x2 das suas contribuições no GitHub no último ano, com sequências e cores do tema ou verde do GitHub.",
     "Show month labels": "Mostrar rótulos dos meses",
-    "Display month names beside the contribution grid.": "Exibe os nomes dos meses junto à grade de contribuições."
+    "Display month names beside the contribution grid.": "Exibe os nomes dos meses junto à grade de contribuições.",
+    "Save wallpaper screenshot": "Salvar captura do wallpaper",
+    "Record wallpaper video (MP4)": "Gravar vídeo do wallpaper (MP4)",
+    "Stop recording and save": "Parar gravação e salvar",
+    "Recording Duration (seconds)": "Duração da gravação (segundos)"
 }

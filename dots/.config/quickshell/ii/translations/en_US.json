@@ -17203,5 +17203,9 @@
     "Contribution helper exited with code %1": "Contribution helper exited with code %1",
     "1x2 vertical heatmap of your GitHub contributions over the last year, with streaks and theme or GitHub green colors.": "1x2 vertical heatmap of your GitHub contributions over the last year, with streaks and theme or GitHub green colors.",
     "Show month labels": "Show month labels",
-    "Display month names beside the contribution grid.": "Display month names beside the contribution grid."
+    "Display month names beside the contribution grid.": "Display month names beside the contribution grid.",
+    "Save wallpaper screenshot": "Save wallpaper screenshot",
+    "Record wallpaper video (MP4)": "Record wallpaper video (MP4)",
+    "Stop recording and save": "Stop recording and save",
+    "Recording Duration (seconds)": "Recording Duration (seconds)"
 }
