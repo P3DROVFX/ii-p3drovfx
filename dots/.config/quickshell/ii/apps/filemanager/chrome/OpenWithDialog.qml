@@ -369,7 +369,7 @@ Item {
                         TextInput {
                             id: searchInput
                             Layout.fillWidth: true
-                            Layout.alignment: Qt.AlignVCenter
+                            Layout.fillHeight: true
                             verticalAlignment: TextInput.AlignVCenter
                             text: root.searchQuery
                             onTextChanged: root.searchQuery = text
@@ -379,6 +379,10 @@ Item {
                             font.family: FileManagerStyle.fontMain
                             font.pixelSize: 13
                             clip: true
+
+                            HoverHandler {
+                                cursorShape: Qt.IBeamCursor
+                            }
 
                             Keys.onEscapePressed: root.closeDialog()
                             Keys.onReturnPressed: root.launchSelected()

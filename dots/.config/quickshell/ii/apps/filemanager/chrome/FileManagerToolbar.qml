@@ -636,6 +636,7 @@ Rectangle {
                     id: searchInput
                     visible: searchBox.expanded
                     Layout.fillWidth: true
+                    Layout.fillHeight: true
                     verticalAlignment: TextInput.AlignVCenter
                     text: String(root.pane?.query ?? "")
                     color: FileManagerStyle.colOnSecondaryContainer
@@ -645,6 +646,11 @@ Rectangle {
                     font.pixelSize: 14
                     font.weight: Font.Medium
                     clip: true
+
+                    HoverHandler {
+                        enabled: searchBox.expanded
+                        cursorShape: Qt.IBeamCursor
+                    }
 
                     onTextEdited: root.store.setPane({ query: text })
                     onActiveFocusChanged: {

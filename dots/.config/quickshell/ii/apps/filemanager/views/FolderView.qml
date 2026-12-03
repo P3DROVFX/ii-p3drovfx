@@ -149,6 +149,9 @@ FocusScope {
     readonly property var selList: pane?.sel ?? []
 
     property var rawItems: []
+    property var _dirItemsCache: []
+    property string _dirItemsLoc: ""
+    property bool _dirItemsHidden: false
     property var dirInfo: null
     property bool loading: false
     property int _loadToken: 0
@@ -300,15 +303,16 @@ FocusScope {
         const keepScroll = !!preserveScroll;
         const savedY = keepScroll ? (root.viewMode === "grid" ? fileGrid.contentY : fileList.contentY) : 0;
         const token = ++root._loadToken;
-        root.loading = true;
-        if (!keepScroll)
-            root.rawItems = [];
-        FileManagerService.cancelPendingThumbs();
         const target = root.loc;
         const q = root.searchQuery;
         const hidden = root.store?.showHidden ?? false;
+        const isSearch = q.length > 0 && root.canWrite;
+        root.loading = true;
+        if (!keepScroll && !isSearch)
+            root.rawItems = [];
+        FileManagerService.cancelPendingThumbs();
 
-        if (q.length > 0 && root.canWrite) {
+        if (isSearch) {
             FileManagerService.searchDir(target, q, hidden, 200, res => {
                 if (token !== root._loadToken)
                     return;
@@ -420,7 +424,11 @@ FocusScope {
             if (res && res.ok) {
                 root.loadError = "";
                 root.dirInfo = res.dir || null;
-                root.rawItems = Array.isArray(res.items) ? res.items : [];
+                const loadedItems = Array.isArray(res.items) ? res.items : [];
+                root._dirItemsCache = loadedItems;
+                root._dirItemsLoc = target;
+                root._dirItemsHidden = hidden;
+                root.rawItems = loadedItems;
                 if (keepScroll) root._restoreScroll(savedY);
                 FileManagerService.requestThumbs(root.rawItems);
                 root.applyPendingReveal();
@@ -469,13 +477,44 @@ FocusScope {
 
     Timer {
         id: searchDebounce
-        interval: 180
+        interval: 55
         repeat: false
         onTriggered: root.reload()
     }
 
-    onLocChanged: root.reload()
-    onSearchQueryChanged: searchDebounce.restart()
+    onLocChanged: {
+        searchDebounce.stop();
+        FileManagerService.cancelSearch();
+        root.reload();
+    }
+    onSearchQueryChanged: {
+        const q = root.searchQuery;
+        const hidden = root.store?.showHidden ?? false;
+        if (q.length === 0) {
+            searchDebounce.stop();
+            FileManagerService.cancelSearch();
+            if (root.canWrite && root._dirItemsLoc === root.loc && root._dirItemsHidden === hidden) {
+                ++root._loadToken;
+                root.loading = false;
+                root.rawItems = root._dirItemsCache;
+                return;
+            }
+            root.reload();
+            return;
+        }
+        if (root.canWrite && root._dirItemsLoc === root.loc && root._dirItemsCache.length > 0) {
+            const ql = q.toLowerCase();
+            const instant = [];
+            const src = root._dirItemsCache;
+            for (let i = 0; i < src.length; i++) {
+                if (String(src[i]?.name ?? "").toLowerCase().indexOf(ql) >= 0)
+                    instant.push(src[i]);
+            }
+            if (instant.length > 0)
+                root.rawItems = instant;
+        }
+        searchDebounce.restart();
+    }
     onVisibleItemsChanged: {
         if (root.active && root.store)
             root.store.activeItems = root.visibleItems;

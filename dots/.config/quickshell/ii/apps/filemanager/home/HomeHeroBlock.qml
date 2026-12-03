@@ -177,6 +177,7 @@ Rectangle {
                     TextInput {
                         id: heroSearch
                         Layout.fillWidth: true
+                        Layout.fillHeight: true
                         verticalAlignment: TextInput.AlignVCenter
                         color: FileManagerStyle.colOnPrimaryContainer
                         selectionColor: FileManagerStyle.colPrimary
@@ -185,6 +186,10 @@ Rectangle {
                         font.pixelSize: 14
                         font.weight: Font.Medium
                         clip: true
+
+                        HoverHandler {
+                            cursorShape: Qt.IBeamCursor
+                        }
 
                         onAccepted: {
                             const q = text.trim();

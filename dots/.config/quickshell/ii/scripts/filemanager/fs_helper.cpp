@@ -27,10 +27,12 @@
 #include <cctype>
 #include <cerrno>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <deque>
 #include <dirent.h>
 #include <fcntl.h>
 #include <filesystem>
@@ -536,47 +538,169 @@ static int cmd_list(const std::string &raw_path, bool show_hidden) {
     return 0;
 }
 
+static inline bool icontains_cstr(const char *hay, const char *needle_lower, size_t nlen) {
+    if (nlen == 0) return true;
+    const unsigned char first = static_cast<unsigned char>(needle_lower[0]);
+    for (const char *p = hay; *p != '\0'; ++p) {
+        unsigned char c = static_cast<unsigned char>(*p);
+        if (c >= 'A' && c <= 'Z') c = static_cast<unsigned char>(c + 32);
+        if (c != first) continue;
+        size_t i = 1;
+        for (; i < nlen; ++i) {
+            unsigned char hc = static_cast<unsigned char>(p[i]);
+            if (hc == '\0') return false;
+            if (hc >= 'A' && hc <= 'Z') hc = static_cast<unsigned char>(hc + 32);
+            if (hc != static_cast<unsigned char>(needle_lower[i])) break;
+        }
+        if (i == nlen) return true;
+    }
+    return false;
+}
+
+static inline bool should_skip_search_dir(const char *nm, bool is_root_slash) {
+    if (is_root_slash) {
+        if (std::strcmp(nm, "proc") == 0 || std::strcmp(nm, "sys") == 0 ||
+            std::strcmp(nm, "dev") == 0 || std::strcmp(nm, "run") == 0)
+            return true;
+    }
+    return std::strcmp(nm, ".git") == 0 ||
+           std::strcmp(nm, "node_modules") == 0 ||
+           std::strcmp(nm, "__pycache__") == 0 ||
+           std::strcmp(nm, ".cache") == 0 ||
+           std::strcmp(nm, ".cargo") == 0 ||
+           std::strcmp(nm, ".rustup") == 0 ||
+           std::strcmp(nm, ".npm") == 0 ||
+           std::strcmp(nm, ".venv") == 0 ||
+           std::strcmp(nm, "venv") == 0 ||
+           std::strcmp(nm, "target") == 0;
+}
+
 static int cmd_search(const std::string &raw_root, const std::string &query, bool show_hidden, int limit) {
     std::string root = expand_path(raw_root);
     std::string q = to_lower(query);
-    if (q.empty()) {
+    if (q.empty() || limit <= 0) {
         std::cout << "{\"ok\":true,\"backend\":\"cpp\",\"items\":[]}\n";
         return 0;
     }
+    const char *qptr = q.c_str();
+    const size_t qlen = q.size();
     auto t0 = std::chrono::steady_clock::now();
-    std::vector<std::string> items;
-    std::vector<std::string> stack = {root};
-    int visited = 0;
 
-    while (!stack.empty() && static_cast<int>(items.size()) < limit) {
-        if (++visited % 256 == 0) {
-            auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
-            if (ms > 4500) break;
-        }
-        std::string cur = std::move(stack.back());
-        stack.pop_back();
-        DIR *d = opendir(cur.c_str());
-        if (!d) continue;
-        struct dirent *ent;
-        while ((ent = readdir(d)) != nullptr) {
-            const char *nm = ent->d_name;
-            if (nm[0] == '.' && (nm[1] == '\0' || (nm[1] == '.' && nm[2] == '\0'))) continue;
-            if (!show_hidden && nm[0] == '.') continue;
-            std::string name(nm);
-            if (name == ".git" || name == "node_modules" || name == "__pycache__") continue;
-            std::string full = (cur == "/" ? "" : cur) + "/" + name;
-            struct stat lst {};
-            if (lstat(full.c_str(), &lst) != 0) continue;
-            bool is_sym = S_ISLNK(lst.st_mode);
-            bool is_dir = S_ISDIR(lst.st_mode);
-            if (to_lower(name).find(q) != std::string::npos) {
-                items.push_back(serialize_item(full, name, lst, lst, is_dir, is_sym, show_hidden, false));
-                if (static_cast<int>(items.size()) >= limit) break;
+    std::deque<std::string> queue;
+    queue.push_back(root);
+    std::mutex q_mtx;
+    std::condition_variable q_cv;
+    int active_workers = 0;
+
+    std::mutex res_mtx;
+    std::vector<std::string> items;
+    items.reserve(static_cast<size_t>(std::min(limit, 256)));
+    std::atomic<int> found_count{0};
+    std::atomic<int> dirs_visited{0};
+    std::atomic<bool> stop{false};
+
+    unsigned int hw = std::thread::hardware_concurrency();
+    int num_threads = static_cast<int>(std::min(8u, std::max(2u, hw > 0 ? hw : 4u)));
+
+    auto worker = [&]() {
+        std::vector<std::string> local_dirs;
+        local_dirs.reserve(32);
+        while (!stop.load(std::memory_order_relaxed)) {
+            std::string cur;
+            {
+                std::unique_lock<std::mutex> lk(q_mtx);
+                q_cv.wait(lk, [&]() {
+                    return stop.load(std::memory_order_relaxed) || !queue.empty() || active_workers == 0;
+                });
+                if (stop.load(std::memory_order_relaxed)) break;
+                if (queue.empty()) {
+                    if (active_workers == 0) break;
+                    continue;
+                }
+                cur = std::move(queue.front());
+                queue.pop_front();
+                ++active_workers;
             }
-            if (is_dir && !is_sym) stack.push_back(std::move(full));
+
+            if ((dirs_visited.fetch_add(1, std::memory_order_relaxed) & 255) == 0) {
+                auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now() - t0).count();
+                if (ms > 3500) {
+                    stop.store(true, std::memory_order_relaxed);
+                    q_cv.notify_all();
+                }
+            }
+
+            if (!stop.load(std::memory_order_relaxed)) {
+                DIR *d = opendir(cur.c_str());
+                if (d) {
+                    const bool is_root_slash = (cur == "/");
+                    const std::string prefix = is_root_slash ? "/" : (cur + "/");
+                    local_dirs.clear();
+                    struct dirent *ent;
+                    while (!stop.load(std::memory_order_relaxed) && (ent = readdir(d)) != nullptr) {
+                        const char *nm = ent->d_name;
+                        if (nm[0] == '.' && (nm[1] == '\0' || (nm[1] == '.' && nm[2] == '\0'))) continue;
+                        if (!show_hidden && nm[0] == '.') continue;
+
+                        const bool matched = icontains_cstr(nm, qptr, qlen);
+                        unsigned char dt = ent->d_type;
+                        bool is_dir = (dt == DT_DIR);
+                        bool is_sym = (dt == DT_LNK);
+                        bool need_stat = matched || (dt == DT_UNKNOWN);
+
+                        if (!need_stat) {
+                            if (is_dir && !should_skip_search_dir(nm, is_root_slash))
+                                local_dirs.push_back(prefix + nm);
+                            continue;
+                        }
+
+                        std::string full = prefix + nm;
+                        struct stat lst {};
+                        if (lstat(full.c_str(), &lst) != 0) continue;
+                        is_sym = S_ISLNK(lst.st_mode);
+                        is_dir = S_ISDIR(lst.st_mode);
+
+                        if (matched) {
+                            int slot = found_count.fetch_add(1, std::memory_order_relaxed);
+                            if (slot < limit) {
+                                std::string serialized = serialize_item(full, std::string(nm), lst, lst, is_dir, is_sym, show_hidden, false);
+                                std::lock_guard<std::mutex> rlk(res_mtx);
+                                items.push_back(std::move(serialized));
+                            }
+                            if (slot + 1 >= limit) {
+                                stop.store(true, std::memory_order_relaxed);
+                                q_cv.notify_all();
+                                break;
+                            }
+                        }
+                        if (is_dir && !is_sym && !should_skip_search_dir(nm, is_root_slash))
+                            local_dirs.push_back(std::move(full));
+                    }
+                    closedir(d);
+                }
+            }
+
+            {
+                std::lock_guard<std::mutex> lk(q_mtx);
+                if (!stop.load(std::memory_order_relaxed) && !local_dirs.empty()) {
+                    for (auto &sub : local_dirs)
+                        queue.push_back(std::move(sub));
+                }
+                --active_workers;
+                if (queue.empty() && active_workers == 0)
+                    stop.store(true, std::memory_order_relaxed);
+            }
+            q_cv.notify_all();
         }
-        closedir(d);
-    }
+    };
+
+    std::vector<std::thread> threads;
+    threads.reserve(static_cast<size_t>(num_threads));
+    for (int i = 0; i < num_threads; ++i)
+        threads.emplace_back(worker);
+    for (auto &th : threads)
+        th.join();
 
     std::cout << "{\"ok\":true,\"backend\":\"cpp\",\"items\":[";
     for (size_t i = 0; i < items.size(); ++i) {

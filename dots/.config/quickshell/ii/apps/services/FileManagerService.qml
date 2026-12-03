@@ -78,6 +78,9 @@ Singleton {
     property var _listCb: null
     property int _listSeq: 0
     property var _pendingList: null
+    property var _searchCb: null
+    property int _searchSeq: 0
+    property var _pendingSearch: null
     property var iiLinkPhones: []
     property bool _iiLinkPhonesActive: false
     property var _iiLinkMountCb: null
@@ -466,15 +469,48 @@ Singleton {
         listProc.running = true;
     }
 
+    function cancelSearch(): void {
+        ++root._searchSeq;
+        root._pendingSearch = null;
+        root._searchCb = null;
+        if (searchProc.running)
+            searchProc.running = false;
+    }
+
     function searchDir(rootPath: string, query: string, showHidden: bool, limit: int, cb): void {
         const lim = limit > 0 ? limit : 200;
-        root._enqueue([
-            "search",
-            "--root", String(rootPath ?? ""),
-            "--query", String(query ?? ""),
-            "--hidden", showHidden ? "1" : "0",
-            "--limit", String(lim)
-        ], cb, true);
+        const seq = ++root._searchSeq;
+        const req = {
+            seq: seq,
+            cb: cb || null,
+            args: [
+                "search",
+                "--root", String(rootPath ?? ""),
+                "--query", String(query ?? ""),
+                "--hidden", showHidden ? "1" : "0",
+                "--limit", String(lim)
+            ]
+        };
+        if (searchProc.running) {
+            root._pendingSearch = req;
+            searchProc.running = false;
+            return;
+        }
+        root._startSearch(req);
+    }
+
+    function _startSearch(req): void {
+        root._pendingSearch = null;
+        root._searchCb = req.cb;
+        searchProc._seq = req.seq;
+        searchProc._req = req;
+        searchProc._buf = "";
+        const useCpp = (req.allowFallback !== false) && root.helperReady;
+        searchProc._usedCpp = useCpp;
+        searchProc.command = useCpp
+            ? [root.helperBinPath].concat(req.args)
+            : ["python3", root.helperPyPath].concat(req.args);
+        searchProc.running = true;
     }
 
     function _formatMakerModel(maker, model, fallbackName): string {
@@ -1730,6 +1766,46 @@ Singleton {
 
 
     Process {
+        id: searchProc
+        property string _buf: ""
+        property int _seq: 0
+        property bool _usedCpp: false
+        property var _req: null
+        stdout: StdioCollector {
+            onStreamFinished: searchProc._buf = text
+        }
+        onExited: (exitCode, exitStatus) => {
+            const seq = searchProc._seq;
+            const usedCpp = searchProc._usedCpp;
+            const prevReq = searchProc._req;
+            const raw = searchProc._buf.trim();
+            searchProc._buf = "";
+            if (root._pendingSearch !== null) {
+                const nextReq = root._pendingSearch;
+                root._startSearch(nextReq);
+                return;
+            }
+            if (seq !== root._searchSeq)
+                return;
+            let parsed = null;
+            if (raw.length > 0) {
+                try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
+            }
+            if (usedCpp && prevReq && prevReq.allowFallback !== false && (parsed === null || (exitCode !== 0 && !parsed.error))) {
+                root.helperReady = false;
+                root.helperStatusChanged();
+                root._startSearch(Object.assign({}, prevReq, { allowFallback: false }));
+                return;
+            }
+            const cb = root._searchCb;
+            root._searchCb = null;
+            if (cb) {
+                try { cb(parsed || { ok: false, error: `Search exited with code ${exitCode}` }); } catch (e) {}
+            }
+        }
+    }
+
+    Process {
         id: listProc
         property string _buf: ""
         property int _seq: 0
@@ -2311,6 +2387,7 @@ Singleton {
 
     Component.onDestruction: {
         mountMonitorProc.running = false;
+        searchProc.running = false;
         smartProc.running = false;
         spaceLensProc.running = false;
     }
