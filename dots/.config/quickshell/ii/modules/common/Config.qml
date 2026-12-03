@@ -4590,6 +4590,27 @@ Singleton {
                         property real y: 200
                         property int widgetSize: 100
                     }
+                    property JsonObject github_contributions: JsonObject {
+                        property string colorMode: "github" // "github" | "theme"
+                        property bool showStats: true
+                        property bool showLegend: true
+                        property bool showLabels: true
+                        property bool highlightToday: true
+                    }
+                    property JsonObject github_contributions_2x1: JsonObject {
+                        property bool enable: false
+                        property string placementStrategy: "free"
+                        property real x: 200
+                        property real y: 200
+                        property int widgetSize: 100
+                    }
+                    property JsonObject github_contributions_1x2: JsonObject {
+                        property bool enable: false
+                        property string placementStrategy: "free"
+                        property real x: 200
+                        property real y: 200
+                        property int widgetSize: 100
+                    }
                     property JsonObject weather_hourly: JsonObject {
                         property bool enable: false
                         property string placementStrategy: "free"

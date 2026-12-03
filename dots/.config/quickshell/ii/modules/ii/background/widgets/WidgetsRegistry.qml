@@ -1424,6 +1424,24 @@ Singleton {
             "description": Translation.tr("1x2 your smart lights as tiles filled to their brightness in their own colour: click to switch, wheel to dim."),
             "configPage": "widgets/DesktopHomeWidgetConfig.qml"
         },
+        {
+            "widgetId": "github_contributions_2x1",
+            "name": Translation.tr("GitHub Contributions (2x1)"),
+            "category": "Utility",
+            "qmlPath": Qt.resolvedUrl("productivity/GithubContributionsWideWidget.qml"),
+            "icon": "commit",
+            "description": Translation.tr("2x1 horizontal heatmap of your GitHub contributions over the last year, with streaks and theme or GitHub green colors."),
+            "configPage": "widgets/DesktopGithubContributionsConfig.qml"
+        },
+        {
+            "widgetId": "github_contributions_1x2",
+            "name": Translation.tr("GitHub Contributions (1x2)"),
+            "category": "Utility",
+            "qmlPath": Qt.resolvedUrl("productivity/GithubContributionsTallWidget.qml"),
+            "icon": "commit",
+            "description": Translation.tr("1x2 vertical heatmap of your GitHub contributions over the last year, with streaks and theme or GitHub green colors."),
+            "configPage": "widgets/DesktopGithubContributionsConfig.qml"
+        },
     ]
 
     // Extension widgets from WidgetExtensionManager
