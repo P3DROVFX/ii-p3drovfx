@@ -32,6 +32,7 @@ Singleton {
     readonly property string smartScriptPath: `${Directories.scriptPath}/filemanager/smart_helper.py`
     readonly property string spaceLensScriptPath: `${Directories.scriptPath}/filemanager/spacelens_helper.py`
     readonly property string sysIntegrationScriptPath: `${Directories.scriptPath}/filemanager/install_system_integration.sh`
+    readonly property string openWithScriptPath: `${Directories.scriptPath}/filemanager/open_with_helper.py`
 
     property bool iiShellRunning: true
     property var systemIntegrationStatus: null
@@ -91,6 +92,10 @@ Singleton {
     property bool _mountActive: false
     property var _netMountCb: null
     property bool _netMountActive: false
+    property var _openWithListCb: null
+    property int _openWithListSeq: 0
+    property var _openWithLaunchCb: null
+    property int _openWithLaunchSeq: 0
     property bool rcloneInstalled: false
     property string rcloneVersion: ""
     property var rcloneRemotes: []
@@ -1885,6 +1890,88 @@ Singleton {
             root._extraOpCb = null;
             if (cb) {
                 try { cb(parsed); } catch (e) {}
+            }
+        }
+    }
+
+    function loadOpenWithApps(path: string, cb): void {
+        if (!path) {
+            if (cb) cb({ ok: false, error: "No file specified", recommended: [], other: [] });
+            return;
+        }
+        const seq = ++root._openWithListSeq;
+        root._openWithListCb = cb || null;
+        openWithListProc._seq = seq;
+        if (openWithListProc.running)
+            openWithListProc.running = false;
+        openWithListProc.command = ["python3", root.openWithScriptPath, "--action", "list", "--path", String(path)];
+        openWithListProc.running = true;
+    }
+
+    function launchOpenWithApp(appId: string, paths, setDefault: bool, mime: string, cb): void {
+        const list = Array.isArray(paths) ? paths.filter(Boolean) : (paths ? [String(paths)] : []);
+        if (!appId || list.length === 0) {
+            if (cb) cb({ ok: false, error: "Invalid application or file" });
+            return;
+        }
+        const seq = ++root._openWithLaunchSeq;
+        root._openWithLaunchCb = cb || null;
+        openWithLaunchProc._seq = seq;
+        if (openWithLaunchProc.running)
+            openWithLaunchProc.running = false;
+        openWithLaunchProc.command = [
+            "python3", root.openWithScriptPath,
+            "--action", "launch",
+            "--app-id", String(appId),
+            "--paths-json", JSON.stringify(list),
+            "--set-default", setDefault ? "1" : "0",
+            "--mime", String(mime ?? "")
+        ];
+        openWithLaunchProc.running = true;
+    }
+
+    Process {
+        id: openWithListProc
+        property int _seq: 0
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (openWithListProc._seq !== root._openWithListSeq)
+                    return;
+                const raw = String(text || "").trim();
+                let parsed = null;
+                if (raw.length > 0) {
+                    try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
+                }
+                if (!parsed)
+                    parsed = { ok: false, error: "Failed to list compatible apps", recommended: [], other: [] };
+                const cb = root._openWithListCb;
+                root._openWithListCb = null;
+                if (cb) {
+                    try { cb(parsed); } catch (e) {}
+                }
+            }
+        }
+    }
+
+    Process {
+        id: openWithLaunchProc
+        property int _seq: 0
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (openWithLaunchProc._seq !== root._openWithLaunchSeq)
+                    return;
+                const raw = String(text || "").trim();
+                let parsed = null;
+                if (raw.length > 0) {
+                    try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
+                }
+                if (!parsed)
+                    parsed = { ok: false, error: "Failed to launch application" };
+                const cb = root._openWithLaunchCb;
+                root._openWithLaunchCb = null;
+                if (cb) {
+                    try { cb(parsed); } catch (e) {}
+                }
             }
         }
     }

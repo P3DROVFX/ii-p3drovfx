@@ -188,6 +188,14 @@ ApplicationWindow {
             root.requestActivate();
         }
 
+        function openWith(path: string): void {
+            const target = String(path ?? "").trim();
+            if (target.length > 0)
+                store.openOpenWith({ path: target }, [target]);
+            root.raise();
+            root.requestActivate();
+        }
+
         function quit(): void {
             store.captureOpenTabs();
             store.saveWindowGeometry(Math.round(root.width), Math.round(root.height));
@@ -329,7 +337,7 @@ ApplicationWindow {
             // Window-level type-to-search / type-ahead fallback: ensures typing works immediately
             // even after clicking a sidebar destination, tab, or toolbar button.
             Keys.onPressed: event => {
-                if (!root.fileShortcutsEnabled || store.batchRenameOpen)
+                if (!root.fileShortcutsEnabled || store.batchRenameOpen || store.openWithOpen)
                     return;
                 const ctrl = (event.modifiers & Qt.ControlModifier) !== 0;
                 const alt = (event.modifiers & Qt.AltModifier) !== 0;
@@ -354,6 +362,7 @@ ApplicationWindow {
                 anchors.fill: parent
                 anchors.margins: FileManagerStyle.paneGap
                 spacing: FileManagerStyle.paneGap
+                enabled: !store.openWithOpen
 
                 // ── Responsive Collapsible Sidebar (Clock-Style Rail) ───
                 FileManagerSidebar {
@@ -633,6 +642,17 @@ ApplicationWindow {
                     store: root.fmStore
                     sidebarTarget: sidebar
                     contentTarget: panesHost
+                }
+            }
+
+            Loader {
+                id: openWithLoader
+                anchors.fill: parent
+                z: 8600
+                active: store.openWithOpen
+                onActiveChanged: if (!active) gcTimer.restart()
+                sourceComponent: OpenWithDialog {
+                    store: root.fmStore
                 }
             }
 

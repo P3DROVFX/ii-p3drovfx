@@ -939,6 +939,9 @@ FocusScope {
             || lowerName.endsWith(".zst") || lowerName.endsWith(".lz4")
         );
         const g1 = [{ icon: "open_in_new", label: Translation.tr("Open"), shortcut: "Enter", onClick: () => root.openItem(item) }];
+        if (!isDir) {
+            g1.push({ icon: "apps", label: Translation.tr("Open with…"), onClick: () => root.store.openOpenWith(item, ids) });
+        }
         if (isDir) {
             g1.push({ icon: "tab", label: Translation.tr("Open in new tab"), onClick: () => root.store.newTab(item.path) });
             if (root.split && root.otherIndex >= 0)
