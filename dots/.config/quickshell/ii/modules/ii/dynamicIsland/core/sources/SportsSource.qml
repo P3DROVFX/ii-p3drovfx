@@ -50,7 +50,9 @@ ContinuousSource {
         const game = source.liveGame;
         if (!game)
             return;
-        const score = String(game.home?.score ?? "") + "-" + String(game.away?.score ?? "");
+        const score = game.isLeaderboard
+            ? String(game.leaders?.[0]?.name ?? game.home?.name ?? "") + "|" + String(game.leaders?.[0]?.score ?? game.home?.score ?? "")
+            : String(game.home?.score ?? "") + "-" + String(game.away?.score ?? "");
         const before = source._scores[game.id];
         const next = Object.assign({}, source._scores);
         next[game.id] = score;

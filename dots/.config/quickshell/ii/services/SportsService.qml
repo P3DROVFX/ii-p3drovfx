@@ -1808,7 +1808,11 @@ Item {
                 continue;
 
             let comp = event.competitions[0];
-            const isRacing = (event.sportCategory === "racing" || event.sportCategory === "motorsports" || event.leagueName.toLowerCase().includes("f1") || event.leagueName.toLowerCase().includes("formula"));
+            const sportCat = String(event.sportCategory ?? "").toLowerCase();
+            const leagueLow = String(event.leagueName ?? "").toLowerCase();
+            const isRacing = (sportCat === "racing" || sportCat === "motorsports"
+                || leagueLow.includes("f1") || leagueLow.includes("formula")
+                || leagueLow.includes("nascar") || leagueLow.includes("indy") || leagueLow.includes("motogp"));
 
             if (isRacing && event.competitions.length > 1) {
                 let activeComp = event.competitions.find(c => c.status.type.state === "in");
@@ -1828,21 +1832,37 @@ Item {
                 comp.competitors = [];
             }
 
+            // Two-team head-to-head sports (including TGL team golf) have 2 competitors with `team` objects.
+            // Racing (F1, NASCAR, IndyCar, MotoGP) and individual Golf (PGA, LPGA, etc.) are field/leaderboard events.
+            const hasTwoTeams = comp.competitors.length === 2
+                && Boolean(comp.competitors[0]?.team) && Boolean(comp.competitors[1]?.team);
+            const isIndividualGolf = sportCat === "golf" && !hasTwoTeams;
+            const isLeaderboard = isRacing || isIndividualGolf || (comp.competitors.length > 2);
+
             let matchesFilter = false;
             if (teamsToMatch.length > 0) {
-                if (isRacing) {
-                    for (let k = 0; k < comp.competitors.length; k++) {
-                        const competitor = comp.competitors[k];
-                        const athleteName = competitor.athlete ? (competitor.athlete.displayName || "").toLowerCase() : "";
-                        const teamName = competitor.team ? (competitor.team.displayName || competitor.team.name || "").toLowerCase() : "";
-                        for (let j = 0; j < teamsToMatch.length; j++) {
-                            const t = teamsToMatch[j];
-                            if (athleteName.includes(t) || teamName.includes(t)) {
-                                matchesFilter = true;
-                                break;
-                            }
+                if (isLeaderboard) {
+                    const eventText = (String(event.name ?? "") + " " + String(event.leagueName ?? "")).toLowerCase();
+                    for (let j = 0; j < teamsToMatch.length; j++) {
+                        if (eventText.includes(teamsToMatch[j])) {
+                            matchesFilter = true;
+                            break;
                         }
-                        if (matchesFilter) break;
+                    }
+                    if (!matchesFilter) {
+                        for (let k = 0; k < comp.competitors.length; k++) {
+                            const competitor = comp.competitors[k];
+                            const athleteName = competitor.athlete ? (competitor.athlete.displayName || competitor.athlete.shortName || "").toLowerCase() : "";
+                            const teamName = competitor.team ? (competitor.team.displayName || competitor.team.name || "").toLowerCase() : "";
+                            for (let j = 0; j < teamsToMatch.length; j++) {
+                                const t = teamsToMatch[j];
+                                if (athleteName.includes(t) || teamName.includes(t)) {
+                                    matchesFilter = true;
+                                    break;
+                                }
+                            }
+                            if (matchesFilter) break;
+                        }
                     }
                 } else {
                     const homeTeamName = (comp.competitors[0] && comp.competitors[0].team ? (comp.competitors[0].team.shortDisplayName || comp.competitors[0].team.name || "") : "").toLowerCase();
@@ -1880,24 +1900,60 @@ Item {
 
                 let home = { name: "TBD", score: "0", logo: event.leagueLogo || "", winner: false };
                 let away = { name: "TBD", score: "0", logo: event.leagueLogo || "", winner: false };
+                let leaders = [];
 
-                if (isRacing) {
-                    if (comp.competitors.length > 0) {
-                        const first = comp.competitors[0];
+                if (isLeaderboard) {
+                    const ordered = comp.competitors.slice().sort((a, b) => {
+                        const oa = Number(a?.order ?? 0);
+                        const ob = Number(b?.order ?? 0);
+                        if (oa > 0 && ob > 0) return oa - ob;
+                        return 0;
+                    });
+
+                    const extractLeader = (entry, idx) => {
+                        const ath = entry?.athlete ?? null;
+                        const tm = entry?.team ?? null;
+                        const fullName = String(ath?.displayName || ath?.shortName || tm?.shortDisplayName || tm?.displayName || tm?.name || ("P" + (idx + 1)));
+                        const rawShort = String(ath?.shortName || tm?.abbreviation || fullName);
+                        const parts = fullName.trim().split(/\s+/);
+                        const compactName = parts.length > 1 ? parts[parts.length - 1] : rawShort;
+                        const headshot = typeof ath?.headshot === "string"
+                            ? ath.headshot
+                            : String(ath?.headshot?.href ?? "");
+                        const flagHref = String(ath?.flag?.href ?? "");
+                        const teamLogo = String(tm?.logo || tm?.logos?.[0]?.href || "");
+                        const rawScore = String(entry?.displayValue ?? entry?.score ?? "").trim();
+                        const pos = Number(entry?.order ?? 0) > 0 ? Number(entry.order) : (idx + 1);
+                        return {
+                            pos: pos,
+                            name: fullName,
+                            shortName: compactName,
+                            score: rawScore,
+                            logo: teamLogo || headshot || flagHref || (event.leagueLogo || ""),
+                            winner: entry?.winner === true
+                        };
+                    };
+
+                    for (let k = 0; k < Math.min(3, ordered.length); k++) {
+                        leaders.push(extractLeader(ordered[k], k));
+                    }
+
+                    if (leaders.length > 0) {
+                        const first = leaders[0];
                         home = {
-                            name: first.athlete ? (first.athlete.shortName || first.athlete.displayName) : (first.team ? first.team.shortDisplayName : "P1"),
-                            score: first.displayValue || (first.score ? "P1 (" + first.score + ")" : "P1"),
-                            logo: first.team ? first.team.logo : (first.athlete ? first.athlete.headshot : (event.leagueLogo || "")),
-                            winner: first.winner || false
+                            name: first.shortName,
+                            score: first.score !== "" ? first.score : ("P" + first.pos),
+                            logo: first.logo,
+                            winner: first.winner
                         };
                     }
-                    if (comp.competitors.length > 1) {
-                        const second = comp.competitors[1];
+                    if (leaders.length > 1) {
+                        const second = leaders[1];
                         away = {
-                            name: second.athlete ? (second.athlete.shortName || second.athlete.displayName) : (second.team ? second.team.shortDisplayName : "P2"),
-                            score: second.displayValue || (second.score ? "P2 (" + second.score + ")" : "P2"),
-                            logo: second.team ? second.team.logo : (second.athlete ? second.athlete.headshot : (event.leagueLogo || "")),
-                            winner: second.winner || false
+                            name: second.shortName,
+                            score: second.score !== "" ? second.score : ("P" + second.pos),
+                            logo: second.logo,
+                            winner: second.winner
                         };
                     }
                 } else {
@@ -1942,7 +1998,11 @@ Item {
                     date: event.date,
                     league: event.leagueName,
                     leagueId: event.leagueId ?? "",
+                    leagueLogo: event.leagueLogo ?? "",
                     sport: event.sportCategory ?? "",
+                    isLeaderboard: isLeaderboard,
+                    leaders: leaders,
+                    sessionName: String(comp.type?.abbreviation || comp.type?.text || ""),
                     status: (comp.status && comp.status.type && comp.status.type.state === "pre")
                         ? formatMatchTime(event.date)
                         : ((comp.status && comp.status.type && comp.status.type.state === "in")
@@ -1951,8 +2011,8 @@ Item {
                     state: comp.status ? comp.status.type.state : state,
                     lastPlay: lastPlayText,
                     link: root.compactGameLink(event),
-                    scorers: isRacing ? [] : root.compactScorers(comp),
-                    cards: isRacing ? [] : root.compactCards(comp),
+                    scorers: isLeaderboard ? [] : root.compactScorers(comp),
+                    cards: isLeaderboard ? [] : root.compactCards(comp),
                     home: home,
                     away: away
                 });
