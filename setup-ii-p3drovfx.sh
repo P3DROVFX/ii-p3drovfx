@@ -26,6 +26,8 @@
 #   deps [add|remove|list]  Show, install or remove optional feature packages
 #   quickshell [action]     Install only the patched, fast-starting Quickshell
 #                           (install, the default | rebuild | restore | status)
+#   helpers build [name...] Build the Rust and C++ helpers here, all of them
+#                           when none is named
 #   hyprset <args>          Write a Hyprland key or animation
 #   hyprmerge <args>        Merge a Hyprland config into the local one
 #   remove-cli              Remove the ii-p3drovfx symlink
@@ -121,7 +123,7 @@
 # Aliases kept for muscle memory: --no-confirm/--noconfirm (-y),
 # --preserve-config (--keep-config), --force-install (--skip-base-check),
 # --no-colour (--no-color), and the flag spellings --apply, --install,
-# --update, --switch, --list-forks, --list-branches, --demo.
+# --update, --switch, --list-forks, --list-branches, --helpers, --demo.
 
 set -Eeuo pipefail
 
@@ -259,6 +261,7 @@ DEPS_ACTION=""       # deps: "" (table, then pick) | list | add | remove
 DEPS_IDS=""          # deps: comma-separated feature ids
 DEPS_PRECONFIRMED=false
 QS_ACTION=""         # quickshell: install | rebuild | restore | status
+HELPERS_NAMES=()     # helpers build: the helpers named, none = all
 
 # ── Run state (used by the exit trap) ────────────────────────────────────────
 STAGE_DIR=""
@@ -1599,8 +1602,13 @@ fetch_source_locked() {
 
 HELPERS_TO_BUILD=()
 # The ones the CI publishes prebuilt (rust-helpers.sh prebuilt): downloaded without a
-# question, built only when the download fails and cargo is here.
+# question, built only when the download fails and cargo is here. One that was
+# built here (rust-helpers.sh built-here) is rebuilt here like the rest instead:
+# compiling what could be downloaded was a choice, and an update must not undo it.
 HELPERS_TO_FETCH=()
+# What run_helper_rebuild did, for callers that report it.
+HELPERS_BUILT=0
+HELPERS_FAILED=0
 
 # The exception to the `missing` rule below. The others are features to opt into,
 # and compiling one nobody asked for would be a surprise; the tray watcher is a
@@ -1626,9 +1634,12 @@ plan_helper_rebuild() {
     # A fork without the script, or an older one. Nothing to say about it.
     [[ -f "$script" ]] || return 0
 
-    local -a names=() reasons=() prebuilt=() fetch_reasons=()
+    local -a names=() reasons=() prebuilt=() built_here=() fetch_reasons=()
     local name state
     mapfile -t prebuilt < <(bash "$script" prebuilt 2>>"$LOG_FILE")
+    # A script from before built-here prints its usage and fails: no names, so
+    # everything published is downloaded, as it was then.
+    mapfile -t built_here < <(bash "$script" built-here 2>>"$LOG_FILE" || true)
     local reason present=0 kept=0
     while read -r name state; do
         case "$state" in
@@ -1655,7 +1666,8 @@ plan_helper_rebuild() {
         *) continue ;;
         esac
         # A download, not a compile: nothing to ask.
-        if printf '%s\n' "${prebuilt[@]}" | grep -qx "$name"; then
+        if printf '%s\n' "${prebuilt[@]}" | grep -qx "$name" &&
+            ! printf '%s\n' "${built_here[@]}" | grep -qx "$name"; then
             HELPERS_TO_FETCH+=("$name")
             fetch_reasons+=("$reason")
             continue
@@ -1769,6 +1781,8 @@ offer_crash_access() {
 # run_helper_rebuild <target_dir> — builds what plan_helper_rebuild collected.
 run_helper_rebuild() {
     local target="$1" script="$1/scripts/rust-helpers.sh"
+    HELPERS_BUILT=0
+    HELPERS_FAILED=0
     [[ -f "$script" ]] || return 0
     ((${#HELPERS_TO_FETCH[@]} + ${#HELPERS_TO_BUILD[@]} > 0)) || return 0
     ui_section "Rebuild"
@@ -1788,7 +1802,7 @@ run_helper_rebuild() {
     done
     ((${#HELPERS_TO_BUILD[@]} > 0)) || return 0
 
-    local name dir lock total done_units crate rc built=0 failed=0
+    local name dir lock total done_units crate rc
     for name in "${HELPERS_TO_BUILD[@]}"; do
         dir="$(bash "$script" dir "$name" 2>>"$LOG_FILE")" || continue
         lock="$dir/${name}_src/Cargo.lock"
@@ -1816,15 +1830,15 @@ run_helper_rebuild() {
         fi
         if ((rc == 0)); then
             ui_ok "$name" "rebuilt"
-            built=$((built + 1))
+            HELPERS_BUILT=$((HELPERS_BUILT + 1))
             [[ "$name" == "health_watch" ]] && offer_crash_access "$dir"
         else
             ui_fail "$name" "build failed — see $(tilde "$LOG_FILE")"
-            failed=$((failed + 1))
+            HELPERS_FAILED=$((HELPERS_FAILED + 1))
         fi
     done
-    ((failed > 0)) && ui_note "The old binary is still in place, so nothing stopped working."
-    ui_logline "helpers: $built rebuilt, $failed failed"
+    ((HELPERS_FAILED > 0)) && ui_note "The old binary is still in place, so nothing stopped working."
+    ui_logline "helpers: $HELPERS_BUILT rebuilt, $HELPERS_FAILED failed"
     return 0
 }
 
@@ -2595,6 +2609,84 @@ cmd_quickshell() {
             fi
             ;;
     esac
+}
+
+# cmd_helpers — `helpers build [name...]`: compile the named helpers, Rust and C++
+# alike, in the deployed config, or every helper when none is named. Built here,
+# they stay built here across updates (see the two helper sections above).
+cmd_helpers() {
+    ui_banner "ii-p3drovfx" "helpers" "build"
+    local rust="$TARGET_DIR/scripts/rust-helpers.sh" cpp="$TARGET_DIR/scripts/cpp-helpers.sh"
+    [[ -f "$rust" && -f "$cpp" ]] ||
+        ui_die "No helpers" "$(tilde "$TARGET_DIR") has no rust-helpers.sh and cpp-helpers.sh — deploy first"
+
+    local -a rust_all=() cpp_all=() cpp_names=()
+    mapfile -t rust_all < <(bash "$rust" list)
+    mapfile -t cpp_all < <(bash "$cpp" list)
+    HELPERS_TO_BUILD=()
+    HELPERS_TO_FETCH=()
+    local name
+    if ((${#HELPERS_NAMES[@]} == 0)); then
+        HELPERS_TO_BUILD=("${rust_all[@]}")
+        cpp_names=("${cpp_all[@]}")
+    fi
+    for name in "${HELPERS_NAMES[@]}"; do
+        if printf '%s\n' "${rust_all[@]}" | grep -qx "$name"; then
+            HELPERS_TO_BUILD+=("$name")
+        elif printf '%s\n' "${cpp_all[@]}" | grep -qx "$name"; then
+            cpp_names+=("$name")
+        else
+            arg_error "Unknown helper \"$name\". Rust: ${rust_all[*]}. C++: ${cpp_all[*]}"
+        fi
+    done
+
+    local failed=0
+    if ((${#HELPERS_TO_BUILD[@]} > 0)) && ! have cargo; then
+        ui_fail "Rust helpers" "cargo not found — install rust to build ${HELPERS_TO_BUILD[*]}"
+        failed=${#HELPERS_TO_BUILD[@]}
+        HELPERS_TO_BUILD=()
+    fi
+    run_helper_rebuild "$TARGET_DIR"
+    local built=$HELPERS_BUILT
+    failed=$((failed + HELPERS_FAILED))
+
+    if ((${#cpp_names[@]} > 0)); then
+        ui_section "C++ helpers"
+        # What a machine lacks (a compiler, a library) is said by name rather
+        # than left for the log.
+        local line why
+        local -A missing_of=()
+        while IFS= read -r line; do
+            [[ "$line" == *" missing: "* ]] && missing_of[${line%% *}]="${line#* missing: }"
+        done < <(bash "$cpp" check "${cpp_names[@]}" 2>>"$LOG_FILE" || true)
+        for name in "${cpp_names[@]}"; do
+            why="${missing_of[$name]:-}"
+            if [[ -n "$why" ]]; then
+                ui_fail "$name" "cannot build here: no $why"
+                failed=$((failed + 1))
+                continue
+            fi
+            ui_step "Building $name"
+            if bash "$cpp" build "$name" >>"$LOG_FILE" 2>&1; then
+                ui_ok "$name" "built here"
+                built=$((built + 1))
+            else
+                ui_fail "$name" "build failed — see $(tilde "$LOG_FILE")"
+                failed=$((failed + 1))
+            fi
+        done
+    fi
+    ui_logline "helpers build: $built built, $failed failed"
+
+    # Running helpers keep the binary they started from until the shell restarts them.
+    if ((built > 0)) && [[ "$OPT_RESTART" == true && -n "$(quickshell_pids)" ]]; then
+        if ui_confirm "Restart Quickshell now so the helpers run the new builds?" yes; then
+            restart_quickshell
+        else
+            ui_note "They run on the next restart or login."
+        fi
+    fi
+    ((failed == 0)) || exit 1
 }
 
 qt_mismatch() {
@@ -3997,6 +4089,7 @@ show_help() {
     printf '  %s%-16s%s %s\n' "$C_OK" "doctor" "$C_RST" "Report resolved paths, state and tooling"
     printf '  %s%-16s%s %s\n' "$C_OK" "deps" "$C_RST" "Show and install optional feature packages"
     printf '  %s%-16s%s %s\n' "$C_OK" "quickshell [x]" "$C_RST" "Install only the fast patched Quickshell (install|rebuild|restore|status)"
+    printf '  %s%-16s%s %s\n' "$C_OK" "helpers build" "$C_RST" "Build the Rust and C++ helpers here (all, or the ones named)"
     printf '  %s%-16s%s %s\n' "$C_OK" "hyprset" "$C_RST" "Write a Hyprland key/animation"
     printf '  %s%-16s%s %s\n' "$C_OK" "hyprmerge" "$C_RST" "Merge a Hyprland config into the local one"
     printf '  %s%-16s%s Remove the %s symlink\n' "$C_OK" "remove-cli" "$C_RST" "$CLI_NAME"
@@ -4072,6 +4165,7 @@ show_help() {
     printf '  %s%s switch -f mine -b main%s   %sboth at once%s\n' "$C_ACC" "$me" "$C_RST" "$C_SUB" "$C_RST"
     printf '  %s%s apply --local .%s          %sdeploy the checkout you stand in%s\n' "$C_ACC" "$me" "$C_RST" "$C_SUB" "$C_RST"
     printf '  %s%s deps add calendar%s        %sinstall one optional feature%s\n' "$C_ACC" "$me" "$C_RST" "$C_SUB" "$C_RST"
+    printf '  %s%s helpers build ii_link%s    %scompile one helper here%s\n' "$C_ACC" "$me" "$C_RST" "$C_SUB" "$C_RST"
     printf '\n'
     printf '%sLog: %s%s\n' "$C_SUB" "$(tilde "$DEFAULT_LOG_FILE")" "$C_RST"
     printf '%sDocs: %shttps://ii.clsty.link%s\n\n' "$C_SUB" "$C_UL" "$C_RST"
@@ -4249,6 +4343,10 @@ parse_args() {
                 COMMAND="list-branches"
                 shift
                 ;;
+            --helpers)
+                COMMAND="helpers"
+                shift
+                ;;
             --)
                 shift
                 PASSTHRU_ARGS+=("$@")
@@ -4272,7 +4370,7 @@ parse_args() {
         local first="${positional[0]}"
         case "$first" in
             apply | install | update | switch | fork | branch | list-forks | list-branches | \
-                restart | run | doctor | deps | quickshell | remove-cli | hyprset | hyprmerge | help | version | demo)
+                restart | run | doctor | deps | quickshell | helpers | remove-cli | hyprset | hyprmerge | help | version | demo)
                 COMMAND="$first"
                 positional=("${positional[@]:1}")
                 ;;
@@ -4306,6 +4404,10 @@ parse_args() {
                 esac
                 ((${#positional[@]} == 1)) || arg_error "Unexpected argument \"${positional[1]}\""
             fi
+            ;;
+        helpers)
+            [[ "${positional[0]:-}" == build ]] || arg_error "helpers takes build [name...]"
+            HELPERS_NAMES=("${positional[@]:1}")
             ;;
         deps)
             # `deps add phone calendar` reads as well as `deps --add phone,calendar`.
@@ -4409,6 +4511,7 @@ main() {
         doctor) cmd_doctor && ui_finish ;;
         deps) cmd_deps && ui_finish ;;
         quickshell) cmd_quickshell && ui_finish ;;
+        helpers) cmd_helpers && ui_finish ;;
         list-forks) cmd_list_forks && ui_finish ;;
         list-branches) cmd_list_branches && ui_finish ;;
         apply | install | update | switch)
