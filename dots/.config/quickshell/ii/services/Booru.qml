@@ -58,6 +58,7 @@ Singleton {
                         "sample_url": sampleUrl,
                         "file_url": fileUrl,
                         "file_ext": item.file_ext ?? "",
+                        "post_url": item.id ? `https://danbooru.donmai.us/posts/${item.id}` : fileUrl,
                         "source": getWorkingImageSource(item.source) ?? fileUrl,
                     }
                 })
@@ -97,6 +98,7 @@ Singleton {
                         "sample_url": item.sample_url ?? fileUrl,
                         "file_url": fileUrl,
                         "file_ext": item.file_ext ?? "",
+                        "post_url": item.id ? `https://yande.re/post/show/${item.id}` : fileUrl,
                         "source": getWorkingImageSource(item.source) ?? fileUrl,
                     }
                 })
@@ -137,6 +139,7 @@ Singleton {
                         "sample_url": item.sample_url ?? fileUrl,
                         "file_url": fileUrl,
                         "file_ext": item.file_ext ?? "",
+                        "post_url": item.id ? `https://${item.rating != 's' ? 'konachan.com' : 'konachan.net'}/post/show/${item.id}` : fileUrl,
                         "source": getWorkingImageSource(item.source) ?? fileUrl,
                     }
                 })
@@ -178,6 +181,7 @@ Singleton {
                         "sample_url": sampleUrl,
                         "file_url": fileUrl,
                         "file_ext": fileUrl ? fileUrl.split('.').pop().split('?')[0] : "jpg",
+                        "post_url": item.id ? `https://safebooru.org/index.php?page=post&s=view&id=${item.id}` : fileUrl,
                         "source": getWorkingImageSource(item.source) ?? fileUrl,
                     }
                 })
@@ -223,6 +227,7 @@ Singleton {
                         "sample_url": sampleUrl,
                         "file_url": fileUrl,
                         "file_ext": fileUrl ? fileUrl.split('.').pop().split('?')[0] : "jpg",
+                        "post_url": item.id ? `https://gelbooru.com/index.php?page=post&s=view&id=${item.id}` : fileUrl,
                         "source": getWorkingImageSource(item.source) ?? fileUrl,
                     }
                 })
@@ -270,6 +275,7 @@ Singleton {
                         "sample_url": fullUrl,
                         "file_url": fullUrl,
                         "file_ext": fullUrl.split('.').pop().split('?')[0] || "avif",
+                        "post_url": pageUrl,
                         "source": getWorkingImageSource(item.source) ?? pageUrl,
                         "character": item.tag ?? ""
                     }
@@ -309,6 +315,7 @@ Singleton {
                         "sample_url": item.url,
                         "file_url": item.url,
                         "file_ext": item.url.split('.').pop().split('?')[0] || "png",
+                        "post_url": getWorkingImageSource(item.source_url) ?? item.artist_href ?? item.url,
                         "source": getWorkingImageSource(item.source_url) ?? item.artist_href ?? item.url,
                     }
                 })

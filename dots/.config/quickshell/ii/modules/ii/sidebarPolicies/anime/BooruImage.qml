@@ -63,8 +63,9 @@ Button {
     onClicked: {
         if (root.showActions) {
             root.showActions = false;
-        } else if (root.imageData?.file_url) {
-            Qt.openUrlExternally(root.imageData.file_url);
+        } else {
+            const targetUrl = root.imageData?.post_url || root.imageData?.file_url;
+            if (targetUrl) Qt.openUrlExternally(targetUrl);
         }
     }
 
