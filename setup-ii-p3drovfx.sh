@@ -274,6 +274,14 @@ TARGET_SHA=""      # the commit a deployment is about to land, once resolved
 HYPR_CHANGED=false # the Hyprland overlay wrote something, so reload once
 CONFIRMED=false    # the run already asked for and got a yes to redeploy
 CACHE_LOCK_FD=""
+# Set by an older copy of this script that handed an update over to this one
+# (self_update), after it had asked to redeploy. It holds that run's start time,
+# its prompts left out, so the final time covers both halves. Taken out of the
+# environment so the shell started at the end does not pass it on to the next
+# update.
+HANDED_OVER="${II_SETUP_HANDOFF:-}"
+unset II_SETUP_HANDOFF
+[[ -n "$HANDED_OVER" ]] && CONFIRMED=true
 
 #══════════════════════════════════════════════════════════════════════════════
 # UI layer
@@ -3048,6 +3056,24 @@ mirror_scripts() {
     ui_ok "Mirrored" "$copied items $G_ARROW $(tilde "$MIRROR_DIR")"
 }
 
+# self_update <repo_root> — finish an update on the updater it just fetched
+#
+# An update runs the installed copy of this script, which replaces itself only
+# at the end, so a fix to the updater used to land one update late. Nothing has
+# been changed yet when this runs, so the fetched copy is installed and the run
+# starts over on it with the same arguments. Once only: the new copy never hands
+# over again, even if the branch moved while it fetched.
+self_update() {
+    local fresh="$1/$SCRIPT_SELF"
+    [[ -z "$HANDED_OVER" && -f "$fresh" ]] || return 0
+    cmp -s "$fresh" "$SCRIPT_DIR/$SCRIPT_SELF" && return 0
+    mirror_scripts "$1"
+    # exec skips the EXIT trap, which would have removed it.
+    rm -rf "$CLONE_DIR"
+    ui_info "Updater" "changed upstream — continuing on the new one"
+    II_SETUP_HANDOFF="$((START_US + PROMPT_US))" exec bash "$MIRROR_DIR/$SCRIPT_SELF" "${ORIGINAL_ARGS[@]}"
+}
+
 remove_cli() {
     local target="$BIN_DIR/$CLI_NAME"
     if [[ -L "$target" ]]; then
@@ -3331,6 +3357,7 @@ apply_config() {
         head="$FETCHED_SHA"
         repo_root="$CLONE_DIR"
         source_dir="$(detect_ii_subdir "$CLONE_DIR")" || return 1
+        [[ "$verb" == update ]] && self_update "$CLONE_DIR"
         ui_verbose "source: ${source_dir#"$CLONE_DIR"/}"
         mv "$source_dir" "$STAGE_DIR" || {
             ui_fail "Staging failed" "could not move the export into place"
@@ -4441,7 +4468,7 @@ parse_args() {
 #══════════════════════════════════════════════════════════════════════════════
 
 main() {
-    START_US="$(ui_now_us)"
+    START_US="${HANDED_OVER:-$(ui_now_us)}"
     parse_args "$@"
 
     # Bare `ii-p3drovfx` is a CLI, not an installer: show the surface instead of acting.
