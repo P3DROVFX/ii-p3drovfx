@@ -39,6 +39,8 @@ QtObject {
     property string defaultSort: "name"       // "name" | "size" | "mtime" | "kind"
     property int defaultSortDir: 1            // 1 (asc) | -1 (desc)
     property bool smoothScroll: true
+    property bool simpleIcons: false
+    onSimpleIconsChanged: FileManagerStyle.simpleIcons = store.simpleIcons
     property bool searchOnType: false
     signal typeToSearchRequested(string ch)
     property string startupBehavior: "home"   // "home" | "restore"
@@ -1404,6 +1406,8 @@ QtObject {
             store.defaultSortDir = parsed.defaultSortDir;
         if (typeof parsed.smoothScroll === "boolean")
             store.smoothScroll = parsed.smoothScroll;
+        if (typeof parsed.simpleIcons === "boolean")
+            store.simpleIcons = parsed.simpleIcons;
         if (typeof parsed.searchOnType === "boolean")
             store.searchOnType = parsed.searchOnType;
         if (parsed.startupBehavior === "home" || parsed.startupBehavior === "restore")
@@ -1502,6 +1506,7 @@ QtObject {
             defaultSort: store.defaultSort,
             defaultSortDir: store.defaultSortDir,
             smoothScroll: store.smoothScroll,
+            simpleIcons: store.simpleIcons,
             searchOnType: store.searchOnType,
             startupBehavior: store.startupBehavior,
             savedTabs: store.savedTabs,

@@ -15,6 +15,9 @@ import qs.modules.common.functions
 Singleton {
     id: root
 
+    // Global icon presentation preference (synced from FileManagerStore.simpleIcons)
+    property bool simpleIcons: false
+
     // ── Surface ladder ──────────────────────────────────────────────────
     readonly property color colSurface: Config.options?.appearance?.transparency?.enable
         ? Appearance.colors.colLayer0

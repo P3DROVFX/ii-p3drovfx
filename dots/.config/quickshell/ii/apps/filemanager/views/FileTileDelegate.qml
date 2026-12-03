@@ -217,9 +217,9 @@ Item {
                         FolderArt {
                             anchors.horizontalCenter: parent.horizontalCenter
                             anchors.verticalCenter: parent.verticalCenter
-                            anchors.verticalCenterOffset: Math.round(parent.height * 0.04)
-                            width: Math.round(parent.width * 0.88)
-                            height: Math.round(width / 1.25)
+                            anchors.verticalCenterOffset: FileManagerStyle.simpleIcons ? 0 : Math.round(parent.height * 0.04)
+                            width: Math.round(parent.width * (FileManagerStyle.simpleIcons ? 0.90 : 0.88))
+                            height: FileManagerStyle.simpleIcons ? width : Math.round(width / 1.25)
                             item: root.item
                             customIcon: root.customIcon
                             customHue: root.customHue

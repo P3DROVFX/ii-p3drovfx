@@ -443,6 +443,22 @@ Item {
 
                 SettingsRow {
                     position: "middle"
+                    icon: "category"
+                    title: Translation.tr("Use Material Symbols icons")
+                    subtitle: Translation.tr("Replace dedicated file and folder artwork with Material Symbols across all views")
+
+                    StyledSwitch {
+                        Layout.alignment: Qt.AlignVCenter
+                        checked: root.store.simpleIcons
+                        onClicked: {
+                            root.store.simpleIcons = checked;
+                            root.store.scheduleSave();
+                        }
+                    }
+                }
+
+                SettingsRow {
+                    position: "middle"
                     icon: "swipe_vertical"
                     title: Translation.tr("Smooth kinetic scrolling")
                     subtitle: Translation.tr("Enable inertia and rubber-band bounce on touchpad and wheel scroll")

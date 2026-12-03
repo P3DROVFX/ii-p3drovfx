@@ -171,7 +171,7 @@ Item {
                             FolderArt {
                                 anchors.centerIn: parent
                                 width: parent.width
-                                height: Math.round(width / 1.25)
+                                height: FileManagerStyle.simpleIcons ? width : Math.round(width / 1.25)
                                 item: root.item
                                 customIcon: root.customIcon
                                 customHue: root.customHue
