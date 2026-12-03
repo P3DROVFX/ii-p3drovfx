@@ -7895,4 +7895,182 @@ Singleton {
             root.commitSession();
         }
     }
+
+    // ── Standalone App AiTextTask Bridge ──────────────────────────────────
+    // Allows isolated `apps/` processes (e.g. apps/notes.qml) to run real
+    // AiTextTask requests through the shell's models, API keys, policies, and
+    // tool broker without booting Ai.qml or keyring in the app process.
+
+    property var _bridgeTasks: ({})
+
+    Component {
+        id: bridgeTaskComponent
+
+        QtObject {
+            id: bridgeHost
+            property string taskId: ""
+            property string specPath: ""
+            property string resultPath: ""
+            property var taskObj: null
+            property bool finishedEmitted: false
+
+            function writeState(statusStr, resultText, errorText, modelName, isLocal): void {
+                if (!bridgeHost.resultPath)
+                    return;
+                resWriter.setText(JSON.stringify({
+                    taskId: bridgeHost.taskId,
+                    status: statusStr,
+                    resultText: String(resultText ?? ""),
+                    errorText: String(errorText ?? ""),
+                    modelName: String(modelName ?? ""),
+                    isLocal: Boolean(isLocal),
+                    ts: Date.now()
+                }));
+            }
+
+            property FileView resWriter: FileView {
+                path: bridgeHost.resultPath
+                watchChanges: false
+            }
+
+            property Timer chunkFlushTimer: Timer {
+                interval: 50
+                repeat: false
+                onTriggered: {
+                    if (bridgeHost.taskObj && !bridgeHost.finishedEmitted) {
+                        bridgeHost.writeState(
+                            bridgeHost.taskObj.status,
+                            bridgeHost.taskObj.resultText,
+                            bridgeHost.taskObj.errorText,
+                            bridgeHost.taskObj.modelName,
+                            bridgeHost.taskObj.isLocal
+                        );
+                    }
+                }
+            }
+
+            property Timer cleanupTimer: Timer {
+                interval: 5000
+                repeat: false
+                onTriggered: {
+                    const next = Object.assign({}, root._bridgeTasks);
+                    delete next[bridgeHost.taskId];
+                    root._bridgeTasks = next;
+                    if (bridgeHost.taskObj && typeof bridgeHost.taskObj.destroy === "function")
+                        bridgeHost.taskObj.destroy();
+                    bridgeHost.destroy();
+                }
+            }
+
+            property FileView specReader: FileView {
+                path: bridgeHost.specPath
+                watchChanges: false
+                onLoaded: {
+                    let spec = null;
+                    try {
+                        spec = JSON.parse(text());
+                    } catch (e) {
+                        bridgeHost.writeState("error", "", "Invalid AI task specification.", "", false);
+                        cleanupTimer.start();
+                        return;
+                    }
+                    bridgeHost.resultPath = String(spec.resultPath ?? "");
+                    const task = aiTextTaskComp.createObject(bridgeHost, {
+                        taskName: String(spec.taskName ?? "standalone"),
+                        scriptName: String(spec.scriptName ?? ("bridge_" + bridgeHost.taskId)),
+                        targetModelId: String(spec.targetModelId ?? ""),
+                        thinkingLevel: String(spec.thinkingLevel ?? ""),
+                        temperature: Number(spec.temperature ?? 0.3),
+                        toolMode: String(spec.toolMode ?? "none")
+                    });
+                    bridgeHost.taskObj = task;
+                    task.chunk.connect(() => {
+                        if (!chunkFlushTimer.running && !bridgeHost.finishedEmitted)
+                            chunkFlushTimer.start();
+                    });
+                    task.finished.connect(result => {
+                        bridgeHost.finishedEmitted = true;
+                        chunkFlushTimer.stop();
+                        bridgeHost.writeState("done", result, "", task.modelName, task.isLocal);
+                        cleanupTimer.start();
+                    });
+                    task.failed.connect(err => {
+                        bridgeHost.finishedEmitted = true;
+                        chunkFlushTimer.stop();
+                        bridgeHost.writeState("error", task.resultText, err, task.modelName, task.isLocal);
+                        cleanupTimer.start();
+                    });
+                    task.statusChanged.connect(() => {
+                        if (task.status === "aborted" && !bridgeHost.finishedEmitted) {
+                            bridgeHost.finishedEmitted = true;
+                            chunkFlushTimer.stop();
+                            bridgeHost.writeState("aborted", task.resultText, "", task.modelName, task.isLocal);
+                            cleanupTimer.start();
+                        }
+                    });
+                    bridgeHost.writeState("running", "", "", task.modelName, task.isLocal);
+                    task.start(String(spec.systemPrompt ?? ""), String(spec.userText ?? ""), String(spec.targetModelId ?? ""));
+                }
+                onLoadFailed: {
+                    cleanupTimer.start();
+                }
+            }
+
+            function cancel(): void {
+                if (bridgeHost.taskObj)
+                    bridgeHost.taskObj.cancel();
+            }
+        }
+    }
+
+    Component {
+        id: aiTextTaskComp
+        AiTextTask {}
+    }
+
+    function aiTaskInfo(): string {
+        const entry = root.currentModelEntry;
+        const isLocal = entry ? root.catalog.isModelLocal(entry) : false;
+        return JSON.stringify({
+            currentModel: String(root.currentModel ?? ""),
+            modelEntry: entry ? {
+                id: String(entry.id ?? root.currentModel ?? ""),
+                name: String(entry.name ?? ""),
+                title: String(entry.title ?? ""),
+                isLocal: isLocal,
+                tools: entry.tools === true
+            } : null,
+            toolMode: String(root.responseProfile?.toolMode ?? "none"),
+            policy: Number(Config.options?.policies?.ai ?? 1)
+        });
+    }
+
+    function startBridgeTask(taskId: string, specPath: string): string {
+        const cleanId = String(taskId ?? "").trim();
+        const cleanPath = String(specPath ?? "").trim();
+        if (!cleanId || !cleanPath || !cleanPath.endsWith(".req.json"))
+            return "invalid";
+        if (root._bridgeTasks[cleanId]) {
+            try {
+                root._bridgeTasks[cleanId].cancel();
+            } catch (e) {}
+        }
+        const host = bridgeTaskComponent.createObject(root, {
+            taskId: cleanId,
+            specPath: cleanPath
+        });
+        const next = Object.assign({}, root._bridgeTasks);
+        next[cleanId] = host;
+        root._bridgeTasks = next;
+        return "ok";
+    }
+
+    function cancelBridgeTask(taskId: string): string {
+        const cleanId = String(taskId ?? "").trim();
+        const host = root._bridgeTasks[cleanId];
+        if (!host)
+            return "notFound";
+        host.cancel();
+        return "ok";
+    }
 }

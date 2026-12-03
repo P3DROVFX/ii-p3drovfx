@@ -104,12 +104,6 @@ Scope {
         panelUrl: Qt.resolvedUrl("../modules/ii/cheatsheet/Cheatsheet.qml")
     }
     PanelUrlLoader {
-        // The Scope stays loaded so the keybind and the IPC target exist; the window
-        // itself is built by the loader inside, when somebody asks for it.
-        extraCondition: Config.options.notes.enable
-        panelUrl: Qt.resolvedUrl("../modules/ii/notes/NotesApp.qml")
-    }
-    PanelUrlLoader {
         // Always loaded: its keybinds and IPC switch presets even with the app off; the
         // window inside is gated on the app setting and built only while it is open.
         panelUrl: Qt.resolvedUrl("../modules/ii/easyEffects/EasyEffectsApp.qml")

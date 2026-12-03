@@ -7188,6 +7188,7 @@ Singleton {
              */
             property JsonObject notes: JsonObject {
                 property bool enable: true
+                property bool openFloating: true
                 /**
                  * The defaults a new note starts from, and the one timing the editor has.
                  *

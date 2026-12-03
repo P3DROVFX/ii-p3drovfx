@@ -38,6 +38,15 @@ Singleton {
     readonly property string persistentStatesPath: FileUtils.trimFileProtocol(`${state}/states.json`)
     readonly property string remindersPath: FileUtils.trimFileProtocol(`${state}/user/reminders.json`)
     readonly property string notesPath: FileUtils.trimFileProtocol(`${state}/user/notes.json`)
+    readonly property string notesDir: FileUtils.trimFileProtocol(`${state}/user/notes`)
+    readonly property string notesIndexPath: `${notesDir}/index.json`
+    readonly property string notesDocsDir: `${notesDir}/docs`
+    readonly property string notesAssetsDir: `${notesDir}/assets`
+    readonly property string notesRevisionsDir: `${notesDir}/revisions`
+    readonly property string notesLegacyBackupPath: `${notesPath}.migrated`
+    readonly property string notesLinkPreviewsCacheDir: FileUtils.trimFileProtocol(`${cache}/media/link_previews`)
+    readonly property string latexOutput: FileUtils.trimFileProtocol(`${cache}/media/latex`)
+    readonly property string tempImages: `/tmp/quickshell-${Quickshell.env("USER") || "user"}/media/images`
     readonly property string holidaysCachePath: FileUtils.trimFileProtocol(`${state}/user/generated/holidays.json`)
     readonly property string googleCalendarColorsPath: FileUtils.trimFileProtocol(`${state}/user/generated/google_calendar_colors.json`)
     readonly property string weatherCachePath: FileUtils.trimFileProtocol(`${state}/user/generated/weather.json`)

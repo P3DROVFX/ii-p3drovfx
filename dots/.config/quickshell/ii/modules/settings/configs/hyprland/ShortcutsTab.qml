@@ -212,6 +212,42 @@ ContentPage {
         icon: "apps"
 
         HyprToggle {
+            readonly property string notesBindId: HyprlandBinds.bindId(["SUPER", "ALT"], "N")
+            readonly property var notesBindRow: HyprlandBinds.effective.find(row => row.kind === "bind"
+                && (String(row.action ?? "").includes("quickshell:notesOpen")
+                    || String(row.action ?? "").includes("quickshell:notesToggle"))) ?? null
+            readonly property string activeKeyLabel: {
+                if (!notesBindRow)
+                    return "Super + Alt + N";
+                const mods = Array.from(notesBindRow.mods ?? []).map(m => m.charAt(0) + m.slice(1).toLowerCase());
+                return mods.concat([String(notesBindRow.key ?? "").toUpperCase()]).filter(Boolean).join(" + ");
+            }
+
+            buttonIcon: "note_stack"
+            text: Translation.tr("Open Notes shortcut")
+            alwaysExplain: true
+            badgeText: notesBindRow ? activeKeyLabel : ""
+            textOn: Translation.tr("Bound to %1 in custom/keybinds.lua. Click Apply in the corner to save.").arg(activeKeyLabel)
+            textOff: Translation.tr("Not bound. Enable to bind Super + Alt + N to open the standalone Notes app.")
+            checked: notesBindRow !== null
+            onRequested: wanted => {
+                if (wanted) {
+                    HyprlandBinds.saveBind(
+                        notesBindId,
+                        "SUPER + ALT + N",
+                        HyprlandBinds.buildAction("global", "quickshell:notesOpen"),
+                        { description: "Shell: Open Notes" }
+                    );
+                } else {
+                    const existing = notesBindRow;
+                    if (!existing)
+                        return;
+                    HyprlandBinds.removeBind(existing.id);
+                }
+            }
+        }
+
+        HyprToggle {
             readonly property string clockBindId: HyprlandBinds.bindId(["SUPER", "ALT"], "T")
             readonly property var clockBindRow: HyprlandBinds.effective.find(row => row.kind === "bind"
                 && (String(row.action ?? "").includes("quickshell:clockOpen")

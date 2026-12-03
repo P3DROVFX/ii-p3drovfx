@@ -174,11 +174,53 @@ Item {
                 symbol: "note_stack"
                 shape: MaterialShape.Shape.Cookie9Sided
                 title: Translation.tr("Notes")
-                summary: Translation.tr("Markdown notes, drawings and cloud backup. Editor and paper options are inside the app.")
-                keys: ["Super", "Alt", "N"]
+                summary: Translation.tr("Markdown notes, drawings, AI and cloud backup. Runs in its own process and frees all RAM on close; widgets and services stay active in the shell.")
+                keys: {
+                    const bind = HyprlandBinds.effective.find(row => row.kind === "bind"
+                        && (String(row.action ?? "").includes("quickshell:notesOpen")
+                            || String(row.action ?? "").includes("quickshell:notesToggle")));
+                    if (!bind)
+                        return [];
+                    const mods = Array.from(bind.mods ?? []).map(m => m.charAt(0) + m.slice(1).toLowerCase());
+                    return mods.concat([String(bind.key ?? "").toUpperCase()]).filter(Boolean);
+                }
                 checked: Config.options.notes?.enable ?? true
                 onToggled: value => { if (Config.ready && Config.options.notes) Config.options.notes.enable = value; }
                 onOpenRequested: GlobalStates.openNotes()
+
+                ColorsChip {
+                    readonly property bool isFloating: Config.options.notes?.openFloating ?? true
+                    symbol: isFloating ? "picture_in_picture_alt" : "grid_view"
+                    label: isFloating ? Translation.tr("Floating") : Translation.tr("Tiling")
+                    chosen: isFloating
+                    colContent: notesCard.colOnPlate
+                    colChosen: notesCard.colStrong
+                    colOnChosen: notesCard.colOnStrong
+                    onClicked: {
+                        if (Config.ready && Config.options.notes)
+                            Config.options.notes.openFloating = !isFloating;
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Toggle whether Notes opens as a centered floating window or tiled.")
+                    }
+                }
+
+                ColorsChip {
+                    readonly property bool hasShortcut: notesCard.keys.length > 0
+                    symbol: "keyboard"
+                    label: hasShortcut ? Translation.tr("Shortcut") : Translation.tr("Set shortcut")
+                    chosen: hasShortcut
+                    colContent: notesCard.colOnPlate
+                    colChosen: notesCard.colStrong
+                    colOnChosen: notesCard.colOnStrong
+                    onClicked: {
+                        HyprlandGui.openTab("shortcuts");
+                        GlobalStates.openSettingsPage("hyprland");
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Open Hyprland Shortcuts to enable or edit the Notes keybind.")
+                    }
+                }
             }
 
             AppCard {

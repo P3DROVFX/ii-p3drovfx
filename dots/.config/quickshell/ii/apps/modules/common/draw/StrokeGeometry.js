@@ -1,0 +1,1 @@
+../../../../modules/common/draw/StrokeGeometry.js

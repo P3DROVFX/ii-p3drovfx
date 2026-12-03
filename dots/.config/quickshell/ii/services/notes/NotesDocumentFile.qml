@@ -125,6 +125,7 @@ Scope {
     FileView {
         id: file
         path: Qt.resolvedUrl(root.path)
+        watchChanges: true
         atomicWrites: true
         // A FileView reads as soon as it has a path. For a note created a moment ago there
         // is nothing to read, and letting it try logs a failed read for every note anybody
@@ -135,6 +136,10 @@ Scope {
         // and says neither, so the log filled up with failed reads that were nothing of
         // the kind — every note created, and every note deleted.
         printErrors: false
+        onFileChanged: {
+            if (!root.writing && !root.dirty)
+                file.reload();
+        }
 
         onLoaded: {
             root.loaded = true;

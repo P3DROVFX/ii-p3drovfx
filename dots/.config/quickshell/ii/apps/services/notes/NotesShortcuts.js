@@ -1,0 +1,1 @@
+../../../services/notes/NotesShortcuts.js
