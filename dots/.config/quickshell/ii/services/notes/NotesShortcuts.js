@@ -30,7 +30,8 @@ var PREFIXES = [
     { pattern: /^[-*+]\s/, type: "list", props: { style: "bullet" } },
     { pattern: /^\d+[.)]\s/, type: "list", props: { style: "number" } },
     { pattern: /^>\s/, type: "quote", props: {} },
-    { pattern: /^```/, type: "code", props: {} }
+    { pattern: /^```/, type: "code", props: {} },
+    { pattern: /^\$\$\s/, type: "embed", props: { kind: "latex" } }
 ];
 
 /// Typed on its own, these become a divider. Checked against the whole text rather than a

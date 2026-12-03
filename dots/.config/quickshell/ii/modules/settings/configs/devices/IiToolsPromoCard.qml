@@ -187,7 +187,7 @@ Item {
                             color: Appearance.colors.colOnTertiary
                         }
                         StyledText {
-                            text: Translation.tr("OUT NOW · ANDROID 12+")
+                            text: Translation.tr("OUT NOW · ANDROID 9+")
                             font.pixelSize: Appearance.font.pixelSize.smaller - 1
                             font.variableAxes: ({ "wght": 800, "wdth": 115, "ROND": 0 })
                             font.letterSpacing: 1.2

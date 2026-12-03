@@ -170,6 +170,17 @@ Rectangle {
         }
 
         NotesIconButton {
+            symbol: "functions"
+            size: 42
+            iconSize: 21
+            tooltipText: Translation.tr("LaTeX equation")
+            colIcon: root.blockType === "embed" && (root.block?.kind ?? "latex") === "latex"
+                ? Appearance.colors.colPrimary : Appearance.colors.colOnLayer1
+            onTriggered: root.toggleType("embed", { kind: "latex" },
+                root.blockType === "embed" && (root.block?.kind ?? "latex") === "latex")
+        }
+
+        NotesIconButton {
             symbol: "table"
             size: 42
             iconSize: 21
