@@ -2,13 +2,11 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import Quickshell.Widgets
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import ".."
 import "../FileManagerFormat.js" as Fmt
-import "../FileManagerLangs.js" as Langs
 
 /**
  * Virtualized ListView row matching Expressive File Manager's FileTile.tsx:ListRow.
@@ -42,16 +40,6 @@ Item {
 
     readonly property bool isDir: !!(root.item?.isDir || root.item?.kind === "folder")
     readonly property bool isHidden: !!(root.item?.hidden || String(root.item?.name ?? "").startsWith("."))
-    readonly property var hue: FileManagerStyle.hueTokens((root.isDir && root.customHue.length > 0) ? root.customHue : Fmt.hueForItem(root.item))
-    readonly property var langOrBrand: !root.isDir ? (Langs.langOf(root.item?.name ?? "") || Langs.brandOf(root.item?.name ?? "")) : null
-    readonly property bool isMedia: !isDir && (String(root.item?.kind ?? "") === "image" || String(root.item?.kind ?? "") === "video")
-    readonly property string cachedThumb: {
-        void FileManagerService.thumbRev;
-        return isMedia ? FileManagerService.thumbFor(root.item?.path ?? "") : "";
-    }
-    readonly property string mediaSource: cachedThumb.length > 0
-        ? ("file://" + cachedThumb)
-        : (String(root.item?.kind ?? "") === "image" ? ("file://" + String(root.item?.path ?? "")) : "")
     readonly property int childCount: Number(root.item?.childCount ?? 0)
 
     readonly property real sizeT: Math.max(0, Math.min(1, (root.tileSize - 88) / 152.0))
@@ -165,53 +153,52 @@ Item {
                 Layout.fillWidth: true
                 spacing: 12
 
-                ClippingRectangle {
+                Item {
+                    id: artBox
                     implicitWidth: root.thumbDim
                     implicitHeight: root.thumbDim
-                    radius: root.selected ? Math.round(root.thumbDim / 2) : Math.round(8 + root.sizeT * 8)
-                    color: root.mediaSource.length > 0
-                        ? FileManagerStyle.colSurfaceHigh
-                        : (root.langOrBrand ? "#1b1f19" : root.hue.container)
 
-                    Behavior on radius {
-                        enabled: !FileManagerStyle.reducedMotion
-                        animation: FileManagerStyle.motionDefault.numberAnimation.createObject(this)
-                    }
-
-                    Image {
+                    Loader {
+                        id: artLoader
                         anchors.fill: parent
-                        visible: !root._pooled && root.mediaSource.length > 0
-                        source: root._pooled ? "" : root.mediaSource
-                        fillMode: Image.PreserveAspectCrop
-                        asynchronous: true
-                        cache: false
-                        autoTransform: true
-                        smooth: true
-                        mipmap: false
-                        sourceSize: Qt.size(root.thumbBucket, root.thumbBucket)
+                        active: !root._pooled && !!root.item && String(root.item.path ?? "").length > 0
+                        sourceComponent: root.isDir ? folderArtComp : fileThumbComp
                     }
 
-                    LangSvgIcon {
-                        anchors.centerIn: parent
-                        visible: root.mediaSource.length === 0 && !!root.langOrBrand
-                        svgPath: root.langOrBrand ? root.langOrBrand.path : ""
-                        glyph: root.langOrBrand ? (root.langOrBrand.glyph || "") : ""
-                        color: root.langOrBrand ? root.langOrBrand.fg : "#ffffff"
-                        iconSize: Math.round(16 + root.sizeT * 14)
+                    Component {
+                        id: folderArtComp
+                        Item {
+                            FolderArt {
+                                anchors.centerIn: parent
+                                width: parent.width
+                                height: Math.round(width / 1.25)
+                                item: root.item
+                                customIcon: root.customIcon
+                                customHue: root.customHue
+                                hovered: rowHover.hovered
+                                dropOver: root.dropOver
+                                dimmed: root.isHidden || root.cut
+                            }
+                        }
                     }
 
-                    MaterialSymbol {
-                        anchors.centerIn: parent
-                        visible: root.mediaSource.length === 0 && !root.langOrBrand
-                        text: (root.isDir && root.customIcon.length > 0) ? root.customIcon : Fmt.iconForItem(root.item)
-                        iconSize: Math.round(16 + root.sizeT * 14)
-                        fill: 1
-                        color: root.hue.onContainer
-                    }
-                    Rectangle {
-                        anchors.fill: parent
-                        visible: root.isHidden
-                        color: Qt.alpha(FileManagerStyle.colSurfaceLow, 0.45)
+                    Component {
+                        id: fileThumbComp
+                        Item {
+                            FileThumb {
+                                anchors.fill: parent
+                                item: root.item
+                                thumbBucket: root.thumbBucket
+                                dimmed: root.isHidden || root.cut
+                                listMode: true
+                                radius: root.selected ? Math.round(root.thumbDim / 2) : Math.round(8 + root.sizeT * 8)
+
+                                Behavior on radius {
+                                    enabled: !FileManagerStyle.reducedMotion
+                                    NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
+                                }
+                            }
+                        }
                     }
                 }
 

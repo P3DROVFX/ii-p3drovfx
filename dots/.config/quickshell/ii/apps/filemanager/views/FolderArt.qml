@@ -46,7 +46,7 @@ Item {
     readonly property var previews: Array.isArray(root.item?.previews) ? root.item.previews : []
     readonly property int childCount: Number(root.item?.childCount ?? 0)
     readonly property bool hasPapers: previews.length > 0 || childCount > 0
-    readonly property real cornerR: Math.max(6, Math.round(width * 0.085))
+    readonly property real cornerR: Math.max(3, Math.round(width * 0.085))
 
     // Lift offset matching prototype FileTile.tsx (-9% hover, -14% dropOver of sheet height)
     readonly property real liftFactor: root.dropOver ? 0.14 : (root.hovered ? 0.09 : 0.0)
@@ -83,7 +83,7 @@ Item {
         y: parent.height * 0.18 - height * root.liftFactor
         width: parent.width * 0.42
         height: parent.height * 0.52
-        radius: Math.max(4, Math.round(root.cornerR * 0.6))
+        radius: Math.max(2, Math.round(root.cornerR * 0.6))
         color: root.colPaper1
 
         Behavior on y {
@@ -114,7 +114,7 @@ Item {
         y: parent.height * 0.22 - height * root.liftFactor
         width: parent.width * 0.42
         height: parent.height * 0.52
-        radius: Math.max(4, Math.round(root.cornerR * 0.6))
+        radius: Math.max(2, Math.round(root.cornerR * 0.6))
         color: root.colPaper2
 
         Behavior on y {
@@ -169,7 +169,7 @@ Item {
         MaterialSymbol {
             anchors.centerIn: parent
             text: root.dropOver ? "download" : (root.customIcon.length > 0 ? root.customIcon : Fmt.iconForItem(root.item))
-            iconSize: Math.max(18, Math.round(root.width * 0.22))
+            iconSize: Math.max(10, Math.min(Math.round(frontFlap.height * 0.62), Math.round(root.width * 0.24)))
             fill: 1
             opacity: 0.9
             color: root.colIcon

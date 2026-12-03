@@ -1268,8 +1268,9 @@ static int cmd_roots() {
     std::unordered_set<std::string> seen_devs;
 
     static const std::unordered_set<std::string> real_fs = {
-        "ext4","ext3","ext2","btrfs","xfs","zfs","ntfs","ntfs3","fuseblk","vfat","exfat","fat32","f2fs",
-        "iso9660","udf","hfsplus","cifs","smb3","nfs","nfs4","fuse.sshfs","fuse.rclone","fuse.gvfsd-fuse"
+        "ext4","ext3","ext2","btrfs","xfs","zfs","ntfs","ntfs3","ntfs-3g","fuseblk","fuse.ntfs",
+        "vfat","exfat","fuse.exfat","fat32","fat","msdos","f2fs",
+        "iso9660","udf","hfsplus","hfs","apfs","cifs","smb3","nfs","nfs4","fuse.sshfs","fuse.rclone","fuse.gvfsd-fuse"
     };
 
     // 1. Parse /proc/mounts for all mounted local/network/fuse filesystems
@@ -1281,7 +1282,9 @@ static int cmd_roots() {
         if (!(iss >> dev >> mnt >> fstype)) continue;
         for (size_t pos = 0; (pos = mnt.find("\\040", pos)) != std::string::npos; )
             mnt.replace(pos, 4, " ");
-        if (!real_fs.count(fstype)) continue;
+        for (size_t pos = 0; (pos = mnt.find("\\011", pos)) != std::string::npos; )
+            mnt.replace(pos, 4, "\t");
+        if (!real_fs.count(to_lower(fstype))) continue;
         if (mnt.rfind("/boot", 0) == 0 || mnt.rfind("/snap", 0) == 0 || mnt.rfind("/var/", 0) == 0 ||
             mnt.rfind("/home", 0) == 0 || mnt.rfind("/nix", 0) == 0 || mnt.rfind("/tmp", 0) == 0) {
             if (mnt != "/") continue;
@@ -1298,7 +1301,12 @@ static int cmd_roots() {
         const BlkInfo *blk = nullptr;
         auto bit = blk_by_path.find(dev);
         if (bit != blk_by_path.end()) blk = &blks[bit->second];
-        if (!dev.empty() && dev[0] == '/') seen_devs.insert(dev);
+        if (!dev.empty() && dev[0] == '/') {
+            seen_devs.insert(dev);
+            std::error_code ec;
+            auto canon = fs::canonical(dev, ec);
+            if (!ec && !canon.empty()) seen_devs.insert(canon.string());
+        }
 
         bool removable = (mnt.rfind("/run/media/", 0) == 0 || mnt.rfind("/media/", 0) == 0);
         if (blk && (blk->rm || blk->hotplug || blk->tran == "usb" || blk->tran == "mmc")) removable = true;
@@ -1357,8 +1365,11 @@ static int cmd_roots() {
     };
     for (const auto &b : blks) {
         if (b.path.empty() || seen_devs.count(b.path)) continue;
-        if (b.type != "part" && !(b.type == "disk" && !b.has_children)) continue;
-        if (b.fstype.empty() || !real_fs.count(b.fstype)) continue;
+        bool valid_type = (b.type == "part" || b.type == "crypt" || b.type == "lvm" || b.type == "md" ||
+                           (b.type == "disk" && !b.has_children));
+        if (!valid_type) continue;
+        std::string fs_low = to_lower(b.fstype);
+        if (fs_low.empty() || !real_fs.count(fs_low)) continue;
         if (b.name.rfind("zram", 0) == 0 || b.name.rfind("loop", 0) == 0) continue;
         if (!b.mountpoint.empty()) continue;
         if (b.size < 32ULL * 1024ULL * 1024ULL) continue;
@@ -1439,25 +1450,163 @@ static int cmd_roots() {
     return 0;
 }
 
+static std::string unescape_mount_path(std::string mnt) {
+    for (size_t pos = 0; (pos = mnt.find("\\040", pos)) != std::string::npos; )
+        mnt.replace(pos, 4, " ");
+    for (size_t pos = 0; (pos = mnt.find("\\011", pos)) != std::string::npos; )
+        mnt.replace(pos, 4, "\t");
+    return mnt;
+}
+
+static std::string find_mountpoint_for_device(const std::string &device) {
+    if (device.empty()) return "";
+    std::error_code ec;
+    std::string real_dev = device;
+    auto canon = fs::canonical(device, ec);
+    if (!ec && !canon.empty()) real_dev = canon.string();
+
+    // 1. Check /proc/mounts directly (zero subprocesses, completely locale-independent)
+    std::ifstream in("/proc/mounts");
+    std::string line;
+    while (std::getline(in, line)) {
+        std::istringstream iss(line);
+        std::string src, mnt, fstype;
+        if (!(iss >> src >> mnt >> fstype)) continue;
+        if (src == device || src == real_dev) {
+            return unescape_mount_path(mnt);
+        }
+        if (!src.empty() && src[0] == '/') {
+            std::error_code ec2;
+            auto sc = fs::canonical(src, ec2);
+            if (!ec2 && sc.string() == real_dev) {
+                return unescape_mount_path(mnt);
+            }
+        }
+    }
+
+    // 2. Fallback to findmnt (handles dm/btrfs/bind mounts cleanly)
+    std::string out, err;
+    if (run_cmd_ex({"findmnt", "-n", "-o", "TARGET", "-S", real_dev}, "", out, err) == 0) {
+        std::istringstream iss(out);
+        std::string first;
+        if (std::getline(iss, first)) {
+            while (!first.empty() && (first.back() == '\r' || first.back() == '\n')) first.pop_back();
+            if (!first.empty()) return first;
+        }
+    }
+
+    // 3. Fallback to lsblk
+    if (run_cmd_ex({"lsblk", "-dn", "-o", "MOUNTPOINT", real_dev}, "", out, err) == 0) {
+        std::istringstream iss(out);
+        std::string first;
+        if (std::getline(iss, first)) {
+            while (!first.empty() && (first.back() == '\r' || first.back() == '\n')) first.pop_back();
+            if (!first.empty()) return first;
+        }
+    }
+    return "";
+}
+
+static std::string trim_error_msg(std::string s) {
+    while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ')) s.pop_back();
+    while (!s.empty() && (s.front() == '\n' || s.front() == '\r' || s.front() == ' ')) s.erase(s.begin());
+    for (char &c : s) {
+        if (c == '\n' || c == '\r') c = ' ';
+    }
+    return s;
+}
+
 static int cmd_mount_device(const std::string &device) {
     if (device.empty()) {
         std::cout << "{\"ok\":false,\"error\":\"No device specified\"}\n";
         return 1;
     }
-    std::string out;
-    if (run_cmd({"udisksctl", "mount", "-b", device}, out) == 0) {
-        // Parse: "Mounted /dev/nvme1n1p3 at /run/media/pedro/..."
-        std::string mnt;
+
+    // Already mounted? Return existing mountpoint immediately.
+    std::string existing = find_mountpoint_for_device(device);
+    if (!existing.empty()) {
+        std::cout << "{\"ok\":true,\"backend\":\"cpp\",\"mount\":" << jstr(existing) << ",\"alreadyMounted\":true}\n";
+        return 0;
+    }
+
+    std::string out, err_udisks, err_gio, err_gdbus;
+
+    // 1. Primary: udisksctl mount -b <device> (supports polkit interactive auth)
+    int rc_u = run_cmd_ex({"udisksctl", "mount", "-b", device}, "", out, err_udisks);
+    std::string mnt = find_mountpoint_for_device(device);
+    if (mnt.empty() && rc_u == 0) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        mnt = find_mountpoint_for_device(device);
+    }
+    if (mnt.empty() && rc_u == 0) {
+        // Fallback stdout parse (English locale) if /proc/mounts didn't reflect it yet
         auto pos = out.find(" at ");
         if (pos != std::string::npos) {
             mnt = out.substr(pos + 4);
             while (!mnt.empty() && (mnt.back() == '\n' || mnt.back() == '\r' || mnt.back() == '.' || mnt.back() == ' '))
                 mnt.pop_back();
         }
+    }
+    if (!mnt.empty()) {
         std::cout << "{\"ok\":true,\"backend\":\"cpp\",\"mount\":" << jstr(mnt) << "}\n";
         return 0;
     }
-    std::cout << "{\"ok\":false,\"error\":" << jstr("Failed to mount " + device) << "}\n";
+
+    // 2. Fallback: gio mount -d <device> (GVFS UDisks2 volume monitor)
+    int rc_g = run_cmd_ex({"gio", "mount", "-d", device}, "", out, err_gio);
+    mnt = find_mountpoint_for_device(device);
+    if (mnt.empty() && rc_g == 0) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        mnt = find_mountpoint_for_device(device);
+    }
+    if (!mnt.empty()) {
+        std::cout << "{\"ok\":true,\"backend\":\"cpp\",\"mount\":" << jstr(mnt) << "}\n";
+        return 0;
+    }
+
+    // 3. Fallback: direct UDisks2 D-Bus Filesystem.Mount (same call Dolphin/Solid makes)
+    std::error_code ec;
+    std::string real_dev = device;
+    auto canon = fs::canonical(device, ec);
+    if (!ec && !canon.empty()) real_dev = canon.string();
+    if (real_dev.rfind("/dev/", 0) == 0) {
+        std::string dev_base = fs::path(real_dev).filename().string();
+        bool safe_base = !dev_base.empty();
+        for (char c : dev_base) {
+            if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_' && c != '-') {
+                safe_base = false;
+                break;
+            }
+        }
+        if (safe_base) {
+            std::string obj_path = "/org/freedesktop/UDisks2/block_devices/" + dev_base;
+            int rc_d = run_cmd_ex({
+                "gdbus", "call", "--system",
+                "--dest", "org.freedesktop.UDisks2",
+                "--object-path", obj_path,
+                "--method", "org.freedesktop.UDisks2.Filesystem.Mount",
+                "{}"
+            }, "", out, err_gdbus);
+            mnt = find_mountpoint_for_device(device);
+            if (mnt.empty() && rc_d == 0) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                mnt = find_mountpoint_for_device(device);
+            }
+            if (!mnt.empty()) {
+                std::cout << "{\"ok\":true,\"backend\":\"cpp\",\"mount\":" << jstr(mnt) << "}\n";
+                return 0;
+            }
+        }
+    }
+
+    // Pick the most informative real error message
+    std::string detail;
+    if (rc_u != 127 && !trim_error_msg(err_udisks).empty()) detail = trim_error_msg(err_udisks);
+    else if (rc_g != 127 && !trim_error_msg(err_gio).empty()) detail = trim_error_msg(err_gio);
+    else if (!trim_error_msg(err_gdbus).empty()) detail = trim_error_msg(err_gdbus);
+    else detail = "Failed to mount " + device;
+
+    std::cout << "{\"ok\":false,\"error\":" << jstr(detail) << "}\n";
     return 1;
 }
 

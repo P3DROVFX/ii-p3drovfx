@@ -26,11 +26,16 @@ ClippingRectangle {
     property int thumbBucket: 256
     property bool big: false
     property bool dimmed: false
+    property bool listMode: false
 
     readonly property string kind: String(root.item?.kind ?? "text")
     readonly property string fileName: String(root.item?.name ?? "")
     readonly property var hue: FileManagerStyle.hueTokens(Fmt.hueForItem(root.item))
     readonly property int seed: Fmt.hashStr(root.fileName)
+    readonly property real minDim: Math.min(root.width, root.height)
+    readonly property bool miniScale: !root.big && root.minDim > 0 && root.minDim < 92
+    readonly property real artWidth: root.miniScale ? 104 : root.width
+    readonly property real artHeight: root.miniScale ? 104 : root.height
     readonly property var langInfo: (kind === "code" || kind === "markdown") ? Langs.langOf(root.fileName) : null
     readonly property var brandInfo: kind === "design" ? Langs.brandOf(root.fileName) : null
     readonly property bool isImage: kind === "image" && String(root.item?.path ?? "").length > 0
@@ -110,7 +115,11 @@ ClippingRectangle {
 
     // ── 3. Lazy-loaded procedural kind art (0 QObjects for images/videos) ─
     Loader {
-        anchors.fill: parent
+        anchors.centerIn: parent
+        width: root.artWidth
+        height: root.artHeight
+        scale: root.miniScale ? (root.minDim / 104.0) : 1.0
+        transformOrigin: Item.Center
         active: !root.isImage && !root.isVideo
         visible: active
         sourceComponent: {
@@ -142,7 +151,11 @@ ClippingRectangle {
         Item {
             Rectangle {
                 anchors.centerIn: parent
-                width: root.big ? 72 : Math.max(36, Math.round(Math.min(parent.width, parent.height) * 0.36))
+                width: root.big
+                    ? 72
+                    : (root.miniScale
+                        ? Math.max(16, Math.round(Math.min(parent.width, parent.height) * 0.44))
+                        : Math.max(36, Math.round(Math.min(parent.width, parent.height) * 0.36)))
                 height: width
                 radius: Math.round(width * 0.38)
                 color: root.cachedThumb.length > 0 ? Qt.rgba(0, 0, 0, 0.50) : Qt.alpha(root.hue.accent, 0.28)
@@ -150,7 +163,7 @@ ClippingRectangle {
                 MaterialSymbol {
                     anchors.centerIn: parent
                     text: "play_arrow"
-                    iconSize: Math.max(20, Math.round(parent.width * 0.56))
+                    iconSize: Math.max(10, Math.round(parent.width * 0.56))
                     fill: 1
                     color: root.cachedThumb.length > 0 ? "#ffffff" : root.hue.onContainer
                 }
@@ -177,8 +190,8 @@ ClippingRectangle {
 
                 Row {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    height: Math.max(18, Math.round(root.height * 0.34))
-                    spacing: Math.max(1.5, root.width * 0.022)
+                    height: Math.max(18, Math.round(root.artHeight * 0.34))
+                    spacing: Math.max(1.5, root.artWidth * 0.022)
 
                     Repeater {
                         model: 18
@@ -187,7 +200,7 @@ ClippingRectangle {
                             readonly property int s: root ? Math.abs(root.seed) : 0
                             readonly property real factor: Math.min(1.0, 0.25 + (((s >>> (index % 16)) & 7) / 7.0) * 0.75 * Math.sin((index / 17.0) * Math.PI) + 0.1)
                             anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-                            width: Math.max(2, root.width * 0.026)
+                            width: Math.max(2, root.artWidth * 0.026)
                             height: Math.max(4, Math.round((parent ? parent.height : 24) * factor))
                             radius: width / 2
                             color: root.hue.onContainer
@@ -213,7 +226,7 @@ ClippingRectangle {
                 Repeater {
                     model: 14
                     delegate: Rectangle {
-                        width: Math.max(6, Math.round(root.width * 0.08))
+                        width: Math.max(6, Math.round(root.artWidth * 0.08))
                         height: 5
                         radius: 2
                         color: root.hue.onContainer
@@ -223,7 +236,7 @@ ClippingRectangle {
 
             Rectangle {
                 anchors.centerIn: parent
-                width: Math.max(34, Math.round(Math.min(parent.width, parent.height) * 0.42))
+                width: Math.max(34, Math.round(Math.min(parent.width, parent.height) * (root.listMode ? 0.56 : 0.42)))
                 height: width
                 radius: Math.round(width * 0.30)
                 color: root.hue.onContainer
@@ -231,7 +244,7 @@ ClippingRectangle {
                 MaterialSymbol {
                     anchors.centerIn: parent
                     text: "folder_zip"
-                    iconSize: Math.max(20, Math.round(parent.width * 0.56))
+                    iconSize: Math.max(20, Math.round(parent.width * (root.listMode ? 0.62 : 0.56)))
                     fill: 1
                     color: root.hue.container
                 }
@@ -297,7 +310,7 @@ ClippingRectangle {
         Item {
             Rectangle {
                 anchors.centerIn: parent
-                width: Math.round(Math.min(parent.width, parent.height) * (root.brandInfo ? 0.50 : 0.48))
+                width: Math.round(Math.min(parent.width, parent.height) * (root.listMode ? 0.66 : (root.brandInfo ? 0.50 : 0.48)))
                 height: width
                 radius: (root.kind === "app" || root.brandInfo) ? Math.round(width * 0.28) : Math.round(width * 0.44)
                 color: root.brandInfo ? root.brandInfo.hex : root.hue.accent
@@ -308,14 +321,14 @@ ClippingRectangle {
                     svgPath: root.brandInfo ? root.brandInfo.path : ""
                     glyph: root.brandInfo ? (root.brandInfo.glyph || "") : ""
                     color: root.brandInfo ? root.brandInfo.on : "#ffffff"
-                    iconSize: Math.round(parent.width * 0.52)
+                    iconSize: Math.round(parent.width * (root.listMode ? 0.60 : 0.52))
                 }
 
                 MaterialSymbol {
                     visible: !root.brandInfo
                     anchors.centerIn: parent
                     text: Fmt.kindInfo(root.kind).icon
-                    iconSize: Math.max(22, Math.round(parent.width * 0.56))
+                    iconSize: Math.max(22, Math.round(parent.width * (root.listMode ? 0.62 : 0.56)))
                     fill: 1
                     color: root.hue.container
                 }
@@ -348,22 +361,22 @@ ClippingRectangle {
                     }
                     Rectangle {
                         width: Math.max(12, parent.width - hashSym.implicitWidth - parent.spacing)
-                        height: Math.max(6, Math.round(root.height * 0.07))
+                        height: Math.max(6, Math.round(root.artHeight * 0.07))
                         radius: height / 2
                         color: Qt.rgba(0.89, 0.90, 0.85, 0.72)
                         anchors.verticalCenter: parent.verticalCenter
                     }
                 }
 
-                Rectangle { width: parent.width * 0.82; height: Math.max(3, Math.round(root.height * 0.036)); radius: height / 2; color: Qt.rgba(0.89, 0.90, 0.85, 0.25) }
-                Rectangle { width: parent.width * 0.64; height: Math.max(3, Math.round(root.height * 0.036)); radius: height / 2; color: Qt.rgba(0.89, 0.90, 0.85, 0.25) }
-                Rectangle { width: parent.width * 0.74; height: Math.max(3, Math.round(root.height * 0.036)); radius: height / 2; color: Qt.rgba(0.89, 0.90, 0.85, 0.25) }
+                Rectangle { width: parent.width * 0.82; height: Math.max(3, Math.round(root.artHeight * 0.036)); radius: height / 2; color: Qt.rgba(0.89, 0.90, 0.85, 0.25) }
+                Rectangle { width: parent.width * 0.64; height: Math.max(3, Math.round(root.artHeight * 0.036)); radius: height / 2; color: Qt.rgba(0.89, 0.90, 0.85, 0.25) }
+                Rectangle { width: parent.width * 0.74; height: Math.max(3, Math.round(root.artHeight * 0.036)); radius: height / 2; color: Qt.rgba(0.89, 0.90, 0.85, 0.25) }
 
                 Row {
                     width: parent.width
                     spacing: Math.max(4, Math.round(parent.width * 0.05))
                     Rectangle {
-                        width: Math.max(7, Math.round(root.width * 0.08))
+                        width: Math.max(7, Math.round(root.artWidth * 0.08))
                         height: width
                         radius: 3
                         color: FileManagerStyle.colPrimary
@@ -371,7 +384,7 @@ ClippingRectangle {
                     }
                     Rectangle {
                         width: parent.width * 0.68
-                        height: Math.max(3, Math.round(root.height * 0.036))
+                        height: Math.max(3, Math.round(root.artHeight * 0.036))
                         radius: height / 2
                         color: Qt.rgba(0.89, 0.90, 0.85, 0.25)
                         anchors.verticalCenter: parent.verticalCenter
@@ -382,7 +395,7 @@ ClippingRectangle {
                     width: parent.width
                     spacing: Math.max(4, Math.round(parent.width * 0.05))
                     Rectangle {
-                        width: Math.max(7, Math.round(root.width * 0.08))
+                        width: Math.max(7, Math.round(root.artWidth * 0.08))
                         height: width
                         radius: 3
                         color: Qt.rgba(0.89, 0.90, 0.85, 0.25)
@@ -390,7 +403,7 @@ ClippingRectangle {
                     }
                     Rectangle {
                         width: parent.width * 0.56
-                        height: Math.max(3, Math.round(root.height * 0.036))
+                        height: Math.max(3, Math.round(root.artHeight * 0.036))
                         radius: height / 2
                         color: Qt.rgba(0.89, 0.90, 0.85, 0.25)
                         anchors.verticalCenter: parent.verticalCenter
@@ -402,11 +415,11 @@ ClippingRectangle {
                 visible: !!root.langInfo
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
-                anchors.rightMargin: Math.round(parent.width * 0.10)
-                anchors.bottomMargin: Math.round(parent.height * 0.10)
+                anchors.rightMargin: Math.round(parent.width * (root.listMode ? 0.08 : 0.10))
+                anchors.bottomMargin: Math.round(parent.height * (root.listMode ? 0.08 : 0.10))
                 svgPath: root.langInfo ? root.langInfo.path : ""
-                color: Qt.rgba(0.89, 0.90, 0.85, 0.72)
-                iconSize: Math.max(18, Math.round(parent.width * 0.24))
+                color: Qt.rgba(0.89, 0.90, 0.85, root.listMode ? 0.90 : 0.72)
+                iconSize: Math.max(18, Math.round(parent.width * (root.listMode ? 0.44 : 0.24)))
             }
         }
     }
@@ -806,7 +819,7 @@ ClippingRectangle {
                         model: ["call", "mail", "chat"]
                         delegate: Rectangle {
                             required property string modelData
-                            width: Math.max(16, Math.round(Math.min(root.width, root.height) * 0.15))
+                            width: Math.max(16, Math.round(Math.min(root.artWidth, root.artHeight) * 0.15))
                             height: width
                             radius: width / 2
                             color: Qt.alpha(root.hue.onContainer, 0.16)
@@ -972,7 +985,7 @@ ClippingRectangle {
 
             Rectangle {
                 anchors.centerIn: parent
-                width: Math.max(32, Math.round(Math.min(parent.width, parent.height) * 0.40))
+                width: Math.max(32, Math.round(Math.min(parent.width, parent.height) * (root.listMode ? 0.54 : 0.40)))
                 height: width
                 radius: width / 2
                 color: root.hue.onContainer
@@ -980,7 +993,7 @@ ClippingRectangle {
                 MaterialSymbol {
                     anchors.centerIn: parent
                     text: isPub ? "key" : "encrypted"
-                    iconSize: root.fs(22, 40)
+                    iconSize: root.listMode ? Math.round(parent.width * 0.60) : root.fs(22, 40)
                     fill: 1
                     color: root.hue.container
                 }
@@ -1250,9 +1263,11 @@ ClippingRectangle {
             Rectangle {
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
-                anchors.rightMargin: Math.round(parent.width * 0.08)
-                anchors.bottomMargin: Math.round(parent.height * 0.08)
-                width: Math.max(24, Math.round(parent.width * (root.langInfo ? 0.30 : 0.26)))
+                anchors.rightMargin: Math.round(parent.width * (root.listMode ? 0.05 : 0.08))
+                anchors.bottomMargin: Math.round(parent.height * (root.listMode ? 0.05 : 0.08))
+                width: root.listMode
+                    ? Math.round(parent.width * (root.langInfo ? 0.54 : 0.50))
+                    : Math.max(24, Math.round(parent.width * (root.langInfo ? 0.30 : 0.26)))
                 height: width
                 radius: width / 2
                 color: root.langInfo ? root.langInfo.hex : root.hue.accent
@@ -1263,14 +1278,14 @@ ClippingRectangle {
                     svgPath: root.langInfo ? root.langInfo.path : ""
                     glyph: root.langInfo ? (root.langInfo.glyph || "") : ""
                     color: root.langInfo ? root.langInfo.on : "#ffffff"
-                    iconSize: Math.round(parent.width * 0.54)
+                    iconSize: Math.round(parent.width * (root.listMode ? 0.62 : 0.54))
                 }
 
                 MaterialSymbol {
                     visible: !root.langInfo
                     anchors.centerIn: parent
                     text: Fmt.kindInfo(root.kind).icon
-                    iconSize: Math.max(15, Math.round(parent.width * 0.56))
+                    iconSize: Math.max(15, Math.round(parent.width * (root.listMode ? 0.64 : 0.56)))
                     fill: 1
                     color: root.hue.container
                 }
