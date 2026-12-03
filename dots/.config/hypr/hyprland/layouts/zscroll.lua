@@ -486,9 +486,26 @@ local function layout_msg(ctx, msg)
     clear_drag()
     local row_direction = msg:match("^swaprow ([ud])$")
     if row_direction then return swap_row(ctx, row_direction) end
-    local resize_delta = msg:match("^resize ([+-][%d.]+)$")
+    local split_exact = msg:match("^splitratio%s+exact%s+([%d.]+)$")
+    if split_exact then
+        local target_frac = tonumber(split_exact)
+        if target_frac then
+            local workspace, i = workspace_of(ctx), focused_index(ctx)
+            if workspace and i and capacity() > 1 then
+                local slots, packed = pack(ctx)
+                local slot = slots[i]
+                if not slot.full then
+                    local sizes = sizes_for(ctx, packed, workspace)[slot.row]
+                    resize_focused(ctx, target_frac - sizes[slot.column + 1])
+                end
+            end
+        end
+        return
+    end
+    local resize_delta = msg:match("^resize%s+([+-]?[%d.]+)$") or msg:match("^splitratio%s+([+-]?[%d.]+)$")
     if resize_delta then
-        resize_focused(ctx, tonumber(resize_delta))
+        local delta = tonumber(resize_delta)
+        if delta then resize_focused(ctx, delta) end
         return
     end
     local capacity_delta = msg:match("^capacity ([+-]1)$")
@@ -770,6 +787,7 @@ if bool_option("zscroll_keybinds", false) then
     rebind("SUPER + BracketRight", M.resize_message("+"), { repeating = true })
     rebind("SUPER + Semicolon", M.guarded("capacity -1", hl.dsp.layout("splitratio -0.1"), false), { repeating = true })
     rebind("SUPER + Apostrophe", M.guarded("capacity +1", hl.dsp.layout("splitratio +0.1"), false), { repeating = true })
+    rebind("SUPER + dead_acute", M.guarded("capacity +1", hl.dsp.layout("splitratio +0.1"), false), { repeating = true })
     -- Super+Shift+PgUp/PgDn sent the window to the next workspace; inside zscroll
     -- they move the whole row instead.
     rebind("SUPER + SHIFT + Page_up", M.guarded("swaprow u", hl.dsp.window.move({ workspace = "-1" }), true))
