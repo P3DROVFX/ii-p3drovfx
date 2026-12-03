@@ -31,10 +31,11 @@ AbstractBackgroundWidget {
 
     readonly property bool playing: player ? player.playbackState === MprisPlaybackState.Playing : false
     readonly property string artUrl: root.player?.trackArtUrl ?? ""
-    readonly property string trackTitle: StringUtils.cleanMusicTitle(player?.trackTitle) || Translation.tr("No media")
+    readonly property string trackTitle: StringUtils.cleanMusicTitle(player?.trackTitle)
+        || (hasTrack ? (player?.identity || Translation.tr("Unknown Title")) : Translation.tr("No media"))
     readonly property string trackArtist: player?.trackArtist || Translation.tr("Unknown Artist")
     readonly property string identity: player ? (player.identity ?? "") : ""
-    readonly property bool hasTrack: (player?.trackTitle ?? "").length > 0
+    readonly property bool hasTrack: MprisController.hasRecognizedTrack(player)
 
     readonly property bool hasActiveWindows: {
         const monName = Hyprland.focusedMonitor?.name ?? "";

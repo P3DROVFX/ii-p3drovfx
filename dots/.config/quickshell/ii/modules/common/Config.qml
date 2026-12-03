@@ -7041,6 +7041,7 @@ Singleton {
 
             property JsonObject media: JsonObject {
                 property bool filterDuplicatePlayers: true
+                property bool showUntaggedMedia: true
                 property string priorityPlayer: ""
                 property bool preferMusicPlayers: false
                 property bool dynamicAlbumColors: true

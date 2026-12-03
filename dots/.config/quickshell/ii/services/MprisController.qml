@@ -504,6 +504,24 @@ Singleton {
 		return !controllable && !(player.length > 0) && root._normTitle(player.trackTitle) === "";
 	}
 
+	/**
+	 * Whether `player` has a track worth showing on media surfaces (bar, desktop widgets,
+	 * Dynamic Island). Idle browser tabs without a title or artist are ignored; when
+	 * `media.showUntaggedMedia` is enabled, an actively playing (or length-bearing) player
+	 * without metadata still counts so untagged local files and streams are recognized.
+	 */
+	function hasRecognizedTrack(player: MprisPlayer): bool {
+		if (!player)
+			return false;
+		const title = String(player.trackTitle ?? "").trim();
+		const artist = String(player.trackArtist ?? "").trim();
+		if (title.length > 0 || artist.length > 0)
+			return true;
+		if (!(Config.options?.media?.showUntaggedMedia ?? true))
+			return false;
+		return Boolean(player.isPlaying) || (player.length > 0);
+	}
+
 	function isRealPlayer(player) {
 		if (!Config.options.media.filterDuplicatePlayers)
 			return true;
@@ -605,6 +623,11 @@ Singleton {
 			if (url && url !== "") {
 				root._artUrlFallback = url;
 				artlessTrackTimer.stop();
+			} else if (root._artUrlFallback !== "") {
+				// Art cleared: wait briefly in case the player is mid-transition,
+				// then clear `_artUrlFallback` so coverless tracks never inherit old art.
+				artlessTrackTimer.restart();
+				return;
 			}
 			if (root.activeTrack && root.activeTrack.artUrl === url) return;
 			const r = root.__reverse;
@@ -614,7 +637,12 @@ Singleton {
 	}
 
 	onActivePlayerChanged: {
-		if (root.activePlayer?.trackArtUrl) {
+		if (!root.activePlayer) {
+			artlessTrackTimer.stop();
+			root._artUrlFallback = "";
+			return;
+		}
+		if (root.activePlayer.trackArtUrl) {
 			root._artUrlFallback = root.activePlayer.trackArtUrl;
 			root.updateTrack();
 		} else {
@@ -623,14 +651,16 @@ Singleton {
 	}
 
 	// The track waits for its cover art, which browsers send a moment after the title.
-	// A player that never sends any (mpv, a podcast app, a script) still gets its track,
-	// once it is clear none is coming - before, it never got one at all.
+	// A player that never sends any (mpv, a podcast app, a script, or an untagged track)
+	// clears the stale fallback and still gets its track once it is clear none is coming.
 	Timer {
 		id: artlessTrackTimer
 		interval: 400
 		onTriggered: {
-			if (!root.activePlayer?.trackArtUrl)
+			if (!root.activePlayer?.trackArtUrl) {
+				root._artUrlFallback = "";
 				root.updateTrack();
+			}
 		}
 	}
 

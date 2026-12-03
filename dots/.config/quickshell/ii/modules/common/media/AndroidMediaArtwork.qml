@@ -54,9 +54,26 @@ Item {
         root.pending.art = "";
         if (root.animationsEnabled) obscure.restart();
     }
+    Timer {
+        id: emptyArtTimer
+        interval: 450
+        repeat: false
+        onTriggered: {
+            if (root.artSource === "") {
+                obscure.stop();
+                reveal.stop();
+                first.art = "";
+                second.art = "";
+                root.waiting = false;
+                root.blurProgress = 0;
+            }
+        }
+    }
+
     function requestArt(allowSameCover = false): void {
         if (!root.initialized) return;
         if (!root.hasPlayer) {
+            emptyArtTimer.stop();
             obscure.stop();
             reveal.stop();
             first.art = "";
@@ -65,6 +82,8 @@ Item {
             root.blurProgress = 0;
             return;
         }
+        if (root.artSource !== "")
+            emptyArtTimer.stop();
         if (!root.waiting && root.displayed.art === root.artSource)
             return;
         // Nothing on screen yet - the tile was just built (the dashboard or the sidebar
@@ -86,7 +105,13 @@ Item {
         // prematurely; postTrackChanged confirms intentionally shared covers.
         if (!allowSameCover && root.artSource === root.displayed.art && root.displayed.art !== "")
             return;
-        // Empty metadata is not a reason to drop the previous cover.
+        // If the new track has no cover art, wait briefly for late-arriving art and then
+        // clear the previous track's cover instead of holding it blurred forever.
+        if (root.artSource === "") {
+            root.pending.art = "";
+            emptyArtTimer.restart();
+            return;
+        }
         root.pending.art = root.artSource;
         root.commitIfReady();
     }

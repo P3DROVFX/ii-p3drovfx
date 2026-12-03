@@ -35,9 +35,10 @@ Item {
     property bool previewMode: false
 
     readonly property MprisPlayer activePlayer: MprisController.activePlayer
-    readonly property string cleanedTitle: StringUtils.cleanMusicTitle(activePlayer?.trackTitle) || Translation.tr("No media")
+    readonly property string cleanedTitle: StringUtils.cleanMusicTitle(activePlayer?.trackTitle)
+        || (hasTrack ? (activePlayer?.identity || Translation.tr("Unknown Title")) : Translation.tr("No media"))
     readonly property string trackArtist: activePlayer?.trackArtist ?? ""
-    readonly property bool hasTrack: (activePlayer?.trackTitle ?? "").length > 0
+    readonly property bool hasTrack: MprisController.hasRecognizedTrack(activePlayer)
     readonly property bool playing: activePlayer?.isPlaying ?? false
     readonly property real progress: MprisController.trackProgressOf(activePlayer)
 
