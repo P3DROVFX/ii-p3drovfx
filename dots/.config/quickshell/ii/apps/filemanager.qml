@@ -25,13 +25,20 @@ import "./filemanager/details"
 ApplicationWindow {
     id: root
 
+    readonly property real screenWidth: Screen.width || 1920
+    readonly property real screenHeight: Screen.height || 1080
+    readonly property real defaultWidth: Math.round(Math.min(1800, root.screenWidth * 0.92))
+    readonly property real defaultHeight: Math.round(Math.min(860, root.screenHeight * 0.82))
+    readonly property real maxFitWidth: Math.round(root.screenWidth * 0.95)
+    readonly property real maxFitHeight: Math.round(root.screenHeight * 0.85)
+
     visible: true
-    // The sidebar is always open, so the bento grid needs the full desktop width.
-    // Height is intentionally unchanged from Phase 0.
-    width: store.windowWidth >= 880 ? store.windowWidth : Math.min(1920, Math.round((Screen.width || 1920) * 0.96))
-    height: store.windowHeight >= 560 ? store.windowHeight : Math.min(900, Math.round((Screen.height || 1080) * 0.84))
-    minimumWidth: 880
-    minimumHeight: 560
+    // Adaptive screen-relative footprint (matches Cheatsheet/Clock), clamped to the active monitor
+    // so saved geometry from a larger display never overflows a smaller screen.
+    width: Math.min(root.maxFitWidth, store.windowWidth >= root.minimumWidth ? store.windowWidth : root.defaultWidth)
+    height: Math.min(root.maxFitHeight, store.windowHeight >= root.minimumHeight ? store.windowHeight : root.defaultHeight)
+    minimumWidth: Math.min(880, Math.round(root.screenWidth * 0.65))
+    minimumHeight: Math.min(560, Math.round(root.screenHeight * 0.65))
     title: "File Manager"
     color: FileManagerStyle.colSurface
 
@@ -207,8 +214,8 @@ ApplicationWindow {
         }
 
         function setWindowSize(w: int, h: int): void {
-            if (w >= 880) root.width = w;
-            if (h >= 560) root.height = h;
+            if (w >= root.minimumWidth) root.width = Math.min(root.maxFitWidth, w);
+            if (h >= root.minimumHeight) root.height = Math.min(root.maxFitHeight, h);
         }
 
         function screenshot(path: string): void {
@@ -371,7 +378,7 @@ ApplicationWindow {
                     store: store
                     menuHost: contextMenu
                     dragSurface: windowSurface
-                    forceCollapsed: root.width < 1100 && !store.sideEdit
+                    forceCollapsed: windowSurface.width < 1100 && !store.sideEdit
                 }
 
                 // ── Main content column ─────────────────────────────────

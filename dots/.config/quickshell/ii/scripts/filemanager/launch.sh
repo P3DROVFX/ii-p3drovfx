@@ -259,7 +259,7 @@ launch_new_instance() {
     if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && command -v hyprctl >/dev/null 2>&1; then
         local rule_prefix
         if [[ "$WINDOW_MODE" == "floating" ]]; then
-            rule_prefix="[float; center; size 1800 860]"
+            rule_prefix="[float; center]"
         else
             rule_prefix="[tile]"
         fi

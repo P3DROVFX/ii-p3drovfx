@@ -23,11 +23,14 @@ import "./gallery"
 ApplicationWindow {
     id: root
 
+    readonly property real screenWidth: Screen.width || 1920
+    readonly property real screenHeight: Screen.height || 1080
+
     visible: true
-    width: Math.min(1320, Math.round((Screen.width || 1920) * 0.78))
-    height: Math.min(820, Math.round((Screen.height || 1080) * 0.78))
-    minimumWidth: 820
-    minimumHeight: 560
+    width: Math.round(Math.min(1320, root.screenWidth * 0.78))
+    height: Math.round(Math.min(820, root.screenHeight * 0.78))
+    minimumWidth: Math.min(820, Math.round(root.screenWidth * 0.65))
+    minimumHeight: Math.min(560, Math.round(root.screenHeight * 0.65))
     title: "Gallery"
     color: Config.options?.appearance?.transparency?.enable
         ? Appearance.colors.colLayer0
@@ -182,8 +185,14 @@ ApplicationWindow {
         }
     }
 
-    Item {
+    ScreenFitScale {
         anchors.fill: parent
+        focus: true
+        screen: root.screen
+
+        Item {
+            id: gallerySurface
+            anchors.fill: parent
 
         ColumnLayout {
             anchors.fill: parent
@@ -745,7 +754,7 @@ ApplicationWindow {
             anchors.bottom: parent.bottom
             anchors.bottomMargin: galleryStore.viewerOpen ? 92 : 96
             z: 60
-            implicitWidth: Math.min(root.width - 48, snackRow.implicitWidth + 28)
+            implicitWidth: Math.min(gallerySurface.width - 48, snackRow.implicitWidth + 28)
             implicitHeight: 48
             radius: Appearance.rounding.normal
             color: Appearance.m3colors.m3inverseSurface
@@ -760,7 +769,7 @@ ApplicationWindow {
                     font.pixelSize: 14
                     color: Appearance.m3colors.m3inverseOnSurface
                     elide: Text.ElideRight
-                    Layout.maximumWidth: root.width - 160
+                    Layout.maximumWidth: gallerySurface.width - 160
                 }
 
                 RippleButton {
@@ -781,6 +790,7 @@ ApplicationWindow {
                     }
                 }
             }
+        }
         }
     }
 }

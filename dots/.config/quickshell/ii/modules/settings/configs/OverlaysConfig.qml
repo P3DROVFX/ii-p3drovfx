@@ -524,7 +524,7 @@ Item {
                             Config.options.galleryApp.openFloating = !isFloating;
                     }
                     StyledToolTip {
-                        text: Translation.tr("Toggle whether Gallery opens as a centered floating window (1240×780) or tiled.")
+                        text: Translation.tr("Toggle whether Gallery opens as a centered floating window or tiled.")
                     }
                 }
 
@@ -604,7 +604,7 @@ Item {
                             Config.options.fileManagerApp.openFloating = !isFloating;
                     }
                     StyledToolTip {
-                        text: Translation.tr("Toggle whether File Manager opens as a centered floating window (1440×860) or tiled.")
+                        text: Translation.tr("Toggle whether File Manager opens as a centered floating window or tiled.")
                     }
                 }
 
