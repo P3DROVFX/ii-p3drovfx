@@ -167,14 +167,15 @@ done
 # Default matches modules/common/Config.qml (`openFloating: true`).
 if [[ -z "$WINDOW_MODE" ]]; then
     CFG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/illogical-impulse/config.json"
-    IS_FLOAT="$(python3 - "$CFG_FILE" <<'PY' 2>/dev/null || echo "true"
-import json, os, sys
-cfg = sys.argv[1]
-if not os.path.isfile(cfg):
-    print("true")
-    raise SystemExit(0)
+    IS_FLOAT="true"
+    if [[ -f "$CFG_FILE" ]]; then
+        if command -v jq >/dev/null 2>&1; then
+            IS_FLOAT="$(jq -r 'if (.fileManagerApp | type) == "object" and (.fileManagerApp | has("openFloating")) then (if .fileManagerApp.openFloating then "true" else "false" end) else "true" end' "$CFG_FILE" 2>/dev/null || echo "true")"
+        else
+            IS_FLOAT="$(python3 - "$CFG_FILE" <<'PY' 2>/dev/null || echo "true"
+import json, sys
 try:
-    data = json.load(open(cfg, "r", encoding="utf-8"))
+    data = json.load(open(sys.argv[1], "r", encoding="utf-8"))
     fm = data.get("fileManagerApp")
     if isinstance(fm, dict) and "openFloating" in fm:
         print("true" if bool(fm["openFloating"]) else "false")
@@ -184,6 +185,8 @@ except Exception:
     print("true")
 PY
 )"
+        fi
+    fi
     if [[ "$IS_FLOAT" == "true" ]]; then
         WINDOW_MODE="floating"
     else
@@ -264,25 +267,24 @@ launch_new_instance() {
             rule_prefix="[tile]"
         fi
 
-        local lua_call plain_cmd
-        read -r -d '' lua_call < <(python3 - "$rule_prefix" "$INIT_PATH" "$SEL_ENV" "$DETAILS_ENV" "$ENTRY" "${EXTRA_ENV_ARGS[@]}" <<'PY'
-import shlex, sys
-rule, init_p, sel_p, det_p, entry = sys.argv[1:6]
-extra_env = sys.argv[6:]
-parts = ["env"] + extra_env
-if init_p:
-    parts.append("II_FM_INITIAL_PATH=" + init_p)
-if sel_p:
-    parts.append("II_FM_SELECT_PATH=" + sel_p)
-if det_p:
-    parts.append("II_FM_OPEN_DETAILS=" + det_p)
-parts.extend(["qs", "-p", entry])
-cmd = rule + " " + " ".join(shlex.quote(p) for p in parts)
-# Lua double-quoted string escaping
-lua_escaped = cmd.replace("\\", "\\\\").replace('"', '\\"')
-print(f'hl.dsp.exec_cmd("{lua_escaped}")', end="")
-PY
-        printf '\0') || true
+        local -a parts=("env")
+        if (( ${#EXTRA_ENV_ARGS[@]} > 0 )); then
+            parts+=("${EXTRA_ENV_ARGS[@]}")
+        fi
+        [[ -n "$INIT_PATH" ]] && parts+=("II_FM_INITIAL_PATH=$INIT_PATH")
+        [[ -n "$SEL_ENV" ]] && parts+=("II_FM_SELECT_PATH=$SEL_ENV")
+        [[ -n "$DETAILS_ENV" ]] && parts+=("II_FM_OPEN_DETAILS=$DETAILS_ENV")
+        parts+=("qs" "-p" "$ENTRY")
+
+        local plain_cmd="$rule_prefix"
+        local p
+        for p in "${parts[@]}"; do
+            plain_cmd+=" ${p@Q}"
+        done
+
+        local lua_escaped="${plain_cmd//\\/\\\\}"
+        lua_escaped="${lua_escaped//\"/\\\"}"
+        local lua_call="hl.dsp.exec_cmd(\"${lua_escaped}\")"
 
         # Try Hyprland Lua dispatcher first (used by this Hyprland Lua config)
         if hyprctl dispatch "$lua_call" 2>/dev/null | grep -qi '^ok'; then
@@ -290,21 +292,6 @@ PY
         fi
 
         # Fallback to standard non-Lua Hyprland `dispatch exec`
-        plain_cmd="$(python3 - "$rule_prefix" "$INIT_PATH" "$SEL_ENV" "$DETAILS_ENV" "$ENTRY" "${EXTRA_ENV_ARGS[@]}" <<'PY'
-import shlex, sys
-rule, init_p, sel_p, det_p, entry = sys.argv[1:6]
-extra_env = sys.argv[6:]
-parts = ["env"] + extra_env
-if init_p:
-    parts.append("II_FM_INITIAL_PATH=" + init_p)
-if sel_p:
-    parts.append("II_FM_SELECT_PATH=" + sel_p)
-if det_p:
-    parts.append("II_FM_OPEN_DETAILS=" + det_p)
-parts.extend(["qs", "-p", entry])
-print(rule + " " + " ".join(shlex.quote(p) for p in parts), end="")
-PY
-)"
         if hyprctl dispatch exec "$plain_cmd" 2>/dev/null | grep -qi '^ok'; then
             return 0
         fi

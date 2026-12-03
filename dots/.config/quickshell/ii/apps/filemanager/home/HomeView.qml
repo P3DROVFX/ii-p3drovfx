@@ -470,30 +470,113 @@ Item {
                             color: FileManagerStyle.colSurfaceContainer
                         }
 
-                        // Viewport-virtualized Block Content (0 RAM for off-screen bento cards)
+                        // Viewport-virtualized Block Content (URL-loaded & async: off-screen cards are never compiled at startup)
                         Loader {
                             id: blockContentLoader
                             anchors.fill: parent
+                            asynchronous: true
                             active: blockWrap.inViewport
-                            sourceComponent: {
-                                if (blockWrap.modelData === "hero") return compHero;
-                                if (blockWrap.modelData === "disks") return compDisks;
-                                if (blockWrap.modelData === "recent") return compRecent;
-                                if (blockWrap.modelData === "favorites") return compFavorites;
-                                if (blockWrap.modelData === "gallery") return compGallery;
-                                if (blockWrap.modelData === "phone") return compPhone;
-                                if (blockWrap.modelData === "memory") return compMemory;
-                                if (blockWrap.modelData === "types") return compTypes;
-                                if (blockWrap.modelData === "activity") return compActivity;
-                                if (blockWrap.modelData === "continue") return compContinue;
-                                if (blockWrap.modelData === "cleanup") return compCleanup;
-                                if (blockWrap.modelData === "quick") return compQuick;
-                                if (blockWrap.modelData === "cloud") return compCloud;
-                                if (blockWrap.modelData === "tags") return compTags;
-                                if (blockWrap.modelData === "clipboard") return compClipboard;
-                                if (blockWrap.modelData === "trash") return compTrash;
-                                return compContrib;
+                            property string _loadedId: ""
+
+                            function syncBlock(): void {
+                                if (!active) {
+                                    _loadedId = "";
+                                    return;
+                                }
+                                const id = blockWrap.modelData;
+                                if (id === _loadedId && item !== null)
+                                    return;
+                                _loadedId = id;
+                                if (id === "hero") {
+                                    setSource(Qt.resolvedUrl("HomeHeroBlock.qml"), {
+                                        store: root.store,
+                                        paneIndex: root.paneIndex
+                                    });
+                                } else if (id === "disks") {
+                                    setSource(Qt.resolvedUrl("HomeDisksBlock.qml"), {
+                                        store: root.store,
+                                        paneIndex: root.paneIndex
+                                    });
+                                } else if (id === "recent") {
+                                    setSource(Qt.resolvedUrl("HomeRecentBlock.qml"), {
+                                        store: root.store,
+                                        paneIndex: root.paneIndex
+                                    });
+                                } else if (id === "favorites") {
+                                    setSource(Qt.resolvedUrl("HomeFavoritesBlock.qml"), {
+                                        store: root.store,
+                                        paneIndex: root.paneIndex
+                                    });
+                                } else if (id === "gallery" || id === "phone" || id === "memory") {
+                                    setSource(Qt.resolvedUrl("HomeMediaBlocks.qml"), {
+                                        store: root.store,
+                                        paneIndex: root.paneIndex,
+                                        blockId: id,
+                                        blockSize: root.blockSizeOf(id),
+                                        mediaData: root.homeMedia
+                                    });
+                                } else if (id === "types" || id === "activity" || id === "continue" || id === "cleanup") {
+                                    setSource(Qt.resolvedUrl("HomeStorageBlocks.qml"), {
+                                        store: root.store,
+                                        paneIndex: root.paneIndex,
+                                        blockId: id,
+                                        insights: root.homeInsights
+                                    });
+                                } else if (id === "quick" || id === "cloud" || id === "tags" || id === "clipboard" || id === "trash") {
+                                    setSource(Qt.resolvedUrl("HomeUtilityBlocks.qml"), {
+                                        store: root.store,
+                                        paneIndex: root.paneIndex,
+                                        blockId: id,
+                                        utility: root.utilityInfo
+                                    });
+                                } else {
+                                    setSource(Qt.resolvedUrl("HomeContribBlock.qml"), {
+                                        store: root.store,
+                                        paneIndex: root.paneIndex,
+                                        contribData: root.contributions
+                                    });
+                                }
                             }
+
+                            onActiveChanged: syncBlock()
+                            Component.onCompleted: syncBlock()
+                        }
+
+                        Binding {
+                            target: blockContentLoader.item
+                            property: "paneIndex"
+                            value: root.paneIndex
+                            when: blockContentLoader.item !== null
+                        }
+                        Binding {
+                            target: blockContentLoader.item
+                            property: "blockSize"
+                            value: root.blockSizeOf(blockWrap.modelData)
+                            when: blockContentLoader.item !== null && (blockWrap.modelData === "gallery" || blockWrap.modelData === "phone" || blockWrap.modelData === "memory")
+                        }
+                        Binding {
+                            target: blockContentLoader.item
+                            property: "mediaData"
+                            value: root.homeMedia
+                            when: blockContentLoader.item !== null && (blockWrap.modelData === "gallery" || blockWrap.modelData === "phone" || blockWrap.modelData === "memory")
+                        }
+                        Binding {
+                            target: blockContentLoader.item
+                            property: "insights"
+                            value: root.homeInsights
+                            when: blockContentLoader.item !== null && (blockWrap.modelData === "types" || blockWrap.modelData === "activity" || blockWrap.modelData === "continue" || blockWrap.modelData === "cleanup")
+                        }
+                        Binding {
+                            target: blockContentLoader.item
+                            property: "utility"
+                            value: root.utilityInfo
+                            when: blockContentLoader.item !== null && (blockWrap.modelData === "quick" || blockWrap.modelData === "cloud" || blockWrap.modelData === "tags" || blockWrap.modelData === "clipboard" || blockWrap.modelData === "trash")
+                        }
+                        Binding {
+                            target: blockContentLoader.item
+                            property: "contribData"
+                            value: root.contributions
+                            when: blockContentLoader.item !== null && blockWrap.modelData === "contrib"
                         }
 
                         // Top-center Drag Handle (drag-to-reorder)
@@ -652,154 +735,6 @@ Item {
                     onClicked: root.store.setEditHome(true)
                 }
             }
-        }
-    }
-
-    Component {
-        id: compHero
-        HomeHeroBlock {
-            store: root.store
-            paneIndex: root.paneIndex
-        }
-    }
-    Component {
-        id: compDisks
-        HomeDisksBlock {
-            store: root.store
-            paneIndex: root.paneIndex
-        }
-    }
-    Component {
-        id: compRecent
-        HomeRecentBlock {
-            store: root.store
-            paneIndex: root.paneIndex
-        }
-    }
-    Component {
-        id: compFavorites
-        HomeFavoritesBlock {
-            store: root.store
-            paneIndex: root.paneIndex
-        }
-    }
-    Component {
-        id: compGallery
-        HomeMediaBlocks {
-            store: root.store
-            paneIndex: root.paneIndex
-            blockId: "gallery"
-            blockSize: root.blockSizeOf("gallery")
-            mediaData: root.homeMedia
-        }
-    }
-    Component {
-        id: compPhone
-        HomeMediaBlocks {
-            store: root.store
-            paneIndex: root.paneIndex
-            blockId: "phone"
-            blockSize: root.blockSizeOf("phone")
-            mediaData: root.homeMedia
-        }
-    }
-    Component {
-        id: compMemory
-        HomeMediaBlocks {
-            store: root.store
-            paneIndex: root.paneIndex
-            blockId: "memory"
-            blockSize: root.blockSizeOf("memory")
-            mediaData: root.homeMedia
-        }
-    }
-    Component {
-        id: compTypes
-        HomeStorageBlocks {
-            store: root.store
-            paneIndex: root.paneIndex
-            blockId: "types"
-            insights: root.homeInsights
-        }
-    }
-    Component {
-        id: compActivity
-        HomeStorageBlocks {
-            store: root.store
-            paneIndex: root.paneIndex
-            blockId: "activity"
-            insights: root.homeInsights
-        }
-    }
-    Component {
-        id: compContinue
-        HomeStorageBlocks {
-            store: root.store
-            paneIndex: root.paneIndex
-            blockId: "continue"
-            insights: root.homeInsights
-        }
-    }
-    Component {
-        id: compCleanup
-        HomeStorageBlocks {
-            store: root.store
-            paneIndex: root.paneIndex
-            blockId: "cleanup"
-            insights: root.homeInsights
-        }
-    }
-    Component {
-        id: compQuick
-        HomeUtilityBlocks {
-            store: root.store
-            paneIndex: root.paneIndex
-            blockId: "quick"
-            utility: root.utilityInfo
-        }
-    }
-    Component {
-        id: compCloud
-        HomeUtilityBlocks {
-            store: root.store
-            paneIndex: root.paneIndex
-            blockId: "cloud"
-            utility: root.utilityInfo
-        }
-    }
-    Component {
-        id: compTags
-        HomeUtilityBlocks {
-            store: root.store
-            paneIndex: root.paneIndex
-            blockId: "tags"
-            utility: root.utilityInfo
-        }
-    }
-    Component {
-        id: compClipboard
-        HomeUtilityBlocks {
-            store: root.store
-            paneIndex: root.paneIndex
-            blockId: "clipboard"
-            utility: root.utilityInfo
-        }
-    }
-    Component {
-        id: compTrash
-        HomeUtilityBlocks {
-            store: root.store
-            paneIndex: root.paneIndex
-            blockId: "trash"
-            utility: root.utilityInfo
-        }
-    }
-    Component {
-        id: compContrib
-        HomeContribBlock {
-            store: root.store
-            paneIndex: root.paneIndex
-            contribData: root.contributions
         }
     }
 }

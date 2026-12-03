@@ -302,80 +302,124 @@ M3ESideSheetSlot {
                         Loader {
                             id: activeViewLoader
                             width: parent.width
-                            sourceComponent: {
-                                if (root.contextMode === "workspaces" || root.contextMode === "rules" || root.contextMode === "games") return compHub;
-                                if (root.contextMode === "item") return compItem;
-                                if (root.contextMode === "multi") return compMulti;
-                                if (root.contextMode === "disk") return compDisk;
-                                if (root.contextMode === "home") return compHome;
-                                if (root.contextMode === "repos") return compRepo;
-                                return compFolder;
+                            property string _loadedMode: ""
+                            property string _activeMode: ""
+                            onLoaded: _activeMode = _loadedMode
+
+                            function syncView(): void {
+                                const m = root.contextMode;
+                                const key = (m === "workspaces" || m === "rules" || m === "games") ? "hub" : m;
+                                if (key === _loadedMode && item !== null)
+                                    return;
+                                _activeMode = "";
+                                _loadedMode = key;
+                                if (key === "hub") {
+                                    setSource(Qt.resolvedUrl("HubDetails.qml"), {
+                                        store: root.store,
+                                        hubKind: m
+                                    });
+                                } else if (key === "item") {
+                                    setSource(Qt.resolvedUrl("ItemDetails.qml"), {
+                                        store: root.store,
+                                        item: root.singleItem,
+                                        wide: root.wide,
+                                        inTrash: root.loc === "trash"
+                                    });
+                                } else if (key === "multi") {
+                                    setSource(Qt.resolvedUrl("MultiDetails.qml"), {
+                                        store: root.store,
+                                        items: root.selectedObjects
+                                    });
+                                } else if (key === "disk") {
+                                    setSource(Qt.resolvedUrl("DiskDetails.qml"), {
+                                        store: root.store,
+                                        diskRoot: root.currentDiskRoot
+                                    });
+                                } else if (key === "home") {
+                                    setSource(Qt.resolvedUrl("HomeDetails.qml"), {
+                                        store: root.store
+                                    });
+                                } else if (key === "repos") {
+                                    setSource(Qt.resolvedUrl("RepoDetails.qml"), {
+                                        store: root.store
+                                    });
+                                } else {
+                                    setSource(Qt.resolvedUrl("FolderCollectionDetails.qml"), {
+                                        store: root.store,
+                                        loc: root.loc,
+                                        items: root.activeItems
+                                    });
+                                }
                             }
+
+                            Component.onCompleted: syncView()
+                            Connections {
+                                target: root
+                                function onContextModeChanged() { activeViewLoader.syncView(); }
+                            }
+                        }
+
+                        Binding {
+                            target: activeViewLoader.item
+                            property: "hubKind"
+                            value: root.contextMode
+                            when: activeViewLoader.item !== null && activeViewLoader._activeMode === "hub"
+                        }
+                        Binding {
+                            target: activeViewLoader.item
+                            property: "item"
+                            value: root.singleItem
+                            when: activeViewLoader.item !== null && activeViewLoader._activeMode === "item"
+                        }
+                        Binding {
+                            target: activeViewLoader.item
+                            property: "wide"
+                            value: root.wide
+                            when: activeViewLoader.item !== null && activeViewLoader._activeMode === "item"
+                        }
+                        Binding {
+                            target: activeViewLoader.item
+                            property: "inTrash"
+                            value: root.loc === "trash"
+                            when: activeViewLoader.item !== null && activeViewLoader._activeMode === "item"
+                        }
+                        Binding {
+                            target: activeViewLoader.item
+                            property: "items"
+                            value: root.selectedObjects
+                            when: activeViewLoader.item !== null && activeViewLoader._activeMode === "multi"
+                        }
+                        Binding {
+                            target: activeViewLoader.item
+                            property: "diskRoot"
+                            value: root.currentDiskRoot
+                            when: activeViewLoader.item !== null && activeViewLoader._activeMode === "disk"
+                        }
+                        Binding {
+                            target: activeViewLoader.item
+                            property: "loc"
+                            value: root.loc
+                            when: activeViewLoader.item !== null && activeViewLoader._activeMode === "folder"
+                        }
+                        Binding {
+                            target: activeViewLoader.item
+                            property: "items"
+                            value: root.activeItems
+                            when: activeViewLoader.item !== null && activeViewLoader._activeMode === "folder"
+                        }
+                        Connections {
+                            target: activeViewLoader._activeMode === "item" ? activeViewLoader.item : null
+                            function onToggleWide() { root.wide = !root.wide; }
+                            function onTrashMutated() { root.trashMutated(); }
+                        }
+                        Connections {
+                            target: activeViewLoader._activeMode === "folder" ? activeViewLoader.item : null
+                            function onTrashMutated() { root.trashMutated(); }
                         }
                     }
                 }
             }
         }
     }
-    }
-
-    Component {
-        id: compItem
-        ItemDetails {
-            store: root.store
-            item: root.singleItem
-            wide: root.wide
-            inTrash: root.loc === "trash"
-            onToggleWide: root.wide = !root.wide
-            onTrashMutated: root.trashMutated()
-        }
-    }
-
-    Component {
-        id: compMulti
-        MultiDetails {
-            store: root.store
-            items: root.selectedObjects
-        }
-    }
-
-    Component {
-        id: compDisk
-        DiskDetails {
-            store: root.store
-            diskRoot: root.currentDiskRoot
-        }
-    }
-
-    Component {
-        id: compFolder
-        FolderCollectionDetails {
-            store: root.store
-            loc: root.loc
-            items: root.activeItems
-            onTrashMutated: root.trashMutated()
-        }
-    }
-
-    Component {
-        id: compHome
-        HomeDetails {
-            store: root.store
-        }
-    }
-
-    Component {
-        id: compRepo
-        RepoDetails {
-            store: root.store
-        }
-    }
-
-    Component {
-        id: compHub
-        HubDetails {
-            store: root.store
-            hubKind: root.contextMode
-        }
     }
 }

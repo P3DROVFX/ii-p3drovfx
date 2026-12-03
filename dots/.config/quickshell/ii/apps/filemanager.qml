@@ -20,7 +20,6 @@ import qs.modules.common.widgets
 import "./filemanager"
 import "./filemanager/chrome"
 import "./filemanager/views"
-import "./filemanager/details"
 
 ApplicationWindow {
     id: root
@@ -134,7 +133,15 @@ ApplicationWindow {
     Component.onCompleted: {
         TransferService.windowFocused = root.active;
         FileManagerService.loadRoots(null);
-        FileManagerService.loadRcloneRemotes(null);
+        deferredRcloneTimer.start();
+    }
+
+    Timer {
+        id: deferredRcloneTimer
+        interval: 350
+        repeat: false
+        running: false
+        onTriggered: FileManagerService.loadRcloneRemotes(null)
     }
 
     // Reclaim destroyed Loader subtrees and textures promptly after page/tab switches.
@@ -462,32 +469,88 @@ ApplicationWindow {
                             onTrashMutated: sidebar.refreshTrashCount()
                         }
 
-                        // Contextual Details Side Sheet (Phase 7 — lazily loaded; 0 RAM when hidden)
-                        DetailsPanel {
-                            id: detailsPanel
-                            visible: open || shouldMount || implicitWidth > 0
-                            store: root.fmStore
-                            onTrashMutated: sidebar.refreshTrashCount()
+                        // Contextual Details Side Sheet (URL-loaded & async; 0 compile cost before first frame)
+                        Loader {
+                            id: detailsPanelLoader
+                            asynchronous: true
+                            Layout.fillHeight: true
+                            readonly property bool wantOpen: root.fmStore.detailsVisible
+                            Layout.preferredWidth: item ? item.Layout.preferredWidth : (wantOpen ? FileManagerStyle.detailsWidthNormal : 0)
+                            Layout.leftMargin: item ? item.Layout.leftMargin : (wantOpen ? 0 : -FileManagerStyle.paneGap)
+                            active: wantOpen || (item !== null && (item.shouldMount || item.Layout.preferredWidth > 0))
+                            visible: active
+                            onActiveChanged: {
+                                if (active) {
+                                    setSource(Qt.resolvedUrl("./filemanager/details/DetailsPanel.qml"), { store: root.fmStore });
+                                } else {
+                                    source = "";
+                                }
+                            }
+                            Component.onCompleted: {
+                                if (active && !item)
+                                    Qt.callLater(() => {
+                                        if (detailsPanelLoader.active && !detailsPanelLoader.item)
+                                            detailsPanelLoader.setSource(Qt.resolvedUrl("./filemanager/details/DetailsPanel.qml"), { store: root.fmStore });
+                                    });
+                            }
+                            Connections {
+                                target: detailsPanelLoader.item
+                                function onTrashMutated() { sidebar.refreshTrashCount(); }
+                            }
                         }
 
-                        // Connect to Server Side Sheet (Phase 11.1 — SMB/SFTP/rclone; 0 RAM & 0 layout gap when closed)
-                        ConnectServerSheet {
-                            id: connectServerSheet
-                            visible: open || shouldMount || implicitWidth > 0
-                            store: root.fmStore
+                        // Connect to Server Side Sheet (URL-loaded on demand; 0 startup compile cost)
+                        Loader {
+                            id: connectServerLoader
+                            Layout.fillHeight: true
+                            readonly property bool wantOpen: !!root.fmStore.connectServerOpen
+                            Layout.preferredWidth: item ? item.Layout.preferredWidth : 0
+                            Layout.leftMargin: item ? item.Layout.leftMargin : -FileManagerStyle.paneGap
+                            active: wantOpen || (item !== null && (item.shouldMount || item.Layout.preferredWidth > 0))
+                            visible: active
+                            onActiveChanged: {
+                                if (active) {
+                                    setSource(Qt.resolvedUrl("./filemanager/chrome/ConnectServerSheet.qml"), { store: root.fmStore });
+                                } else {
+                                    source = "";
+                                }
+                            }
                         }
 
-                        // File Conflict Resolution Side Sheet (Phase 15 — 0 RAM when closed)
-                        ConflictSheet {
-                            id: conflictSheet
-                            visible: open || shouldMount || implicitWidth > 0
+                        // File Conflict Resolution Side Sheet (URL-loaded on demand; 0 startup compile cost)
+                        Loader {
+                            id: conflictSheetLoader
+                            Layout.fillHeight: true
+                            readonly property bool wantOpen: TransferService.pendingConflict !== null
+                            Layout.preferredWidth: item ? item.Layout.preferredWidth : 0
+                            Layout.leftMargin: item ? item.Layout.leftMargin : -FileManagerStyle.paneGap
+                            active: wantOpen || (item !== null && (item.shouldMount || item.Layout.preferredWidth > 0))
+                            visible: active
+                            onActiveChanged: {
+                                if (active) {
+                                    setSource(Qt.resolvedUrl("./filemanager/chrome/ConflictSheet.qml"));
+                                } else {
+                                    source = "";
+                                }
+                            }
                         }
 
-                        // Batch Rename Side Sheet (Phase 15 — 0 RAM when closed)
-                        BatchRenameSheet {
-                            id: batchRenameSheet
-                            visible: open || shouldMount || implicitWidth > 0
-                            store: root.fmStore
+                        // Batch Rename Side Sheet (URL-loaded on demand; 0 startup compile cost)
+                        Loader {
+                            id: batchRenameLoader
+                            Layout.fillHeight: true
+                            readonly property bool wantOpen: !!(root.fmStore.batchRenameOpen && (root.fmStore.batchRenameItems?.length ?? 0) >= 2)
+                            Layout.preferredWidth: item ? item.Layout.preferredWidth : 0
+                            Layout.leftMargin: item ? item.Layout.leftMargin : -FileManagerStyle.paneGap
+                            active: wantOpen || (item !== null && (item.shouldMount || item.Layout.preferredWidth > 0))
+                            visible: active
+                            onActiveChanged: {
+                                if (active) {
+                                    setSource(Qt.resolvedUrl("./filemanager/views/BatchRenameSheet.qml"), { store: root.fmStore });
+                                } else {
+                                    source = "";
+                                }
+                            }
                         }
                     }
                 }
@@ -638,17 +701,32 @@ ApplicationWindow {
                 }
             }
 
-            // Window-level overlays (0 RAM when closed via internal Loaders)
+            // Window-level overlays (URL-loaded on demand: 0 startup compile cost, 0 RAM when closed)
             Loader {
                 id: onboardingLoader
                 anchors.fill: parent
                 z: 8500
                 active: store.onboardingMode !== ""
-                onActiveChanged: if (!active) gcTimer.restart()
-                sourceComponent: FileManagerOnboarding {
-                    store: root.fmStore
-                    sidebarTarget: sidebar
-                    contentTarget: panesHost
+                onActiveChanged: {
+                    if (active) {
+                        setSource(Qt.resolvedUrl("./filemanager/chrome/FileManagerOnboarding.qml"), {
+                            store: root.fmStore,
+                            sidebarTarget: sidebar,
+                            contentTarget: panesHost
+                        });
+                    } else {
+                        source = "";
+                        gcTimer.restart();
+                    }
+                }
+                Component.onCompleted: {
+                    if (active && !item) {
+                        setSource(Qt.resolvedUrl("./filemanager/chrome/FileManagerOnboarding.qml"), {
+                            store: root.fmStore,
+                            sidebarTarget: sidebar,
+                            contentTarget: panesHost
+                        });
+                    }
                 }
             }
 
@@ -657,9 +735,15 @@ ApplicationWindow {
                 anchors.fill: parent
                 z: 8600
                 active: store.openWithOpen
-                onActiveChanged: if (!active) gcTimer.restart()
-                sourceComponent: OpenWithDialog {
-                    store: root.fmStore
+                onActiveChanged: {
+                    if (active) {
+                        setSource(Qt.resolvedUrl("./filemanager/chrome/OpenWithDialog.qml"), {
+                            store: root.fmStore
+                        });
+                    } else {
+                        source = "";
+                        gcTimer.restart();
+                    }
                 }
             }
 

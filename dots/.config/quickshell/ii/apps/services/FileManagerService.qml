@@ -325,7 +325,9 @@ Singleton {
     }
 
     // ── Native C++ accelerator state (UI rebuild button hooks into these) ─
-    property bool helperReady: false
+    // Optimistically prefer the native C++ binary on startup (<5ms vs ~150ms Python);
+    // every C++ invocation transparently falls back to fs_helper.py if exec fails.
+    property bool helperReady: true
     property bool helperChecked: false
     property bool helperCanBuild: false
     property bool helperBuilding: false
@@ -454,8 +456,11 @@ Singleton {
         root._pendingList = null;
         root._listCb = req.cb;
         listProc._seq = req.seq;
+        listProc._req = req;
         listProc._buf = "";
-        listProc.command = root.helperReady
+        const useCpp = (req.allowFallback !== false) && root.helperReady;
+        listProc._usedCpp = useCpp;
+        listProc.command = useCpp
             ? [root.helperBinPath].concat(req.args)
             : ["python3", root.helperPyPath].concat(req.args);
         listProc.running = true;
@@ -631,9 +636,12 @@ Singleton {
         root._pendingDu = null;
         duProc._seq = req.seq;
         duProc._path = req.path;
+        duProc._req = req;
         duProc._buf = "";
         const args = ["du", "--path", req.path, "--limit", String(req.limit)];
-        duProc.command = root.helperReady
+        const useCpp = (req.allowFallback !== false) && root.helperReady;
+        duProc._usedCpp = useCpp;
+        duProc.command = useCpp
             ? [root.helperBinPath].concat(args)
             : ["python3", root.helperPyPath].concat(args);
         duProc.running = true;
@@ -670,6 +678,8 @@ Singleton {
         root._mountCb = cb || null;
         mountProc._buf = "";
         const args = ["mount-device", "--device", String(device)];
+        mountProc._args = args;
+        mountProc._usedCpp = root.helperReady;
         mountProc.command = root.helperReady
             ? [root.helperBinPath].concat(args)
             : ["python3", root.helperPyPath].concat(args);
@@ -1723,11 +1733,15 @@ Singleton {
         id: listProc
         property string _buf: ""
         property int _seq: 0
+        property bool _usedCpp: false
+        property var _req: null
         stdout: StdioCollector {
             onStreamFinished: listProc._buf = text
         }
         onExited: (exitCode, exitStatus) => {
             const seq = listProc._seq;
+            const usedCpp = listProc._usedCpp;
+            const prevReq = listProc._req;
             const raw = listProc._buf.trim();
             listProc._buf = "";
             if (root._pendingList !== null) {
@@ -1741,6 +1755,12 @@ Singleton {
             if (raw.length > 0) {
                 try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
             }
+            if (usedCpp && prevReq && prevReq.allowFallback !== false && (parsed === null || (exitCode !== 0 && !parsed.error))) {
+                root.helperReady = false;
+                root.helperStatusChanged();
+                root._startList(Object.assign({}, prevReq, { allowFallback: false }));
+                return;
+            }
             const cb = root._listCb;
             root._listCb = null;
             if (cb) {
@@ -1753,6 +1773,8 @@ Singleton {
         property string _buf: ""
         property string _path: ""
         property int _seq: 0
+        property bool _usedCpp: false
+        property var _req: null
         stdout: StdioCollector {
             id: duStdout
             onStreamFinished: duProc._buf = text
@@ -1760,6 +1782,8 @@ Singleton {
         onExited: (exitCode, exitStatus) => {
             const seq = duProc._seq;
             const pth = duProc._path;
+            const usedCpp = duProc._usedCpp;
+            const prevReq = duProc._req;
             const raw = (duProc._buf || duStdout.text || "").trim();
             duProc._buf = "";
             if (root._pendingDu !== null) {
@@ -1772,6 +1796,12 @@ Singleton {
             let parsed = null;
             if (raw.length > 0) {
                 try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
+            }
+            if (usedCpp && prevReq && prevReq.allowFallback !== false && (parsed === null || (exitCode !== 0 && !parsed.error))) {
+                root.helperReady = false;
+                root.helperStatusChanged();
+                root._startDu(Object.assign({}, prevReq, { allowFallback: false }));
+                return;
             }
             if (parsed && parsed.ok && Array.isArray(parsed.items) && parsed.items.length > 0 && pth.length > 0) {
                 const nextCache = Object.assign({}, root._duCache);
@@ -1794,17 +1824,29 @@ Singleton {
     Process {
         id: mountProc
         property string _buf: ""
+        property bool _usedCpp: false
+        property var _args: []
         stdout: StdioCollector {
             onStreamFinished: mountProc._buf = text
         }
         onExited: (exitCode, exitStatus) => {
-            root._mountActive = false;
+            const usedCpp = mountProc._usedCpp;
+            const args = mountProc._args;
             const raw = mountProc._buf.trim();
             mountProc._buf = "";
             let parsed = null;
             if (raw.length > 0) {
                 try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
             }
+            if (usedCpp && Array.isArray(args) && args.length > 0 && (parsed === null || (exitCode !== 0 && !parsed.error))) {
+                root.helperReady = false;
+                root.helperStatusChanged();
+                mountProc._usedCpp = false;
+                mountProc.command = ["python3", root.helperPyPath].concat(args);
+                mountProc.running = true;
+                return;
+            }
+            root._mountActive = false;
             if (!parsed)
                 parsed = { ok: false, error: `Mount exited with code ${exitCode}` };
             if (parsed.ok)
@@ -1990,18 +2032,26 @@ Singleton {
     Process {
         id: mountMonitorProc
         command: ["gio", "mount", "-o"]
-        running: true
+        running: false
         stdout: SplitParser {
             onRead: line => {
-                if (line && line.trim().length > 0)
+                const t = String(line ?? "").trim();
+                // Ignore gio's startup banner ("Monitoring events. Press Ctrl+C to quit.")
+                if (t.length > 0 && !t.startsWith("Monitoring events"))
                     rootsRefreshDebounce.restart();
             }
         }
     }
 
-    function loadIiLinkPhones(): void {
+    property double _iiLinkPhonesLastAt: 0
+
+    function loadIiLinkPhones(force): void {
         if (root._iiLinkPhonesActive || iiLinkPhonesProc.running)
             return;
+        const now = Date.now();
+        if (!force && root._iiLinkMountDev.length === 0 && (now - root._iiLinkPhonesLastAt) < 2000)
+            return;
+        root._iiLinkPhonesLastAt = now;
         root._iiLinkPhonesActive = true;
         iiLinkPhonesProc._buf = "";
         iiLinkPhonesProc.command = ["qs", "-c", "ii", "ipc", "call", "iiLink", "phoneFilesStatus"];
@@ -2232,9 +2282,31 @@ Singleton {
         }
     }
 
+    Timer {
+        id: deferredStartupTimer
+        interval: 250
+        repeat: false
+        running: false
+        onTriggered: {
+            root.loadIiLinkPhones(false);
+            mountMonitorProc.running = true;
+        }
+    }
+
+    Timer {
+        id: deferredHelperCheckTimer
+        interval: 2500
+        repeat: false
+        running: false
+        onTriggered: {
+            if (!root.helperChecked)
+                root.checkHelper();
+        }
+    }
+
     Component.onCompleted: {
-        root.checkHelper();
-        root.loadIiLinkPhones();
+        deferredStartupTimer.start();
+        deferredHelperCheckTimer.start();
     }
 
     Component.onDestruction: {
