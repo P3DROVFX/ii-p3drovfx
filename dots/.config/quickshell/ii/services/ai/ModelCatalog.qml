@@ -27,6 +27,9 @@ QtObject {
     /** Capability records reported by the local Ollama daemon. Set by Ai. */
     property var ollamaModelNames: []
 
+    /** Model definitions discovered on the local llama.cpp server. Set by Ai. */
+    property var llamaCppRunningModels: []
+
     /** Keys accepted from a standalone `ai.customModels` entry. */
     readonly property var customModelKeys: ["name", "title", "icon", "description", "homepage", "endpoint", "model", "value", "requires_key", "key_id", "key_get_link", "key_get_description", "api_format", "extraParams", "modelProvider", "thinking", "thinkingKind", "thinkingAlwaysOn", "quirks", "attachments", "vision", "embeddings", "tools", "builtinSearch", "samplingParams", "maxTemperature", "contextWindow", "maxOutput", "promptPrice", "completionPrice", "promptPriceIsFree", "completionPriceIsFree", "capabilitySource"]
 
@@ -328,6 +331,24 @@ QtObject {
             ]
         },
         {
+            id: "llamacpp",
+            name: "llama.cpp",
+            materialIcon: "deployed_code",
+            description: Translation.tr("Local | Models served by your local llama-server"),
+            homepage: "https://github.com/ggml-org/llama.cpp",
+            endpoint: "http://127.0.0.1:8080/v1/chat/completions",
+            requires_key: false,
+            local: true,
+            capabilities: {
+                // llama-server can run tool-capable models, but /props does
+                // not say which. Off unless the user opts in.
+                tools: false,
+                contextWindow: 0,
+                maxOutput: 0
+            },
+            models: []
+        },
+        {
             id: "ollama",
             name: "Ollama",
             icon: "ollama-symbolic",
@@ -369,6 +390,8 @@ QtObject {
             let entries = (def.models ?? []).slice();
             if (def.id === "ollama")
                 entries = catalog.ollamaEntries;
+            else if (def.id === "llamacpp")
+                entries = catalog.llamaCppEntries;
             else if (def.id === "others")
                 entries = catalog.customEntries;
             if (extras[def.id])
@@ -465,6 +488,33 @@ QtObject {
             const collected = result[providerId] ?? [];
             collected.push(entry);
             result[providerId] = collected;
+        }
+        return result;
+    }
+
+    /** Discovered llama.cpp models, as model definitions. */
+    readonly property var llamaCppEntries: {
+        const running = catalog.llamaCppRunningModels ?? [];
+        const toolsAllowed = Config.options?.ai?.tools?.localModels ?? false;
+        const result = [];
+        for (let i = 0; i < running.length; i++) {
+            const discovered = typeof running[i] === "object" ? running[i] : { value: running[i] };
+            const modelName = String(discovered.value ?? "");
+            if (modelName.length === 0)
+                continue;
+            result.push({
+                value: modelName,
+                title: String(discovered.title ?? catalog.guessModelName(modelName)),
+                description: String(discovered.description ?? Translation.tr("Local llama.cpp model | %1").arg(modelName)),
+                homepage: String(discovered.homepage ?? "https://github.com/ggml-org/llama.cpp"),
+                endpoint: String(discovered.endpoint ?? "http://127.0.0.1:8080/v1/chat/completions"),
+                api_format: "openai",
+                tools: discovered.tools ?? toolsAllowed,
+                vision: discovered.vision ?? false,
+                attachments: discovered.vision ?? false,
+                contextWindow: Number(discovered.contextWindow ?? 0),
+                capabilitySource: discovered.capabilitySource ?? "detected"
+            });
         }
         return result;
     }
