@@ -4003,7 +4003,12 @@ Singleton {
         filesMount.dev = dev;
         filesMount.dir = dir;
         filesMount.open = open;
-        filesMount.environment = { IILINK_PW: String(m.password ?? "") };
+        // sshfs injects the password through a PTY it watches; the island's
+        // SSH_ASKPASS_REQUIRE=prefer would divert that prompt to the askpass card.
+        filesMount.environment = {
+            IILINK_PW: String(m.password ?? ""),
+            SSH_ASKPASS_REQUIRE: "never"
+        };
         filesMount.command = ["bash", "-c",
             'set -e; fusermount3 -uz -- "$1" 2>/dev/null || true; '
             + 'mkdir -p -m 700 -- "$1"; '
