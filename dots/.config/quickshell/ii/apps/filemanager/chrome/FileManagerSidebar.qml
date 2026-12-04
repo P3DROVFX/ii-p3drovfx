@@ -210,7 +210,8 @@ Item {
         if (row.unmountedDevice) {
             const dev = String(row.unmountedDevice);
             const lbl = String(row.label ?? dev);
-            root.store.showToast(Translation.tr("Mounting %1…").arg(lbl), "hard_drive", "", null);
+            const toastIcon = String(row.icon || "hard_drive");
+            root.store.showToast(Translation.tr("Mounting %1…").arg(lbl), toastIcon, "", null);
             FileManagerService.mountDevice(dev, res => {
                 if (res && res.ok && res.mount) {
                     root.store.navigate(String(res.mount));
@@ -395,19 +396,23 @@ Item {
                     else if (bat >= 20) batIcon = "battery_2_bar";
                     else batIcon = "battery_1_bar";
                 }
+                const isIiLink = String(r.iiLinkDev ?? "").length > 0;
                 out.push({
-                    key: r.iiLinkDev ? ("phone:" + r.iiLinkDev) : (isMounted ? r.mount : String(r.id ?? "")),
+                    key: isIiLink ? ("phone:" + r.iiLinkDev) : (isMounted ? r.mount : String(r.id ?? r.device ?? "")),
                     label: String(r.label ?? r.mount ?? "Phone"),
                     icon: String(r.icon ?? "smartphone"),
                     loc: isMounted ? String(r.mount) : "",
-                    iiLinkDev: isMounted ? "" : String(r.iiLinkDev ?? ""),
+                    iiLinkDev: (!isMounted && isIiLink) ? String(r.iiLinkDev) : "",
+                    unmountedDevice: (!isMounted && !isIiLink) ? String(r.device ?? r.uri ?? "") : "",
                     usageRatio: ratio,
                     usageColor: FileManagerStyle.colTertiary,
-                    trailingIcon: isMounted ? batIcon : "",
+                    trailingIcon: isMounted ? (isIiLink ? batIcon : "eject") : "",
                     trailingText: isMounted
-                        ? (bat >= 0 ? `${Math.round(bat)}%` : (ratio >= 0 ? `${Math.round(ratio * 100)}%` : ""))
+                        ? (isIiLink ? (bat >= 0 ? `${Math.round(bat)}%` : (ratio >= 0 ? `${Math.round(ratio * 100)}%` : "")) : "")
                         : (r.mounting ? Translation.tr("Connecting…") : Translation.tr("Mount")),
-                    trailingClickable: false
+                    trailingClickable: isMounted && !isIiLink,
+                    trailingTooltip: (isMounted && !isIiLink) ? Translation.tr("Eject") : "",
+                    ejectMount: (isMounted && !isIiLink) ? String(r.mount) : ""
                 });
             } else {
                 out.push({

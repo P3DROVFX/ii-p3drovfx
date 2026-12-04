@@ -297,13 +297,18 @@ Singleton {
             const it = items[i];
             if (!it || !it.path)
                 continue;
+            const p = String(it.path);
+            // Never bulk-download full photos/videos over single-threaded USB MTP/PTP/AFC links;
+            // it stalls gvfsd-mtp and makes subsequent folder opens hang.
+            if (p.indexOf("/gvfs/mtp:") >= 0 || p.indexOf("/gvfs/gphoto2:") >= 0 || p.indexOf("/gvfs/afc:") >= 0)
+                continue;
             const k = String(it.kind ?? "");
             if (k !== "image" && k !== "video")
                 continue;
-            if (root.thumbMap[it.path] || root._thumbInFlight[it.path])
+            if (root.thumbMap[p] || root._thumbInFlight[p])
                 continue;
-            root._thumbInFlight[it.path] = true;
-            batch.push({ path: String(it.path), kind: k });
+            root._thumbInFlight[p] = true;
+            batch.push({ path: p, kind: k });
         }
         if (batch.length === 0)
             return;

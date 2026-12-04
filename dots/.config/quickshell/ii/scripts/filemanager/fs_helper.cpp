@@ -375,7 +375,7 @@ static void append_item_json(std::string &out, const std::string &full_path, con
     std::string kind = kind_from_name(name, is_dir);
     std::string ext = is_dir ? "" : ext_of(name);
     for (char &c : ext) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    int child_count = 0;
+    int child_count = do_peek ? 0 : -1;
     std::vector<std::string> previews;
     if (is_dir && do_peek) peek_folder(full_path, show_hidden, child_count, previews);
 
@@ -504,6 +504,10 @@ static int cmd_list(const std::string &raw_path, bool show_hidden) {
         free_b  = static_cast<unsigned long long>(vfs.f_bavail) * vfs.f_frsize;
     }
 
+    // Skip per-subfolder opendir/readdir peeks on GVFS/MTP/SFTP FUSE mounts:
+    // each subfolder peek is a synchronous USB/network roundtrip (turns 15ms into 15+ seconds).
+    const bool is_remote = (path.find("/gvfs/") != std::string::npos || path.find("/ii-tools/") != std::string::npos);
+
     std::vector<std::string> entries;
     entries.reserve(128);
     struct dirent *ent;
@@ -518,7 +522,7 @@ static int cmd_list(const std::string &raw_path, bool show_hidden) {
         bool is_sym = S_ISLNK(lst.st_mode);
         bool stat_ok = is_sym ? (stat(full.c_str(), &st) == 0) : (st = lst, true);
         bool is_dir = stat_ok && S_ISDIR(st.st_mode);
-        entries.push_back(serialize_item(full, name, lst, stat_ok ? st : lst, is_dir, is_sym, show_hidden, true));
+        entries.push_back(serialize_item(full, name, lst, stat_ok ? st : lst, is_dir, is_sym, show_hidden, !is_remote));
     }
     closedir(d);
 
@@ -1311,7 +1315,56 @@ static std::string parse_gvfs_label_and_uri(const std::string &nm, std::string &
         uri_out = "sftp://" + (user.empty() ? "" : (user + "@")) + host + (port.empty() ? "" : (":" + port));
         return user.empty() ? host : (user + "@" + host);
     }
+    if (scheme == "mtp" || scheme == "gphoto2" || scheme == "afc") {
+        std::string host = params["host"];
+        if (!host.empty()) {
+            uri_out = scheme + "://" + host + "/";
+            std::string clean = url_decode(host);
+            for (char &c : clean) if (c == '_') c = ' ';
+            // Collapse leading duplicate vendor token (e.g. "SAMSUNG SAMSUNG Android ...")
+            size_t sp1 = clean.find(' ');
+            if (sp1 != std::string::npos) {
+                std::string first = clean.substr(0, sp1);
+                if (clean.size() > sp1 + 1 + first.size() &&
+                    clean.compare(sp1 + 1, first.size(), first) == 0 &&
+                    (clean.size() == sp1 + 1 + first.size() || clean[sp1 + 1 + first.size()] == ' ')) {
+                    clean = clean.substr(sp1 + 1);
+                }
+            }
+            return clean;
+        }
+    }
     return nm;
+}
+
+static std::string normalize_gvfs_uri(std::string u) {
+    while (!u.empty() && (u.back() == '/' || u.back() == '\r' || u.back() == '\n' || u.back() == ' '))
+        u.pop_back();
+    return u;
+}
+
+static std::string find_gvfs_mountpoint_for_uri(const std::string &uri) {
+    std::string target = normalize_gvfs_uri(uri);
+    if (target.empty()) return "";
+    std::string target_dec = url_decode(target);
+    std::string gvfs_dir = "/run/user/" + std::to_string(getuid()) + "/gvfs";
+    DIR *gd = opendir(gvfs_dir.c_str());
+    if (!gd) return "";
+    std::string found;
+    struct dirent *ent;
+    while ((ent = readdir(gd)) != nullptr) {
+        if (ent->d_name[0] == '.') continue;
+        std::string nm(ent->d_name);
+        std::string u;
+        parse_gvfs_label_and_uri(nm, u);
+        std::string u_norm = normalize_gvfs_uri(u);
+        if (!u_norm.empty() && (u_norm == target || url_decode(u_norm) == target_dec)) {
+            found = gvfs_dir + "/" + nm;
+            break;
+        }
+    }
+    closedir(gd);
+    return found;
 }
 
 static std::string fmt_storage_label(unsigned long long bytes) {
@@ -1553,7 +1606,61 @@ static int cmd_roots() {
         mounts.push_back({"dev:" + b.path, b.path, "", b.fstype, type, label, model, icon, "", b.size, 0, 0, removable, false, false});
     }
 
-    // 3. Inspect GVFS mounts (/run/user/$UID/gvfs) for MTP phones / SMB / SFTP / Google Drive
+    // 3. Inspect GVFS mounts (/run/user/$UID/gvfs) for MTP/AFC phones / PTP cameras / SMB / SFTP / Google Drive
+    // Also parse `gio mount -li` to get friendly names for mounted GVFS volumes and discover unmounted USB MTP/PTP/AFC devices.
+    struct GioVol {
+        std::string label;
+        std::string uri;
+        std::string scheme;
+        bool mounted = false;
+        bool can_mount = false;
+    };
+    std::vector<GioVol> gio_vols;
+    std::unordered_map<std::string, std::string> uri_to_label;
+    {
+        std::string gio_out, gio_err;
+        if (run_cmd_ex({"gio", "mount", "-li"}, "", gio_out, gio_err) == 0 && !gio_out.empty()) {
+            std::istringstream gss(gio_out);
+            std::string line;
+            bool in_vol = false;
+            GioVol cur;
+            auto flush_vol = [&]() {
+                if (!in_vol || cur.uri.empty()) return;
+                std::string norm = normalize_gvfs_uri(cur.uri);
+                if (!cur.label.empty()) uri_to_label[norm] = cur.label;
+                if (cur.scheme == "mtp" || cur.scheme == "gphoto2" || cur.scheme == "afc") {
+                    gio_vols.push_back(cur);
+                }
+            };
+            while (std::getline(gss, line)) {
+                size_t first = line.find_first_not_of(" \t");
+                if (first == std::string::npos) continue;
+                std::string trimmed = line.substr(first);
+                if (trimmed.rfind("Drive(", 0) == 0) {
+                    flush_vol();
+                    in_vol = false;
+                    cur = GioVol{};
+                } else if (trimmed.rfind("Volume(", 0) == 0) {
+                    flush_vol();
+                    in_vol = true;
+                    cur = GioVol{};
+                    auto col = trimmed.find("): ");
+                    if (col != std::string::npos) cur.label = trimmed.substr(col + 3);
+                } else if (in_vol && trimmed.rfind("Mount(", 0) == 0) {
+                    cur.mounted = true;
+                } else if (in_vol && trimmed.rfind("activation_root=", 0) == 0) {
+                    cur.uri = trimmed.substr(16);
+                    auto sep = cur.uri.find("://");
+                    if (sep != std::string::npos) cur.scheme = cur.uri.substr(0, sep);
+                } else if (in_vol && trimmed == "can_mount=1") {
+                    cur.can_mount = true;
+                }
+            }
+            flush_vol();
+        }
+    }
+
+    std::unordered_set<std::string> seen_gvfs_uris;
     std::string gvfs_dir = "/run/user/" + std::to_string(getuid()) + "/gvfs";
     DIR *gd = opendir(gvfs_dir.c_str());
     if (gd) {
@@ -1573,7 +1680,15 @@ static int cmd_roots() {
             std::string type = "network", icon = "lan", fs_label = "GVFS", uri;
             bool rem = false;
             std::string label = parse_gvfs_label_and_uri(nm, uri);
+            if (!uri.empty()) {
+                std::string norm = normalize_gvfs_uri(uri);
+                seen_gvfs_uris.insert(norm);
+                auto it = uri_to_label.find(norm);
+                if (it != uri_to_label.end() && !it->second.empty()) label = it->second;
+            }
             if (nm.rfind("mtp:", 0) == 0) { type = "phone"; icon = "smartphone"; fs_label = "MTP"; rem = true; }
+            else if (nm.rfind("afc:", 0) == 0) { type = "phone"; icon = "smartphone"; fs_label = "AFC"; rem = true; }
+            else if (nm.rfind("gphoto2:", 0) == 0) { type = "external"; icon = "photo_camera"; fs_label = "PTP"; rem = true; }
             else if (nm.rfind("google-drive:", 0) == 0) { type = "cloud"; icon = "cloud"; fs_label = "Cloud"; }
             else if (nm.rfind("smb-share:", 0) == 0) { fs_label = "SMB"; icon = "lan"; }
             else if (nm.rfind("sftp:", 0) == 0) {
@@ -1588,6 +1703,18 @@ static int cmd_roots() {
             mounts.push_back({mnt, nm, mnt, fs_label, type, label, nm, icon, uri, total, used, free_b, rem, true, true});
         }
         closedir(gd);
+    }
+
+    // 4. Add unmounted USB MTP / AFC / GPhoto2 devices discovered via `gio mount -li`
+    for (const auto &v : gio_vols) {
+        std::string norm = normalize_gvfs_uri(v.uri);
+        if (norm.empty() || seen_gvfs_uris.count(norm)) continue;
+        if (!v.can_mount && !v.mounted) continue;
+        std::string type = (v.scheme == "gphoto2") ? "external" : "phone";
+        std::string icon = (v.scheme == "gphoto2") ? "photo_camera" : "smartphone";
+        std::string fs_label = (v.scheme == "mtp") ? "MTP" : (v.scheme == "afc" ? "AFC" : "PTP");
+        std::string label = !v.label.empty() ? v.label : norm;
+        mounts.push_back({v.uri, v.uri, "", fs_label, type, label, label, icon, v.uri, 0, 0, 0, true, false, false});
     }
 
     std::cout << "{\"ok\":true,\"backend\":\"cpp\",\"roots\":[";
@@ -1685,6 +1812,30 @@ static std::string trim_error_msg(std::string s) {
 static int cmd_mount_device(const std::string &device) {
     if (device.empty()) {
         std::cout << "{\"ok\":false,\"error\":\"No device specified\"}\n";
+        return 1;
+    }
+
+    // GVFS URI (e.g. mtp://..., gphoto2://..., afc://...)
+    if (device.find("://") != std::string::npos) {
+        std::string existing_gvfs = find_gvfs_mountpoint_for_uri(device);
+        if (!existing_gvfs.empty()) {
+            std::cout << "{\"ok\":true,\"backend\":\"cpp\",\"mount\":" << jstr(existing_gvfs) << ",\"alreadyMounted\":true}\n";
+            return 0;
+        }
+        std::string out, err;
+        int rc = run_cmd_ex({"gio", "mount", device}, "", out, err);
+        std::string mnt = find_gvfs_mountpoint_for_uri(device);
+        for (int i = 0; mnt.empty() && i < 15; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            mnt = find_gvfs_mountpoint_for_uri(device);
+        }
+        if (!mnt.empty()) {
+            std::cout << "{\"ok\":true,\"backend\":\"cpp\",\"mount\":" << jstr(mnt) << "}\n";
+            return 0;
+        }
+        std::string detail = trim_error_msg(err);
+        if (detail.empty()) detail = (rc == 0) ? "Mounted, but GVFS path did not appear" : ("Failed to mount " + device);
+        std::cout << "{\"ok\":false,\"error\":" << jstr(detail) << "}\n";
         return 1;
     }
 

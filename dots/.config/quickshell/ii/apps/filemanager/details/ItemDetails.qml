@@ -198,7 +198,7 @@ ColumnLayout {
     readonly property var infoRowsModel: {
         const rows = [];
         const sz = root.isDir
-            ? `${root.folderTotalBytes >= 0 ? Fmt.fmtSize(root.folderTotalBytes) : "…"} · ${Number(root.item?.childCount ?? root.folderChildren.length)} ${Translation.tr("items")}`
+            ? `${root.folderTotalBytes >= 0 ? Fmt.fmtSize(root.folderTotalBytes) : "…"} · ${Number(root.item?.childCount ?? -1) >= 0 ? Number(root.item.childCount) : root.folderChildren.length} ${Translation.tr("items")}`
             : Fmt.fmtSize(root.item?.size ?? 0);
         rows.push({ icon: "straighten", label: Translation.tr("Size"), value: sz });
         rows.push({

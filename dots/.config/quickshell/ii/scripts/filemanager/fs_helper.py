@@ -183,7 +183,7 @@ def serialize_item(full_path: str, name: str, lst: os.stat_result, st: os.stat_r
         "ext": "" if is_dir else ext_of(name).upper(),
     }
     if is_dir:
-        c, prev = peek_folder(full_path, show_hidden) if do_peek else (0, [])
+        c, prev = peek_folder(full_path, show_hidden) if do_peek else (-1, [])
         item["childCount"] = c
         item["previews"] = prev
     return item
@@ -262,6 +262,7 @@ def cmd_list(args: argparse.Namespace) -> int:
     except OSError:
         pass
 
+    is_remote = "/gvfs/" in path or "/ii-tools/" in path
     items = []
     try:
         with os.scandir(path) as it:
@@ -279,7 +280,7 @@ def cmd_list(args: argparse.Namespace) -> int:
                 except OSError:
                     st = lst
                 is_dir = stat.S_ISDIR(st.st_mode)
-                items.append(serialize_item(entry.path, name, lst, st, is_dir, is_sym, show_hidden, True))
+                items.append(serialize_item(entry.path, name, lst, st, is_dir, is_sym, show_hidden, not is_remote))
     except OSError as exc:
         return emit({"ok": False, "error": str(exc)}, 1)
 
@@ -540,6 +541,51 @@ def cmd_roots(_args: argparse.Namespace) -> int:
             "uri": "", "mounted": False, "removable": rem, "ejectable": False,
         })
 
+    # Parse `gio mount -li` to get friendly names for mounted GVFS volumes and discover unmounted MTP/PTP/AFC devices.
+    gio_vols: list[dict[str, Any]] = []
+    uri_to_label: dict[str, str] = {}
+    try:
+        res = subprocess.run(["gio", "mount", "-li"], capture_output=True, text=True, timeout=5)
+        if res.returncode == 0 and res.stdout:
+            in_vol = False
+            cur: dict[str, Any] = {}
+            def _flush_vol() -> None:
+                if not in_vol or not cur.get("uri"):
+                    return
+                norm = cur["uri"].rstrip("/")
+                if cur.get("label"):
+                    uri_to_label[norm] = cur["label"]
+                if cur.get("scheme") in ("mtp", "gphoto2", "afc"):
+                    gio_vols.append(dict(cur))
+            for raw_line in res.stdout.splitlines():
+                trimmed = raw_line.strip()
+                if not trimmed:
+                    continue
+                if trimmed.startswith("Drive("):
+                    _flush_vol()
+                    in_vol = False
+                    cur = {}
+                elif trimmed.startswith("Volume("):
+                    _flush_vol()
+                    in_vol = True
+                    cur = {"label": "", "uri": "", "scheme": "", "mounted": False, "can_mount": False}
+                    idx = trimmed.find("): ")
+                    if idx >= 0:
+                        cur["label"] = trimmed[idx + 3:]
+                elif in_vol and trimmed.startswith("Mount("):
+                    cur["mounted"] = True
+                elif in_vol and trimmed.startswith("activation_root="):
+                    u = trimmed[len("activation_root="):]
+                    cur["uri"] = u
+                    if "://" in u:
+                        cur["scheme"] = u.split("://", 1)[0]
+                elif in_vol and trimmed == "can_mount=1":
+                    cur["can_mount"] = True
+            _flush_vol()
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+    seen_gvfs_uris: set[str] = set()
     gvfs_dir = f"/run/user/{os.getuid()}/gvfs"
     if os.path.isdir(gvfs_dir):
         try:
@@ -559,8 +605,22 @@ def cmd_roots(_args: argparse.Namespace) -> int:
                 except OSError:
                     pass
                 rtype, icon, fs_label, rem = "network", "lan", "GVFS", False
+                uri = ""
+                label = nm
+                if ":" in nm:
+                    scheme, rest = nm.split(":", 1)
+                    params = dict(p.split("=", 1) for p in rest.split(",") if "=" in p)
+                    if scheme in ("mtp", "gphoto2", "afc") and params.get("host"):
+                        uri = f"{scheme}://{params['host']}/"
+                        norm = uri.rstrip("/")
+                        seen_gvfs_uris.add(norm)
+                        label = uri_to_label.get(norm) or params["host"].replace("_", " ")
                 if nm.startswith("mtp:"):
                     rtype, icon, fs_label, rem = "phone", "smartphone", "MTP", True
+                elif nm.startswith("afc:"):
+                    rtype, icon, fs_label, rem = "phone", "smartphone", "AFC", True
+                elif nm.startswith("gphoto2:"):
+                    rtype, icon, fs_label, rem = "external", "photo_camera", "PTP", True
                 elif nm.startswith("google-drive:"):
                     rtype, icon, fs_label = "cloud", "cloud", "Cloud"
                 elif nm.startswith("smb-share:"):
@@ -568,12 +628,29 @@ def cmd_roots(_args: argparse.Namespace) -> int:
                 elif nm.startswith("sftp:"):
                     fs_label = "SFTP"
                 roots.append({
-                    "id": mnt, "type": rtype, "label": nm, "model": nm, "device": nm, "icon": icon,
+                    "id": mnt, "type": rtype, "label": label, "model": nm, "device": nm, "icon": icon,
                     "total": total, "used": used, "free": free_b, "fs": fs_label, "mount": mnt,
-                    "uri": "", "mounted": True, "removable": rem, "ejectable": True,
+                    "uri": uri, "mounted": True, "removable": rem, "ejectable": True,
                 })
         except OSError:
             pass
+
+    for v in gio_vols:
+        norm = v["uri"].rstrip("/")
+        if not norm or norm in seen_gvfs_uris:
+            continue
+        if not v["can_mount"] and not v["mounted"]:
+            continue
+        scheme = v["scheme"]
+        rtype = "external" if scheme == "gphoto2" else "phone"
+        icon = "photo_camera" if scheme == "gphoto2" else "smartphone"
+        fs_label = "MTP" if scheme == "mtp" else ("AFC" if scheme == "afc" else "PTP")
+        lbl = v["label"] or norm
+        roots.append({
+            "id": v["uri"], "type": rtype, "label": lbl, "model": lbl, "device": v["uri"], "icon": icon,
+            "total": 0, "used": 0, "free": 0, "fs": fs_label, "mount": "",
+            "uri": v["uri"], "mounted": False, "removable": True, "ejectable": False,
+        })
     return emit({"ok": True, "backend": "python", "roots": roots})
 
 
@@ -611,10 +688,51 @@ def _find_mountpoint_for_device(device: str) -> str:
     return ""
 
 
+def _find_gvfs_mountpoint_for_uri(uri: str) -> str:
+    target = uri.rstrip("/")
+    if not target:
+        return ""
+    gvfs_dir = f"/run/user/{os.getuid()}/gvfs"
+    if not os.path.isdir(gvfs_dir):
+        return ""
+    try:
+        for nm in os.listdir(gvfs_dir):
+            if nm.startswith(".") or ":" not in nm:
+                continue
+            scheme, rest = nm.split(":", 1)
+            params = dict(p.split("=", 1) for p in rest.split(",") if "=" in p)
+            if scheme in ("mtp", "gphoto2", "afc") and params.get("host"):
+                cand = f"{scheme}://{params['host']}".rstrip("/")
+                if cand == target:
+                    return os.path.join(gvfs_dir, nm)
+    except OSError:
+        pass
+    return ""
+
+
 def cmd_mount_device(args: argparse.Namespace) -> int:
     device = (args.device or "").strip()
     if not device:
         return emit({"ok": False, "error": "No device specified"}, 1)
+
+    if "://" in device:
+        existing_gvfs = _find_gvfs_mountpoint_for_uri(device)
+        if existing_gvfs:
+            return emit({"ok": True, "backend": "python", "mount": existing_gvfs, "alreadyMounted": True})
+        try:
+            res = subprocess.run(["gio", "mount", device], capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.SubprocessError) as exc:
+            return emit({"ok": False, "error": str(exc)}, 1)
+        mnt = _find_gvfs_mountpoint_for_uri(device)
+        for _ in range(15):
+            if mnt:
+                break
+            time.sleep(0.1)
+            mnt = _find_gvfs_mountpoint_for_uri(device)
+        if mnt:
+            return emit({"ok": True, "backend": "python", "mount": mnt})
+        err_txt = " ".join((res.stderr or "").strip().splitlines())
+        return emit({"ok": False, "error": err_txt or f"Failed to mount {device}"}, 1)
 
     existing = _find_mountpoint_for_device(device)
     if existing:

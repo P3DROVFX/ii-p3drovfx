@@ -309,7 +309,7 @@ Item {
                         text: root.subText.length > 0
                             ? root.subText
                             : (root.isDir
-                                ? `${root.childCount} ${root.childCount === 1 ? Translation.tr("item") : Translation.tr("items")}`
+                                ? (root.childCount >= 0 ? `${root.childCount} ${root.childCount === 1 ? Translation.tr("item") : Translation.tr("items")}` : Translation.tr("Folder"))
                                 : Fmt.kindInfo(root.item?.kind).label)
                         font.family: FileManagerStyle.fontMain
                         font.pixelSize: 11
@@ -383,7 +383,7 @@ Item {
                 verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideRight
                 text: root.isDir
-                    ? `${root.childCount} ${root.childCount === 1 ? "item" : "items"}`
+                    ? (root.childCount >= 0 ? `${root.childCount} ${root.childCount === 1 ? "item" : "items"}` : "—")
                     : Fmt.fmtSize(root.item?.size ?? 0)
                 font.family: FileManagerStyle.fontMain
                 font.pixelSize: 13
