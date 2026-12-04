@@ -24,6 +24,7 @@ StyledFlickable {
 
     readonly property var repos: GitService.repos ?? []
     readonly property var identity: GitService.identity ?? ({})
+    readonly property bool isInitialLoading: GitService.loading && root.repos.length === 0 && (root.store?.trackedRepos?.length ?? 0) > 0
 
     readonly property int totalUnpushed: {
         let s = 0;
@@ -290,9 +291,120 @@ StyledFlickable {
             }
         }
 
+        // ── Loading state (when tracked repos exist and git_helper is still scanning) ─
+        Rectangle {
+            visible: root.isInitialLoading
+            Layout.fillWidth: true
+            Layout.topMargin: 24
+            implicitHeight: 180
+            radius: 28
+            color: FileManagerStyle.colSurfaceContainer
+
+            ColumnLayout {
+                anchors.centerIn: parent
+                spacing: 12
+
+                MaterialSymbol {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: "sync"
+                    iconSize: 32
+                    color: FileManagerStyle.colPrimary
+                }
+
+                StyledText {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: Translation.tr("Scanning repositories…")
+                    font.pixelSize: 15
+                    font.weight: Font.Bold
+                    font.variableAxes: FileManagerStyle.axesRound
+                    color: FileManagerStyle.colOnSurface
+                }
+            }
+        }
+
+        // ── Empty state (no tracked repositories yet) ───────────────────
+        Rectangle {
+            visible: !root.isInitialLoading && root.repos.length === 0
+            Layout.fillWidth: true
+            Layout.topMargin: 24
+            implicitHeight: emptyCol.implicitHeight + 56
+            radius: 28
+            color: FileManagerStyle.colSurfaceContainer
+
+            ColumnLayout {
+                id: emptyCol
+                anchors.centerIn: parent
+                width: Math.min(parent.width - 48, 460)
+                spacing: 12
+
+                MaterialShapeWrappedMaterialSymbol {
+                    Layout.alignment: Qt.AlignHCenter
+                    shape: MaterialShape.Shape.Clover4Leaf
+                    text: "commit"
+                    iconSize: 32
+                    padding: 18
+                    color: FileManagerStyle.colPrimaryContainer
+                    colSymbol: FileManagerStyle.colOnPrimaryContainer
+                }
+
+                StyledText {
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    text: Translation.tr("No repositories tracked yet")
+                    font.family: FileManagerStyle.fontTitle
+                    font.pixelSize: 22
+                    font.weight: Font.Bold
+                    font.variableAxes: FileManagerStyle.axesDisplay
+                    color: FileManagerStyle.colOnSurface
+                }
+
+                StyledText {
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    text: Translation.tr("Track any local folder to inspect commits, branches, staged changes, and GitHub pull requests right inside Files.")
+                    font.pixelSize: 13
+                    color: FileManagerStyle.colOnSurfaceVariant
+                }
+
+                RowLayout {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.topMargin: 8
+                    spacing: 10
+
+                    RippleButtonWithIcon {
+                        implicitHeight: 44
+                        buttonRadius: 22
+                        horizontalPadding: 20
+                        colBackground: FileManagerStyle.colPrimary
+                        colBackgroundHover: FileManagerStyle.colPrimaryHover
+                        materialIcon: "add_link"
+                        mainText: Translation.tr("Track a project")
+                        onClicked: root.openRegister()
+                    }
+
+                    RippleButtonWithIcon {
+                        visible: !root.identity.ghLoggedIn && String(root.identity.ghStatus || "").indexOf("not installed") < 0
+                        implicitHeight: 44
+                        buttonRadius: 22
+                        horizontalPadding: 16
+                        colBackground: FileManagerStyle.colSecondaryContainer
+                        colBackgroundHover: FileManagerStyle.colSecondaryContainerHover
+                        materialIcon: "terminal"
+                        mainText: Translation.tr("Sign in with gh")
+                        onClicked: {
+                            FileManagerService.openInTerminal(FileManagerService.homeDir || "/home");
+                            root.store.showToast(Translation.tr("Run `gh auth login` in the terminal, then reopen Repositories"), "terminal", "", null);
+                        }
+                    }
+                }
+            }
+        }
+
         // ── RepoCard Grid ───────────────────────────────────────────────
         GridLayout {
             id: repoGrid
+            visible: root.repos.length > 0
             Layout.fillWidth: true
             Layout.topMargin: 24
             columns: root.width < 660 ? 1 : 2

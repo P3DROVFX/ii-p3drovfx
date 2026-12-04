@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import Quickshell.Widgets
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -65,7 +66,7 @@ Item {
             id: paneRepeater
             model: root.split ? 2 : 1
 
-            delegate: Rectangle {
+            delegate: ClippingRectangle {
                 id: paneBox
                 required property int index
 
@@ -99,14 +100,6 @@ Item {
                 Layout.fillHeight: true
                 radius: FileManagerStyle.radiusPane
                 color: FileManagerStyle.colSurfaceLow
-                clip: true
-
-                CornerCutouts {
-                    anchors.fill: parent
-                    radius: FileManagerStyle.radiusPane
-                    color: FileManagerStyle.colSurface
-                    z: 50
-                }
 
                 function updateDropHover(winX: real, winY: real): var {
                     if (!paneBox.isFolderPage || !pageLoader.item || !pageLoader.item.updateDropHover)
@@ -257,10 +250,14 @@ Item {
                                 if (paneBox.isActive && _activeKind === "folder" && item && item.forceActiveFocus)
                                     item.forceActiveFocus();
                             }
+                            onStatusChanged: {
+                                if (status === Loader.Error)
+                                    console.warn("[FileManager] Failed to load pane view:", _loadedKind, source);
+                            }
 
                             function syncPage(): void {
                                 const kind = paneBox.pageKind;
-                                if (kind === _loadedKind && item !== null)
+                                if (kind === _loadedKind && (item !== null || status === Loader.Loading))
                                     return;
                                 _activeKind = "";
                                 _loadedKind = kind;
@@ -330,6 +327,45 @@ Item {
                             Connections {
                                 target: paneBox
                                 function onPageKindChanged() { pageLoader.syncPage(); }
+                            }
+                        }
+
+                        // Fallback error state so a view load failure never renders a silent blank pane
+                        ColumnLayout {
+                            visible: pageLoader.status === Loader.Error
+                            anchors.centerIn: parent
+                            width: Math.min(parent.width - 48, 360)
+                            spacing: 10
+
+                            MaterialSymbol {
+                                Layout.alignment: Qt.AlignHCenter
+                                text: "error_outline"
+                                iconSize: 36
+                                color: FileManagerStyle.colError
+                            }
+
+                            StyledText {
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignHCenter
+                                text: Translation.tr("Could not load this view")
+                                font.pixelSize: 16
+                                font.weight: Font.Bold
+                                color: FileManagerStyle.colOnSurface
+                            }
+
+                            RippleButtonWithIcon {
+                                Layout.alignment: Qt.AlignHCenter
+                                implicitHeight: 40
+                                buttonRadius: 20
+                                horizontalPadding: 18
+                                colBackground: FileManagerStyle.colSecondaryContainer
+                                colBackgroundHover: FileManagerStyle.colSecondaryContainerHover
+                                materialIcon: "refresh"
+                                mainText: Translation.tr("Retry")
+                                onClicked: {
+                                    pageLoader._loadedKind = "";
+                                    pageLoader.syncPage();
+                                }
                             }
                         }
 

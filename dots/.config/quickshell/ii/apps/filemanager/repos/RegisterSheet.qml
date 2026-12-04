@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Dialogs
+import Quickshell.Io
 import Quickshell.Widgets
 import qs.services
 import qs.modules.common
@@ -53,17 +53,59 @@ Rectangle {
         if (clean.indexOf("ml") >= 0 || clean.indexOf("python") >= 0)
             root.gitignoreTemplate = "Python";
     }
-    FolderDialog {
-        id: folderPicker
-        title: Translation.tr("Select a project folder")
-        onAccepted: {
-            const raw = String(selectedFolder || "");
-            const cleanPath = raw.replace(/^file:\/\//, "");
-            if (!cleanPath) return;
-            const name = cleanPath.replace(/\/+$/, "").split("/").pop() || "project";
-            root.selectedFolder = cleanPath;
-            root.selectedHasGit = false;
-            root.repoName = name.replace(/\s+/g, "-").toLowerCase();
+    function _applyPickedFolder(rawPath: string): void {
+        const cleanPath = String(rawPath || "").trim().replace(/^file:\/\//, "");
+        if (!cleanPath) return;
+        const name = cleanPath.replace(/\/+$/, "").split("/").pop() || "project";
+        root.selectedFolder = cleanPath;
+        root.selectedHasGit = false;
+        root.repoName = name.replace(/\s+/g, "-").toLowerCase();
+    }
+
+    property var _folderDialogObj: null
+
+    function openFolderPicker(): void {
+        // Lazy-load QtQuick.Dialogs so missing qt6-dialogs plugins never break ReposView compilation.
+        if (!root._folderDialogObj) {
+            try {
+                root._folderDialogObj = Qt.createQmlObject(
+                    'import QtQuick.Dialogs; FolderDialog {}',
+                    root,
+                    "RegisterSheetFolderDialog"
+                );
+                root._folderDialogObj.title = Translation.tr("Select a project folder");
+                root._folderDialogObj.accepted.connect(() => {
+                    root._applyPickedFolder(String(root._folderDialogObj.selectedFolder || ""));
+                });
+            } catch (_e) {
+                root._folderDialogObj = null;
+            }
+        }
+        if (root._folderDialogObj) {
+            root._folderDialogObj.open();
+            return;
+        }
+        if (!fallbackPickerProc.running) {
+            fallbackPickerProc._buf = "";
+            fallbackPickerProc.running = true;
+        }
+    }
+
+    Process {
+        id: fallbackPickerProc
+        property string _buf: ""
+        command: [
+            "sh", "-c",
+            "if command -v zenity >/dev/null 2>&1; then zenity --file-selection --directory --title='Select a project folder'; " +
+            "elif command -v kdialog >/dev/null 2>&1; then kdialog --getexistingdirectory \"$HOME\"; fi"
+        ]
+        stdout: SplitParser {
+            splitMarker: ""
+            onRead: data => { fallbackPickerProc._buf += data; }
+        }
+        onExited: (code, _status) => {
+            if (code === 0 && fallbackPickerProc._buf.trim().length > 0)
+                root._applyPickedFolder(fallbackPickerProc._buf.trim());
         }
     }
 
@@ -490,7 +532,7 @@ Rectangle {
                 padding: 0
                 colBackground: FileManagerStyle.colSurfaceHighest
                 colBackgroundHover: FileManagerStyle.colLayer2Hover
-                onClicked: folderPicker.open()
+                onClicked: root.openFolderPicker()
 
                 contentItem: Item {
                     anchors.fill: parent

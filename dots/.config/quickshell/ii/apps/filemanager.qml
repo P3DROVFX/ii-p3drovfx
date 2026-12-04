@@ -32,28 +32,48 @@ ApplicationWindow {
     readonly property real maxFitHeight: Math.round(root.screenHeight * 0.85)
 
     visible: true
-    // Adaptive screen-relative footprint (matches Cheatsheet/Clock), clamped to the active monitor
-    // so saved geometry from a larger display never overflows a smaller screen.
-    width: Math.min(root.maxFitWidth, store.windowWidth >= root.minimumWidth ? store.windowWidth : root.defaultWidth)
-    height: Math.min(root.maxFitHeight, store.windowHeight >= root.minimumHeight ? store.windowHeight : root.defaultHeight)
+    // Initial screen-relative footprint; saved geometry is applied once on prefsLoaded so
+    // Hyprland fullscreen / tiling resizes are never snapped back by a reactive width/height binding.
+    width: root.defaultWidth
+    height: root.defaultHeight
     minimumWidth: Math.min(880, Math.round(root.screenWidth * 0.65))
     minimumHeight: Math.min(560, Math.round(root.screenHeight * 0.65))
     title: "File Manager"
     color: FileManagerStyle.colSurface
 
-    onWidthChanged: geomDebounce.restart()
-    onHeightChanged: geomDebounce.restart()
+    property bool _initialGeomApplied: false
+    readonly property bool _isMaximizedOrFullscreen:
+        root.visibility === Window.FullScreen || root.visibility === Window.Maximized
+
+    function _applyInitialGeometry(): void {
+        if (root._initialGeomApplied)
+            return;
+        root._initialGeomApplied = true;
+        if (root._isMaximizedOrFullscreen)
+            return;
+        if (store.windowWidth >= root.minimumWidth)
+            root.width = Math.min(root.maxFitWidth, store.windowWidth);
+        if (store.windowHeight >= root.minimumHeight)
+            root.height = Math.min(root.maxFitHeight, store.windowHeight);
+    }
+
+    onWidthChanged: if (!root._isMaximizedOrFullscreen) geomDebounce.restart()
+    onHeightChanged: if (!root._isMaximizedOrFullscreen) geomDebounce.restart()
 
     Timer {
         id: geomDebounce
         interval: 400
         repeat: false
-        onTriggered: store.saveWindowGeometry(Math.round(root.width), Math.round(root.height))
+        onTriggered: {
+            if (!root._isMaximizedOrFullscreen)
+                store.saveWindowGeometry(Math.round(root.width), Math.round(root.height));
+        }
     }
 
     onClosing: {
         store.captureOpenTabs();
-        store.saveWindowGeometry(Math.round(root.width), Math.round(root.height));
+        if (!root._isMaximizedOrFullscreen)
+            store.saveWindowGeometry(Math.round(root.width), Math.round(root.height));
         store.savePrefs();
         TransferService.shutdown();
         GitService.shutdown();
@@ -104,6 +124,7 @@ ApplicationWindow {
 
     FileManagerStore {
         id: store
+        onPrefsLoadedChanged: if (prefsLoaded) root._applyInitialGeometry()
         onNavigationChanged: {
             gcTimer.restart();
             Qt.callLater(() => {
@@ -212,7 +233,8 @@ ApplicationWindow {
 
         function quit(): void {
             store.captureOpenTabs();
-            store.saveWindowGeometry(Math.round(root.width), Math.round(root.height));
+            if (!root._isMaximizedOrFullscreen)
+                store.saveWindowGeometry(Math.round(root.width), Math.round(root.height));
             store.savePrefs();
             TransferService.shutdown();
             GitService.shutdown();
@@ -221,8 +243,8 @@ ApplicationWindow {
         }
 
         function setWindowSize(w: int, h: int): void {
-            if (w >= root.minimumWidth) root.width = Math.min(root.maxFitWidth, w);
-            if (h >= root.minimumHeight) root.height = Math.min(root.maxFitHeight, h);
+            if (w >= root.minimumWidth) root.width = Math.min(root.screenWidth, w);
+            if (h >= root.minimumHeight) root.height = Math.min(root.screenHeight, h);
         }
 
         function screenshot(path: string): void {

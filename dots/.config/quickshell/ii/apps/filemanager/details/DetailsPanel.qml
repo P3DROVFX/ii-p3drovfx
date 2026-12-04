@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Quickshell.Widgets
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -106,18 +107,10 @@ M3ESideSheetSlot {
         width: root.sheetWidth
         active: root.shouldMount
 
-        sourceComponent: Rectangle {
+        sourceComponent: ClippingRectangle {
+            id: sheetCard
             radius: FileManagerStyle.radiusPane
             color: FileManagerStyle.colSurfaceHigh
-            clip: true
-
-            // Mask all 4 rounded corners over scrolled body content (0 FBO overhead)
-            CornerCutouts {
-                anchors.fill: parent
-                radius: FileManagerStyle.radiusPane
-                color: FileManagerStyle.colSurface
-                z: 50
-            }
 
             ColumnLayout {
                 anchors.fill: parent
@@ -229,18 +222,13 @@ M3ESideSheetSlot {
                     }
                 }
 
-                // ── Scrollable Contextual Body (with rounded top/bottom viewport mask) ─
-                Item {
+                // ── Scrollable Contextual Body (with rounded top/bottom viewport clipping) ─
+                ClippingRectangle {
+                    id: detailsBodyWrap
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    clip: true
-
-                    CornerCutouts {
-                        anchors.fill: parent
-                        radius: FileManagerStyle.radiusPane
-                        color: FileManagerStyle.colSurfaceHigh
-                        z: 50
-                    }
+                    radius: FileManagerStyle.radiusPane
+                    color: "transparent"
 
                     Flickable {
                         id: detailsFlick

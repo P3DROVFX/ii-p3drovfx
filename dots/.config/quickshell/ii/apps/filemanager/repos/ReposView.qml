@@ -70,7 +70,7 @@ Item {
             }
         }
 
-        // Animated 400px push side sheet slot (unloaded when closed)
+        // Animated 400px push side sheet slot (URL-loaded on demand so RegisterSheet is never compiled until opened)
         M3ESideSheetSlot {
             Layout.fillHeight: true
             open: root.sheetOpen
@@ -78,12 +78,19 @@ Item {
             layoutGap: 0
 
             Loader {
+                id: registerSheetLoader
                 anchors.fill: parent
                 anchors.leftMargin: 12
                 active: root.sheetOpen
-                sourceComponent: RegisterSheet {
-                    store: root.store
-                    onCloseRequested: root.sheetOpen = false
+                onActiveChanged: {
+                    if (active)
+                        setSource(Qt.resolvedUrl("RegisterSheet.qml"), { store: root.store });
+                    else
+                        source = "";
+                }
+                Connections {
+                    target: registerSheetLoader.item
+                    function onCloseRequested() { root.sheetOpen = false; }
                 }
             }
         }

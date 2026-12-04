@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Widgets
 import qs.services
 import qs.modules.common
 import qs.modules.common.functions
@@ -17,7 +18,7 @@ import "../FileManagerFormat.js" as Fmt
  * live date, real free disk space + active transfers summary, global search form,
  * quick navigation pills (Downloads/Pictures/Projects), and Customize Home button.
  */
-Rectangle {
+ClippingRectangle {
     id: root
 
     required property var store
@@ -58,7 +59,6 @@ Rectangle {
 
     radius: 28
     color: FileManagerStyle.colPrimaryContainer
-    clip: true
 
     // Decorative clipped M3E shape ornaments
     MaterialShape {

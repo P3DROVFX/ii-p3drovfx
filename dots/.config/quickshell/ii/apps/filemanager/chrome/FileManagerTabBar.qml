@@ -296,6 +296,7 @@ Item {
         // ── Window Close button (circle -> cookie7 morph on hover) ──────
         Item {
             id: closeWrap
+            readonly property bool hovered: closeHover.hovered
             Layout.alignment: Qt.AlignBottom
             Layout.bottomMargin: 4
             Layout.leftMargin: 4
@@ -330,6 +331,7 @@ Item {
             }
 
             StyledToolTip {
+                extraVisibleCondition: closeHover.hovered
                 text: Translation.tr("Close")
             }
         }

@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Quickshell.Widgets
 import QtQml.Models
 import Quickshell
 import Quickshell.Io
@@ -958,18 +959,12 @@ Item {
         }
 
         // ── Scrollable Rail Sections (dynamic sidebarGroups, Sidebar.tsx) ─
-        Item {
+        ClippingRectangle {
+            id: railClipHost
             Layout.fillWidth: true
             Layout.fillHeight: true
-            clip: true
-
-            // Mask all 4 rounded corners over scrolled rail groups (0 FBO overhead)
-            CornerCutouts {
-                anchors.fill: parent
-                radius: FileManagerStyle.radiusLarge
-                color: FileManagerStyle.colSurface
-                z: 50
-            }
+            radius: FileManagerStyle.radiusLarge
+            color: "transparent"
 
             Flickable {
                 id: railFlick
