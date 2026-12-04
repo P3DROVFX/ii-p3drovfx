@@ -76,7 +76,8 @@ recolor_icons_in_background() {
 render_filemanager_branding_in_background() {
     local fm_script="$HOME/.config/quickshell/ii/scripts/filemanager/render_branding.py"
     local gal_script="$HOME/.config/quickshell/ii/scripts/gallery/render_icon.py"
-    for script in "$fm_script" "$gal_script"; do
+    local apps_script="$HOME/.config/quickshell/ii/scripts/apps/render_app_icons.py"
+    for script in "$fm_script" "$gal_script" "$apps_script"; do
         [[ -f "$script" ]] || continue
         if command -v setsid >/dev/null 2>&1; then
             setsid -f python3 "$script" >/dev/null 2>&1 </dev/null

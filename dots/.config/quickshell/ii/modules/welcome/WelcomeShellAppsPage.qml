@@ -29,6 +29,12 @@ Item {
     readonly property string fmFallbackLogo: `file://${Quickshell.shellPath("assets/icons/ii-filemanager.svg")}`
     readonly property string galleryGeneratedLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-gallery.png`
     readonly property string galleryFallbackLogo: `file://${Quickshell.shellPath("assets/icons/ii-gallery.svg")}`
+    readonly property string notesGeneratedLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-notes.png`
+    readonly property string notesFallbackLogo: `file://${Quickshell.shellPath("assets/icons/ii-notes.svg")}`
+    readonly property string emailGeneratedLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-email.png`
+    readonly property string emailFallbackLogo: `file://${Quickshell.shellPath("assets/icons/ii-email.svg")}`
+    readonly property string calendarGeneratedLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-calendar.png`
+    readonly property string calendarFallbackLogo: `file://${Quickshell.shellPath("assets/icons/ii-calendar.svg")}`
 
     readonly property var appEntries: {
         const list = [
@@ -48,8 +54,8 @@ Item {
                 title: Translation.tr("Notes"),
                 summary: Translation.tr("Markdown notes, drawings & backup"),
                 symbol: "note_stack",
-                customLogo: "",
-                customLogoFallback: "",
+                customLogo: root.notesGeneratedLogo,
+                customLogoFallback: root.notesFallbackLogo,
                 shape: MaterialShape.Shape.Cookie9Sided,
                 enabled: Config.options.notes?.enable ?? true,
                 canOpen: true
@@ -81,8 +87,8 @@ Item {
                 title: Translation.tr("Email"),
                 summary: Translation.tr("Standalone Gmail client"),
                 symbol: "mail",
-                customLogo: "",
-                customLogoFallback: "",
+                customLogo: root.emailGeneratedLogo,
+                customLogoFallback: root.emailFallbackLogo,
                 shape: MaterialShape.Shape.Flower,
                 enabled: Config.options.emailApp?.enable ?? true,
                 canOpen: true
@@ -92,8 +98,8 @@ Item {
                 title: Translation.tr("Calendar"),
                 summary: Translation.tr("Synced schedules and events"),
                 symbol: "calendar_month",
-                customLogo: "",
-                customLogoFallback: "",
+                customLogo: root.calendarGeneratedLogo,
+                customLogoFallback: root.calendarFallbackLogo,
                 shape: MaterialShape.Shape.Cookie12Sided,
                 enabled: Config.options.calendarApp?.enable ?? true,
                 canOpen: true

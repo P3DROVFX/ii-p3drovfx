@@ -1390,9 +1390,9 @@ def _generate_locked(token):
     base_count = sum(1 for r in results if r)
     print(f"[Phase 1] Done! {base_count} base icons recolored.")
     print(f"[Phase 2] Injected {svg_count} scavenged SVG + {raster_count} Pillow-recolored raster icons")
-    # Sync File Manager & Gallery dynamic branding (colored + ii-icon-pack monochrome glyph)
+    # Sync File Manager, Gallery & Shell Apps (Calendar/Email/Notes) dynamic branding
     scripts_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    for rel_script in (("filemanager", "render_branding.py"), ("gallery", "render_icon.py")):
+    for rel_script in (("filemanager", "render_branding.py"), ("gallery", "render_icon.py"), ("apps", "render_app_icons.py")):
         brand_script = os.path.join(scripts_root, *rel_script)
         if os.path.isfile(brand_script):
             try:

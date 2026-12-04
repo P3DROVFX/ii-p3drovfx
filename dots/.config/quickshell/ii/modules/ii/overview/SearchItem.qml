@@ -644,6 +644,8 @@ RippleButton {
                         // instead of the clipping circle.
                         readonly property bool isShellLogoImage: root.iconType === LauncherSearchResult.IconType.Image
                             && String(root.entry?.id ?? "").startsWith("shell:")
+                        readonly property bool isShellMonoLogo: isShellLogoImage
+                            && (root.iconName.includes("-mono.") || root.iconName.includes("-symbolic."))
                         readonly property bool onShape: root.expressive
                             && (root.iconType === LauncherSearchResult.IconType.System
                                 || root.iconType === LauncherSearchResult.IconType.Material
@@ -764,6 +766,13 @@ RippleButton {
                                 fillMode: iconContainer.isShellLogoImage ? Image.PreserveAspectFit : Image.PreserveAspectCrop
                                 asynchronous: true
                                 cache: !iconContainer.isShellLogoImage
+                                // Monochrome shell logos are tinted to the light glyph tone; when the
+                                // selected Cookie badge turns colPrimary, invert them to colOnPrimary
+                                // so they match MaterialSymbol contrast instead of blending in.
+                                layer.enabled: iconContainer.isShellMonoLogo && iconContainer.onShape && root.isSelected && !root.actionPanelOpen
+                                layer.effect: ColorOverlay {
+                                    color: Appearance.colors.colOnPrimary
+                                }
                             }
                         }
 

@@ -34,10 +34,15 @@ Item {
     property bool galleryDefaultBusy: false
     property int fmBrandingRev: 0
     property int galleryBrandingRev: 0
+    property int shellAppsBrandingRev: 0
     readonly property string fmBrandingScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/filemanager/render_branding.py`
     readonly property string fmGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-filemanager.png`
     readonly property string galleryBrandingScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/gallery/render_icon.py`
     readonly property string galleryGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-gallery.png`
+    readonly property string shellAppsBrandingScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/apps/render_app_icons.py`
+    readonly property string calendarGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-calendar.png`
+    readonly property string emailGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-email.png`
+    readonly property string notesGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-notes.png`
     readonly property string galleryDefaultScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/gallery/set_default_viewer.sh`
 
     function refreshFileManagerBranding() {
@@ -45,6 +50,8 @@ Item {
             fmBrandingProc.running = true;
         if (!galleryBrandingProc.running)
             galleryBrandingProc.running = true;
+        if (!shellAppsBrandingProc.running)
+            shellAppsBrandingProc.running = true;
     }
 
     Timer {
@@ -76,6 +83,16 @@ Item {
         onExited: (code, status) => {
             if (code === 0)
                 overlaysConfigRoot.galleryBrandingRev += 1;
+        }
+    }
+
+    Process {
+        id: shellAppsBrandingProc
+        running: true
+        command: ["python3", overlaysConfigRoot.shellAppsBrandingScript]
+        onExited: (code, status) => {
+            if (code === 0)
+                overlaysConfigRoot.shellAppsBrandingRev += 1;
         }
     }
 
@@ -172,6 +189,8 @@ Item {
                 height: shelf.cardHeight
                 accent: "primary"
                 symbol: "note_stack"
+                customLogoSource: `file://${overlaysConfigRoot.notesGeneratedLogoPath}?r=${overlaysConfigRoot.shellAppsBrandingRev}`
+                customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-notes.svg")}`
                 shape: MaterialShape.Shape.Cookie9Sided
                 title: Translation.tr("Notes")
                 summary: Translation.tr("Markdown notes, drawings, AI and cloud backup. Runs in its own process and frees all RAM on close; widgets and services stay active in the shell.")
@@ -411,6 +430,8 @@ Item {
                 height: shelf.cardHeight
                 accent: "primary"
                 symbol: "mail"
+                customLogoSource: `file://${overlaysConfigRoot.emailGeneratedLogoPath}?r=${overlaysConfigRoot.shellAppsBrandingRev}`
+                customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-email.svg")}`
                 shape: MaterialShape.Shape.Flower
                 title: Translation.tr("Email")
                 summary: EmailService.authenticated
@@ -472,6 +493,8 @@ Item {
                 height: shelf.cardHeight
                 accent: "secondary"
                 symbol: "calendar_month"
+                customLogoSource: `file://${overlaysConfigRoot.calendarGeneratedLogoPath}?r=${overlaysConfigRoot.shellAppsBrandingRev}`
+                customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-calendar.svg")}`
                 shape: MaterialShape.Shape.Cookie12Sided
                 title: Translation.tr("Calendar")
                 summary: CalendarService.khalAvailable

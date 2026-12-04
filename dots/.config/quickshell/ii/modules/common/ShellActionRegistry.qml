@@ -39,11 +39,47 @@ Singleton {
     }
 
     readonly property var extraActions: [
-        { id: "notes", name: "Notes", icon: "note_stack", category: "shell", searchable: true, enabled: () => true },
+        {
+            id: "notes",
+            name: "Notes",
+            icon: "note_stack",
+            customLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-notes.png`,
+            customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-notes.svg")}`,
+            customMonoLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-notes-mono.png`,
+            customMonoLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-notes-symbolic.svg")}`,
+            customIiPackLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-notes-iipack.png`,
+            category: "shell",
+            searchable: true,
+            enabled: () => true
+        },
         { id: "clock", name: "Clock", icon: "alarm", category: "shell", searchable: true, enabled: () => Config.options.clockApp?.enable ?? true },
         { id: "easyEffects", name: "EasyEffects", icon: "graphic_eq", category: "shell", searchable: true, enabled: () => Config.options.easyEffects?.appEnable ?? true },
-        { id: "email", name: "Email", icon: "mail", category: "shell", searchable: true, enabled: () => Config.options.emailApp?.enable ?? true },
-        { id: "calendar", name: "Calendar", icon: "calendar_month", category: "shell", searchable: true, enabled: () => Config.options.calendarApp?.enable ?? true },
+        {
+            id: "email",
+            name: "Email",
+            icon: "mail",
+            customLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-email.png`,
+            customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-email.svg")}`,
+            customMonoLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-email-mono.png`,
+            customMonoLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-email-symbolic.svg")}`,
+            customIiPackLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-email-iipack.png`,
+            category: "shell",
+            searchable: true,
+            enabled: () => Config.options.emailApp?.enable ?? true
+        },
+        {
+            id: "calendar",
+            name: "Calendar",
+            icon: "calendar_month",
+            customLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-calendar.png`,
+            customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-calendar.svg")}`,
+            customMonoLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-calendar-mono.png`,
+            customMonoLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-calendar-symbolic.svg")}`,
+            customIiPackLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-calendar-iipack.png`,
+            category: "shell",
+            searchable: true,
+            enabled: () => Config.options.calendarApp?.enable ?? true
+        },
         {
             id: "gallery",
             name: "Gallery",

@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 
+import Qt5Compat.GraphicalEffects
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
@@ -124,20 +125,34 @@ RippleButton {
                 }
 
                 ClippingRectangle {
+                    id: bestMatchImageFrame
+                    readonly property string iconSource: String(root.entry?.iconName ?? "")
+                    readonly property bool isShellLogoImage: root.entry?.iconType === LauncherSearchResult.IconType.Image
+                        && (String(root.entry?.id ?? "").startsWith("shell:")
+                            || String(root.entry?.key ?? "").startsWith("shell:")
+                            || iconSource.includes("/generated/apps/ii-")
+                            || iconSource.includes("/assets/icons/ii-"))
+                    readonly property bool isShellMonoLogo: isShellLogoImage
+                        && (iconSource.includes("-mono.") || iconSource.includes("-symbolic."))
                     anchors.fill: parent
+                    anchors.margins: bestMatchImageFrame.isShellLogoImage ? 8 : 0
                     visible: root.entry?.iconType === LauncherSearchResult.IconType.Image && heroImage.status === Image.Ready
                     color: "transparent"
-                    radius: Appearance.rounding.small
+                    radius: bestMatchImageFrame.isShellLogoImage ? 0 : Appearance.rounding.small
 
                     StyledImage {
                         id: heroImage
                         anchors.fill: parent
                         sourceSize.width: 88
                         sourceSize.height: 88
-                        source: root.entry?.iconType === LauncherSearchResult.IconType.Image ? (root.entry?.iconName ?? "") : ""
-                        fillMode: Image.PreserveAspectCrop
+                        source: root.entry?.iconType === LauncherSearchResult.IconType.Image ? bestMatchImageFrame.iconSource : ""
+                        fillMode: bestMatchImageFrame.isShellLogoImage ? Image.PreserveAspectFit : Image.PreserveAspectCrop
                         asynchronous: true
-                        cache: true
+                        cache: !bestMatchImageFrame.isShellLogoImage
+                        layer.enabled: bestMatchImageFrame.isShellMonoLogo && root.isSelected
+                        layer.effect: ColorOverlay {
+                            color: Appearance.colors.colOnPrimary
+                        }
                     }
                 }
 
