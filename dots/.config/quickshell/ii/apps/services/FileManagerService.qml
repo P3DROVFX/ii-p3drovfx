@@ -387,6 +387,8 @@ Singleton {
         const job = root._queue.shift();
         job.usedCpp = job.allowFallback && root.helperReady;
         root._activeJob = job;
+        workerProc._buf = "";
+        workerProc._awaitingExit = true;
         const cmd = job.usedCpp
             ? [root.helperBinPath].concat(job.args)
             : ["python3", root.helperPyPath].concat(job.args);
@@ -461,6 +463,7 @@ Singleton {
         listProc._seq = req.seq;
         listProc._req = req;
         listProc._buf = "";
+        listProc._awaitingExit = true;
         const useCpp = (req.allowFallback !== false) && root.helperReady;
         listProc._usedCpp = useCpp;
         listProc.command = useCpp
@@ -505,6 +508,7 @@ Singleton {
         searchProc._seq = req.seq;
         searchProc._req = req;
         searchProc._buf = "";
+        searchProc._awaitingExit = true;
         const useCpp = (req.allowFallback !== false) && root.helperReady;
         searchProc._usedCpp = useCpp;
         searchProc.command = useCpp
@@ -674,6 +678,7 @@ Singleton {
         duProc._path = req.path;
         duProc._req = req;
         duProc._buf = "";
+        duProc._awaitingExit = true;
         const args = ["du", "--path", req.path, "--limit", String(req.limit)];
         const useCpp = (req.allowFallback !== false) && root.helperReady;
         duProc._usedCpp = useCpp;
@@ -713,6 +718,7 @@ Singleton {
         root._mountActive = true;
         root._mountCb = cb || null;
         mountProc._buf = "";
+        mountProc._awaitingExit = true;
         const args = ["mount-device", "--device", String(device)];
         mountProc._args = args;
         mountProc._usedCpp = root.helperReady;
@@ -1355,13 +1361,23 @@ Singleton {
     Process {
         id: workerProc
         property string _buf: ""
+        property bool _awaitingExit: false
         stdout: StdioCollector {
+            id: workerStdout
             onStreamFinished: workerProc._buf = text
         }
         onExited: (exitCode, exitStatus) => {
-            const out = workerProc._buf;
+            workerProc._awaitingExit = false;
+            const out = workerProc._buf || workerStdout.text || "";
             workerProc._buf = "";
             root._finishActiveJob(exitCode, out);
+        }
+        onRunningChanged: {
+            if (!running && workerProc._awaitingExit) {
+                workerProc._awaitingExit = false;
+                workerProc._buf = "";
+                root._finishActiveJob(127, "");
+            }
         }
     }
 
@@ -1771,14 +1787,16 @@ Singleton {
         property int _seq: 0
         property bool _usedCpp: false
         property var _req: null
+        property bool _awaitingExit: false
         stdout: StdioCollector {
+            id: searchStdout
             onStreamFinished: searchProc._buf = text
         }
-        onExited: (exitCode, exitStatus) => {
+        function _handleExit(exitCode: int): void {
             const seq = searchProc._seq;
             const usedCpp = searchProc._usedCpp;
             const prevReq = searchProc._req;
-            const raw = searchProc._buf.trim();
+            const raw = (searchProc._buf || searchStdout.text || "").trim();
             searchProc._buf = "";
             if (root._pendingSearch !== null) {
                 const nextReq = root._pendingSearch;
@@ -1803,6 +1821,17 @@ Singleton {
                 try { cb(parsed || { ok: false, error: `Search exited with code ${exitCode}` }); } catch (e) {}
             }
         }
+        onExited: (exitCode, exitStatus) => {
+            searchProc._awaitingExit = false;
+            searchProc._handleExit(exitCode);
+        }
+        onRunningChanged: {
+            if (!running && searchProc._awaitingExit) {
+                searchProc._awaitingExit = false;
+                searchProc._buf = "";
+                searchProc._handleExit(127);
+            }
+        }
     }
 
     Process {
@@ -1811,14 +1840,16 @@ Singleton {
         property int _seq: 0
         property bool _usedCpp: false
         property var _req: null
+        property bool _awaitingExit: false
         stdout: StdioCollector {
+            id: listStdout
             onStreamFinished: listProc._buf = text
         }
-        onExited: (exitCode, exitStatus) => {
+        function _handleExit(exitCode: int): void {
             const seq = listProc._seq;
             const usedCpp = listProc._usedCpp;
             const prevReq = listProc._req;
-            const raw = listProc._buf.trim();
+            const raw = (listProc._buf || listStdout.text || "").trim();
             listProc._buf = "";
             if (root._pendingList !== null) {
                 const nextReq = root._pendingList;
@@ -1843,6 +1874,17 @@ Singleton {
                 try { cb(parsed || { ok: false, error: `List exited with code ${exitCode}` }); } catch (e) {}
             }
         }
+        onExited: (exitCode, exitStatus) => {
+            listProc._awaitingExit = false;
+            listProc._handleExit(exitCode);
+        }
+        onRunningChanged: {
+            if (!running && listProc._awaitingExit) {
+                listProc._awaitingExit = false;
+                listProc._buf = "";
+                listProc._handleExit(127);
+            }
+        }
     }
     Process {
         id: duProc
@@ -1851,11 +1893,12 @@ Singleton {
         property int _seq: 0
         property bool _usedCpp: false
         property var _req: null
+        property bool _awaitingExit: false
         stdout: StdioCollector {
             id: duStdout
             onStreamFinished: duProc._buf = text
         }
-        onExited: (exitCode, exitStatus) => {
+        function _handleExit(exitCode: int): void {
             const seq = duProc._seq;
             const pth = duProc._path;
             const usedCpp = duProc._usedCpp;
@@ -1895,6 +1938,17 @@ Singleton {
                 try { cb(parsed || { ok: false, items: [] }); } catch (e) {}
             }
         }
+        onExited: (exitCode, exitStatus) => {
+            duProc._awaitingExit = false;
+            duProc._handleExit(exitCode);
+        }
+        onRunningChanged: {
+            if (!running && duProc._awaitingExit) {
+                duProc._awaitingExit = false;
+                duProc._buf = "";
+                duProc._handleExit(127);
+            }
+        }
     }
 
     Process {
@@ -1902,13 +1956,15 @@ Singleton {
         property string _buf: ""
         property bool _usedCpp: false
         property var _args: []
+        property bool _awaitingExit: false
         stdout: StdioCollector {
+            id: mountStdout
             onStreamFinished: mountProc._buf = text
         }
-        onExited: (exitCode, exitStatus) => {
+        function _handleExit(exitCode: int): void {
             const usedCpp = mountProc._usedCpp;
             const args = mountProc._args;
-            const raw = mountProc._buf.trim();
+            const raw = (mountProc._buf || mountStdout.text || "").trim();
             mountProc._buf = "";
             let parsed = null;
             if (raw.length > 0) {
@@ -1918,6 +1974,7 @@ Singleton {
                 root.helperReady = false;
                 root.helperStatusChanged();
                 mountProc._usedCpp = false;
+                mountProc._awaitingExit = true;
                 mountProc.command = ["python3", root.helperPyPath].concat(args);
                 mountProc.running = true;
                 return;
@@ -1931,6 +1988,17 @@ Singleton {
             root._mountCb = null;
             if (cb) {
                 try { cb(parsed); } catch (e) {}
+            }
+        }
+        onExited: (exitCode, exitStatus) => {
+            mountProc._awaitingExit = false;
+            mountProc._handleExit(exitCode);
+        }
+        onRunningChanged: {
+            if (!running && mountProc._awaitingExit) {
+                mountProc._awaitingExit = false;
+                mountProc._buf = "";
+                mountProc._handleExit(127);
             }
         }
     }

@@ -1364,7 +1364,12 @@ static int cmd_roots() {
             size_t idx = blks.size();
             blks.push_back(std::move(b));
             blk_by_name[blks[idx].name] = idx;
-            if (!blks[idx].path.empty()) blk_by_path[blks[idx].path] = idx;
+            if (!blks[idx].path.empty()) {
+                blk_by_path[blks[idx].path] = idx;
+                std::error_code ec;
+                auto canon = fs::canonical(blks[idx].path, ec);
+                if (!ec && !canon.empty()) blk_by_path[canon.string()] = idx;
+            }
         }
         // Propagate parent disk attributes (model, tran, rm, hotplug) to partitions
         for (auto &b : blks) {
@@ -1392,9 +1397,30 @@ static int cmd_roots() {
     std::unordered_set<std::string> seen_devs;
 
     static const std::unordered_set<std::string> real_fs = {
-        "ext4","ext3","ext2","btrfs","xfs","zfs","ntfs","ntfs3","ntfs-3g","fuseblk","fuse.ntfs",
+        "ext4","ext3","ext2","btrfs","bcachefs","xfs","zfs","jfs","reiserfs","nilfs2","ufs",
+        "ntfs","ntfs3","ntfs-3g","fuseblk","fuse.ntfs","fuse.ntfs-3g",
         "vfat","exfat","fuse.exfat","fat32","fat","msdos","f2fs",
-        "iso9660","udf","hfsplus","hfs","apfs","cifs","smb3","nfs","nfs4","fuse.sshfs","fuse.rclone","fuse.gvfsd-fuse"
+        "iso9660","udf","hfsplus","hfs","apfs","fuse.apfs","fuse.hfsplus",
+        "cifs","smb3","smb","smbfs","nfs","nfs4","9p","virtiofs",
+        "fuse.sshfs","fuse.rclone","fuse.gvfsd-fuse",
+        "fuse.mergerfs","fuse.gocryptfs","fuse.cryfs","fuse.encfs","fuse.veracrypt",
+        "fuse.davfs","fuse.curlftpfs","fuse.mtpfs","fuse.simple-mtpfs","fuse.jmtpfs","fuse.ifuse"
+    };
+
+    auto is_excluded_mount = [](const std::string &m) -> bool {
+        if (m == "/") return false;
+        if (m == "/home") return true;
+        auto is_dir_or_sub = [&](const char *prefix) {
+            size_t len = std::strlen(prefix);
+            return m.rfind(prefix, 0) == 0 && (m.size() == len || m[len] == '/');
+        };
+        if (is_dir_or_sub("/boot") || is_dir_or_sub("/snap") || is_dir_or_sub("/nix") || is_dir_or_sub("/tmp"))
+            return true;
+        if (m.rfind("/var/", 0) == 0) {
+            if (is_dir_or_sub("/var/mnt") || is_dir_or_sub("/var/media")) return false;
+            return true;
+        }
+        return false;
     };
 
     // 1. Parse /proc/mounts for all mounted local/network/fuse filesystems
@@ -1408,19 +1434,25 @@ static int cmd_roots() {
             mnt.replace(pos, 4, " ");
         for (size_t pos = 0; (pos = mnt.find("\\011", pos)) != std::string::npos; )
             mnt.replace(pos, 4, "\t");
-        if (!real_fs.count(to_lower(fstype))) continue;
-        if (mnt.rfind("/boot", 0) == 0 || mnt.rfind("/snap", 0) == 0 || mnt.rfind("/var/", 0) == 0 ||
-            mnt.rfind("/home", 0) == 0 || mnt.rfind("/nix", 0) == 0 || mnt.rfind("/tmp", 0) == 0) {
-            if (mnt != "/") continue;
-        }
+        std::string fs_low = to_lower(fstype);
+        if (fs_low == "fuse.gvfsd-fuse") continue;
+        if (!real_fs.count(fs_low)) continue;
+        if (is_excluded_mount(mnt)) continue;
         if (!seen_mounts.insert(mnt).second) continue;
 
+        bool is_net_or_fuse = (fs_low == "cifs" || fs_low == "smb3" || fs_low == "smb" || fs_low == "smbfs" ||
+                               fs_low == "nfs" || fs_low == "nfs4" || fs_low == "9p" || fs_low == "virtiofs" ||
+                               fs_low.rfind("fuse.", 0) == 0);
         struct statvfs vfs {};
-        if (statvfs(mnt.c_str(), &vfs) != 0) continue;
-        unsigned long long total = static_cast<unsigned long long>(vfs.f_blocks) * vfs.f_frsize;
-        unsigned long long free_b = static_cast<unsigned long long>(vfs.f_bavail) * vfs.f_frsize;
-        if (total == 0) continue;
-        unsigned long long used = total > free_b ? (total - free_b) : 0;
+        unsigned long long total = 0, free_b = 0, used = 0;
+        if (statvfs(mnt.c_str(), &vfs) == 0) {
+            total = static_cast<unsigned long long>(vfs.f_blocks) * vfs.f_frsize;
+            free_b = static_cast<unsigned long long>(vfs.f_bavail) * vfs.f_frsize;
+            used = total > free_b ? (total - free_b) : 0;
+        } else if (!is_net_or_fuse) {
+            continue;
+        }
+        if (total == 0 && !is_net_or_fuse) continue;
 
         const BlkInfo *blk = nullptr;
         auto bit = blk_by_path.find(dev);
@@ -1429,19 +1461,29 @@ static int cmd_roots() {
             seen_devs.insert(dev);
             std::error_code ec;
             auto canon = fs::canonical(dev, ec);
-            if (!ec && !canon.empty()) seen_devs.insert(canon.string());
+            if (!ec && !canon.empty()) {
+                seen_devs.insert(canon.string());
+                if (!blk) {
+                    auto bit2 = blk_by_path.find(canon.string());
+                    if (bit2 != blk_by_path.end()) blk = &blks[bit2->second];
+                }
+            }
         }
 
-        bool removable = (mnt.rfind("/run/media/", 0) == 0 || mnt.rfind("/media/", 0) == 0);
+        bool removable = (mnt.rfind("/run/media/", 0) == 0 || mnt.rfind("/media/", 0) == 0 || mnt.rfind("/var/media/", 0) == 0);
         if (blk && (blk->rm || blk->hotplug || blk->tran == "usb" || blk->tran == "mmc")) removable = true;
 
         std::string type = "disk";
         std::string icon = "hard_drive_2";
         bool ejectable = removable;
-        if (fstype == "cifs" || fstype == "smb3" || fstype == "nfs" || fstype == "nfs4" || fstype == "fuse.sshfs") {
+        if (fs_low == "cifs" || fs_low == "smb3" || fs_low == "smb" || fs_low == "smbfs" ||
+            fs_low == "nfs" || fs_low == "nfs4" || fs_low == "fuse.sshfs" ||
+            fs_low == "fuse.davfs" || fs_low == "fuse.curlftpfs") {
             type = "network"; icon = "lan"; ejectable = true;
-        } else if (fstype == "fuse.rclone") {
+        } else if (fs_low == "fuse.rclone") {
             type = "cloud"; icon = "cloud"; ejectable = true;
+        } else if (fs_low == "fuse.mtpfs" || fs_low == "fuse.simple-mtpfs" || fs_low == "fuse.jmtpfs" || fs_low == "fuse.ifuse") {
+            type = "phone"; icon = "smartphone"; removable = true; ejectable = true;
         } else if (removable) {
             type = "external"; icon = "usb"; ejectable = true;
         } else if (mnt != "/") {

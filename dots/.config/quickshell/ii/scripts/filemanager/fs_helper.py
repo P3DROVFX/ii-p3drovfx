@@ -56,10 +56,14 @@ APP_EXTS = {"deb", "exe", "appimage", "flatpak", "desktop", "apk", "rpm", "msi",
 DES_EXTS = {"fig", "sketch", "psd", "blend", "kra", "xcf", "indd", "afdesign", "afphoto"}
 ISO_EXTS = {"iso", "img", "qcow2", "vdi", "vmdk"}
 REAL_FS = {
-    "ext4", "ext3", "ext2", "btrfs", "xfs", "zfs", "ntfs", "ntfs3", "ntfs-3g", "fuseblk", "fuse.ntfs",
+    "ext4", "ext3", "ext2", "btrfs", "bcachefs", "xfs", "zfs", "jfs", "reiserfs", "nilfs2", "ufs",
+    "ntfs", "ntfs3", "ntfs-3g", "fuseblk", "fuse.ntfs", "fuse.ntfs-3g",
     "vfat", "exfat", "fuse.exfat", "fat32", "fat", "msdos", "f2fs",
-    "iso9660", "udf", "hfsplus", "hfs", "apfs", "cifs", "smb3", "nfs", "nfs4",
+    "iso9660", "udf", "hfsplus", "hfs", "apfs", "fuse.apfs", "fuse.hfsplus",
+    "cifs", "smb3", "smb", "smbfs", "nfs", "nfs4", "9p", "virtiofs",
     "fuse.sshfs", "fuse.rclone", "fuse.gvfsd-fuse",
+    "fuse.mergerfs", "fuse.gocryptfs", "fuse.cryfs", "fuse.encfs", "fuse.veracrypt",
+    "fuse.davfs", "fuse.curlftpfs", "fuse.mtpfs", "fuse.simple-mtpfs", "fuse.jmtpfs", "fuse.ifuse",
 }
 
 
@@ -390,9 +394,31 @@ def _parse_lsblk() -> list[dict]:
     return flat
 
 
+def _is_excluded_mount(m: str) -> bool:
+    if m == "/":
+        return False
+    if m == "/home":
+        return True
+    for prefix in ("/boot", "/snap", "/nix", "/tmp"):
+        if m == prefix or m.startswith(prefix + "/"):
+            return True
+    if m.startswith("/var/"):
+        if m in ("/var/mnt", "/var/media") or m.startswith(("/var/mnt/", "/var/media/")):
+            return False
+        return True
+    return False
+
+
 def cmd_roots(_args: argparse.Namespace) -> int:
     blks = _parse_lsblk()
-    blk_by_path = {b["path"]: b for b in blks if b["path"]}
+    blk_by_path: dict[str, dict] = {}
+    for b in blks:
+        if b["path"]:
+            blk_by_path[b["path"]] = b
+            try:
+                blk_by_path[os.path.realpath(b["path"])] = b
+            except OSError:
+                pass
     roots = []
     seen: set[str] = set()
     seen_devs: set[str] = set()
@@ -403,38 +429,48 @@ def cmd_roots(_args: argparse.Namespace) -> int:
                 if len(parts) < 3:
                     continue
                 dev, mnt, fstype = parts[0], _unescape_mount(parts[1]), parts[2]
-                if fstype.lower() not in REAL_FS:
+                fs_low = fstype.lower()
+                if fs_low == "fuse.gvfsd-fuse" or fs_low not in REAL_FS:
                     continue
-                if mnt != "/" and any(mnt.startswith(p) for p in ("/boot", "/snap", "/var/", "/home", "/nix", "/tmp")):
+                if _is_excluded_mount(mnt):
                     continue
                 if mnt in seen:
                     continue
                 seen.add(mnt)
+                is_net_or_fuse = (
+                    fs_low in ("cifs", "smb3", "smb", "smbfs", "nfs", "nfs4", "9p", "virtiofs")
+                    or fs_low.startswith("fuse.")
+                )
+                total = free_b = used = 0
                 try:
                     vfs = os.statvfs(mnt)
                     total = int(vfs.f_blocks * vfs.f_frsize)
                     free_b = int(vfs.f_bavail * vfs.f_frsize)
+                    used = max(0, total - free_b)
                 except OSError:
+                    if not is_net_or_fuse:
+                        continue
+                if total == 0 and not is_net_or_fuse:
                     continue
-                if total == 0:
-                    continue
-                used = max(0, total - free_b)
                 blk = blk_by_path.get(dev)
                 if dev.startswith("/"):
                     seen_devs.add(dev)
                     try:
-                        seen_devs.add(os.path.realpath(dev))
+                        rdev = os.path.realpath(dev)
+                        seen_devs.add(rdev)
+                        if blk is None:
+                            blk = blk_by_path.get(rdev)
                     except OSError:
                         pass
-                rem = mnt.startswith(("/run/media/", "/media/"))
+                rem = mnt.startswith(("/run/media/", "/media/", "/var/media/"))
                 if blk and (blk["rm"] or blk["hotplug"] or blk["tran"] in ("usb", "mmc")):
                     rem = True
                 rtype, icon, ejectable = "disk", "hard_drive_2", rem
                 fs_disp = blk["fstype"] if (fstype == "fuseblk" and blk and blk["fstype"]) else fstype
                 open_mnt = mnt
-                if fstype in ("cifs", "smb3", "nfs", "nfs4", "fuse.sshfs"):
+                if fs_low in ("cifs", "smb3", "smb", "smbfs", "nfs", "nfs4", "fuse.sshfs", "fuse.davfs", "fuse.curlftpfs"):
                     rtype, icon, ejectable = "network", "lan", True
-                    if fstype == "fuse.sshfs":
+                    if fs_low == "fuse.sshfs":
                         fs_disp = "SFTP"
                         android_root = os.path.join(mnt, "storage/emulated/0")
                         has_android = os.path.isdir(android_root)
@@ -444,8 +480,10 @@ def cmd_roots(_args: argparse.Namespace) -> int:
                             rtype, icon, rem, ejectable = "phone", "smartphone", True, True
                             if used == 0 and total == 1073741824000:
                                 total = used = free_b = 0
-                elif fstype == "fuse.rclone":
+                elif fs_low == "fuse.rclone":
                     rtype, icon, ejectable = "cloud", "cloud", True
+                elif fs_low in ("fuse.mtpfs", "fuse.simple-mtpfs", "fuse.jmtpfs", "fuse.ifuse"):
+                    rtype, icon, rem, ejectable = "phone", "smartphone", True, True
                 elif rem:
                     rtype, icon, ejectable = "external", "usb", True
                 elif mnt != "/":
