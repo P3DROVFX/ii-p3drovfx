@@ -133,6 +133,13 @@ ColumnLayout {
         root._rawDuItems = [];
         if (root.isPhone && !root.hasStorage && root.diskRoot?.iiLinkDev)
             FileManagerService.refreshPhoneStorage(String(root.diskRoot.iiLinkDev));
+        const isUsbMtp = root.mountPath.indexOf("/gvfs/mtp:") >= 0
+            || root.mountPath.indexOf("/gvfs/gphoto2:") >= 0
+            || root.mountPath.indexOf("/gvfs/afc:") >= 0;
+        if (isUsbMtp) {
+            root.duLoading = false;
+            return;
+        }
         const tok = ++root._duToken;
         root.duLoading = true;
         if (root.mountPath === "/") {

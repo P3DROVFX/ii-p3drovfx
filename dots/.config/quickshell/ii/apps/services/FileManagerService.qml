@@ -477,6 +477,12 @@ Singleton {
         listProc.running = true;
     }
 
+    // Non-canceling directory peek for secondary consumers (e.g. ItemDetails) so they
+    // never abort FolderView's active `listDir()` request in `listProc`.
+    function peekDir(path: string, showHidden: bool, cb): void {
+        root._enqueue(["list", "--path", String(path ?? ""), "--hidden", showHidden ? "1" : "0"], cb);
+    }
+
     function cancelSearch(): void {
         ++root._searchSeq;
         root._pendingSearch = null;

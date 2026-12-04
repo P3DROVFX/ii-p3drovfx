@@ -49,6 +49,11 @@ ClippingRectangle {
     readonly property bool isPaper: !root.isImage && !root.isVideo && !root.isSpecial &&
         kind !== "audio" && kind !== "archive" && kind !== "iso" && kind !== "app" && kind !== "design"
 
+    readonly property bool isUsbMediaPath: {
+        const p = String(root.item?.path ?? "");
+        return p.indexOf("/gvfs/mtp:") >= 0 || p.indexOf("/gvfs/gphoto2:") >= 0 || p.indexOf("/gvfs/afc:") >= 0;
+    }
+
     readonly property string cachedThumb: {
         void FileManagerService.thumbRev;
         return (isImage || isVideo) ? FileManagerService.thumbFor(root.item?.path ?? "") : "";
@@ -56,7 +61,7 @@ ClippingRectangle {
     readonly property string mediaSource: {
         if (cachedThumb.length > 0)
             return "file://" + cachedThumb;
-        if (isImage)
+        if (isImage && !isUsbMediaPath)
             return "file://" + String(root.item?.path ?? "");
         return "";
     }
