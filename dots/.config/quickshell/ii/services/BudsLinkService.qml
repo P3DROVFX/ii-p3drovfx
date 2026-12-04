@@ -21,6 +21,7 @@ Singleton {
     property string _lastError: ""
     property string _lastErrorCode: ""
     property var _devicesByMac: ({})
+    property var _deviceSettingsByMac: ({})
     property bool _manualHoldRequested: false
     property bool _diagnosticsActive: false
     property bool _stopping: false
@@ -57,6 +58,7 @@ Singleton {
     readonly property string lastError: root._lastError
     readonly property string lastErrorCode: root._lastErrorCode
     readonly property var devicesByMac: root._devicesByMac
+    readonly property var deviceSettingsByMac: root._deviceSettingsByMac
     readonly property list<var> devices: Object.values(root._devicesByMac)
     readonly property int activeDeviceCount: root.devices.length
 
@@ -152,6 +154,18 @@ Singleton {
         }
         if (changed) {
             root._devicesByMac = copy;
+        }
+
+        let settingsChanged = false;
+        const settingsCopy = Object.assign({}, root._deviceSettingsByMac);
+        for (let mac in settingsCopy) {
+            if (!connectedMacs.has(mac)) {
+                delete settingsCopy[mac];
+                settingsChanged = true;
+            }
+        }
+        if (settingsChanged) {
+            root._deviceSettingsByMac = settingsCopy;
         }
     }
 
@@ -289,6 +303,7 @@ Singleton {
             root._serviceHeld = false;
             root._serviceVersion = "";
             root._devicesByMac = ({});
+            root._deviceSettingsByMac = ({});
 
             recoveryTimeoutTimer.stop();
             root._recovering = false;
@@ -388,6 +403,7 @@ Singleton {
 
                 if (!root._serviceAvailable) {
                     root._devicesByMac = ({});
+                    root._deviceSettingsByMac = ({});
                 } else if (root._serviceVersion.length > 0 && !root.serviceCompatible) {
                     root._lastErrorCode = "serviceVersionUnsupported";
                     root._lastError = `Unsupported BudsLink version: ${root._serviceVersion}`;
@@ -481,6 +497,28 @@ Singleton {
                         const copy = Object.assign({}, root._devicesByMac);
                         delete copy[mac];
                         root._devicesByMac = copy;
+                    }
+                    if (mac.length > 0 && root._deviceSettingsByMac[mac]) {
+                        const settingsCopy = Object.assign({}, root._deviceSettingsByMac);
+                        delete settingsCopy[mac];
+                        root._deviceSettingsByMac = settingsCopy;
+                    }
+                }
+                break;
+
+            case "deviceSettings":
+                if (event.mac && event.settings && typeof event.settings === "object") {
+                    const mac = canonicalizeMac(event.mac);
+                    if (mac.length > 0) {
+                        const copy = Object.assign({}, root._deviceSettingsByMac);
+                        copy[mac] = {
+                            mac: mac,
+                            bluezPath: event.bluezPath || event.settings.path || "",
+                            family: event.family || "galaxyBuds",
+                            settings: event.settings,
+                            lastUpdated: Date.now()
+                        };
+                        root._deviceSettingsByMac = copy;
                     }
                 }
                 break;
@@ -610,6 +648,40 @@ Singleton {
 
     function openDeviceSettings(deviceOrMac): void {
         sendAction(deviceOrMac, "settingsButtonClicked", 0);
+    }
+
+    function deviceSettingsForMac(mac): var {
+        const canonical = canonicalizeMac(mac);
+        return (canonical.length > 0 && root._deviceSettingsByMac[canonical])
+            ? root._deviceSettingsByMac[canonical] : null;
+    }
+
+    function deviceSettingsForDevice(device): var {
+        const mac = resolveMac(device);
+        return (mac.length > 0 && root._deviceSettingsByMac[mac])
+            ? root._deviceSettingsByMac[mac] : null;
+    }
+
+    function hasDeviceSettings(device): bool {
+        return deviceSettingsForDevice(device) !== null;
+    }
+
+    function setDeviceSetting(deviceOrMac, key: string, value: var): void {
+        if (!root.serviceCompatible) {
+            console.warn("[BudsLinkService] Cannot set device setting, service is not compatible or unavailable");
+            return;
+        }
+        const mac = resolveMac(deviceOrMac);
+        if (!mac || !key) {
+            console.warn("[BudsLinkService] Cannot set device setting, invalid device or key:", deviceOrMac, key);
+            return;
+        }
+        sendCommand({
+            command: "setDeviceSetting",
+            mac: mac,
+            key: key,
+            value: value
+        });
     }
 
     function requestHold(): void {

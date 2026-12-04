@@ -16,6 +16,36 @@ const MANAGER_PATH = '/io/github/maniacx/BudsLink';
 const MANAGER_INTERFACE = 'io.github.maniacx.BudsLink.DeviceManager';
 const DEVICE_INTERFACE = 'io.github.maniacx.BudsLink.Device';
 const HEARTBEAT_INTERVAL_SEC = 120;
+const SETTINGS_GROUP = 'io/github/maniacx/BudsLink';
+const GALAXY_BUDS_LIST_KEY = 'galaxy-buds-list';
+
+// Allowlisted Galaxy Buds hardware settings keys stored in BudsLink GSettings
+const GALAXY_BUDS_SETTING_TYPES = {
+    'wear-detection-mode': 'int',
+    's2c-time': 'int',
+    'eq-preset': 'int',
+    'stereo-bal': 'int',
+    'tp-enabled': 'bool',
+    'tp-adv-single': 'bool',
+    'tp-adv-double': 'bool',
+    'tp-adv-triple': 'bool',
+    'tp-adv-hold': 'bool',
+    'tp-adv-call-double': 'bool',
+    'tp-adv-call-hold': 'bool',
+    'tp-lighting': 'int',
+    'th-left': 'int',
+    'th-right': 'int',
+    'nc-cycle-left': 'int',
+    'nc-cycle-right': 'int',
+    'sidetone': 'bool',
+    'nc-one': 'bool',
+    '2tap-vol': 'bool',
+    'amb-enable': 'bool',
+    'amb-left': 'int',
+    'amb-right': 'int',
+    'amb-tone': 'int',
+    'ring-state': 'ringState',
+};
 
 // Explicit supported D-Bus interface contract (currently 0.0.1)
 const SUPPORTED_VERSIONS = new Set(['0.0.1']);
@@ -32,6 +62,10 @@ let managerProxy = null;
 let managerSignalHandlerId = 0;
 let nameWatcherId = 0;
 let heartbeatTimerId = null;
+let settingsFileMonitor = null;
+let settingsMonitorHandlerId = 0;
+let settingsDebounceTimerId = null;
+let lastEmittedSettingsJsonByMac = new Map();
 
 let isServiceAvailable = false;
 let isServiceHeld = false;
@@ -256,6 +290,227 @@ async function fetchDeviceSnapshot(devEntry) {
         config: devEntry.config,
         state: devEntry.state
     });
+
+    emitDeviceSettingsForMac(devEntry.mac, true);
+}
+
+// =========================================================================
+// BudsLink GSettings Keyfile Sync (Galaxy Buds hardware settings)
+// =========================================================================
+function getSettingsKeyfilePath() {
+    const override = GLib.getenv('BUDSLINK_SETTINGS_KEYFILE');
+    if (override && override.trim().length > 0)
+        return override.trim();
+    return GLib.build_filenamev([
+        GLib.get_home_dir(),
+        '.var', 'app', 'io.github.maniacx.BudsLink',
+        'config', 'glib-2.0', 'settings', 'keyfile'
+    ]);
+}
+
+function readGalaxyBudsSettingsList() {
+    const keyfilePath = getSettingsKeyfilePath();
+    if (!GLib.file_test(keyfilePath, GLib.FileTest.EXISTS))
+        return null;
+
+    try {
+        const kf = new GLib.KeyFile();
+        kf.load_from_file(keyfilePath, GLib.KeyFileFlags.NONE);
+        let raw = '';
+        try {
+            raw = kf.get_value(SETTINGS_GROUP, GALAXY_BUDS_LIST_KEY);
+        } catch (e) {
+            return [];
+        }
+        if (!raw || raw.trim().length === 0)
+            return [];
+        const variant = GLib.Variant.parse(new GLib.VariantType('as'), raw, null, null);
+        const list = variant.deepUnpack();
+        const entries = [];
+        for (const item of list) {
+            try {
+                const parsed = JSON.parse(item);
+                if (parsed && typeof parsed === 'object' && typeof parsed.path === 'string') {
+                    entries.push(parsed);
+                }
+            } catch (e) {
+                printerr(`[BudsLink bridge] Skipping malformed galaxy-buds-list entry: ${e.message}`);
+            }
+        }
+        return entries;
+    } catch (err) {
+        printerr(`[BudsLink bridge] Failed to read BudsLink settings keyfile: ${err.message}`);
+        return null;
+    }
+}
+
+function isTrackedMac(mac) {
+    for (const dev of trackedDevices.values()) {
+        if (!dev.removed && dev.mac === mac)
+            return true;
+    }
+    return false;
+}
+
+function emitDeviceSettingsForMac(targetMac, force = false) {
+    const entries = readGalaxyBudsSettingsList();
+    if (!entries)
+        return;
+
+    for (const entry of entries) {
+        const mac = deriveMacFromPath(entry.path);
+        if (!mac) continue;
+        if (targetMac && mac !== targetMac) continue;
+        if (!targetMac && !isTrackedMac(mac)) continue;
+
+        const serialized = JSON.stringify(entry);
+        if (!force && lastEmittedSettingsJsonByMac.get(mac) === serialized)
+            continue;
+
+        lastEmittedSettingsJsonByMac.set(mac, serialized);
+        emitEvent({
+            type: 'deviceSettings',
+            mac: mac,
+            bluezPath: entry.path,
+            family: 'galaxyBuds',
+            settings: entry
+        });
+    }
+}
+
+function startSettingsMonitor() {
+    stopSettingsMonitor();
+    const keyfilePath = getSettingsKeyfilePath();
+    try {
+        const file = Gio.File.new_for_path(keyfilePath);
+        settingsFileMonitor = file.monitor_file(Gio.FileMonitorFlags.NONE, null);
+        settingsMonitorHandlerId = settingsFileMonitor.connect('changed', () => {
+            if (settingsDebounceTimerId !== null) {
+                GLib.source_remove(settingsDebounceTimerId);
+                settingsDebounceTimerId = null;
+            }
+            settingsDebounceTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 80, () => {
+                settingsDebounceTimerId = null;
+                emitDeviceSettingsForMac(null, false);
+                return GLib.SOURCE_REMOVE;
+            });
+        });
+    } catch (err) {
+        printerr(`[BudsLink bridge] Could not monitor settings keyfile: ${err.message}`);
+    }
+}
+
+function stopSettingsMonitor() {
+    if (settingsDebounceTimerId !== null) {
+        GLib.source_remove(settingsDebounceTimerId);
+        settingsDebounceTimerId = null;
+    }
+    if (settingsFileMonitor) {
+        if (settingsMonitorHandlerId) {
+            try { settingsFileMonitor.disconnect(settingsMonitorHandlerId); } catch (e) {}
+            settingsMonitorHandlerId = 0;
+        }
+        try { settingsFileMonitor.cancel(); } catch (e) {}
+        settingsFileMonitor = null;
+    }
+}
+
+function validateGalaxyBudsSettingValue(key, rawValue) {
+    const expected = GALAXY_BUDS_SETTING_TYPES[key];
+    if (!expected)
+        return { valid: false, error: `Unsupported setting key: ${key}` };
+
+    if (expected === 'bool') {
+        if (typeof rawValue === 'boolean')
+            return { valid: true, value: rawValue };
+        return { valid: false, error: `Setting ${key} expects a boolean` };
+    }
+
+    if (expected === 'int') {
+        if (typeof rawValue === 'number' && Number.isFinite(rawValue) && Number.isInteger(rawValue))
+            return { valid: true, value: rawValue };
+        return { valid: false, error: `Setting ${key} expects an integer` };
+    }
+
+    if (expected === 'ringState') {
+        if (rawValue === 'playing' || rawValue === 'stopped')
+            return { valid: true, value: rawValue };
+        return { valid: false, error: `Setting ${key} must be 'playing' or 'stopped'` };
+    }
+
+    return { valid: false, error: `Unsupported setting type for ${key}` };
+}
+
+function handleSetDeviceSettingCommand(cmd) {
+    const rawMac = typeof cmd.mac === 'string' ? cmd.mac.trim().replace(/[-_]/g, ':').toUpperCase() : '';
+    if (!/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(rawMac)) {
+        emitError('invalidMac', `Invalid MAC address: ${cmd.mac}`);
+        return;
+    }
+
+    const key = cmd.key;
+    const validation = validateGalaxyBudsSettingValue(key, cmd.value);
+    if (!validation.valid) {
+        emitError('invalidSetting', validation.error);
+        return;
+    }
+
+    const keyfilePath = getSettingsKeyfilePath();
+    if (!GLib.file_test(keyfilePath, GLib.FileTest.EXISTS)) {
+        emitError('settingsUnavailable', 'BudsLink settings keyfile does not exist');
+        return;
+    }
+
+    try {
+        const kf = new GLib.KeyFile();
+        kf.load_from_file(keyfilePath, GLib.KeyFileFlags.NONE);
+        let raw = '';
+        try {
+            raw = kf.get_value(SETTINGS_GROUP, GALAXY_BUDS_LIST_KEY);
+        } catch (e) {
+            emitError('settingsUnavailable', 'galaxy-buds-list not found in BudsLink settings');
+            return;
+        }
+        const variant = GLib.Variant.parse(new GLib.VariantType('as'), raw, null, null);
+        const strList = variant.deepUnpack();
+
+        let targetIdx = -1;
+        let updatedEntry = null;
+        for (let i = 0; i < strList.length; i++) {
+            try {
+                const parsed = JSON.parse(strList[i]);
+                if (parsed && typeof parsed === 'object' && deriveMacFromPath(parsed.path) === rawMac) {
+                    parsed[key] = validation.value;
+                    strList[i] = JSON.stringify(parsed);
+                    targetIdx = i;
+                    updatedEntry = parsed;
+                    break;
+                }
+            } catch (e) {}
+        }
+
+        if (targetIdx === -1 || !updatedEntry) {
+            emitError('deviceSettingsNotFound', `Device ${rawMac} not found in galaxy-buds-list`);
+            return;
+        }
+
+        const serializedList = new GLib.Variant('as', strList).print(false);
+        kf.set_value(SETTINGS_GROUP, GALAXY_BUDS_LIST_KEY, serializedList);
+        kf.save_to_file(keyfilePath);
+
+        const serializedEntry = JSON.stringify(updatedEntry);
+        lastEmittedSettingsJsonByMac.set(rawMac, serializedEntry);
+        emitEvent({
+            type: 'deviceSettings',
+            mac: rawMac,
+            bluezPath: updatedEntry.path,
+            family: 'galaxyBuds',
+            settings: updatedEntry
+        });
+    } catch (err) {
+        printerr(`[BudsLink bridge] Failed to write setting ${key} for ${rawMac}: ${err.message}`);
+        emitError('settingsWriteFailed', `Failed to write setting ${key}: ${err.message}`);
+    }
 }
 
 async function onDevicePropertiesChanged(devEntry, changedProps, invalidatedProps) {
@@ -444,6 +699,7 @@ function removeDevice(path) {
             } catch (e) {}
         }
         trackedDevices.delete(path);
+        lastEmittedSettingsJsonByMac.delete(devEntry.mac);
         emitEvent({ type: 'deviceRemoved', path: path });
     }
 }
@@ -589,6 +845,7 @@ function onServiceVanished() {
         emitEvent({ type: 'deviceRemoved', path: path });
     }
     trackedDevices.clear();
+    lastEmittedSettingsJsonByMac.clear();
 
     emitEvent({
         type: 'serviceStatus',
@@ -800,9 +1057,14 @@ async function processCommand(line) {
         await handleActionCommand(cmdObj);
         break;
 
+    case 'setDeviceSetting':
+        handleSetDeviceSettingCommand(cmdObj);
+        break;
+
     case 'shutdown':
         desiredHeld = false;
         stopHeartbeat();
+        stopSettingsMonitor();
         if (isServiceAvailable && isServiceHeld && managerProxy) {
             try {
                 await doReleaseService();
@@ -819,6 +1081,7 @@ async function processCommand(line) {
             }
         }
         trackedDevices.clear();
+    lastEmittedSettingsJsonByMac.clear();
         loop.quit();
         break;
 
@@ -841,6 +1104,7 @@ async function startStdinLoop() {
                 printerr('[BudsLink bridge] EOF on stdin, exiting cleanly');
                 desiredHeld = false;
                 stopHeartbeat();
+                stopSettingsMonitor();
                 if (isServiceAvailable && isServiceHeld && managerProxy) {
                     try {
                         await doReleaseService();
@@ -857,6 +1121,7 @@ async function startStdinLoop() {
                     }
                 }
                 trackedDevices.clear();
+    lastEmittedSettingsJsonByMac.clear();
                 loop.quit();
                 break;
             }
@@ -881,6 +1146,7 @@ function main() {
     }
 
     emitEvent({ type: 'bridgeReady', protocol: 1 });
+    startSettingsMonitor();
 
     nameWatcherId = Gio.bus_watch_name(
         Gio.BusType.SESSION,

@@ -5,6 +5,7 @@ BluetoothDeviceActions 1.0 BluetoothDeviceActions.qml
 BluetoothDeviceRow 1.0 BluetoothDeviceRow.qml
 BluetoothTab 1.0 BluetoothTab.qml
 BudsLinkBluetoothDeviceCard 1.0 BudsLinkBluetoothDeviceCard.qml
+BudsLinkDeviceSettingsPage 1.0 BudsLinkDeviceSettingsPage.qml
 HotspotTab 1.0 HotspotTab.qml
 SavedNetworkRow 1.0 SavedNetworkRow.qml
 WifiNetworkRow 1.0 WifiNetworkRow.qml

@@ -16,6 +16,8 @@ Item {
     property bool isFirst: false
     property bool isLast: false
 
+    signal openHardwareSettings(string mac)
+
     readonly property BluetoothDevice device: modelData
     readonly property bool isBudsLink: EarbudsControlService.providerForDevice(root.device) === "budslink" &&
         (!Config.ready || !Config.options?.bluetooth?.budsLink || Config.options.bluetooth.budsLink.showEnhancedSettingsCard !== false)
@@ -35,6 +37,7 @@ Item {
             device: root.device
             isFirst: root.isFirst
             isLast: root.isLast
+            onOpenHardwareSettings: root.openHardwareSettings(root.device?.address ?? "")
         }
     }
 

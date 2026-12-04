@@ -7,9 +7,13 @@ import Quickshell.Bluetooth
 import qs.modules.common
 import qs.services
 import "budslink/BudsLinkSemantics.js" as BudsLinkSemantics
+import "budslink/GalaxyBudsModels.js" as GalaxyBudsModels
 
 Singleton {
     id: root
+
+    // Target MAC opened in the native Settings -> Bluetooth -> Earbuds sub-page
+    property string activeSettingsMac: ""
 
     // =========================================================================
     // Helpers & MAC Resolution
@@ -480,5 +484,35 @@ Singleton {
         const mac = canonicalizeMac(deviceOrMac);
         if (!mac) return;
         BudsLinkService.openDeviceSettings(mac);
+    }
+
+    // =========================================================================
+    // Native Hardware Settings (BudsLink GSettings sync for Galaxy Buds)
+    // =========================================================================
+    function deviceSettingsForMac(mac: string): var {
+        const canonical = BudsLinkSemantics.normalizeMac(mac);
+        if (!canonical)
+            return { available: false };
+        const raw = BudsLinkService.deviceSettingsForMac(canonical);
+        return GalaxyBudsModels.normalizeDeviceSettings(raw);
+    }
+
+    function deviceSettings(device): var {
+        const mac = canonicalizeMac(device);
+        if (!mac)
+            return { available: false };
+        return deviceSettingsForMac(mac);
+    }
+
+    function hasHardwareSettings(device): bool {
+        const info = deviceSettings(device);
+        return Boolean(info && info.available);
+    }
+
+    function setDeviceSetting(deviceOrMac, key: string, value: var): void {
+        const mac = canonicalizeMac(deviceOrMac);
+        if (!mac || !key)
+            return;
+        BudsLinkService.setDeviceSetting(mac, key, value);
     }
 }
