@@ -235,6 +235,11 @@ QtObject {
         root.building = true;
         root.buildResult = "";
         root.buildOutput = "";
+        // Each attempt replaces the last one's verdict, whichever way it went: a box
+        // still showing the failed download under a build that worked would be lying.
+        // install() reads the download's result before it falls back to this.
+        root.fetchResult = "";
+        root.fetchOutput = "";
         root._outputTail = [];
         root.currentUnit = "";
         root.unitsCompiled = 0;
@@ -297,6 +302,8 @@ QtObject {
         root.fetching = true;
         root.fetchResult = "";
         root.fetchOutput = "";
+        root.buildResult = "";
+        root.buildOutput = "";
         fetchProcess.running = false;
         Qt.callLater(() => fetchProcess.running = true);
     }
