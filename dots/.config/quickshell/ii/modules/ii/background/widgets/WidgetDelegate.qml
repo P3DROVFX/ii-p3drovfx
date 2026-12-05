@@ -89,17 +89,10 @@ Item {
         "screen_record_pill": "safety",
         "easy_effects_pill": "safety"
     })
-    // Registry ids this delegate does not build (no inline Component was mapped
-    // to them before the URL switch either).
-    readonly property var unbuiltWidgetIds: ({
-        "clock_nagasaki": true
-    })
     readonly property string widgetUrl: {
         const id = delegateRoot.widgetId;
         if (id.startsWith("ext:"))
             return delegateRoot.getExtUrl(id.substring(4));
-        if (delegateRoot.unbuiltWidgetIds[id] === true)
-            return "";
         const url = WidgetsRegistry.getQmlPath(id);
         return url ? url.toString() : "";
     }
