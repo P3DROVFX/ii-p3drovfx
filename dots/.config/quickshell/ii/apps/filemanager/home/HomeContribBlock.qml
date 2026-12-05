@@ -367,13 +367,24 @@ Rectangle {
                 }
             }
 
-            // Floating hover tooltip
+            // Floating hover tooltip. The card clips its contents, so the bubble
+            // has to stay inside the card bounds — hovering the first/last column
+            // used to slice the text against the rounded edge.
             Rectangle {
                 id: tooltip
                 visible: card.hoverCol >= 0 && card.hoverRow >= 0
                 z: 10
-                x: card.labelW + card.hoverCol * card.step + card.cell / 2 - width / 2
-                y: 16 + card.hoverRow * card.step - 34
+                // gridArea is inset 20px horizontally and 112px vertically
+                // (20px heatArea margin + 96px header + 16px month labels).
+                readonly property real edgeMargin: 8
+                readonly property real insetX: 20
+                readonly property real insetY: 112
+                x: Math.max(-tooltip.insetX + tooltip.edgeMargin,
+                            Math.min(card.labelW + card.hoverCol * card.step + card.cell / 2 - width / 2,
+                                     card.width - tooltip.insetX - width - tooltip.edgeMargin))
+                y: Math.max(-tooltip.insetY + tooltip.edgeMargin,
+                            Math.min(16 + card.hoverRow * card.step - 34,
+                                     card.height - tooltip.insetY - height - tooltip.edgeMargin))
                 implicitHeight: tipText.implicitHeight + 12
                 implicitWidth: tipText.implicitWidth + 20
                 radius: 10

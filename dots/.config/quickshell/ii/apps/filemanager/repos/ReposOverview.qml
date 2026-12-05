@@ -147,6 +147,7 @@ StyledFlickable {
                 horizontalPadding: 20
                 colBackground: FileManagerStyle.colPrimary
                 colBackgroundHover: FileManagerStyle.colPrimaryHover
+                colText: FileManagerStyle.colOnPrimary
                 materialIcon: "add_link"
                 mainText: Translation.tr("Track a project")
                 onClicked: root.openRegister()
@@ -277,6 +278,7 @@ StyledFlickable {
                             horizontalPadding: 12
                             colBackground: FileManagerStyle.colPrimary
                             colBackgroundHover: FileManagerStyle.colPrimaryHover
+                            colText: FileManagerStyle.colOnPrimary
                             materialIcon: "cloud_upload"
                             mainText: `${Translation.tr("Push")} ${attRow.up}`
                             onClicked: GitService.runGitOp(attRow.modelData.id, "push", res => {
@@ -378,6 +380,7 @@ StyledFlickable {
                         horizontalPadding: 20
                         colBackground: FileManagerStyle.colPrimary
                         colBackgroundHover: FileManagerStyle.colPrimaryHover
+                        colText: FileManagerStyle.colOnPrimary
                         materialIcon: "add_link"
                         mainText: Translation.tr("Track a project")
                         onClicked: root.openRegister()
