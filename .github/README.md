@@ -167,10 +167,10 @@ This is handled by the `sni_watcher` helper, which keeps the tray alive across s
 ~/.config/quickshell/ii/scripts/tray/sni_watcher
 ```
 
-It ships as source only, so it has to be built once (needs a Rust toolchain):
+Installs and updates download it. If it is missing anyway (an update that was offline), install it by hand; this downloads the prebuilt binary, or builds it when there is none and Rust is installed:
 
 ```bash
-~/.config/quickshell/ii/scripts/rust-helpers.sh build sni_watcher
+~/.config/quickshell/ii/scripts/rust-helpers.sh install sni_watcher
 ```
 
 Hyprland starts it automatically at login. To start it right away without logging out:

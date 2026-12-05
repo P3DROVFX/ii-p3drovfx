@@ -5,7 +5,7 @@ hl.on("hyprland.start", function()
     -- tray icons survive one. Started before the shell, which then uses it
     -- instead of registering a watcher of its own. See
     -- ~/.config/quickshell/ii/scripts/tray/README.md; a no-op until the helper
-    -- is built (scripts/rust-helpers.sh build sni_watcher).
+    -- is installed (scripts/rust-helpers.sh install sni_watcher).
     hl.exec_cmd("$HOME/.config/quickshell/$qsConfig/scripts/tray/sni_watcher")
 
     -- Bar, wallpaper

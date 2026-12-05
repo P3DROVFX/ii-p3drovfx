@@ -22,19 +22,22 @@ contain a dump's bytes.
 
 The message format is [PROTOCOL.md](PROTOCOL.md).
 
-## Rebuilding from source
+## Installing and rebuilding
 
-The helper ships as source and is compiled on the machine that runs it. Nothing
-compiled is committed: the binary, `target/` and `Cargo.lock` are gitignored.
+The helper ships as source; nothing compiled is committed (the binary, `target/` and
+`Cargo.lock` are gitignored). The CI publishes a static build per source hash
+(`.github/workflows/helpers.yml`), which the setup page, the updater and `install`
+download. Building here is the fallback, or a choice that updates then keep.
 
 ```bash
+~/.config/quickshell/ii/scripts/rust-helpers.sh install health_watch   # download
 yay -S --needed rust
-~/.config/quickshell/ii/scripts/rust-helpers.sh build health_watch
+~/.config/quickshell/ii/scripts/rust-helpers.sh build health_watch     # compile here
 ```
 
 `rust-helpers.sh` installs the binary at `scripts/health/health_watch` with a rename (so
-a rebuild over the running helper is safe) and writes a stamp of the sources it was
-built from, which the updater uses to tell when the helper has fallen behind.
+replacing the running helper is safe) and writes a stamp of the sources it came from,
+which the updater uses to tell when the helper has fallen behind.
 `rust-helpers.sh status health_watch` prints `ok`, `stale`, `unknown` or `missing`.
 
 Run it by hand to see what it sees:

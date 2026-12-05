@@ -74,12 +74,15 @@ A high-performance Rust backend that captures live Hyprland clients via `hyprctl
 
 **Data:** Profiles are saved as JSON to `~/.config/illogical-impulse/workspace_profiles/` — safe to back up or sync across machines, and will survive dots updates.
 
-### Rebuilding from Source
+### Installing or Rebuilding
 
-Only needed if you've modified the Rust source. Requires Rust/`cargo` ([install via rustup](https://rustup.rs)).
+`install` downloads the CI's static build of the sources beside it; building is only
+needed if you've modified the Rust source, and requires Rust/`cargo`
+([install via rustup](https://rustup.rs)).
 
 ```bash
-~/.config/quickshell/ii/scripts/rust-helpers.sh build workspace_profile_manager
+~/.config/quickshell/ii/scripts/rust-helpers.sh install workspace_profile_manager
+~/.config/quickshell/ii/scripts/rust-helpers.sh build workspace_profile_manager   # compile here
 ```
 
 ## Workspace Arranger
@@ -125,13 +128,15 @@ leave empty is closed again as usual.
 
 **Source:** `~/.config/quickshell/ii/scripts/hyprland/workspace_arranger_src/`
 
-### Building from Source
+### Installing or Building
 
-Requires Rust/`cargo` ([install via rustup](https://rustup.rs)). The binary is not shipped — build
-it once and the keybind picks it up.
+The binary is not committed: `install` downloads the CI's static build of these sources
+once, and the keybind picks it up. Building it here instead requires Rust/`cargo`
+([install via rustup](https://rustup.rs)).
 
 ```bash
-~/.config/quickshell/ii/scripts/rust-helpers.sh build workspace_arranger
+~/.config/quickshell/ii/scripts/rust-helpers.sh install workspace_arranger
+~/.config/quickshell/ii/scripts/rust-helpers.sh build workspace_arranger   # compile here
 ```
 
 `rust-helpers.sh` installs through a rename and stamps the binary with a hash of the
