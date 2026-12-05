@@ -73,7 +73,7 @@ __pycache__/
 /dots/.config/quickshell/ii/scripts/health/health_watch_src/Cargo.lock
 
 # Compiled binary — never committed: the CI publishes it per source hash
-# (.github/workflows/rust-helpers.yml) and rust-helpers.sh fetches it; or build it from ii_link_src/.
+# (.github/workflows/helpers.yml) and rust-helpers.sh fetches it; or build it from ii_link_src/.
 /dots/.config/quickshell/ii/scripts/iiLink/ii_link
 /dots/.config/quickshell/ii/scripts/iiLink/ii_link_src/target/
 /dots/.config/quickshell/ii/scripts/iiLink/ii_link_src/Cargo.lock
@@ -81,10 +81,21 @@ __pycache__/
 # What each locally built helper was built from — written by scripts/rust-helpers.sh,
 # meaningful only on the machine that compiled it.
 /dots/.config/quickshell/ii/scripts/*/.*.stamp
-# The same for the C++ helpers built locally by scripts/cpp-helpers.sh; their
-# committed binaries stay tracked, only the stamp of a local build is ignored.
+# The same for the C++ helpers, written by scripts/cpp-helpers.sh.
 /dots/.config/quickshell/ii/scripts/.*.stamp
 /dots/.config/quickshell/ii/services/.*.stamp
+
+# The C++ helpers' binaries — never committed: the CI publishes them per source
+# hash (.github/workflows/helpers.yml) and cpp-helpers.sh downloads or builds them.
+/dots/.config/quickshell/ii/scripts/bluetooth/agent
+/dots/.config/quickshell/ii/scripts/discordVoice/discord_voice_bridge
+/dots/.config/quickshell/ii/scripts/hyprland/drag_monitor
+/dots/.config/quickshell/ii/scripts/kdeconnect/contacts_monitor
+/dots/.config/quickshell/ii/scripts/kdeconnect/monitor
+/dots/.config/quickshell/ii/scripts/privacy_probe
+/dots/.config/quickshell/ii/scripts/tablet/tablet_scroll
+/dots/.config/quickshell/ii/scripts/videos/keypress_monitor
+/dots/.config/quickshell/ii/services/jobview_monitor
 
 /dots/.config/quickshell/ii/.tmp
 /dots/.config/quickshell/ii/.commandcode
