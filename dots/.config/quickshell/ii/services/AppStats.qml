@@ -107,6 +107,38 @@ Singleton {
     readonly property string netHelperPath: "/usr/local/lib/ii/app_stats_net"
     readonly property string netHelperScript: `${Directories.scriptPath}/appStats/install-net-helper.sh`
 
+    /// The sampler, downloaded or built from the setup page. Here rather than on the
+    /// page so a download outlives the page that started it.
+    readonly property RustHelperBuild helperBuild: RustHelperBuild {
+        /// The setup page downloads the sampler by itself once per shell start, so a
+        /// failed download stays failed on screen instead of retrying on every open.
+        property bool autoInstalled: false
+        label: "AppStats"
+        sourceDir: `${Directories.scriptPath}/appStats/app_stats_src`
+        crateName: "app_stats"
+        // A new binary over a running sampler is only picked up by a relaunch.
+        onFinished: ok => {
+            root.checkInstall();
+            if (ok)
+                root.restart();
+        }
+    }
+
+    /// The exact network counter. Its install asks for a password through polkit every
+    /// time, so it only ever runs from a click, never by itself.
+    readonly property RustHelperBuild netHelperBuild: RustHelperBuild {
+        label: "AppStatsNet"
+        sourceDir: `${Directories.scriptPath}/appStats/app_stats_net_src`
+        crateName: "app_stats_net"
+        // A first install flips netHelperInstalled, which relaunches the sampler through
+        // launchKey; a reinstall changes nothing it watches, hence the restart.
+        onFinished: ok => {
+            root.checkInstall();
+            if (ok)
+                root.restart();
+        }
+    }
+
     /// "YYYY-MM-DD" -> parsed day document, or null for a day with no data. The null
     /// matters: it is what stops a missing day from being requested forever.
     property var history: ({})

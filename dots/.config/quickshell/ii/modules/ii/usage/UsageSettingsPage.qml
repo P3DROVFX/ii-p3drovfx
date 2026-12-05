@@ -502,16 +502,47 @@ Rectangle {
                     }
                 }
                 ClockSettingsRow {
+                    id: netRow
+                    readonly property var hb: AppStats.netHelperBuild
+                    // Not for "network data is off": a reinstall cannot fix that, and it
+                    // costs a password prompt.
+                    readonly property bool needsAction: !AppStats.netHelperInstalled || netRow.hb.outdated || AppStats.netError.length > 0
+                        || netRow.hb.buildResult === "failed" || netRow.hb.fetchResult === "failed"
                     last: true
                     symbol: "troubleshoot"
                     title: Translation.tr("Exact network counter")
                     description: {
+                        if (netRow.hb.fetching)
+                            return Translation.tr("Downloading…");
+                        if (netRow.hb.building)
+                            return netRow.hb.progressText || Translation.tr("Building…");
+                        if (netRow.hb.buildResult === "failed")
+                            return Translation.tr("The build failed: %1").arg(netRow.hb.failureSummary());
+                        if (netRow.hb.fetchResult === "failed")
+                            return Translation.tr("Download failed: %1").arg(netRow.hb.fetchOutput || Translation.tr("no connection"));
                         if (AppStats.netMode === "exact")
                             return Translation.tr("In use: every packet is counted in the kernel and credited to the process that owned its socket.");
                         if (AppStats.netHelperInstalled)
-                            return Translation.tr("Installed but not in use: %1. Reinstall it with scripts/appStats/install-net-helper.sh.")
+                            return Translation.tr("Installed but not in use: %1.")
                                 .arg(AppStats.netError.length > 0 ? AppStats.netError : Translation.tr("network data is off or the sampler is not running"));
-                        return Translation.tr("Not installed. Run scripts/appStats/install-net-helper.sh once; it asks for your password to grant the helper its kernel capabilities.");
+                        return Translation.tr("Not installed. Installing asks for your password to grant the helper its kernel capabilities.");
+                    }
+
+                    // Only ever from this click: every install asks for a password.
+                    ClockButton {
+                        visible: netRow.hb.prebuilt && !netRow.hb.builtHere && netRow.needsAction
+                        enabled: !netRow.hb.busy
+                        label: AppStats.netHelperInstalled ? Translation.tr("Reinstall") : Translation.tr("Install")
+                        symbol: "download"
+                        onClicked: netRow.hb.install()
+                    }
+                    ClockButton {
+                        visible: netRow.hb.cargoAvailable && netRow.needsAction
+                        enabled: !netRow.hb.busy
+                        variant: netRow.hb.prebuilt && !netRow.hb.builtHere ? "text" : "tonal"
+                        label: AppStats.netHelperInstalled ? Translation.tr("Rebuild") : Translation.tr("Build here")
+                        symbol: "build"
+                        onClicked: netRow.hb.build()
                     }
 
                     MaterialShapeWrappedMaterialSymbol {

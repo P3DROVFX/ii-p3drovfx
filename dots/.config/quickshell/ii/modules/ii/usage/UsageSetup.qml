@@ -10,12 +10,13 @@ import qs.modules.common.widgets
 import qs.modules.ii.clock.components
 
 /**
- * What the app shows when the sampler has never been built.
+ * What the app shows when the sampler is not installed.
  *
- * The QML ships with the config but the daemon does not — it is compiled on the
- * machine it runs on — so a fresh install would open on an empty chart with no way of
- * knowing why. This is that missing answer: the two commands, copyable, with the state
- * of each already checked rather than described.
+ * The QML ships with the config but the daemon does not — it is downloaded (the CI's
+ * build of these sources) or compiled here — so a fresh install would open on an empty
+ * chart with no way of knowing why. This is that missing answer: the sampler's download,
+ * started by opening the page, and the energy counters' command, copyable, with the
+ * state of each already checked rather than described.
  *
  * No shell restart is needed at the end. `checkInstall` relaunches the sampler the
  * moment it finds a binary, and the shell swaps this page for the real ones. While it
@@ -42,11 +43,16 @@ Item {
         return false;
     }
 
+    readonly property var build: AppStats.helperBuild
+    /// No download to be had and no cargo: the terminal is the way left, and it needs Rust.
+    readonly property bool needsRust: !root.build.cargoAvailable
+        && (!root.build.prebuilt || root.build.fetchResult === "failed")
+
     // Through rust-helpers.sh rather than three lines of cargo: it installs with a
     // rename, which a rebuild over the running sampler needs, and it records what the
     // binary was built from so a later update can tell that it has fallen behind.
-    readonly property string buildCommand: `yay -S --needed rust
-${Directories.rustHelpersScriptPath} build app_stats`
+    // Rust only when the command will have to compile.
+    readonly property string buildCommand: `${root.needsRust ? "yay -S --needed rust\n" : ""}${Directories.rustHelpersScriptPath} install app_stats`
 
     // One line rather than the README's continuations: a backslash-wrapped rule is only
     // readable in a file, and this one has to survive a copy out of a label.
@@ -63,7 +69,23 @@ sudo udevadm trigger --subsystem-match=powercap`
         Quickshell.execDetached(["bash", "-c", `wl-copy '${text.replace(/'/g, "'\\''")}'`]);
     }
 
-    Component.onCompleted: AppStats.checkInstall()
+    // The page is up because the sampler is missing, which is reason enough to fetch it.
+    // Never over a sampler compiled here: the download would undo that choice.
+    readonly property bool wantsInstall: root.build.prebuilt && root.build.state === "missing"
+        && !root.build.builtHere && !root.build.autoInstalled && !root.build.busy
+    onWantsInstallChanged: root.autoInstall()
+
+    function autoInstall(): void {
+        if (!root.wantsInstall)
+            return;
+        root.build.autoInstalled = true;
+        root.build.install();
+    }
+
+    Component.onCompleted: {
+        AppStats.checkInstall();
+        root.autoInstall();
+    }
 
     // One filesystem test every few seconds, only while this page is up and something
     // is still left to do.
@@ -84,6 +106,8 @@ sudo udevadm trigger --subsystem-match=powercap`
         required property string body
         required property string snippet
         required property int checkState
+        /// Controls under the snippet, for a step the page can do itself.
+        default property alias extras: extrasColumn.data
 
         readonly property bool done: step.checkState !== 0
 
@@ -173,6 +197,13 @@ sudo udevadm trigger --subsystem-match=powercap`
                 Layout.fillWidth: true
                 snippet: step.snippet
             }
+
+            ColumnLayout {
+                id: extrasColumn
+                Layout.fillWidth: true
+                visible: extrasColumn.children.length > 0
+                spacing: ClockStyle.gap
+            }
         }
 
         StaggeredEntrance {
@@ -228,7 +259,7 @@ sudo udevadm trigger --subsystem-match=powercap`
                 Layout.fillWidth: true
                 Layout.bottomMargin: ClockStyle.gapSmall
                 horizontalAlignment: Text.AlignHCenter
-                text: Translation.tr("Everything here ships with the config except the sampler itself, a small daemon that is built on the machine it runs on. Two commands and it starts collecting — no shell restart, no reload.")
+                text: Translation.tr("Everything here ships with the config except the sampler itself, a small daemon that is downloaded once. It starts collecting the moment it lands — no shell restart, no reload.")
                 wrapMode: Text.WordWrap
                 font.pixelSize: ClockStyle.textNormal + 1
                 color: ClockStyle.colSubtext
@@ -242,10 +273,53 @@ sudo udevadm trigger --subsystem-match=powercap`
             // ── Steps ───────────────────────────────────────────────────
             SetupStep {
                 number: 1
-                heading: Translation.tr("Build the sampler")
-                body: Translation.tr("Rust is the only build requirement. The first build fetches two crates, so it needs network; what comes out is a ~530 KB binary that costs about 3.5 MB of memory to run.")
+                heading: Translation.tr("Install the sampler")
+                body: Translation.tr("A ~530 KB binary, built for exactly this version of the shell, that costs about 3.5 MB of memory to run. Without the download it is compiled here, which needs Rust and network.")
                 snippet: root.buildCommand
                 checkState: AppStats.binaryPresent ? 1 : 0
+
+                RowLayout {
+                    visible: !AppStats.binaryPresent
+                    spacing: ClockStyle.gap
+
+                    ClockButton {
+                        visible: root.build.prebuilt
+                        enabled: !root.build.busy
+                        variant: "filled"
+                        symbol: "download"
+                        label: root.build.fetching ? Translation.tr("Downloading…") : Translation.tr("Download")
+                        onClicked: root.build.install()
+                    }
+
+                    // The main action when there is nothing to download.
+                    ClockButton {
+                        visible: root.build.cargoAvailable
+                        enabled: !root.build.busy
+                        variant: root.build.prebuilt ? "tonal" : "filled"
+                        symbol: "build"
+                        label: root.build.building ? Translation.tr("Building…") : Translation.tr("Build here")
+                        onClicked: root.build.build()
+                    }
+                }
+
+                StyledProgressBar {
+                    Layout.fillWidth: true
+                    visible: root.build.building
+                    value: root.build.progress
+                }
+
+                StyledText {
+                    id: buildStatus
+                    readonly property bool failed: !root.build.busy && (root.build.buildResult === "failed" || root.build.fetchResult === "failed")
+                    Layout.fillWidth: true
+                    visible: !AppStats.binaryPresent && (root.build.building || buildStatus.failed)
+                    text: root.build.building ? root.build.progressText
+                        : root.build.buildResult === "failed" ? Translation.tr("The build failed: %1").arg(root.build.failureSummary())
+                        : Translation.tr("Download failed: %1").arg(root.build.fetchOutput || Translation.tr("no connection"))
+                    wrapMode: Text.WordWrap
+                    font.pixelSize: ClockStyle.textSmall
+                    color: buildStatus.failed ? ClockStyle.colError : ClockStyle.colSubtext
+                }
             }
 
             SetupStep {
@@ -264,8 +338,9 @@ sudo udevadm trigger --subsystem-match=powercap`
                 Layout.topMargin: ClockStyle.gapTiny
                 spacing: ClockStyle.gap
 
+                // Tonal: the sampler's own buttons above are the page's main action.
                 ClockButton {
-                    variant: "filled"
+                    variant: "tonal"
                     symbol: "refresh"
                     label: Translation.tr("Check again")
                     onClicked: AppStats.checkInstall()
