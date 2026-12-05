@@ -1369,20 +1369,22 @@ Singleton {
             const fetched = root.helperFetching;
             root.helperBuilding = false;
             root.helperFetching = false;
-            if (exitCode === 0 && parsed && parsed.ok && parsed.ready) {
+            const succeeded = exitCode === 0 && parsed && parsed.ok && parsed.ready;
+            if (succeeded) {
                 root.helperReady = true;
                 root.helperError = "";
                 root.helperCompiler = String(parsed.compiler ?? root.helperCompiler);
                 root.helperDistro = String(parsed.distro ?? root.helperDistro);
             } else {
-                root.helperReady = false;
+                // A failure leaves the previous binary in place; the script says whether it works.
+                root.helperReady = parsed?.ready === true;
                 root.helperError = String(parsed?.error ?? (fetched ? Translation.tr("Download failed") : Translation.tr("Build failed")));
             }
             root.helperStatusChanged();
             const cb = root._helperCallback;
             root._helperCallback = null;
             if (cb)
-                cb({ ok: root.helperReady, error: root.helperError, compiler: root.helperCompiler, distro: root.helperDistro });
+                cb({ ok: succeeded, error: root.helperError, compiler: root.helperCompiler, distro: root.helperDistro });
         }
     }
 

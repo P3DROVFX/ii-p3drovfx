@@ -39,6 +39,13 @@ helper_works() {
     [ -x "$BIN" ] && "$BIN" ping >/dev/null 2>&1
 }
 
+# Whether the binary in place works now. A failed download or build leaves the
+# previous binary where it was (cpp-helpers.sh replaces only after verifying), so
+# a failure must not report a working helper as gone: the app would run Python.
+ready_now() {
+    helper_works && echo true || echo false
+}
+
 can_build() {
     local cxx
     cxx="$(find_compiler)"
@@ -93,23 +100,23 @@ cmd_get() {
             exit 0
         fi
         rm -f "$BIN" "$SCRIPT_DIR/.fs_helper.stamp"
-        printf '{"ok":false,"ready":false,"error":"The binary failed self-check"}\n'
+        printf '{"ok":false,"ready":%s,"error":"The binary failed self-check"}\n' "$(ready_now)"
         exit 1
     fi
     clean="$(printf '%s' "$err" | tail -n 3 | tr '\n' ' ' | sed 's/"/\\"/g')"
-    printf '{"ok":false,"ready":false,"error":"%s"}\n' "$clean"
+    printf '{"ok":false,"ready":%s,"error":"%s"}\n' "$(ready_now)" "$clean"
     exit 1
 }
 
 cmd_build() {
     if [ ! -f "$SRC" ]; then
-        printf '{"ok":false,"ready":false,"error":"fs_helper.cpp not found"}\n'
+        printf '{"ok":false,"ready":%s,"error":"fs_helper.cpp not found"}\n' "$(ready_now)"
         exit 1
     fi
     local cxx
     cxx="$(find_compiler)"
     if [ -z "$cxx" ]; then
-        printf '{"ok":false,"ready":false,"error":"No C++ compiler found (%s)"}\n' "$(install_hint)"
+        printf '{"ok":false,"ready":%s,"error":"No C++ compiler found (%s)"}\n' "$(ready_now)" "$(install_hint)"
         exit 1
     fi
 
@@ -122,12 +129,12 @@ cmd_build() {
         fi
         # With its stamp, so it reads as missing rather than as a build to redo.
         rm -f "$BIN" "$SCRIPT_DIR/.fs_helper.stamp"
-        printf '{"ok":false,"ready":false,"error":"Built binary failed self-check"}\n'
+        printf '{"ok":false,"ready":%s,"error":"Built binary failed self-check"}\n' "$(ready_now)"
         exit 1
     else
         local clean
         clean="$(printf '%s' "$err" | tail -n 3 | tr '\n' ' ' | sed 's/"/\\"/g')"
-        printf '{"ok":false,"ready":false,"error":"%s"}\n' "$clean"
+        printf '{"ok":false,"ready":%s,"error":"%s"}\n' "$(ready_now)" "$clean"
         exit 1
     fi
 }
