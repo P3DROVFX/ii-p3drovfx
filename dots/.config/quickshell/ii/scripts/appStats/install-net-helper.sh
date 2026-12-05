@@ -20,6 +20,8 @@ set -euo pipefail
 
 DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
 SRC="$DIR/app_stats_net_src"
+# Outside the config directory so an update keeps it; see CARGO_TARGET in rust-helpers.sh.
+BUILT="${XDG_CACHE_HOME:-$HOME/.cache}/ii-p3drovfx/cargo-target/release/app_stats_net"
 DEST="/usr/local/lib/ii/app_stats_net"
 CAPS="cap_bpf,cap_perfmon,cap_net_admin=ep"
 # The askpass prompt when one is configured, so this also runs without a terminal.
@@ -35,7 +37,7 @@ status() {
     caps="$(getcap "$DEST" 2>/dev/null || true)"
     echo "installed: $DEST"
     echo "capabilities: ${caps#"$DEST "}"
-    if [[ -x "$SRC/target/release/app_stats_net" ]] && cmp -s "$SRC/target/release/app_stats_net" "$DEST"; then
+    if [[ -x "$BUILT" ]] && cmp -s "$BUILT" "$DEST"; then
         echo "build: matches $SRC"
     else
         echo "build: differs from the local build (or none) — rerun this script after changing the sources"
@@ -56,9 +58,12 @@ install)
     command -v clang >/dev/null || { echo "clang is not installed (needed to compile the eBPF program)" >&2; exit 1; }
     [[ -f /usr/include/bpf/libbpf.h ]] || { echo "libbpf headers are missing (install libbpf)" >&2; exit 1; }
     getent group wheel >/dev/null || { echo "there is no wheel group to restrict the helper to" >&2; exit 1; }
-    (cd "$SRC" && cargo build --release)
+    # Touched so cargo cannot keep an older build from the shared target dir; see
+    # build_one in rust-helpers.sh.
+    find "$SRC" -path "$SRC/target" -prune -o -type f -exec touch {} +
+    (cd "$SRC" && cargo build --release --target-dir "${BUILT%/release/*}")
     "${SUDO[@]}" sh -c "install -d -o root -g root -m 0755 '$(dirname "$DEST")' \
-        && install -o root -g wheel -m 0750 '$SRC/target/release/app_stats_net' '$DEST' \
+        && install -o root -g wheel -m 0750 '$BUILT' '$DEST' \
         && setcap '$CAPS' '$DEST'"
     bash "$DIR/../rust-helpers.sh" stamp app_stats_net
     status

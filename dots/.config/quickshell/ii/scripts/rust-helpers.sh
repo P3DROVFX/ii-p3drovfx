@@ -58,6 +58,11 @@
 set -uo pipefail
 
 SCRIPTS_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
+# Cargo's build tree lives outside the config directory: an update replaces that
+# directory, and a target/ inside it went with it, so every rebuild after an
+# update compiled every dependency again. Shared by all the helpers, so a common
+# dependency is compiled once. install-net-helper.sh uses the same path.
+CARGO_TARGET="${XDG_CACHE_HOME:-$HOME/.cache}/ii-p3drovfx/cargo-target"
 
 # name:directory, relative to the scripts dir. The binary is <dir>/<name>, the
 # sources <dir>/<name>_src, the stamp <dir>/.<name>.stamp.
@@ -213,11 +218,16 @@ build_one() {
         printf 'rust-helpers: cargo is not installed\n' >&2
         return 1
     }
-    ( cd "$src" && cargo build --release ) || return 1
+    # Cargo judges its own sources fresh by mtime, and an update writes them with
+    # the commit's time (git archive), which can predate the last build in the
+    # shared target dir: it would keep that binary and the stamp would lie.
+    # Touched, the helper's own crate always recompiles; its dependencies do not.
+    find "$src" -path "$src/target" -prune -o -type f -exec touch {} + || return 1
+    ( cd "$src" && cargo build --release --target-dir "$CARGO_TARGET" ) || return 1
     # Installed through a rename: the previous helper is usually still running,
     # and writing over a running executable is ETXTBSY — cp fails and throws
     # away a compile that worked. A rename leaves it on the old inode.
-    cp "$src/target/release/$name" "$bin.new" || return 1
+    cp "$CARGO_TARGET/release/$name" "$bin.new" || return 1
     mv -f "$bin.new" "$bin" || return 1
     write_stamp "$name" || return 1
     # Whatever is left under the former name only keeps `was_built` answering.
