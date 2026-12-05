@@ -1,0 +1,4 @@
+module qs.modules.ii.phoneFilePopup
+
+PhoneFilePopup 1.0 PhoneFilePopup.qml
+PhoneFilePopupContent 1.0 PhoneFilePopupContent.qml
