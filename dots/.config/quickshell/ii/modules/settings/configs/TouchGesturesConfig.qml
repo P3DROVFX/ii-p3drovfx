@@ -100,37 +100,52 @@ Item {
                 }
 
                 HelperCodeBox {
+                    id: gestureHelperBox
                     // Also shown when the daemon is behind its sources: an update
-                    // replaces those and carries the built binary across, so gestures
-                    // can keep running last month's code without a sign of it.
+                    // replaces those and carries the old binary across, so gestures
+                    // can keep running last month's code without a sign of it. A missing
+                    // daemon downloads by itself while gestures are on
+                    // (TouchGestureService); this shows that, or why it did not.
                     visible: !TouchGestureService.binaryExists || TouchGestureService.helperOutdated
-                        || TouchGestureService.building || TouchGestureService.buildResult === "failed"
+                        || TouchGestureService.building || TouchGestureService.fetching
+                        || TouchGestureService.buildResult === "failed"
                     Layout.fillWidth: true
                     icon: "terminal"
                     title: TouchGestureService.helperOutdated ? Translation.tr("Update the gesture daemon")
-                        : Translation.tr("Compile Rust Helper Daemon")
-                    text: TouchGestureService.helperState === "stale" ? Translation.tr("The daemon on this machine was built from an older version of its source. Gestures keep working as they are; rebuilding takes about a minute and the daemon restarts itself onto the new binary.")
-                        : (TouchGestureService.helperState === "unknown" ? Translation.tr("The daemon was built before the shell started recording what it was built from, so there is no way to tell whether it is current. Rebuilding settles it.")
-                        : Translation.tr("To compile and install the native touch listener daemon, run this command in your terminal (requires Rust toolchain and cargo), or press the button:"))
-                    codeSnippet: Directories.rustHelpersScriptPath + " build touch_gestures"
+                        : Translation.tr("Install the gesture daemon")
+                    text: TouchGestureService.helperState === "stale" ? Translation.tr("The daemon on this machine is from an older version of its source. Gestures keep working as they are; updating it restarts the daemon onto the new binary.")
+                        : (TouchGestureService.helperState === "unknown" ? Translation.tr("The daemon was installed before the shell started recording what it came from, so there is no way to tell whether it is current. Updating it settles that.")
+                        : Translation.tr("To install the native touch listener daemon, press the button or run this command in a terminal. It downloads the prebuilt daemon, and compiles it (with Rust and cargo) only when there is no download:"))
+                    codeSnippet: Directories.rustHelpersScriptPath + " install touch_gestures"
                     snippetWrapMode: Text.Wrap
 
-                    actionText: TouchGestureService.helperOutdated ? Translation.tr("Rebuild it now") : Translation.tr("Build it now")
-                    actionIcon: "build"
-                    actionBusy: TouchGestureService.building
-                    busyText: Translation.tr("Building…")
-                    statusIsError: TouchGestureService.buildResult === "failed" || !TouchGestureService.cargoAvailable
+                    // Same rule as the keyboard helper's box: the download leads when
+                    // there is one; a daemon compiled here stays compiled here.
+                    actionText: TouchGestureService.downloadable ? Translation.tr("Download")
+                        : (TouchGestureService.helperOutdated ? Translation.tr("Rebuild it now") : Translation.tr("Build it now"))
+                    actionIcon: TouchGestureService.downloadable ? "download" : "build"
+                    secondaryActionText: TouchGestureService.downloadable && TouchGestureService.cargoAvailable
+                        ? Translation.tr("Build here") : ""
+                    actionBusy: TouchGestureService.building || TouchGestureService.fetching
+                    busyText: TouchGestureService.fetching ? Translation.tr("Downloading…") : Translation.tr("Building…")
+                    statusIsError: gestureHelperBox.statusText !== "" && !gestureHelperBox.actionBusy
                     statusText: {
-                        if (!TouchGestureService.cargoAvailable)
-                            return Translation.tr("Rust and cargo are not installed, so the build cannot run here.");
+                        if (TouchGestureService.fetching)
+                            return Translation.tr("Downloading the prebuilt helper…");
                         if (TouchGestureService.building)
                             return Translation.tr("Compiling — this takes about a minute the first time.");
                         if (TouchGestureService.buildResult === "failed")
                             return Translation.tr("The build failed: %1").arg(
                                 TouchGestureService.buildOutput.split("\n").slice(-3).join(" "));
+                        if (TouchGestureService.fetchResult === "failed" && TouchGestureService.buildResult !== "ok")
+                            return Translation.tr("The download failed (%1), and Rust and cargo are not installed, so it cannot be built here instead.")
+                                .arg(TouchGestureService.fetchOutput || Translation.tr("no connection"));
+                        if (!TouchGestureService.downloadable && !TouchGestureService.cargoAvailable)
+                            return Translation.tr("Rust and cargo are not installed, so the build cannot run here.");
                         return "";
                     }
-                    onActionClicked: TouchGestureService.buildHelper()
+                    onActionClicked: TouchGestureService.installHelper()
+                    onSecondaryActionClicked: TouchGestureService.buildHelper()
 
                     Component.onCompleted: TouchGestureService.refreshHelperState()
                 }

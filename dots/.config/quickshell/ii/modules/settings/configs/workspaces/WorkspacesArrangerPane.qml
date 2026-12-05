@@ -226,9 +226,9 @@ WorkspacesPane {
     HelperCodeBox {
         Layout.fillWidth: true
         icon: "terminal"
-        title: Translation.tr("Build it once")
-        text: Translation.tr("Renumbers the focused monitor's workspaces in place: it closes the gaps so the occupied ones run 1..N, and opens an empty workspace wherever you ask by shifting the ones after it up. Every window keeps its exact place. Rust is the only requirement.")
-        codeSnippet: `${Directories.rustHelpersScriptPath.replace(FileUtils.trimFileProtocol(Directories.home), "~")} build workspace_arranger`
+        title: Translation.tr("Install it once")
+        text: Translation.tr("Renumbers the focused monitor's workspaces in place: it closes the gaps so the occupied ones run 1..N, and opens an empty workspace wherever you ask by shifting the ones after it up. Every window keeps its exact place. The command downloads the prebuilt helper, and compiles it with Rust only when there is no download.")
+        codeSnippet: `${Directories.rustHelpersScriptPath.replace(FileUtils.trimFileProtocol(Directories.home), "~")} install workspace_arranger`
         snippetWrapMode: Text.Wrap
     }
 

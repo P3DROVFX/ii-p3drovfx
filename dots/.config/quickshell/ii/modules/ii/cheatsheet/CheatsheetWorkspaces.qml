@@ -396,7 +396,7 @@ Item {
 
                     StyledText {
                         Layout.alignment: Qt.AlignHCenter
-                        text: "Backend Not Compiled"
+                        text: "Backend Not Installed"
                         font {
                             family: Appearance.font.family.title
                             pixelSize: Appearance.font.pixelSize.larger
@@ -409,7 +409,7 @@ Item {
                     StyledText {
                         Layout.fillWidth: true
                         Layout.alignment: Qt.AlignHCenter
-                        text: "The workspace manager binary is missing. Please compile it from source to enable workspace profiles:"
+                        text: "The workspace manager binary is missing. Install it to enable workspace profiles:"
                         font.pixelSize: Appearance.font.pixelSize.small
                         color: Appearance.m3colors.m3outline
                         horizontalAlignment: Text.AlignHCenter
@@ -436,7 +436,7 @@ Item {
                                 Layout.fillWidth: true
                                 // Derived rather than written out: the config directory
                                 // is named by $qsConfig and is not always `ii`.
-                                text: `${Directories.rustHelpersScriptPath.replace(FileUtils.trimFileProtocol(Directories.home), "~")} build workspace_profile_manager`
+                                text: `${Directories.rustHelpersScriptPath.replace(FileUtils.trimFileProtocol(Directories.home), "~")} install workspace_profile_manager`
                                 font {
                                     family: Appearance.font.family.monospace
                                     pixelSize: Appearance.font.pixelSize.smaller

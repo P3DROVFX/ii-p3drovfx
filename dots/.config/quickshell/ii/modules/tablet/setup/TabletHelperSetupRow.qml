@@ -8,14 +8,14 @@ import qs.modules.common
 import qs.modules.common.widgets
 
 /**
- * One helper, and where its build has got to.
+ * One helper, and where its install has got to.
  *
- * The row has four states and changes shape between them rather than only changing a
- * word: idle is a description and a button, building is cargo's own narration under a
- * wavy indicator, done is a filled check on the accent container, failed is the last
- * thing cargo said plus a way to try again. A build takes about a minute on a cold
- * cache, and a row that only said "Building…" for that minute would be
- * indistinguishable from a row that had hung.
+ * The row changes shape between its states rather than only changing a word: idle is a
+ * description and a button, downloading is a line saying so (it takes seconds), building
+ * is cargo's own narration under a wavy indicator, done is a filled check on the accent
+ * container, failed is the last thing that went wrong plus a way to try again. A build
+ * takes about a minute on a cold cache, and a row that only said "Building…" for that
+ * minute would be indistinguishable from a row that had hung.
  */
 Rectangle {
     id: root
@@ -25,6 +25,9 @@ Rectangle {
     property string description: ""
     property bool built: false
     property bool building: false
+    property bool downloading: false
+    /// A prebuilt exists, so the button downloads instead of compiling.
+    property bool canDownload: false
     property bool failed: false
     property string failureText: ""
     /// Cargo's narration: "Compiling wayland-backend".
@@ -34,7 +37,7 @@ Rectangle {
     /// 0..1, from the lockfile's package count. See RustHelperBuild.progress.
     property real progress: 0
 
-    signal buildRequested()
+    signal installRequested()
 
     implicitHeight: layout.implicitHeight + 26
     radius: root.built ? Appearance.rounding.large : Appearance.rounding.normal
@@ -103,12 +106,14 @@ Rectangle {
                     // narration while building, cargo's complaint when it failed, and
                     // otherwise what the helper is for.
                     text: {
+                        if (root.downloading)
+                            return Translation.tr("Downloading the prebuilt helper…");
                         if (root.building)
                             return root.progressText;
                         if (root.failed && root.failureText.length > 0)
                             return root.failureText.split("\n").filter(l => l.trim().length > 0).slice(-1)[0];
                         if (root.built)
-                            return Translation.tr("Built and running.");
+                            return Translation.tr("Installed and running.");
                         return root.description;
                     }
                     font.pixelSize: Appearance.font.pixelSize.smaller
@@ -124,11 +129,12 @@ Rectangle {
 
             RippleButtonWithIcon {
                 Layout.alignment: Qt.AlignVCenter
-                visible: !root.built && !root.building
+                visible: !root.built && !root.building && !root.downloading
                 buttonRadius: Appearance.rounding.small
-                materialIcon: root.failed ? "refresh" : "build"
-                mainText: root.failed ? Translation.tr("Retry") : Translation.tr("Build")
-                onClicked: root.buildRequested()
+                materialIcon: root.failed ? "refresh" : (root.canDownload ? "download" : "build")
+                mainText: root.failed ? Translation.tr("Retry")
+                    : (root.canDownload ? Translation.tr("Download") : Translation.tr("Build"))
+                onClicked: root.installRequested()
             }
 
             StyledText {

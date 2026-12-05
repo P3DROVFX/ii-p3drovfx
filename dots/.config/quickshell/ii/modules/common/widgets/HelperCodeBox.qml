@@ -35,7 +35,14 @@ Rectangle {
     property string statusText: ""
     property bool statusIsError: false
 
+    /// A second, quieter way to the same end — the download is the button above, and
+    /// compiling here is this one. Shares `actionBusy`: both write the same binary.
+    /// Left empty, only the one button shows.
+    property string secondaryActionText: ""
+    property string secondaryActionIcon: "construction"
+
     signal actionClicked()
+    signal secondaryActionClicked()
 
     readonly property GroupPosition groupPosition: GroupPosition {
         item: rootBox
@@ -220,6 +227,20 @@ Rectangle {
                 colBackground: Appearance.colors.colTertiary
                 colText: Appearance.colors.colOnTertiary
                 onClicked: rootBox.actionClicked()
+            }
+
+            // Same hue family as the box, one step quieter than the filled button beside it.
+            RippleButtonWithIcon {
+                visible: rootBox.actionText !== "" && rootBox.secondaryActionText !== ""
+                buttonRadius: Appearance.rounding.small
+                materialIcon: rootBox.secondaryActionIcon
+                mainText: rootBox.secondaryActionText
+                enabled: !rootBox.actionBusy
+                colBackground: Appearance.colors.colTertiaryContainer
+                colBackgroundHover: Appearance.colors.colTertiaryContainerHover
+                colRipple: Appearance.colors.colTertiaryContainerActive
+                colText: Appearance.colors.colOnTertiaryContainer
+                onClicked: rootBox.secondaryActionClicked()
             }
 
             StyledText {
