@@ -4,8 +4,8 @@
 #
 # Tag <prefix>-<first 16 hex of the source hash>; assets <name>-x86_64 and
 # <name>-aarch64 (static musl, any distro) and SHA256SUMS. The hash is computed the
-# way rust-helpers.sh computes it (Cargo.toml and src/, relative names), so a fork
-# with other sources simply finds no release and builds locally.
+# way rust-helpers.sh computes it (Cargo.toml, src/ and build.rs if any, relative
+# names), so a fork with other sources simply finds no release and builds locally.
 name: Rust helpers
 
 on:

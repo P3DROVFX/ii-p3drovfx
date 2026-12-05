@@ -737,6 +737,22 @@ ui_step() {
     fi
 }
 
+# ui_bar <pct> — sets UI_BAR to the progress bar for <pct> (a global, not
+# printed: callers redraw often and a command substitution is a fork).
+UI_BAR=""
+ui_bar() {
+    local pct="$1" cells=12
+    # Eighth-blocks so the bar advances smoothly instead of in 8% jumps.
+    local eighths=$((pct * cells * 8 / 100))
+    local whole=$((eighths / 8)) rem=$((eighths % 8))
+    UI_BAR="$(ui_repeat "$BAR_F" "$whole")"
+    if ((rem > 0 && whole < cells && ${#BAR_P[@]} > 0)); then
+        UI_BAR+="${BAR_P[rem]}"
+        whole=$((whole + 1))
+    fi
+    UI_BAR="$BAR_L$UI_BAR$(ui_repeat "$BAR_E" $((cells - whole)))$BAR_R"
+}
+
 # ui_progress <current> <total> [detail]
 ui_progress() {
     local cur="$1" total="$2" detail="${3:-}"
@@ -751,18 +767,9 @@ ui_progress() {
         # Only a new percentage is worth drawing.
         ((pct == UI_PROG_PCT)) && return 0
         UI_PROG_PCT=$pct
-        local cells=12
-        # Eighth-blocks so the bar advances smoothly instead of in 8% jumps.
-        local eighths=$((pct * cells * 8 / 100))
-        local whole=$((eighths / 8)) rem=$((eighths % 8)) bar
-        bar="$(ui_repeat "$BAR_F" "$whole")"
-        if ((rem > 0 && whole < cells && ${#BAR_P[@]} > 0)); then
-            bar+="${BAR_P[rem]}"
-            whole=$((whole + 1))
-        fi
-        bar="$BAR_L$bar$(ui_repeat "$BAR_E" $((cells - whole)))$BAR_R"
+        ui_bar "$pct"
         local line
-        line="$(printf '%-*s %s/%s  %s %3s%%' "$UI_LABELCOL" "$UI_STEP_LABEL" "$cur" "$total" "$bar" "$pct")"
+        line="$(printf '%-*s %s/%s  %s %3s%%' "$UI_LABELCOL" "$UI_STEP_LABEL" "$cur" "$total" "$UI_BAR" "$pct")"
         printf '\r\033[K  %s%-*s%s %s' "$C_STEP" "$G_W" "$(ui_spin_frame)" "$C_RST" "$(ui_trunc "$line" $((UI_WIDTH - 3 - G_W)))"
         UI_LIVE=true
     else
@@ -776,22 +783,36 @@ ui_progress() {
     fi
 }
 
-# ui_wait <pid> — keep the current step's line moving until <pid> exits, and
-# return its status. For work with nothing to count (one compiler run): a
-# turning spinner and the elapsed time are what says it has not hung.
+# ui_wait <pid> [progress_fn] — keep the current step's line moving until <pid>
+# exits, and return its status. A turning spinner and the elapsed time are what
+# says it has not hung, even through a long stretch with nothing to count (one
+# compiler run, cargo linking). progress_fn, when given, is called every tick and
+# prints "<done> <total>"; with a total, the line also carries the bar, and a
+# piped run gets ui_progress's milestone lines.
 ui_wait() {
-    local pid="$1" i=0
-    if [[ "$UI_TTY" == true && "$OPT_QUIET" != true ]]; then
-        while kill -0 "$pid" 2>/dev/null; do
-            printf '\r\033[K  %s%-*s%s %-*s %s%s%s' \
+    local pid="$1" progress="${2:-}" i=0 cur=0 total=0 pct line took
+    while kill -0 "$pid" 2>/dev/null; do
+        [[ -n "$progress" ]] && read -r cur total < <("$progress")
+        if [[ "$UI_TTY" == true && "$OPT_QUIET" != true ]]; then
+            line="$(printf '%-*s' "$UI_LABELCOL" "$UI_STEP_LABEL")"
+            if ((total > 0)); then
+                pct=$((cur * 100 / total))
+                ((pct > 100)) && pct=100
+                ui_bar "$pct"
+                line+="$(printf ' %s/%s  %s %3s%%' "$cur" "$total" "$UI_BAR" "$pct")"
+            fi
+            took="$(ui_fmt_dur $(($(ui_now_us) - UI_STEP_US)))"
+            printf '\r\033[K  %s%-*s%s %s %s%s%s' \
                 "$C_STEP" "$G_W" "${SPIN[i % ${#SPIN[@]}]}" "$C_RST" \
-                "$UI_LABELCOL" "$UI_STEP_LABEL" \
-                "$C_SUB" "$(ui_fmt_dur $(($(ui_now_us) - UI_STEP_US)))" "$C_RST"
+                "$(ui_trunc "$line" $((UI_WIDTH - 4 - G_W - ${#took})))" \
+                "$C_SUB" "$took" "$C_RST"
             UI_LIVE=true
-            i=$((i + 1))
-            sleep 0.1
-        done
-    fi
+        elif ((total > 0)); then
+            ui_progress "$cur" "$total"
+        fi
+        i=$((i + 1))
+        sleep 0.1
+    done
     wait "$pid"
 }
 
@@ -1811,6 +1832,18 @@ offer_crash_access() {
     return 0
 }
 
+# cargo_progress — "<units compiled> <units in the lockfile>" for the build that
+# run_helper_rebuild watches. Cargo prints one "Compiling <crate>" per unit and
+# writes the lockfile before the first, so the bar has a real denominator. A warm
+# cache compiles fewer and finishes short of the end, which is honest: it skipped
+# the work.
+CARGO_OUT=""
+CARGO_LOCK=""
+cargo_progress() {
+    printf '%s %s\n' "$(grep -c '^[[:space:]]*Compiling ' "$CARGO_OUT" 2>/dev/null || true)" \
+        "$(grep -c '^\[\[package\]\]' "$CARGO_LOCK" 2>/dev/null || true)"
+}
+
 # run_helper_rebuild <target_dir> — builds what plan_helper_rebuild collected.
 run_helper_rebuild() {
     local target="$1" script="$1/scripts/rust-helpers.sh"
@@ -1824,7 +1857,8 @@ run_helper_rebuild() {
     local fetched
     for fetched in "${HELPERS_TO_FETCH[@]}"; do
         ui_step "Downloading $fetched"
-        if bash "$script" fetch "$fetched" >>"$LOG_FILE" 2>&1; then
+        bash "$script" fetch "$fetched" >>"$LOG_FILE" 2>&1 &
+        if ui_wait $!; then
             ui_ok "$fetched" "updated (prebuilt)"
         elif have cargo; then
             ui_info "$fetched" "no prebuilt for these sources, building it here"
@@ -1835,32 +1869,20 @@ run_helper_rebuild() {
     done
     ((${#HELPERS_TO_BUILD[@]} > 0)) || return 0
 
-    local name dir lock total done_units crate rc
+    local name dir rc
     for name in "${HELPERS_TO_BUILD[@]}"; do
         dir="$(bash "$script" dir "$name" 2>>"$LOG_FILE")" || continue
-        lock="$dir/${name}_src/Cargo.lock"
-        total=0
-        done_units=0
+        CARGO_LOCK="$dir/${name}_src/Cargo.lock"
+        CARGO_OUT="$(mktemp "${TMPDIR:-/tmp}/ii-cargo-XXXXXX")"
         ui_step "Building $name"
-        # Cargo narrates itself, one "Compiling <crate>" per unit, and writes the
-        # lockfile before the first of them — so the bar has a real denominator
-        # rather than an invented one. A warm cache compiles fewer than that and
-        # finishes short of the end, which is honest: it skipped the work.
-        # A pipeline rather than a process substitution, because the build's own
-        # exit status is the whole point and only a pipeline reports it back —
-        # and inside an `if`, because a helper that fails to compile is a line in
-        # the log, not a reason to abort an update that has already landed.
+        # In the background, so the step line keeps moving while cargo is quiet.
+        # Inside an `if`, because a helper that fails to compile is a line in the
+        # log, not a reason to abort an update that has already landed.
+        bash "$script" build "$name" >"$CARGO_OUT" 2>&1 &
         rc=0
-        if ! bash "$script" build "$name" 2>&1 | while IFS= read -r line; do
-            printf '%s\n' "$line" >>"$LOG_FILE"
-            [[ "$line" =~ ^[[:space:]]*Compiling[[:space:]]+([^[:space:]]+) ]] || continue
-            crate="${BASH_REMATCH[1]}"
-            done_units=$((done_units + 1))
-            ((total == 0)) && total="$(grep -c '^\[\[package\]\]' "$lock" 2>/dev/null || printf '0')"
-            ui_progress "$done_units" "$total" "$crate"
-        done; then
-            rc=1
-        fi
+        ui_wait $! cargo_progress || rc=1
+        cat "$CARGO_OUT" >>"$LOG_FILE"
+        rm -f "$CARGO_OUT"
         if ((rc == 0)); then
             ui_ok "$name" "rebuilt"
             HELPERS_BUILT=$((HELPERS_BUILT + 1))
