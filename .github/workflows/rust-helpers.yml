@@ -38,7 +38,10 @@ jobs:
         id: hash
         run: |
           cd "$SRC"
-          hash="$(find Cargo.toml src -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
+          # Must match src_hash in scripts/rust-helpers.sh.
+          inputs=(Cargo.toml src)
+          [[ -f build.rs ]] && inputs+=(build.rs)
+          hash="$(find "${inputs[@]}" -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
           echo "hash=$hash" >> "$GITHUB_OUTPUT"
           echo "tag=$PREFIX-${hash:0:16}" >> "$GITHUB_OUTPUT"
 

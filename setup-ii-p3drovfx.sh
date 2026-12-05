@@ -214,6 +214,10 @@ PROTECTED_PATTERNS=(
     # are: without it every helper reads as "never verified" after every update,
     # and a warning that fires every time is one nobody reads.
     "scripts/*/.*.stamp"
+    # The dependency versions each was resolved to (untracked in the repository).
+    # Without it every update re-resolves, and any dependency with a newer
+    # release since recompiles, though cargo's build cache survives the update.
+    "scripts/*/*_src/Cargo.lock"
 )
 # The C++ helpers are not in this list on purpose. The repository ships a binary
 # for each, so carrying the live one unconditionally would also pin a stale
