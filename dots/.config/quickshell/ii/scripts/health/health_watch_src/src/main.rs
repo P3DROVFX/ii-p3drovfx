@@ -1854,6 +1854,7 @@ impl App {
             self.store.prune(now_ms());
             self.store.save();
             // Queries and rescans read journal output in bulk; give it back.
+            #[cfg(target_env = "gnu")]
             unsafe {
                 libc::malloc_trim(0);
             }
@@ -1951,7 +1952,9 @@ fn run_loop(app: &mut App, rx: Receiver<Ev>) {
 
 fn main() {
     // One malloc arena: a dozen mostly idle threads would otherwise each keep
-    // their own, and the helper's resident size is mostly that slack.
+    // their own, and the helper's resident size is mostly that slack. glibc only:
+    // the static musl download has no arenas, and its allocator returns memory itself.
+    #[cfg(target_env = "gnu")]
     unsafe {
         libc::mallopt(libc::M_ARENA_MAX, 1);
     }
@@ -1965,6 +1968,7 @@ fn main() {
     }
     app.initial_scan();
     // The start reads whole boots of journal into memory once; hand that back.
+    #[cfg(target_env = "gnu")]
     unsafe {
         libc::malloc_trim(0);
     }
