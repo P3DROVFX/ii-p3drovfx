@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Check or build the native C++17 fs_helper binary for the standalone File Manager app.
+# Check, download or build the native C++17 fs_helper binary for the standalone File Manager app.
 # Pure C++17 + POSIX (zero external library deps): compiles cleanly on Arch, Fedora,
 # and derivatives with only g++ or clang++.
 #
 # Usage:
 #   build_helper.sh check
+#   build_helper.sh install    download the CI's build, or build here when there is none
+#   build_helper.sh fetch      download only
 #   build_helper.sh build
 #   build_helper.sh rebuild
 set -euo pipefail
@@ -70,8 +72,31 @@ cmd_check() {
     if can_build; then
         buildable="true"
     fi
-    printf '{"ok":true,"ready":%s,"canBuild":%s,"compiler":"%s","distro":"%s"}\n' \
-        "$ready" "$buildable" "$cxx" "$(detect_distro)"
+    printf '{"ok":true,"ready":%s,"canBuild":%s,"canDownload":%s,"compiler":"%s","distro":"%s"}\n' \
+        "$ready" "$buildable" "$(can_download && echo true || echo false)" "$cxx" "$(detect_distro)"
+}
+
+# The CI publishes x86_64 builds (cpp-helpers.sh); whether one exists for this
+# source is only known by asking for it.
+can_download() {
+    [ "$(uname -m)" = x86_64 ] && command -v curl >/dev/null 2>&1
+}
+
+# cmd_get <fetch|install> — through cpp-helpers.sh, which verifies and stamps it.
+cmd_get() {
+    local err clean
+    if err="$(bash "$SCRIPT_DIR/../cpp-helpers.sh" "$1" fs_helper 2>&1)"; then
+        if helper_works; then
+            printf '{"ok":true,"ready":true}\n'
+            exit 0
+        fi
+        rm -f "$BIN" "$SCRIPT_DIR/.fs_helper.stamp"
+        printf '{"ok":false,"ready":false,"error":"The binary failed self-check"}\n'
+        exit 1
+    fi
+    clean="$(printf '%s' "$err" | tail -n 3 | tr '\n' ' ' | sed 's/"/\\"/g')"
+    printf '{"ok":false,"ready":false,"error":"%s"}\n' "$clean"
+    exit 1
 }
 
 cmd_build() {
@@ -93,8 +118,8 @@ cmd_build() {
             printf '{"ok":true,"ready":true,"compiler":"%s","distro":"%s"}\n' "$cxx" "$(detect_distro)"
             exit 0
         fi
-        rm -f "$BIN"
-        bash "$SCRIPT_DIR/../cpp-helpers.sh" prebuilt fs_helper >/dev/null
+        # With its stamp, so it reads as missing rather than as a build to redo.
+        rm -f "$BIN" "$SCRIPT_DIR/.fs_helper.stamp"
         printf '{"ok":false,"ready":false,"error":"Built binary failed self-check"}\n'
         exit 1
     else
@@ -108,8 +133,9 @@ cmd_build() {
 case "${1:-check}" in
     check) cmd_check ;;
     build|rebuild) cmd_build ;;
+    install|fetch) cmd_get "$1" ;;
     *)
-        echo "Usage: $0 {check|build|rebuild}" >&2
+        echo "Usage: $0 {check|install|fetch|build|rebuild}" >&2
         exit 1
         ;;
 esac

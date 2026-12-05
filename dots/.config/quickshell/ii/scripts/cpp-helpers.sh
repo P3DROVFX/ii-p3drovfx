@@ -1,73 +1,76 @@
 #!/usr/bin/env bash
-# cpp-helpers.sh — the shell's C++ helpers: building them on this machine instead
-# of running the binaries committed next to their sources, and knowing afterwards
-# which of the two is in place.
+# cpp-helpers.sh — the shell's C++ helpers: downloading them, or building them on
+# this machine, and knowing afterwards which of the two is in place.
 #
-# Each helper ships twice: as `<name>.cpp`, and as a stripped binary built from it
-# on the author's machine and committed beside it. The committed binary is what
-# runs by default, and it is enough on any distribution with glibc at
-# /lib64/ld-linux-x86-64.so.2 (on NixOS, through nix-ld). Building here is a
-# choice: an auditable binary, linked against this system's own libraries.
+# Each helper ships as `<name>.cpp`. The CI (.github/workflows/helpers.yml)
+# builds every one on Arch Linux, once per source hash, and publishes it as a
+# GitHub release: tag cpp-<name>-<first 16 hex of the hash>, assets <name>-x86_64
+# and SHA256SUMS. It builds them with this script and asks it for the hash, so the
+# download is exactly the source beside it; a fork with other sources finds no
+# release and builds instead. II_HELPERS_REPO overrides where releases are looked
+# for (owner/repo). x86_64 only: elsewhere they are built here.
 #
-# Two ship as source only: fs_helper and gallery_helper, the File Manager's and
-# the Gallery's accelerators. With no committed binary they read `missing` until
-# built, and their apps use a slower Python path meanwhile. The apps' own build
-# buttons (scripts/{filemanager,gallery}/build_helper.sh) run `build` here, so
-# those builds are stamped and carried across updates like any other.
+# The nine helpers in HELPERS that are not in OPTIONAL always shipped (as binaries
+# committed to the repository, before the CI): the installer and the updater
+# download them. The two in OPTIONAL are the File Manager's and the Gallery's
+# accelerators; their apps download them when they are wanted
+# (scripts/{filemanager,gallery}/build_helper.sh) and use a slower Python path
+# meanwhile. Every helper but gallery_helper has a Python twin, which
+# native_or_python.sh runs while the binary is missing or cannot load.
 #
 # Not here: scripts/brightness/ii-gamma-control compiles its helper itself, at
 # first use, into $TMPDIR. It needs a wayland-scanner step this recipe has no
 # room for, and the shell may start it inside a read-only user namespace.
 #
-# A local build replaces the binary at the same path, so nothing that launches it
-# changes. What marks it as local is a stamp beside it, `.<name>.stamp`, holding
-# a hash of what it was built from (the source file plus the recipe below) and a
-# hash of the binary that build produced. The updater (setup-ii-p3drovfx.sh)
-# reads the stamp to decide whether to keep the local binary across an update or
-# to take the repository's, so the stamp is also the user's choice: no stamp,
-# the committed binary; a stamp, built here.
+# Either way the binary lands at the same path, so nothing that launches it
+# changes. Beside it goes a stamp, `.<name>.stamp`, holding a hash of what it was
+# built from (the source file plus the recipe below), a hash of the binary, and
+# where the binary came from: `built` here or `prebuilt` (downloaded). Stamps of
+# local builds from before downloads existed have no fourth field; only local
+# builds wrote stamps then, so they read as `built`. The updater
+# (setup-ii-p3drovfx.sh) reads the stamp to decide whether to keep the binary
+# across an update, rebuild it or download it again. Building a helper that could
+# be downloaded is a choice, so one built here stays built here.
 #
 # Usage:
 #   cpp-helpers.sh [--out-dir DIR] <command> [name...]
 #
 #   list                  names of every helper
+#   defaults              names of the helpers the installer and updater download
 #   path <name>           binary path, relative to the config dir
 #   dir <name>            directory holding the binary and its stamp
 #   status [name...]      "<name> <state>" per line
-#   outdated [name...]    names built here that need building again
+#   outdated [name...]    names that are not, right now, a current binary
+#   built-here [name...]  names whose binary was compiled here, not downloaded
 #   check [name...]       "<name> ok" or "<name> missing: <what>" — can it be built here
 #   hash <name>           hash of the current source and recipe
+#   tag <name>            release tag of the current source and recipe
 #   build [name...]       build, install and stamp (all helpers when none named)
 #   build-outdated        build whatever `outdated` lists
-#   prebuilt [name...]    forget the local build: the next update installs the
-#                         repository's binary again (or now: ii-p3drovfx update
-#                         --force --prebuilt-helpers)
-#   mark-fallback <name>  record that a local build is wanted but the committed
-#                         binary is in place (the updater, after a failed build)
+#   fetch [name...]       download the CI's build of the current source, verify,
+#                         install and stamp (this also forgets a local build)
+#   install [name...]     fetch, or build when there is no download (or it does not
+#                         load here), or when it was built here
+#   install-outdated      install whatever `outdated` lists
 #
 # --out-dir (or CPP_HELPERS_OUT_DIR) puts binaries and stamps under another root,
 # in the same layout; sources are always read from the config dir this script is
-# in. For trying a build without touching the installed binaries. Without it,
-# `build` refuses to write over a binary git tracks: run from the fork's own
-# checkout it would replace the committed binaries with ones linked against this
-# machine. The updater always names its output root.
+# in. The updater names its staged tree this way, and asks about the live one.
 #
 # The states:
-#   prebuilt  no stamp: the committed binary, as shipped. Nothing to do.
-#   ok        built here from the sources beside it
-#   stale     built here from sources (or a recipe) that have since changed
-#   replaced  stamped as built here, but the binary in place is not the one that
-#             build produced, or is gone: something put another one there (an
-#             older updater that did not know these helpers, or a copy by hand)
-#   broken    built here, and its libraries or loader no longer resolve (on NixOS:
-#             a garbage-collected store path; elsewhere: a soname bump)
-#   fallback  built here once, but the last rebuild failed, so the committed
-#             binary is running until a rebuild works
+#   ok        the binary matches the source beside it, and loads
+#   stale     built (or downloaded) from a source or recipe that has since changed
+#   replaced  stamped, but the binary in place is not the one stamped, or is gone:
+#             something put another one there (an older updater, a copy by hand)
+#   broken    its libraries or loader no longer resolve (a soname bump, an older
+#             distribution than the CI's, a garbage-collected Nix store path)
+#   unknown   a binary with no stamp: one the repository used to ship, or one
+#             copied by hand. Nothing on disk says what it was built from.
 #   missing   no binary at all
 #
-# `outdated` is stale, replaced, broken and fallback: helpers somebody chose to
-# build here that are not, right now, a current local build. `prebuilt` is never
-# outdated — compiling a helper nobody asked to compile would be a surprise.
+# `outdated` is every state but ok and missing. A missing helper is installed by
+# whoever wants it (the updater for the defaults, an app for its own), never by
+# `install-outdated`.
 #
 # Build requirements: a C++20 compiler (g++ or clang++), pkg-config, and the
 # development files of glib2 (gio-2.0, gio-unix-2.0), libxkbcommon and, for
@@ -96,6 +99,11 @@ HELPERS=(
     "gallery_helper:scripts/gallery:qt6"
 )
 
+# Opt-in: their apps install them when wanted. Every other helper is a default.
+OPTIONAL=(fs_helper gallery_helper)
+
+RELEASES_REPO="${II_HELPERS_REPO:-P3DROVFX/ii-p3drovfx}"
+
 declare -A PKG_MODULES=(
     [gio]="gio-2.0 gio-unix-2.0"
     [xkbcommon]="xkbcommon"
@@ -109,8 +117,8 @@ declare -A GROUP_CXXFLAGS=(
     [qt6]="-fPIC -pthread"
 )
 
-# The flags the committed binaries were built with (commit ac3186087: C++20,
-# -O2, stripped). Part of the stamp's hash, so changing them rebuilds everything.
+# C++20, -O2, stripped. Part of the stamp's hash (and so of the release tag), so
+# changing them rebuilds everything, here and in the CI.
 CXXFLAGS_FIXED=(-std=c++20 -O2 -s)
 
 OUT_DIR="${CPP_HELPERS_OUT_DIR:-}"
@@ -232,8 +240,7 @@ missing_for() {
     return 0
 }
 
-# loads <binary> — its loader and libraries still resolve. Only asked of local
-# builds: a committed binary that does not load is not something a stamp can fix.
+# loads <binary> — its loader and libraries still resolve.
 loads() {
     local bin="$1" interp
     # PT_INTERP sits in the first page of the file, as a plain string.
@@ -251,14 +258,11 @@ state_of() {
     bin="$(bin_of "$name")"
     stamp="$(stamp_of "$name")"
     [[ -f "$stamp" ]] || {
-        [[ -x "$bin" ]] && printf 'prebuilt' || printf 'missing'
+        [[ -x "$bin" ]] && printf 'unknown' || printf 'missing'
         return 0
     }
-    read -r have_src _ have_bin <"$stamp" || true
-    [[ "$have_src" == fallback ]] && {
-        printf 'fallback'
-        return 0
-    }
+    # The fourth field, the origin, is read off so it never lands in have_bin.
+    read -r have_src _ have_bin _ <"$stamp" || true
     [[ -x "$bin" ]] || {
         printf 'replaced'
         return 0
@@ -268,7 +272,7 @@ state_of() {
         return 0
     }
     want="$(src_hash "$name")" || {
-        # Sources gone but a local binary present: nothing to compare against.
+        # Sources gone but a binary present: nothing to compare against.
         printf 'ok'
         return 0
     }
@@ -285,9 +289,32 @@ state_of() {
 
 is_outdated() {
     case "$1" in
-    stale | replaced | broken | fallback) return 0 ;;
+    stale | replaced | broken | unknown) return 0 ;;
     esac
     return 1
+}
+
+# built_here <name> — the stamp says the binary was compiled on this machine. A
+# stamp without an origin is from before downloads, when only local builds wrote one.
+built_here() {
+    local stamp origin
+    entry_of "$1" >/dev/null || return 1
+    stamp="$(stamp_of "$1")"
+    [[ -f "$stamp" ]] || return 1
+    read -r _ _ _ origin <"$stamp" || true
+    [[ -z "$origin" || "$origin" == built ]]
+}
+
+is_optional() {
+    local n
+    for n in "${OPTIONAL[@]}"; do [[ "$n" == "$1" ]] && return 0; done
+    return 1
+}
+
+release_tag() {
+    local hash
+    hash="$(src_hash "$1")" || return 1
+    printf 'cpp-%s-%s' "${1//_/-}" "${hash:0:16}"
 }
 
 # Temporary files of the build in progress, removed however the script ends.
@@ -298,26 +325,12 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
-# tracked_here <path> — the path is a file git tracks. Building into the fork's
-# own checkout would overwrite the committed binaries with ones linked against
-# this machine (on NixOS: a /nix/store loader no other system has), one
-# `git commit -a` away from being shipped.
-tracked_here() {
-    command -v git >/dev/null 2>&1 || return 1
-    git -C "$(dirname "$1")" ls-files --error-unmatch -- "$(basename "$1")" >/dev/null 2>&1
-}
-
 build_one() {
     local name="$1" src bin stamp tmp snap mods missing hash
     entry_of "$name" >/dev/null || return 1
     src="$(src_of "$name")"
     bin="$(bin_of "$name")"
     stamp="$(stamp_of "$name")"
-    if [[ -z "$OUT_DIR" ]] && tracked_here "$bin"; then
-        printf 'cpp-helpers: %s is a binary tracked by git; not building over it.\n' "${bin#"$II_DIR"/}" >&2
-        printf 'cpp-helpers: build elsewhere with --out-dir DIR, or into the deployed copy.\n' >&2
-        return 1
-    fi
     missing="$(missing_for "$name")"
     [[ -z "$missing" ]] || {
         printf 'cpp-helpers: cannot build %s here, missing: %s\n' "$name" "$missing" >&2
@@ -354,10 +367,73 @@ build_one() {
     # The stamp lands before the binary. Interrupted between the two renames,
     # the old binary sits under the new stamp: `replaced`, so it is rebuilt and
     # the choice to build here is never lost. The other order could leave a new
-    # binary with no stamp at all, which reads as the committed one.
-    printf '%s %s %s\n' "$hash" "$(date -Is)" "$(file_hash "$tmp")" >"$stamp.new.$$" || return 1
+    # binary with no stamp at all, which reads as `unknown`.
+    printf '%s %s %s built\n' "$hash" "$(date -Is)" "$(file_hash "$tmp")" >"$stamp.new.$$" || return 1
     mv -f "$stamp.new.$$" "$stamp" || return 1
     mv -f "$tmp" "$bin" || return 1
+}
+
+# fetch_one <name> — the CI's build of exactly this source and recipe, checked
+# against the release's SHA256SUMS and asked whether it loads here, then put in
+# place like a local build: stamp first, binary through a rename.
+fetch_one() {
+    local name="$1" hash tag bin stamp tmp want have
+    entry_of "$name" >/dev/null || return 1
+    case "$(uname -m)" in
+    x86_64 | amd64) ;;
+    *)
+        printf 'cpp-helpers: no prebuilt %s for %s; build it here\n' "$name" "$(uname -m)" >&2
+        return 1
+        ;;
+    esac
+    command -v curl >/dev/null 2>&1 || {
+        printf 'cpp-helpers: curl is not installed\n' >&2
+        return 1
+    }
+    hash="$(src_hash "$name")" || {
+        printf 'cpp-helpers: no source for %s\n' "$name" >&2
+        return 1
+    }
+    tag="$(release_tag "$name")" || return 1
+    bin="$(bin_of "$name")"
+    stamp="$(stamp_of "$name")"
+    tmp="$(mktemp -d "${TMPDIR:-/tmp}/cpp-helpers.XXXXXX")" || return 1
+    TEMPS+=("$tmp")
+    local base="https://github.com/$RELEASES_REPO/releases/download/$tag"
+    if ! curl -fsSL --proto '=https' --retry 2 --connect-timeout 10 -o "$tmp/$name" "$base/$name-x86_64" ||
+        ! curl -fsSL --proto '=https' --retry 2 --connect-timeout 10 -o "$tmp/SHA256SUMS" "$base/SHA256SUMS"; then
+        printf 'cpp-helpers: no prebuilt %s for this source (%s) yet\n' "$name" "${hash:0:16}" >&2
+        return 1
+    fi
+    want="$(awk -v f="$name-x86_64" '$2 == f || $2 == "*" f { print $1 }' "$tmp/SHA256SUMS")"
+    have="$(file_hash "$tmp/$name")"
+    if [[ -z "$want" || "$want" != "$have" ]]; then
+        printf 'cpp-helpers: the downloaded %s does not match SHA256SUMS\n' "$name" >&2
+        return 1
+    fi
+    chmod 0755 "$tmp/$name" || return 1
+    # Built against the CI's Arch: an older distribution may lack the glibc,
+    # libstdc++ or Qt it wants, and then a build here is the way to have one.
+    loads "$tmp/$name" || {
+        printf 'cpp-helpers: the downloaded %s cannot load on this system\n' "$name" >&2
+        return 1
+    }
+    mkdir -p "$(dirname "$bin")" || return 1
+    TEMPS+=("$bin.new.$$" "$stamp.new.$$")
+    cp "$tmp/$name" "$bin.new.$$" || return 1
+    printf '%s %s %s prebuilt\n' "$hash" "$(date -Is)" "$have" >"$stamp.new.$$" || return 1
+    mv -f "$stamp.new.$$" "$stamp" || return 1
+    mv -f "$bin.new.$$" "$bin" || return 1
+}
+
+# install_one <name> — the download unless the helper was built here, else (or
+# when there is no download that loads) a local build.
+install_one() {
+    if ! built_here "$1"; then
+        fetch_one "$1" && return 0
+        printf 'cpp-helpers: building %s here instead\n' "$1" >&2
+    fi
+    build_one "$1"
 }
 
 names_from_args() {
@@ -377,8 +453,8 @@ while (($# > 0)); do
     esac
 done
 # Made absolute but not created: asking about a tree that does not exist (a
-# first install) must not leave an empty one behind. build and mark-fallback
-# create what they write into.
+# first install) must not leave an empty one behind. build and fetch create what
+# they write into.
 if [[ -n "$OUT_DIR" ]]; then
     if [[ -d "$OUT_DIR" ]]; then
         OUT_DIR="$(cd -P "$OUT_DIR" && pwd)"
@@ -394,6 +470,11 @@ rc=0
 case "$cmd" in
 list)
     names_from_args
+    ;;
+defaults)
+    while IFS= read -r name; do
+        is_optional "$name" || printf '%s\n' "$name"
+    done < <(names_from_args)
     ;;
 path)
     d="$(rel_dir "${1:?helper name required}")" || exit 1
@@ -417,6 +498,11 @@ outdated)
         is_outdated "$(state_of "$name")" && printf '%s\n' "$name"
     done < <(names_from_args "$@")
     ;;
+built-here)
+    while IFS= read -r name; do
+        built_here "$name" && printf '%s\n' "$name"
+    done < <(names_from_args "$@")
+    ;;
 check)
     find_tools
     while IFS= read -r name; do
@@ -436,6 +522,10 @@ check)
 hash)
     src_hash "${1:?helper name required}" || exit 1
     ;;
+tag)
+    release_tag "${1:?helper name required}" || exit 1
+    printf '\n'
+    ;;
 build)
     find_tools
     while IFS= read -r name; do
@@ -449,24 +539,23 @@ build-outdated)
         build_one "$name" || rc=1
     done < <(names_from_args "$@")
     ;;
-prebuilt)
+fetch)
     while IFS= read -r name; do
-        entry_of "$name" >/dev/null || {
-            rc=1
-            continue
-        }
-        rm -f "$(stamp_of "$name")"
+        fetch_one "$name" || rc=1
     done < <(names_from_args "$@")
-    printf 'The repository'"'"'s binaries come back with the next update; now: ii-p3drovfx update --force --prebuilt-helpers\n'
     ;;
-mark-fallback)
-    name="${1:?helper name required}"
-    entry_of "$name" >/dev/null || exit 1
-    mkdir -p "$(dirname "$(stamp_of "$name")")" || exit 1
-    stamp="$(stamp_of "$name")"
-    TEMPS+=("$stamp.new.$$")
-    printf 'fallback %s\n' "$(date -Is)" >"$stamp.new.$$" || exit 1
-    mv -f "$stamp.new.$$" "$stamp" || exit 1
+install)
+    find_tools
+    while IFS= read -r name; do
+        install_one "$name" || rc=1
+    done < <(names_from_args "$@")
+    ;;
+install-outdated)
+    find_tools
+    while IFS= read -r name; do
+        is_outdated "$(state_of "$name")" || continue
+        install_one "$name" || rc=1
+    done < <(names_from_args "$@")
     ;;
 *)
     awk '/^# Usage:/{u=1} u&&/^#/{sub(/^# ?/, ""); print; next} u{exit}' "${BASH_SOURCE[0]}"

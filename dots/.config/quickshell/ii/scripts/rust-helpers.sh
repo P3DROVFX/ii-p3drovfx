@@ -2,10 +2,12 @@
 # rust-helpers.sh — the shell's Rust helpers: what they are, what they were
 # built from, and whether that is still true.
 #
-# The helpers ship as source and are built on the machine that runs them, which
-# leaves one thing nobody can see: an update replaces `*_src/` and carries the
-# old binary across untouched (PROTECTED_PATTERNS in setup-ii-p3drovfx.sh), so a
-# helper keeps running last month's code with no sign anywhere that it does.
+# The helpers ship as source. Each one is also compiled by the CI, once per
+# source hash, and downloaded from there; compiling here is the fallback, or a
+# choice. Either way an update replaces `*_src/` and carries the old binary
+# across untouched (PROTECTED_PATTERNS in setup-ii-p3drovfx.sh), so without a
+# record a helper would keep running last month's code with no sign anywhere
+# that it does.
 #
 # The signal is a stamp written beside each binary holding a hash of the sources
 # it was built from. Stale is "stamp missing, or stamp no longer matches", which
@@ -22,7 +24,9 @@
 #   rust-helpers.sh outdated              names worth rebuilding: stale + unknown
 #   rust-helpers.sh dir <name>            directory holding binary, sources, stamp
 #   rust-helpers.sh hash <name>           hash of the current sources
-#   rust-helpers.sh stamp <name>          record the current sources as built
+#   rust-helpers.sh tag <name>            release tag of the current sources
+#   rust-helpers.sh stamp <name> [origin] record the current sources as installed,
+#                                         `built` (the default) or `prebuilt`
 #   rust-helpers.sh build [name...]       build, install and stamp
 #   rust-helpers.sh build-outdated        build whatever `outdated` lists
 #   rust-helpers.sh built-here [name...]  names whose binary was compiled here,
@@ -35,21 +39,24 @@
 #                                         or when it was built here
 #   rust-helpers.sh install-outdated      install whatever `outdated` lists
 #
-# Prebuilt helpers (PREBUILT below) are compiled by .github/workflows/rust-helpers.yml
-# into one GitHub release per source hash: tag <prefix>-<first 16 hex of the hash>,
-# assets <name>-x86_64 / <name>-aarch64 (static, musl) and SHA256SUMS. The hash is the
-# same one the stamp holds, so the download is exactly the sources beside it; a fork
-# with other sources finds no release and builds instead. II_HELPERS_REPO overrides
-# where releases are looked for (owner/repo).
+# Every helper is published prebuilt (PREBUILT below), compiled by
+# .github/workflows/helpers.yml into one GitHub release per source hash: tag
+# <prefix>-<first 16 hex of the hash>, assets <name>-<arch> and SHA256SUMS. Most are
+# static musl builds for x86_64 and aarch64, which run on any distribution;
+# app_stats_net links the system's libbpf and is built on Arch for x86_64 only. The
+# hash is the same one the stamp holds, and the CI asks this script for it, so the
+# download is exactly the sources beside it; a fork with other sources finds no
+# release and builds instead. II_HELPERS_REPO overrides where releases are looked
+# for (owner/repo).
 #
 # The four states:
 #   ok       the binary matches the sources beside it
 #   stale    it was built from sources that have since changed
 #   unknown  a binary from before stamps existed, or one built by hand — it may
 #            well be current, but nothing on disk says so
-#   missing  never built. Never built implicitly either: a helper nobody
-#            compiled is one nobody asked for, and an updater that compiles it
-#            anyway is a surprise.
+#   missing  never installed. Never installed implicitly either: most helpers
+#            belong to a feature to opt into, and an updater that installs one
+#            nobody asked for is a surprise. The feature's own page downloads it.
 #
 # A binary that is gone while its stamp is still there (or the binary or stamp
 # of the name it had before a rename) was built once and then lost, usually to
@@ -84,15 +91,24 @@ HELPERS=(
 # name:installed path:installer, for helpers that do not run from beside their
 # sources. app_stats_net runs as a root-owned copy with file capabilities, which
 # only its installer can set (with sudo), and replacing that file drops them; so
-# `build` runs the installer and asks for a password, and status is about the
-# installed copy. The stamp stays in the scripts dir, where updates carry it.
+# `build` and `fetch` hand the binary to the installer, which asks for a password,
+# and status is about the installed copy. The stamp stays in the scripts dir, where updates carry it.
 INSTALLERS=(
     "app_stats_net:/usr/local/lib/ii/app_stats_net:install-net-helper.sh"
 )
 
-# name:release tag prefix, for the helpers the CI publishes.
+# name:release tag prefix, for the helpers the CI publishes. Unique across both
+# languages: the C++ helpers' releases are cpp-<name> (cpp-helpers.sh).
 PREBUILT=(
+    "osk_autoshow:osk-autoshow"
+    "touch_gestures:touch-gestures"
+    "app_stats:app-stats"
+    "workspace_arranger:workspace-arranger"
+    "workspace_profile_manager:workspace-profile-manager"
+    "sni_watcher:sni-watcher"
+    "health_watch:health-watch"
     "ii_link:ii-link"
+    "app_stats_net:app-stats-net"
 )
 RELEASES_REPO="${II_HELPERS_REPO:-P3DROVFX/ii-p3drovfx}"
 
@@ -155,7 +171,7 @@ bin_of() {
 # does not change when the config directory moves. Cargo.lock is deliberately
 # untracked, so a dependency bump is seen through Cargo.toml. build.rs is added
 # only where there is one, so a helper without it hashes what it always did.
-# .github/workflows/rust-helpers.yml computes the same hash for release tags.
+# .github/workflows/helpers.yml asks `hash` and `tag` for release tags.
 src_hash() {
     local src="$1"
     [[ -d "$src" ]] || return 1
@@ -254,6 +270,18 @@ build_one() {
     return 0
 }
 
+# release_tag <name> — the tag the CI publishes these sources under.
+release_tag() {
+    local prefix dir hash
+    prefix="$(prebuilt_prefix "$1")" || {
+        printf 'rust-helpers: %s is not published prebuilt\n' "$1" >&2
+        return 1
+    }
+    dir="$(helper_dir "$1")" || return 1
+    hash="$(src_hash "$dir/${1}_src")" || return 1
+    printf '%s-%s' "$prefix" "${hash:0:16}"
+}
+
 prebuilt_prefix() {
     local entry
     for entry in "${PREBUILT[@]}"; do
@@ -268,13 +296,9 @@ prebuilt_prefix() {
 # fetch_one <name> — the CI's build of exactly these sources, checked against the
 # release's SHA256SUMS, installed through the same rename as a local build.
 fetch_one() {
-    local name="$1" prefix dir hash arch base tmp want have
-    prefix="$(prebuilt_prefix "$name")" || {
-        printf 'rust-helpers: %s is not published prebuilt\n' "$name" >&2
-        return 1
-    }
+    local name="$1" tag dir arch base tmp want have installer
+    tag="$(release_tag "$name")" || return 1
     dir="$(helper_dir "$name")" || return 1
-    hash="$(src_hash "$dir/${name}_src")" || return 1
     case "$(uname -m)" in
     x86_64 | amd64) arch=x86_64 ;;
     aarch64 | arm64) arch=aarch64 ;;
@@ -287,12 +311,12 @@ fetch_one() {
         printf 'rust-helpers: curl is not installed\n' >&2
         return 1
     }
-    base="https://github.com/$RELEASES_REPO/releases/download/$prefix-${hash:0:16}"
+    base="https://github.com/$RELEASES_REPO/releases/download/$tag"
     tmp="$(mktemp -d)" || return 1
     if ! curl -fsSL --proto '=https' --retry 2 --connect-timeout 10 -o "$tmp/$name" "$base/$name-$arch" ||
         ! curl -fsSL --proto '=https' --retry 2 --connect-timeout 10 -o "$tmp/SHA256SUMS" "$base/SHA256SUMS"; then
         rm -rf "$tmp"
-        printf 'rust-helpers: no prebuilt %s for these sources (%s) yet\n' "$name" "${hash:0:16}" >&2
+        printf 'rust-helpers: no prebuilt %s for these sources (%s) on %s yet\n' "$name" "${tag##*-}" "$arch" >&2
         return 1
     fi
     want="$(awk -v f="$name-$arch" '$2 == f || $2 == "*" f { print $1 }' "$tmp/SHA256SUMS")"
@@ -303,6 +327,13 @@ fetch_one() {
         return 1
     fi
     chmod 755 "$tmp/$name"
+    if installer="$(installer_field "$name" 2)"; then
+        # Its installer puts it in place with its capabilities, and stamps it.
+        local rc=0
+        bash "$dir/$installer" install --from "$tmp/$name" || rc=$?
+        rm -rf "$tmp"
+        return "$rc"
+    fi
     # Copied beside the binary first: /tmp is often another filesystem, and only a
     # rename on the same one leaves a running helper on its old inode.
     cp "$tmp/$name" "$dir/$name.new" && mv -f "$dir/$name.new" "$dir/$name" || {
@@ -361,8 +392,19 @@ hash)
     dir="$(helper_dir "${1:?helper name required}")" || exit 1
     src_hash "$dir/${1}_src" || exit 1
     ;;
+tag)
+    release_tag "${1:?helper name required}" || exit 1
+    printf '\n'
+    ;;
 stamp)
-    write_stamp "${1:?helper name required}" || exit 1
+    case "${2:-built}" in
+    built | prebuilt) ;;
+    *)
+        printf 'rust-helpers: the origin is built or prebuilt, not "%s"\n' "$2" >&2
+        exit 2
+        ;;
+    esac
+    write_stamp "${1:?helper name required}" "${2:-built}" || exit 1
     ;;
 build)
     while IFS= read -r name; do
