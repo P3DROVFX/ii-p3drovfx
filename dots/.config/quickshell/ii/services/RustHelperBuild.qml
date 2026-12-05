@@ -284,8 +284,9 @@ QtObject {
                 console.warn(`[${root.label}] download failed: ${root.fetchOutput}`);
             root.refreshState();
             // install(): no download for these sources (offline, a fork, no release yet)
-            // falls back to a compile when cargo is here.
-            if (code !== 0 && root._installing && root.cargoAvailable) {
+            // falls back to a compile when cargo is here. Not when the root prompt was
+            // cancelled (exit 3, install-net-helper.sh): the compile would ask again.
+            if (code !== 0 && code !== 3 && root._installing && root.cargoAvailable) {
                 root._installing = false;
                 root.build();
                 return;

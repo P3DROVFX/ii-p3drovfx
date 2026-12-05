@@ -48,9 +48,17 @@ status() {
 
 # put_in_place <binary> <built|prebuilt> — the root-owned copy, its capabilities, the stamp.
 put_in_place() {
+    local rc=0
     "${SUDO[@]}" sh -c "install -d -o root -g root -m 0755 '$(dirname "$DEST")' \
         && install -o root -g wheel -m 0750 '$1' '$DEST' \
-        && setcap '$CAPS' '$DEST'"
+        && setcap '$CAPS' '$DEST'" || rc=$?
+    # pkexec exits 126 when its dialog is dismissed. Said apart from a failure
+    # (exit 3), so the shell does not answer a "no" by compiling and asking again.
+    if ((rc == 126)) && [[ "${SUDO[0]}" == pkexec ]]; then
+        echo "authorization was cancelled" >&2
+        exit 3
+    fi
+    ((rc == 0)) || exit "$rc"
     bash "$DIR/../rust-helpers.sh" stamp app_stats_net "$2"
     status
     echo "The sampler picks it up the next time it starts (reopen App usage, or toggle network data)."

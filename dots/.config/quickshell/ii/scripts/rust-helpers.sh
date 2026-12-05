@@ -349,7 +349,10 @@ fetch_one() {
 install_one() {
     local name="$1"
     if prebuilt_prefix "$name" >/dev/null && ! built_here "$name"; then
-        fetch_one "$name" && return 0
+        local rc=0
+        fetch_one "$name" && return 0 || rc=$?
+        # The installer's root prompt was declined: a build would only ask again.
+        ((rc == 3)) && return 3
         printf 'rust-helpers: building %s here instead\n' "$name" >&2
     fi
     build_one "$name"
@@ -433,12 +436,13 @@ fetch)
         set -- $(for entry in "${PREBUILT[@]}"; do printf '%s ' "${entry%%:*}"; done)
     fi
     for name in "$@"; do
-        fetch_one "$name" || rc=1
+        # 3 (a declined privileged install) passes through, see install_one.
+        fetch_one "$name" || rc=$?
     done
     ;;
 install)
     while IFS= read -r name; do
-        install_one "$name" || rc=1
+        install_one "$name" || rc=$?
     done < <(names_from_args "$@")
     ;;
 install-outdated)
