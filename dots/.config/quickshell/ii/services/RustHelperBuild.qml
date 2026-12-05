@@ -6,7 +6,8 @@ import Quickshell.Io
 import qs.modules.common
 
 /**
- * Compiling one of the shell's Rust helpers from inside the shell.
+ * Installing one of the shell's Rust helpers from inside the shell: the CI's download
+ * (`install()`), or a compile here.
  *
  * Both helpers — the on-screen keyboard's `osk_autoshow` and the touch gesture
  * daemon's `touch_gestures` — ship as source and are correctly kept out of git. On a
@@ -171,6 +172,17 @@ QtObject {
         if (root.crateName.length === 0 || root._stateCheck.running)
             return;
         root._stateCheck.running = true;
+        root._builtHereCheck.running = true;
+    }
+
+    /// The stamp says the binary was compiled on this machine, not downloaded.
+    property bool builtHere: false
+
+    readonly property Process _builtHereCheck: Process {
+        command: [Directories.rustHelpersScriptPath, "built-here", root.crateName]
+        stdout: StdioCollector {
+            onStreamFinished: root.builtHere = text.trim() === root.crateName
+        }
     }
 
     Component.onCompleted: root.refreshState()
@@ -195,6 +207,9 @@ QtObject {
          * updater needs all three too, so they live in one script instead of two copies.
          */
         command: [Directories.rustHelpersScriptPath, "build", root.crateName]
+        // app_stats_net's installer needs root, and the shell has no terminal for sudo:
+        // it asks through polkit instead (install-net-helper.sh). Ignored by the rest.
+        environment: ({ "II_ROOT": "pkexec" })
 
         // Parsed line by line rather than collected: cargo's narration is only useful
         // while it is happening, and a collector hands it over after the fact.
@@ -252,6 +267,7 @@ QtObject {
     readonly property Process _fetchProcess: Process {
         id: fetchProcess
         command: [Directories.rustHelpersScriptPath, "fetch", root.crateName]
+        environment: ({ "II_ROOT": "pkexec" })
         stderr: StdioCollector {
             id: fetchErr
         }
@@ -262,6 +278,14 @@ QtObject {
             if (code !== 0)
                 console.warn(`[${root.label}] download failed: ${root.fetchOutput}`);
             root.refreshState();
+            // install(): no download for these sources (offline, a fork, no release yet)
+            // falls back to a compile when cargo is here.
+            if (code !== 0 && root._installing && root.cargoAvailable) {
+                root._installing = false;
+                root.build();
+                return;
+            }
+            root._installing = false;
             root.finished(code === 0);
         }
     }
@@ -275,6 +299,22 @@ QtObject {
         root.fetchOutput = "";
         fetchProcess.running = false;
         Qt.callLater(() => fetchProcess.running = true);
+    }
+
+    property bool _installing: false
+    readonly property bool busy: root.fetching || root.building
+
+    /// What the updater does (rust-helpers.sh install): the download, unless this helper
+    /// was built here, and a build when there is no download and cargo is here.
+    function install() {
+        if (root.busy)
+            return;
+        if (root.prebuilt && !root.builtHere) {
+            root._installing = true;
+            root.fetch();
+        } else {
+            root.build();
+        }
     }
 
     /// One line describing where the build has got to, or "" when nothing is running.
