@@ -6,6 +6,7 @@ import Quickshell
 import Quickshell.Io
 import qs.modules.common
 import qs.modules.common.functions
+import qs.services
 
 /**
  * Slim filesystem backend service for the standalone File Manager app.
@@ -13,7 +14,8 @@ import qs.modules.common.functions
  * Prefers the native C++17 binary (`scripts/filemanager/fs_helper`) for <2ms
  * latency and minimal RAM, and transparently falls back to `fs_helper.py`
  * whenever the C++ binary is missing, ABI-incompatible, or fails.
- * Exposes `rebuildHelper()` so an in-app UI button can recompile the C++ binary
+ * Downloads the CI's build of a missing C++ binary once per launch, and exposes
+ * `getHelper()` so in-app UI buttons can download it again or compile it here
  * on Arch, Fedora, and derivatives.
  *
  * Zero background daemons stay alive when idle (`pgrep -P <pid> == 0`).
@@ -332,14 +334,17 @@ Singleton {
         thumbProc.running = true;
     }
 
-    // ── Native C++ accelerator state (UI rebuild button hooks into these) ─
+    // ── Native C++ accelerator state (UI download/build buttons hook into these) ─
     // Optimistically prefer the native C++ binary on startup (<5ms vs ~150ms Python);
     // every C++ invocation transparently falls back to fs_helper.py if exec fails.
     property bool helperReady: true
     property bool helperChecked: false
     property bool helperCanBuild: false
+    property bool helperCanDownload: false
     property bool helperBuilding: false
-    property string helperBuildError: ""
+    property bool helperFetching: false
+    property string helperError: ""
+    property bool _helperAutoFetched: false
     property string helperCompiler: ""
     property string helperDistro: ""
     readonly property string activeBackend: helperReady ? "cpp" : "python"
@@ -353,7 +358,7 @@ Singleton {
     // ── Internal FIFO queue (bounded: 1 active worker, 0 idle children) ─
     property var _queue: []
     property var _activeJob: null
-    property var _rebuildCallback: null
+    property var _helperCallback: null
 
     signal helperStatusChanged()
     signal rootsUpdated()
@@ -366,13 +371,15 @@ Singleton {
         checkProc.running = true;
     }
 
-    function rebuildHelper(callback): void {
+    // verb: "fetch" downloads the CI's build, "rebuild" compiles it here.
+    function getHelper(verb, callback): void {
         if (buildProc.running)
             return;
-        root.helperBuilding = true;
-        root.helperBuildError = "";
-        root._rebuildCallback = callback || null;
-        buildProc.command = ["bash", root.buildScriptPath, "rebuild"];
+        root.helperFetching = verb === "fetch";
+        root.helperBuilding = verb === "rebuild";
+        root.helperError = "";
+        root._helperCallback = callback || null;
+        buildProc.command = ["bash", root.buildScriptPath, verb];
         buildProc.running = true;
     }
 
@@ -1324,12 +1331,20 @@ Singleton {
                 if (parsed && parsed.ok) {
                     root.helperReady = !!parsed.ready;
                     root.helperCanBuild = !!parsed.canBuild;
+                    root.helperCanDownload = !!parsed.canDownload;
                     root.helperCompiler = String(parsed.compiler ?? "");
                     root.helperDistro = String(parsed.distro ?? "");
                 } else {
                     root.helperReady = false;
                 }
                 root.helperStatusChanged();
+                // An optional helper, downloaded once it is needed: fs_helper.py serves
+                // meanwhile, and a failure stays in Settings with Download and Build here.
+                // One built here is the user's to rebuild, never replaced by a download.
+                if (!root.helperReady && root.helperCanDownload && parsed?.builtHere !== true && !root._helperAutoFetched) {
+                    root._helperAutoFetched = true;
+                    root.getHelper("fetch", null);
+                }
             }
         }
     }
@@ -1351,21 +1366,23 @@ Singleton {
                     parsed = null;
                 }
             }
+            const fetched = root.helperFetching;
             root.helperBuilding = false;
+            root.helperFetching = false;
             if (exitCode === 0 && parsed && parsed.ok && parsed.ready) {
                 root.helperReady = true;
-                root.helperBuildError = "";
+                root.helperError = "";
                 root.helperCompiler = String(parsed.compiler ?? root.helperCompiler);
                 root.helperDistro = String(parsed.distro ?? root.helperDistro);
             } else {
                 root.helperReady = false;
-                root.helperBuildError = String(parsed?.error ?? "Build failed");
+                root.helperError = String(parsed?.error ?? (fetched ? Translation.tr("Download failed") : Translation.tr("Build failed")));
             }
             root.helperStatusChanged();
-            const cb = root._rebuildCallback;
-            root._rebuildCallback = null;
+            const cb = root._helperCallback;
+            root._helperCallback = null;
             if (cb)
-                cb({ ok: root.helperReady, error: root.helperBuildError, compiler: root.helperCompiler, distro: root.helperDistro });
+                cb({ ok: root.helperReady, error: root.helperError, compiler: root.helperCompiler, distro: root.helperDistro });
         }
     }
 

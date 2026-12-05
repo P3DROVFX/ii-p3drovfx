@@ -852,7 +852,7 @@ Flickable {
             }
         }
 
-        // Always-visible Native C++ Accelerator card (build / rebuild anytime)
+        // Always-visible Native C++ Accelerator card (download or build anytime)
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: helperCardCol.implicitHeight + 36
@@ -929,8 +929,8 @@ Flickable {
                         StyledText {
                             Layout.fillWidth: true
                             text: store.helperReady
-                                ? Translation.tr("Using the compiled C++ Qt6 helper for fast scanning and parallel thumbnails. Rebuild if you updated Qt or system libraries.")
-                                : Translation.tr("Native C++ helper is not built on this machine yet. Build it locally for faster scanning and thumbnails.")
+                                ? Translation.tr("Using the native C++ Qt6 helper for fast scanning and parallel thumbnails. Download or build it again if you updated Qt or system libraries.")
+                                : Translation.tr("The native C++ helper is not installed. Download it, or build it here, for faster scanning and thumbnails.")
                             font.family: Appearance.font.family.main
                             font.pixelSize: 13
                             color: Appearance.colors.colSubtext
@@ -939,7 +939,38 @@ Flickable {
                     }
 
                     RippleButton {
-                        enabled: !store.helperBuilding
+                        enabled: !store.helperBuilding && !store.helperFetching
+                        implicitHeight: 42
+                        leftPadding: 18
+                        rightPadding: 18
+                        buttonRadius: hovered ? 14 : 21
+                        colBackground: Appearance.colors.colSecondaryContainer
+                        colBackgroundHover: Appearance.colors.colSecondaryContainerHover
+                        Behavior on buttonRadius { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
+                        onClicked: store.getNativeHelper("build")
+
+                        contentItem: RowLayout {
+                            anchors.centerIn: parent
+                            spacing: 7
+                            MaterialSymbol {
+                                text: store.helperBuilding ? "hourglass_top" : "construction"
+                                iconSize: 18
+                                color: Appearance.colors.colOnSecondaryContainer
+                            }
+                            StyledText {
+                                text: store.helperBuilding ? Translation.tr("Building…") : Translation.tr("Build here")
+                                font.family: Appearance.font.family.main
+                                font.pixelSize: 14
+                                font.weight: Font.DemiBold
+                                color: Appearance.colors.colOnSecondaryContainer
+                            }
+                        }
+                    }
+
+                    // Primary only while the helper is missing: once it runs, both are refreshes.
+                    RippleButton {
+                        visible: store.helperCanDownload
+                        enabled: !store.helperBuilding && !store.helperFetching
                         implicitHeight: 42
                         leftPadding: 18
                         rightPadding: 18
@@ -951,24 +982,20 @@ Flickable {
                             ? Appearance.colors.colSecondaryContainerHover
                             : Appearance.colors.colPrimaryHover
                         Behavior on buttonRadius { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
-                        onClicked: store.buildNativeHelper()
+                        onClicked: store.getNativeHelper("fetch")
 
                         contentItem: RowLayout {
                             anchors.centerIn: parent
                             spacing: 7
                             MaterialSymbol {
-                                text: store.helperBuilding
-                                    ? "hourglass_top"
-                                    : (store.helperReady ? "refresh" : "build")
+                                text: store.helperFetching ? "hourglass_top" : "download"
                                 iconSize: 18
                                 color: store.helperReady
                                     ? Appearance.colors.colOnSecondaryContainer
                                     : Appearance.colors.colOnPrimary
                             }
                             StyledText {
-                                text: store.helperBuilding
-                                    ? Translation.tr("Building…")
-                                    : (store.helperReady ? Translation.tr("Rebuild C++") : Translation.tr("Build C++"))
+                                text: store.helperFetching ? Translation.tr("Downloading…") : Translation.tr("Download")
                                 font.family: Appearance.font.family.main
                                 font.pixelSize: 14
                                 font.weight: Font.DemiBold
@@ -981,7 +1008,7 @@ Flickable {
                 }
 
                 Rectangle {
-                    visible: store.helperBuildError.length > 0
+                    visible: store.helperError.length > 0
                     Layout.fillWidth: true
                     implicitHeight: settingsBuildErr.implicitHeight + 14
                     radius: Appearance.rounding.normal
@@ -990,7 +1017,7 @@ Flickable {
                         id: settingsBuildErr
                         anchors.fill: parent
                         anchors.margins: 7
-                        text: store.helperBuildError
+                        text: store.helperError
                         font.family: Appearance.font.family.main
                         font.pixelSize: 12
                         color: Appearance.m3colors.m3onErrorContainer

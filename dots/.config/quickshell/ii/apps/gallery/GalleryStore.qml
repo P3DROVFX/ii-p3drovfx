@@ -40,11 +40,17 @@ QtObject {
     property bool defaultViewerBusy: false
 
     // ── Native C++ accelerator state ────────────────────────────────────
+    // A missing helper is downloaded once per launch, without asking; the prompt
+    // only appears when that download failed or there is none for this system.
     property bool helperReady: true
     property bool helperChecked: false
     property bool helperCanBuild: false
+    property bool helperCanDownload: false
     property bool helperBuilding: false
-    property string helperBuildError: ""
+    property bool helperFetching: false
+    property bool helperFetchFailed: false
+    property string helperError: ""
+    property bool _helperAutoFetched: false
 
     readonly property int gridColumns: gridSize === "P" ? 7 : (gridSize === "G" ? 3 : 5)
     readonly property string stateFilePath: `${Directories.appsState}/gallery.json`
@@ -785,13 +791,15 @@ QtObject {
         nativeHelperProc.running = true;
     }
 
-    function buildNativeHelper(): void {
+    // verb: "fetch" downloads the CI's build, "build" compiles it here.
+    function getNativeHelper(verb): void {
         if (nativeHelperProc.running)
             return;
-        store.helperBuilding = true;
-        store.helperBuildError = "";
-        nativeHelperProc.actionMode = "build";
-        nativeHelperProc.command = ["bash", store.buildHelperScriptPath, "build"];
+        store.helperFetching = verb === "fetch";
+        store.helperBuilding = verb === "build";
+        store.helperError = "";
+        nativeHelperProc.actionMode = verb;
+        nativeHelperProc.command = ["bash", store.buildHelperScriptPath, verb];
         nativeHelperProc.running = true;
     }
 
@@ -1232,36 +1240,49 @@ QtObject {
         property string actionMode: "check"
         stdout: StdioCollector {
             onStreamFinished: {
+                const mode = nativeHelperProc.actionMode;
                 store.helperBuilding = false;
+                store.helperFetching = false;
                 store.helperChecked = true;
+                // No output, or output that is not JSON, reads as a failure without a message.
+                let res = {};
                 try {
-                    const res = JSON.parse(this.text || "{}");
-                    if (typeof res.ready === "boolean")
-                        store.helperReady = res.ready;
-                    if (typeof res.canBuild === "boolean")
-                        store.helperCanBuild = res.canBuild;
-                    if (nativeHelperProc.actionMode === "build") {
-                        if (res.ok && res.ready) {
-                            store.helperBuildError = "";
-                            store.helperPromptDismissed = true;
-                            store.savePrefs();
-                            store.showSnack(Translation.tr("Native C++ accelerator built"), "", null);
-                            store.rescan();
-                        } else {
-                            store.helperBuildError = String(res.error || Translation.tr("Build failed"));
-                        }
+                    res = JSON.parse(this.text || "{}");
+                } catch (e) {}
+                if (typeof res.ready === "boolean")
+                    store.helperReady = res.ready;
+                if (typeof res.canBuild === "boolean")
+                    store.helperCanBuild = res.canBuild;
+                if (typeof res.canDownload === "boolean")
+                    store.helperCanDownload = res.canDownload;
+                if (mode === "check") {
+                    // One built here is the user's to rebuild, never replaced by a download.
+                    if (!store.helperReady && store.helperCanDownload && res.builtHere !== true && !store._helperAutoFetched) {
+                        store._helperAutoFetched = true;
+                        // The check still counts as running until this handler returns.
+                        Qt.callLater(() => store.getNativeHelper("fetch"));
                     }
-                } catch (e) {
-                    if (nativeHelperProc.actionMode === "build")
-                        store.helperBuildError = Translation.tr("Build failed");
+                } else if (res.ok && res.ready) {
+                    store.helperError = "";
+                    store.helperPromptDismissed = true;
+                    store.savePrefs();
+                    store.showSnack(mode === "fetch"
+                        ? Translation.tr("Native C++ accelerator downloaded")
+                        : Translation.tr("Native C++ accelerator built"), "", null);
+                    store.rescan();
+                } else {
+                    if (mode === "fetch")
+                        store.helperFetchFailed = true;
+                    store.helperError = String(res.error || (mode === "fetch"
+                        ? Translation.tr("Download failed")
+                        : Translation.tr("Build failed")));
                 }
             }
         }
-        onExited: code => {
+        onExited: {
             store.helperBuilding = false;
+            store.helperFetching = false;
             store.helperChecked = true;
-            if (code !== 0 && nativeHelperProc.actionMode === "build" && !store.helperBuildError)
-                store.helperBuildError = Translation.tr("Build failed");
         }
     }
 

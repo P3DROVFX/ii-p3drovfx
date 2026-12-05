@@ -41,8 +41,9 @@ cmd_check() {
     if can_build; then
         buildable="true"
     fi
-    printf '{"ok":true,"ready":%s,"canBuild":%s,"canDownload":%s}\n' "$ready" "$buildable" \
-        "$(can_download && echo true || echo false)"
+    printf '{"ok":true,"ready":%s,"canBuild":%s,"canDownload":%s,"builtHere":%s}\n' "$ready" "$buildable" \
+        "$(can_download && echo true || echo false)" \
+        "$([ -n "$(bash "$SCRIPT_DIR/../cpp-helpers.sh" built-here gallery_helper)" ] && echo true || echo false)"
 }
 
 # The CI publishes x86_64 builds (cpp-helpers.sh); whether one exists for this

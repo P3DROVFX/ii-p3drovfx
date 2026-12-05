@@ -72,8 +72,10 @@ cmd_check() {
     if can_build; then
         buildable="true"
     fi
-    printf '{"ok":true,"ready":%s,"canBuild":%s,"canDownload":%s,"compiler":"%s","distro":"%s"}\n' \
-        "$ready" "$buildable" "$(can_download && echo true || echo false)" "$cxx" "$(detect_distro)"
+    printf '{"ok":true,"ready":%s,"canBuild":%s,"canDownload":%s,"builtHere":%s,"compiler":"%s","distro":"%s"}\n' \
+        "$ready" "$buildable" "$(can_download && echo true || echo false)" \
+        "$([ -n "$(bash "$SCRIPT_DIR/../cpp-helpers.sh" built-here fs_helper)" ] && echo true || echo false)" \
+        "$cxx" "$(detect_distro)"
 }
 
 # The CI publishes x86_64 builds (cpp-helpers.sh); whether one exists for this

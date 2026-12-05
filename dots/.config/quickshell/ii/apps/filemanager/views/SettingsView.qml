@@ -23,8 +23,9 @@ Item {
     property int thumbBytes: 0
     property int thumbCount: 0
     property bool clearingCache: false
-    property bool rebuildingHelper: false
-    property string rebuildMsg: ""
+    property string helperMsg: ""
+    // The service downloads a missing helper by itself, so its state, not a click, says busy.
+    readonly property bool helperBusy: FileManagerService.helperBuilding || FileManagerService.helperFetching
     property bool sysIntBusy: false
     property var sysInt: FileManagerService.systemIntegrationStatus ?? ({})
 
@@ -552,11 +553,13 @@ Item {
                     icon: "memory"
                     accentIcon: !!FileManagerService.usingNativeHelper
                     title: Translation.tr("Native C++ helper")
-                    subtitle: root.rebuildMsg.length > 0
-                        ? root.rebuildMsg
+                    subtitle: root.helperMsg.length > 0
+                        ? root.helperMsg
                         : (FileManagerService.usingNativeHelper
                             ? Translation.tr("Active (fast C++17 backend)")
-                            : Translation.tr("Python fallback active"))
+                            : (FileManagerService.helperError.length > 0
+                                ? `${Translation.tr("Python fallback active")} · ${FileManagerService.helperError}`
+                                : Translation.tr("Python fallback active")))
                     subtitleColor: FileManagerService.usingNativeHelper
                         ? FileManagerStyle.colPrimary
                         : FileManagerStyle.colSubtext
@@ -567,23 +570,45 @@ Item {
                         Layout.preferredHeight: 38
                         buttonRadius: 19
                         padding: 0
-                        enabled: !root.rebuildingHelper
-                        colBackground: FileManagerStyle.colPrimaryContainer
-                        colBackgroundHover: FileManagerStyle.colPrimaryContainerHover
+                        enabled: !root.helperBusy
+                        colBackground: FileManagerStyle.colSecondaryContainer
+                        colBackgroundHover: FileManagerStyle.colSecondaryContainerHover
                         onClicked: {
-                            root.rebuildingHelper = true;
-                            root.rebuildMsg = "";
-                            FileManagerService.rebuildHelper(res => {
-                                root.rebuildingHelper = false;
-                                root.rebuildMsg = res && res.ok
-                                    ? Translation.tr("Rebuilt successfully")
-                                    : String(res?.error ?? Translation.tr("Build failed"));
+                            root.helperMsg = "";
+                            FileManagerService.getHelper("rebuild", res => {
+                                root.helperMsg = res && res.ok ? Translation.tr("Built successfully") : "";
                             });
                         }
                         contentItem: StyledText {
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
-                            text: root.rebuildingHelper ? Translation.tr("Building...") : Translation.tr("Rebuild")
+                            text: FileManagerService.helperBuilding ? Translation.tr("Building...") : Translation.tr("Build here")
+                            font.pixelSize: 13
+                            font.weight: Font.Bold
+                            color: FileManagerStyle.colOnSecondaryContainer
+                        }
+                    }
+
+                    RippleButton {
+                        visible: FileManagerService.helperCanDownload
+                        Layout.alignment: Qt.AlignVCenter
+                        Layout.preferredWidth: 124
+                        Layout.preferredHeight: 38
+                        buttonRadius: 19
+                        padding: 0
+                        enabled: !root.helperBusy
+                        colBackground: FileManagerStyle.colPrimaryContainer
+                        colBackgroundHover: FileManagerStyle.colPrimaryContainerHover
+                        onClicked: {
+                            root.helperMsg = "";
+                            FileManagerService.getHelper("fetch", res => {
+                                root.helperMsg = res && res.ok ? Translation.tr("Downloaded successfully") : "";
+                            });
+                        }
+                        contentItem: StyledText {
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            text: FileManagerService.helperFetching ? Translation.tr("Downloading...") : Translation.tr("Download")
                             font.pixelSize: 13
                             font.weight: Font.Bold
                             color: FileManagerStyle.colOnPrimaryContainer
