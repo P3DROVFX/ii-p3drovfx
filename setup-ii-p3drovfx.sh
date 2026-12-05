@@ -26,8 +26,10 @@
 #   deps [add|remove|list]  Show, install or remove optional feature packages
 #   quickshell [action]     Install only the patched, fast-starting Quickshell
 #                           (install, the default | rebuild | restore | status)
-#   helpers build [name...] Build the Rust and C++ helpers here, all of them
-#                           when none is named
+#   helpers <verb> [name...]
+#                           The Rust and C++ helpers, all of them when none is
+#                           named: install (download, or build when there is no
+#                           download), download, or build here
 #   hyprset <args>          Write a Hyprland key or animation
 #   hyprmerge <args>        Merge a Hyprland config into the local one
 #   remove-cli              Remove the ii-p3drovfx symlink
@@ -53,8 +55,8 @@
 #       --hypr                Install the fork's ~/.config/hypr files (recommended)
 #       --no-hypr             Never install them, never ask
 #       --rebuild-quickshell  Rebuild the patched Quickshell first
-#       --build-helpers       Build the C++ helpers here and keep those builds
-#       --prebuilt-helpers    Take the repository's C++ helper binaries again
+#       --build-helpers       Build the installed helpers here and keep those builds
+#       --prebuilt-helpers    Download every installed helper, dropping local builds
 #       --skip-base-check     Do not require illogical-impulse to be present
 #       --ii-subdir <name>    Override ii* auto-detection in the clone
 #       --add <ids>           deps: install these features ("core": the required set)
@@ -97,14 +99,16 @@
 # -y answers "yes" like any other. The Settings update button passes one of the
 # two from its toggle; --no-hypr is the way to keep it out of a script.
 #
-# The C++ helpers (scripts/cpp-helpers.sh) run the binaries committed next to
-# their sources unless one was built here; the Gallery's and File Manager's ship
-# as source only, so those run only once built here. A local build is kept across
-# every update, and rebuilt in the staged tree when its sources change; a rebuild
-# that cannot happen falls back to the repository's binary of the new sources and
-# says so. --build-helpers builds them all here (needs a C++ compiler,
-# pkg-config, glib2, libxkbcommon and Qt 6 headers); --prebuilt-helpers goes back
-# to the repository's. Either flag redeploys even when already up to date.
+# The native helpers (scripts/rust-helpers.sh, scripts/cpp-helpers.sh) ship as
+# source; the CI publishes a build of each per source hash, and every deployment
+# downloads the ones that exist (and the nine default C++ ones) when their
+# sources change. A helper built here is kept across every update and rebuilt
+# when its sources change; a download that cannot be had is built here when the
+# tools are there. Helpers that belong to a feature are installed by the
+# feature's own page, not by an update. --build-helpers builds every installed
+# helper here (needs cargo, a C++ compiler, pkg-config, glib2, libxkbcommon and
+# Qt 6 headers); --prebuilt-helpers downloads them all again, dropping the local
+# builds. Either flag redeploys even when already up to date.
 #
 # Every successful config deployment opens the in-shell Welcome over IPC except
 # `update`. This does not depend on installing the fork's Hyprland files; their
@@ -218,10 +222,9 @@ PROTECTED_PATTERNS=(
 # Their Cargo.lock is not carried on purpose: a fresh one on each rebuild picks
 # up dependency fixes, and cargo's build cache (rust-helpers.sh) already limits
 # the cost to the dependencies that actually changed.
-# The C++ helpers are not in this list on purpose. The repository ships a binary
-# for each, so carrying the live one unconditionally would also pin a stale
-# committed binary over a newer one. native_helpers_step carries one only when
-# its stamp says it was built here, from the sources being deployed.
+# The C++ helpers are not in this list on purpose: native_helpers_step decides
+# each one, carrying the live binary when its stamp matches the sources being
+# deployed and downloading or rebuilding it otherwise.
 
 # ── The fork's Hyprland config ───────────────────────────────────────────────
 # Everything under dots/.config/hypr is overlaid on ~/.config/hypr except the
@@ -252,7 +255,7 @@ OPT_II_SUBDIR=""
 OPT_RESTART=true
 OPT_FORCE=false
 OPT_HYPR="" # "" = ask (and -y accepts), true/false = explicit
-OPT_NATIVE="" # C++ helpers: "" = keep what each one is, source | prebuilt = explicit
+OPT_NATIVE="" # helpers: "" = keep what each one is, source | prebuilt = explicit
 OPT_SKIP_BASE_CHECK=false
 OPT_ASCII=false
 OPT_NO_COLOR=false
@@ -264,7 +267,8 @@ DEPS_ACTION=""       # deps: "" (table, then pick) | list | add | remove
 DEPS_IDS=""          # deps: comma-separated feature ids
 DEPS_PRECONFIRMED=false
 QS_ACTION=""         # quickshell: install | rebuild | restore | status
-HELPERS_NAMES=()     # helpers build: the helpers named, none = all
+HELPERS_VERB=""      # helpers: install | download | build
+HELPERS_NAMES=()     # helpers: the helpers named, none = all
 
 # ── Run state (used by the exit trap) ────────────────────────────────────────
 STAGE_DIR=""
@@ -1643,34 +1647,40 @@ fetch_source_locked() {
 #══════════════════════════════════════════════════════════════════════════════
 # Rust helpers
 #══════════════════════════════════════════════════════════════════════════════
-# Five of the shell's helpers ship as source and are compiled on the machine that
-# runs them. Their binaries are carried across a replace, which is what keeps a
-# working shell working — and is also the one way a helper can quietly fall
-# behind: the sources are replaced, the binary is not, and nothing on screen says
-# the gesture daemon is running code from three updates ago.
+# Nine of the shell's helpers ship as Rust source. The CI publishes a build of
+# every one per source hash, so the updater downloads them; compiling here is the
+# fallback, or the user's choice. Their binaries are carried across a replace,
+# which is what keeps a working shell working — and is also the one way a helper
+# can quietly fall behind: the sources are replaced, the binary is not, and
+# nothing on screen says the gesture daemon is running code from three updates ago.
 #
-# scripts/rust-helpers.sh stamps every binary it builds with a hash of the
+# scripts/rust-helpers.sh stamps every binary it installs with a hash of the
 # sources it came from, so the staged tree can be asked which ones no longer
-# match. Asked before the shell goes down, built after it comes back: nobody
+# match. Asked before the shell goes down, refreshed after it comes back: nobody
 # should be watching a dead panel while cargo runs.
 
 HELPERS_TO_BUILD=()
-# The ones the CI publishes prebuilt (rust-helpers.sh prebuilt): downloaded without a
-# question, built only when the download fails and cargo is here. One that was
-# built here (rust-helpers.sh built-here) is rebuilt here like the rest instead:
-# compiling what could be downloaded was a choice, and an update must not undo it.
+# Downloaded (rust-helpers.sh fetch): every helper not built here, built only when
+# the download fails and cargo is here. One that was built here
+# (rust-helpers.sh built-here) is rebuilt here like the rest instead: compiling
+# what could be downloaded was a choice, and an update must not undo it.
 HELPERS_TO_FETCH=()
 # What run_helper_rebuild did, for callers that report it.
 HELPERS_BUILT=0
+HELPERS_FETCHED=0
 HELPERS_FAILED=0
 
-# The exception to the `missing` rule below. The others are features to opt into,
-# and compiling one nobody asked for would be a surprise; the tray watcher is a
-# fix that does nothing at all until it exists, and a shell without it loses its
-# tray icons on every restart. Offered, never forced — the prompt still asks.
-# System Health is on by default and shows only its setup page until its helper
-# exists, so the helper is offered the same way.
+# The exception to the `missing` rule below. The others belong to features to opt
+# into, and their own pages download them when the feature is turned on; these two
+# are on for everyone. The tray watcher is a fix that does nothing at all until it
+# exists, and a shell without it loses its tray icons on every restart. System
+# Health is on by default and shows only its setup page until its helper exists.
+# So an update downloads them like any helper it refreshes.
 HELPERS_OFFERED_WHEN_MISSING=("sni_watcher" "health_watch")
+
+# Installed by a privileged installer (INSTALLERS in rust-helpers.sh), so even its
+# download asks for a password, and is asked about first.
+HELPERS_NEEDING_ROOT=("app_stats_net")
 
 offered_when_missing() {
     local name
@@ -1680,7 +1690,16 @@ offered_when_missing() {
     return 1
 }
 
-# plan_helper_rebuild <stage_dir> — fills HELPERS_TO_BUILD, asking first.
+needs_root() {
+    local name
+    for name in "${HELPERS_NEEDING_ROOT[@]}"; do
+        [[ "$name" == "$1" ]] && return 0
+    done
+    return 1
+}
+
+# plan_helper_rebuild <stage_dir> — fills HELPERS_TO_FETCH, and HELPERS_TO_BUILD
+# after asking.
 plan_helper_rebuild() {
     local stage="$1" script="$1/scripts/rust-helpers.sh"
     HELPERS_TO_BUILD=()
@@ -1688,19 +1707,28 @@ plan_helper_rebuild() {
     # A fork without the script, or an older one. Nothing to say about it.
     [[ -f "$script" ]] || return 0
 
-    local -a names=() reasons=() prebuilt=() built_here=() fetch_reasons=()
+    local -a names=() reasons=() prebuilt=() built_here=() fetch_reasons=() root_fetch=()
     local name state
     mapfile -t prebuilt < <(bash "$script" prebuilt 2>>"$LOG_FILE")
     # A script from before built-here prints its usage and fails: no names, so
     # everything published is downloaded, as it was then.
     mapfile -t built_here < <(bash "$script" built-here 2>>"$LOG_FILE" || true)
-    local reason present=0 kept=0
+    local reason built present=0 kept=0
     while read -r name state; do
+        built=false
+        printf '%s\n' "${built_here[@]}" | grep -qx "$name" && built=true
         case "$state" in
         ok)
             present=$((present + 1))
-            kept=$((kept + 1))
-            continue
+            # --build-helpers builds here what was downloaded, --prebuilt-helpers
+            # downloads what was built here; otherwise current is current.
+            if [[ "$OPT_NATIVE" == source && "$built" == false ]] ||
+                [[ "$OPT_NATIVE" == prebuilt && "$built" == true ]]; then
+                reason="--$([[ "$OPT_NATIVE" == source ]] && printf 'build' || printf 'prebuilt')-helpers"
+            else
+                kept=$((kept + 1))
+                continue
+            fi
             ;;
         stale)
             reason="behind its sources"
@@ -1710,18 +1738,28 @@ plan_helper_rebuild() {
             reason="build not recorded"
             present=$((present + 1))
             ;;
-        # `missing` is left alone on purpose: a helper nobody ever compiled is
-        # one nobody asked for, and compiling it here would be a surprise. The
+        # `missing` is left alone on purpose: a helper nobody ever installed is
+        # one nobody asked for, and installing it here would be a surprise. The
         # list above is what that rule does not apply to.
         missing)
             offered_when_missing "$name" || continue
-            reason="not built yet"
+            reason="not installed yet"
             ;;
         *) continue ;;
         esac
-        # A download, not a compile: nothing to ask.
-        if printf '%s\n' "${prebuilt[@]}" | grep -qx "$name" &&
-            ! printf '%s\n' "${built_here[@]}" | grep -qx "$name"; then
+        # Either flag is also the answer to the question below.
+        case "$OPT_NATIVE" in
+        source) built=true ;;
+        prebuilt) built=false ;;
+        esac
+        # A download, not a compile: nothing to ask, unless it takes a password.
+        if [[ "$built" == false ]] && printf '%s\n' "${prebuilt[@]}" | grep -qx "$name"; then
+            if needs_root "$name"; then
+                root_fetch+=("$name")
+                names+=("$name")
+                reasons+=("$reason, needs your password")
+                continue
+            fi
             HELPERS_TO_FETCH+=("$name")
             fetch_reasons+=("$reason")
             continue
@@ -1730,15 +1768,11 @@ plan_helper_rebuild() {
         reasons+=("$reason")
     done < <(bash "$script" status 2>>"$LOG_FILE")
     local pending=$((${#names[@]} + ${#HELPERS_TO_FETCH[@]}))
-    # Like the C++ helpers: nobody who never built one hears a word.
+    # Like the C++ helpers: nobody who never installed one hears a word.
     ((present + pending > 0)) || return 0
 
     ui_frame_open "Rust helpers"
-    if ((pending > 0)); then
-        ui_kv "built here" "$present ($kept kept, $pending to update)"
-    else
-        ui_kv "built here" "$present ($kept kept, 0 built)"
-    fi
+    ui_kv "installed" "$present ($kept kept, $pending to update)"
     local i
     for i in "${!names[@]}"; do ui_kv "${names[$i]}" "${reasons[$i]}"; done
     for i in "${!HELPERS_TO_FETCH[@]}"; do
@@ -1746,21 +1780,32 @@ plan_helper_rebuild() {
     done
     ui_frame_close
     ((${#names[@]} > 0)) || return 0
-    ui_note "Compiled here: an update replaces their sources, not the binary."
+    local count=${#names[@]} builds=$((${#names[@]} - ${#root_fetch[@]}))
+    ((builds > 0)) && ui_note "Compiled here: an update replaces their sources, not the binary."
 
-    if ! have cargo; then
+    if ((builds > 0)) && ! have cargo; then
         ui_warn "Rust is not installed, so they cannot be rebuilt here"
         ui_note "Install rust, then run:"
-        ui_note "$(tilde "$TARGET_DIR")/scripts/rust-helpers.sh build-outdated"
-        return 0
+        ui_note "$(tilde "$TARGET_DIR")/scripts/rust-helpers.sh install-outdated"
+        # What is left needs no cargo: the password-only downloads.
+        names=("${root_fetch[@]}")
+        count=${#names[@]}
+        ((count > 0)) || return 0
     fi
     # Default yes: the reason they are listed is that they are behind, and the
-    # cost of saying yes is a minute of cargo against a helper that stays wrong.
-    local count=${#names[@]}
-    if ui_confirm "Rebuild $count helper$((($count == 1)) || printf 's')? About a minute each." yes; then
-        HELPERS_TO_BUILD=("${names[@]}")
+    # cost of saying yes is a minute of cargo (or a password) against a helper
+    # that stays wrong. The flags are an answer already.
+    if [[ "$OPT_NATIVE" == source ]] ||
+        ui_confirm "Update $count helper$((($count == 1)) || printf 's')?" yes; then
+        for name in "${names[@]}"; do
+            if printf '%s\n' "${root_fetch[@]}" | grep -qx "$name"; then
+                HELPERS_TO_FETCH+=("$name")
+            else
+                HELPERS_TO_BUILD+=("$name")
+            fi
+        done
     else
-        ui_note "Left as they are. Settings can rebuild them later."
+        ui_note "Left as they are. Settings can update them later."
     fi
     return 0
 }
@@ -1848,6 +1893,7 @@ cargo_progress() {
 run_helper_rebuild() {
     local target="$1" script="$1/scripts/rust-helpers.sh"
     HELPERS_BUILT=0
+    HELPERS_FETCHED=0
     HELPERS_FAILED=0
     [[ -f "$script" ]] || return 0
     ((${#HELPERS_TO_FETCH[@]} + ${#HELPERS_TO_BUILD[@]} > 0)) || return 0
@@ -1856,15 +1902,20 @@ run_helper_rebuild() {
     # cannot be had (offline, a fork, no release yet) is built here when cargo can.
     local fetched
     for fetched in "${HELPERS_TO_FETCH[@]}"; do
+        # Its installer runs sudo, which cannot ask from behind the spinner.
+        needs_root "$fetched" && sudo_prime
         ui_step "Downloading $fetched"
         bash "$script" fetch "$fetched" >>"$LOG_FILE" 2>&1 &
         if ui_wait $!; then
             ui_ok "$fetched" "updated (prebuilt)"
+            HELPERS_FETCHED=$((HELPERS_FETCHED + 1))
+            [[ "$fetched" == "health_watch" ]] && offer_crash_access "$(bash "$script" dir "$fetched" 2>>"$LOG_FILE")"
         elif have cargo; then
             ui_info "$fetched" "no prebuilt for these sources, building it here"
             HELPERS_TO_BUILD+=("$fetched")
         else
-            ui_fail "$fetched" "download failed — Settings → ii tools can retry or rebuild"
+            ui_fail "$fetched" "download failed — $CLI_NAME helpers install $fetched retries"
+            HELPERS_FAILED=$((HELPERS_FAILED + 1))
         fi
     done
     ((${#HELPERS_TO_BUILD[@]} > 0)) || return 0
@@ -1900,31 +1951,57 @@ run_helper_rebuild() {
 #══════════════════════════════════════════════════════════════════════════════
 # C++ helpers
 #══════════════════════════════════════════════════════════════════════════════
-# Nine helpers ship twice: as C++ source and as a binary built from it, committed
-# beside it; two more (fs_helper, gallery_helper) ship as source only, so for them
-# a `fallback` means no binary at all. The committed binary is the default and
-# needs no compiler. Building one here (scripts/cpp-helpers.sh build, or
-# --build-helpers) replaces it at the same path and leaves a stamp beside it,
-# and from then on the stamp is the rule:
+# Eleven helpers ship as C++ source. The CI publishes a build of each per source
+# hash (x86_64), and scripts/cpp-helpers.sh downloads or builds them, leaving a
+# stamp beside the binary that says which. Nine are defaults, installed by every
+# deployment; fs_helper and gallery_helper belong to their apps, which download
+# them when wanted, so an update only refreshes them once they exist. Decided per
+# helper before the swap, so the shell restarts onto binaries that match its QML:
 #
-#   - a local build of the sources being deployed is carried across, and the
-#     repository's binary is dropped — the protection;
-#   - a local build of older sources is rebuilt here, in the staged tree, before
-#     the shell goes down, so it restarts onto binaries that match its QML;
-#   - a rebuild that cannot happen (no compiler, a missing library, a compile
-#     error) leaves the repository's committed binary in place, says so, and
-#     leaves a `fallback` stamp, so the next update tries again;
-#   - --prebuilt-helpers drops every local build and its stamp: the repository's
-#     binaries from then on, until something builds one again.
+#   - a current binary, built here or downloaded, is carried across;
+#   - a local build of older sources is rebuilt here, in the staged tree;
+#   - everything else is downloaded: a download behind its sources, one that no
+#     longer loads (fetched again: the CI's weekly rebuild may have fixed it), a
+#     missing default, and the unstamped binary the repository used to ship;
+#   - a download that cannot be had (offline, a fork, no release yet, not x86_64,
+#     one that does not load here) is built here when it can be, and a local
+#     build that fails is downloaded instead;
+#   - when neither works the live binary is carried across as it is. Without one
+#     native_or_python.sh would quietly run the Python twin from then on.
+#   - --build-helpers builds every installed helper here; --prebuilt-helpers
+#     downloads every one, dropping the local builds.
 #
-# Nobody who never built one hears a word from any of this.
+# Nobody whose helpers are all current hears a word from any of this.
+
+# cpp_carry <live> <stage> <rel> <stamp> — the live binary, and its stamp when it
+# has one, copied beside their targets and renamed: a copy that fails partway (a
+# full disk) must not leave a truncated binary the shell would then run.
+cpp_carry() {
+    local live="$1" stage="$2" rel="$3" stamp="$4"
+    [[ -x "$live/$rel" ]] || return 1
+    cp -a "$live/$rel" "$stage/$rel.carry.$$" || {
+        rm -f "$stage/$rel.carry.$$"
+        return 1
+    }
+    if [[ -f "$live/$stamp" ]]; then
+        if ! cp -a "$live/$stamp" "$stage/$stamp.carry.$$" ||
+            ! mv -f "$stage/$stamp.carry.$$" "$stage/$stamp"; then
+            rm -f "$stage/$rel.carry.$$" "$stage/$stamp.carry.$$"
+            return 1
+        fi
+    fi
+    mv -f "$stage/$rel.carry.$$" "$stage/$rel" || {
+        rm -f "$stage/$rel.carry.$$" "$stage/$stamp"
+        return 1
+    }
+}
 
 # native_helpers_step <live_dir> <stage_dir> — after carry_protected, before the swap.
 native_helpers_step() {
     local live="$1" stage="$2" script="$2/scripts/cpp-helpers.sh"
     [[ -f "$script" ]] || return 0
     # Every call names its output root: an exported CPP_HELPERS_OUT_DIR must not
-    # send the stage's builds anywhere else.
+    # send the stage's binaries anywhere else.
     local -a in_stage=(bash "$script" --out-dir "$stage")
     # An unwritable --log-file would turn every redirect below into a failed
     # command, and a build that never ran into "compile failed".
@@ -1933,8 +2010,8 @@ native_helpers_step() {
 
     # Asked of the staged script with the live tree as its output root: live
     # binaries and stamps, measured against the sources about to be deployed.
-    # No live tree (a first install): nothing was ever built here.
-    local -a names=() states=()
+    # No live tree (a first install): nothing is there yet.
+    local -a names=() states=() defaults=() built_here=()
     local name state
     while read -r name state; do
         [[ -n "$name" ]] || continue
@@ -1943,108 +2020,112 @@ native_helpers_step() {
     done < <(if [[ -d "$live" ]]; then
         bash "$script" --out-dir "$live" status 2>>"$log" || true
     else
-        "${in_stage[@]}" list 2>>"$log" | sed 's/$/ prebuilt/' || true
+        "${in_stage[@]}" list 2>>"$log" | sed 's/$/ missing/' || true
     fi)
     ((${#names[@]} > 0)) || return 0
+    mapfile -t defaults < <("${in_stage[@]}" defaults 2>>"$log" || true)
+    [[ -d "$live" ]] && mapfile -t built_here < <(bash "$script" --out-dir "$live" built-here 2>>"$log" || true)
 
-    local i rel stamp
-    local -a want=() rows=()
-    local -A was=()
+    local i rel stamp here want
+    local -a todo=() order=() was_here=() rows=()
+    local -A rel_of=() stamp_of=()
     local kept=0 dropped=0
     for i in "${!names[@]}"; do
         name="${names[$i]}"
         state="${states[$i]}"
-        was[$name]="$state"
         rel="$("${in_stage[@]}" path "$name" 2>>"$log")" || continue
         stamp="$(dirname "$rel")/.$name.stamp"
+        rel_of[$name]="$rel"
+        stamp_of[$name]="$stamp"
         # Whatever carry_protected brought over is decided here instead.
         rm -f "$stage/$stamp"
-        if [[ "$OPT_NATIVE" == prebuilt ]]; then
-            [[ "$state" == prebuilt || "$state" == missing ]] || dropped=$((dropped + 1))
+        # A missing opt-in helper is its app's to install.
+        [[ "$state" == missing ]] && ! printf '%s\n' "${defaults[@]}" | grep -qx "$name" && continue
+        here=false
+        printf '%s\n' "${built_here[@]}" | grep -qx "$name" && here=true
+        # The flags pick the kind of binary; without one, the stamp does.
+        case "$OPT_NATIVE" in
+        source) want=build ;;
+        prebuilt) want=fetch ;;
+        *) want="$([[ "$here" == true ]] && printf build || printf fetch)" ;;
+        esac
+        if [[ "$state" == ok && "$here" == "$([[ "$want" == build ]] && printf true || printf false)" ]] &&
+            cpp_carry "$live" "$stage" "$rel" "$stamp" 2>>"$log"; then
+            ui_verbose "carried $rel"
+            kept=$((kept + 1))
             continue
         fi
-        case "$state" in
-        ok)
-            # Copied beside the target and renamed: a copy that fails partway (a
-            # full disk) must leave the repository's binary whole, not a
-            # truncated one that the rest of this step would take for it.
-            if ! cp -a "$live/$rel" "$stage/$rel.carry.$$" 2>>"$log" ||
-                ! cp -a "$live/$stamp" "$stage/$stamp.carry.$$" 2>>"$log" ||
-                ! mv -f "$stage/$stamp.carry.$$" "$stage/$stamp" ||
-                ! mv -f "$stage/$rel.carry.$$" "$stage/$rel"; then
-                rm -f "$stage/$rel.carry.$$" "$stage/$stamp.carry.$$" "$stage/$stamp"
-                want+=("$name")
-                continue
-            fi
-            ui_verbose "carried $rel (built here)"
-            kept=$((kept + 1))
-            ;;
-        stale | replaced | broken | fallback) want+=("$name") ;;
-        prebuilt | missing) [[ "$OPT_NATIVE" == source ]] && want+=("$name") ;;
-        esac
+        todo+=("$name")
+        order+=("$want")
+        was_here+=("$here")
     done
 
-    local built=0 fellback=0 unbuilt=0 unbuilt_why="" why line title="C++ helpers"
-    if ((${#want[@]} > 0)); then
-        # The builds print as they run, so their heading goes first and the
-        # summary below follows under it.
-        ui_section "$title"
-        title=""
-        # A machine that cannot build is told once, in one line per helper, and
-        # keeps the repository's committed binaries.
-        declare -A missing_of=()
+    local built=0 fetched=0 carried=0 lost=0 line why
+    if ((${#todo[@]} > 0)); then
+        ui_section "C++ helpers"
+        # What stands between this machine and a build, said by name.
+        local -A missing_of=()
         while IFS= read -r line; do
             [[ "$line" == *" missing: "* ]] && missing_of[${line%% *}]="${line#* missing: }"
         # `check` exits 1 when anything is missing, which is the point of asking;
         # inside a process substitution that still fires the ERR trap.
-        done < <("${in_stage[@]}" check "${want[@]}" 2>>"$log" || true)
-        for name in "${want[@]}"; do
-            why="${missing_of[$name]:-}"
-            if [[ -z "$why" ]]; then
-                ui_step "Building $name"
-                "${in_stage[@]}" build "$name" >>"$log" 2>&1 &
-                if ui_wait $!; then
-                    ui_ok "$name" "built here"
-                    built=$((built + 1))
-                    continue
+        done < <("${in_stage[@]}" check "${todo[@]}" 2>>"$log" || true)
+        local how done_how
+        for i in "${!todo[@]}"; do
+            name="${todo[$i]}"
+            done_how="" why=""
+            for how in "${order[$i]}" "$([[ "${order[$i]}" == build ]] && printf fetch || printf build)"; do
+                if [[ "$how" == build ]]; then
+                    if [[ -n "${missing_of[$name]:-}" ]]; then
+                        why="${why:+$why; }cannot build: no ${missing_of[$name]}"
+                        continue
+                    fi
+                    ui_step "Building $name"
+                    "${in_stage[@]}" build "$name" >>"$log" 2>&1 &
+                    if ui_wait $!; then
+                        done_how="built here"
+                        break
+                    fi
+                    why="${why:+$why; }compile failed"
+                    ui_warn "$name: compile failed, see $(tilde "$LOG_FILE")"
+                else
+                    ui_step "Downloading $name"
+                    "${in_stage[@]}" fetch "$name" >>"$log" 2>&1 &
+                    if ui_wait $!; then
+                        done_how="downloaded"
+                        break
+                    fi
+                    why="${why:+$why; }no download"
                 fi
-                why="compile failed"
-                ui_warn "$name: compile failed, see $(tilde "$LOG_FILE")"
+            done
+            if [[ -n "$done_how" ]]; then
+                ui_ok "$name" "$done_how"
+                if [[ "$done_how" == downloaded ]]; then
+                    fetched=$((fetched + 1))
+                    [[ "${was_here[$i]}" == true ]] && dropped=$((dropped + 1))
+                else
+                    built=$((built + 1))
+                fi
+            elif cpp_carry "$live" "$stage" "${rel_of[$name]}" "${stamp_of[$name]}" 2>>"$log"; then
+                rows+=("$name"$'\t'"old binary kept ($why)")
+                carried=$((carried + 1))
             else
-                why="no $why"
+                rows+=("$name"$'\t'"none, its Python twin runs ($why)")
+                lost=$((lost + 1))
             fi
-            # The staged binary is the repository's. Remember that a local build
-            # was wanted, unless the only one who wanted it was this run's flag.
-            case "${was[$name]}" in
-            prebuilt | missing)
-                unbuilt=$((unbuilt + 1))
-                [[ "$unbuilt_why" == *"$why"* ]] || unbuilt_why="${unbuilt_why:+$unbuilt_why; }$why"
-                ;;
-            *)
-                rows+=("$name"$'\t'"repository's binary ($why)")
-                "${in_stage[@]}" mark-fallback "$name" >>"$log" 2>&1 || true
-                fellback=$((fellback + 1))
-                ;;
-            esac
         done
     fi
-    ((unbuilt > 0)) && rows+=("not built"$'\t'"$unbuilt, the repository's kept ($unbuilt_why)")
 
-    ((dropped > 0)) && rows+=("local builds"$'\t'"$dropped dropped (--prebuilt-helpers)")
-    ((kept + built > 0)) && rows=("built here"$'\t'"$((kept + built)) ($kept kept, $built built)" "${rows[@]}")
+    ((dropped > 0)) && rows+=("local builds"$'\t'"$dropped replaced by downloads")
+    ui_logline "cpp helpers: $kept kept, $built built, $fetched downloaded, $carried old kept, $lost without a binary"
     ((${#rows[@]} > 0)) || return 0
-    ui_frame_open "$title"
+    ui_frame_open "C++ helpers"
     local r
     for r in "${rows[@]}"; do ui_kv "${r%%$'\t'*}" "${r#*$'\t'}"; done
     ui_frame_close
-    if ((fellback > 0)); then
-        # Whatever the repository ships for them; the next update tries again.
-        ui_note "These run the repository's committed binary."
-        ui_note "Retried on every update. Build now:"
-        ui_note "  scripts/cpp-helpers.sh build-outdated"
-        ui_note "Keep the repository's: --prebuilt-helpers"
+    if ((carried + lost > 0)); then
+        ui_note "Retried on every update. Now: $CLI_NAME helpers install"
     fi
-    ui_logline "cpp helpers: $kept kept, $built built, $fellback on the repository binary, $dropped dropped"
     return 0
 }
 
@@ -2671,28 +2752,29 @@ cmd_quickshell() {
     esac
 }
 
-# cmd_helpers — `helpers build [name...]`: compile the named helpers, Rust and C++
-# alike, in the deployed config, or every helper when none is named. Built here,
-# they stay built here across updates (see the two helper sections above).
+# cmd_helpers — `helpers <install|download|build> [name...]`, Rust and C++ alike,
+# in the deployed config, every helper when none is named. install is what the
+# updater does: the CI's download, a build here when there is none for these
+# sources (or it fails, or does not load), and a rebuild for a helper built here.
+# download never builds; build never downloads. Built here, a helper stays built
+# here across updates (see the two helper sections above).
 cmd_helpers() {
-    ui_banner "ii-p3drovfx" "helpers" "build"
+    ui_banner "ii-p3drovfx" "helpers" "$HELPERS_VERB"
     local rust="$TARGET_DIR/scripts/rust-helpers.sh" cpp="$TARGET_DIR/scripts/cpp-helpers.sh"
     [[ -f "$rust" && -f "$cpp" ]] ||
         ui_die "No helpers" "$(tilde "$TARGET_DIR") has no rust-helpers.sh and cpp-helpers.sh — deploy first"
 
-    local -a rust_all=() cpp_all=() cpp_names=()
+    local -a rust_all=() cpp_all=() rust_names=() cpp_names=()
     mapfile -t rust_all < <(bash "$rust" list)
     mapfile -t cpp_all < <(bash "$cpp" list)
-    HELPERS_TO_BUILD=()
-    HELPERS_TO_FETCH=()
     local name
     if ((${#HELPERS_NAMES[@]} == 0)); then
-        HELPERS_TO_BUILD=("${rust_all[@]}")
+        rust_names=("${rust_all[@]}")
         cpp_names=("${cpp_all[@]}")
     fi
     for name in "${HELPERS_NAMES[@]}"; do
         if printf '%s\n' "${rust_all[@]}" | grep -qx "$name"; then
-            HELPERS_TO_BUILD+=("$name")
+            rust_names+=("$name")
         elif printf '%s\n' "${cpp_all[@]}" | grep -qx "$name"; then
             cpp_names+=("$name")
         else
@@ -2700,25 +2782,64 @@ cmd_helpers() {
         fi
     done
 
-    local failed=0
-    if ((${#HELPERS_TO_BUILD[@]} > 0)) && ! have cargo; then
-        ui_fail "Rust helpers" "cargo not found — install rust to build ${HELPERS_TO_BUILD[*]}"
-        failed=${#HELPERS_TO_BUILD[@]}
-        HELPERS_TO_BUILD=()
+    local done_count=0 failed=0
+    HELPERS_TO_BUILD=()
+    HELPERS_TO_FETCH=()
+    if [[ "$HELPERS_VERB" == download ]]; then
+        # Not through run_helper_rebuild, which builds a download that fails.
+        ((${#rust_names[@]} > 0)) && ui_section "Rust helpers"
+        for name in "${rust_names[@]}"; do
+            needs_root "$name" && sudo_prime
+            ui_step "Downloading $name"
+            bash "$rust" fetch "$name" >>"$LOG_FILE" 2>&1 &
+            if ui_wait $!; then
+                ui_ok "$name" "downloaded"
+                done_count=$((done_count + 1))
+            else
+                ui_fail "$name" "download failed — see $(tilde "$LOG_FILE")"
+                failed=$((failed + 1))
+            fi
+        done
+    elif ((${#rust_names[@]} > 0)); then
+        if [[ "$HELPERS_VERB" == build ]]; then
+            HELPERS_TO_BUILD=("${rust_names[@]}")
+        else
+            local -a here=()
+            mapfile -t here < <(bash "$rust" built-here "${rust_names[@]}" 2>>"$LOG_FILE" || true)
+            for name in "${rust_names[@]}"; do
+                if printf '%s\n' "${here[@]}" | grep -qx "$name"; then
+                    HELPERS_TO_BUILD+=("$name")
+                else
+                    HELPERS_TO_FETCH+=("$name")
+                fi
+            done
+        fi
+        if ((${#HELPERS_TO_BUILD[@]} > 0)) && ! have cargo; then
+            ui_fail "Rust helpers" "cargo not found — install rust to build ${HELPERS_TO_BUILD[*]}"
+            failed=${#HELPERS_TO_BUILD[@]}
+            HELPERS_TO_BUILD=()
+        fi
+        run_helper_rebuild "$TARGET_DIR"
+        done_count=$((HELPERS_BUILT + HELPERS_FETCHED))
+        failed=$((failed + HELPERS_FAILED))
     fi
-    run_helper_rebuild "$TARGET_DIR"
-    local built=$HELPERS_BUILT
-    failed=$((failed + HELPERS_FAILED))
 
     if ((${#cpp_names[@]} > 0)); then
         ui_section "C++ helpers"
-        # What a machine lacks (a compiler, a library) is said by name rather
-        # than left for the log.
-        local line why
+        # What a machine lacks for a build (a compiler, a library) is said by name
+        # rather than left for the log.
+        local line why verb step result failure
         local -A missing_of=()
-        while IFS= read -r line; do
-            [[ "$line" == *" missing: "* ]] && missing_of[${line%% *}]="${line#* missing: }"
-        done < <(bash "$cpp" check "${cpp_names[@]}" 2>>"$LOG_FILE" || true)
+        if [[ "$HELPERS_VERB" == build ]]; then
+            while IFS= read -r line; do
+                [[ "$line" == *" missing: "* ]] && missing_of[${line%% *}]="${line#* missing: }"
+            done < <(bash "$cpp" check "${cpp_names[@]}" 2>>"$LOG_FILE" || true)
+        fi
+        case "$HELPERS_VERB" in
+        build) verb=build step="Building" result="built here" failure="build failed" ;;
+        download) verb=fetch step="Downloading" result="downloaded" failure="download failed" ;;
+        *) verb=install step="Installing" result="installed" failure="no download, and no build" ;;
+        esac
         for name in "${cpp_names[@]}"; do
             why="${missing_of[$name]:-}"
             if [[ -n "$why" ]]; then
@@ -2726,22 +2847,22 @@ cmd_helpers() {
                 failed=$((failed + 1))
                 continue
             fi
-            ui_step "Building $name"
-            bash "$cpp" build "$name" >>"$LOG_FILE" 2>&1 &
+            ui_step "$step $name"
+            bash "$cpp" "$verb" "$name" >>"$LOG_FILE" 2>&1 &
             if ui_wait $!; then
-                ui_ok "$name" "built here"
-                built=$((built + 1))
+                ui_ok "$name" "$result"
+                done_count=$((done_count + 1))
             else
-                ui_fail "$name" "build failed — see $(tilde "$LOG_FILE")"
+                ui_fail "$name" "$failure — see $(tilde "$LOG_FILE")"
                 failed=$((failed + 1))
             fi
         done
     fi
-    ui_logline "helpers build: $built built, $failed failed"
+    ui_logline "helpers $HELPERS_VERB: $done_count done, $failed failed"
 
     # Running helpers keep the binary they started from until the shell restarts them.
-    if ((built > 0)) && [[ "$OPT_RESTART" == true && -n "$(quickshell_pids)" ]]; then
-        if ui_confirm "Restart Quickshell now so the helpers run the new builds?" yes; then
+    if ((done_count > 0)) && [[ "$OPT_RESTART" == true && -n "$(quickshell_pids)" ]]; then
+        if ui_confirm "Restart Quickshell now so the helpers run the new binaries?" yes; then
             restart_quickshell
         else
             ui_note "They run on the next restart or login."
@@ -3837,11 +3958,14 @@ cmd_doctor() {
         ui_frame_close
     fi
 
-    local name hstate
+    local name hstate here
     if [[ -f "$TARGET_DIR/scripts/cpp-helpers.sh" ]]; then
         ui_frame_open "C++ helpers"
+        here="$(bash "$TARGET_DIR/scripts/cpp-helpers.sh" --out-dir "$TARGET_DIR" built-here 2>>"$LOG_FILE" || true)"
         while read -r name hstate; do
-            [[ -n "$name" ]] && ui_kv "$name" "$hstate"
+            [[ -n "$name" ]] || continue
+            [[ "$hstate" == missing || "$hstate" == unknown ]] || hstate+="$(grep -qx "$name" <<<"$here" && printf ', built here' || printf ', downloaded')"
+            ui_kv "$name" "$hstate"
         done < <(bash "$TARGET_DIR/scripts/cpp-helpers.sh" --out-dir "$TARGET_DIR" status 2>>"$LOG_FILE" || true)
         ui_kv "manage" "$(tilde "$TARGET_DIR")/scripts/cpp-helpers.sh"
         ui_frame_close
@@ -3849,8 +3973,11 @@ cmd_doctor() {
 
     if [[ -f "$TARGET_DIR/scripts/rust-helpers.sh" ]]; then
         ui_frame_open "Rust helpers"
+        here="$(bash "$TARGET_DIR/scripts/rust-helpers.sh" built-here 2>>"$LOG_FILE" || true)"
         while read -r name hstate; do
-            [[ -n "$name" ]] && ui_kv "$name" "$hstate"
+            [[ -n "$name" ]] || continue
+            [[ "$hstate" == missing || "$hstate" == unknown ]] || hstate+="$(grep -qx "$name" <<<"$here" && printf ', built here' || printf ', downloaded')"
+            ui_kv "$name" "$hstate"
         done < <(bash "$TARGET_DIR/scripts/rust-helpers.sh" status 2>>"$LOG_FILE" || true)
         ui_kv "manage" "$(tilde "$TARGET_DIR")/scripts/rust-helpers.sh"
         ui_frame_close
@@ -4169,7 +4296,7 @@ show_help() {
     printf '  %s%-16s%s %s\n' "$C_OK" "doctor" "$C_RST" "Report resolved paths, state and tooling"
     printf '  %s%-16s%s %s\n' "$C_OK" "deps" "$C_RST" "Show and install optional feature packages"
     printf '  %s%-16s%s %s\n' "$C_OK" "quickshell [x]" "$C_RST" "Install only the fast patched Quickshell (install|rebuild|restore|status)"
-    printf '  %s%-16s%s %s\n' "$C_OK" "helpers build" "$C_RST" "Build the Rust and C++ helpers here (all, or the ones named)"
+    printf '  %s%-16s%s %s\n' "$C_OK" "helpers <verb>" "$C_RST" "Rust and C++ helpers (all, or the ones named): install|download|build"
     printf '  %s%-16s%s %s\n' "$C_OK" "hyprset" "$C_RST" "Write a Hyprland key/animation"
     printf '  %s%-16s%s %s\n' "$C_OK" "hyprmerge" "$C_RST" "Merge a Hyprland config into the local one"
     printf '  %s%-16s%s Remove the %s symlink\n' "$C_OK" "remove-cli" "$C_RST" "$CLI_NAME"
@@ -4193,8 +4320,8 @@ show_help() {
     printf '  %s%-24s%s %s\n' "$C_STEP" "    --hypr" "$C_RST" "Install the fork's ~/.config/hypr files (recommended)"
     printf '  %s%-24s%s %s\n' "$C_STEP" "    --no-hypr" "$C_RST" "Never install them, never ask"
     printf '  %s%-24s%s %s\n' "$C_STEP" "    --rebuild-quickshell" "$C_RST" "Rebuild the patched Quickshell first"
-    printf '  %s%-24s%s %s\n' "$C_STEP" "    --build-helpers" "$C_RST" "Build the C++ helpers here and keep those builds"
-    printf '  %s%-24s%s %s\n' "$C_STEP" "    --prebuilt-helpers" "$C_RST" "Take the repository's C++ helper binaries again"
+    printf '  %s%-24s%s %s\n' "$C_STEP" "    --build-helpers" "$C_RST" "Build the installed helpers here and keep those builds"
+    printf '  %s%-24s%s %s\n' "$C_STEP" "    --prebuilt-helpers" "$C_RST" "Download every installed helper, dropping local builds"
     printf '  %s%-24s%s %s\n' "$C_STEP" "    --skip-base-check" "$C_RST" "Do not require illogical-impulse to be present"
     printf '  %s%-24s%s %s\n' "$C_STEP" "    --ii-subdir <name>" "$C_RST" "Override ii* auto-detection in the clone"
     printf '  %s%-24s%s %s\n' "$C_STEP" "    --log-file <path>" "$C_RST" "Write the run log elsewhere"
@@ -4228,8 +4355,9 @@ show_help() {
     printf '  %sEvery successful apply, install or switch opens Welcome through the shell;%s\n' "$C_SUB" "$C_RST"
     printf '  %supdate is the only deployment that keeps it closed, with or without the%s\n' "$C_SUB" "$C_RST"
     printf '  %sfork'"'"'s Hyprland files.%s\n' "$C_SUB" "$C_RST"
-    printf '  %sC++ helpers built here (scripts/cpp-helpers.sh) are kept across updates%s\n' "$C_SUB" "$C_RST"
-    printf '  %sand rebuilt when their sources change; --prebuilt-helpers drops them.%s\n' "$C_SUB" "$C_RST"
+    printf '  %sHelpers are downloaded prebuilt for their sources; one built here is%s\n' "$C_SUB" "$C_RST"
+    printf '  %skept across updates and rebuilt when its sources change.%s\n' "$C_SUB" "$C_RST"
+    printf '  %s--prebuilt-helpers drops the local builds, --build-helpers makes them.%s\n' "$C_SUB" "$C_RST"
     printf '  %sOptions take --flag=value as well as --flag value, and everything after%s\n' "$C_SUB" "$C_RST"
     printf '  %sa bare -- is passed through to hyprset/hyprmerge.%s\n' "$C_SUB" "$C_RST"
     printf '  %sAliases: --no-confirm/--noconfirm (-y), --preserve-config (--keep-config),%s\n' "$C_SUB" "$C_RST"
@@ -4245,6 +4373,7 @@ show_help() {
     printf '  %s%s switch -f mine -b main%s   %sboth at once%s\n' "$C_ACC" "$me" "$C_RST" "$C_SUB" "$C_RST"
     printf '  %s%s apply --local .%s          %sdeploy the checkout you stand in%s\n' "$C_ACC" "$me" "$C_RST" "$C_SUB" "$C_RST"
     printf '  %s%s deps add calendar%s        %sinstall one optional feature%s\n' "$C_ACC" "$me" "$C_RST" "$C_SUB" "$C_RST"
+    printf '  %s%s helpers install%s          %sdownload (or build) every helper%s\n' "$C_ACC" "$me" "$C_RST" "$C_SUB" "$C_RST"
     printf '  %s%s helpers build ii_link%s    %scompile one helper here%s\n' "$C_ACC" "$me" "$C_RST" "$C_SUB" "$C_RST"
     printf '\n'
     printf '%sLog: %s%s\n' "$C_SUB" "$(tilde "$DEFAULT_LOG_FILE")" "$C_RST"
@@ -4486,7 +4615,10 @@ parse_args() {
             fi
             ;;
         helpers)
-            [[ "${positional[0]:-}" == build ]] || arg_error "helpers takes build [name...]"
+            case "${positional[0]:-}" in
+                install | download | build) HELPERS_VERB="${positional[0]}" ;;
+                *) arg_error "helpers takes install, download or build [name...]" ;;
+            esac
             HELPERS_NAMES=("${positional[@]:1}")
             ;;
         deps)
