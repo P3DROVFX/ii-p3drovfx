@@ -21,29 +21,6 @@ Item {
     property bool isPullRefreshing: false
     property bool refreshing: isPullRefreshing && (root.loading || minRefreshTimer.running)
 
-    property int currentPage: 0
-    property bool hasNextPage: EmailService.hasNextPage(activeTab, currentPage)
-
-    function refreshPagination() {
-        hasNextPage = EmailService.hasNextPage(activeTab, currentPage);
-    }
-
-    Connections {
-        target: root.model
-        function onCountChanged() {
-            root.refreshPagination();
-        }
-        function onDataChanged() {
-            root.refreshPagination();
-        }
-    }
-
-    onCurrentPageChanged: root.refreshPagination()
-    onActiveTabChanged: {
-        currentPage = 0;
-        root.refreshPagination();
-    }
-
     Timer {
         id: minRefreshTimer
         interval: 2000
@@ -1232,89 +1209,13 @@ Item {
                 } // delegate end
             } // Repeater end
 
-            // Premium Pager Controls - End of list
-            RowLayout {
-                id: pagerLayout
+            EmailPagination {
                 Layout.alignment: Qt.AlignHCenter
                 Layout.topMargin: 24
                 Layout.bottomMargin: 32
-                visible: root.currentPage > 0 || root.hasNextPage
-                spacing: 4
-
-                // Previous Page
-                RippleButton {
-                    Layout.preferredWidth: 64
-                    Layout.preferredHeight: 64
-                    padding: 0
-                    topLeftRadius: Appearance.rounding.large
-                    bottomLeftRadius: Appearance.rounding.large
-                    topRightRadius: 8
-                    bottomRightRadius: 8
-                    colBackground: Appearance.colors.colSurfaceContainerHigh
-                    onClicked: {
-                        if (root.currentPage > 0) {
-                            root.currentPage -= 1;
-                            flickable.contentY = 0;
-                            EmailService.syncLabel(root.activeTab, root.currentPage);
-                        }
-                    }
-                    contentItem: MaterialSymbol {
-                        text: "chevron_left"
-                        iconSize: 28
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                        color: root.currentPage > 0 ? Appearance.colors.colOnSurface : Appearance.colors.colOnSurfaceVariant
-                        opacity: root.currentPage > 0 ? 1 : 0.4
-                    }
-                }
-
-                // Current Page Indicator
-                RippleButton {
-                    Layout.preferredWidth: 64
-                    Layout.preferredHeight: 64
-                    padding: 0
-                    topLeftRadius: 8
-                    bottomLeftRadius: 8
-                    topRightRadius: 8
-                    bottomRightRadius: 8
-                    colBackground: Appearance.colors.colSurfaceContainerHigh
-                    rippleEnabled: false
-                    contentItem: StyledText {
-                        text: (root.currentPage + 1).toString()
-                        font.pixelSize: 24
-                        font.weight: Font.Bold
-                        color: Appearance.colors.colOnSurface
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                }
-
-                // Next Page
-                RippleButton {
-                    Layout.preferredWidth: 64
-                    Layout.preferredHeight: 64
-                    padding: 0
-                    topRightRadius: Appearance.rounding.large
-                    bottomRightRadius: Appearance.rounding.large
-                    topLeftRadius: 8
-                    bottomLeftRadius: 8
-                    colBackground: Appearance.colors.colSurfaceContainerHigh
-                    onClicked: {
-                        if (root.hasNextPage) {
-                            root.currentPage += 1;
-                            flickable.contentY = 0;
-                            EmailService.syncLabel(root.activeTab, root.currentPage);
-                        }
-                    }
-                    contentItem: MaterialSymbol {
-                        text: "chevron_right"
-                        iconSize: 28
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                        color: root.hasNextPage ? Appearance.colors.colOnSurface : Appearance.colors.colOnSurfaceVariant
-                        opacity: root.hasNextPage ? 1 : 0.4
-                    }
-                }
+                tab: root.activeTab
+                loading: root.loading
+                onCurrentPageChanged: flickable.contentY = flickable.originY - flickable.topMargin
             }
         }
     }

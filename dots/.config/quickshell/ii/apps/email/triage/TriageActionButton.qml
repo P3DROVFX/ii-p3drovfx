@@ -10,11 +10,13 @@ RippleButton {
     property string iconName: ""
     property string style: "primary" // "primary" | "outlined" | "tonal" | "ghost" | "icon"
     property bool busy: false
+    property real maximumLabelWidth: -1
 
     readonly property bool isIconOnly: style === "icon" || label === ""
     readonly property bool usesDashedOutline: style === "outlined" || style === "icon"
 
     enabled: !busy
+    Accessible.name: label
     padding: 0
     topPadding: 0
     bottomPadding: 0
@@ -89,6 +91,9 @@ RippleButton {
                 Layout.alignment: Qt.AlignVCenter
                 verticalAlignment: Text.AlignVCenter
                 text: root.label
+                textFormat: Text.PlainText
+                Layout.maximumWidth: root.maximumLabelWidth >= 0 ? root.maximumLabelWidth : Infinity
+                elide: Text.ElideRight
                 font.pixelSize: Appearance.font.pixelSize.normal
                 font.weight: root.style === "primary" ? Font.DemiBold : Font.Medium
                 color: root.fgColor

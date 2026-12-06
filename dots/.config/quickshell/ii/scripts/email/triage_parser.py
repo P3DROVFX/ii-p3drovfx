@@ -19,7 +19,7 @@ import urllib.request
 from datetime import datetime, timezone
 from email.utils import parseaddr, parsedate_to_datetime
 
-PARSER_VERSION = 3
+PARSER_VERSION = 4
 
 # ─── Service & Metadata Classification ───────────────────────────────────────
 
@@ -28,10 +28,16 @@ KNOWN_SERVICES = [
     ("gitlab", "GitLab", "gitlab", [r"gitlab\.com", r"\bgitlab\b"]),
     ("cloudflare", "Cloudflare", "cloudflare", [r"cloudflare\.com", r"\bcloudflare\b"]),
     ("calendar", "Calendar", "event", [r"calendar-notification@google\.com", r"calendar\.google\.com"]),
+    ("youtube", "YouTube", "youtube", [r"@(?:[\w-]+\.)*youtube\.com\b"]),
     ("google", "Google", "google", [r"accounts\.google\.com", r"@google\.com", r"\bgoogle\b"]),
     ("microsoft", "Microsoft", "microsoft", [r"@microsoft\.com", r"@accountprotection\.microsoft\.com", r"outlook\.com"]),
+    ("microsoft_rewards", "Microsoft Rewards", "stars", [r"@(?:[\w-]+\.)*microsoftrewards\.com\b"]),
     ("apple", "Apple", "apple", [r"@apple\.com", r"@icloud\.com", r"\bapple id\b"]),
+    ("amazonmusic", "Amazon Music", "music_note", [r"@(?:[\w-]+\.)*amazonmusic\.com\b"]),
     ("amazon", "Amazon", "amazon", [r"@amazon\.", r"\baws\b", r"amazonaws\.com"]),
+    ("supabase", "Supabase", "supabase", [r"@(?:[\w-]+\.)*supabase\.(?:com|io)\b"]),
+    ("linkedin", "LinkedIn", "linkedin", [r"@(?:[\w-]+\.)*linkedin\.com\b"]),
+    ("alibabacloud", "Alibaba Cloud", "cloud", [r"@(?:[\w-]+\.)*alibabacloud\.com\b"]),
     ("vercel", "Vercel", "vercel", [r"@vercel\.com", r"\bvercel\b"]),
     ("discord", "Discord", "discord", [r"@discord\.com", r"\bdiscord\b"]),
     ("steam", "Steam", "steam", [r"@steampowered\.com", r"\bsteam\b"]),
@@ -155,12 +161,19 @@ def classify_metadata(msg: dict) -> dict:
 
     # 4. OTP / Verification code
     elif re.search(
-        r"verification code|c[óo]digo de verifica|one-?time (code|password|passcode)|2fa code|login code|c[óo]digo de acesso|seu c[óo]digo",
+        r"verification code|c[óo]digo de verifica|one-?time (code|password|passcode)|2fa code|login code|c[óo]digo de acesso|seu c[óo]digo|para verificar sua identidade,? use o seguinte c[óo]digo|steam guard code",
         combined,
-    ):
+    ) or (service["id"] == "steam" and re.search(r"steam guard|sign.in code", subj_l)):
         kind = "otp"
         badge = "Verification"
         short_title = subject
+
+    elif service["id"] == "amazon" and re.search(
+        r"^\s*(?:pedido|order)\s*:|^\s*(?:confirma[çc][ãa]o d[eo] (?:pagamento|pedido)|payment confirmation|order confirmation)\b",
+        subj_l,
+    ):
+        kind = "order"
+        badge = "Order"
 
     # 5. Bill / Invoice
     elif re.search(
@@ -180,6 +193,9 @@ def classify_metadata(msg: dict) -> dict:
         badge = "Order"
         short_title = subject
 
+    if kind == "generic":
+        kind, badge = _message_category(service["id"], subject)
+
     return {
         "serviceId": service["id"],
         "serviceName": service["name"],
@@ -188,6 +204,24 @@ def classify_metadata(msg: dict) -> dict:
         "badge": badge,
         "shortTitle": short_title[:80],
     }
+
+
+def _message_category(service: str, subject: str) -> tuple[str, str]:
+    if service in {"supabase", "vercel", "qoder", "alibabacloud"} or (
+        service == "google" and re.search(r"\b(?:legal update|pricing update|google cloud|workspace api)\b", subject, re.I)
+    ):
+        return "service_update", "Service update"
+    if service in {"amazonmusic", "microsoft_rewards"} or re.search(
+        r"\bwishlist\b|\bon sale\b|\b\d+\s*%\s*(?:off|de desconto)\b|"
+        r"\b(?:cyber week|oferta exclusiva|meses gr[áa]tis|benef[íi]cio prime|eleg[íi]vel)\b",
+        subject, re.I,
+    ):
+        return "offer", "Offer"
+    if service in {"linkedin", "youtube"} or (
+        service == "google" and re.search(r"family link|foram instalados|foi instalado|compartilhou|shared .* data", subject, re.I)
+    ):
+        return "activity", "Activity"
+    return "generic", "Message"
 
 
 # ─── HTML & Text Helpers ─────────────────────────────────────────────────────
@@ -206,24 +240,13 @@ def strip_html(html_text: str) -> str:
     return "\n".join(ln for ln in lines if ln)
 
 
-def extract_links(html_text: str, plain_text: str = "") -> list[dict]:
-    links = []
-    seen = set()
-    if html_text:
-        for m in re.finditer(r'<a\b[^>]*href=["\'](https?://[^"\']+)["\'][^>]*>([\s\S]*?)</a>', html_text, flags=re.I):
-            url = html_mod.unescape(m.group(1)).strip()
-            label = re.sub(r"<[^>]+>", " ", m.group(2))
-            label = re.sub(r"\s+", " ", html_mod.unescape(label)).strip()
-            if url not in seen and not re.search(r"unsubscribe|optout|privacy|terms", url, re.I):
-                seen.add(url)
-                links.append({"url": url, "label": label})
-    if plain_text:
-        for m in re.finditer(r"(https?://[^\s<>\"'\)\]]+)", plain_text):
-            url = m.group(1).rstrip(".,;:")
-            if url not in seen:
-                seen.add(url)
-                links.append({"url": url, "label": ""})
-    return links
+def _plain_links(text: str) -> list[dict]:
+    links = {}
+    for match in _BODY_URL.finditer(text):
+        url = match.group().rstrip(".,;:")
+        if _web_url(url):
+            links[url] = {"url": url, "label": ""}
+    return list(links.values())
 
 
 def extract_json_ld(html_text: str) -> list[dict]:
@@ -246,6 +269,109 @@ _VOID_HTML_TAGS = frozenset({
     "area", "base", "br", "col", "embed", "hr", "img", "input",
     "link", "meta", "param", "source", "track", "wbr",
 })
+
+
+def _visible_text(text: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[\u00ad\u034f\u200b\u200c\u200e\u200f\u2060\ufeff]", "", text)).strip()
+
+
+def _web_url(url: str) -> bool:
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        return parsed.scheme in {"https", "http"} and bool(parsed.hostname) and parsed.username is None
+    except ValueError:
+        return False
+
+
+class _MessageHtmlParser(HTMLParser):
+    """Read visible message structure and anchors without rendering sender HTML."""
+
+    headings = {"h1", "h2", "h3", "h4", "h5", "h6"}
+    boundaries = headings | {"p", "div", "li", "ul", "ol", "tr", "td", "th", "section", "article", "br", "hr", "blockquote"}
+    hidden_tags = {"head", "style", "script", "title", "template", "svg", "noscript"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.blocks = []
+        self.links = []
+        self.seen_urls = set()
+        self.hidden_stack = []
+        self.text = []
+        self.role = "paragraph"
+        self.anchor_url = ""
+        self.anchor_text = []
+        self.previous_label = ""
+
+    def flush(self):
+        text = _visible_text("".join(self.text))
+        if text:
+            self.blocks.append({"role": self.role, "text": text})
+        self.text.clear()
+        self.previous_label = ""
+
+    def finish_link(self):
+        if self.anchor_url and self.anchor_url not in self.seen_urls:
+            label = _visible_text("".join(self.anchor_text))
+            self.previous_label = label
+            # An image-only copy can precede the labeled CTA for the same target.
+            if label:
+                self.seen_urls.add(self.anchor_url)
+            self.links.append({"label": label, "url": self.anchor_url})
+        self.anchor_url = ""
+        self.anchor_text.clear()
+
+    def handle_starttag(self, tag, attributes):
+        attrs = dict(attributes)
+        if self.hidden_stack or tag in self.hidden_tags or "hidden" in attrs or re.search(
+            r"(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden|mso-hide\s*:\s*all)\b",
+            attrs.get("style") or "", re.I,
+        ):
+            if tag not in _VOID_HTML_TAGS:
+                self.hidden_stack.append(tag)
+            return
+        if tag in self.boundaries:
+            self.flush()
+            if tag in self.headings:
+                self.role = "heading"
+            elif tag == "li":
+                self.role = "item"
+            if self.anchor_url:
+                self.anchor_text.append(" ")
+        if tag == "a":
+            self.finish_link()
+            if self.previous_label and _visible_text("".join(self.text)) == self.previous_label:
+                self.flush()
+            url = (attrs.get("href") or "").strip()
+            if _web_url(url):
+                self.anchor_url = url
+
+    def handle_endtag(self, tag):
+        if self.hidden_stack:
+            if tag in self.hidden_stack:
+                index = len(self.hidden_stack) - 1 - self.hidden_stack[::-1].index(tag)
+                del self.hidden_stack[index:]
+            return
+        if tag == "a":
+            self.finish_link()
+        if tag in self.boundaries:
+            self.flush()
+            if tag in self.headings or tag == "li":
+                self.role = "paragraph"
+
+    def handle_data(self, data):
+        if not self.hidden_stack:
+            self.text.append(data)
+            if self.anchor_url:
+                self.anchor_text.append(data)
+
+
+def _message_html(source: str) -> _MessageHtmlParser:
+    parser = _MessageHtmlParser()
+    parser.feed(source)
+    parser.close()
+    parser.flush()
+    parser.finish_link()
+    return parser
 
 
 class _MicrodataParser(HTMLParser):
@@ -431,13 +557,15 @@ def _extract_security_alert(meta: dict, text: str, links: list[dict], msg: dict)
 
     confirm_url = ""
     secure_url = ""
+    review_label = ""
     for lnk in links:
         lbl = lnk["label"].lower()
         url = lnk["url"]
         if not confirm_url and re.search(r"yes,?\s*(this|it)\s*was\s*me|sim,?\s*fui\s*eu|confirm|approve", lbl):
             confirm_url = url
-        if not secure_url and re.search(r"secure|change password|reset password|revoke|check activity|protect|proteger|alterar senha|n[ãa]o fui eu", lbl + " " + url):
+        if not secure_url and re.search(r"secure|change password|reset password|revoke|check activity|review activity|verificar atividade|protect|proteger|alterar senha|n[ãa]o fui eu", lbl + " " + url):
             secure_url = url
+            review_label = lnk["label"] if re.fullmatch(r"check activity|review activity|verificar atividade", lbl) else ""
 
     # First meaningful sentence from email
     excerpt = subject
@@ -457,7 +585,7 @@ def _extract_security_alert(meta: dict, text: str, links: list[dict], msg: dict)
         },
         {
             "id": "secure_account",
-            "label": "No, secure my account",
+            "label": review_label if secure_url and review_label else "No, secure my account",
             "icon": "lock",
             "style": "outlined",
             "handler": "open_url" if secure_url else "view_original",
@@ -947,9 +1075,13 @@ def _extract_otp(meta: dict, text: str, msg: dict) -> dict:
             code = cand
             break
     if not code:
-        m = re.search(r"^\s*(\d{4,8}|[A-Z0-9]{4,8}(?:-[A-Z0-9]{3,6})?)\s*$", blob, re.M)
+        m = re.search(r"^[ \t:]*([A-Z0-9]{4,8}(?:-[A-Z0-9]{3,6})?)[ \t\r]*$", blob, re.M)
         if m and re.search(r"\d", m.group(1)):
             code = m.group(1)
+    if not code and meta["serviceId"] == "steam":
+        m = re.search(r"(?:steam guard|(?:login|sign.in) code|c[óo]digo)[^\n]{0,120}\n\s*([A-Z0-9]{5})\b", text, re.I)
+        if m:
+            code = m.group(1).upper()
 
     exp_m = re.search(r"(?:expires? in|valid for|expira em|v[áa]lido por)\s+([^\n\.]{3,35})", text, re.I)
     expires = exp_m.group(1).strip() if exp_m else ""
@@ -1171,7 +1303,7 @@ def _extract_order(
         probe = f"{lbl} {unquoted}"
         if not track_url and re.search(r"progress-tracker|track(?:ing)?|rastrear|acompanhar\s*(?:pacote|envio|entrega)", probe, re.I):
             track_url = url
-        elif not order_url and re.search(r"order-details|order-summary|ver\s+pedido|view\s+order|detalhes\s+do\s+pedido|your-orders", probe, re.I):
+        elif not order_url and re.search(r"order-details|order-summary|ver\s+pedido|view\s+order|visualizar ou editar pedido|detalhes\s+do\s+pedido|your-orders", probe, re.I):
             order_url = url
         elif not item_url and re.search(r"/dp/[A-Z0-9]{10}|/gp/product/[A-Z0-9]{10}|ver\s+item|view\s+item", probe, re.I):
             item_url = url
@@ -1240,7 +1372,7 @@ def _extract_order(
         stage, status_key, status_label = 3, "delivered", "Delivered"
     elif re.search(r"^\s*(?:enviado|shipped|dispatched)\b|pacote foi enviado|has shipped|em tr[aâ]nsito|in transit", subj_l):
         stage, status_key, status_label = 1, "shipped", "Shipped"
-    elif re.search(r"saiu para entrega|out for delivery|arriving today|chega(?:ndo|r[áa])?\s+hoje", clean_text, re.I):
+    elif re.search(r"(?:pacote|pedido)\s+saiu para entrega|(?:package|order)\s+is out for delivery|arriving today|chega(?:ndo|r[áa])?\s+hoje", clean_text, re.I):
         stage, status_key, status_label = 2, "out_for_delivery", "Out for delivery"
     elif re.search(
         r"(?:seu (?:pedido|pacote) foi entregue|foi entregue em|was delivered|has been delivered|package was delivered)",
@@ -1255,7 +1387,7 @@ def _extract_order(
     eta_kind, eta_value = _parse_iso_eta(eta_iso)
     if not eta_kind and stage < 3:
         m_eta = re.search(
-            r"(?:entrega prevista(?:\s+para)?|previs[ãa]o de entrega|chegar[áa](?:\s+em)?|arriving|expected delivery|estimated delivery|delivery estimate)\s*[:\-]?\s*([^\n\r\.]{3,48})",
+            r"(?:entrega prevista(?:\s+para)?|previs[ãa]o de entrega|chegar[áa](?:\s+em)?|chega(?=\s+\d)|arriving|expected delivery|estimated delivery|delivery estimate)\s*[:\-]?\s*([^\n\r\.]{3,48})",
             clean_text,
             re.I,
         )
@@ -1335,6 +1467,10 @@ def _extract_order(
             "etaValue": eta_value,
             "total": total,
             "deliveryAddress": delivery_address,
+            "paymentConfirmed": meta["serviceId"] == "amazon" and bool(re.search(
+                r"confirma[çc][ãa]o d[eo] pagamento|payment confirmation|seu pagamento foi recebido",
+                subject + "\n" + clean_text, re.I,
+            )),
             "summary": "",
         },
         "actions": actions,
@@ -1342,75 +1478,172 @@ def _extract_order(
     }
 
 
-def _clean_generic_lines(text: str) -> tuple[list[str], list[dict]]:
-    """Strip ASCII dividers, boilerplate footers, and raw URLs from plain text,
-    promoting labeled inline URLs to structured action links."""
-    cleaned_lines = []
-    inline_links = []
-    seen_urls = set()
-
-    for raw_ln in (text or "").splitlines():
-        ln = raw_ln.strip()
-        if not ln:
-            continue
-        # Skip ASCII divider lines (-----, =====, _____, *****)
-        if re.match(r"^[\s\-_=*~·•|]{4,}$", ln):
-            continue
-        # Skip boilerplate footer noise
-        if re.search(r"^(unsubscribe|cancelar inscri[çc][ãa]o|manage (your )?preferences|view (this email )?in (your )?browser|©\s*\d{4})", ln, re.I):
-            continue
-        # Detect "Label: https://..." or "Label (https://...)"
-        m_labeled = re.match(r"^([^:\n]{3,60}?)\s*[:\-–]?\s*\(?((?:https?://)[^\s\)\"<>]+)\)?\s*$", ln)
-        if m_labeled:
-            lbl = m_labeled.group(1).strip(" :-–()[]")
-            url = m_labeled.group(2).rstrip(".,;:")
-            if url not in seen_urls and not re.search(r"unsubscribe|optout|privacy|terms", url, re.I):
-                seen_urls.add(url)
-                inline_links.append({"label": lbl[:40], "url": url})
-            continue
-        # Strip any remaining raw URLs inside prose
-        no_url = re.sub(r"\(?\s*https?://[^\s\)\"<>]+\s*\)?", "", ln).strip()
-        no_url = re.sub(r"\s{2,}", " ", no_url).strip(" :-–")
-        if len(no_url) > 12:
-            cleaned_lines.append(no_url)
-
-    return cleaned_lines, inline_links
+_BODY_URL = re.compile(r"https?://[^\s<>\"'\)\]]+", re.I)
+_BODY_MARKUP = re.compile(r"<!--|</?(?:html|body|div|span|p|br|b|strong|em|a|table|font|img)\b[^>]*>", re.I)
+_FOOTER = re.compile(
+    r"^(?:unsubscribe\b|cancelar (?:inscri[çc][ãa]o|assinatura)\b|(?:set|manage) (?:your )?(?:email |communication )?preferences\b|"
+    r"(?:atualiz[ae]r?|alter[ae]r?) (?:suas )?(?:prefer[êe]ncias|configura[çc][õo]es)(?: de (?:e-mail|notifica)|$)|"
+    r"view (?:this email )?in (?:your )?browser\b|©|all rights reserved|todos os direitos reservados|"
+    r"you (?:are receiving|received) this email|this (?:email|notification)(?: message)? (?:was auto-generated|has been sent)|"
+    r"este e-?mail foi enviado (?:a voc[êe] para informar|para o seguinte endere[çc]o)|"
+    r"if you no longer wish|siga-nos nas redes sociais|follow us on|trouble viewing this message|"
+    r"como voc[êe] avalia o e-mail|saiba por que inclu[íi]mos isso|P\.?O\.? Box \d)",
+    re.I,
+)
+_NAV_LABEL = re.compile(
+    r"^(?:home|p[áa]gina inicial|help(?: center)?|ajuda|privacy(?: policy)?|pol[íi]tica de privacidade|"
+    r"terms(?: of (?:use|service))?|terms and conditions|termos de (?:uso|servi[çc]o)|"
+    r"unsubscribe|descadastre-se|cancelar inscri[çc][ãa]o|email preferences|"
+    r"update my preferences|ver no navegador|view (?:in|on) browser|"
+    r"android app|ios app|app store|google play|download the app|baixe o app|"
+    r"products|solutions|documentation|console|free trial|"
+    r"facebook|instagram|linkedin|twitter|youtube|x|clique aqui\.?|click here\.?|"
+    r"sua conta|comprar novamente|sobre n[óo]s|contact us|visit website|"
+    r"products solutions documentation console free trial|"
+    r"see why we included this|saiba por que inclu[íi]mos isso)[.!]?$",
+    re.I,
+)
+_ACTION_LABEL = re.compile(
+    r"^(?:view|open|read|see|check|review|learn|try|get|claim|activate|watch|update|download|connect|accept|"
+    r"shop|listen|explore|ver|veja|visualiz[ae]r?|acesse|acessar|abra|abrir|ou[çc]a|saiba|experimente|"
+    r"resgate|ative|ganhe|conect[ae]r?|aceit[ae]r?|confira|assist[ae]r?)\b",
+    re.I,
+)
 
 
-def _extract_generic(meta: dict, text: str, links: list[dict], msg: dict) -> dict:
-    cleaned_lines, inline_links = _clean_generic_lines(text)
-    paragraphs = cleaned_lines[:5]
-    summary = "\n\n".join(paragraphs)[:700] or msg.get("snippet", "")
+def _message_blocks(blocks: list[dict], subject: str, actions: list[dict]) -> list[dict]:
+    seen = {_visible_text(subject).casefold()}
+    seen.update(a["label"].casefold() for a in actions)
+    result = []
+    remaining = 14000
+    for block in blocks:
+        text = _visible_text(_BODY_URL.sub("", block["text"])).strip(" <>:–\t")
+        key = text.casefold()
+        if not text or key in seen or re.fullmatch(r"[\s\-_=*~·•|:>]+", text) or _FOOTER.search(text) or _NAV_LABEL.fullmatch(text):
+            continue
+        if not result and (text.isdecimal() or re.match(r"^(?:hi there|hello|hi|ol[áa]|oi)[!, ].{0,45}[!,]$", text, re.I)):
+            continue
+        if re.fullmatch(r"\[(?:image|imagem):[^\]]*\]", text, re.I):
+            continue
+        role = block["role"]
+        if role == "paragraph" and re.match(r"^[-•]\s+", text):
+            role = "item"
+            text = text[2:].lstrip()
+        if len(text) > remaining:
+            result.append({"role": role, "text": text[:remaining].rstrip() + "…"})
+            break
+        result.append({"role": role, "text": text})
+        seen.add(key)
+        remaining -= len(text)
+        if len(result) >= 80 or remaining <= 0:
+            break
+    return result
+
+
+def _message_actions(links: list[dict], preferred: list[dict]) -> list[dict]:
+    candidates = []
+    for link in links:
+        url = link["url"]
+        label = _visible_text(link["label"])
+        host = urllib.parse.urlsplit(url).hostname
+        if not (3 <= len(label) <= 72) or label.endswith(":") or _BODY_URL.match(label) or _NAV_LABEL.fullmatch(label) or _FOOTER.match(label):
+            continue
+        if re.search(r"/(?:unsubscribe|optout|communication-preferences)(?:[/?#]|$)", url, re.I):
+            continue
+        if host in {"facebook.com", "www.facebook.com", "twitter.com", "x.com", "linkedinmobileapp.com", "www.linkedinmobileapp.com"}:
+            continue
+        candidates.append((bool(_ACTION_LABEL.search(label)), {"label": label, "url": url}))
 
     actions = []
-    seen_urls = set()
-    # Prefer labeled inline links found in the email body first, then HTML CTA links
-    for lnk in inline_links + links:
-        lbl = (lnk.get("label") or "").strip()
-        url = (lnk.get("url") or "").strip()
-        if not url or url in seen_urls:
+    seen_urls, seen_labels = set(), set()
+    for link in preferred + [link for _, link in sorted(candidates, key=lambda item: not item[0])]:
+        key = link["label"].casefold()
+        if key in seen_labels or link["url"] in seen_urls:
             continue
-        if 2 <= len(lbl) <= 42 and not re.search(r"unsubscribe|privacy|terms|help center|ajuda", lbl, re.I):
-            seen_urls.add(url)
-            actions.append({
-                "id": f"open_link_{len(actions)}",
-                "label": lbl,
-                "icon": "open_in_new",
-                "style": "outlined",
-                "handler": "open_url",
-                "url": url,
-            })
-            if len(actions) >= 2:
+        seen_labels.add(key)
+        seen_urls.add(link["url"])
+        actions.append({
+            "id": f"open_link_{len(actions)}",
+            "label": link["label"],
+            "icon": "open_in_new",
+            "style": "primary" if not actions else "tonal",
+            "handler": "open_url",
+            "url": link["url"],
+        })
+        if len(actions) == 3:
+            break
+    return actions
+
+
+def _extract_generic(meta: dict, html: _MessageHtmlParser, links: list[dict], msg: dict) -> dict:
+    title = msg.get("subject") or "(no subject)"
+    plain = msg.get("plainBody") or ""
+    if _BODY_MARKUP.search(plain):
+        plain_blocks = _message_html(plain).blocks
+    else:
+        plain_blocks = [{"role": "paragraph", "text": line} for line in plain.splitlines()]
+    inline_links = []
+    for line in plain.splitlines():
+        match = re.fullmatch(r"\s*([^<>:\n]{3,72}?)\s*[:–-]?\s*[<(]?(https?://[^\s)>]+)[>)]?\s*", line)
+        if match and _web_url(match[2]):
+            inline_links.append({"label": match[1].strip(" :-–"), "url": match[2].rstrip(".,;:")})
+
+    highlight = ""
+    facts = []
+    preferred = []
+    if meta["serviceId"] == "steam" and meta["kind"] == "offer":
+        item = re.match(r"^(.+?) from your Steam wishlist\b", title, re.I)
+        if item:
+            title = item[1]
+            visible = "\n".join(b["text"] for b in html.blocks)
+            discount = re.search(r"-\d{1,3}%", visible) or re.search(r"(\d{1,3})%\s*(?:off|de desconto)", plain, re.I)
+            prices = re.search(r"((?:R\$|US\$|€|£|\$)\s*[\d.,]+)\s+((?:R\$|US\$|€|£|\$)\s*[\d.,]+)", visible)
+            if discount:
+                highlight = "−" + discount[0].lstrip("-").split("%")[0] + "%"
+                if prices:
+                    highlight += "  ·  " + prices[2]
+            for link in links:
+                url = urllib.parse.urlsplit(link["url"])
+                if url.hostname == "store.steampowered.com" and url.path.startswith("/app/"):
+                    preferred.append({"label": "View game", "url": link["url"]})
+                    break
+    elif meta["serviceId"] == "supabase":
+        for link in links:
+            url = urllib.parse.urlsplit(link["url"])
+            if url.hostname == "supabase.com" and re.fullmatch(r"/dashboard/project/[^/]+/?", url.path) and link["label"]:
+                preferred.append({"label": "Open project", "url": link["url"]})
+                if re.search(r"has been paused\.?$", title, re.I):
+                    title, highlight = link["label"], "Project paused"
+                elif re.search(r"(?:is going to be|will be) paused\.?$", title, re.I):
+                    title, highlight = link["label"], "Pause scheduled"
                 break
 
+    actions = _message_actions(links + inline_links, preferred)
+    blocks = _message_blocks(html.blocks, msg.get("subject", ""), actions)
+    if not blocks:
+        blocks = _message_blocks(plain_blocks, msg.get("subject", ""), actions)
+    if not blocks:
+        snippet = [{"role": "paragraph", "text": strip_html(msg.get("snippet") or "")}]
+        blocks = _message_blocks(snippet, msg.get("subject", ""), actions)
+    if highlight and meta["serviceId"] == "steam":
+        blocks = [b for b in blocks if not re.fullmatch(r"-\d+%|(?:R\$|US\$|€|£|\$)\s*[\d.,]+\s+(?:R\$|US\$|€|£|\$)\s*[\d.,]+", b["text"])]
+    if meta["serviceId"] == "youtube" and re.search(r"retrospectiva|recap", title, re.I):
+        stats = re.compile(
+            r"^[\d.,]+\s+(?:novos? inscritos?|visualiza[çc][õo]es|marca[çc][õo]es.+gostei.+|"
+            r"horas? (?:de )?tempo de exibi[çc][ãa]o|new subscribers?|views?|likes?|hours? (?:of )?watch time)$", re.I,
+        )
+        facts = [b["text"] for b in blocks if stats.fullmatch(b["text"])][:4]
+        blocks = [b for b in blocks if b["text"] not in facts]
+
     return {
-        "title": msg.get("subject", "(no subject)"),
+        "title": title,
         "subtitle": _extract_display_name(msg.get("from", "")),
         "payload": {
             "sender": msg.get("from", ""),
-            "senderName": _extract_display_name(msg.get("from", "")),
-            "senderInitials": _initials(_extract_display_name(msg.get("from", ""))),
-            "summary": summary,
+            "summary": "\n\n".join(b["text"] for b in blocks[:5])[:700],
+            "blocks": blocks,
+            "highlight": highlight,
+            "facts": facts,
         },
         "actions": actions,
         "enrichment": None,
@@ -1423,9 +1656,9 @@ def build_card(msg: dict) -> dict:
     plain_body = msg.get("plainBody", "") or ""
     ics_text = msg.get("icsText", "") or ""
 
-    text = plain_body.strip() if plain_body.strip() else strip_html(html_body)
-    links = extract_links(html_body, plain_body)
-    json_ld = extract_json_ld(html_body)
+    rendered = _message_html(html_body)
+    text = plain_body.strip() if plain_body.strip() else "\n".join(block["text"] for block in rendered.blocks)
+    links = rendered.links + _plain_links(plain_body)
 
     meta = classify_metadata({
         "subject": msg.get("subject", ""),
@@ -1443,13 +1676,13 @@ def build_card(msg: dict) -> dict:
     elif kind == "calendar_invite":
         detail = _extract_calendar_invite(meta, text, links, msg, ics_text=ics_text)
     elif kind == "bill":
-        detail = _extract_bill(meta, text, links, json_ld, msg)
+        detail = _extract_bill(meta, text, links, extract_json_ld(html_body), msg)
     elif kind == "otp":
         detail = _extract_otp(meta, text, msg)
     elif kind == "order":
-        detail = _extract_order(meta, text, links, json_ld, msg, html_body=html_body)
+        detail = _extract_order(meta, text, links, extract_json_ld(html_body), msg, html_body=html_body)
     else:
-        detail = _extract_generic(meta, text, links, msg)
+        detail = _extract_generic(meta, rendered, links, msg)
 
     return {
         "parserVersion": PARSER_VERSION,

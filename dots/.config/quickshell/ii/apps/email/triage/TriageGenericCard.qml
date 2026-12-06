@@ -14,11 +14,14 @@ ColumnLayout {
     readonly property var payload: (card && card.payload) ? card.payload : ({})
     readonly property string kind: card ? (card.kind || "generic") : "generic"
 
+    readonly property bool hasCode: kind === "otp" && Boolean(payload.code)
+    readonly property var blocks: payload.blocks || (payload.summary ? [{ role: "paragraph", text: payload.summary }] : [])
+
     spacing: 18
 
     // OTP Hero variant (Sunny shape + expressive big digits, no borders)
     ColumnLayout {
-        visible: root.kind === "otp" && Boolean(root.payload.code)
+        visible: root.hasCode
         Layout.fillWidth: true
         spacing: 12
 
@@ -73,9 +76,8 @@ ColumnLayout {
         }
     }
 
-    // Standard / Order / CI Hero
     ColumnLayout {
-        visible: !(root.kind === "otp" && Boolean(root.payload.code))
+        visible: !root.hasCode
         Layout.fillWidth: true
         spacing: 14
 
@@ -84,19 +86,17 @@ ColumnLayout {
             spacing: 14
 
             MaterialShape {
-                visible: root.kind === "github_ci" || root.kind === "order"
+                visible: root.kind === "github_ci"
                 Layout.preferredWidth: 48
                 Layout.preferredHeight: 48
-                shape: root.kind === "github_ci" ? MaterialShape.Shape.Cookie9Sided : MaterialShape.Shape.Cookie6Sided
+                shape: MaterialShape.Shape.Cookie9Sided
                 color: root.kind === "github_ci" && root.payload.status === "failing"
                     ? Appearance.m3colors.m3errorContainer
                     : Appearance.colors.colSecondaryContainer
 
                 MaterialSymbol {
                     anchors.centerIn: parent
-                    text: root.kind === "github_ci"
-                        ? (root.payload.status === "failing" ? "error" : "check_circle")
-                        : "local_shipping"
+                    text: root.payload.status === "failing" ? "error" : "check_circle"
                     iconSize: 24
                     color: root.kind === "github_ci" && root.payload.status === "failing"
                         ? Appearance.m3colors.m3onErrorContainer
@@ -115,21 +115,23 @@ ColumnLayout {
                     font.pixelSize: Math.round(Appearance.font.pixelSize.huge)
                     font.weight: Font.Bold
                     color: Appearance.colors.colOnSurface
-                    wrapMode: Text.WordWrap
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
                 }
 
                 StyledText {
                     Layout.fillWidth: true
-                    text: root.card ? (root.card.subtitle || "") : ""
+                    visible: root.showDetails && text !== ""
+                    text: root.payload.sender || root.card?.subtitle || ""
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
                     font.pixelSize: Appearance.font.pixelSize.normal
                     color: Appearance.colors.colOnSurfaceVariant
                 }
             }
         }
 
-        // Order key-value grouped rows (surfaces + gaps, no divider lines)
+        // Structured rows from CI notifications
         ColumnLayout {
             visible: (root.payload.rows || []).length > 0
             Layout.fillWidth: true
@@ -174,28 +176,66 @@ ColumnLayout {
             }
         }
 
-        // Clean summary box (surface fill, no borders)
-        Rectangle {
-            visible: Boolean(root.payload.summary)
-            Layout.fillWidth: true
-            implicitHeight: Math.min(260, summaryTxt.implicitHeight + 28)
-            radius: Appearance.rounding.large
-            color: Appearance.m3colors.m3surfaceContainerHigh
+    }
 
-            StyledFlickable {
-                anchors.fill: parent
-                anchors.margins: 14
-                contentHeight: summaryTxt.implicitHeight
-                clip: true
+    Rectangle {
+        Layout.fillWidth: true
+        visible: Boolean(root.payload.highlight)
+        implicitHeight: highlightRow.implicitHeight + 24
+        radius: Appearance.rounding.large
+        color: root.kind === "offer" ? Appearance.colors.colTertiaryContainer : Appearance.colors.colSecondaryContainer
+
+        RowLayout {
+            id: highlightRow
+            width: parent.width - 32
+            anchors.centerIn: parent
+            spacing: 12
+
+            MaterialSymbol {
+                text: root.kind === "offer" ? "local_offer" : "pause_circle"
+                iconSize: 24
+                color: highlightText.color
+            }
+
+            StyledText {
+                id: highlightText
+                Layout.fillWidth: true
+                text: Translation.tr(root.payload.highlight || "")
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                color: root.kind === "offer" ? Appearance.colors.colOnTertiaryContainer : Appearance.colors.colOnSecondaryContainer
+                font.pixelSize: Appearance.font.pixelSize.large
+                font.weight: Font.DemiBold
+            }
+        }
+    }
+
+    Flow {
+        Layout.fillWidth: true
+        visible: (root.payload.facts || []).length > 0
+        spacing: 6
+
+        Repeater {
+            model: root.payload.facts || []
+
+            Rectangle {
+                id: fact
+                required property string modelData
+
+                width: Math.min(parent.width, factText.implicitWidth + 24)
+                height: factText.implicitHeight + 16
+                radius: Appearance.rounding.normal
+                color: Appearance.colors.colSecondaryContainer
 
                 StyledText {
-                    id: summaryTxt
-                    width: parent.width
-                    text: root.payload.summary || ""
-                    font.pixelSize: Appearance.font.pixelSize.normal
-                    color: Appearance.colors.colOnSurface
-                    wrapMode: Text.WordWrap
-                    lineHeight: 1.4
+                    id: factText
+                    width: fact.width - 24
+                    anchors.centerIn: parent
+                    text: fact.modelData
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: Appearance.colors.colOnSecondaryContainer
+                    font.weight: Font.DemiBold
                 }
             }
         }
@@ -203,17 +243,72 @@ ColumnLayout {
 
     // Actions
     Flow {
+        id: actions
         Layout.fillWidth: true
-        spacing: 10
+        visible: (root.card?.actions || []).length > 0
+        spacing: 8
 
         Repeater {
-            model: (root.card && root.card.actions) ? root.card.actions : []
+            model: root.card?.actions || []
             delegate: TriageActionButton {
                 required property var modelData
-                label: modelData.label || ""
+                width: Math.min(implicitWidth, actions.width)
+                maximumLabelWidth: Math.max(0, actions.width - (iconName ? 58 : 32))
+                label: Translation.tr(modelData.label || "")
                 iconName: modelData.icon || ""
                 style: modelData.style || "outlined"
                 onClicked: root.actionTriggered(modelData, "")
+            }
+        }
+    }
+
+    Rectangle {
+        Layout.fillWidth: true
+        visible: !root.hasCode && root.blocks.length > 0
+        implicitHeight: body.implicitHeight + 32
+        radius: Appearance.rounding.large
+        color: Appearance.m3colors.m3surfaceContainerHigh
+
+        ColumnLayout {
+            id: body
+            x: 16
+            y: 16
+            width: Math.min(parent.width - 32, 640)
+            spacing: 8
+
+            Repeater {
+                model: root.blocks
+                delegate: RowLayout {
+                    id: block
+                    required property var modelData
+                    required property int index
+
+                    Layout.fillWidth: true
+                    Layout.topMargin: index > 0 && modelData.role === "heading" ? 8 : 0
+                    spacing: 10
+
+                    Rectangle {
+                        visible: block.modelData.role === "item"
+                        Layout.preferredWidth: 5
+                        Layout.preferredHeight: 5
+                        Layout.alignment: Qt.AlignTop
+                        Layout.topMargin: 7
+                        radius: width / 2
+                        color: Appearance.colors.colOnSurfaceVariant
+                    }
+
+                    StyledText {
+                        Layout.fillWidth: true
+                        text: block.modelData.text
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        font.pixelSize: block.modelData.role === "heading"
+                            ? Appearance.font.pixelSize.large : Appearance.font.pixelSize.normal
+                        font.weight: block.modelData.role === "heading" ? Font.DemiBold : Font.Normal
+                        color: Appearance.colors.colOnSurface
+                        lineHeight: 1.35
+                    }
+                }
             }
         }
     }

@@ -461,7 +461,7 @@ Singleton {
 
         root._accessToken = "";
         root.historyId = "";
-        root._pageTokens = ({});
+        root._pages = ({});
         root.inboxUnreadCount = 0;
         root.spamUnreadCount = 0;
         root.sentUnreadCount = 0;
@@ -581,31 +581,27 @@ Singleton {
     }
 
     property string _fetchScript: Directories.scriptPath + "/email/fetch_emails.py"
-    property var _pageTokens: ({})
+    property var _pages: ({})
 
-    function _getToken(tab, pageIndex) {
-        if (!_pageTokens[tab])
-            _pageTokens[tab] = [""];
-        if (pageIndex < _pageTokens[tab].length)
-            return _pageTokens[tab][pageIndex];
-        return "";
+    function pageIndex(tab) {
+        return _pages[tab.toLowerCase()]?.index ?? 0;
     }
 
-    function _setNextToken(tab, pageIndex, token) {
-        if (!_pageTokens[tab])
-            _pageTokens[tab] = [""];
-        if (token) {
-            _pageTokens[tab][pageIndex + 1] = token;
-        } else {
-            _pageTokens[tab].length = pageIndex + 1;
-        }
+    function _getToken(tab, pageIndex) {
+        return _pages[tab]?.tokens[pageIndex] ?? "";
+    }
+
+    function _setPage(tab, pageIndex, nextToken) {
+        let tokens = (_pages[tab]?.tokens ?? [""]).slice(0, pageIndex + 1);
+        if (nextToken)
+            tokens.push(nextToken);
+        _pages = Object.assign({}, _pages, {
+            [tab]: { index: pageIndex, tokens: tokens }
+        });
     }
 
     function hasNextPage(tab, pageIndex) {
-        let t = tab.toLowerCase();
-        if (!_pageTokens[t])
-            return false;
-        return _pageTokens[t].length > pageIndex + 1;
+        return _getToken(tab.toLowerCase(), pageIndex + 1) !== "";
     }
 
     Process {
@@ -649,12 +645,15 @@ Singleton {
 
         let targetModel = tab === "inbox" ? inboxMessages : tab === "sent" ? sentMessages : tab === "spam" ? spamMessages : tab === "starred" ? starredMessages : tab === "important" ? importantMessages : tab === "purchases" ? purchasesMessages : tab === "trash" ? trashMessages : searchMessagesModel;
 
-        if (force || pageIndex !== 0) {
+        let token = _getToken(tab, pageIndex);
+        if (pageIndex > 0 && !token)
+            return;
+
+        if (force || pageIndex !== root.pageIndex(tab)) {
             targetModel.clear();
         }
 
-        let hId = (force || targetModel.count === 0) ? "" : historyId;
-        let token = _getToken(tab, pageIndex);
+        let hId = (force || pageIndex !== 0 || targetModel.count === 0) ? "" : historyId;
         let bestToken = _getBestToken();
         if (tab === "inbox") {
             let catFlags = (enableUpdates ? "1" : "0") + "," + (enablePromotions ? "1" : "0") + "," + (enableSocials ? "1" : "0");
@@ -928,7 +927,7 @@ Singleton {
             const npt = res.nextPageToken || "";
 
             if (tab !== undefined && pageIndex !== undefined) {
-                root._setNextToken(tab, pageIndex, npt);
+                root._setPage(tab, pageIndex, npt);
             }
 
             if (targetModel.count === msgs.length) {

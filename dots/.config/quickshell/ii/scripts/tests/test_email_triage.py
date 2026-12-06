@@ -199,12 +199,95 @@ class TestEmailTriageParser(unittest.TestCase):
             ),
         }
         card = triage_parser.build_card(msg)
-        self.assertEqual(card["kind"], "generic")
+        self.assertEqual(card["kind"], "activity")
         self.assertNotIn("--------", card["payload"]["summary"])
         self.assertNotIn("https://", card["payload"]["summary"])
         self.assertEqual(len(card["actions"]), 1)
         self.assertEqual(card["actions"][0]["label"], "Ver todas as pesquisas")
         self.assertTrue(card["actions"][0]["url"].startswith("https://www.linkedin.com/"))
+
+    def test_adaptive_body_uses_visible_blocks_and_unquoted_links(self):
+        card = triage_parser.build_card({
+            "subject": "Workshop",
+            "from": "Team <news@example.com>",
+            "htmlBody": """
+                <head><style>.invisible { color: red }</style><title>Header</title></head>
+                <div style="display:none"><span>Invisible preview</span></div>
+                <h2>Agenda</h2><p>Doors open at <b>nine</b>.</p>
+                <ul><li>Q&amp;A</li><li>Wrap-up</li></ul>
+                <a href=https://example.com/workshop>See details</a>
+                <a href=https://example.com/unsubscribe>Unsubscribe</a>
+            """,
+        })
+        self.assertEqual(card["payload"]["blocks"], [
+            {"role": "heading", "text": "Agenda"},
+            {"role": "paragraph", "text": "Doors open at nine."},
+            {"role": "item", "text": "Q&A"},
+            {"role": "item", "text": "Wrap-up"},
+        ])
+        self.assertEqual([a["label"] for a in card["actions"]], ["See details"])
+        literal = triage_parser.build_card({
+            "plainBody": "<br>Boa notícia! <b>Seu benefício está disponível.</b>",
+        })
+        self.assertEqual(literal["payload"]["summary"], "Boa notícia! Seu benefício está disponível.")
+
+    def test_steam_wishlist_and_supabase_pause_have_distinct_highlights(self):
+        steam = triage_parser.build_card({
+            "subject": "Example Game from your Steam wishlist is now on sale!",
+            "from": "Steam <noreply@steampowered.com>",
+            "htmlBody": """
+                <a href="https://store.steampowered.com/app/123/"><img src="banner.jpg"></a>
+                <table><tr><td>-50%</td><td>R$ 100,00 R$ 50,00</td></tr></table>
+                <p>Offer ends Friday</p>
+                <a href="https://store.steampowered.com/wishlist/">View your Wishlist</a>
+            """,
+        })
+        self.assertEqual(steam["kind"], "offer")
+        self.assertEqual(steam["title"], "Example Game")
+        self.assertEqual(steam["payload"]["highlight"], "−50%  ·  R$ 50,00")
+        self.assertEqual(steam["actions"][0]["label"], "View game")
+
+        for subject, status in [("has been paused", "Project paused"), ("is going to be paused", "Pause scheduled")]:
+            with self.subTest(subject=subject):
+                supabase = triage_parser.build_card({
+                    "subject": f"Your Supabase Project Example {subject}.",
+                    "from": "Supabase <team@supabase.com>",
+                    "htmlBody": '<p>Project <a href=https://supabase.com/dashboard/project/example>Example</a>.</p>',
+                })
+                self.assertEqual(supabase["kind"], "service_update")
+                self.assertEqual(supabase["title"], "Example")
+                self.assertEqual(supabase["payload"]["highlight"], status)
+                self.assertEqual(supabase["actions"][0]["label"], "Open project")
+
+    def test_google_activity_link_and_amazon_password_code(self):
+        google = triage_parser.build_card({
+            "subject": "Alerta de segurança",
+            "from": "Google <no-reply@accounts.google.com>",
+            "htmlBody": '<a href=https://accounts.google.com/AccountChooser>Verificar atividade</a>',
+        })
+        self.assertEqual(google["actions"][1]["label"], "Verificar atividade")
+        self.assertEqual(google["actions"][1]["handler"], "open_url")
+
+        amazon = triage_parser.build_card({
+            "subject": "Assistência de senha da Amazon",
+            "from": "Amazon <account-update@amazon.com.br>",
+            "plainBody": "Para verificar sua identidade, use o seguinte código:\r\n\r\n:482913\r\n",
+        })
+        self.assertEqual(amazon["kind"], "otp")
+        self.assertEqual(amazon["actions"][0]["copyText"], "482913")
+
+    def test_amazon_payment_confirmation_preserves_delivery_stage(self):
+        card = triage_parser.build_card({
+            "subject": 'Confirmação de pagamento: “Item...”',
+            "from": "Amazon <order-update@amazon.com.br>",
+            "plainBody": "Seu pagamento foi recebido\nPedido feito\nEnviado\nSaiu para entrega\nEntregue\nChega 7 dezembro",
+            "htmlBody": '<a href=https://www.amazon.com.br/order-details>Visualizar ou editar pedido</a>',
+        })
+        self.assertEqual(card["kind"], "order")
+        self.assertTrue(card["payload"]["paymentConfirmed"])
+        self.assertEqual(card["payload"]["stage"], 0)
+        self.assertEqual(card["payload"]["etaValue"], "7 dezembro")
+        self.assertEqual(card["actions"][0]["id"], "view_order")
 
     def test_amazon_order_microdata_and_no_raw_html_dump(self):
         msg = {

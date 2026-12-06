@@ -44,6 +44,9 @@ def main():
             put(f"apps/email/triage/{f.name}", src)
             all_sources += "\n" + src
 
+        pager = (EMAIL_DIR / "EmailPagination.qml").read_text(encoding="utf-8")
+        put("apps/email/EmailPagination.qml", pager)
+        all_sources += "\n" + pager
         put("apps/email/EmailIconRules.js", (EMAIL_DIR / "EmailIconRules.js").read_text(encoding="utf-8"))
         put(
             "apps/email/EmailIcon.qml",
@@ -51,6 +54,8 @@ def main():
         )
 
         # Minimal stubs for qs.modules.common, qs.modules.common.widgets, qs.services
+        put("Quickshell/Widgets/qmldir", "module Quickshell.Widgets\nClippingRectangle 1.0 ClippingRectangle.qml\n")
+        put("Quickshell/Widgets/ClippingRectangle.qml", "import QtQuick\nRectangle { clip: true }\n")
         put("qs/modules/common/widgets/StyledText.qml", "import QtQuick\nText { font.pixelSize: 14; color: 'white' }\n")
         put("qs/modules/common/widgets/StyledFlickable.qml", "import QtQuick\nFlickable {}\n")
         put("qs/modules/common/widgets/MaterialSymbol.qml", "import QtQuick\nText { property real iconSize: 16; property real fill: 0; font.pixelSize: iconSize }\n")
@@ -64,6 +69,11 @@ import QtQuick.Controls
 Button {
     id: btn
     property real buttonRadius: 12
+    property real topLeftRadius: buttonRadius
+    property real topRightRadius: buttonRadius
+    property real bottomLeftRadius: buttonRadius
+    property real bottomRightRadius: buttonRadius
+    property bool rippleEnabled: true
     property color colBackground: "transparent"
     property color colBackgroundHover: "transparent"
     property color colRipple: "transparent"
@@ -159,6 +169,11 @@ QtObject {{
 import QtQuick
 QtObject {
     signal triageActionResult(string actionId, bool ok, string message)
+    property bool hasMoreMessages: false
+    property int activePage: 0
+    function pageIndex(tab) { return tab === "inbox" ? activePage : 0; }
+    function hasNextPage(tab, page) { return tab === "inbox" && page === 0 && hasMoreMessages; }
+    function syncLabel(tab, page) { if (tab === "inbox") activePage = page; }
     property bool tasksModeEnabled: true
     property var currentTriageCard: null
     property bool loadingTriageCard: false
@@ -180,6 +195,7 @@ QtObject {
         # Qt Quick Test case exercising all 5 demo card types + filters + actions
         test_qml = """import QtQuick
 import QtTest
+import qs.services
 import "./apps/email/triage"
 
 Item {
@@ -197,7 +213,8 @@ Item {
             { id: "gh-2", threadId: "t3", subject: "Team invites: one email per teammate", from: "Priya Natarajan", snippet: "PR #274", unread: true, timestamp: 1795903000, triageServiceId: "github", triageServiceName: "GitHub", triageServiceIcon: "github", triageKind: "github_review_request", triageBadge: "Review request", triageShortTitle: "Team invites: one e..." },
             { id: "cal-1", threadId: "t4", subject: "Design review: notification dock", from: "Calendar", snippet: "15:00 - 15:45", unread: true, timestamp: 1795902400, triageServiceId: "calendar", triageServiceName: "Calendar", triageServiceIcon: "event", triageKind: "calendar_invite", triageBadge: "Invitation", triageShortTitle: "Design review: notifi..." },
             { id: "bill-1", threadId: "t5", subject: "Example Bank bill due", from: "Example Bank", snippet: "18,240", unread: true, timestamp: 1795901200, triageServiceId: "example_bank", triageServiceName: "Example Bank", triageServiceIcon: "account_balance", triageKind: "bill", triageBadge: "Bill", triageShortTitle: "Example Bank bill due" },
-            { id: "ord-1", threadId: "t6", subject: 'Enviado: "Filtro de Linha com 6..."', from: "Amazon", snippet: "Entrega prevista para amanhã", unread: true, timestamp: 1795900000, triageServiceId: "amazon", triageServiceName: "Amazon", triageServiceIcon: "amazon", triageKind: "order", triageBadge: "Order", triageShortTitle: 'Enviado: "Filtro de Linha com 6..."' }
+            { id: "ord-1", threadId: "t6", subject: 'Enviado: "Filtro de Linha com 6..."', from: "Amazon", snippet: "Entrega prevista para amanhã", unread: true, timestamp: 1795900000, triageServiceId: "amazon", triageServiceName: "Amazon", triageServiceIcon: "amazon", triageKind: "order", triageBadge: "Order", triageShortTitle: 'Enviado: "Filtro de Linha com 6..."' },
+            { id: "offer-1", threadId: "t7", subject: "Example Game is on sale", from: "Steam", snippet: "50% off", unread: true, timestamp: 1795899960, triageServiceId: "steam", triageServiceName: "Steam", triageServiceIcon: "steam", triageKind: "offer", triageBadge: "Offer", triageShortTitle: "Example Game is on sale" }
         ];
         for (let i = 0; i < rows.length; i++) mockModel.append(rows[i]);
     }
@@ -261,6 +278,17 @@ Item {
                 { id: "view_order", label: "View order", icon: "receipt_long", style: "tonal", handler: "open_url", url: "https://www.amazon.com.br/order-details" },
                 { id: "view_item", label: "View item", icon: "inventory_2", style: "tonal", handler: "open_url", url: "https://www.amazon.com.br/dp/B07EXAMPLE" }
             ]
+        },
+        "offer-1": {
+            messageId: "offer-1", kind: "offer", badge: "Offer",
+            service: { id: "steam", name: "Steam", icon: "steam" },
+            title: "Example Game", subtitle: "Steam",
+            payload: {
+                highlight: "−50% · R$ 50,00",
+                facts: ["Offer ends Friday"],
+                blocks: [{ role: "heading", text: "About the game" }, { role: "paragraph", text: "Use <literal> here." }]
+            },
+            actions: [{ id: "open_link_0", label: "View game", icon: "open_in_new", style: "primary", handler: "open_url", url: "https://store.steampowered.com/app/123/" }]
         }
     })
 
@@ -275,14 +303,14 @@ Item {
         name: "EmailTriageViewSmoke"
         when: windowShown
 
-        function test_01_all_six_cards_render_and_switch() {
-            compare(view.filteredItems.length, 6);
+        function test_01_cards_render_and_switch() {
+            compare(view.filteredItems.length, 7);
             compare(view.selectedMessageId, "cf-1");
             compare(view.currentCard.kind, "security_alert");
 
             const shotDir = "__SHOT_DIR__";
-            const ids = ["cf-1", "gh-1", "gh-2", "cal-1", "bill-1", "ord-1"];
-            const kinds = ["security_alert", "github_review_comment", "github_review_request", "calendar_invite", "bill", "order"];
+            const ids = ["cf-1", "gh-1", "gh-2", "cal-1", "bill-1", "ord-1", "offer-1"];
+            const kinds = ["security_alert", "github_review_comment", "github_review_request", "calendar_invite", "bill", "order", "offer"];
             for (let i = 0; i < ids.length; i++) {
                 view.selectItem({ id: ids[i] });
                 wait(40);
@@ -308,16 +336,71 @@ Item {
             view.searchQuery = "";
             view.selectedServiceFilter = "all";
             wait(10);
-            compare(view.filteredItems.length, 6);
+            compare(view.filteredItems.length, 7);
         }
 
-        function test_03_view_original_signal() {
+        function findVisibleItem(parent, property, value) {
+            if (parent.visible && parent[property] === value)
+                return parent;
+            for (let child of parent.children || []) {
+                let found = findVisibleItem(child, property, value);
+                if (found) return found;
+            }
+            return null;
+        }
+
+        function test_03_adaptive_message_uses_plain_text_and_dispatches_action() {
+            view.selectItem({ id: "offer-1" });
+            wait(40);
+            tryVerify(() => findVisibleItem(view, "text", "Use <literal> here.") !== null);
+            const body = findVisibleItem(view, "text", "Use <literal> here.");
+            compare(body.textFormat, Text.PlainText);
+            verify(findVisibleItem(view, "text", "−50% · R$ 50,00") !== null);
+            verify(findVisibleItem(view, "text", "Offer ends Friday") !== null);
+
+            const action = findVisibleItem(view, "label", "View game");
+            verify(action !== null);
+            let dispatched = "";
+            view.actionDispatched.connect((id) => { dispatched = id; });
+            mouseClick(action);
+            compare(dispatched, "open_link_0");
+        }
+
+        function test_04_view_original_signal() {
             let capturedId = "";
             view.viewOriginalRequested.connect(function(mid, tid) { capturedId = mid; });
             view.selectItem({ id: "bill-1" });
             wait(10);
             view._handleCardAction({ id: "orig", handler: "view_original" }, "");
             compare(capturedId, "bill-1");
+        }
+
+        function test_05_paging_uses_inbox_and_disables_during_fetch() {
+            EmailService.hasMoreMessages = true;
+            tryVerify(() => findVisibleItem(view, "tab", "inbox") !== null);
+            const pager = findVisibleItem(view, "tab", "inbox");
+            const previous = findVisibleItem(pager, "enabled", false);
+            verify(previous !== null);
+            const next = Array.from(pager.children).find(child => child.contentItem?.text === "chevron_right");
+            verify(next !== undefined);
+            verify(next.enabled);
+
+            view.loading = true;
+            verify(!next.enabled);
+            view.loading = false;
+            wait(40);
+            mouseClick(next);
+            compare(pager.currentPage, 1);
+            verify(previous.enabled);
+            verify(!next.enabled);
+            wait(40);
+            mouseClick(previous);
+            compare(pager.currentPage, 0);
+
+            view.activeTab = "all_inboxes";
+            verify(!pager.visible);
+            view.activeTab = "inbox";
+            EmailService.hasMoreMessages = false;
         }
     }
 }
@@ -329,6 +412,8 @@ Item {
 
         env = os.environ.copy()
         env["QT_QPA_PLATFORM"] = "offscreen"
+        # Keep Qt's offscreen shape rendering on the GUI thread while cards swap.
+        env.setdefault("QSG_RENDER_LOOP", "basic")
         env["QML2_IMPORT_PATH"] = str(out)
         env["QML_IMPORT_PATH"] = str(out)
 

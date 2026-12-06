@@ -30,6 +30,7 @@ ColumnLayout {
         if (etaKind === "text" && etaValue) return etaValue;
         if (stage === 2) return Translation.tr("Out for delivery");
         if (stage === 1) return Translation.tr("Your package has shipped");
+        if (payload.paymentConfirmed) return Translation.tr("Payment confirmed");
         return Translation.tr("Order confirmed");
     }
 
@@ -37,6 +38,7 @@ ColumnLayout {
         if (stage >= 3) return Translation.tr("Delivered");
         if (stage === 2) return Translation.tr("Out for delivery");
         if (stage === 1) return Translation.tr("Shipped");
+        if (payload.paymentConfirmed) return Translation.tr("Payment confirmed");
         return Translation.tr("Order placed");
     }
 

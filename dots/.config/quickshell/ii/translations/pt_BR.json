@@ -16638,5 +16638,12 @@
   "Ordered": "Pedido feito",
   "Estimated by %1": "Estimativa de %1",
   "Carrier": "Transportadora",
-  "Copy order number": "Copiar número do pedido"
+  "Copy order number": "Copiar número do pedido",
+  "Offer": "Oferta",
+  "Service update": "Atualização de serviço",
+  "View game": "Ver jogo",
+  "Open project": "Abrir projeto",
+  "Project paused": "Projeto pausado",
+  "Pause scheduled": "Pausa programada",
+  "Payment confirmed": "Pagamento confirmado"
 }
