@@ -21,7 +21,8 @@
 # SHA256SUMS among the head's releases dates the last time all of them were built.
 #
 # Once a day, helper pre-releases older than 30 days whose tag is not that of the
-# main or dev head are deleted. Other releases are never touched.
+# main or dev head are deleted, and by a manual run given prune. Other releases
+# are never touched.
 name: Native helpers
 
 on:
@@ -34,6 +35,11 @@ on:
       - "dots/.config/quickshell/ii/scripts/rust-helpers.sh"
       - ".github/workflows/helpers.yml"
   workflow_dispatch:
+    inputs:
+      prune:
+        description: Also delete old helper releases, as the daily run does
+        type: boolean
+        default: false
   schedule:
     - cron: "40 4 * * *"
 
@@ -276,7 +282,7 @@ jobs:
           fi
 
   prune:
-    if: github.event_name == 'schedule'
+    if: github.event_name == 'schedule' || inputs.prune
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -293,7 +299,13 @@ jobs:
           keep=()
           for tree in main dev; do
             rust="$tree/$II/scripts/rust-helpers.sh" cpp="$tree/$II/scripts/cpp-helpers.sh"
-            while read -r name; do keep+=("$(bash "$rust" tag "$name")"); done < <(bash "$rust" prebuilt)
+            # A head from before prebuilt helpers prints its usage here and builds
+            # everything locally, so it has no release to keep.
+            names="$(bash "$rust" prebuilt 2>/dev/null)" || {
+              echo "$tree predates prebuilt helpers: nothing to keep for it."
+              continue
+            }
+            while read -r name; do keep+=("$(bash "$rust" tag "$name")"); done <<<"$names"
             while read -r name; do keep+=("$(bash "$cpp" tag "$name")"); done < <(bash "$cpp" list)
           done
           # A helper release is a pre-release tagged <prefix>-<16 hex> with a prefix
