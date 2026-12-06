@@ -16645,5 +16645,9 @@
   "Open project": "Abrir projeto",
   "Project paused": "Projeto pausado",
   "Pause scheduled": "Pausa programada",
-  "Payment confirmed": "Pagamento confirmado"
+  "Payment confirmed": "Pagamento confirmado",
+  "Could not load calendar events.": "Não foi possível carregar os eventos do calendário.",
+  "Could not save the calendar change.": "Não foi possível salvar a alteração no calendário.",
+  "This time range crosses an unavailable local time.": "O intervalo passa por um horário local inexistente.",
+  "This calendar is read-only.": "Este calendário é somente leitura."
 }

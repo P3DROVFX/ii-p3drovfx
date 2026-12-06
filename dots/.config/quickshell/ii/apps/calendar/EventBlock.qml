@@ -1,328 +1,133 @@
+import QtQuick
 import qs.modules.common
+import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.services
-import QtQuick
-import QtQuick.Layouts
-import QtQuick.Controls
-import QtQuick.Controls.Material
-import qs.modules.common.functions
-import "."
 import "TimetableHelpers.js" as H
 
 Rectangle {
-    id: eventBlock
+    id: root
 
-    property var eventData
-    property int colIndex: 0
-    property int totalCols: 1
-    property int dayIdx
-    property var nextEventData
-    property real maxLogicalDistance: 1.0
-    property real pixelsPerMinute
-    property real eventSpacing
-    property int startHour
-    property int startMinute
-    property Item coordinateRoot: null
-    property bool manipulating: false
-    property var gesture: null
+    property var eventData: null
+    required property real startMinute
+    required property real endMinute
+    property bool draft: false
+    property bool preview: false
+    property bool highlighted: false
+    property bool topGrip: false
+    property bool bottomGrip: false
+    signal activated
+    signal deleteRequested
 
-    signal deleteRequested(var event, int dayIndex)
-    signal gestureFinished(var result)
-
-    readonly property bool isNextEvent: nextEventData && nextEventData.dayIndex === dayIdx && nextEventData.startMinutes === eventStartMinutes
-    readonly property bool sportEvent: eventData?.sportEvent === true
-    readonly property bool readOnly: eventData?.readOnly === true
-    readonly property string meetingUrl: {
-        const url = String(eventData?.url ?? "").trim();
-        if (url.length === 0)
-            return "";
-        return String(EmailDetections.detectAll(url).meetings[0]?.url ?? "");
+    readonly property string title: eventData?.content || Translation.tr("New event")
+    readonly property string times: H.minutesToTimeStr(startMinute, Config.options?.time?.format)
+        + " – " + H.minutesToTimeStr(endMinute, Config.options?.time?.format)
+    readonly property color accent: eventData
+        ? H.chipColor(eventData, Appearance.colors, GoogleCalendarService.colorForEvent(eventData))
+        : Appearance.colors.colPrimary
+    readonly property color backing: Appearance.m3colors.m3surfaceContainerHighest
+    readonly property color fill: draft ? Appearance.colors.colPrimaryContainer
+        : ColorUtils.mix(accent, backing, preview ? 0.38 : 0.22)
+    readonly property color ink: ColorUtils.mostReadable(color, [
+        draft ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnSurface,
+        Appearance.colors.colOnPrimaryContainer,
+        Appearance.m3colors.m3inverseOnSurface
+    ])
+    readonly property color mutedInk: {
+        const toned = ColorUtils.mix(ink, color, 0.82);
+        return ColorUtils.contrastRatio(toned, color) >= 4.5 ? toned : ink;
     }
-    readonly property color semanticColor: eventBlock.sportEvent
-        ? Appearance.colors.colTertiaryContainer
-        : H.chipColor(eventData, Appearance.colors, GoogleCalendarService.colorForEvent(eventData))
+    readonly property bool compact: height < 41
+    readonly property bool veryNarrow: width < 65
+    readonly property int inset: veryNarrow ? 5 : 9
+    readonly property bool showDraftIcon: draft && width >= 105 && height >= 50
+    readonly property real textInset: inset + (showDraftIcon ? draftIcon.width + 7 : 0)
 
-    readonly property int eventStartMinutes: H.eventStartMinutes(eventData) ?? 0
-    readonly property int eventEndMinutes: H.eventEndMinutes(eventData) ?? eventStartMinutes
-    readonly property bool isAtTop: eventStartMinutes <= startHour * 60 + startMinute
-    readonly property bool isAtBottom: eventEndMinutes >= (startHour + 24) * 60 || eventEndMinutes >= 24 * 60
-    readonly property bool isCompact: eventBlock.height <= 52
-    // Only a single-day event with a real span can be dragged: a multi-day or
-    // zero-length one would be truncated by the write-back.
-    readonly property bool movable: !readOnly && !sportEvent
-        && eventData?.startDate && eventData?.endDate
-        && H.sameDate(eventData.startDate, eventData.endDate)
-        && eventData.endDate.getTime() > eventData.startDate.getTime()
-
-    // Overlap layout
-    width: (parent.width - 10) / totalCols - 2
-    x: colIndex * ((parent.width - 10) / totalCols) + 5
-    
-    radius: Appearance.rounding.normal
-    topLeftRadius: isAtTop && colIndex === 0 ? Math.max(Appearance.rounding.normal, Appearance.rounding.windowRounding - 4) : Appearance.rounding.normal
-    topRightRadius: isAtTop && colIndex === totalCols - 1 ? Math.max(Appearance.rounding.normal, Appearance.rounding.windowRounding - 4) : Appearance.rounding.normal
-    bottomLeftRadius: isAtBottom && colIndex === 0 ? Math.max(Appearance.rounding.normal, Appearance.rounding.windowRounding - 4) : Appearance.rounding.normal
-    bottomRightRadius: isAtBottom && colIndex === totalCols - 1 ? Math.max(Appearance.rounding.normal, Appearance.rounding.windowRounding - 4) : Appearance.rounding.normal
+    radius: Math.min(draft ? Appearance.rounding.normal : Appearance.rounding.small, width / 5, height / 3)
+    color: !draft && (highlighted || activeFocus) ? ColorUtils.mix(fill, Appearance.colors.colOnSurface, 0.93) : fill
+    border.width: activeFocus ? 1 : 0
+    border.color: ink
     clip: true
-    z: isNextEvent ? 4 : 3
-    color: H.eventColorWithProximity(
-        eventBlock.semanticColor,
-        Config.options.calendar.timetable.proximityColorGradient && !eventBlock.sportEvent,
-        eventBlock.dayIdx,
-        eventBlock.eventStartMinutes,
-        eventBlock.nextEventData,
-        eventBlock.maxLogicalDistance,
-        Appearance.colors
-    )
-    y: Math.max(isAtTop ? 4 : 0, H.minutesToY(eventStartMinutes, startHour, startMinute, pixelsPerMinute))
-    height: H.timedBlockHeight(eventStartMinutes, eventEndMinutes, pixelsPerMinute, eventSpacing)
-    // The gesture layer draws the lifted copy; the source steps aside so the
-    // event reads as moving, not duplicated.
-    opacity: eventBlock.manipulating ? 0 : 1
+    activeFocusOnTab: !preview && visible && opacity > 0
+    Accessible.role: Accessible.Button
+    Accessible.name: title + ", " + times
+    Accessible.onPressAction: root.activated()
+    Keys.onReturnPressed: root.activated()
+    Keys.onEnterPressed: root.activated()
+    Keys.onDeletePressed: root.deleteRequested()
 
-    // Decorative watermark icon for the next event
-    MaterialSymbol {
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.margins: -10
-        text: eventBlock.sportEvent ? "sports_score" : "event_upcoming"
-        font.pixelSize: Math.min(parent.height, parent.width) * 0.8
-        color: ColorUtils.getContrastingTextColor(eventBlock.color)
-        opacity: 0.15
-        visible: (isNextEvent || eventBlock.sportEvent) && eventBlock.height > 44
-        z: 0
-        antialiasing: true
+    MaterialShapeWrappedMaterialSymbol {
+        id: draftIcon
+        visible: root.showDraftIcon
+        x: root.inset
+        y: 10
+        iconSize: 15
+        padding: 5
+        shape: MaterialShape.Shape.Cookie6Sided
+        text: "add"
+        color: root.ink
+        colSymbol: root.fill
     }
 
-    HoverHandler {
-        id: eventHover
+    StyledText {
+        id: eventTitle
+        x: root.textInset
+        width: Math.max(0, parent.width - x - root.inset)
+        y: root.compact ? Math.max(1, (parent.height - implicitHeight) / 2) : root.height > 60 ? 9 : 5
+        text: root.title
+        color: root.ink
+        font.pixelSize: root.veryNarrow || root.compact ? Appearance.font.pixelSize.smallie : Appearance.font.pixelSize.small
+        font.weight: root.draft ? Font.Bold : Font.DemiBold
+        wrapMode: root.height >= 70 ? Text.Wrap : Text.NoWrap
+        maximumLineCount: root.height >= 70 ? 2 : 1
+        elide: Text.ElideRight
+    }
+
+    Row {
+        x: root.textInset
+        y: eventTitle.y + eventTitle.implicitHeight + (root.height > 60 ? 4 : 2)
+        width: Math.max(0, parent.width - x - root.inset)
+        visible: !root.compact && root.height - y >= timeText.implicitHeight + 2
+        spacing: 5
+
+        Rectangle {
+            visible: !root.veryNarrow && !root.draft
+            anchors.verticalCenter: parent.verticalCenter
+            width: visible ? 6 : 0
+            height: 6
+            radius: Math.min(width / 2, Appearance.rounding.full)
+            color: ColorUtils.contrastRatio(root.accent, root.color) >= 2 ? root.accent : root.mutedInk
+        }
+
+        StyledText {
+            id: timeText
+            width: Math.max(0, parent.width - (root.veryNarrow || root.draft ? 0 : 11))
+            text: root.times
+            color: root.mutedInk
+            font.family: Appearance.font.family.numbers
+            font.pixelSize: Appearance.font.pixelSize.smallest
+            font.weight: Font.Medium
+            elide: Text.ElideRight
+        }
+    }
+
+    Repeater {
+        model: 2
+        delegate: Rectangle {
+            required property int index
+            visible: index === 0 ? root.topGrip : root.bottomGrip
+            width: Math.min(24, root.width / 2)
+            height: 3
+            x: (root.width - width) / 2
+            y: index === 0 ? 1 : root.height - height - 1
+            radius: Math.min(Appearance.rounding.full, height / 2)
+            color: H.withOpacity(root.ink, root.draft ? 0.66 : 0.76)
+        }
     }
 
     StyledToolTip {
-        extraVisibleCondition: eventHover.hovered && !eventBlock.manipulating
-        text: {
-            let title = eventData.content || qsTr("Event");
-            let description = eventData.description || "";
-            let startStr = H.minutesToTimeStr(eventStartMinutes, Config.options?.time.format);
-            let endStr = H.minutesToTimeStr(eventEndMinutes, Config.options?.time.format);
-            let range = startStr && endStr ? startStr + " - " + endStr : startStr || endStr;
-            return range ? description ? "•  " + title + "\n•  " + range + "\n•  " + description : "•  " + title + "\n•  " + range : "•  " + title;
-        }
-    }
-
-    // Body: a press is a click (edit) or, past the threshold, a move. Edges:
-    // resize. The gesture owns the thresholds and the result.
-    TimetableBlockGrab {
-        gesture: eventBlock.gesture
-        coordinateRoot: eventBlock.coordinateRoot
-        kind: eventBlock.movable ? "move" : "click"
-        target: eventBlock.eventData
-        day: eventBlock.dayIdx
-        start: eventBlock.eventStartMinutes
-        end: eventBlock.eventEndMinutes
-        onFinished: result => eventBlock.gestureFinished(result)
-    }
-
-    TimetableEdgeGrab {
-        gesture: eventBlock.gesture
-        coordinateRoot: eventBlock.coordinateRoot
-        kind: "resizeStart"
-        atTop: true
-        target: eventBlock.eventData
-        day: eventBlock.dayIdx
-        start: eventBlock.eventStartMinutes
-        end: eventBlock.eventEndMinutes
-        barColor: ColorUtils.getContrastingTextColor(eventBlock.color)
-        enabled: eventBlock.movable
-        onFinished: result => eventBlock.gestureFinished(result)
-    }
-
-    TimetableEdgeGrab {
-        gesture: eventBlock.gesture
-        coordinateRoot: eventBlock.coordinateRoot
-        kind: "resizeEnd"
-        target: eventBlock.eventData
-        day: eventBlock.dayIdx
-        start: eventBlock.eventStartMinutes
-        end: eventBlock.eventEndMinutes
-        barColor: ColorUtils.getContrastingTextColor(eventBlock.color)
-        enabled: eventBlock.movable
-        onFinished: result => eventBlock.gestureFinished(result)
-    }
-
-    // Delete button
-    RippleButton {
-        anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.margins: eventBlock.height <= 36 ? 2 : 4
-        implicitWidth: eventBlock.height <= 36 ? 18 : 24
-        implicitHeight: eventBlock.height <= 36 ? 18 : 24
-        buttonRadius: Appearance.rounding.full
-        buttonColor: H.withOpacity(Appearance.colors.colOnSurface, 0.15)
-        opacity: eventHover.hovered ? 1 : 0
-        visible: opacity > 0 && !eventBlock.readOnly && eventBlock.height >= 20
-        z: 15
-
-        Behavior on opacity {
-            NumberAnimation {
-                duration: Appearance.animation.elementMoveFast.duration
-                easing.type: Appearance.animation.elementMoveFast.type
-                easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
-            }
-        }
-
-        onClicked: {
-            if (eventData?.uid)
-                eventBlock.deleteRequested(eventData, eventBlock.dayIdx);
-        }
-
-        contentItem: MaterialSymbol {
-            anchors.centerIn: parent
-            horizontalAlignment: Text.AlignHCenter
-            font.pixelSize: eventBlock.height <= 36 ? Appearance.font.pixelSize.smallest : Appearance.font.pixelSize.smallie
-            text: "close"
-            color: ColorUtils.getContrastingTextColor(eventBlock.color)
-        }
-    }
-
-    // Frequent meeting action: keep it directly on blocks tall enough to
-    // accommodate a secondary affordance without covering their title.
-    RippleButton {
-        id: joinButton
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.margins: 4
-        implicitWidth: 28
-        implicitHeight: 28
-        buttonRadius: Appearance.rounding.full
-        buttonColor: H.withOpacity(Appearance.colors.colOnSurface, 0.15)
-        visible: eventBlock.height > 60 && eventBlock.meetingUrl.length > 0 && !eventBlock.manipulating
-        z: 15
-
-        onClicked: Qt.openUrlExternally(eventBlock.meetingUrl)
-
-        contentItem: MaterialSymbol {
-            anchors.centerIn: parent
-            horizontalAlignment: Text.AlignHCenter
-            font.pixelSize: Appearance.font.pixelSize.small
-            text: "videocam"
-            color: ColorUtils.getContrastingTextColor(eventBlock.color)
-        }
-
-        StyledToolTip {
-            extraVisibleCondition: joinButton.hovered
-            text: Translation.tr("Join meeting")
-        }
-    }
-
-    // Compact single-line event content (15m - 30m short events)
-    RowLayout {
-        id: compactRow
-        visible: eventBlock.isCompact
-        anchors.fill: parent
-        anchors.leftMargin: 8
-        anchors.rightMargin: (eventHover.hovered && !eventBlock.readOnly && eventBlock.height >= 20) ? 22 : 6
-        anchors.topMargin: 2
-        anchors.bottomMargin: 2
-        spacing: 5
-        z: 1
-
-        Rectangle {
-            visible: eventBlock.isNextEvent
-            Layout.alignment: Qt.AlignVCenter
-            implicitWidth: nextTextCompact.implicitWidth + 8
-            implicitHeight: Math.min(18, Math.max(14, eventBlock.height - 6))
-            color: ColorUtils.getContrastingTextColor(eventBlock.color)
-            radius: Appearance.rounding.full
-
-            StyledText {
-                id: nextTextCompact
-                anchors.centerIn: parent
-                text: "NEXT"
-                font.pixelSize: Appearance.font.pixelSize.smallest
-                font.weight: Font.Bold
-                color: eventBlock.color
-            }
-        }
-
-        StyledText {
-            Layout.fillWidth: true
-            Layout.alignment: Qt.AlignVCenter
-            text: eventData.content ?? Translation.tr("Event")
-            font.weight: Font.DemiBold
-            font.pixelSize: Appearance.font.pixelSize.small
-            elide: Text.ElideRight
-            color: ColorUtils.getContrastingTextColor(eventBlock.color)
-        }
-
-        StyledText {
-            Layout.alignment: Qt.AlignVCenter
-            visible: eventBlock.width >= 180 && eventBlock.height >= 30
-            text: H.minutesToTimeStr(eventBlock.eventStartMinutes, Config.options?.time.format) + " - " + H.minutesToTimeStr(eventBlock.eventEndMinutes, Config.options?.time.format)
-            font.pixelSize: Appearance.font.pixelSize.smallest
-            font.weight: Font.Medium
-            color: ColorUtils.getContrastingTextColor(eventBlock.color)
-            elide: Text.ElideRight
-        }
-    }
-
-    // Standard multi-line event content (for normal height events)
-    Column {
-        id: standardColumn
-        visible: !eventBlock.isCompact
-        anchors.fill: parent
-        anchors.margins: 8
-        spacing: 4
-        z: 1
-
-        StyledText {
-            text: eventData.content ?? Translation.tr("Event")
-            font.weight: Font.DemiBold
-            elide: Text.ElideRight
-            width: parent.width - 28
-            color: ColorUtils.getContrastingTextColor(eventBlock.color)
-        }
-
-        StyledText {
-            width: parent.width
-            visible: eventBlock.sportEvent && eventBlock.height > 82
-            text: [eventData.status, eventData.lastPlay].filter(value => String(value ?? "").length > 0).join(" · ")
-            font.pixelSize: Appearance.font.pixelSize.smallest
-            font.weight: Font.Medium
-            color: ColorUtils.getContrastingTextColor(eventBlock.color)
-            elide: Text.ElideRight
-        }
-
-        Row {
-            spacing: 6
-            width: parent.width
-            visible: eventBlock.height > 60 || eventBlock.isNextEvent
-
-            Rectangle {
-                visible: eventBlock.isNextEvent
-                width: nextText.implicitWidth + 8
-                height: nextText.implicitHeight + 2
-                color: ColorUtils.getContrastingTextColor(eventBlock.color)
-                radius: Appearance.rounding.full
-                anchors.verticalCenter: parent.verticalCenter
-
-                StyledText {
-                    id: nextText
-                    anchors.centerIn: parent
-                    text: "NEXT"
-                    font.pixelSize: Appearance.font.pixelSize.smallest
-                    font.weight: Font.Bold
-                    color: eventBlock.color
-                }
-            }
-
-            StyledText {
-                text: H.minutesToTimeStr(eventBlock.eventStartMinutes, Config.options?.time.format) + " - " + H.minutesToTimeStr(eventBlock.eventEndMinutes, Config.options?.time.format)
-                font.weight: Font.Medium
-                color: ColorUtils.getContrastingTextColor(eventBlock.color)
-                elide: Text.ElideRight
-                anchors.verticalCenter: parent.verticalCenter
-            }
-        }
+        requireOverlay: false
+        extraVisibleCondition: root.highlighted && !root.preview
+        text: root.title + "\n" + root.times
     }
 }

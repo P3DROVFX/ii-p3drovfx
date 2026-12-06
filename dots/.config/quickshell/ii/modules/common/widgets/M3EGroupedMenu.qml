@@ -201,11 +201,15 @@ Item {
                                         ? Appearance.colors.colErrorContainer
                                         : Qt.alpha(Appearance.colors.colOnSurface, 0.14)
 
+                                    Accessible.name: String(modelData.label ?? "")
                                     onClicked: {
                                         const fn = rowBtn.modelData.onClick;
-                                        root.close();
-                                        if (fn)
-                                            fn();
+                                        // Closing unloads this delegate. Let RippleButton finish releasing first.
+                                        Qt.callLater(() => {
+                                            root.close();
+                                            if (fn)
+                                                fn();
+                                        });
                                     }
 
                                     readonly property color fgColor: (isDanger && rowBtn.hovered)

@@ -17326,5 +17326,9 @@
   "Open project": "Open project",
   "Project paused": "Project paused",
   "Pause scheduled": "Pause scheduled",
-  "Payment confirmed": "Payment confirmed"
+  "Payment confirmed": "Payment confirmed",
+  "Could not load calendar events.": "Could not load calendar events.",
+  "Could not save the calendar change.": "Could not save the calendar change.",
+  "This time range crosses an unavailable local time.": "This time range crosses an unavailable local time.",
+  "This calendar is read-only.": "This calendar is read-only."
 }

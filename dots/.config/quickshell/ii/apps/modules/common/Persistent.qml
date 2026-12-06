@@ -20,6 +20,7 @@ Singleton {
             stopwatch: { running: false, start: 0, laps: [] },
             pomodoro: { running: false, isBreak: false, start: 0, cycle: 0, todayDate: "", todayCount: 0 }
         },
+        cheatsheet: root.calendarDefaults(),
         alarms: [],
         alarmState: { missed: [], lastCheck: 0 },
         bedtime: { nights: [], intrusiveMark: "", snoozeCount: 0, snoozedUntil: 0 },
@@ -40,6 +41,55 @@ Singleton {
             viewMode: "comfortable"
         }
     })
+
+    function calendarDefaults() {
+        return {
+            timetableView: "week",
+            timetableShowUpcoming: true,
+            timetableMonthDensity: "compact",
+            timetableCollapseRecurring: true,
+            timetableCollapsedUpcomingGroups: []
+        };
+    }
+
+    property string calendarView: ""
+    property int calendarSlotHeight: 96
+    property bool calendarPreferencesActive: false
+
+    function activateCalendarPreferences(): void {
+        root.calendarPreferencesActive = true;
+        try {
+            const preferences = JSON.parse(calendarPreferences.text());
+            root.calendarView = String(preferences.view ?? "");
+            const height = Number(preferences.slotHeight);
+            if ([64, 80, 96, 120, 144, 168, 192].includes(height))
+                root.calendarSlotHeight = height;
+        } catch (error) {
+            // A new installation starts with the calendar defaults.
+        }
+    }
+
+    function saveCalendarPreferences(): void {
+        calendarPreferences.setText(JSON.stringify({ view: root.calendarView, slotHeight: root.calendarSlotHeight }));
+    }
+
+    function setCalendarView(view: string): void {
+        root.calendarView = view;
+        root.saveCalendarPreferences();
+    }
+
+    function setCalendarSlotHeight(height: int): void {
+        root.calendarSlotHeight = height;
+        root.saveCalendarPreferences();
+    }
+
+    FileView {
+        id: calendarPreferences
+        path: root.calendarPreferencesActive ? Directories.appsState + "/calendar.json" : ""
+        atomicWrites: true
+        blockAllReads: true
+        __printErrors: false
+    }
 
     function _defaultNotesState() {
         return {
@@ -112,6 +162,7 @@ Singleton {
             const parsed = JSON.parse(content);
             if (parsed && typeof parsed === "object") {
                 const next = Object.assign({}, root.states, parsed);
+                next.cheatsheet = Object.assign({}, root.calendarDefaults(), parsed.cheatsheet ?? {});
                 if (!next.timer) next.timer = root.states.timer;
                 if (!next.timer.countdowns) next.timer.countdowns = [];
                 if (!next.timer.stopwatch) next.timer.stopwatch = { running: false, start: 0, laps: [] };

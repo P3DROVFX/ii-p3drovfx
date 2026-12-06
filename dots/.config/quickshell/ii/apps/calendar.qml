@@ -32,19 +32,33 @@ ApplicationWindow {
     title: "Calendar"
     color: Config.options?.appearance?.transparency?.enable ? Appearance.colors.colLayer0 : Appearance.m3colors.m3background
 
-    onClosing: Qt.quit()
+    property bool quitAfterSave: false
 
-    readonly property var supportedModes: ["day", "threeDay", "week", "month"]
+    function requestQuit(): void {
+        if (CalendarService.mutationsBusy) {
+            root.quitAfterSave = true;
+            return;
+        }
+        Qt.quit();
+    }
+
+    onClosing: event => {
+        event.accepted = false;
+        root.requestQuit();
+    }
+
+    readonly property int contentInset: 16
+    readonly property var supportedModes: ["threeDay", "week", "month"]
 
     property string sessionMode: ""
     readonly property string persistedMode: root.supportedModes.includes(root.sessionMode)
         ? root.sessionMode
-        : String(Persistent.states.cheatsheet?.timetableView ?? "")
+        : root.compatibleMode(Persistent.calendarView || Persistent.states.cheatsheet.timetableView)
     property string requestedMode: "week"
     property string activeMode: "week"
     property bool viewInitialised: false
     property bool settingsOpen: false
-    readonly property bool authBannerDismissed: Persistent.states.cheatsheet.authBannerDismissed
+    property bool authBannerDismissed: false
     property bool ctrlPressed: false
     readonly property bool hintsVisible: root.ctrlPressed && root.active
 
@@ -62,15 +76,23 @@ ApplicationWindow {
     onPersistedModeChanged: root.adoptPersistedMode()
     onSessionModeChanged: root.adoptPersistedMode()
 
+    function compatibleMode(mode: string): string {
+        return mode === "day" ? "threeDay" : mode;
+    }
+
+    function dismissGoogleBanner(): void {
+        root.authBannerDismissed = true;
+    }
+
     function setMode(mode: string): void {
+        mode = root.compatibleMode(mode);
         if (!root.supportedModes.includes(mode))
             return;
         if (root.sessionMode === mode && root.requestedMode === mode)
             return;
         root.sessionMode = mode;
         root.requestedMode = mode;
-        if (Persistent.states.cheatsheet?.timetableView !== mode)
-            Persistent.states.cheatsheet.timetableView = mode;
+        Persistent.setCalendarView(mode);
         if (!root.viewInitialised) {
             root.activeMode = mode;
         } else if (root.requestedMode !== root.activeMode) {
@@ -101,7 +123,7 @@ ApplicationWindow {
     IpcHandler {
         target: "calendar"
         function open(mode: string): void {
-            const requested = String(mode ?? "").trim();
+            const requested = root.compatibleMode(String(mode ?? "").trim());
             if (requested.length > 0 && root.supportedModes.includes(requested)) {
                 root.settingsOpen = false;
                 root.setMode(requested);
@@ -122,14 +144,15 @@ ApplicationWindow {
             CalendarService.loadEvents();
         }
         function quit(): void {
-            Qt.quit();
+            root.requestQuit();
         }
     }
 
     Component.onCompleted: {
+        Persistent.activateCalendarPreferences();
         CalendarService.activate();
         const initialDate = String(Quickshell.env("II_CALENDAR_INITIAL_DATE") ?? "").trim();
-        const initialMode = String(Quickshell.env("II_CALENDAR_INITIAL_MODE") ?? "").trim();
+        const initialMode = root.compatibleMode(String(Quickshell.env("II_CALENDAR_INITIAL_MODE") ?? "").trim());
         if (/^\d{4}-\d{2}-\d{2}$/.test(initialDate)) {
             GlobalStates.timetableRequestedDate = initialDate;
             GlobalStates.timetableNavigationRequest++;
@@ -148,8 +171,12 @@ ApplicationWindow {
 
     Connections {
         target: CalendarService
+        function onMutationsBusyChanged() {
+            if (root.quitAfterSave && !CalendarService.mutationsBusy)
+                Qt.callLater(root.requestQuit);
+        }
         function onGoogleSyncSucceeded() {
-            Persistent.states.cheatsheet.authBannerDismissed = false;
+            root.authBannerDismissed = false;
         }
     }
 
@@ -251,10 +278,7 @@ ApplicationWindow {
         }
 
         if ((event.modifiers === (Qt.ControlModifier | Qt.ShiftModifier)) && !event.isAutoRepeat) {
-            if (event.key === Qt.Key_D || event.key === Qt.Key_1) {
-                root.setMode("day");
-                return true;
-            } else if (event.key === Qt.Key_3 || event.key === Qt.Key_2) {
+            if (event.key === Qt.Key_3 || event.key === Qt.Key_2) {
                 root.setMode("threeDay");
                 return true;
             } else if (event.key === Qt.Key_W) {
@@ -266,7 +290,7 @@ ApplicationWindow {
             }
             if (CalendarService.googleAuthRequired && !root.authBannerDismissed) {
                 if (event.key === Qt.Key_X) {
-                    Persistent.states.cheatsheet.authBannerDismissed = true;
+                    root.dismissGoogleBanner();
                     return true;
                 } else if (event.key === Qt.Key_R) {
                     CalendarService.startGoogleReauth();
@@ -328,7 +352,7 @@ ApplicationWindow {
                     id: timetableViewSwitch
                     anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter
-                    sessionMode: root.sessionMode
+                    mode: root.requestedMode
                     showShortcutHints: root.hintsVisible
                     enabled: !root.settingsOpen
                     animateIn: !root.settingsOpen
@@ -353,7 +377,7 @@ ApplicationWindow {
                     buttonRadius: Appearance.rounding.full
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    onClicked: Qt.quit()
+                    onClicked: root.requestQuit()
 
                     contentItem: TaskShortcutContent {
                         symbol: "close"
@@ -370,7 +394,7 @@ ApplicationWindow {
                 }
             }
 
-            // Main Calendar plate (exact match to CheatsheetTimetable surface).
+            // The timeline and the month provide their own pane geometry.
             Item {
                 id: calendarPlate
                 Layout.fillWidth: true
@@ -378,6 +402,7 @@ ApplicationWindow {
 
                 Rectangle {
                     anchors.fill: parent
+                    visible: root.activeMode === "month"
                     color: Appearance.colors.colSurfaceContainer
                     radius: Appearance.rounding.large
                 }
@@ -443,7 +468,7 @@ ApplicationWindow {
                             colBackground: "transparent"
                             colBackgroundHover: Appearance.colors.colErrorContainerHover
                             colRipple: Appearance.colors.colOnErrorContainer
-                            onClicked: Persistent.states.cheatsheet.authBannerDismissed = true
+                            onClicked: root.dismissGoogleBanner()
 
                             contentItem: TaskShortcutContent {
                                 id: dismissShortcutContent
@@ -498,10 +523,8 @@ ApplicationWindow {
                     anchors.bottom: parent.bottom
                     anchors.left: parent.left
                     anchors.right: parent.right
-                    anchors.leftMargin: root.activeMode === "month" ? 16 : 0
-                    anchors.rightMargin: root.activeMode === "month" ? 16 : 0
-                    anchors.bottomMargin: root.activeMode === "month" ? 16 : 0
-                    anchors.topMargin: root.activeMode === "month" ? (authBanner.visible ? 8 : 16) : 0
+                    anchors.margins: root.contentInset
+                    anchors.topMargin: authBanner.visible ? root.contentInset / 2 : root.contentInset
                     opacity: viewHost.switchProgress * (1 - settingsHost.progress)
                     enabled: !root.settingsOpen
 
@@ -518,7 +541,6 @@ ApplicationWindow {
                         asynchronous: false
                         onLoaded: root.handleViewLoaded()
                         sourceComponent: WeekView {
-                            incubateAsync: false
                             maxHeight: calendarPlate.height
                             maxContentWidth: calendarPlate.width
                             sportsEnabled: root.sportsReady

@@ -1,6 +1,6 @@
 # Calendar — Standalone Shell App
 
-Standalone Calendar app ported from the shell's Cheatsheet Timetable tab to the isolated `apps/` runtime. It preserves the exact Material 3 Expressive design, views (Day, 3-day, Week, Month), event sidebar, pickers, animations, keyboard shortcuts, and in-app settings, while running in its own `qs -p` process so closing the window returns **100% of its memory** to the OS.
+Calendar runs in its own Quickshell process. Three-day and week views share a Material 3 Expressive timeline. The month view and the event sidebar use the existing calendar components. Legacy requests for Day open the three-day view.
 
 ## How it runs
 
@@ -30,11 +30,19 @@ Because Quickshell treats `apps/` as the `qs` root for `qs -p apps/calendar.qml`
 | File | Role |
 |---|---|
 | `apps/calendar.qml` | Entrypoint `ApplicationWindow`, IPC handler (`calendar`), top bar (`TimetableViewSwitch` + `AppSettingsButton`), `AppSettingsHost`, Google reauth banner, and depth-animated view switcher. |
-| `apps/calendar/*.qml`, `*.js` | Full Calendar UI ported verbatim from `modules/ii/cheatsheet/timetable/`: `WeekView`, `MonthView`, `EventSidebar`, `MonthDayCell`, `MonthUpcomingPanel`, `DatePickerPopup`, `TimePickerPopup`, `TimetableViewSwitch`, `TimetableHeader`, `TimetableGesture*`, `EventBlock`, `DayBriefingCard`, `EventNotesStore`, etc. |
+| `apps/calendar/*.qml`, `*.js` | `WeekView` hosts navigation and the editor. `TimetableGrid` owns the pointer, hit testing and overlays. `EventTimeline.js` projects occurrences into day segments and lays out overlaps; `EventBlock` renders a segment. |
 | `apps/calendar/settings/TimetableSettings.qml`, `TimetableStatusCard.qml` | In-app settings sheet (display, notifications, Google colors, ICS/Outlook sources, `khal` setup guide). Mutations persist through the shell via `Config.setShellOption(...)` → `qs -c ii ipc call calendar setConfig`. |
 | `apps/services/CalendarService.qml` | Lazy standalone `CalendarService` (`khal` + `ics.py` + `vdirsyncer`). Stays completely dormant until `activate()` is called by `apps/calendar.qml` so other apps in `apps/` (such as `email.qml`) pay **0 RAM / 0 processes**; notifies `qs -c ii ipc call calendar reload` after edits. |
-| `apps/modules/common/Persistent.qml` | Slim persistence stand-in storing Calendar UI state (`timetableView`, `timetableShowUpcoming`, `timetableMonthDensity`, `timetableCollapseRecurring`, `timetableSlotHeight`, etc.) in `~/.local/state/quickshell/user/apps/calendar.json` without touching the shell's `states.json`. |
+| `apps/modules/common/Persistent.qml` | Stores the selected view and timeline zoom in `~/.local/state/quickshell/user/apps/calendar.json` without touching the shell's `states.json`. |
 | `apps/services/{DateTime,Todo,RemindersService,Holidays,GoogleCalendarService,AtAGlanceService,BirthdaysService,PhoneContactsService,Weather,AlarmService,TimerService,NotesService,Ai,SportsService,CalendarIcsFileImport,CalendarSubscriptions,Outlook*}.qml` | Slim file-backed or IPC-bridged stand-ins with zero background daemons or shell-service fan-out. |
+
+### Timeline data and verification
+
+The local ICS collection and UID identify an event. Recurring instances carry their original recurrence ID even after rescheduling. Timed and all-day occurrences have an exclusive end. The timeline slices them at display boundaries, while the existing month and editor read a compatible per-day index. Local writes go through the serialized ICS bridge. The grid reconciles each change against the refreshed index and reports a failed write.
+
+The ICS bridge accepts and returns optional `links` in event details. Each link has a `type` and an `id`, for example `{"type":"task","id":"task-123"}`. Links are stored in `X-II-RELATED-ITEMS` and survive local edits. Provider round-tripping of custom ICS properties depends on the provider.
+
+Run `bash tests/calendarSandbox/run.sh` from the shell repository directory to test the real QML window offscreen with temporary state and a temporary khal calendar. The probe uses Qt mouse events in light and dark translucent themes. Run `node --test tests/calendar_timeline.test.cjs` for projection and gesture math.
 
 ### Shared state with the shell
 
@@ -62,7 +70,6 @@ Measured via `/proc/<pid>/smaps_rollup` and `pgrep -P <pid>` in a floating `1728
 |---|---|---|---|---|
 | Initial (Month view) | 168.1 MB | 115.7 MB | 306.5 MB | 0 steady (1 transient `khal`/`vdirsyncer` during sync) |
 | After IPC `open week` | 208.6 MB | 155.7 MB | 349.0 MB | 0 |
-| After IPC `open day` | 209.4 MB | 156.4 MB | 349.7 MB | 0 |
 | After IPC `openDate 2026-12-25` | 223.8 MB | 168.1 MB | 375.5 MB | 0 steady (1 transient during range fetch) |
 | After closing / IPC `quit` | **0 MB in shell** | **0 MB** | — | **0** |
 

@@ -48,13 +48,38 @@ Singleton {
     property bool khalAvailable: false
     // What khal lists. `events` is these merged with the phone's calendar (ii tools),
     // without the copies both sources have (see "Phone calendar" below).
-    property var khalEvents: []
+    property var khalOccurrences: []
+    property int writeRevision: 0
+    property int snapshotRevision: 0
+    signal occurrenceSnapshotFailed(int revision, string error)
+    readonly property var timelineEvents: root._dedupe(root.khalOccurrences, root.phoneEvents).events
+        .concat(root.optimisticEvents.filter(event => !root.khalOccurrences.some(saved => saved.uid === event.uid)))
+
+    // Keep the existing per-day DTO for the month and rail consumers.
+    readonly property var khalEvents: {
+        const events = [];
+        for (const event of root.khalOccurrences) {
+            let date = root._startOfDay(event.startDate < root.rangeStart ? root.rangeStart : event.startDate);
+            const endDate = event.endDate;
+            while (date <= root.rangeEnd && (date < endDate || root.dayKey(date) === root.dayKey(event.startDate))) {
+                const tomorrow = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
+                const lastMinute = new Date(tomorrow.getTime() - 60000);
+                events.push(Object.assign({}, event, {
+                    startDate: event.startDate > date ? event.startDate : date,
+                    endDate: endDate >= tomorrow ? lastMinute : endDate,
+                    spanStart: event.startDate, spanEnd: event.endDate
+                }));
+                date = tomorrow;
+            }
+        }
+        return events;
+    }
     readonly property var _merged: root._dedupe(root.khalEvents, root.phoneEvents)
     readonly property var events: root._merged.events
     /// Something gives events: khal, or the phone over ii link.
     readonly property bool eventsAvailable: root.khalAvailable || root.phoneCalendarActive
     /// Somewhere a new event can go: khal, or a phone calendar open for writing.
-    readonly property bool canCreate: root.khalAvailable || root.phoneCalendars.some(calendar => calendar.readOnly !== true)
+    readonly property bool canCreate: root.calendars.some(calendar => calendar.readOnly !== true)
     // New events are rendered from this local projection before khal finishes
     // indexing their ICS file. The canonical event replaces it on the next
     // successful list response, keyed by the UID generated here.
@@ -75,6 +100,10 @@ Singleton {
     property string defaultCalendar: ""
     property list<var> calendarRequestQueue: []
     property var calendarCurrentRequest: null
+    readonly property var mutationOperations: ["save", "deleteSeries", "deleteOccurrence", "overrideOccurrence",
+        "splitSeries", "truncateSeries", "setCalendarColor", "importIcs"]
+    readonly property bool mutationsBusy: root.mutationOperations.includes(root.calendarCurrentRequest?.payload?.op)
+        || root.calendarRequestQueue.some(request => root.mutationOperations.includes(request.payload.op))
     property var eventDetailsByUid: ({})
     property var eventDetailsFetchedAt: ({})
     readonly property int maximumEventDetailsEntries: 8
@@ -96,7 +125,7 @@ Singleton {
         if (!calendar)
             return false;
         root.defaultCalendar = String(calendar.name);
-        if (persist && Config.ready && Config.options.calendar.timetable.defaultCalendar !== root.defaultCalendar)
+        if (persist && Config.ready && Config.options?.calendar?.timetable?.defaultCalendar !== root.defaultCalendar)
             Config.setShellOption("calendar.timetable.defaultCalendar", root.defaultCalendar);
         return true;
     }
@@ -308,7 +337,7 @@ Singleton {
 
     property date rangeStart: root.monthWindowStart(-3)
     property date rangeEnd: root.monthWindowEnd(3)
-    readonly property bool loading: getEventsProcess.running
+    readonly property bool loading: getEventsProcess.running ?? false
 
     // Set when a reload is requested while a fetch is already in flight.
     property bool eventsReloadQueued: false
@@ -323,7 +352,10 @@ Singleton {
             root.eventsReloadQueued = true;
             return;
         }
-        getEventsProcess.command = ["khal", "list", "--json", "title", "--json", "start-date", "--json", "start-time", "--json", "end-time", "--json", "description", "--json", "calendar", "--json", "uid", "--json", "url", "--json", "location", "--json", "categories", "--json", "repeat-symbol", "--json", "status", "--json", "organizer", "--json", "all-day", "--json", "calendar-color", Qt.formatDate(root.rangeStart, "dd/MM/yyyy"), Qt.formatDate(root.rangeEnd, "dd/MM/yyyy")];
+        const end = new Date(root.rangeEnd.getFullYear(), root.rangeEnd.getMonth(), root.rangeEnd.getDate() + 1);
+        getEventsProcess.revision = root.writeRevision;
+        getEventsProcess.command = ["python3", root.icsHelperPath, "--range",
+            root.dayKey(root.rangeStart), root.dayKey(end)];
         getEventsProcess.running = true;
     }
 
@@ -369,8 +401,8 @@ Singleton {
     function isAllDayEvent(event) {
         if (!event || !event.startDate || !event.endDate)
             return false;
-        if (event.allDay === true)
-            return true;
+        if (typeof event.allDay === "boolean")
+            return event.allDay;
         if (event.startDate.getHours() !== 0 || event.startDate.getMinutes() !== 0)
             return false;
         const endHours = event.endDate.getHours();
@@ -417,84 +449,37 @@ Singleton {
     Process {
         id: getEventsProcess
         running: false
-        stdout: StdioCollector {
-
-            onStreamFinished: {
-                root.colorCounter = 0;  // Reset color counter for each reload
-                let events = [];
-                let lines = this.text.split('\n');
-                for (let line of lines) {
-                    line = line.trim();
-                    if (!line || line === "[]")
-                        continue;
-                    let dayEvents;
-                    try {
-                        dayEvents = JSON.parse(line);
-                    } catch (error) {
-                        console.warn("[CalendarService] Ignoring invalid khal JSON:", error.message);
-                        continue;
-                    }
-                    for (let event of dayEvents) {
-                        if (!event['start-date'])
-                            continue;
-                        let startDateParts = event['start-date'].split('/');
-                        let startTimeParts = event['start-time'] ? event['start-time'].split(':').map(Number) : [0, 0];
-
-                        let endTimeParts = event['end-time'] ? event['end-time'].split(':').map(Number) : [23, 59]; // event is the whole day if start and end time are not set
-
-                        let startDate = new Date(parseInt(startDateParts[2]), parseInt(startDateParts[1]) - 1, parseInt(startDateParts[0]), parseInt(startTimeParts[0]), parseInt(startTimeParts[1]));
-
-                        let endDate = new Date(parseInt(startDateParts[2]), parseInt(startDateParts[1]) - 1, parseInt(startDateParts[0]), parseInt(endTimeParts[0]), parseInt(endTimeParts[1]));
-
-                        const rawCategories = event['categories'];
-                        const categoryValues = Array.isArray(rawCategories)
-                            ? rawCategories
-                            : (rawCategories ? String(rawCategories).split(',') : []);
-                        const categories = [];
-                        let colorToken = "";
-                        for (let value of categoryValues) {
-                            const category = String(value).trim();
-                            if (!category)
-                                continue;
-                            if (category.startsWith("ii/color=")) {
-                                colorToken = category.substring("ii/color=".length);
-                                continue;
-                            }
-                            if (!categories.includes(category))
-                                categories.push(category);
-                        }
-
-                        // The existing chip renderer still consumes a QColor.
-                        // Phase 2 switches this fallback to the token palette;
-                        // retain it here while keeping the token lossless.
-                        let eventColor = root.getNextEventColor();
-
-                        events.push({
-                            "content": event['title'],
-                            "startDate": startDate,
-                            "endDate": endDate,
-                            "color": eventColor,
-                            "description": event['description'] ?? "",
-                            "calendar": event['calendar'] || '',
-                            "readOnly": root.isCalendarReadOnly(event['calendar']),
-                            "uid": event['uid'] || '',
-                            "url": event['url'] ?? "",
-                            "location": event['location'] ?? "",
-                            "categories": categories,
-                            "colorToken": colorToken,
-                            "repeatSymbol": event['repeat-symbol'] ?? "",
-                            "status": event['status'] ?? "CONFIRMED",
-                            "organizer": event['organizer'] ?? "",
-                            "allDay": event['all-day'] === true || String(event['all-day']).toLowerCase() === "true",
-                            "calendarColor": event['calendar-color'] ?? ""
-                        });
-                    }
-                }
-                root.khalEvents = events;
-                root.optimisticEvents = root.optimisticEvents.filter(optimistic => !events.some(saved => String(saved?.uid ?? "") === String(optimistic?.uid ?? "")));
+        property int revision: 0
+        stdout: StdioCollector {}
+        onExited: exitCode => {
+            try {
+                const reply = JSON.parse(stdout.text);
+                if (exitCode !== 0 || !reply.ok)
+                    throw new Error(reply.error || Translation.tr("Could not load calendar events."));
+                root.colorCounter = 0;
+                root.khalOccurrences = reply.events.map(event => {
+                    const rawCategories = Array.isArray(event.categories)
+                        ? event.categories : String(event.categories ?? "").split(",");
+                    const categories = rawCategories.map(value => String(value).trim()).filter(Boolean);
+                    const color = categories.find(value => value.startsWith("ii/color=")) ?? "";
+                    return Object.assign({}, event, {
+                        content: String(event.summary ?? ""),
+                        status: event.status || "CONFIRMED",
+                        startDate: event.allDay ? root.localDateFromIso(event.start) : new Date(event.start),
+                        endDate: event.allDay ? root.localDateFromIso(event.end) : new Date(event.end),
+                        categories: [...new Set(categories.filter(value => !value.startsWith("ii/color=")))],
+                        colorToken: color.slice("ii/color=".length),
+                        color: root.getNextEventColor(),
+                        source: "ics"
+                    });
+                });
+                root.optimisticEvents = root.optimisticEvents.filter(event =>
+                    !root.khalOccurrences.some(saved => saved.uid === event.uid));
+                root.snapshotRevision = revision;
+            } catch (error) {
+                console.warn("[CalendarService] Calendar snapshot failed:", error.message);
+                root.occurrenceSnapshotFailed(revision, error.message);
             }
-        }
-        onExited: {
             if (root.eventsReloadQueued) {
                 root.eventsReloadQueued = false;
                 rangeDebounceTimer.restart();
@@ -590,10 +575,6 @@ Singleton {
             root.lastCalendarSyncStatus = reply?.skipped
                 ? Translation.tr("Saved locally.")
                 : Translation.tr("Calendar synchronized.");
-            if (!reply?.skipped) {
-                root.googleAuthRequired = false;
-                root.googleSyncSucceeded();
-            }
         } else {
             root.lastCalendarSyncError = String(reply?.error ?? Translation.tr("Could not synchronize calendar."));
             root.lastCalendarSyncStatus = "";
@@ -690,7 +671,6 @@ Singleton {
 
     function finishCalendarRequest(reply) {
         const current = root.calendarCurrentRequest;
-        root.calendarCurrentRequest = null;
         if (!reply || !reply.ok) {
             console.warn("[CalendarService] Calendar request failed:", String(reply?.error ?? "No response from calendar helper."));
         } else if (current?.payload?.op === "read" && reply?.event?.uid) {
@@ -700,12 +680,11 @@ Singleton {
             const nextFetchedAt = Object.assign({}, root.eventDetailsFetchedAt);
             nextFetchedAt[uid] = Date.now();
             root.pruneEventDetails(nextDetails, nextFetchedAt);
-        } else if ([
-            "save", "deleteSeries", "deleteOccurrence", "overrideOccurrence",
-            "splitSeries", "truncateSeries", "setCalendarColor", "importIcs"
-        ].includes(String(current?.payload?.op ?? ""))) {
+        } else if (root.mutationOperations.includes(current?.payload?.op)) {
             root.eventDetailsByUid = ({});
             root.eventDetailsFetchedAt = ({});
+            root.writeRevision++;
+            reply.revision = root.writeRevision;
             root.requestCalendarSync(String(current?.payload?.calendar ?? ""));
             root.loadEvents();
             if (current?.payload?.op === "setCalendarColor")
@@ -713,6 +692,7 @@ Singleton {
         }
         if (typeof current?.callback === "function")
             current.callback(reply);
+        root.calendarCurrentRequest = null;
         Qt.callLater(root.startNextCalendarRequest);
     }
 
@@ -730,14 +710,14 @@ Singleton {
     }
 
     property string khalDefaultCalendar: ""
-    readonly property string persistedDefaultCalendar: Config.ready ? String(Config.options.calendar.timetable.defaultCalendar ?? "") : ""
+    readonly property string persistedDefaultCalendar: Config.ready ? String(Config.options?.calendar?.timetable?.defaultCalendar ?? "") : ""
     onPersistedDefaultCalendarChanged: root.ensureDefaultCalendar()
 
     // The persisted choice, then khal's own default, then the first writable calendar:
     // khal's, else the phone's primary account calendar (one that syncs somewhere, not
     // the phone-only "My calendar"). A choice that is gone for now (phone away) is kept.
     function ensureDefaultCalendar() {
-        const persisted = String(Config.options.calendar.timetable.defaultCalendar ?? "").trim();
+        const persisted = String(Config.options?.calendar?.timetable?.defaultCalendar ?? "").trim();
         if (root.setDefaultCalendar(persisted, false) || root.setDefaultCalendar(root.khalDefaultCalendar, false))
             return;
         if (root.writableCalendar(root.defaultCalendar))
@@ -792,12 +772,18 @@ Singleton {
         if (!date)
             return "";
         const normalizedTime = String(time || "00:00").length === 5 ? String(time) + ":00" : String(time);
+        if (/^24:00(?::00)?$/.test(normalizedTime)) {
+            const tomorrow = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
+            return Qt.formatDate(tomorrow, "yyyy-MM-dd") + "T00:00:00";
+        }
         return Qt.formatDate(date, "yyyy-MM-dd") + "T" + normalizedTime;
     }
 
     function recurrenceIdForEvent(event) {
         if (!event?.startDate)
             return "";
+        if (event.recurrenceId)
+            return event.recurrenceId;
         if (root.isAllDayEvent(event))
             return Qt.formatDate(event.startDate, "yyyy-MM-dd");
         return root.localIso(event.startDate, Qt.formatTime(event.startDate, "hh:mm:ss"));
@@ -825,7 +811,7 @@ Singleton {
         console.warn("[CalendarService] Refusing to delete an event by summary:", String(title ?? ""));
     }
 
-    function readEvent(uid, callback) {
+    function readEvent(uid, callback, calendar = "") {
         if (!uid)
             return;
         if (root.isPhoneUid(uid)) {
@@ -834,14 +820,14 @@ Singleton {
                 Qt.callLater(() => callback(reply));
             return;
         }
-        root.enqueueCalendarRequest({ op: "read", uid: String(uid) }, callback);
+        root.enqueueCalendarRequest({ op: "read", uid: String(uid), calendar: calendar }, callback);
     }
 
     function eventDetailsForUid(uid) {
         return root.eventDetailsByUid[String(uid ?? "")] ?? null;
     }
 
-    function expandEvent(uid, from, to, callback) {
+    function expandEvent(uid, from, to, callback, calendar = "") {
         if (!uid || !from || !to)
             return;
         if (root.isPhoneUid(uid)) {
@@ -856,32 +842,40 @@ Singleton {
         root.enqueueCalendarRequest({
             op: "expand",
             uid: String(uid),
+            calendar: calendar,
             from: format(from),
             to: format(to)
         }, callback);
     }
 
-    function saveEventFields(event, fields, scope = "all") {
-        if (!event?.uid)
+    function saveEventFields(event, fields, scope = "all", callback = null) {
+        if (!event?.uid || event.readOnly === true) {
+            callback?.({ ok: false, error: Translation.tr("This calendar is read-only.") });
             return;
+        }
         if (event.source === "phone") {
-            root.phoneEdit({ op: "update", event: event.phoneEvent, begin: event.phoneBegin, scope: scope, fields: root.phoneFields(fields) });
+            root.phoneEdit({ op: "update", event: event.phoneEvent, begin: event.phoneBegin, scope: scope, fields: root.phoneFields(fields) }, callback);
             return;
         }
         const payload = { uid: String(event.uid) };
         for (const key in fields)
-            payload[key] = fields[key];
+            if (key !== "_timingDelta")
+                payload[key] = fields[key];
         const recurrenceId = fields.recurrenceId || root.recurrenceIdForEvent(event);
         const request = scope === "this"
             ? { op: "overrideOccurrence", uid: String(event.uid), calendar: event.calendar ?? "", recurrenceId: recurrenceId, fields: payload }
             : scope === "future"
                 ? { op: "splitSeries", uid: String(event.uid), calendar: event.calendar ?? "", recurrenceId: recurrenceId, fields: payload }
-                : { op: "save", calendar: event.calendar ?? "", event: payload };
-        root.enqueueCalendarRequest(request);
+                : { op: "save", calendar: event.calendar ?? "", sourceCalendar: event.calendar ?? "", event: payload, timingDelta: fields._timingDelta };
+        root.enqueueCalendarRequest(request, callback);
     }
 
     function createEventFields(calendar, fields, callback = null) {
         const target = String(calendar || root.defaultCalendar).trim();
+        if (!root.writableCalendar(target)) {
+            callback?.({ ok: false, error: Translation.tr("This calendar is read-only.") });
+            return false;
+        }
         const payload = Object.assign({}, fields);
         payload.uid = root.newEventUid();
         root.setDefaultCalendar(target);
@@ -920,11 +914,13 @@ Singleton {
         root.enqueueCalendarRequest({ op: "setCalendarColor", calendar: String(calendar), color: String(color ?? "") });
     }
 
-    function deleteEventWithScope(event, scope = "all") {
-        if (!event?.uid)
+    function deleteEventWithScope(event, scope = "all", callback = null) {
+        if (!event?.uid || event.readOnly === true) {
+            callback?.({ ok: false, error: Translation.tr("This calendar is read-only.") });
             return;
+        }
         if (event.source === "phone") {
-            root.phoneEdit({ op: "delete", event: event.phoneEvent, begin: event.phoneBegin, scope: scope });
+            root.phoneEdit({ op: "delete", event: event.phoneEvent, begin: event.phoneBegin, scope: scope }, callback);
             return;
         }
         const recurrenceId = root.recurrenceIdForEvent(event);
@@ -933,7 +929,7 @@ Singleton {
             : scope === "future"
                 ? { op: "truncateSeries", uid: String(event.uid), calendar: event.calendar ?? "", recurrenceId: recurrenceId }
                 : { op: "deleteSeries", uid: String(event.uid), calendar: event.calendar ?? "" };
-        root.enqueueCalendarRequest(request);
+        root.enqueueCalendarRequest(request, callback);
     }
 
     /**

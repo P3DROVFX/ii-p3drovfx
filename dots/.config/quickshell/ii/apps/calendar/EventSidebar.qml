@@ -146,6 +146,7 @@ Item {
     property bool formAllDay: false
     property string createKind: "event"
 
+    onFormAllDayChanged: root.emitCreateSpan()
     onFormDateChanged: root.emitCreateSpan()
     onFormStartMinutesChanged: root.emitCreateSpan()
     onFormEndMinutesChanged: root.emitCreateSpan()
@@ -262,7 +263,7 @@ Item {
                     return;
                 root.eventDetails = reply.event;
                 root.loadUpcomingOccurrences(eventData);
-            });
+            }, eventData.calendar ?? "");
         }
         root.setMode("details");
     }
@@ -276,7 +277,7 @@ Item {
             if (!reply?.ok || root.event !== eventData)
                 return;
             root.upcomingOccurrences = (reply.occurrences ?? []).slice(0, 5);
-        });
+        }, eventData.calendar ?? "");
     }
 
     function localCalendarDate(value) {
@@ -444,13 +445,14 @@ Item {
         root.formRepeatByDay = [];
         root.formAlarms = [];
         root.setMode("create");
+        root.emitCreateSpan();
         titleInput.forceActiveFocus();
     }
 
     /** Mirrors the editor's span into the grid while a new event is being built. */
     function emitCreateSpan() {
         if (root.mode === "create" && root.createKind === "event")
-            root.createSpanChanged(root.formDate, root.formStartMinutes, root.formEndMinutes);
+            root.createSpanChanged(root.formDate, root.formAllDay ? -1 : root.formStartMinutes, root.formAllDay ? -1 : root.formEndMinutes);
     }
 
     /** Takes a span set by dragging the grid's draft; the title and the rest stay. */
@@ -486,7 +488,7 @@ Item {
         root.formRepeatByDay = root.eventDetails?.recurrence?.byDay ?? [];
         root.formAlarms = (root.eventDetails?.alarms ?? []).map(alarm => String(alarm.minutesBefore));
         CalendarService.readEvent(eventData.uid, reply => {
-            if (!reply?.ok) return;
+            if (!reply?.ok || root.event !== eventData || root.mode !== "edit") return;
             root.eventDetails = reply.event;
             root.formRepeat = reply.event.recurrence?.freq ?? "";
             root.formRepeatUntil = reply.event.recurrence?.until ?? "";
@@ -494,7 +496,7 @@ Item {
             root.formColorToken = reply.event.color ?? "";
             root.formCategories = reply.event.categories ?? [];
             root.formAlarms = (reply.event.alarms ?? []).map(alarm => String(alarm.minutesBefore));
-        });
+        }, eventData.calendar ?? "");
         root.setMode("edit");
     }
 
