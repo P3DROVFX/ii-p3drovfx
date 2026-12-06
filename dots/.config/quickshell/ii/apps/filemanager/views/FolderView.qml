@@ -74,26 +74,32 @@ FocusScope {
         }
     }
 
-    // One lightweight inotify watch for the currently visible real folder (0 idle watches when closed/virtual).
-    readonly property string _watchTarget: (root.visible && root.canWrite && root.loc.startsWith("/")) ? root.loc : ""
-    on_WatchTargetChanged: {
+    // One lightweight inotify watch for the currently visible real folder or Trash (0 idle watches when closed/virtual).
+    readonly property string _watchTarget: root.visible
+        ? (root.isTrash ? "trash" : ((root.canWrite && root.loc.startsWith("/")) ? root.loc : ""))
+        : ""
+    property bool _watchReloadPending: false
+    property bool _watchFellBack: false
+
+    function _stopWatcher(): void {
+        watchRestartTimer.stop();
         if (dirWatchProc.running) {
             try { dirWatchProc.write("stop\n"); } catch (e) {}
             dirWatchProc.running = false;
         }
+    }
+
+    on_WatchTargetChanged: {
+        root._watchReloadPending = false;
+        root._watchFellBack = false;
+        root._stopWatcher();
         if (root._watchTarget.length > 0)
             watchRestartTimer.restart();
-        else
-            watchRestartTimer.stop();
     }
     Component.onDestruction: {
-        watchRestartTimer.stop();
+        root._stopWatcher();
         FileManagerService.cancelPendingThumbs();
         root.rawItems = [];
-        if (dirWatchProc.running) {
-            try { dirWatchProc.write("stop\n"); } catch (e) {}
-            dirWatchProc.running = false;
-        }
     }
 
     Timer {
@@ -101,25 +107,42 @@ FocusScope {
         interval: 180
         repeat: false
         onTriggered: {
-            if (root._watchTarget.length === 0)
+            if (root._watchTarget.length === 0 || dirWatchProc.running)
                 return;
-            const bin = FileManagerService.cppAvailable
-                ? [FileManagerService.cppHelperPath, "watch", "--path", root._watchTarget]
-                : ["python3", "-u", FileManagerService.pyHelperPath, "watch", "--path", root._watchTarget];
-            dirWatchProc.command = bin;
+            const useCpp = FileManagerService.helperReady && !root._watchFellBack;
+            dirWatchProc._usedCpp = useCpp;
+            dirWatchProc._target = root._watchTarget;
+            dirWatchProc.command = useCpp
+                ? [FileManagerService.helperBinPath, "watch", "--path", root._watchTarget]
+                : ["python3", "-u", FileManagerService.helperPyPath, "watch", "--path", root._watchTarget];
             dirWatchProc.running = true;
         }
     }
 
     Process {
         id: dirWatchProc
+        property bool _usedCpp: false
+        property string _target: ""
         stdinEnabled: true
         stdout: SplitParser {
             onRead: line => {
                 if (!line || line.indexOf("\"changed\"") < 0)
                     return;
-                if (root._watchTarget.length > 0 && !root.loading)
+                if (root._watchTarget.length === 0 || dirWatchProc._target !== root._watchTarget)
+                    return;
+                if (root.isTrash)
+                    root.trashMutated();
+                if (root.loading)
+                    root._watchReloadPending = true;
+                else
                     root.reload(true);
+            }
+        }
+        onExited: (exitCode, exitStatus) => {
+            if (dirWatchProc._usedCpp && exitCode !== 0 && !root._watchFellBack
+                    && root._watchTarget.length > 0 && dirWatchProc._target === root._watchTarget) {
+                root._watchFellBack = true;
+                watchRestartTimer.restart();
             }
         }
     }
@@ -173,6 +196,11 @@ FocusScope {
         } else {
             loadingDelayTimer.stop();
             root.showLoadingIndicator = false;
+            if (root._watchReloadPending) {
+                root._watchReloadPending = false;
+                if (root._watchTarget.length > 0)
+                    root.reload(true);
+            }
         }
     }
 
@@ -306,7 +334,13 @@ FocusScope {
         const target = root.loc;
         const q = root.searchQuery;
         const hidden = root.store?.showHidden ?? false;
-        const isSearch = q.length > 0 && root.canWrite;
+        // Derive writability directly from `target`: inside `onLocChanged`, the
+        // `root.canWrite` / `root.isVirtual` bindings may not have re-evaluated yet
+        // (e.g. navigating Back from `trash` to a real folder would otherwise see
+        // `canWrite === false` and leave the folder empty).
+        const writable = target.length > 0 && !(root.store ? root.store.isVirtual(target) : false);
+        const isSearch = q.length > 0 && writable;
+        root.loadError = "";
         root.loading = true;
         if (!keepScroll && !isSearch)
             root.rawItems = [];
@@ -412,7 +446,7 @@ FocusScope {
             if (keepScroll) root._restoreScroll(savedY);
             return;
         }
-        if (!root.canWrite) {
+        if (!writable) {
             root.loading = false;
             root.rawItems = [];
             return;
@@ -490,10 +524,11 @@ FocusScope {
     onSearchQueryChanged: {
         const q = root.searchQuery;
         const hidden = root.store?.showHidden ?? false;
+        const writable = root.loc.length > 0 && !(root.store ? root.store.isVirtual(root.loc) : false);
         if (q.length === 0) {
             searchDebounce.stop();
             FileManagerService.cancelSearch();
-            if (root.canWrite && root._dirItemsLoc === root.loc && root._dirItemsHidden === hidden) {
+            if (writable && root._dirItemsLoc === root.loc && root._dirItemsHidden === hidden) {
                 ++root._loadToken;
                 root.loading = false;
                 root.rawItems = root._dirItemsCache;
@@ -502,7 +537,7 @@ FocusScope {
             root.reload();
             return;
         }
-        if (root.canWrite && root._dirItemsLoc === root.loc && root._dirItemsCache.length > 0) {
+        if (writable && root._dirItemsLoc === root.loc && root._dirItemsCache.length > 0) {
             const ql = q.toLowerCase();
             const instant = [];
             const src = root._dirItemsCache;
@@ -537,6 +572,8 @@ FocusScope {
     }
     Component.onCompleted: {
         root.reload();
+        if (root._watchTarget.length > 0 && !dirWatchProc.running)
+            watchRestartTimer.restart();
         if (root.active) {
             Qt.callLater(() => {
                 if (root.active && !root.renamingPath)
@@ -860,7 +897,8 @@ FocusScope {
             if (res && res.ok) {
                 root.store.recordTrash(list);
                 root.store.setSel([], "", root.paneIndex);
-                root.reload();
+                root.reload(true);
+                FileManagerService.directoryMutated("trash");
                 root.trashMutated();
                 root.store.showToast(
                     Translation.tr("%1 %2 moved to trash").arg(list.length).arg(list.length === 1 ? Translation.tr("item") : Translation.tr("items")),
@@ -1188,8 +1226,11 @@ FocusScope {
             return;
         }
 
+        const keyCode = (event.text && event.text.length === 1) ? event.text.charCodeAt(0) : 0;
         if (!ctrl && !alt && !meta &&
-            event.text && event.text.length === 1 && event.text.charCodeAt(0) > 32) {
+            event.key !== Qt.Key_Delete && event.key !== Qt.Key_Backspace &&
+            event.key !== Qt.Key_Escape && event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter &&
+            keyCode > 32 && keyCode !== 127) {
             if (root.store?.searchOnType) {
                 root.store.typeToSearchRequested(event.text);
             } else {

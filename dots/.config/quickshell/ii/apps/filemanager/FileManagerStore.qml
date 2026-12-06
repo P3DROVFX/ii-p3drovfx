@@ -402,7 +402,7 @@ QtObject {
 
     function _makePane(loc: string): var {
         const target = String(loc ?? "").trim() || "home";
-        return {
+        const base = {
             id: store._newId("p"),
             history: [target],
             idx: 0,
@@ -410,13 +410,14 @@ QtObject {
             anchor: "",
             view: store.defaultView,
             tile: store.defaultTileSize,
-            sort: "name",
-            dir: 1,
+            sort: store.defaultSort || "name",
+            dir: store.defaultSortDir === -1 ? -1 : 1,
             filter: "all",
             query: "",
             renaming: "",
             scrollY: 0
         };
+        return Object.assign(base, store._folderPrefPatch(target));
     }
 
     function _makeTab(loc: string): var {
@@ -447,7 +448,7 @@ QtObject {
             if (!isFinite(idx))
                 idx = hist.length - 1;
             idx = Math.max(0, Math.min(Math.round(idx), hist.length - 1));
-            const t = store._makeTab(hist[0]);
+            const t = store._makeTab(hist[idx]);
             t.panes[0].history = hist;
             t.panes[0].idx = idx;
             out.push(t);
@@ -871,7 +872,10 @@ QtObject {
         store._updatePane(p => {
             if (p.idx <= 0)
                 return p;
-            return Object.assign({}, p, { idx: p.idx - 1, sel: [], query: "", renaming: "" });
+            const nextIdx = p.idx - 1;
+            const target = p.history[nextIdx] || "home";
+            const prefPatch = store._folderPrefPatch(target);
+            return Object.assign({}, p, prefPatch, { idx: nextIdx, sel: [], query: "", renaming: "" });
         }, paneIndex);
         store.navigationChanged();
     }
@@ -880,7 +884,10 @@ QtObject {
         store._updatePane(p => {
             if (p.idx >= p.history.length - 1)
                 return p;
-            return Object.assign({}, p, { idx: p.idx + 1, sel: [], query: "", renaming: "" });
+            const nextIdx = p.idx + 1;
+            const target = p.history[nextIdx] || "home";
+            const prefPatch = store._folderPrefPatch(target);
+            return Object.assign({}, p, prefPatch, { idx: nextIdx, sel: [], query: "", renaming: "" });
         }, paneIndex);
         store.navigationChanged();
     }
@@ -900,7 +907,8 @@ QtObject {
                 }
             }
             const nextHistory = p.history.slice(0, p.idx + 1).concat([parent]);
-            return Object.assign({}, p, {
+            const prefPatch = store._folderPrefPatch(parent);
+            return Object.assign({}, p, prefPatch, {
                 history: nextHistory,
                 idx: nextHistory.length - 1,
                 sel: store.isVirtual(cur) ? [] : [cur],
@@ -929,24 +937,9 @@ QtObject {
             return merged;
         }, paneIndex);
         let dirty = false;
-        if (patch && patch.view !== undefined) {
-            store.defaultView = patch.view;
-            dirty = true;
-        }
-        if (patch && patch.tile !== undefined) {
-            store.defaultTileSize = patch.tile;
-            dirty = true;
-        }
-        if (patch && patch.sort !== undefined) {
-            store.defaultSort = patch.sort;
-            dirty = true;
-        }
-        if (patch && patch.dir !== undefined) {
-            store.defaultSortDir = patch.dir;
-            dirty = true;
-        }
-        if (store.rememberFolderView && targetLoc && !store.isVirtual(targetLoc) && nextPaneState
-                && (patch.view !== undefined || patch.sort !== undefined || patch.dir !== undefined || patch.tile !== undefined)) {
+        const hasViewPatch = !!(patch && (patch.view !== undefined || patch.sort !== undefined || patch.dir !== undefined || patch.tile !== undefined));
+        const savePerFolder = store.rememberFolderView && targetLoc && !store.isVirtual(targetLoc) && nextPaneState && hasViewPatch;
+        if (savePerFolder) {
             const copy = Object.assign({}, store.folderPrefs ?? {});
             copy[targetLoc] = {
                 view: nextPaneState.view,
@@ -955,6 +948,16 @@ QtObject {
                 tile: nextPaneState.tile
             };
             store.folderPrefs = copy;
+            dirty = true;
+        } else if (hasViewPatch) {
+            if (patch.view !== undefined)
+                store.defaultView = patch.view;
+            if (patch.tile !== undefined)
+                store.defaultTileSize = patch.tile;
+            if (patch.sort !== undefined)
+                store.defaultSort = patch.sort;
+            if (patch.dir !== undefined)
+                store.defaultSortDir = patch.dir;
             dirty = true;
         }
         if (dirty)
@@ -1498,9 +1501,37 @@ QtObject {
                         store.tabs = restored;
                         store.activeTabId = restored[0].id;
                         store.navigationChanged();
+                        return;
                     }
                 }
             }
+        }
+
+        // Apply saved per-folder preferences to any already-mounted real folder panes (e.g. launched via II_FM_INITIAL_PATH).
+        if (store.rememberFolderView && (store.tabs ?? []).length > 0) {
+            const list = store.tabs;
+            let changed = false;
+            const nextTabs = [];
+            for (let i = 0; i < list.length; i++) {
+                const t = list[i];
+                const nextPanes = [];
+                for (let j = 0; j < (t.panes ?? []).length; j++) {
+                    const p = t.panes[j];
+                    const curLoc = (p.history && p.history.length > 0)
+                        ? p.history[Math.max(0, Math.min(p.idx ?? 0, p.history.length - 1))]
+                        : "home";
+                    const patch = store._folderPrefPatch(curLoc);
+                    if (Object.keys(patch).length > 0) {
+                        nextPanes.push(Object.assign({}, p, patch));
+                        changed = true;
+                    } else {
+                        nextPanes.push(p);
+                    }
+                }
+                nextTabs.push({ id: t.id, panes: nextPanes, active: t.active });
+            }
+            if (changed)
+                store.tabs = nextTabs;
         }
     }
 

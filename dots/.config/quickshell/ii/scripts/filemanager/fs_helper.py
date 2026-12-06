@@ -793,46 +793,162 @@ def trash_base() -> Path:
     return Path(xdg) / "Trash"
 
 
+_PSEUDO_FS_TYPES = frozenset({
+    "proc", "sysfs", "tmpfs", "devtmpfs", "devpts", "cgroup", "cgroup2",
+    "pstore", "bpf", "tracefs", "debugfs", "securityfs", "configfs",
+    "fusectl", "hugetlbfs", "mqueue", "ramfs", "autofs", "efivarfs",
+    "nsfs", "overlay", "squashfs", "fuse.portal", "fuse.gvfsd-fuse",
+    "fuse.doc", "rpc_pipefs",
+})
+
+
+def _unescape_mount_path(raw: str) -> str:
+    out: list[str] = []
+    i = 0
+    n = len(raw)
+    while i < n:
+        if raw[i] == "\\" and i + 3 < n and all("0" <= c <= "7" for c in raw[i + 1 : i + 4]):
+            out.append(chr(int(raw[i + 1 : i + 4], 8)))
+            i += 4
+        else:
+            out.append(raw[i])
+            i += 1
+    return "".join(out)
+
+
+def discover_trash_dirs() -> list[tuple[Path, str, bool]]:
+    """Return [(base_dir, mount_root, is_home), ...] for home and all mounted volume trashes."""
+    home_tr = trash_base()
+    out: list[tuple[Path, str, bool]] = [(home_tr, "", True)]
+    seen: set[str] = set()
+    try:
+        seen.add(os.path.realpath(str(home_tr)))
+    except OSError:
+        seen.add(str(home_tr))
+
+    uid_str = str(os.getuid())
+    try:
+        with open("/proc/self/mounts", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                parts = line.split()
+                if len(parts) < 3:
+                    continue
+                _, mp_raw, fs_type = parts[0], parts[1], parts[2]
+                if fs_type in _PSEUDO_FS_TYPES:
+                    continue
+                mp = _unescape_mount_path(mp_raw)
+                if not mp:
+                    continue
+                if len(mp) > 1:
+                    mp = mp.rstrip("/")
+                pref = "" if mp == "/" else mp
+                for cand_str in (f"{pref}/.Trash-{uid_str}", f"{pref}/.Trash/{uid_str}"):
+                    cand = Path(cand_str)
+                    try:
+                        st = os.lstat(cand)
+                    except OSError:
+                        continue
+                    if not stat.S_ISDIR(st.st_mode):
+                        continue
+                    if not ((cand / "info").is_dir() or (cand / "files").is_dir()):
+                        continue
+                    key = os.path.realpath(cand_str)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    out.append((cand, mp, False))
+    except OSError:
+        pass
+    return out
+
+
+def _resolve_trash_token(token: str, roots: list[tuple[Path, str, bool]]) -> tuple[tuple[Path, str, bool], str] | None:
+    if not roots:
+        return None
+    if "::" in token:
+        base_str, name = token.split("::", 1)
+        if not name or "/" in name or name in (".", ".."):
+            return None
+        for r in roots:
+            if str(r[0]) == base_str:
+                return (r, name)
+        return None
+    if not token or "/" in token or token in (".", ".."):
+        return None
+    return (roots[0], token)
+
+
+def _resolve_trash_orig_path(raw_orig: str, mount_root: str, is_home: bool) -> str:
+    orig = raw_orig.rstrip("\r\n")
+    if orig and not os.path.isabs(orig):
+        rel_base = str(Path.home()) if is_home else mount_root
+        orig = f"/{orig}" if rel_base == "/" else f"{rel_base}/{orig}"
+    if len(orig) > 1:
+        orig = orig.rstrip("/")
+    return orig
+
+
 def cmd_trash_list(_args: argparse.Namespace) -> int:
-    base = trash_base()
-    info_dir = base / "info"
-    files_dir = base / "files"
+    roots = discover_trash_dirs()
     items = []
-    if info_dir.is_dir():
-        for entry in info_dir.iterdir():
-            if not entry.name.endswith(".trashinfo"):
-                continue
-            trash_name = entry.name[:-10]
-            orig_path = ""
-            del_date = ""
-            try:
-                for line in entry.read_text(encoding="utf-8", errors="replace").splitlines():
-                    if line.startswith("Path="):
-                        orig_path = urllib.parse.unquote(line[5:])
-                    elif line.startswith("DeletionDate="):
-                        del_date = line[13:]
-            except OSError:
-                continue
-            file_p = files_dir / trash_name
-            try:
-                lst = os.lstat(file_p)
-            except OSError:
-                continue
-            is_dir = stat.S_ISDIR(lst.st_mode)
-            disp_name = os.path.basename(orig_path) if orig_path else trash_name
-            items.append({
-                "trashName": trash_name,
-                "path": str(file_p),
-                "name": disp_name,
-                "origPath": orig_path,
-                "origDir": os.path.dirname(orig_path) if orig_path else "",
-                "deletedAt": del_date,
-                "isDir": is_dir,
-                "size": 0 if is_dir else int(lst.st_size),
-                "mtime": int(lst.st_mtime * 1000),
-                "kind": kind_from_name(disp_name, is_dir),
-                "ext": "" if is_dir else ext_of(disp_name).upper(),
-            })
+
+    def append_item(base: Path, is_home: bool, trash_name: str, file_p: Path, lst: os.stat_result, orig_path: str, del_date: str) -> None:
+        is_dir = stat.S_ISDIR(lst.st_mode)
+        disp_name = (os.path.basename(orig_path) if orig_path else trash_name) or trash_name
+        trash_id = trash_name if is_home else f"{base}::{trash_name}"
+        items.append({
+            "trashName": trash_id,
+            "path": str(file_p),
+            "name": disp_name,
+            "origPath": orig_path,
+            "origDir": os.path.dirname(orig_path) if orig_path else "",
+            "deletedAt": del_date,
+            "isDir": is_dir,
+            "size": 0 if is_dir else int(lst.st_size),
+            "mtime": int(lst.st_mtime * 1000),
+            "kind": kind_from_name(disp_name, is_dir),
+            "ext": "" if is_dir else ext_of(disp_name).upper(),
+        })
+
+    for base, mount_root, is_home in roots:
+        info_dir = base / "info"
+        files_dir = base / "files"
+        seen_files: set[str] = set()
+        if info_dir.is_dir():
+            for entry in info_dir.iterdir():
+                if not entry.name.endswith(".trashinfo"):
+                    continue
+                trash_name = entry.name[:-10]
+                orig_raw = ""
+                del_date = ""
+                try:
+                    for line in entry.read_text(encoding="utf-8", errors="replace").splitlines():
+                        line = line.rstrip("\r")
+                        if line.startswith("Path="):
+                            orig_raw = urllib.parse.unquote(line[5:])
+                        elif line.startswith("DeletionDate="):
+                            del_date = line[13:]
+                except OSError:
+                    continue
+                file_p = files_dir / trash_name
+                try:
+                    lst = os.lstat(file_p)
+                except OSError:
+                    continue
+                seen_files.add(trash_name)
+                orig_path = _resolve_trash_orig_path(orig_raw, mount_root, is_home)
+                append_item(base, is_home, trash_name, file_p, lst, orig_path, del_date)
+
+        if files_dir.is_dir():
+            for entry in files_dir.iterdir():
+                if entry.name in seen_files:
+                    continue
+                try:
+                    lst = os.lstat(entry)
+                except OSError:
+                    continue
+                append_item(base, is_home, entry.name, entry, lst, "", "")
+
     return emit({"ok": True, "backend": "python", "items": items})
 
 
@@ -848,24 +964,27 @@ def cmd_trash(args: argparse.Namespace) -> int:
 
 def cmd_trash_restore(args: argparse.Namespace) -> int:
     names = json.loads(args.names_json or "[]")
-    base = trash_base()
+    roots = discover_trash_dirs()
     restored = 0
-    for tn in names:
-        if "/" in tn or tn in (".", ".."):
+    for token in names:
+        resolved = _resolve_trash_token(str(token), roots)
+        if not resolved:
             continue
+        (base, mount_root, is_home), tn = resolved
         info_p = base / "info" / f"{tn}.trashinfo"
         file_p = base / "files" / tn
-        orig = ""
+        orig_raw = ""
         try:
             for line in info_p.read_text(encoding="utf-8", errors="replace").splitlines():
+                line = line.rstrip("\r")
                 if line.startswith("Path="):
-                    orig = urllib.parse.unquote(line[5:])
+                    orig_raw = urllib.parse.unquote(line[5:])
         except OSError:
             pass
+        orig = _resolve_trash_orig_path(orig_raw, mount_root, is_home)
         if not orig:
-            orig = str(Path.home() / tn)
-        elif not os.path.isabs(orig):
-            orig = str(Path.home() / orig)
+            rel_base = str(Path.home()) if is_home else mount_root
+            orig = f"/{tn}" if rel_base == "/" else f"{rel_base}/{tn}"
         dst = Path(orig)
         dst.parent.mkdir(parents=True, exist_ok=True)
         if dst.exists():
@@ -881,11 +1000,13 @@ def cmd_trash_restore(args: argparse.Namespace) -> int:
 
 def cmd_trash_delete(args: argparse.Namespace) -> int:
     names = json.loads(args.names_json or "[]")
-    base = trash_base()
+    roots = discover_trash_dirs()
     deleted = 0
-    for tn in names:
-        if "/" in tn or tn in (".", ".."):
+    for token in names:
+        resolved = _resolve_trash_token(str(token), roots)
+        if not resolved:
             continue
+        (base, _mount_root, _is_home), tn = resolved
         fp = base / "files" / tn
         if fp.is_dir() and not fp.is_symlink():
             shutil.rmtree(fp, ignore_errors=True)
@@ -900,15 +1021,15 @@ def cmd_trash_empty(_args: argparse.Namespace) -> int:
     r = subprocess.run(["gio", "trash", "--empty"], capture_output=True, timeout=20)
     if r.returncode == 0:
         return emit({"ok": True, "backend": "python"})
-    base = trash_base()
-    for sub in ("files", "info"):
-        d = base / sub
-        if d.is_dir():
-            for child in d.iterdir():
-                if child.is_dir() and not child.is_symlink():
-                    shutil.rmtree(child, ignore_errors=True)
-                else:
-                    child.unlink(missing_ok=True)
+    for base, _mount_root, _is_home in discover_trash_dirs():
+        for sub in ("files", "info"):
+            d = base / sub
+            if d.is_dir():
+                for child in d.iterdir():
+                    if child.is_dir() and not child.is_symlink():
+                        shutil.rmtree(child, ignore_errors=True)
+                    else:
+                        child.unlink(missing_ok=True)
     return emit({"ok": True, "backend": "python"})
 
 
@@ -1561,7 +1682,8 @@ def cmd_batch_rename(args: argparse.Namespace) -> int:
 
 def cmd_watch(args: argparse.Namespace) -> int:
     import select
-    path = expand_path(args.path)
+    is_trash = (args.path == "trash")
+    path = "trash" if is_trash else expand_path(args.path)
     last_sig = None
     while True:
         r, _, _ = select.select([sys.stdin], [], [], 1.0)
@@ -1569,11 +1691,23 @@ def cmd_watch(args: argparse.Namespace) -> int:
             line = sys.stdin.readline()
             if not line or "stop" in line or "quit" in line:
                 return 0
-        try:
-            st = os.stat(path)
-            sig = (st.st_mtime_ns, len(os.listdir(path)))
-        except OSError:
-            sig = None
+        if is_trash:
+            sigs = []
+            for base, _mp, _ih in discover_trash_dirs():
+                for sub in ("info", "files"):
+                    p = str(base / sub)
+                    try:
+                        st = os.stat(p)
+                        sigs.append((p, st.st_mtime_ns, len(os.listdir(p))))
+                    except OSError:
+                        sigs.append((p, None, 0))
+            sig = tuple(sigs)
+        else:
+            try:
+                st = os.stat(path)
+                sig = (st.st_mtime_ns, len(os.listdir(path)))
+            except OSError:
+                sig = None
         if last_sig is not None and sig != last_sig:
             sys.stdout.write(json.dumps({"event": "changed", "path": path}) + "\n")
             sys.stdout.flush()

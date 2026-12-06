@@ -360,6 +360,16 @@ ApplicationWindow {
         enabled: root.fileShortcutsEnabled
         onActivated: store.toggleSplit()
     }
+    Shortcut {
+        sequence: "Delete"
+        enabled: root.fileShortcutsEnabled && !store.batchRenameOpen && !store.openWithOpen
+        onActivated: {
+            const fv = panesHost.activeFolderView();
+            const sel = store.activePane?.sel ?? [];
+            if (fv && fv.canWrite && !fv.isTrash && sel.length > 0)
+                fv.trashSelection(sel);
+        }
+    }
 
     ScreenFitScale {
         anchors.fill: parent
@@ -380,7 +390,11 @@ ApplicationWindow {
                 const meta = (event.modifiers & Qt.MetaModifier) !== 0;
                 if (ctrl || alt || meta)
                     return;
-                if (!event.text || event.text.length !== 1 || event.text.charCodeAt(0) <= 32)
+                if (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace
+                        || event.key === Qt.Key_Escape || event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                    return;
+                const code = (event.text && event.text.length === 1) ? event.text.charCodeAt(0) : 0;
+                if (code <= 32 || code === 127)
                     return;
                 const fv = panesHost.activeFolderView();
                 if (!fv)

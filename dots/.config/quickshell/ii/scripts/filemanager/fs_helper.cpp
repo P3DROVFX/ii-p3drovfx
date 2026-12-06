@@ -721,55 +721,208 @@ static std::string trash_base_dir() {
     return base + "/Trash";
 }
 
+struct TrashRoot {
+    std::string base_dir;
+    std::string mount_root;
+    bool is_home = false;
+};
+
+static std::string unescape_proc_mount_path(const std::string &in) {
+    std::string out;
+    out.reserve(in.size());
+    for (size_t i = 0; i < in.size(); ++i) {
+        if (in[i] == '\\' && i + 3 < in.size() &&
+            in[i + 1] >= '0' && in[i + 1] <= '7' &&
+            in[i + 2] >= '0' && in[i + 2] <= '7' &&
+            in[i + 3] >= '0' && in[i + 3] <= '7') {
+            int val = (in[i + 1] - '0') * 64 + (in[i + 2] - '0') * 8 + (in[i + 3] - '0');
+            out.push_back(static_cast<char>(val));
+            i += 3;
+        } else {
+            out.push_back(in[i]);
+        }
+    }
+    return out;
+}
+
+static bool is_pseudo_fstype(const std::string &fs_type) {
+    static const std::unordered_set<std::string> skip = {
+        "proc", "sysfs", "tmpfs", "devtmpfs", "devpts", "cgroup", "cgroup2",
+        "pstore", "bpf", "tracefs", "debugfs", "securityfs", "configfs",
+        "fusectl", "hugetlbfs", "mqueue", "ramfs", "autofs", "efivarfs",
+        "nsfs", "overlay", "squashfs", "fuse.portal", "fuse.gvfsd-fuse",
+        "fuse.doc", "rpc_pipefs"
+    };
+    return skip.count(fs_type) > 0;
+}
+
+static std::vector<TrashRoot> discover_trash_dirs() {
+    std::vector<TrashRoot> out;
+    std::unordered_set<std::string> seen;
+
+    std::string home_tr = trash_base_dir();
+    out.push_back({home_tr, "", true});
+    std::error_code ec;
+    auto canon_home = fs::weakly_canonical(home_tr, ec);
+    seen.insert(ec ? home_tr : canon_home.string());
+
+    std::string uid_str = std::to_string(getuid());
+    std::ifstream mounts("/proc/self/mounts");
+    std::string line;
+    while (std::getline(mounts, line)) {
+        std::istringstream iss(line);
+        std::string dev, mp_raw, fs_type;
+        if (!(iss >> dev >> mp_raw >> fs_type)) continue;
+        if (is_pseudo_fstype(fs_type)) continue;
+        std::string mp = unescape_proc_mount_path(mp_raw);
+        if (mp.empty()) continue;
+        while (mp.size() > 1 && mp.back() == '/') mp.pop_back();
+        std::string pref = (mp == "/") ? "" : mp;
+
+        std::string cands[2] = {
+            pref + "/.Trash-" + uid_str,
+            pref + "/.Trash/" + uid_str
+        };
+        for (const auto &cand : cands) {
+            struct stat st {};
+            if (lstat(cand.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
+                continue;
+            struct stat st_info {}, st_files {};
+            bool has_info = (stat((cand + "/info").c_str(), &st_info) == 0 && S_ISDIR(st_info.st_mode));
+            bool has_files = (stat((cand + "/files").c_str(), &st_files) == 0 && S_ISDIR(st_files.st_mode));
+            if (!has_info && !has_files)
+                continue;
+            std::error_code cec;
+            auto canon = fs::weakly_canonical(cand, cec);
+            std::string key = cec ? cand : canon.string();
+            if (!seen.insert(key).second)
+                continue;
+            out.push_back({cand, mp, false});
+        }
+    }
+    return out;
+}
+
+static bool resolve_trash_token(const std::string &token, const std::vector<TrashRoot> &roots,
+                                TrashRoot &out_root, std::string &out_name) {
+    if (roots.empty()) return false;
+    auto sep = token.find("::");
+    if (sep != std::string::npos) {
+        std::string base = token.substr(0, sep);
+        std::string name = token.substr(sep + 2);
+        if (name.empty() || name.find('/') != std::string::npos || name == "." || name == "..")
+            return false;
+        for (const auto &r : roots) {
+            if (r.base_dir == base) {
+                out_root = r;
+                out_name = name;
+                return true;
+            }
+        }
+        return false;
+    }
+    if (token.empty() || token.find('/') != std::string::npos || token == "." || token == "..")
+        return false;
+    out_root = roots[0];
+    out_name = token;
+    return true;
+}
+
+static std::string resolve_trash_orig_path(const std::string &raw_orig, const TrashRoot &tr) {
+    std::string orig = raw_orig;
+    while (!orig.empty() && (orig.back() == '\r' || orig.back() == '\n'))
+        orig.pop_back();
+    if (!orig.empty() && orig[0] != '/') {
+        std::string rel_base = tr.is_home ? home_dir() : tr.mount_root;
+        if (rel_base == "/") orig = "/" + orig;
+        else orig = rel_base + "/" + orig;
+    }
+    while (orig.size() > 1 && orig.back() == '/')
+        orig.pop_back();
+    return orig;
+}
+
 static int cmd_trash_list() {
-    std::string base = trash_base_dir();
-    std::string info_dir = base + "/info";
-    std::string files_dir = base + "/files";
-    DIR *d = opendir(info_dir.c_str());
+    auto roots = discover_trash_dirs();
     std::cout << "{\"ok\":true,\"backend\":\"cpp\",\"items\":[";
     bool first = true;
-    if (d) {
-        struct dirent *ent;
-        while ((ent = readdir(d)) != nullptr) {
-            std::string nm(ent->d_name);
-            const std::string suffix = ".trashinfo";
-            if (nm.size() <= suffix.size() || nm.compare(nm.size() - suffix.size(), suffix.size(), suffix) != 0)
-                continue;
-            std::string trash_name = nm.substr(0, nm.size() - suffix.size());
-            std::string orig_path, del_date;
-            std::ifstream in(info_dir + "/" + nm);
-            std::string line;
-            while (std::getline(in, line)) {
-                if (line.rfind("Path=", 0) == 0) orig_path = url_decode(line.substr(5));
-                else if (line.rfind("DeletionDate=", 0) == 0) del_date = line.substr(13);
-            }
-            std::string file_path = files_dir + "/" + trash_name;
-            struct stat lst {};
-            if (lstat(file_path.c_str(), &lst) != 0) continue;
-            bool is_dir = S_ISDIR(lst.st_mode);
-            std::string disp_name = orig_path.empty() ? trash_name : fs::path(orig_path).filename().string();
-            std::string orig_dir = orig_path.empty() ? "" : fs::path(orig_path).parent_path().string();
-            std::string kind = kind_from_name(disp_name, is_dir);
-            std::string ext = is_dir ? "" : ext_of(disp_name);
-            for (char &c : ext) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
 
-            if (!first) std::cout << ",";
-            first = false;
-            std::cout << "{"
-                      << "\"trashName\":" << jstr(trash_name)
-                      << ",\"path\":" << jstr(file_path)
-                      << ",\"name\":" << jstr(disp_name)
-                      << ",\"origPath\":" << jstr(orig_path)
-                      << ",\"origDir\":" << jstr(orig_dir)
-                      << ",\"deletedAt\":" << jstr(del_date)
-                      << ",\"isDir\":" << (is_dir ? "true" : "false")
-                      << ",\"size\":" << (is_dir ? 0LL : static_cast<long long>(lst.st_size))
-                      << ",\"mtime\":" << stat_mtime_ms(lst)
-                      << ",\"kind\":" << jstr(kind)
-                      << ",\"ext\":" << jstr(ext)
-                      << "}";
+    auto emit_item = [&](const TrashRoot &tr, const std::string &trash_name,
+                         const std::string &file_path, const struct stat &lst,
+                         const std::string &orig_path, const std::string &del_date) {
+        bool is_dir = S_ISDIR(lst.st_mode);
+        std::string disp_name = orig_path.empty() ? trash_name : fs::path(orig_path).filename().string();
+        if (disp_name.empty()) disp_name = trash_name;
+        std::string orig_dir = orig_path.empty() ? "" : fs::path(orig_path).parent_path().string();
+        std::string kind = kind_from_name(disp_name, is_dir);
+        std::string ext = is_dir ? "" : ext_of(disp_name);
+        for (char &c : ext) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        std::string trash_id = tr.is_home ? trash_name : (tr.base_dir + "::" + trash_name);
+
+        if (!first) std::cout << ",";
+        first = false;
+        std::cout << "{"
+                  << "\"trashName\":" << jstr(trash_id)
+                  << ",\"path\":" << jstr(file_path)
+                  << ",\"name\":" << jstr(disp_name)
+                  << ",\"origPath\":" << jstr(orig_path)
+                  << ",\"origDir\":" << jstr(orig_dir)
+                  << ",\"deletedAt\":" << jstr(del_date)
+                  << ",\"isDir\":" << (is_dir ? "true" : "false")
+                  << ",\"size\":" << (is_dir ? 0LL : static_cast<long long>(lst.st_size))
+                  << ",\"mtime\":" << stat_mtime_ms(lst)
+                  << ",\"kind\":" << jstr(kind)
+                  << ",\"ext\":" << jstr(ext)
+                  << "}";
+    };
+
+    for (const auto &tr : roots) {
+        std::string info_dir = tr.base_dir + "/info";
+        std::string files_dir = tr.base_dir + "/files";
+        std::unordered_set<std::string> seen_files;
+
+        DIR *d = opendir(info_dir.c_str());
+        if (d) {
+            struct dirent *ent;
+            while ((ent = readdir(d)) != nullptr) {
+                std::string nm(ent->d_name);
+                const std::string suffix = ".trashinfo";
+                if (nm.size() <= suffix.size() || nm.compare(nm.size() - suffix.size(), suffix.size(), suffix) != 0)
+                    continue;
+                std::string trash_name = nm.substr(0, nm.size() - suffix.size());
+                std::string orig_raw, del_date;
+                std::ifstream in(info_dir + "/" + nm);
+                std::string line;
+                while (std::getline(in, line)) {
+                    if (!line.empty() && line.back() == '\r') line.pop_back();
+                    if (line.rfind("Path=", 0) == 0) orig_raw = url_decode(line.substr(5));
+                    else if (line.rfind("DeletionDate=", 0) == 0) del_date = line.substr(13);
+                }
+                std::string file_path = files_dir + "/" + trash_name;
+                struct stat lst {};
+                if (lstat(file_path.c_str(), &lst) != 0) continue;
+                seen_files.insert(trash_name);
+                std::string orig_path = resolve_trash_orig_path(orig_raw, tr);
+                emit_item(tr, trash_name, file_path, lst, orig_path, del_date);
+            }
+            closedir(d);
         }
-        closedir(d);
+
+        // Also surface any orphan entries present in files/ without a matching .trashinfo.
+        DIR *fd = opendir(files_dir.c_str());
+        if (fd) {
+            struct dirent *ent;
+            while ((ent = readdir(fd)) != nullptr) {
+                std::string nm(ent->d_name);
+                if (nm == "." || nm == ".." || seen_files.count(nm) > 0)
+                    continue;
+                std::string file_path = files_dir + "/" + nm;
+                struct stat lst {};
+                if (lstat(file_path.c_str(), &lst) != 0) continue;
+                emit_item(tr, nm, file_path, lst, "", "");
+            }
+            closedir(fd);
+        }
     }
     std::cout << "]}\n";
     return 0;
@@ -795,19 +948,25 @@ static int cmd_trash(const std::string &paths_json) {
 
 static int cmd_trash_restore(const std::string &names_json) {
     auto names = parse_json_string_array(names_json);
-    std::string base = trash_base_dir();
+    auto roots = discover_trash_dirs();
     int restored = 0;
-    for (const auto &tn : names) {
-        if (tn.find('/') != std::string::npos || tn == "." || tn == "..") continue;
-        std::string info_p = base + "/info/" + tn + ".trashinfo";
-        std::string file_p = base + "/files/" + tn;
+    for (const auto &token : names) {
+        TrashRoot tr;
+        std::string tn;
+        if (!resolve_trash_token(token, roots, tr, tn)) continue;
+        std::string info_p = tr.base_dir + "/info/" + tn + ".trashinfo";
+        std::string file_p = tr.base_dir + "/files/" + tn;
         std::ifstream in(info_p);
-        std::string line, orig;
+        std::string line, orig_raw;
         while (std::getline(in, line)) {
-            if (line.rfind("Path=", 0) == 0) orig = url_decode(line.substr(5));
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (line.rfind("Path=", 0) == 0) orig_raw = url_decode(line.substr(5));
         }
-        if (orig.empty()) orig = home_dir() + "/" + tn;
-        if (!orig.empty() && orig[0] != '/') orig = home_dir() + "/" + orig;
+        std::string orig = resolve_trash_orig_path(orig_raw, tr);
+        if (orig.empty()) {
+            std::string rel_base = tr.is_home ? home_dir() : tr.mount_root;
+            orig = (rel_base == "/" ? "/" : (rel_base + "/")) + tn;
+        }
         std::error_code ec;
         fs::create_directories(fs::path(orig).parent_path(), ec);
         std::string dest = orig;
@@ -827,13 +986,15 @@ static int cmd_trash_restore(const std::string &names_json) {
 
 static int cmd_trash_delete(const std::string &names_json) {
     auto names = parse_json_string_array(names_json);
-    std::string base = trash_base_dir();
+    auto roots = discover_trash_dirs();
     int deleted = 0;
-    for (const auto &tn : names) {
-        if (tn.find('/') != std::string::npos || tn == "." || tn == "..") continue;
+    for (const auto &token : names) {
+        TrashRoot tr;
+        std::string tn;
+        if (!resolve_trash_token(token, roots, tr, tn)) continue;
         std::error_code ec;
-        fs::remove_all(base + "/files/" + tn, ec);
-        fs::remove(base + "/info/" + tn + ".trashinfo", ec);
+        fs::remove_all(tr.base_dir + "/files/" + tn, ec);
+        fs::remove(tr.base_dir + "/info/" + tn + ".trashinfo", ec);
         ++deleted;
     }
     std::cout << "{\"ok\":true,\"backend\":\"cpp\",\"deleted\":" << deleted << "}\n";
@@ -846,12 +1007,14 @@ static int cmd_trash_empty() {
         std::cout << "{\"ok\":true,\"backend\":\"cpp\"}\n";
         return 0;
     }
-    std::string base = trash_base_dir();
+    auto roots = discover_trash_dirs();
     std::error_code ec;
-    for (auto &sub : {"/files", "/info"}) {
-        if (fs::exists(base + sub, ec)) {
-            for (const auto &entry : fs::directory_iterator(base + sub, ec)) {
-                fs::remove_all(entry.path(), ec);
+    for (const auto &tr : roots) {
+        for (auto &sub : {"/files", "/info"}) {
+            if (fs::exists(tr.base_dir + sub, ec)) {
+                for (const auto &entry : fs::directory_iterator(tr.base_dir + sub, ec)) {
+                    fs::remove_all(entry.path(), ec);
+                }
             }
         }
     }
@@ -2548,7 +2711,6 @@ static int cmd_complete(const std::string &raw_prefix) {
 }
 
 static int cmd_watch(const std::string &raw_path) {
-    std::string path = expand_path(raw_path);
     int fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
     if (fd < 0) {
         std::cout << "{\"ok\":false,\"error\":\"inotify_init1 failed\"}\n" << std::flush;
@@ -2556,11 +2718,33 @@ static int cmd_watch(const std::string &raw_path) {
     }
     uint32_t mask = IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO |
                     IN_CLOSE_WRITE | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF;
-    int wd = inotify_add_watch(fd, path.c_str(), mask);
-    if (wd < 0) {
-        close(fd);
-        std::cout << "{\"ok\":false,\"error\":" << jstr(std::strerror(errno)) << "}\n" << std::flush;
-        return 1;
+    std::vector<int> wds;
+    std::string emit_path = raw_path;
+
+    if (raw_path == "trash") {
+        auto roots = discover_trash_dirs();
+        for (const auto &tr : roots) {
+            for (const auto &sub : {"", "/info", "/files"}) {
+                std::string p = tr.base_dir + sub;
+                int wd = inotify_add_watch(fd, p.c_str(), mask);
+                if (wd >= 0) wds.push_back(wd);
+            }
+        }
+        if (wds.empty()) {
+            close(fd);
+            std::cout << "{\"ok\":false,\"error\":\"no trash directories to watch\"}\n" << std::flush;
+            return 1;
+        }
+    } else {
+        std::string path = expand_path(raw_path);
+        emit_path = path;
+        int wd = inotify_add_watch(fd, path.c_str(), mask);
+        if (wd < 0) {
+            close(fd);
+            std::cout << "{\"ok\":false,\"error\":" << jstr(std::strerror(errno)) << "}\n" << std::flush;
+            return 1;
+        }
+        wds.push_back(wd);
     }
 
     struct pollfd fds[2];
@@ -2604,11 +2788,11 @@ static int cmd_watch(const std::string &raw_path) {
                 std::chrono::steady_clock::now() - last_event).count();
             if (elapsed >= 240) {
                 dirty = false;
-                std::cout << "{\"event\":\"changed\",\"path\":" << jstr(path) << "}\n" << std::flush;
+                std::cout << "{\"event\":\"changed\",\"path\":" << jstr(emit_path) << "}\n" << std::flush;
             }
         }
     }
-    inotify_rm_watch(fd, wd);
+    for (int wd : wds) inotify_rm_watch(fd, wd);
     close(fd);
     return 0;
 }
