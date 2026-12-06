@@ -121,8 +121,24 @@ Scope {
         root.animateRequested();
     }
 
+    // Defer resident PanelWindow creation until after any active preset switch
+    // settles so mapping the full-screen layer never stalls a preset transition.
+    // Opening the card immediately bypasses this via `root.shown`.
+    property bool _warmReady: false
+    Timer {
+        id: warmWindowTimer
+        interval: 350
+        repeat: false
+        running: GlobalStates.controlCenterActive
+            && root.targetScreen !== null
+            && !root._warmReady
+            && !PresetTransition.active
+            && !GlobalStates.presetHoldMotion
+        onTriggered: root._warmReady = true
+    }
+
     Loader {
-        active: GlobalStates.controlCenterActive && root.targetScreen !== null
+        active: GlobalStates.controlCenterActive && root.targetScreen !== null && (root.shown || root._warmReady)
         sourceComponent: PanelWindow {
             id: panelWindow
 

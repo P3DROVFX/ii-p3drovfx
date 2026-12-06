@@ -74,7 +74,10 @@ Scope {
     onBarVertChanged: updateBarExtraCondition()
 
     function updateBarExtraCondition() {
-        if (!usingWrappedFrame)
+        // Skip tearing down and rebuilding the bar when it is not active or while a
+        // preset/external config batch is still landing (PanelSchedule already holds
+        // new panels until the final config is in place).
+        if (!usingWrappedFrame || !GlobalStates.barEnabled || GlobalStates.connectModeActive || Config.applyingExternal || PresetTransition.active)
             return;
         barExtraCondition = false;
         Qt.callLater(() => barExtraCondition = true);
@@ -128,8 +131,10 @@ Scope {
         panelUrl: Qt.resolvedUrl("../modules/ii/vitals/VitalsApp.qml")
     }
     // The mode start/end banner; the dynamic island draws it when a notch is on.
+    // Kept loaded (inner LazyLoader gates on !IslandPolicy.ownsModeFlash) so
+    // Island <-> non-Island preset switches do not tear down and recompile it.
     PanelUrlLoader {
-        extraCondition: (Config.options?.modes?.enable ?? false) && !IslandPolicy.ownsModeFlash
+        extraCondition: Config.options?.modes?.enable ?? false
         panelUrl: Qt.resolvedUrl("../modules/ii/modeFlashPopup/ModeFlashPopup.qml")
     }
     PanelUrlLoader {
@@ -144,21 +149,18 @@ Scope {
         panelUrl: Qt.resolvedUrl("../modules/ii/mediaControls/MediaControls.qml")
     }
     PanelUrlLoader {
-        // The Scope must stay loaded so the onDeviceConnected trigger inside
-        // BluetoothConnectionPopup.qml is alive; the inner LazyLoader gates the
-        // actual PanelWindow on GlobalStates.bluetoothConnectionPopupOpen.
-        // (df1e26966 gated this PanelLoader on the same flag, creating a
-        // chicken-and-egg that prevented the popup from ever appearing.)
-        extraCondition: !IslandPolicy.ownsBluetoothPopup
+        // The Scope stays loaded so the onDeviceConnected trigger stays alive
+        // and Island <-> non-Island preset switches never rebuild it; the inner
+        // LazyLoader gates the PanelWindow on !IslandPolicy.ownsBluetoothPopup.
         panelUrl: Qt.resolvedUrl("../modules/ii/bluetoothConnectionPopup/BluetoothConnectionPopup.qml")
     }
     PanelUrlLoader {
         // A call on the phone, when the island is not the one showing it.
-        extraCondition: !IslandPolicy.ownsPhoneCall
+        // Inner LazyLoader gates the PanelWindow on !IslandPolicy.ownsPhoneCall.
         panelUrl: Qt.resolvedUrl("../modules/ii/phoneCallPopup/PhoneCallPopup.qml")
     }
     PanelUrlLoader {
-        extraCondition: !IslandPolicy.ownsKeyboardPopup
+        // Inner LazyLoader gates the PanelWindow on !IslandPolicy.ownsKeyboardPopup.
         panelUrl: Qt.resolvedUrl("../modules/ii/keyboardLayoutTransitionPopup/KeyboardLayoutTransitionPopup.qml")
     }
     PanelUrlLoader {
@@ -176,7 +178,7 @@ Scope {
         panelUrl: Qt.resolvedUrl("../modules/ii/upscaylPopup/UpscaylPopup.qml")
     }
     PanelUrlLoader {
-        extraCondition: !IslandPolicy.ownsNotifications
+        // Inner LazyLoader gates the PanelWindow on !IslandPolicy.ownsNotifications.
         panelUrl: Qt.resolvedUrl("../modules/ii/notificationPopup/NotificationPopup.qml")
     }
     PanelUrlLoader {

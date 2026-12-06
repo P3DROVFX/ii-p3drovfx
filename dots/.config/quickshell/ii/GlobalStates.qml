@@ -1540,8 +1540,19 @@ Singleton {
         }
 
         function onConnectModeActiveChanged() {
-            if (root.connectModeActive)
+            if (root.connectModeActive) {
+                if (PresetTransition.active || Config.applyingExternal) {
+                    // Switching to a Connect-mode preset while in Edit Mode:
+                    // keep Edit Mode open so the session is not dropped mid-swap
+                    // (which also avoids tearing down EditModeChromeSurface and
+                    // running workspace restore right next to TopLayer creation).
+                    root.editBarMenuOpen = false;
+                    root.editBarDragActive = false;
+                    root.clearEditBarHover(null);
+                    return;
+                }
                 root.editMode = false;
+            }
         }
     }
 

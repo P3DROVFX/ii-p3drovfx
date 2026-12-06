@@ -473,6 +473,14 @@ Singleton {
     readonly property bool applyingExternal: root._incomingRaw !== null
     /// Bumped each time an external change has been fully applied.
     property int externalApplySerial: 0
+    /// Per-area dirty flags recorded during the most recent external apply so
+    /// PresetTransition can skip stages whose targets did not change.
+    property bool lastExternalChangedBar: true
+    property bool lastExternalChangedDock: true
+    property bool lastExternalChangedWidgets: true
+    property bool lastExternalChangedAny: true
+    property var _incomingChangedSections: ({})
+    property bool _incomingWidgetsChanged: false
 
     FileView {
         id: incomingFileView
@@ -541,7 +549,27 @@ Singleton {
         root._stagedTextCurrent = true;
         // A newer file replaces whatever is still queued from an older one.
         root._incomingRaw = raw;
-        root._incomingSections = Object.keys(raw);
+        root._incomingChangedSections = ({});
+        root._incomingWidgetsChanged = false;
+        // Apply structural mode/layout sections first while PanelSchedule.hold
+        // is active: flipping sidebar.sidebarStyle (connectModeActive) or
+        // appearance.fakeScreenRounding before `bar` / `dock` / `background`
+        // tears down panels that are being replaced BEFORE their bindings are
+        // churned by ~100+ property assignments.
+        const priorityOrder = ["panelFamily", "sidebar", "appearance"];
+        const keys = Object.keys(raw);
+        const prioritized = [];
+        for (let i = 0; i < priorityOrder.length; i++) {
+            const k = priorityOrder[i];
+            if (Object.prototype.hasOwnProperty.call(raw, k))
+                prioritized.push(k);
+        }
+        for (let i = 0; i < keys.length; i++) {
+            const k = keys[i];
+            if (priorityOrder.indexOf(k) === -1)
+                prioritized.push(k);
+        }
+        root._incomingSections = prioritized;
         // Build panels once against the final config, not every stage of it.
         PanelSchedule.hold = true;
         incomingStepTimer.stop();
@@ -559,7 +587,8 @@ Singleton {
             // At least one section per frame; more while they stay cheap.
             do {
                 const key = sections.shift();
-                root._assignIncoming(root.options, key, raw[key]);
+                if (root._assignIncoming(root.options, key, raw[key], key))
+                    root._incomingChangedSections[key] = true;
             } while (sections.length > 0 && (GlobalStates.presetHoldMotion || Date.now() - start < root._incomingFrameBudgetMs));
         } finally {
             root._assigningIncoming = false;
@@ -568,6 +597,11 @@ Singleton {
             incomingStepTimer.restart();
             return;
         }
+        const changed = root._incomingChangedSections;
+        root.lastExternalChangedBar = Boolean(changed["bar"] || changed["sidebar"] || changed["appearance"]);
+        root.lastExternalChangedDock = Boolean(changed["dock"] || changed["appearance"]);
+        root.lastExternalChangedWidgets = root._incomingWidgetsChanged;
+        root.lastExternalChangedAny = Object.keys(changed).length > 0;
         root._incomingRaw = null;
         PanelSchedule.hold = false;
         if (root._incomingNeedsSave) {
@@ -583,26 +617,79 @@ Singleton {
         root.externalApplySerial++;
     }
 
-    function _assignIncoming(target, key, next) {
+    function _arraysEqual(current, next) {
+        if (!current || !next)
+            return false;
+        const len = current.length;
+        if (len !== next.length)
+            return false;
+        for (let i = 0; i < len; i++) {
+            const a = current[i];
+            const b = next[i];
+            if (a === b)
+                continue;
+            if (a !== null && b !== null && typeof a === "object" && typeof b === "object")
+                return JSON.stringify(Array.from(current)) === JSON.stringify(next);
+            return false;
+        }
+        return true;
+    }
+
+    function _assignIncoming(target, key, next, path) {
         const current = target[key];
         // Unknown keys are dropped, nulls skipped — as the adapter does.
         if (current === undefined || next === null || next === undefined)
-            return;
+            return false;
         if (typeof next === "object" && !Array.isArray(next)) {
             if (current !== null && typeof current === "object" && !root.isArrayLike(current)) {
-                for (const child in next)
-                    root._assignIncoming(current, child, next[child]);
+                let anyChanged = false;
+                if (path === "bar") {
+                    // Apply structural bar keys first so Bar <-> VerticalBar / Island
+                    // teardown happens before style/widget bindings churn.
+                    const barFirst = ["enable", "vertical", "bottom", "cornerStyle", "floatingNotch"];
+                    for (let i = 0; i < barFirst.length; i++) {
+                        const bk = barFirst[i];
+                        if (Object.prototype.hasOwnProperty.call(next, bk)) {
+                            if (root._assignIncoming(current, bk, next[bk], "bar." + bk))
+                                anyChanged = true;
+                        }
+                    }
+                    for (const child in next) {
+                        if (barFirst.indexOf(child) !== -1)
+                            continue;
+                        if (root._assignIncoming(current, child, next[child], "bar." + child))
+                            anyChanged = true;
+                    }
+                    return anyChanged;
+                }
+                for (const child in next) {
+                    const childPath = path ? (path + "." + child) : child;
+                    if (root._assignIncoming(current, child, next[child], childPath)) {
+                        anyChanged = true;
+                        if (childPath === "background.activeWidgets" || childPath === "background.widgets" || childPath.startsWith("background.widgets."))
+                            root._incomingWidgetsChanged = true;
+                    }
+                }
+                return anyChanged;
             }
-            return;
+            return false;
         }
         if (Array.isArray(next) || root.isArrayLike(current)) {
-            if (JSON.stringify(Array.from(current || [])) !== JSON.stringify(next)) {
+            if (!root._arraysEqual(current, next)) {
                 target[key] = next;
+                if (path && (path === "background.activeWidgets" || path === "background.widgets" || path.startsWith("background.widgets.")))
+                    root._incomingWidgetsChanged = true;
+                return true;
             }
-            return;
+            return false;
         }
-        if (current !== next)
+        if (current !== next) {
             target[key] = next;
+            if (path && (path === "background.activeWidgets" || path === "background.widgets" || path.startsWith("background.widgets.")))
+                root._incomingWidgetsChanged = true;
+            return true;
+        }
+        return false;
     }
 
     Timer {

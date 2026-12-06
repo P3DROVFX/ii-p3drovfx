@@ -43,18 +43,40 @@ Item {
     readonly property bool editLockHere: GlobalStates.editLockLayout
         && (delegateRoot.monitorName === "" || GlobalStates.editModeMonitor === delegateRoot.monitorName)
     readonly property bool lockLookHere: GlobalStates.screenLocked || delegateRoot.editLockHere
-    // While the lock look is up (a real lock or Edit Mode's Lockscreen tab)
-    // the lock fork is read, which follows the desktop until forked.
-    readonly property var placement: {
+    // The entry itself, for the flags that are not placement (pinned).
+    readonly property var configEntry: WidgetPlacement.findEntry(Config.options.background.activeWidgets, delegateRoot.instanceId)
+    // Remember the last valid monitor visibility & placement so that when a
+    // widget is removed from `activeWidgets` and flagged `exiting: true`, the
+    // delegate stays alive and in place for its 200ms exit animation instead of
+    // vanishing on frame 0 when `configEntry` turns null.
+    property bool _wasOnThisMonitor: false
+    property var _lastPlacement: ({ "x": delegateRoot.widgetX, "y": delegateRoot.widgetY, "scale": 1.0 })
+    readonly property var _livePlacement: {
         const list = Config.options.background.activeWidgets;
         return WidgetPlacement.resolveIn(list, delegateRoot.instanceId, delegateRoot.monitorName, delegateRoot.lockLookHere, delegateRoot.screenWidth, delegateRoot.screenHeight);
     }
-    // The entry itself, for the flags that are not placement (pinned).
-    readonly property var configEntry: WidgetPlacement.findEntry(Config.options.background.activeWidgets, delegateRoot.instanceId)
+    readonly property var placement: delegateRoot.configEntry !== null ? delegateRoot._livePlacement : delegateRoot._lastPlacement
+    on_LivePlacementChanged: {
+        if (delegateRoot.configEntry !== null)
+            delegateRoot._lastPlacement = delegateRoot._livePlacement;
+    }
     // Every screen's Repeater walks the shared model; only the screens this copy
     // is assigned to build its widget (WidgetPlacement.showsOn). The others keep
     // an empty, invisible delegate.
-    readonly property bool onThisMonitor: WidgetPlacement.showsOn(delegateRoot.configEntry, delegateRoot.monitorName)
+    readonly property bool _liveOnThisMonitor: WidgetPlacement.showsOn(delegateRoot.configEntry, delegateRoot.monitorName)
+    on_LiveOnThisMonitorChanged: {
+        if (delegateRoot.configEntry !== null)
+            delegateRoot._wasOnThisMonitor = delegateRoot._liveOnThisMonitor;
+    }
+    Component.onCompleted: {
+        if (delegateRoot.configEntry !== null) {
+            delegateRoot._wasOnThisMonitor = delegateRoot._liveOnThisMonitor;
+            delegateRoot._lastPlacement = delegateRoot._livePlacement;
+        }
+    }
+    readonly property bool onThisMonitor: delegateRoot.configEntry !== null
+        ? delegateRoot._liveOnThisMonitor
+        : (delegateRoot.exiting && delegateRoot._wasOnThisMonitor)
     visible: delegateRoot.onThisMonitor
     required property real wallpaperScale
     required property bool wallpaperSafetyTriggered
@@ -153,6 +175,45 @@ Item {
 
     FadeLoader {
         id: widgetLoader
+
+        // Drive lifecycle fade (entry/exit) here on the loader rather than
+        // relying on each widget's `opacity` binding: ~45+ subclasses (including
+        // ExpressiveCardWidget) override `opacity` for lock visibility and would
+        // otherwise pop in at opacity 1 during `presetHoldMotion` and then scale
+        // up afterwards.
+        property bool _bornDuringPresetHold: GlobalStates.presetHoldMotion
+        property bool _plainEntryDone: false
+        readonly property bool _hasLifecycle: widgetLoader.status === Loader.Ready
+            && widgetLoader.item !== null
+            && widgetLoader.item.hasOwnProperty("lifecycleOpacity")
+        readonly property bool _isPlainWidget: widgetLoader.status === Loader.Ready
+            && widgetLoader.item !== null
+            && !widgetLoader._hasLifecycle
+
+        // Disable FadeLoader's own Behavior when the widget's entryProgress /
+        // exitProgress Behaviors already drive `lifecycleOpacity` smoothly.
+        fade: !widgetLoader._hasLifecycle
+        opacity: {
+            if (!widgetLoader.shown || widgetLoader.status !== Loader.Ready || !widgetLoader.item)
+                return 0;
+            if (widgetLoader._hasLifecycle)
+                return widgetLoader.item.lifecycleOpacity;
+            return (widgetLoader._bornDuringPresetHold && !widgetLoader._plainEntryDone) ? 0 : 1;
+        }
+        scale: (widgetLoader._isPlainWidget && widgetLoader._bornDuringPresetHold && !widgetLoader._plainEntryDone) ? 0.86 : 1
+        Behavior on scale {
+            enabled: widgetLoader._isPlainWidget && widgetLoader._bornDuringPresetHold
+            animation: Appearance.animation.elementMoveEnter.numberAnimation.createObject(widgetLoader)
+        }
+        Timer {
+            interval: Math.max(16, delegateRoot.staggerDelay)
+            repeat: false
+            running: widgetLoader._isPlainWidget
+                && widgetLoader._bornDuringPresetHold
+                && !widgetLoader._plainEntryDone
+                && !GlobalStates.presetHoldMotion
+            onTriggered: widgetLoader._plainEntryDone = true
+        }
 
         // Whether the widget takes `paused` (extension widgets may not). Read once per
         // item: an `in` test inside the Binding's `when` would read the very property

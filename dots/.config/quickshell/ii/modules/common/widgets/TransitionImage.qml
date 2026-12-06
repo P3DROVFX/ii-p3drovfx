@@ -398,7 +398,7 @@ Item {
         interval: 4000
         repeat: false
         onTriggered: {
-            if (root.transitioning)
+            if (root.transitioning || GlobalStates.presetHoldMotion)
                 restart();
             else
                 root.releasePins();

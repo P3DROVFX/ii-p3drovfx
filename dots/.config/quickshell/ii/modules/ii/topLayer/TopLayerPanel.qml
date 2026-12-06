@@ -233,17 +233,18 @@ PanelWindow {
     readonly property bool rightSidebarOpenOnMonitor: GlobalStates.sidebarRightOpen && screen.name === GlobalStates.effectiveRightMonitor
     readonly property bool sidebarKeepsBarVisibleOnMonitor: (topPanel.leftSidebarOpenOnMonitor && !GlobalStates.policiesOpenedByKeybind)
         || (topPanel.rightSidebarOpenOnMonitor && !GlobalStates.dashboardOpenedByKeybind)
-    /// The "keep loaded" sidebars are built only once the panel queue has drained. In
-    /// connect mode this window also carries the bar, and building both sidebars with it
-    /// delayed the first paint after login. Latched: a later preset hold must not unload them.
+    /// The "keep loaded" sidebars are built only once the panel queue has drained
+    /// and any preset transition has settled. In connect mode this window also
+    /// carries the bar, and building both sidebars during boot or a preset swap
+    /// delayed the first paint and stretched the settle hold. Latched: a later
+    /// preset hold must not unload already-warm sidebars.
     property bool sidebarPreloadAllowed: false
-    Connections {
-        target: PanelSchedule
-        enabled: !topPanel.sidebarPreloadAllowed
-        function onIdleChanged() {
-            if (PanelSchedule.idle)
-                topPanel.sidebarPreloadAllowed = true;
-        }
+    Timer {
+        id: sidebarPreloadTimer
+        interval: 250
+        repeat: false
+        running: !topPanel.sidebarPreloadAllowed && PanelSchedule.idle && !PresetTransition.active && !GlobalStates.presetHoldMotion
+        onTriggered: topPanel.sidebarPreloadAllowed = true
     }
     // A disabled sidebar (GlobalStates.dashboardEnabled / policiesEnabled) is never kept
     // warm: each slot only preloads when a sidebar it can show is enabled.

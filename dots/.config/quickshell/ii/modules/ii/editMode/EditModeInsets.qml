@@ -1,5 +1,6 @@
 pragma Singleton
 
+import QtQuick
 import Quickshell
 import qs
 import qs.modules.common
@@ -30,19 +31,56 @@ import qs.modules.common.functions
 Singleton {
     id: root
 
-    readonly property bool barVertical: Config.options?.bar?.vertical ?? false
+    // Freeze inset recomputations while a preset's config batch is landing so
+    // the three Edit Mode surfaces (wallpaper, widgets, chrome) rescale once
+    // after the hold instead of thrashing on every intermediate bar/dock key.
+    readonly property bool _frozen: GlobalStates.presetHoldMotion || Config.applyingExternal
+
+    property bool barVertical: false
+    Binding {
+        target: root
+        property: "barVertical"
+        value: Config.options?.bar?.vertical ?? false
+        when: !root._frozen
+        restoreMode: Binding.RestoreNone
+    }
+
     // `bar.bottom` is the bar's far side on both axes: bottom for the
     // horizontal bar, right for the vertical one (VerticalBar.qml anchors on
     // the same flag).
-    readonly property string barSide: root.barVertical
-        ? ((Config.options?.bar?.bottom ?? false) ? "right" : "left")
-        : ((Config.options?.bar?.bottom ?? false) ? "bottom" : "top")
+    property string barSide: "top"
+    Binding {
+        target: root
+        property: "barSide"
+        value: root.barVertical
+            ? ((Config.options?.bar?.bottom ?? false) ? "right" : "left")
+            : ((Config.options?.bar?.bottom ?? false) ? "bottom" : "top")
+        when: !root._frozen
+        restoreMode: Binding.RestoreNone
+    }
+
     // The Hug style draws its screen corners below the body; the Float style
     // already carries its gaps inside barHeight.
-    readonly property real barThickness: (root.barVertical
-            ? Appearance.sizes.verticalBarWindowWidth
-            : Appearance.sizes.barHeight)
-        + ((Config.options?.bar?.cornerStyle ?? 0) === 0 ? Appearance.rounding.screenRounding : 0)
+    property real barThickness: 0
+    Binding {
+        target: root
+        property: "barThickness"
+        value: (root.barVertical
+                ? Appearance.sizes.verticalBarWindowWidth
+                : Appearance.sizes.barHeight)
+            + ((Config.options?.bar?.cornerStyle ?? 0) === 0 ? Appearance.rounding.screenRounding : 0)
+        when: !root._frozen
+        restoreMode: Binding.RestoreNone
+    }
+
+    property var _dockInsets: ({})
+    Binding {
+        target: root
+        property: "_dockInsets"
+        value: GlobalStates.dockInsets
+        when: !root._frozen
+        restoreMode: Binding.RestoreNone
+    }
 
     // The bar's own screen rule, so a screen it is not drawn on gets none of
     // its inset. The dock runs on every screen and has no such list.
@@ -56,7 +94,7 @@ Singleton {
         const insets = { "top": 0, "bottom": 0, "left": 0, "right": 0 };
         if (root.barShownOn(screenName))
             insets[root.barSide] += root.barThickness;
-        const dock = GlobalStates.dockInsets[screenName];
+        const dock = root._dockInsets[screenName];
         if (dock && (dock.side in insets) && dock.thickness > 0)
             insets[dock.side] += dock.thickness;
         return insets;

@@ -20,8 +20,16 @@ Scope { // Scope
 
     // Same deal as the right sidebar: the window controller stays cheap and always
     // alive, while the expensive content tree obeys the user's keep-alive preference.
-    // Pinned counts as wanted so a pinned-but-closed sidebar never loses its content.
-    readonly property bool keepContentLoaded: Config.ready && Config.options.sidebar.keepLeftSidebarLoaded
+    // Defer background warm-up until PanelSchedule is idle and no preset transition
+    // is running so Connect -> Default preset switches stay fast.
+    property bool _preloadAllowed: false
+    Timer {
+        interval: 250
+        repeat: false
+        running: !root._preloadAllowed && PanelSchedule.idle && !PresetTransition.active && !GlobalStates.presetHoldMotion
+        onTriggered: root._preloadAllowed = true
+    }
+    readonly property bool keepContentLoaded: root._preloadAllowed && Config.ready && Config.options.sidebar.keepLeftSidebarLoaded
     readonly property bool contentWanted: GlobalStates.sidebarLeftOpen || root.pin || root.keepContentLoaded
 
     BarThemes { id: barThemes }

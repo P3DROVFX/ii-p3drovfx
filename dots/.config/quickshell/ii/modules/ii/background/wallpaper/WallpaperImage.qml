@@ -135,6 +135,28 @@ Item {
     readonly property int wallpaperRevision: WallpaperLayout.revisionOf(wallpaperPath)
     onWallpaperRevisionChanged: _beginWallpaperChange()
     onWallpaperPathChanged: _beginWallpaperChange()
+    // Pin the outgoing picture BEFORE any preset config keys (parallax,
+    // wallpaperFraming, wallpaperPath) land so changing parallax/framing ahead
+    // of wallpaperPath never zooms or shifts the outgoing wallpaper before the
+    // transition starts. Also keep wallpaperSettling active across the entire
+    // preset hold instead of letting the 700ms timer expire mid-hold.
+    Connections {
+        target: GlobalStates
+        function onPresetHoldMotionChanged() {
+            if (GlobalStates.presetHoldMotion) {
+                wallpaper.pinOutgoing();
+                wallpaperImageRoot.wallpaperSettling = true;
+                wallpaperSettleTimer.stop();
+            } else {
+                wallpaperSettleTimer.restart();
+                if (wallpaperImageRoot.committedWallpaperSource === wallpaperImageRoot.stableWallpaperSource
+                        && !wallpaper.transitioning) {
+                    wallpaper.releasePins();
+                }
+            }
+        }
+    }
+
     function _beginWallpaperChange() {
         // The plane is about to take the new file's proportions (as soon as its
         // size probe answers), well before the new picture decodes: hold the
@@ -142,13 +164,22 @@ Item {
         wallpaper.pinOutgoing();
         wallpaperImageRoot.wallpaperSettling = true;
         wallpaperImageRoot.backingBlurFrozen = false;
-        wallpaperSettleTimer.restart();
+        if (GlobalStates.presetHoldMotion)
+            wallpaperSettleTimer.stop();
+        else
+            wallpaperSettleTimer.restart();
     }
     Timer {
         id: wallpaperSettleTimer
         interval: 700
         repeat: false
-        onTriggered: wallpaperImageRoot.wallpaperSettling = false
+        onTriggered: {
+            if (GlobalStates.presetHoldMotion || wallpaper.transitioning) {
+                restart();
+                return;
+            }
+            wallpaperImageRoot.wallpaperSettling = false;
+        }
     }
 
     // A config reload (as a preset merges) momentarily resets nested config
@@ -990,6 +1021,8 @@ Item {
                                 && wallpaperImageRoot.scrollingOverviewProgress <= 0.001
                                 && wallpaperImageRoot.editProgress <= 0.001
                                 && !wallpaperImageRoot.wallpaperSettling
+                                && !GlobalStates.presetHoldMotion
+                                && !wallpaper.transitioning
                                 && !GlobalStates.sidebarParallaxAnimating
                             NumberAnimation {
                                 duration: Math.round(450 * Appearance.animMultiplier)
@@ -1002,6 +1035,8 @@ Item {
                                 && wallpaperImageRoot.scrollingOverviewProgress <= 0.001
                                 && wallpaperImageRoot.editProgress <= 0.001
                                 && !wallpaperImageRoot.wallpaperSettling
+                                && !GlobalStates.presetHoldMotion
+                                && !wallpaper.transitioning
                             NumberAnimation {
                                 duration: Math.round(450 * Appearance.animMultiplier)
                                 easing.type: Easing.OutCubic

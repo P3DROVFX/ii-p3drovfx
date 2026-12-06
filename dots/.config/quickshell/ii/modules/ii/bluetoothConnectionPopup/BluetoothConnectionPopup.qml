@@ -2,6 +2,7 @@ import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.ii.dynamicIsland.core
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
@@ -11,11 +12,13 @@ import Quickshell.Hyprland
 Scope {
     id: root
 
+    readonly property bool ownedByIsland: Config.options.panelFamily === "ii" && IslandPolicy.ownsBluetoothPopup
+
     // Listen for new connections
     Connections {
         target: BluetoothStatus
         function onDeviceConnected(device) {
-            if (Config.options.bar.tooltips.enablePopups && Config.options.bar.tooltips.enableBluetoothConnectionPopup) {
+            if (!root.ownedByIsland && Config.options.bar.tooltips.enablePopups && Config.options.bar.tooltips.enableBluetoothConnectionPopup) {
                 GlobalStates.bluetoothConnectionPopupDevice = device;
                 GlobalStates.bluetoothConnectionPopupOpen = true;
             }
@@ -54,7 +57,8 @@ Scope {
 
     LazyLoader {
         id: popupLoader
-        active: GlobalStates.bluetoothConnectionPopupOpen
+        active: !root.ownedByIsland
+            && GlobalStates.bluetoothConnectionPopupOpen
             && Config.options.bar.tooltips.enablePopups
             && Config.options.bar.tooltips.enableBluetoothConnectionPopup
 

@@ -1,15 +1,8 @@
 import qs
 import qs.modules.common
-import qs.modules.common.widgets
-import qs.services
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
-import Quickshell.Hyprland
-import qs.modules.ii.bar as Bar
-import qs.modules.ii.bar.shared
 
 Item {
     id: wrappedFrame
@@ -17,11 +10,6 @@ Item {
     property int frameThickness: Config.options.appearance.wrappedFrameThickness
     property bool barVertical: BarPlacement.vertical
     property bool barBottom: BarPlacement.bottom
-
-    BarThemes {
-        id: barThemes
-    }
-    property var activeTheme: barThemes.getTheme(Config.options.bar.expressiveColorTheme)
 
     Loader {
         // Keep the frame reservers mapped through lock entry. Removing their
@@ -36,26 +24,6 @@ Item {
             Scope {
                 id: monitorScope
                 required property var modelData
-
-                property int index: wrappedFrameVariant.variantModel.indexOf(monitorScope.modelData)
-                property bool hasActiveWindows: false
-                property bool showBarBackground: monitorScope.hasActiveWindows && Config.options.bar.barBackgroundStyle === 2 || Config.options.bar.barBackgroundStyle === 1
-
-                property HyprlandMonitor monitor: Hyprland.monitorFor(modelData)
-                property list<HyprlandWorkspace> workspacesForMonitor: Hyprland.workspaces.values.filter(workspace => workspace.monitor && workspace.monitor.name == monitor.name)
-
-                Connections {
-                    enabled: Config.options.bar.barBackgroundStyle === 2
-                    target: HyprlandData
-                    function onWindowListChanged() {
-                        const monitor = HyprlandData.monitors.find(m => m.name === monitorScope.modelData.name);
-                        const wsId = monitor?.activeWorkspace?.id;
-
-                        const hasWindow = wsId ? HyprlandData.windowList.some(w => w.workspace.id === wsId && !w.floating) : false;
-
-                        monitorScope.hasActiveWindows = hasWindow;
-                    }
-                }
 
                 readonly property bool hasBarOnThisMonitor: GlobalStates.isScreenAllowedForBar(monitorScope.modelData)
 

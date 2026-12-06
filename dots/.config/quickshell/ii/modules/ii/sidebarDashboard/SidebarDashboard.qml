@@ -13,9 +13,17 @@ Scope {
     property int sidebarWidth: Appearance.sizes.sidebarWidth
 
     // Keep the lightweight panel controller alive, but make the expensive dashboard
-    // tree obey the user's keep-alive preference. It is wanted until the slide out has
-    // finished (a drag open asks for it too), then kept hidden for a minute.
-    readonly property bool keepContentLoaded: Config.ready && Config.options.sidebar.keepRightSidebarLoaded
+    // tree obey the user's keep-alive preference. Defer background warm-up until
+    // PanelSchedule is idle and no preset transition is running so switching from
+    // Connect -> Default mode does not build hidden dashboard content mid-swap.
+    property bool _preloadAllowed: false
+    Timer {
+        interval: 250
+        repeat: false
+        running: !root._preloadAllowed && PanelSchedule.idle && !PresetTransition.active && !GlobalStates.presetHoldMotion
+        onTriggered: root._preloadAllowed = true
+    }
+    readonly property bool keepContentLoaded: root._preloadAllowed && Config.ready && Config.options.sidebar.keepRightSidebarLoaded
     readonly property bool contentWanted: !GlobalStates.controlCenterActive
         && (GlobalStates.sidebarRightOpen || GlobalStates.dashboardSlideProgress > 0 || root.keepContentLoaded)
 

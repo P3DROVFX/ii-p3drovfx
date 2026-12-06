@@ -360,6 +360,14 @@ Singleton {
         onTriggered: {
             if (!Config.ready || (!root._blurUpdatePending && !root._blurLayerRulesPending) || hyprlandBlurProcess.running)
                 return;
+            // Wait until an external config batch (preset apply) finishes so
+            // Hyprland never receives a transient `blur = false` while
+            // `appearance.transparency` and `background.widgets.tintOpacity`
+            // are half-applied.
+            if (Config.applyingExternal) {
+                hyprlandBlurTimer.restart();
+                return;
+            }
             const script = (root._blurUpdatePending ? root.blurConfigScript : "")
                 + (root._blurLayerRulesPending ? " " + root.getLayerRulesScript() : "");
             root._blurUpdatePending = false;
