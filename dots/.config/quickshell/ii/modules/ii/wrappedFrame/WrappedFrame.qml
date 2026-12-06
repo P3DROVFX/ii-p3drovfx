@@ -31,12 +31,10 @@ Item {
                     active: hasBarOnThisMonitor && !(!barVertical && !barBottom) // topFrame is visible
                     sourceComponent: FrameSpaceReserver {
                         screen: monitorScope.modelData
-                        anchors {
-                            top: true
-                            left: true
-                            right: true
-                        }
-                        implicitHeight: frameThickness
+                        anchorTop: true
+                        anchorLeft: true
+                        anchorRight: true
+                        fallbackImplicitHeight: frameThickness
                         exclusiveZone: frameThickness
                     }
                 }
@@ -44,12 +42,10 @@ Item {
                     active: hasBarOnThisMonitor && !(!barVertical && barBottom) // bottomFrame is visible
                     sourceComponent: FrameSpaceReserver {
                         screen: monitorScope.modelData
-                        anchors {
-                            bottom: true
-                            left: true
-                            right: true
-                        }
-                        implicitHeight: frameThickness
+                        anchorBottom: true
+                        anchorLeft: true
+                        anchorRight: true
+                        fallbackImplicitHeight: frameThickness
                         exclusiveZone: frameThickness
                     }
                 }
@@ -57,12 +53,10 @@ Item {
                     active: hasBarOnThisMonitor && !(barVertical && !barBottom) // leftFrame is visible
                     sourceComponent: FrameSpaceReserver {
                         screen: monitorScope.modelData
-                        anchors {
-                            left: true
-                            top: true
-                            bottom: true
-                        }
-                        implicitWidth: frameThickness
+                        anchorLeft: true
+                        anchorTop: true
+                        anchorBottom: true
+                        fallbackImplicitWidth: frameThickness
                         exclusiveZone: frameThickness
                     }
                 }
@@ -70,12 +64,10 @@ Item {
                     active: hasBarOnThisMonitor && !(barVertical && barBottom) // rightFrame is visible
                     sourceComponent: FrameSpaceReserver {
                         screen: monitorScope.modelData
-                        anchors {
-                            right: true
-                            top: true
-                            bottom: true
-                        }
-                        implicitWidth: frameThickness
+                        anchorRight: true
+                        anchorTop: true
+                        anchorBottom: true
+                        fallbackImplicitWidth: frameThickness
                         exclusiveZone: frameThickness
                     }
                 }
@@ -86,12 +78,10 @@ Item {
         }
     }
 
-    // INVISIBLE SPACE RESERVERS: Push windows by frameThickness
-    // Hyprland overrides exclusive zones for fullscreen windows automatically,
-    // so no visibility toggling is needed here.
-    component FrameSpaceReserver: PanelWindow {
-        color: "transparent"
-        mask: Region {}
-        exclusionMode: ExclusionMode.Normal
+    // INVISIBLE SPACE RESERVERS: Push windows by frameThickness.
+    // Uses renderless WlrExclusiveZone on patched quickshell-ii-git, with automatic
+    // PanelWindow fallback on stock Quickshell.
+    component FrameSpaceReserver: ExclusiveZoneReserver {
+        namespace: "quickshell:wrappedFrame"
     }
 }

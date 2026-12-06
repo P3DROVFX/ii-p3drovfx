@@ -954,24 +954,22 @@ PanelWindow {
         }
     }
 
-    // Space reserver for pinned sidebar in Connect Mode
+    // Space reserver for pinned sidebar in Connect Mode (renderless on patched qs, PanelWindow fallback on stock)
     // Disabled with a horizontal Float bar — sidebars remain separate PanelWindows with own space
-    PanelWindow {
+    ExclusiveZoneReserver {
         id: pinSpaceReserver
-        WlrLayershell.namespace: "quickshell:pinReserver"
-        exclusionMode: ExclusionMode.Normal
-        color: "transparent"
+        screen: topPanel.screen
+        namespace: "quickshell:pinReserver"
         visible: GlobalStates.connectModeActive && !GlobalStates.connectSidebarsSeparate && GlobalStates.policiesPinned && !GlobalStates.policiesDetached && topPanel.policiesActiveOnMonitor
-        anchors {
-            top: true
-            bottom: true
-            left: topPanel.policiesOnLeft
-            right: !topPanel.policiesOnLeft
-        }
+        anchorTop: true
+        anchorBottom: true
+        anchorLeft: topPanel.policiesOnLeft
+        anchorRight: !topPanel.policiesOnLeft
         readonly property bool besideBar: topPanel.barVertical && ((topPanel.barOnLeft && topPanel.policiesOnLeft) || (topPanel.barOnRight && !topPanel.policiesOnLeft))
+        readonly property real reservedWidth: GlobalStates.policiesWidth + (besideBar ? 0 : topPanel.floatSidebarGap)
+        fallbackImplicitWidth: Math.round(reservedWidth)
         // A Float card standing alone ends a gap further out; one beside the bar ends at it.
-        implicitWidth: GlobalStates.policiesWidth + (besideBar ? 0 : topPanel.floatSidebarGap)
-        exclusiveZone: implicitWidth - (besideBar ? 0 : (Appearance.sizes.hyprlandGapsOut + Appearance.sizes.elevationMargin))
+        exclusiveZone: Math.round(reservedWidth - (besideBar ? 0 : (Appearance.sizes.hyprlandGapsOut + Appearance.sizes.elevationMargin)))
     }
 
     // The dock's tray without the wrapped frame: painted here, like the frame's band, so it

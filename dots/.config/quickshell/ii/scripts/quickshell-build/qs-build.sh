@@ -558,7 +558,9 @@ jemalloc runs with one arena (narenas:1, compiled in; MALLOC_CONF overrides
 it), an idle shell collects garbage and purges the allocator after panels close
 (QS_NO_IDLE_TRIM=1), can drop the compiled types of closed panels
 (QS_IDLE_TRIM_COMPONENTS=1, off by default), and redraws idle windows so Mesa
-frees their spare buffers (QS_NO_IDLE_BUFFER_TRIM=1).
+frees their spare buffers (QS_NO_IDLE_BUFFER_TRIM=1). Plus renderless
+WlrExclusiveZone layer surfaces (no EGL/QQuickWindow for space reservers) and
+async-safe PostReloadHook/IpcHandler + LazyLoader incubation.
 Built without the X11, i3 and greetd modules, which the config does not use.
 
 %prep

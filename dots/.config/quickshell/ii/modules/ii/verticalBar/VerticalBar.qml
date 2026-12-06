@@ -42,25 +42,22 @@ Scope {
 
                 property HyprlandMonitor hyprMonitor: Hyprland.monitorFor(barLoader.modelData)
 
-                PanelWindow {
+                ExclusiveZoneReserver {
                     id: barSpaceReserver
                     screen: barLoader.modelData
-                    anchors {
-                        left: !Config.options.bar.bottom
-                        right: Config.options.bar.bottom
-                        top: true
-                        bottom: true
-                    }
-                    exclusionMode: ExclusionMode.Normal
+                    namespace: "quickshell:verticalBarSpaceReserver"
+                    anchorLeft: !Config.options.bar.bottom
+                    anchorRight: Config.options.bar.bottom
+                    anchorTop: true
+                    anchorBottom: true
+                    fallbackImplicitWidth: Appearance.sizes.verticalBarWindowWidth + Appearance.rounding.screenRounding
 
                     property real targetZone: Appearance.sizes.baseVerticalBarWidth + (BarInteraction.cornerStyle === 1 ? Appearance.sizes.hyprlandGapsOut : 0)
                     property real minZone: Config.options.appearance.fakeScreenRounding === 3 ? Config.options.appearance.wrappedFrameThickness : 0
 
-                    exclusiveZone: (Config.options.bar.autoHide.enable && !Config.options.bar.autoHide.pushWindows) ? minZone : Math.max(minZone, targetZone - (barRoot ? barRoot.hiddenAmount : 0))
-
-                    implicitWidth: Appearance.sizes.verticalBarWindowWidth + Appearance.rounding.screenRounding
-                    color: "transparent"
-                    mask: Region {}
+                    exclusiveZone: Math.round((Config.options.bar.autoHide.enable && !Config.options.bar.autoHide.pushWindows)
+                        ? minZone
+                        : Math.max(minZone, targetZone - (barRoot ? barRoot.hiddenAmount : 0)))
                 }
 
                 PanelWindow { // Bar window

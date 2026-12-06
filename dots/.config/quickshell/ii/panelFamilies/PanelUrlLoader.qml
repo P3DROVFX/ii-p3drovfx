@@ -39,5 +39,5 @@ PanelLoader {
     }
 
     source: root._loadedOnce ? root.panelUrl : ""
-    active: root.slotReady && root.source !== ""
+    _shouldLoad: root.slotReady && root.source !== ""
 }

@@ -7,4 +7,4 @@ QS_VERSION=0.3.2.r11.g9b0f339
 # The visible version. A changed patch, CMake option or recipe is rebuilt
 # without a bump (qs-build.sh compares a build stamp); bump it anyway when you
 # want the version to show the change.
-QS_RELEASE=3
+QS_RELEASE=4

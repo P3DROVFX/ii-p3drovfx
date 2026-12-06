@@ -26,7 +26,33 @@ LazyLoader {
     /// longer wanted, so an inactive panel family holds no place in the queue.
     property bool granted: false
 
-    active: root.wanted && root.granted
+    /// Incubate panel subtrees asynchronously across frame slices when running on
+    /// patched quickshell-ii-git (patch 0012). Automatically falls back to synchronous
+    /// loading on stock Quickshell where async IpcHandler registration can crash.
+    property bool asyncLoad: true
+
+    property bool _countedIncubating: false
+    property bool _shouldLoad: root.wanted && root.granted
+
+    function _applyLoadState() {
+        if (PanelSchedule.supportsAsyncPanels && root.asyncLoad) {
+            root.activeAsync = root._shouldLoad;
+        } else {
+            root.active = root._shouldLoad;
+        }
+    }
+
+    on_ShouldLoadChanged: root._applyLoadState()
+
+    onLoadingChanged: {
+        if (root.loading && !root._countedIncubating) {
+            root._countedIncubating = true;
+            PanelSchedule.incubatingCount++;
+        } else if (!root.loading && root._countedIncubating) {
+            root._countedIncubating = false;
+            PanelSchedule.incubatingCount = Math.max(0, PanelSchedule.incubatingCount - 1);
+        }
+    }
 
     onWantedChanged: {
         if (root.wanted) {
@@ -40,6 +66,13 @@ LazyLoader {
     Component.onCompleted: {
         if (root.wanted && !root.granted)
             PanelSchedule.request(root);
+        root._applyLoadState();
     }
-    Component.onDestruction: PanelSchedule.withdraw(root)
+    Component.onDestruction: {
+        if (root._countedIncubating) {
+            root._countedIncubating = false;
+            PanelSchedule.incubatingCount = Math.max(0, PanelSchedule.incubatingCount - 1);
+        }
+        PanelSchedule.withdraw(root);
+    }
 }

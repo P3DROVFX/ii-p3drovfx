@@ -32,33 +32,26 @@ Scope {
     readonly property real lockSlideOffsetY: root.isBottom ? lockSlideDistance : -lockSlideDistance
 
     // ── Space reserver (reserves space so windows don't overlap bar) ──────────
-    PanelWindow {
+    ExclusiveZoneReserver {
         id: barSpaceReserver
         screen: root.screen
-        anchors {
-            top: !root.isBottom
-            bottom: root.isBottom
-            left: true
-            right: true
-        }
+        namespace: "quickshell:barSpaceReserver"
         // The tablet shade covers the bar from the Overlay layer, so the bar only fades — it
         // keeps its surface and its exclusive zone. Releasing the zone while the shade is open
         // let tiled windows expand into the bar's strip and jump back on close.
-        exclusionMode: (Config.ready && Config.options.bar.dynamicIsland.notchMode.enable && Config.options.bar.dynamicIsland.notchMode.overlapApps) ? ExclusionMode.Ignore : ExclusionMode.Normal
+        visible: !(Config.ready && Config.options.bar.dynamicIsland.notchMode.enable && Config.options.bar.dynamicIsland.notchMode.overlapApps)
+        anchorTop: !root.isBottom
+        anchorBottom: root.isBottom
+        anchorLeft: true
+        anchorRight: true
+        fallbackImplicitHeight: Appearance.sizes.barHeight + Appearance.rounding.screenRounding
 
         property real targetZone: Appearance.sizes.baseBarHeight + (BarInteraction.cornerStyle === 1 ? Appearance.sizes.hyprlandGapsOut : 0)
         property real minZone: (Config.options.appearance.fakeScreenRounding === 3) ? Config.options.appearance.wrappedFrameThickness : 0
 
-        exclusiveZone: {
-            if (Config.ready && Config.options.bar.dynamicIsland.notchMode.enable && Config.options.bar.dynamicIsland.notchMode.overlapApps) {
-                return 0;
-            }
-            return (BarInteraction.autoHide && !Config?.options.bar.autoHide.pushWindows) ? minZone : Math.max(minZone, targetZone - barRoot.hiddenAmount);
-        }
-
-        implicitHeight: Appearance.sizes.barHeight + Appearance.rounding.screenRounding
-        color: "transparent"
-        mask: Region {}
+        exclusiveZone: Math.round((BarInteraction.autoHide && !Config?.options.bar.autoHide.pushWindows)
+            ? minZone
+            : Math.max(minZone, targetZone - barRoot.hiddenAmount))
     }
 
     // ── Main bar window ───────────────────────────────────────────────────────
