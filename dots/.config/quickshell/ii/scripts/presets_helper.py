@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 import copy
+import hashlib
 import json
 import os
+import subprocess
 import sys
 import glob
 import re
@@ -1722,31 +1724,91 @@ def find_banner_fallback(presets_dir, preset_name):
             return filepath
     return None
 
+def _preset_thumbs_dir():
+    cache_home = os.environ.get('XDG_CACHE_HOME') or os.path.join(os.path.expanduser('~'), '.cache')
+    return os.path.join(cache_home, 'illogical-impulse', 'preset-thumbs')
+
+
+def preset_thumb_path(wall_path):
+    """Return the deterministic cached JPEG thumbnail path for a wallpaper file, or ''."""
+    if not wall_path:
+        return ''
+    try:
+        st = os.stat(wall_path)
+    except OSError:
+        return ''
+    key = hashlib.sha256(f"{wall_path}|{st.st_mtime_ns}|{st.st_size}".encode('utf-8', 'surrogateescape')).hexdigest()[:16]
+    return os.path.join(_preset_thumbs_dir(), f"{key}.jpg")
+
+
+def generate_thumbnail(src_path, dst_path=None):
+    """Create a compact (~25 KB, <=560px) JPEG thumbnail atomically."""
+    if not dst_path:
+        dst_path = preset_thumb_path(src_path)
+    if not dst_path or os.path.exists(dst_path):
+        return dst_path
+    os.makedirs(os.path.dirname(dst_path), exist_ok=True)
+    tmp_path = f"{dst_path}.{os.getpid()}.{os.urandom(4).hex()}.tmp"
+    try:
+        from PIL import Image, ImageOps
+        with Image.open(src_path) as im:
+            im = ImageOps.exif_transpose(im)
+            im.thumbnail((560, 560), Image.Resampling.LANCZOS)
+            if im.mode != 'RGB':
+                im = im.convert('RGB')
+            im.save(tmp_path, format='JPEG', quality=84, optimize=True)
+        os.replace(tmp_path, dst_path)
+        return dst_path
+    except Exception:
+        try:
+            if os.path.exists(tmp_path):
+                os.unlink(tmp_path)
+        except OSError:
+            pass
+        return ''
+
+
+def warm_thumbs(paths):
+    """Generate missing preset thumbnails in parallel."""
+    from concurrent.futures import ThreadPoolExecutor
+    seen = set()
+    unique = []
+    for p in paths:
+        if p and p not in seen and os.path.isfile(p):
+            seen.add(p)
+            unique.append(p)
+    if not unique:
+        return
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(generate_thumbnail, unique))
+
+
 def list_presets(presets_dir):
     home_dir = os.environ.get('HOME', '')
     if home_dir.endswith('/'):
         home_dir = home_dir[:-1]
-        
+
     pattern = os.path.join(presets_dir, "*.json")
     # Sort presets by name case-insensitively
     preset_files = sorted(glob.glob(pattern), key=lambda x: os.path.basename(x).lower())
+    missing_thumbs = []
     for json_path in preset_files:
         filename = os.path.basename(json_path)
         preset_name = os.path.splitext(filename)[0]
-        
+
         try:
             with open(json_path, 'r', encoding='utf-8') as f:
                 data = json.load(f)
         except Exception:
             continue
-            
+
         bg = data.get('background', {})
         wall_path = ''
         if isinstance(bg, dict):
             wall_path = bg.get('wallpaperPath', '')
             if wall_path:
                 wall_path = wall_path.replace('$HOME', home_dir)
-                
+
         original = wall_path
         if not wall_path or not os.path.exists(wall_path):
             fallback = find_wallpaper_fallback(presets_dir, preset_name)
@@ -1772,9 +1834,32 @@ def list_presets(presets_dir):
             modified = int(os.path.getmtime(json_path))
         except OSError:
             modified = 0
+
+        thumb_path = preset_thumb_path(wall_path) if wall_path else ''
+        if thumb_path and os.path.exists(thumb_path):
+            thumbnail = thumb_path
+        else:
+            thumbnail = ''
+            if wall_path:
+                missing_thumbs.append(wall_path)
+
         print(json.dumps({"name": preset_name, "wallpaper": wall_path,
+                          "thumbnail": thumbnail,
                           "configVersion": version, "video": video,
                           "screenWallpapers": screens, "modified": modified}))
+
+    sys.stdout.flush()
+    if missing_thumbs:
+        try:
+            subprocess.Popen(
+                [sys.executable, os.path.abspath(__file__), 'warm-thumbs', *missing_thumbs],
+                start_new_session=True,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except Exception:
+            pass
 
 def main():
     if len(sys.argv) < 2:
@@ -1832,6 +1917,8 @@ def main():
         if len(sys.argv) < 3:
             sys.exit(1)
         list_presets(sys.argv[2])
+    elif action == 'warm-thumbs':
+        warm_thumbs(sys.argv[2:])
     else:
         sys.exit(1)
 

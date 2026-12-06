@@ -345,8 +345,14 @@ Item {
 
             StyledImage {
                 anchors.fill: parent
+                cache: true
                 sourceSize: Qt.size(420, 340)
-                source: card.wallpaper !== "" ? card.wallpaper : `${Directories.assetsPath}/images/default_wallpaper.png`
+                source: (card.preset.thumbnail && String(card.preset.thumbnail) !== "")
+                    ? String(card.preset.thumbnail)
+                    : (card.wallpaper !== "" ? card.wallpaper : `${Directories.assetsPath}/images/default_wallpaper.png`)
+                fallbacks: card.wallpaper !== ""
+                    ? [card.wallpaper, `${Directories.assetsPath}/images/default_wallpaper.png`]
+                    : [`${Directories.assetsPath}/images/default_wallpaper.png`]
                 fillMode: Image.PreserveAspectCrop
                 opacity: card.busy ? 0.45 : 1
 
