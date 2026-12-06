@@ -1034,6 +1034,7 @@ Item {
                                     case "github_review_request": return "TriageGithubPrCard.qml";
                                     case "calendar_invite": return "TriageCalendarCard.qml";
                                     case "bill": return "TriageBillCard.qml";
+                                    case "order": return "TriageOrderCard.qml";
                                     default: return "TriageGenericCard.qml";
                                     }
                                 }

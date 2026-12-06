@@ -196,7 +196,8 @@ Item {
             { id: "gh-1", threadId: "t2", subject: "Review comment", from: "Tomas Ruiz", snippet: "Could we load these", unread: true, timestamp: 1795903000, triageServiceId: "github", triageServiceName: "GitHub", triageServiceIcon: "github", triageKind: "github_review_comment", triageBadge: "Review comment", triageShortTitle: "Tomas Ruiz commented" },
             { id: "gh-2", threadId: "t3", subject: "Team invites: one email per teammate", from: "Priya Natarajan", snippet: "PR #274", unread: true, timestamp: 1795903000, triageServiceId: "github", triageServiceName: "GitHub", triageServiceIcon: "github", triageKind: "github_review_request", triageBadge: "Review request", triageShortTitle: "Team invites: one e..." },
             { id: "cal-1", threadId: "t4", subject: "Design review: notification dock", from: "Calendar", snippet: "15:00 - 15:45", unread: true, timestamp: 1795902400, triageServiceId: "calendar", triageServiceName: "Calendar", triageServiceIcon: "event", triageKind: "calendar_invite", triageBadge: "Invitation", triageShortTitle: "Design review: notifi..." },
-            { id: "bill-1", threadId: "t5", subject: "Example Bank bill due", from: "Example Bank", snippet: "18,240", unread: true, timestamp: 1795901200, triageServiceId: "example_bank", triageServiceName: "Example Bank", triageServiceIcon: "account_balance", triageKind: "bill", triageBadge: "Bill", triageShortTitle: "Example Bank bill due" }
+            { id: "bill-1", threadId: "t5", subject: "Example Bank bill due", from: "Example Bank", snippet: "18,240", unread: true, timestamp: 1795901200, triageServiceId: "example_bank", triageServiceName: "Example Bank", triageServiceIcon: "account_balance", triageKind: "bill", triageBadge: "Bill", triageShortTitle: "Example Bank bill due" },
+            { id: "ord-1", threadId: "t6", subject: 'Enviado: "Filtro de Linha com 6..."', from: "Amazon", snippet: "Entrega prevista para amanhã", unread: true, timestamp: 1795900000, triageServiceId: "amazon", triageServiceName: "Amazon", triageServiceIcon: "amazon", triageKind: "order", triageBadge: "Order", triageShortTitle: 'Enviado: "Filtro de Linha com 6..."' }
         ];
         for (let i = 0; i < rows.length; i++) mockModel.append(rows[i]);
     }
@@ -236,6 +237,30 @@ Item {
             title: "₹18,240", subtitle: "Amount due",
             payload: { amount: "₹18,240", amountLabel: "Amount due", rows: [{ label: "Due", value: "29 Nov" }, { label: "Minimum due", value: "₹910" }, { label: "Card", value: "•• 4421" }] },
             actions: [{ id: "pay_now", label: "Pay now", icon: "open_in_new", style: "primary", handler: "open_url", url: "https://examplebank.com/pay" }]
+        },
+        "ord-1": {
+            messageId: "ord-1", kind: "order", badge: "Order",
+            service: { id: "amazon", name: "Amazon", icon: "amazon" },
+            title: "Filtro de Linha com 6 Tomadas EPE 1006 Branco Intelbras", subtitle: "Amazon",
+            payload: {
+                itemName: "Filtro de Linha com 6 Tomadas EPE 1006 Branco Intelbras",
+                itemCount: 1,
+                itemImage: "",
+                merchant: "Amazon",
+                orderNumber: "702-3031402-9851426",
+                carrier: "Amazon",
+                statusKey: "out_for_delivery",
+                status: "Out for delivery",
+                stage: 2,
+                etaKind: "tomorrow",
+                etaValue: "2026-12-07",
+                summary: ""
+            },
+            actions: [
+                { id: "track_order", label: "Track package", icon: "local_shipping", style: "primary", handler: "open_url", url: "https://www.amazon.com.br/progress-tracker" },
+                { id: "view_order", label: "View order", icon: "receipt_long", style: "tonal", handler: "open_url", url: "https://www.amazon.com.br/order-details" },
+                { id: "view_item", label: "View item", icon: "inventory_2", style: "tonal", handler: "open_url", url: "https://www.amazon.com.br/dp/B07EXAMPLE" }
+            ]
         }
     })
 
@@ -250,14 +275,14 @@ Item {
         name: "EmailTriageViewSmoke"
         when: windowShown
 
-        function test_01_all_five_cards_render_and_switch() {
-            compare(view.filteredItems.length, 5);
+        function test_01_all_six_cards_render_and_switch() {
+            compare(view.filteredItems.length, 6);
             compare(view.selectedMessageId, "cf-1");
             compare(view.currentCard.kind, "security_alert");
 
             const shotDir = "__SHOT_DIR__";
-            const ids = ["cf-1", "gh-1", "gh-2", "cal-1", "bill-1"];
-            const kinds = ["security_alert", "github_review_comment", "github_review_request", "calendar_invite", "bill"];
+            const ids = ["cf-1", "gh-1", "gh-2", "cal-1", "bill-1", "ord-1"];
+            const kinds = ["security_alert", "github_review_comment", "github_review_request", "calendar_invite", "bill", "order"];
             for (let i = 0; i < ids.length; i++) {
                 view.selectItem({ id: ids[i] });
                 wait(40);
@@ -283,7 +308,7 @@ Item {
             view.searchQuery = "";
             view.selectedServiceFilter = "all";
             wait(10);
-            compare(view.filteredItems.length, 5);
+            compare(view.filteredItems.length, 6);
         }
 
         function test_03_view_original_signal() {

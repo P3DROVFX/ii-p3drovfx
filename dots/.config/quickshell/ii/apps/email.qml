@@ -121,14 +121,6 @@ ApplicationWindow {
     Item {
         anchors.fill: parent
 
-        Rectangle {
-            anchors.fill: parent
-            color: "transparent"
-            radius: Appearance.rounding.windowRounding
-            border.width: 1
-            border.color: Appearance.colors.colOutlineVariant
-        }
-
         RowLayout {
             anchors.fill: parent
             anchors.margins: Math.max(12, Appearance.rounding.windowRounding / 2.0)

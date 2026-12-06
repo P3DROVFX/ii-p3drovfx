@@ -7,17 +7,19 @@ Usage:
 """
 import base64
 import html as html_mod
+from html.parser import HTMLParser
 import json
 import os
 import re
 import sqlite3
 import sys
 import time
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from email.utils import parseaddr, parsedate_to_datetime
 
-PARSER_VERSION = 2
+PARSER_VERSION = 3
 
 # ─── Service & Metadata Classification ───────────────────────────────────────
 
@@ -171,7 +173,7 @@ def classify_metadata(msg: dict) -> dict:
 
     # 6. Order / Shipping
     elif re.search(
-        r"order confirmed|pedido confirmado|out for delivery|shipped|enviado|rastreio|tracking number|em tr[aâ]nsito|entregue",
+        r"order confirmed|pedido confirmado|out for delivery|saiu para entrega|shipped|enviado|rastreio|tracking number|em tr[aâ]nsito|entregue|entrega prevista|chegar[áa]\s+(?:hoje|amanh[ãa])|seu pacote",
         combined,
     ):
         kind = "order"
@@ -238,6 +240,135 @@ def extract_json_ld(html_text: str) -> list[dict]:
         except Exception:
             pass
     return blocks
+
+
+_VOID_HTML_TAGS = frozenset({
+    "area", "base", "br", "col", "embed", "hr", "img", "input",
+    "link", "meta", "param", "source", "track", "wbr",
+})
+
+
+class _MicrodataParser(HTMLParser):
+    """Lightweight Schema.org HTML Microdata extractor (used by Amazon/Gmail)."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.items: list[dict] = []
+        self._scope_stack: list[tuple[int, dict]] = []
+        self._prop_stack: list[tuple[int, dict, str, list[str]]] = []
+        self._depth = 0
+
+    @staticmethod
+    def _add_prop(target: dict, key: str, value) -> None:
+        if not key or value is None or value == "":
+            return
+        if key in target:
+            existing = target[key]
+            if isinstance(existing, list):
+                existing.append(value)
+            else:
+                target[key] = [existing, value]
+        else:
+            target[key] = value
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]):
+        tag_l = tag.lower()
+        is_void = tag_l in _VOID_HTML_TAGS
+        if not is_void:
+            self._depth += 1
+
+        attr_map = {k.lower(): (v if v is not None else "") for k, v in attrs}
+        has_scope = "itemscope" in attr_map
+        itemprop = (attr_map.get("itemprop") or "").strip()
+        itemtype = (attr_map.get("itemtype") or "").strip()
+
+        if has_scope:
+            obj: dict = {}
+            if itemtype:
+                obj["@type"] = itemtype.rsplit("/", 1)[-1]
+            if self._scope_stack and itemprop:
+                self._add_prop(self._scope_stack[-1][1], itemprop, obj)
+            else:
+                self.items.append(obj)
+            if not is_void:
+                self._scope_stack.append((self._depth, obj))
+            return
+
+        if itemprop and self._scope_stack:
+            parent_obj = self._scope_stack[-1][1]
+            val = ""
+            if tag_l == "meta":
+                val = attr_map.get("content", "").strip()
+            elif tag_l in ("link", "a", "area"):
+                val = attr_map.get("href", "").strip()
+            elif tag_l in ("img", "audio", "embed", "iframe", "source", "track", "video"):
+                val = attr_map.get("src", "").strip()
+            elif tag_l == "time":
+                val = attr_map.get("datetime", "").strip()
+            elif tag_l == "data":
+                val = attr_map.get("value", "").strip()
+
+            if val:
+                self._add_prop(parent_obj, itemprop, val)
+            elif not is_void:
+                self._prop_stack.append((self._depth, parent_obj, itemprop, []))
+
+    def handle_data(self, data: str):
+        if self._prop_stack:
+            self._prop_stack[-1][3].append(data)
+
+    def handle_endtag(self, tag: str):
+        tag_l = tag.lower()
+        if tag_l in _VOID_HTML_TAGS:
+            return
+        while self._prop_stack and self._prop_stack[-1][0] >= self._depth:
+            _, parent_obj, itemprop, chunks = self._prop_stack.pop()
+            text_val = re.sub(r"\s+", " ", "".join(chunks)).strip()
+            if text_val:
+                self._add_prop(parent_obj, itemprop, text_val)
+        while self._scope_stack and self._scope_stack[-1][0] >= self._depth:
+            self._scope_stack.pop()
+        if self._depth > 0:
+            self._depth -= 1
+
+
+def extract_microdata(html_text: str) -> list[dict]:
+    if not html_text or "itemscope" not in html_text.lower():
+        return []
+    try:
+        parser = _MicrodataParser()
+        parser.feed(html_text)
+        return parser.items
+    except Exception:
+        return []
+
+
+def extract_product_images(html_text: str) -> list[dict]:
+    """Extract candidate product <img> tags (url + alt) from order HTML emails."""
+    if not html_text:
+        return []
+    images = []
+    seen = set()
+    for m in re.finditer(r"<img\b([^>]+)>", html_text, flags=re.I):
+        attrs = m.group(1)
+        src_m = re.search(r'\bsrc=["\'](https?://[^"\']+)["\']', attrs, flags=re.I)
+        if not src_m:
+            continue
+        url = html_mod.unescape(src_m.group(1)).strip()
+        if url in seen:
+            continue
+        # Skip tracking pixels, spacers, logos, icons, and 1x1 gifs
+        if re.search(r"pixel|spacer|beacon|transparent|logo|icon|badge|social|facebook|twitter|instagram|prime-logo|amazon-logo|amzn_logo|smile\.gif|open\?|\.svg\b", url, re.I):
+            continue
+        w_m = re.search(r'\bwidth=["\']?(\d+)', attrs, flags=re.I)
+        h_m = re.search(r'\bheight=["\']?(\d+)', attrs, flags=re.I)
+        if (w_m and int(w_m.group(1)) <= 24) or (h_m and int(h_m.group(1)) <= 24):
+            continue
+        alt_m = re.search(r'\balt=["\']([^"\']*)["\']', attrs, flags=re.I)
+        alt = html_mod.unescape(alt_m.group(1)).strip() if alt_m else ""
+        seen.add(url)
+        images.append({"url": url, "alt": alt})
+    return images
 
 
 def _initials(name: str) -> str:
@@ -847,50 +978,314 @@ def _extract_otp(meta: dict, text: str, msg: dict) -> dict:
     }
 
 
-def _extract_order(meta: dict, text: str, links: list[dict], json_ld: list[dict], msg: dict) -> dict:
+def _as_list(val) -> list:
+    if val is None:
+        return []
+    return val if isinstance(val, list) else [val]
+
+
+def _clean_merchant_name(name: str, fallback: str) -> str:
+    raw = (name or "").strip()
+    if not raw:
+        return fallback
+    # Normalize "Amazon.com.br" -> "Amazon"
+    raw = re.sub(r"\.com(?:\.[a-z]{2})?$", "", raw, flags=re.I).strip()
+    return raw or fallback
+
+
+def _extract_subject_item_hint(subject: str) -> tuple[str, bool]:
+    """Return (cleaned_title, was_truncated) from an order email subject."""
+    s = (subject or "").strip()
+    s = re.sub(
+        r"^(?:re:\s*)?(?:enviado|shipped|dispatched|saiu para entrega|out for delivery|entregue|delivered|pedido confirmado|order confirmed|seu pedido|your order|confirma[çc][ãa]o do pedido)\s*[:\-–]\s*",
+        "",
+        s,
+        flags=re.I,
+    ).strip()
+    if len(s) >= 2 and ((s[0] == '"' and s[-1] == '"') or (s[0] == "'" and s[-1] == "'")):
+        s = s[1:-1].strip()
+    truncated = s.endswith("...") or s.endswith("…")
+    prefix = re.sub(r"(?:\.{3}|…)+$", "", s).strip()
+    return prefix, truncated
+
+
+def _parse_iso_eta(iso_str: str) -> tuple[str, str]:
+    """Convert an ISO-8601 arrival timestamp into (etaKind, etaValue)."""
+    if not iso_str:
+        return "", ""
+    m = re.match(r"(\d{4})-(\d{2})-(\d{2})", iso_str.strip())
+    if not m:
+        return "", ""
+    try:
+        target = datetime(int(m.group(1)), int(m.group(2)), int(m.group(3))).date()
+        today = datetime.now().date()
+        delta = (target - today).days
+        if delta == 0:
+            return "today", target.isoformat()
+        if delta == 1:
+            return "tomorrow", target.isoformat()
+        return "date", target.strftime("%d %b")
+    except Exception:
+        return "", ""
+
+
+def _extract_order(
+    meta: dict,
+    text: str,
+    links: list[dict],
+    json_ld: list[dict],
+    msg: dict,
+    html_body: str = "",
+) -> dict:
     order_no = ""
-    status = ""
+    tracking_no = ""
     track_url = ""
+    order_url = ""
+    item_url = ""
+    item_name = ""
+    item_image = ""
+    item_count = 0
+    merchant = ""
+    carrier = ""
     total = ""
+    delivery_address = ""
+    schema_status = ""
+    eta_iso = ""
 
-    for obj in json_ld:
+    schema_blocks = list(json_ld) + extract_microdata(html_body)
+
+    def _consume_product(prod):
+        nonlocal item_name, item_image, item_url, item_count
+        if not isinstance(prod, dict):
+            return
+        name = str(prod.get("name") or "").strip()
+        img = prod.get("image")
+        if isinstance(img, list) and img:
+            img = img[0]
+        if isinstance(img, dict):
+            img = img.get("url") or img.get("contentUrl") or ""
+        img = str(img or "").strip()
+        url = str(prod.get("url") or "").strip()
+        if name or img:
+            item_count += 1
+        if name and not item_name:
+            item_name = name
+        if img and not item_image and img.startswith("http"):
+            item_image = img
+        if url and not item_url and url.startswith("http"):
+            item_url = url
+
+    def _consume_order_obj(obj: dict):
+        nonlocal order_no, tracking_no, track_url, order_url, item_url
+        nonlocal merchant, carrier, total, delivery_address, schema_status, eta_iso
         t = str(obj.get("@type", "")).lower()
-        if "order" in t or "parceldelivery" in t:
-            order_no = str(obj.get("orderNumber") or obj.get("trackingNumber") or order_no)
-            track_url = str(obj.get("trackingUrl") or obj.get("url") or track_url)
-            if obj.get("price"):
+        if "parceldelivery" in t:
+            tracking_no = str(obj.get("trackingNumber") or tracking_no)
+            track_url = str(obj.get("trackingUrl") or track_url)
+            eta_iso = str(obj.get("expectedArrivalUntil") or obj.get("expectedArrivalFrom") or eta_iso)
+            if obj.get("deliveryStatus"):
+                schema_status = str(obj.get("deliveryStatus"))
+            car = obj.get("carrier")
+            if isinstance(car, dict) and car.get("name"):
+                carrier = str(car["name"]).strip()
+            elif isinstance(car, str) and car.strip():
+                carrier = car.strip()
+            addr = obj.get("deliveryAddress")
+            if isinstance(addr, dict):
+                parts = [str(addr.get(k) or "").strip() for k in ("addressLocality", "addressRegion")]
+                parts = [p for p in parts if p]
+                if parts:
+                    delivery_address = ", ".join(parts)
+            for prod in _as_list(obj.get("itemShipped")):
+                _consume_product(prod)
+            for parent in _as_list(obj.get("partOfOrder")):
+                if isinstance(parent, dict):
+                    _consume_order_obj(parent)
+
+        if "order" in t:
+            order_no = str(obj.get("orderNumber") or order_no)
+            if obj.get("url") and not order_url:
+                order_url = str(obj["url"])
+            if obj.get("orderStatus") and not schema_status:
+                schema_status = str(obj["orderStatus"])
+            merch = obj.get("merchant") or obj.get("seller")
+            if isinstance(merch, dict) and merch.get("name") and not merchant:
+                merchant = str(merch["name"]).strip()
+            elif isinstance(merch, str) and merch.strip() and not merchant:
+                merchant = merch.strip()
+            if obj.get("price") and not total:
                 total = f"{obj.get('priceCurrency', '')} {obj.get('price')}".strip()
+            for offer in _as_list(obj.get("acceptedOffer")):
+                if isinstance(offer, dict):
+                    _consume_product(offer.get("itemOffered"))
+                    if offer.get("price") and not total:
+                        total = f"{offer.get('priceCurrency', '')} {offer.get('price')}".strip()
+            for prod in _as_list(obj.get("orderedItem")):
+                _consume_product(prod)
+            for act in _as_list(obj.get("potentialAction")):
+                if isinstance(act, dict):
+                    at = str(act.get("@type", "")).lower()
+                    target = str(act.get("url") or act.get("target") or "").strip()
+                    if target.startswith("http"):
+                        if "track" in at and not track_url:
+                            track_url = target
+                        elif "view" in at and not order_url:
+                            order_url = target
 
+    for blk in schema_blocks:
+        if isinstance(blk, dict):
+            _consume_order_obj(blk)
+
+    # Strip raw URLs before running text regexes so URL slugs (like "order-history")
+    # are never misparsed as order numbers or statuses.
+    clean_text = re.sub(r"https?://\S+", " ", text or "")
+    subject = msg.get("subject", "") or ""
+    merchant = _clean_merchant_name(merchant, meta["serviceName"])
+
+    # Order number fallbacks: URL query params -> Amazon 3-7-7 format -> strict text regex (must contain a digit)
     if not order_no:
-        m = re.search(r"(?:order|pedido|tracking|rastreio)\s*(?:#|n[º°o]\.?|number)?\s*[:\-]?\s*([A-Z0-9\-]{5,24})", text, re.I)
-        if m:
-            order_no = m.group(1)
-
-    if not track_url:
         for lnk in links:
-            if re.search(r"track|rastrear|acompanhar|view order|ver pedido", lnk["label"] + " " + lnk["url"], re.I):
-                track_url = lnk["url"]
+            unquoted = urllib.parse.unquote(lnk.get("url", ""))
+            m_q = re.search(r"(?:orderId|orderID|order_id|orderNumber)=([A-Z0-9\-]{5,24})", unquoted, re.I)
+            if m_q and re.search(r"\d", m_q.group(1)):
+                order_no = m_q.group(1)
                 break
+    if not order_no:
+        m_amz = re.search(r"\b(\d{3}-\d{7}-\d{7})\b", clean_text)
+        if m_amz:
+            order_no = m_amz.group(1)
+    if not order_no:
+        m_ord = re.search(
+            r"(?:n[úu]mero do pedido|order\s*(?:number|id|#)|pedido\s*(?:n[º°o]\.?|#)?)\s*[:\-]?\s*#?([A-Z0-9][A-Z0-9\-]{4,23})\b",
+            clean_text,
+            re.I,
+        )
+        if m_ord and re.search(r"\d", m_ord.group(1)):
+            order_no = m_ord.group(1)
 
-    if re.search(r"delivered|entregue", text, re.I):
-        status = "Delivered"
-    elif re.search(r"out for delivery|saiu para entrega", text, re.I):
-        status = "Out for delivery"
-    elif re.search(r"shipped|enviado|in transit|em tr[aâ]nsito", text, re.I):
-        status = "In transit"
-    else:
-        status = "Order confirmed"
+    # Link classification (track package, view order, view item)
+    for lnk in links:
+        url = lnk.get("url", "")
+        lbl = lnk.get("label", "")
+        unquoted = urllib.parse.unquote(url)
+        probe = f"{lbl} {unquoted}"
+        if not track_url and re.search(r"progress-tracker|track(?:ing)?|rastrear|acompanhar\s*(?:pacote|envio|entrega)", probe, re.I):
+            track_url = url
+        elif not order_url and re.search(r"order-details|order-summary|ver\s+pedido|view\s+order|detalhes\s+do\s+pedido|your-orders", probe, re.I):
+            order_url = url
+        elif not item_url and re.search(r"/dp/[A-Z0-9]{10}|/gp/product/[A-Z0-9]{10}|ver\s+item|view\s+item", probe, re.I):
+            item_url = url
 
-    rows = []
-    if status:
-        rows.append({"label": "Status", "value": status})
-    if order_no:
-        rows.append({"label": "Order", "value": f"#{order_no}"})
-    if total:
-        rows.append({"label": "Total", "value": total})
+    # Product name & thumbnail fallbacks
+    subj_hint, was_truncated = _extract_subject_item_hint(subject)
+    product_imgs = extract_product_images(html_body)
 
+    if not item_name and subj_hint:
+        hint_l = subj_hint.lower()
+        # Try to recover full untruncated name from image alt text or link labels
+        if was_truncated and len(hint_l) >= 6:
+            for img in product_imgs:
+                alt = img.get("alt", "").strip()
+                if alt.lower().startswith(hint_l) and len(alt) > len(subj_hint):
+                    item_name = alt
+                    if not item_image:
+                        item_image = img["url"]
+                    break
+            if not item_name:
+                for lnk in links:
+                    lbl = lnk.get("label", "").strip()
+                    if lbl.lower().startswith(hint_l) and len(lbl) > len(subj_hint):
+                        item_name = lbl
+                        if not item_url:
+                            item_url = lnk["url"]
+                        break
+        if not item_name:
+            item_name = subj_hint + ("…" if was_truncated else "")
+
+    if not item_image and product_imgs:
+        # Prefer Amazon / retail product CDN images or images with non-empty alt matching item
+        hint_l = (item_name or subj_hint).lower()[:16]
+        for img in product_imgs:
+            if hint_l and img.get("alt", "").lower().startswith(hint_l):
+                item_image = img["url"]
+                break
+        if not item_image:
+            for img in product_imgs:
+                if re.search(r"media-amazon\.com/images/I/|images-amazon\.com/images/I/|mlstatic\.com|susercontent\.com", img["url"], re.I):
+                    item_image = img["url"]
+                    break
+        if not item_image:
+            item_image = product_imgs[0]["url"]
+
+    if item_count <= 0:
+        item_count = 1
+
+    # Accurate delivery stage & status (Schema -> Subject -> Body affirmative phrases)
+    stage = 0
+    status_key = "confirmed"
+    status_label = "Order confirmed"
+
+    schema_s = schema_status.lower()
+    subj_l = subject.lower()
+
+    if "delivered" in schema_s:
+        stage, status_key, status_label = 3, "delivered", "Delivered"
+    elif "outfordelivery" in schema_s or "out_for_delivery" in schema_s:
+        stage, status_key, status_label = 2, "out_for_delivery", "Out for delivery"
+    elif "intransit" in schema_s or "in_transit" in schema_s or "shipped" in schema_s:
+        stage, status_key, status_label = 1, "shipped", "Shipped"
+    elif re.search(r"saiu para entrega|out for delivery|chega(?:ndo|r[áa])?\s+hoje|arriving today", subj_l):
+        stage, status_key, status_label = 2, "out_for_delivery", "Out for delivery"
+    elif re.search(r"^\s*(?:entregue|delivered)\b|foi entregue|was delivered", subj_l):
+        stage, status_key, status_label = 3, "delivered", "Delivered"
+    elif re.search(r"^\s*(?:enviado|shipped|dispatched)\b|pacote foi enviado|has shipped|em tr[aâ]nsito|in transit", subj_l):
+        stage, status_key, status_label = 1, "shipped", "Shipped"
+    elif re.search(r"saiu para entrega|out for delivery|arriving today|chega(?:ndo|r[áa])?\s+hoje", clean_text, re.I):
+        stage, status_key, status_label = 2, "out_for_delivery", "Out for delivery"
+    elif re.search(
+        r"(?:seu (?:pedido|pacote) foi entregue|foi entregue em|was delivered|has been delivered|package was delivered)",
+        clean_text,
+        re.I,
+    ) and not re.search(r"n[ãa]o foi entregue|ser[áa] entregue|pode ser entregue|will be delivered", clean_text, re.I):
+        stage, status_key, status_label = 3, "delivered", "Delivered"
+    elif re.search(r"pacote foi enviado|pedido foi enviado|has shipped|is on the way|em tr[aâ]nsito|in transit", clean_text, re.I):
+        stage, status_key, status_label = 1, "shipped", "Shipped"
+
+    # Delivery ETA extraction
+    eta_kind, eta_value = _parse_iso_eta(eta_iso)
+    if not eta_kind and stage < 3:
+        m_eta = re.search(
+            r"(?:entrega prevista(?:\s+para)?|previs[ãa]o de entrega|chegar[áa](?:\s+em)?|arriving|expected delivery|estimated delivery|delivery estimate)\s*[:\-]?\s*([^\n\r\.]{3,48})",
+            clean_text,
+            re.I,
+        )
+        if m_eta:
+            raw_eta = re.sub(r"\s+", " ", m_eta.group(1)).strip(" :-–,")
+            if raw_eta:
+                low_eta = raw_eta.lower()
+                if re.search(r"\b(hoje|today)\b", low_eta):
+                    eta_kind, eta_value = "today", raw_eta
+                elif re.search(r"\b(amanh[ãa]|tomorrow)\b", low_eta):
+                    eta_kind, eta_value = "tomorrow", raw_eta
+                else:
+                    eta_kind, eta_value = "text", raw_eta
+
+    # Extract total from text if not in schema
+    if not total:
+        m_tot = re.search(
+            r"(?:total do pedido|order total|total)\s*[:\-]?\s*((?:R\$|US\$|€|£|\$)\s?\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{2})?)",
+            clean_text,
+            re.I,
+        )
+        if m_tot:
+            total = m_tot.group(1).strip()
+
+    # Build deduplicated, clean action buttons
     actions = []
+    seen_action_urls = set()
+
     if track_url:
+        seen_action_urls.add(track_url)
         actions.append({
             "id": "track_order",
             "label": "Track package",
@@ -900,15 +1295,47 @@ def _extract_order(meta: dict, text: str, links: list[dict], json_ld: list[dict]
             "url": track_url,
         })
 
+    if order_url and order_url not in seen_action_urls:
+        seen_action_urls.add(order_url)
+        actions.append({
+            "id": "view_order",
+            "label": "View order",
+            "icon": "receipt_long",
+            "style": "tonal" if actions else "primary",
+            "handler": "open_url",
+            "url": order_url,
+        })
+
+    if item_url and item_url not in seen_action_urls:
+        seen_action_urls.add(item_url)
+        actions.append({
+            "id": "view_item",
+            "label": "View item",
+            "icon": "inventory_2",
+            "style": "tonal" if actions else "outlined",
+            "handler": "open_url",
+            "url": item_url,
+        })
+
     return {
-        "title": msg.get("subject", "Order update"),
-        "subtitle": meta["serviceName"],
+        "title": item_name or subject or "Order update",
+        "subtitle": merchant,
         "payload": {
+            "itemName": item_name or subject or "Order update",
+            "itemCount": item_count,
+            "itemImage": item_image,
+            "merchant": merchant,
             "orderNumber": order_no,
-            "status": status,
+            "trackingNumber": tracking_no if tracking_no != order_no else "",
+            "carrier": carrier,
+            "statusKey": status_key,
+            "status": status_label,
+            "stage": stage,
+            "etaKind": eta_kind,
+            "etaValue": eta_value,
             "total": total,
-            "rows": rows,
-            "summary": text[:300],
+            "deliveryAddress": delivery_address,
+            "summary": "",
         },
         "actions": actions,
         "enrichment": None,
@@ -1020,7 +1447,7 @@ def build_card(msg: dict) -> dict:
     elif kind == "otp":
         detail = _extract_otp(meta, text, msg)
     elif kind == "order":
-        detail = _extract_order(meta, text, links, json_ld, msg)
+        detail = _extract_order(meta, text, links, json_ld, msg, html_body=html_body)
     else:
         detail = _extract_generic(meta, text, links, msg)
 

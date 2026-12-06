@@ -206,6 +206,86 @@ class TestEmailTriageParser(unittest.TestCase):
         self.assertEqual(card["actions"][0]["label"], "Ver todas as pesquisas")
         self.assertTrue(card["actions"][0]["url"].startswith("https://www.linkedin.com/"))
 
+    def test_amazon_order_microdata_and_no_raw_html_dump(self):
+        msg = {
+            "id": "m-amz-1",
+            "threadId": "t-amz-1",
+            "subject": 'Enviado: "Filtro de Linha com 6..."',
+            "from": "Amazon.com.br <shipment-tracking@amazon.com.br>",
+            "plainBody": (
+                "Seus pedidos\r\n\r\n"
+                "https://www.amazon.com.br/gp/css/order-history?ref_=fed_yo_default\r\n\r\n"
+                "Sua conta\r\n\r\n"
+                "https://www.amazon.com.br/your-account?ref_=fed_ya_default\r\n\r\n"
+                "Seu pacote foi enviado! Se o pacote não for entregue até amanhã, entre em contato.\r\n"
+            ),
+            "htmlBody": (
+                '<div itemscope itemtype="http://schema.org/ParcelDelivery">'
+                '  <link itemprop="trackingUrl" href="https://www.amazon.com.br/progress-tracker/package?orderId=702-3031402-9851426"/>'
+                '  <meta itemprop="expectedArrivalUntil" content="2099-12-10T23:59:59-03:00"/>'
+                '  <div itemprop="carrier" itemscope itemtype="http://schema.org/Organization">'
+                '    <meta itemprop="name" content="Amazon"/>'
+                '  </div>'
+                '  <div itemprop="itemShipped" itemscope itemtype="http://schema.org/Product">'
+                '    <meta itemprop="name" content="Filtro de Linha com 6 Tomadas EPE 1006 Branco Intelbras"/>'
+                '    <meta itemprop="image" content="https://m.media-amazon.com/images/I/51example.jpg"/>'
+                '    <link itemprop="url" href="https://www.amazon.com.br/dp/B07EXAMPLE"/>'
+                '  </div>'
+                '  <div itemprop="partOfOrder" itemscope itemtype="http://schema.org/Order">'
+                '    <meta itemprop="orderNumber" content="702-3031402-9851426"/>'
+                '    <link itemprop="url" href="https://www.amazon.com.br/gp/your-account/order-details?orderID=702-3031402-9851426"/>'
+                '    <div itemprop="merchant" itemscope itemtype="http://schema.org/Organization">'
+                '      <meta itemprop="name" content="Amazon.com.br"/>'
+                '    </div>'
+                '    <link itemprop="orderStatus" href="http://schema.org/OrderInTransit"/>'
+                '  </div>'
+                '</div>'
+            ),
+        }
+        card = triage_parser.build_card(msg)
+        self.assertEqual(card["kind"], "order")
+        self.assertEqual(card["service"]["id"], "amazon")
+        p = card["payload"]
+        self.assertEqual(p["itemName"], "Filtro de Linha com 6 Tomadas EPE 1006 Branco Intelbras")
+        self.assertEqual(p["itemImage"], "https://m.media-amazon.com/images/I/51example.jpg")
+        self.assertEqual(p["orderNumber"], "702-3031402-9851426")
+        self.assertEqual(p["merchant"], "Amazon")
+        self.assertEqual(p["stage"], 1)
+        self.assertEqual(p["statusKey"], "shipped")
+        self.assertEqual(p["etaKind"], "date")
+        self.assertEqual(p["summary"], "")
+        action_ids = [a["id"] for a in card["actions"]]
+        self.assertEqual(action_ids, ["track_order", "view_order", "view_item"])
+
+    def test_amazon_order_plain_text_fallback_never_parses_history_or_false_delivered(self):
+        msg = {
+            "id": "m-amz-2",
+            "subject": 'Saiu para entrega: "Filtro de Linha com 6..."',
+            "from": "Amazon.com.br <shipment-tracking@amazon.com.br>",
+            "plainBody": (
+                "Seus pedidos\n"
+                "https://www.amazon.com.br/gp/css/order-history?ref_=fed_yo_default\n"
+                "Entrega prevista para amanhã\n"
+                "Caso não seja entregue, fale conosco.\n"
+                "https://www.amazon.com.br/gp/r.html?U=https%3A%2F%2Fwww.amazon.com.br%2Fprogress-tracker%2Fpackage%3ForderId%3D702-3031402-9851426\n"
+            ),
+            "htmlBody": (
+                '<img src="https://m.media-amazon.com/images/I/51filtro.jpg" alt="Filtro de Linha com 6 Tomadas EPE 1006 Branco Intelbras" width="120" height="120"/>'
+                '<a href="https://www.amazon.com.br/gp/r.html?U=https%3A%2F%2Fwww.amazon.com.br%2Fprogress-tracker%2Fpackage%3ForderId%3D702-3031402-9851426">Rastrear pacote</a>'
+            ),
+        }
+        card = triage_parser.build_card(msg)
+        self.assertEqual(card["kind"], "order")
+        p = card["payload"]
+        self.assertEqual(p["orderNumber"], "702-3031402-9851426")
+        self.assertNotEqual(p["orderNumber"], "history")
+        self.assertEqual(p["statusKey"], "out_for_delivery")
+        self.assertEqual(p["stage"], 2)
+        self.assertEqual(p["etaKind"], "tomorrow")
+        self.assertEqual(p["itemName"], "Filtro de Linha com 6 Tomadas EPE 1006 Branco Intelbras")
+        self.assertEqual(p["itemImage"], "https://m.media-amazon.com/images/I/51filtro.jpg")
+        self.assertEqual(p["summary"], "")
+
     def test_snooze_and_mark_paid_actions(self):
         with tempfile.TemporaryDirectory() as tmp:
             env = os.environ.copy()

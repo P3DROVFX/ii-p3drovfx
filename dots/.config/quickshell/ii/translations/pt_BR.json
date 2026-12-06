@@ -16621,5 +16621,22 @@
   "Installed and running.": "Instalado e em execução.",
   "%1 is a small helper program of this shell. The shell was updated, but the helper still runs its older version.": "%1 é um pequeno programa auxiliar deste shell. O shell foi atualizado, mas o helper ainda roda a versão antiga.",
   "The feature it powers may misbehave until it is updated.": "O recurso que ele alimenta pode falhar até ser atualizado.",
-  "Press Update. It downloads the matching version in a terminal, or compiles it there if it was built on this computer.": "Pressione Atualizar. Ele baixa a versão correspondente em um terminal, ou a compila ali se foi compilada neste computador."
+  "Press Update. It downloads the matching version in a terminal, or compiles it there if it was built on this computer.": "Pressione Atualizar. Ele baixa a versão correspondente em um terminal, ou a compila ali se foi compilada neste computador.",
+  "Track package": "Rastrear pacote",
+  "View order": "Ver pedido",
+  "View item": "Ver item",
+  "Order number": "Número do pedido",
+  "Arriving today": "Entrega prevista para hoje",
+  "Arriving tomorrow": "Entrega prevista para amanhã",
+  "Expected delivery: %1": "Entrega prevista: %1",
+  "Out for delivery": "Saiu para entrega",
+  "Your package has shipped": "Seu pacote foi enviado",
+  "Order confirmed": "Pedido confirmado",
+  "Order placed": "Pedido feito",
+  "Shipped": "Enviado",
+  "Delivered": "Entregue",
+  "Ordered": "Pedido feito",
+  "Estimated by %1": "Estimativa de %1",
+  "Carrier": "Transportadora",
+  "Copy order number": "Copiar número do pedido"
 }
