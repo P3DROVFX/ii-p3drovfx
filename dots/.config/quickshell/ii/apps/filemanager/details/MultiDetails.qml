@@ -123,7 +123,7 @@ ColumnLayout {
                     id: cardSurface
                     anchors.fill: parent
                     radius: 24
-                    color: FileManagerStyle.colSurfaceHighest
+                    color: FileManagerStyle.colLayer2
 
                     FolderArt {
                         visible: cardSlot.isDir

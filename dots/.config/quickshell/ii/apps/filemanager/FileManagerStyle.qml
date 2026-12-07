@@ -29,9 +29,21 @@ Singleton {
     readonly property color colSurfaceHighest: Appearance.m3colors.m3surfaceContainerHighest
     readonly property color colSurfaceBright: Appearance.m3colors.m3surfaceBright
 
+    readonly property color colLayer1: Appearance.colors.colLayer1
+    readonly property color colLayer1Hover: Appearance.colors.colLayer1Hover
+    readonly property color colLayer1Active: Appearance.colors.colLayer1Active
+
     readonly property color colLayer2: Appearance.colors.colLayer2
     readonly property color colLayer2Hover: Appearance.colors.colLayer2Hover
     readonly property color colLayer2Active: Appearance.colors.colLayer2Active
+
+    readonly property color colLayer3: Appearance.colors.colLayer3
+    readonly property color colLayer3Hover: Appearance.colors.colLayer3Hover
+    readonly property color colLayer3Active: Appearance.colors.colLayer3Active
+
+    readonly property color colLayer4: Appearance.colors.colLayer4
+    readonly property color colLayer4Hover: Appearance.colors.colLayer4Hover
+    readonly property color colLayer4Active: Appearance.colors.colLayer4Active
 
     readonly property color colOnSurface: Appearance.colors.colOnSurface
     readonly property color colOnSurfaceVariant: Appearance.colors.colOnSurfaceVariant

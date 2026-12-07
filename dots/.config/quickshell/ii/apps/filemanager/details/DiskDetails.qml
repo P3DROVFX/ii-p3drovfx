@@ -187,7 +187,7 @@ ColumnLayout {
             amplitude: 4.5
             waves: 12
             indicatorColor: root.pct > 0.85 ? FileManagerStyle.colAmber : (root.isPhone ? FileManagerStyle.colTertiary : FileManagerStyle.colPrimary)
-            trackColor: FileManagerStyle.colSurfaceHighest
+            trackColor: FileManagerStyle.colLayer3
         }
 
         Column {
@@ -278,7 +278,7 @@ ColumnLayout {
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: 82
-            color: FileManagerStyle.colSurfaceHighest
+            color: FileManagerStyle.colLayer2
             topLeftRadius: 6
             bottomLeftRadius: 6
             topRightRadius: 20

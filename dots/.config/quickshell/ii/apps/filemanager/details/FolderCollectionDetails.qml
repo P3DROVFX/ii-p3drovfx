@@ -341,7 +341,7 @@ ColumnLayout {
                 text: "delete"
                 iconSize: 48
                 padding: 36
-                color: FileManagerStyle.colSurfaceHighest
+                color: FileManagerStyle.colLayer2
                 colSymbol: FileManagerStyle.colOnSurface
             }
 
@@ -380,7 +380,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     implicitHeight: 42
                     radius: 14
-                    color: FileManagerStyle.colSurfaceHighest
+                    color: FileManagerStyle.colLayer2
 
                     RowLayout {
                         anchors.fill: parent

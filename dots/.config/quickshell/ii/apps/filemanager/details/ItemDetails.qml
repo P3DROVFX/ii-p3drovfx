@@ -244,7 +244,7 @@ ColumnLayout {
         Layout.fillWidth: true
         implicitHeight: 204
         radius: 28
-        color: Qt.tint(FileManagerStyle.colSurfaceHigh, Qt.alpha(root.hueObj.container, 0.45))
+        color: Qt.tint(FileManagerStyle.colLayer2, Qt.alpha(root.hueObj.container, 0.45))
 
         FolderArt {
             anchors.centerIn: parent
@@ -263,7 +263,7 @@ ColumnLayout {
         Layout.fillWidth: true
         implicitHeight: root.wide ? 380 : 230
         radius: 28
-        color: FileManagerStyle.colSurfaceHighest
+        color: FileManagerStyle.colLayer2
 
         Behavior on implicitHeight {
             enabled: !FileManagerStyle.reducedMotion
@@ -470,7 +470,7 @@ ColumnLayout {
                 buttonRadius: 14
                 padding: 0
                 toggled: root.showIconPicker
-                colBackground: FileManagerStyle.colSurfaceHighest
+                colBackground: FileManagerStyle.colLayer2
                 colBackgroundHover: FileManagerStyle.colLayer2Hover
                 colBackgroundToggled: FileManagerStyle.colPrimaryContainer
                 onClicked: root.showIconPicker = !root.showIconPicker
@@ -507,7 +507,7 @@ ColumnLayout {
         Layout.topMargin: 12
         implicitHeight: pickerCol.implicitHeight + 24
         radius: 22
-        color: FileManagerStyle.colSurfaceHighest
+        color: FileManagerStyle.colLayer2
 
         ColumnLayout {
             id: pickerCol
@@ -682,7 +682,7 @@ ColumnLayout {
                 implicitHeight: 62
                 buttonRadius: 18
                 padding: 0
-                colBackground: modelData.accent ? FileManagerStyle.colAmberContainer : FileManagerStyle.colSurfaceHighest
+                colBackground: modelData.accent ? FileManagerStyle.colAmberContainer : FileManagerStyle.colLayer2
                 colBackgroundHover: modelData.accent ? FileManagerStyle.colAmberContainer : FileManagerStyle.colLayer2Hover
                 scale: qaBtn.down ? 0.95 : (qaBtn.hovered ? 1.03 : 1.0)
                 onClicked: modelData.run()
@@ -731,7 +731,7 @@ ColumnLayout {
         Layout.fillWidth: true
         implicitHeight: symCol.implicitHeight + 24
         radius: 18
-        color: root.asyncMeta?.symlinkBroken ? FileManagerStyle.colErrorContainer : FileManagerStyle.colSurfaceHighest
+        color: root.asyncMeta?.symlinkBroken ? FileManagerStyle.colErrorContainer : FileManagerStyle.colLayer2
 
         ColumnLayout {
             id: symCol
@@ -782,7 +782,7 @@ ColumnLayout {
         Layout.fillWidth: true
         implicitHeight: permCol.implicitHeight + 24
         radius: 18
-        color: FileManagerStyle.colSurfaceHighest
+        color: FileManagerStyle.colLayer2
 
         ColumnLayout {
             id: permCol
@@ -889,7 +889,7 @@ ColumnLayout {
         Layout.fillWidth: true
         implicitHeight: hashCol.implicitHeight + 24
         radius: 18
-        color: FileManagerStyle.colSurfaceHighest
+        color: FileManagerStyle.colLayer2
 
         ColumnLayout {
             id: hashCol

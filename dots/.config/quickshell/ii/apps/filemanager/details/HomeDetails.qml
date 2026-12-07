@@ -58,7 +58,7 @@ ColumnLayout {
         Layout.fillWidth: true
         implicitHeight: storageCol.implicitHeight + 36
         radius: 28
-        color: FileManagerStyle.colSurfaceHighest
+        color: FileManagerStyle.colLayer2
 
         ColumnLayout {
             id: storageCol

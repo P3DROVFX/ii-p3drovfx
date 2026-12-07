@@ -176,8 +176,8 @@ Rectangle {
                     implicitHeight: 44
                     padding: 0
                     enabled: !modelData.disabled
-                    colBackground: FileManagerStyle.colSurfaceHigh
-                    colBackgroundHover: FileManagerStyle.colSurfaceHighest
+                    colBackground: FileManagerStyle.colLayer2
+                    colBackgroundHover: FileManagerStyle.colLayer2Hover
                     topLeftRadius: (isFirst || isPressed) ? 22 : 8
                     bottomLeftRadius: topLeftRadius
                     topRightRadius: (isLast || isPressed) ? 22 : 8
@@ -221,7 +221,7 @@ Rectangle {
             implicitHeight: 44
             radius: 22
             clip: true
-            color: FileManagerStyle.colSurfaceHigh
+            color: FileManagerStyle.colLayer2
 
             HoverHandler {
                 id: crumbHover
@@ -555,8 +555,8 @@ Rectangle {
                     implicitWidth: 34
                     implicitHeight: 34
                     buttonRadius: 17
-                    colBackground: FileManagerStyle.colSurfaceHighest
-                    colBackgroundHover: FileManagerStyle.colSurfaceBright
+                    colBackground: FileManagerStyle.colLayer3
+                    colBackgroundHover: FileManagerStyle.colLayer3Hover
                     onClicked: {
                         const p = root.displayFullPath();
                         Quickshell.execDetached(["wl-copy", p]);
@@ -590,7 +590,7 @@ Rectangle {
             implicitHeight: 44
             radius: expanded ? 16 : 22
             clip: true
-            color: expanded ? FileManagerStyle.colSecondaryContainer : FileManagerStyle.colSurfaceHigh
+            color: expanded ? FileManagerStyle.colSecondaryContainer : FileManagerStyle.colLayer2
 
             Behavior on implicitWidth {
                 enabled: !FileManagerStyle.reducedMotion
@@ -614,7 +614,7 @@ Rectangle {
                     implicitHeight: 44
                     buttonRadius: 22
                     colBackground: "transparent"
-                    colBackgroundHover: "transparent"
+                    colBackgroundHover: searchBox.expanded ? "transparent" : FileManagerStyle.colLayer2Hover
                     onClicked: root.focusSearch()
 
                     contentItem: MaterialSymbol {
@@ -739,7 +739,7 @@ Rectangle {
             implicitHeight: 44
             implicitWidth: moreInner.implicitWidth + 8
             radius: 22
-            color: FileManagerStyle.colSurfaceHigh
+            color: FileManagerStyle.colLayer2
 
             RowLayout {
                 id: moreInner
@@ -951,15 +951,15 @@ Rectangle {
                 bottomLeftRadius: 22
                 topRightRadius: 6
                 bottomRightRadius: 6
-                colBackground: FileManagerStyle.colSecondaryContainer
-                colBackgroundHover: FileManagerStyle.colSecondaryContainerHover
+                colBackground: FileManagerStyle.colLayer2
+                colBackgroundHover: FileManagerStyle.colLayer2Hover
                 onClicked: root.store.setPane({ view: viewSplit.curView === "grid" ? "list" : "grid" })
 
                 contentItem: MaterialSymbol {
                     anchors.centerIn: parent
                     text: viewSplit.curView === "grid" ? "grid_view" : "view_list"
                     iconSize: 20
-                    color: FileManagerStyle.colOnSecondaryContainer
+                    color: FileManagerStyle.colOnSurface
                 }
 
                 StyledToolTip {
@@ -976,8 +976,8 @@ Rectangle {
                 bottomLeftRadius: topLeftRadius
                 topRightRadius: 22
                 bottomRightRadius: 22
-                colBackground: FileManagerStyle.colSecondaryContainer
-                colBackgroundHover: FileManagerStyle.colSecondaryContainerHover
+                colBackground: root.viewMenuOpen ? FileManagerStyle.colSecondaryContainer : FileManagerStyle.colLayer2
+                colBackgroundHover: root.viewMenuOpen ? FileManagerStyle.colSecondaryContainerHover : FileManagerStyle.colLayer2Hover
 
                 Behavior on implicitWidth {
                     enabled: !FileManagerStyle.reducedMotion
@@ -1013,7 +1013,7 @@ Rectangle {
                     text: "keyboard_arrow_down"
                     iconSize: 20
                     rotation: root.viewMenuOpen ? 180 : 0
-                    color: FileManagerStyle.colOnSecondaryContainer
+                    color: root.viewMenuOpen ? FileManagerStyle.colOnSecondaryContainer : FileManagerStyle.colOnSurface
                     Behavior on rotation {
                         enabled: !FileManagerStyle.reducedMotion
                         animation: FileManagerStyle.motionFast.numberAnimation.createObject(this)

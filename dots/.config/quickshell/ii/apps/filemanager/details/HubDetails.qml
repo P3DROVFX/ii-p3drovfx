@@ -43,7 +43,7 @@ ColumnLayout {
             Layout.fillWidth: true
             implicitHeight: wsOvCol.implicitHeight + 40
             radius: Math.round(28 * Appearance.rounding.scale)
-            color: FileManagerStyle.colSurfaceHighest
+            color: FileManagerStyle.colLayer2
 
             ColumnLayout {
                 id: wsOvCol
@@ -250,7 +250,7 @@ ColumnLayout {
                         width: 30
                         height: 30
                         radius: 15
-                        color: FileManagerStyle.colSurfaceHighest
+                        color: FileManagerStyle.colLayer2
                         MaterialSymbol { anchors.centerIn: parent; text: "check"; iconSize: 16; color: FileManagerStyle.colPrimary }
                     }
 
@@ -499,7 +499,7 @@ ColumnLayout {
                     bottomLeftRadius: 20
                     topRightRadius: 6
                     bottomRightRadius: 6
-                    color: FileManagerStyle.colSurfaceHighest
+                    color: FileManagerStyle.colLayer2
 
                     Column {
                         anchors.fill: parent
@@ -517,7 +517,7 @@ ColumnLayout {
                     bottomLeftRadius: 6
                     topRightRadius: 20
                     bottomRightRadius: 20
-                    color: FileManagerStyle.colSurfaceHighest
+                    color: FileManagerStyle.colLayer2
 
                     Column {
                         anchors.fill: parent

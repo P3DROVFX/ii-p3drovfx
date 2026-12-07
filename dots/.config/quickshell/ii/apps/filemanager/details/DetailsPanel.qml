@@ -110,7 +110,7 @@ M3ESideSheetSlot {
         sourceComponent: ClippingRectangle {
             id: sheetCard
             radius: FileManagerStyle.radiusPane
-            color: FileManagerStyle.colSurfaceHigh
+            color: FileManagerStyle.colSurfaceLow
 
             ColumnLayout {
                 anchors.fill: parent

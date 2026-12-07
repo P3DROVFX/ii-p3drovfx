@@ -157,7 +157,7 @@ ColumnLayout {
                     implicitHeight: 44
                     buttonRadius: 14
                     padding: 0
-                    colBackground: FileManagerStyle.colSurfaceHighest
+                    colBackground: FileManagerStyle.colLayer2
                     colBackgroundHover: FileManagerStyle.colLayer2Hover
                     onClicked: root.store.repoSel = unpBtn.modelData.id
 
