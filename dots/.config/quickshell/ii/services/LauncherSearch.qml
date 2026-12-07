@@ -1989,7 +1989,9 @@ Singleton {
     property string fileSearchDirectoryOverride: ""
 
     readonly property bool fileSearchInlineEnabled: root.forceInlineFileSearch
-        || (Config.options.search.modules.fileSearch && (Config.options.search.fileSearch?.inlineResults ?? false))
+        || (Config.options.search.modules.fileSearch
+            && (Config.options.search.fileSearch?.inlineResults ?? false)
+            && SearchResultSectionRegistry.activeOrder.indexOf("files") !== -1)
 
     /// Never worth walking from "/": kernel and device views that are not files anyone
     /// saved, caches, and trees that are huge and belong to package managers. Anchored
@@ -2203,6 +2205,11 @@ Singleton {
         id: fileProc
         property int activeSearchGeneration: 0
         property var pending: []
+        // Safety cap for inline (non-prefixed) walks so a broad 3-letter query
+        // on a large /home cannot flood SplitParser and rankFilePaths with tens
+        // of thousands of paths on the main thread.
+        readonly property int inlineMaxMatches: 4000
+        property bool capped: false
 
         /**
          * Whitespace-separated tokens become an ordered "contains" pattern, so
@@ -2253,6 +2260,7 @@ Singleton {
 
             fileProc.running = false;
             fileProc.pending = [];
+            fileProc.capped = false;
             fileProc.activeSearchGeneration = generation;
             fileProc.command = command;
             fileProc.running = true;
@@ -2260,8 +2268,16 @@ Singleton {
 
         stdout: SplitParser {
             onRead: line => {
-                if (fileProc.activeSearchGeneration === root._fileSearchGeneration && line.length > 0)
-                    fileProc.pending.push(line);
+                if (fileProc.activeSearchGeneration !== root._fileSearchGeneration || line.length === 0)
+                    return;
+                if (!root._fileQueryPrefixed && fileProc.pending.length >= fileProc.inlineMaxMatches) {
+                    if (!fileProc.capped) {
+                        fileProc.capped = true;
+                        fileProc.running = false;
+                    }
+                    return;
+                }
+                fileProc.pending.push(line);
             }
         }
 
