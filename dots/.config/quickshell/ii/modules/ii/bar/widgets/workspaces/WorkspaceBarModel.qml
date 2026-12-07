@@ -51,7 +51,7 @@ QtObject {
     // ── The range of workspace ids this bar owns ──────────────────────────
     // With a workspace map, each monitor owns the ids after its own entry and
     // up to the next monitor's; the last one owns everything after its start.
-    readonly property bool useMap: model.cfg.useWorkspaceMap
+    readonly property bool useMap: HyprlandData.workspaceMapActive
     readonly property int offset: {
         if (!model.useMap)
             return 0;

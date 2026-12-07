@@ -139,7 +139,7 @@ Item {
         return idx !== -1 ? idx : 0;
     }
 
-    readonly property bool useWorkspaceMap: Config.options.bar.workspaces.useWorkspaceMap && Config.options.overview.useWorkspaceMap
+    readonly property bool useWorkspaceMap: HyprlandData.workspaceMapActive && Config.options.overview.useWorkspaceMap
     readonly property list<int> workspaceMap: Config.options.bar.workspaces.workspaceMap
     property int monitorIndex // to be set by parent
     property int workspaceOffset: useWorkspaceMap ? (workspaceMap.length > hyprlandMonitorIndex ? workspaceMap[hyprlandMonitorIndex] : hyprlandMonitorIndex * (Config.options.bar.workspaces.shown || 10)) : 0

@@ -154,7 +154,7 @@ LockScreen {
                     monitors: monitorsToAlloc,
                     windowList: HyprlandData.windowList || [],
                     allMonitors: HyprlandData.monitors || [],
-                    useWorkspaceMap: Config.options?.bar?.workspaces?.useWorkspaceMap ?? false,
+                    useWorkspaceMap: HyprlandData.workspaceMapActive,
                     workspaceMap: Config.options?.bar?.workspaces?.workspaceMap ?? [],
                     workspacesShown: Config.options?.bar?.workspaces?.shown || 10
                 });
@@ -236,7 +236,7 @@ LockScreen {
                     monitors: [{ name: mon, activeWorkspaceId: saved[mon], index: HyprlandData.workspaceMapIndex(mon) }],
                     windowList: HyprlandData.windowList || [],
                     allMonitors: HyprlandData.monitors || [],
-                    useWorkspaceMap: Config.options?.bar?.workspaces?.useWorkspaceMap ?? false,
+                    useWorkspaceMap: HyprlandData.workspaceMapActive,
                     workspaceMap: Config.options?.bar?.workspaces?.workspaceMap ?? [],
                     workspacesShown: Config.options?.bar?.workspaces?.shown || 10
                 });

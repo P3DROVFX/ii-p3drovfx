@@ -112,6 +112,30 @@ Singleton {
         return Math.max(0, root.monitors.findIndex(mon => mon.name === monitorName));
     }
 
+    /** True only when workspace map is enabled AND more than one monitor is connected. */
+    readonly property bool workspaceMapActive: (Config.ready && Config.options.bar.workspaces.useWorkspaceMap)
+        && (root.monitors?.length ?? 0) > 1
+
+    /**
+     * Group size written to `~/.config/hypr/custom/variables.lua` for Hyprland's
+     * `workspace_in_group(i)` (Super+1..0). When single-monitor or workspace map is off,
+     * defaults to 10 so Super+1..0 covers 1..10 without trapping the user in sub-pages.
+     * When multi-monitor workspace map is active, uses the first monitor's map span
+     * (e.g. `workspaceMap[1] - workspaceMap[0]`) rather than `shown`, so Super+1 on
+     * monitor 2 lands on monitor 2's first workspace and monitor 1's own range isn't split.
+     */
+    function effectiveWorkspaceGroupSize() {
+        if (!root.workspaceMapActive)
+            return 10;
+        const map = Config.options.bar.workspaces.workspaceMap;
+        if (map && map.length >= 2) {
+            const span = parseInt(map[1]) - parseInt(map[0]);
+            if (span > 0)
+                return span;
+        }
+        return Config.options.bar.workspaces.shown || 10;
+    }
+
     function monitorHasFullscreenWindow(monitorName) {
         if (!monitorName) return false;
         const monitor = root.monitors.find(candidate => candidate?.name === monitorName);
@@ -241,11 +265,9 @@ Singleton {
         // Already connected: nothing can have slipped past the read below.
         root._eventStreamSynced = Hyprland.focusedMonitor !== null;
         updateAll();
-        if (Config.ready) {
+        if (Config.ready && root.monitors.length > 0) {
             syncWorkspaceMap();
-            const useMap = Config.options.bar.workspaces.useWorkspaceMap;
-            const shown = Config.options.bar.workspaces.shown || 10;
-            syncWorkspaceGroupSize(useMap ? shown : 10);
+            syncWorkspaceGroupSize(effectiveWorkspaceGroupSize());
         }
     }
 
@@ -478,7 +500,7 @@ Singleton {
     }
 
     function syncWorkspaceMap() {
-        if (!Config.ready || !Config.options.bar.workspaces.useWorkspaceMap) return;
+        if (!Config.ready || !root.workspaceMapActive) return;
         root._workspaceMapSyncPending = root.holdWorkspaceMapSync;
         if (root.holdWorkspaceMapSync) return;
         const map = Config.options.bar.workspaces.workspaceMap;
@@ -518,11 +540,9 @@ Singleton {
     Connections {
         target: Config
         function onReadyChanged() {
-            if (Config.ready) {
+            if (Config.ready && root.monitors.length > 0) {
                 root.syncWorkspaceMap();
-                const useMap = Config.options.bar.workspaces.useWorkspaceMap;
-                const shown = Config.options.bar.workspaces.shown || 10;
-                root.syncWorkspaceGroupSize(useMap ? shown : 10);
+                root.syncWorkspaceGroupSize(root.effectiveWorkspaceGroupSize());
             }
         }
     }
@@ -532,25 +552,27 @@ Singleton {
         ignoreUnknownSignals: true
 
         function onWorkspaceMapChanged() {
+            if (root.monitors.length === 0) return;
             root.syncWorkspaceMap();
+            root.syncWorkspaceGroupSize(root.effectiveWorkspaceGroupSize());
         }
 
         function onUseWorkspaceMapChanged() {
+            if (root.monitors.length === 0) return;
             root.syncWorkspaceMap();
-            const useMap = Config.options.bar.workspaces.useWorkspaceMap;
-            const shown = Config.options.bar.workspaces.shown || 10;
-            root.syncWorkspaceGroupSize(useMap ? shown : 10);
+            root.syncWorkspaceGroupSize(root.effectiveWorkspaceGroupSize());
         }
 
         function onShownChanged() {
+            if (root.monitors.length === 0) return;
             root.syncWorkspaceMap();
-            const useMap = Config.options.bar.workspaces.useWorkspaceMap;
-            const shown = Config.options.bar.workspaces.shown || 10;
-            root.syncWorkspaceGroupSize(useMap ? shown : 10);
+            root.syncWorkspaceGroupSize(root.effectiveWorkspaceGroupSize());
         }
     }
 
     onMonitorsChanged: {
+        if (!Config.ready || root.monitors.length === 0) return;
         root.syncWorkspaceMap();
+        root.syncWorkspaceGroupSize(root.effectiveWorkspaceGroupSize());
     }
 }
