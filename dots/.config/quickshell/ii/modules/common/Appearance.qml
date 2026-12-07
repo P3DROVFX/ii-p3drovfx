@@ -320,8 +320,21 @@ Singleton {
         }
     }
     property int blurSize: Config.options.appearance.blurSize ?? 8
-    readonly property string blurConfigScript: HyprlandBlur.buildScript(root.blurSize, Config.options.appearance.blur)
+    readonly property string _liquidGlassClassesKey: (Config.options.appearance.liquidGlass?.windowClasses ?? []).join(",")
+    readonly property string blurConfigScript: {
+        void root._liquidGlassClassesKey;
+        return HyprlandBlur.buildScript(root.blurSize, Config.options.appearance.blur, Config.options.appearance.liquidGlass);
+    }
     onBlurConfigScriptChanged: root.scheduleBlurUpdate()
+    property bool _liquidGlassAutoloaded: false
+    Process {
+        id: liquidGlassAutoloadProcess
+        command: ["bash", FileUtils.trimFileProtocol(`${Directories.scriptPath}/hyprglass/build-hyprglass-plugin.sh`), "--autoload"]
+        onExited: (exitCode) => {
+            if (exitCode === 0 && Config.ready)
+                root.scheduleBlurUpdate();
+        }
+    }
     // Compositor blur for windows and shell surfaces (Settings > Windows): "live", "xray"
     // (only the cached wallpaper is blurred) or "off". "off" travels in blurConfigScript, so
     // every config reload (Game Mode, routines) re-applies it; the other modes leave
@@ -652,6 +665,10 @@ Singleton {
         hyprlandRuleCooldownTimer.restart();
 
         Quickshell.execDetached(["hyprctl", "eval", "hl.config({ decoration = { rounding = " + root.windowRounding + " } })"]);
+        if (!root._liquidGlassAutoloaded && (Config.options.appearance.liquidGlass?.enable ?? true)) {
+            root._liquidGlassAutoloaded = true;
+            liquidGlassAutoloadProcess.running = true;
+        }
         root.scheduleBlurUpdate();
         root.pushHyprlandLayerRules();
 

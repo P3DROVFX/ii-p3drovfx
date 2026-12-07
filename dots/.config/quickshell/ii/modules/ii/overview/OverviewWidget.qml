@@ -283,7 +283,7 @@ Item {
 
     StyledRectangularShadow {
         target: overviewBackground
-        visible: !root.hosted
+        visible: !root.hosted && !Config.options.appearance.transparency.popups && !Config.options.appearance.transparency.enable
     }
     Rectangle { // Background
         id: overviewBackground

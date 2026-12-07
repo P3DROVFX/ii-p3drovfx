@@ -3512,6 +3512,16 @@ Singleton {
                     property real contentTransparency: 0.38
                 }
                 property int blurSize: 10
+                property JsonObject liquidGlass: JsonObject {
+                    property bool enable: true
+                    property real frost: 0.25
+                    property real refraction: 3.20
+                    property real depth: 0.90
+                    property real dispersion: 0.15
+                    property real splay: 0.35
+                    property bool applyToShellApps: true
+                    property list<string> windowClasses: []
+                }
                 // Keep blurSize at its existing path for presets. These defaults
                 // match the II Hyprland look; the compositor still owns enabled.
                 property JsonObject blur: JsonObject {

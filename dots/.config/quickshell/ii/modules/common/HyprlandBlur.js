@@ -51,9 +51,62 @@ function configValues(size, options) {
     return values;
 }
 
-function buildScript(size, options) {
+function sanitizeWindowClass(value) {
+    if (typeof value !== "string")
+        return "";
+    const trimmed = value.trim();
+    if (!trimmed || trimmed.length > 96)
+        return "";
+    if (!/^[A-Za-z0-9._:*+-]+$/.test(trimmed))
+        return "";
+    return trimmed;
+}
+
+function resolveWindowClasses(liquidGlass) {
+    const result = [];
+    const seen = {};
+    const add = function(raw) {
+        const clean = sanitizeWindowClass(raw);
+        if (!clean)
+            return;
+        const key = clean.toLowerCase();
+        if (seen[key])
+            return;
+        seen[key] = true;
+        result.push(clean);
+    };
+    if (booleanValue(liquidGlass.applyToShellApps, true))
+        add("org.quickshell");
+    const list = liquidGlass.windowClasses;
+    if (list && typeof list.length === "number") {
+        for (let i = 0; i < list.length; i++)
+            add(list[i]);
+    }
+    return result;
+}
+
+function buildScript(size, options, liquidGlass) {
     const values = configValues(size, options);
-    return "hl.config({ decoration = { blur = { " + Object.keys(values).map(function(key) {
+    const blurScript = "hl.config({ decoration = { blur = { " + Object.keys(values).map(function(key) {
         return key + " = " + String(values[key]);
     }).join(", ") + " } } })";
+    if (!liquidGlass)
+        return blurScript;
+
+    const enabled = booleanValue(liquidGlass.enable, true);
+    const frost = numberInRange(liquidGlass.frost, 0.25, 0, 2, false);
+    const refraction = numberInRange(liquidGlass.refraction, 3.20, 0, 6, false);
+    const depth = numberInRange(liquidGlass.depth, 0.90, 0, 1, false);
+    const dispersion = numberInRange(liquidGlass.dispersion, 0.15, 0, 1, false);
+    const splay = numberInRange(liquidGlass.splay, 0.35, 0, 1, false);
+    const classes = resolveWindowClasses(liquidGlass);
+    const classesLua = "{" + classes.map(function(cls) {
+        return "\"" + cls + "\"";
+    }).join(", ") + "}";
+
+    return blurScript
+        + "\nif ii_set_liquid_glass_enabled then ii_set_liquid_glass_enabled(" + String(enabled) + ") end"
+        + "\nif ii_set_liquid_glass_controls then ii_set_liquid_glass_controls("
+        + [frost, refraction, depth, dispersion, splay].join(", ") + ") end"
+        + "\nif ii_set_liquid_glass_windows then ii_set_liquid_glass_windows(" + classesLua + ") end";
 }

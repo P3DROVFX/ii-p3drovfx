@@ -60,6 +60,16 @@ hl.on("hyprland.start", function()
     -- Cursor: reapply the theme and size env.lua exported, so a size saved in Settings survives a relogin
     hl.exec_cmd(
         'hyprctl setcursor "${HYPRCURSOR_THEME:-${XCURSOR_THEME:-Bibata-Modern-Classic}}" "${HYPRCURSOR_SIZE:-${XCURSOR_SIZE:-24}}"')
+
+    -- Optional ii Liquid Glass plugin autoload (no-op unless built & enabled in Settings).
+    local homeDir = os.getenv("HOME") or ""
+    local dataRoot = os.getenv("XDG_DATA_HOME") or (homeDir .. "/.local/share")
+    local configRoot = os.getenv("XDG_CONFIG_HOME") or (homeDir .. "/.config")
+    local enabledMarker = dataRoot .. "/ii/hyprglass/enabled"
+    local glassScript = configRoot .. "/quickshell/ii/scripts/hyprglass/build-hyprglass-plugin.sh"
+    if is_file_exists(enabledMarker) and is_file_exists(glassScript) then
+        hl.exec_cmd("bash '" .. glassScript .. "' --autoload")
+    end
 end)
 
 hl.on("hyprland.shutdown", function()

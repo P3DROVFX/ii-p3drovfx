@@ -8,17 +8,35 @@ const root = path.resolve(__dirname, '..');
 const context = vm.createContext({});
 vm.runInContext(fs.readFileSync(path.join(root, 'modules/common/HyprlandBlur.js'), 'utf8').replace(/^\.pragma library\s*/, ''), context);
 
-function evaluate(size, options) {
-    const script = context.buildScript(size, options);
+function evaluate(size, options, liquidGlass, hasIiPresets = false) {
+    const script = context.buildScript(size, options, liquidGlass);
     // Parse the actual emitted Lua, without contacting the compositor.
     const result = execFileSync('lua', ['-e', `
         hl = {config = function(c)
             for k,v in pairs(c.decoration.blur) do print(k .. '=' .. tostring(v)) end
         end}
+        if ${hasIiPresets} then
+            function ii_set_liquid_glass_enabled(enabled)
+                print('glass_enabled=' .. tostring(enabled))
+            end
+            function ii_set_liquid_glass_controls(frost, refraction, depth, dispersion, splay)
+                print('frost=' .. frost)
+                print('refraction=' .. refraction)
+                print('depth=' .. depth)
+                print('dispersion=' .. dispersion)
+                print('splay=' .. splay)
+            end
+            function ii_set_liquid_glass_windows(classes)
+                print('glass_windows=' .. table.concat(classes, ','))
+            end
+        end
         assert(load(io.read('*a')))()
     `], {input: script, encoding: 'utf8'});
     return Object.fromEntries(result.trim().split('\n').map(line => {
-        const [key, value] = line.split('=');
+        const idx = line.indexOf('=');
+        const key = line.slice(0, idx);
+        const value = line.slice(idx + 1);
+        if (key === 'glass_windows') return [key, value];
         return [key, value === 'true' ? true : value === 'false' ? false : Number(value)];
     }));
 }
@@ -64,6 +82,34 @@ test('reapplying appearance does not re-enable blur disabled by Game Mode', () =
     assert.equal('enabled' in evaluate(10, {enabled: true}), false);
 });
 
+test('Liquid Glass values apply only to the ii integration, sanitize app classes, and keep zero valid', () => {
+    const preferences = {frost: 0, refraction: 1.25};
+    const live = evaluate(10, {}, preferences, true);
+    assert.equal(live.glass_enabled, true);
+    assert.equal(live.frost, 0);
+    assert.equal(live.refraction, 1.25);
+    assert.equal(live.depth, 0.90);
+    assert.equal(live.dispersion, 0.15);
+    assert.equal(live.splay, 0.35);
+    assert.equal(live.glass_windows, 'org.quickshell');
+    assert.deepEqual(evaluate(10, {}, preferences), evaluate(10, {}));
+    const invalid = evaluate(10, {}, {
+        enable: false,
+        frost: '0); os.exit(1)',
+        refraction: 8,
+        applyToShellApps: false,
+        windowClasses: ['zen', 'kitty', 'ZEN', 'bad"); os.exit(1)', 'zen*', 'code']
+    }, true);
+    assert.equal(invalid.glass_enabled, false);
+    assert.equal(invalid.frost, 0.25);
+    assert.equal(invalid.refraction, 6);
+    assert.equal(invalid.glass_windows, 'zen,kitty,zen*,code');
+    const optics = evaluate(10, {}, {...preferences, depth: 3, dispersion: -1, splay: 0.25}, true);
+    assert.equal(optics.depth, 1);
+    assert.equal(optics.dispersion, 0);
+    assert.equal(optics.splay, 0.25);
+});
+
 test('X-ray follows optimization availability without changing its saved preference', () => {
     const options = {xray: true, newOptimizations: false, ignoreOpacity: false, special: true, popups: true, inputMethods: false};
     const values = evaluate(10, options);
@@ -81,7 +127,8 @@ test('blur keys have one settings owner, and every new label is translated', () 
     const gui = fs.readFileSync(path.join(root, 'services/HyprlandGui.qml'), 'utf8');
     for (const key of Object.keys(evaluate(10, {})))
         assert.ok(gui.includes(`"decoration:blur:${key}": "windows"`), key);
-    const page = fs.readFileSync(path.join(root, 'modules/settings/configs/WindowsConfig.qml'), 'utf8').split('title: Translation.tr("Gaps")')[0];
+    const page = fs.readFileSync(path.join(root, 'modules/settings/configs/WindowsConfig.qml'), 'utf8').split('title: Translation.tr("Gaps")')[0]
+        + '\n' + fs.readFileSync(path.join(root, 'modules/settings/configs/windows/LiquidGlassSection.qml'), 'utf8');
     for (const lang of ['en_US', 'pt_BR']) {
         const translations = JSON.parse(fs.readFileSync(path.join(root, `translations/${lang}.json`), 'utf8'));
         for (const [, label] of page.matchAll(/Translation\.tr\("([^"]+)"\)/g))

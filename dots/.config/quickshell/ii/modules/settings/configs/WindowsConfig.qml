@@ -17,6 +17,7 @@ Item {
 
     readonly property var appearance: Config.options.appearance
     readonly property var transparency: Config.options.appearance.transparency
+    readonly property var liquidGlass: Config.options.appearance.liquidGlass
     readonly property var anim: Config.options.appearance.appLaunchAnimation
     readonly property var switcher: Config.options.windowSwitcher
     readonly property string transparencyMode: !windowsRoot.transparency.enable ? "off"
@@ -307,6 +308,8 @@ Item {
                     text: Translation.tr("Menus and tooltips of the shell follow the transparency too")
                 }
             }
+
+            LiquidGlassSection {}
 
             // A page away, not a switch: the finer blur settings.
             RippleButton {
