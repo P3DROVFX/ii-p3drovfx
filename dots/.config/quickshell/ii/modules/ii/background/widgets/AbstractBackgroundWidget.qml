@@ -525,7 +525,7 @@ AbstractWidget {
         "clock_hour_shape": true, "clock_bloom": true, "clock_capsule": true, "clock_dome": true, "clock_totem": true,
         "clock_type_width": true, "compact_media": true, "concentric_clock": true,
         "grid_card_clock": true, "media_cd": true, "media_cover": true, "media_deck": true,
-        "media_halo": true, "media_poster": true, "month_clock": true,
+        "media_halo": true, "media_lyrics": true, "media_poster": true, "month_clock": true,
         "photo_1x1": true, "photo_plain_1x1": true, "photo_plain_1x2": true,
         "photo_plain_2x1": true, "resource_cpu_pill": true, "resource_disk_pill": true,
         "resource_columns": true, "resource_fill_cards": true, "resource_tiles": true, "resource_nothing_cpu": true,

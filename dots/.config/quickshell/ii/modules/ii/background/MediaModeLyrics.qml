@@ -19,11 +19,20 @@ Item {
     // Size of a *resting* line. The centred line is this scaled by
     // focusedFontSizeMultiplier, so the gap between the two is the transition.
     property var player: null
+    property bool live: true
+    property bool interactiveSeek: true
+    property bool useShaderBlur: false
+    property real shaderBlurMaxRadius: 15
+    property real shaderBlurSharpZone: 0.20
+    property real shaderBlurMaxAlpha: 1.0
+    property real rowHeightOverride: -1
     property real largeFontSize: Appearance.font.pixelSize.hugeass * 1.3
     property color activeColor: Appearance.colors.colPrimary
     // Immersive draws over artwork and passes a fixed light palette.
     property color textColor: Appearance.colors.colOnLayer0
     property color dimTextColor: Appearance.colors.colSubtext
+    // Background / second-voice tint (e.g. parenthesized vocals or TTML x-bg).
+    property color backgroundVoiceColor: Appearance.colors.colTertiary
     // Upper clamp only: the effective duration is derived per line from the
     // song's own cadence, so fast tracks stop dragging through a fixed 2s scroll.
     property int rowTransitionDuration: 1400
@@ -66,6 +75,7 @@ Item {
     readonly property real rowContentHeight: Math.ceil(layoutFontSize * 1.3) * maximumLyricLines
     // Vertical spacing with compact, elegant rhythm for both single and multi-line lyrics.
     readonly property real rowHeight: {
+        if (root.rowHeightOverride > 0) return root.rowHeightOverride;
         if (root.height <= 0) return layoutFontSize * 2.4;
         const target = (height / visibleLineCount) * (root.height < 460 ? 1.18 : 0.95);
         return Math.max(layoutFontSize * 2.2, Math.min(layoutFontSize * 3.6, target));
@@ -90,7 +100,7 @@ Item {
         gaps.sort((a, b) => a - b);
         return gaps[Math.floor(gaps.length / 2)];
     }
-    readonly property real parallaxMaximum: Appearance.font.pixelSize.hugeass * 1.75
+    property real parallaxMaximum: Appearance.font.pixelSize.hugeass * 1.75
     // Verse-change state shared with the rows. chainDelta is the distance the
     // list jumped (rows start displaced by it); chainActive covers rows that are
     // created while the ripple is still travelling.
@@ -107,6 +117,79 @@ Item {
         activeColor,
         0.82
     )
+    readonly property color focusedBackgroundVoiceColor: root.backgroundVoiceColor
+    readonly property color dimBackgroundVoiceColor: Qt.rgba(
+        root.backgroundVoiceColor.r,
+        root.backgroundVoiceColor.g,
+        root.backgroundVoiceColor.b,
+        0.52
+    )
+
+    // True when the track carries explicit duet metadata (v1/v2 agents or prefixes),
+    // switching lead lines to left (v1) vs right (v2) alignment.
+    readonly property bool hasMultipleVoices: {
+        const lines = LyricsService.syncedLines;
+        if (!lines || lines.length === 0)
+            return false;
+        let seenV1 = false;
+        let seenV2 = false;
+        for (let i = 0; i < lines.length; i++) {
+            const v = lines[i]?.voice ?? "";
+            if (v === "v1")
+                seenV1 = true;
+            else if (v === "v2")
+                seenV2 = true;
+            if (seenV2 && (seenV1 || true))
+                return true;
+        }
+        return false;
+    }
+
+    function splitBackgroundText(rawText, explicitBg) {
+        const text = String(rawText ?? "").trim();
+        if (!text)
+            return { isPureBg: false, mainText: "", bgText: "" };
+        if (explicitBg)
+            return { isPureBg: true, mainText: "", bgText: text };
+
+        // Detect parenthesized background vocals: "(...)" either as the entire line
+        // or mixed alongside lead vocals ("Lead text (background vocal)").
+        const bgParts = [];
+        const mainParts = [];
+        let depth = 0;
+        let segStart = 0;
+        for (let i = 0; i < text.length; i++) {
+            const ch = text[i];
+            if (ch === "(") {
+                if (depth === 0 && i > segStart)
+                    mainParts.push(text.slice(segStart, i));
+                if (depth === 0)
+                    segStart = i;
+                depth++;
+            } else if (ch === ")" && depth > 0) {
+                depth--;
+                if (depth === 0) {
+                    bgParts.push(text.slice(segStart, i + 1));
+                    segStart = i + 1;
+                }
+            }
+        }
+        if (segStart < text.length) {
+            if (depth > 0)
+                bgParts.push(text.slice(segStart));
+            else
+                mainParts.push(text.slice(segStart));
+        }
+
+        const mainText = mainParts.join(" ").replace(/\s+/g, " ").trim();
+        const bgText = bgParts.join(" ").replace(/\s+/g, " ").trim();
+
+        if (!bgText)
+            return { isPureBg: false, mainText: text, bgText: "" };
+        if (!mainText)
+            return { isPureBg: true, mainText: "", bgText: text };
+        return { isPureBg: false, mainText: mainText, bgText: bgText };
+    }
 
     readonly property var currentLineData: hasCurrentLine && LyricsService.syncedLines[currentIndex]
         ? LyricsService.syncedLines[currentIndex] : null
@@ -124,11 +207,31 @@ Item {
         );
     }
     readonly property bool currentLineHasWords: Boolean(currentWordRanges && currentWordRanges.length > 0)
+    readonly property var currentLineSplit: (hasCurrentLine && currentLineData)
+        ? root.splitBackgroundText(currentLineData.text, Boolean(currentLineData.isBackground))
+        : ({ isPureBg: false, mainText: "", bgText: "" })
     // Rich text for the line being sung. Words flip colour as they are reached, so
     // the string only changes at word boundaries (and a few steps within a word).
-    readonly property string currentLineHtml: currentLineHasWords
-        ? root.karaokeHtml(currentLineData.text, currentWordRanges, LyricsService.syncPosition)
-        : ""
+    readonly property var currentLineKaraoke: {
+        if (!currentLineHasWords || !currentLineData)
+            return { mainHtml: "", bgHtml: "" };
+        const pos = root.live ? LyricsService.syncPosition : currentLineData.time;
+        if (currentLineSplit.isPureBg) {
+            return {
+                mainHtml: "",
+                bgHtml: root.karaokeHtml(currentLineData.text, currentWordRanges, pos, root.focusedBackgroundVoiceColor)
+            };
+        }
+        if (currentLineSplit.bgText.length > 0) {
+            return root.splitKaraokeHtml(currentLineData.text, currentWordRanges, pos);
+        }
+        return {
+            mainHtml: root.karaokeHtml(currentLineData.text, currentWordRanges, pos, root.focusedTextColor),
+            bgHtml: ""
+        };
+    }
+    readonly property string currentLineHtml: currentLineKaraoke.mainHtml
+    readonly property string currentLineBgHtml: currentLineKaraoke.bgHtml
 
     function computeWordRanges(lineText, words, lineStartTime, lineEndTime, nextLineStartTime) {
         if (!lineText || !lineText.trim())
@@ -240,10 +343,10 @@ Item {
         return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     }
 
-    function karaokeHtml(lineText, wordRanges, pos) {
+    function karaokeHtml(lineText, wordRanges, pos, baseColor) {
         const total = lineText.length;
         const steps = 6;
-        const base = root.focusedTextColor;
+        const base = baseColor !== undefined ? baseColor : root.focusedTextColor;
         let html = "";
         let cursor = 0;
 
@@ -273,16 +376,79 @@ Item {
         return html;
     }
 
+    // Splits karaoke rich text for mixed lines ("Lead text (background vocal)")
+    // while preserving each word's exact timing range.
+    function splitKaraokeHtml(lineText, wordRanges, pos) {
+        const total = lineText.length;
+        const steps = 6;
+        const mainBase = root.focusedTextColor;
+        const bgBase = root.focusedBackgroundVoiceColor;
+
+        // Mark character positions inside balanced parentheses as background vocals.
+        const inBg = new Array(total);
+        let depth = 0;
+        for (let i = 0; i < total; i++) {
+            const ch = lineText[i];
+            if (ch === "(") {
+                depth++;
+                inBg[i] = true;
+            } else if (ch === ")" && depth > 0) {
+                inBg[i] = true;
+                depth--;
+            } else {
+                inBg[i] = depth > 0;
+            }
+        }
+
+        let mainHtml = "";
+        let bgHtml = "";
+        let mainHasContent = false;
+        let bgHasContent = false;
+
+        for (let i = 0; i < wordRanges.length; i++) {
+            const r = wordRanges[i];
+            const start = Math.max(0, Math.round(r.startFrac * total));
+            const end = Math.max(start, Math.min(total, Math.round(r.endFrac * total)));
+            if (end <= start)
+                continue;
+
+            const wordSlice = lineText.slice(start, end);
+            const mid = Math.floor((start + end) / 2);
+            const isBgWord = Boolean(inBg[mid]);
+            const base = isBgWord ? bgBase : mainBase;
+            const span = Math.max(0.001, r.end - r.begin);
+            const progress = Math.max(0, Math.min(1, (pos - r.begin) / span));
+            const level = Math.round(progress * steps) / steps;
+            const color = root.colorHex(Qt.rgba(base.r, base.g, base.b,
+                root.unsungWordOpacity + (1 - root.unsungWordOpacity) * level));
+            const tag = "<font color=\"" + color + "\">" + root.escapeHtml(wordSlice) + "</font>";
+
+            if (isBgWord) {
+                if (bgHasContent)
+                    bgHtml += " ";
+                bgHtml += tag;
+                bgHasContent = true;
+            } else {
+                if (mainHasContent)
+                    mainHtml += " ";
+                mainHtml += tag;
+                mainHasContent = true;
+            }
+        }
+
+        return { mainHtml: mainHtml, bgHtml: bgHtml };
+    }
+
     // High-frequency position ticker for fluid word-by-word swipe synchronization.
     // Only ticks while media is playing and the current line has word timestamps.
     Timer {
         id: karaokePositionTimer
-        interval: 50
+        interval: (root.hasCurrentLine && root.currentLineHasWords) ? 50 : 250
         repeat: true
-        running: Boolean(((root.player?.isPlaying ?? LyricsService.activePlayer?.isPlaying)
+        running: root.live
+            && Boolean(((root.player?.isPlaying ?? LyricsService.activePlayer?.isPlaying)
                 || ((root.player ?? LyricsService.activePlayer)?.playbackState == MprisPlaybackState.Playing))
-            && root.hasCurrentLine
-            && root.currentLineHasWords)
+            && LyricsService.syncedLines.length > 0)
         onTriggered: {
             const p = root.player ?? LyricsService.activePlayer;
             if (p) {
@@ -391,6 +557,12 @@ Item {
             root.startRowChain(deltaY);
     }
 
+    function seekAt(localY) {
+        const idx = lyricsList.indexAt(lyricsList.width / 2, lyricsList.contentY + localY);
+        if (idx >= 0)
+            LyricsService.changeDurationToIndex(idx);
+    }
+
     Component.onCompleted: {
         LyricsService.initiliazeLyrics();
         Qt.callLater(function() {
@@ -398,7 +570,23 @@ Item {
         });
     }
 
-    onCurrentIndexChanged: root.centerCurrentLine(true)
+    onLiveChanged: {
+        if (!root.live) {
+            root.settleRows();
+        } else {
+            Qt.callLater(function() {
+                root.centerCurrentLine(false);
+            });
+        }
+    }
+
+    onCurrentIndexChanged: {
+        if (!root.live) {
+            root.settleRows();
+            return;
+        }
+        root.centerCurrentLine(true);
+    }
     onRowHeightChanged: {
         root.settleRows();
         Qt.callLater(function() {
@@ -407,6 +595,7 @@ Item {
     }
 
     Behavior on focusReveal {
+        enabled: root.live
         NumberAnimation {
             duration: root.rowTransitionDuration <= 0 || Appearance.animMultiplier <= 0
                 ? 0 : Math.round(Math.max(
@@ -435,15 +624,10 @@ Item {
         onTriggered: root.chainActive = false
     }
 
-    ListView {
-        id: lyricsList
+    Component {
+        id: opacityMaskEffect
 
-        anchors.fill: parent
-        interactive: false
-        // Distance blur alone never made the far rows leave; the edges now
-        // dissolve so the column reads as depth instead of as a cropped list.
-        layer.enabled: true
-        layer.effect: OpacityMask {
+        OpacityMask {
             maskSource: Rectangle {
                 width: lyricsList.width
                 height: lyricsList.height
@@ -455,6 +639,34 @@ Item {
                 }
             }
         }
+    }
+
+    Component {
+        id: shaderBlurEffect
+
+        ShaderEffect {
+            property var source
+            readonly property real sharpZone: root.shaderBlurSharpZone
+            readonly property real maxRadius: root.shaderBlurMaxRadius
+            readonly property real itemWidth: width
+            readonly property real itemHeight: height
+            readonly property real edgeFadeFraction: root.edgeFadeFraction
+            readonly property real focusReveal: root.focusReveal
+            readonly property real maxBlurredAlpha: root.shaderBlurMaxAlpha
+            fragmentShader: Qt.resolvedUrl("shaders/lyricsBlur.frag.qsb")
+        }
+    }
+
+    ListView {
+        id: lyricsList
+
+        anchors.fill: parent
+        interactive: false
+        // Distance blur alone never made the far rows leave; the edges now
+        // dissolve so the column reads as depth instead of as a cropped list.
+        layer.enabled: true
+        layer.smooth: true
+        layer.effect: root.useShaderBlur ? shaderBlurEffect : opacityMaskEffect
         boundsBehavior: Flickable.StopAtBounds
         reuseItems: true
         currentIndex: -1
@@ -502,6 +714,30 @@ Item {
             readonly property bool isCurrentLine: lyricRow.index === root.currentIndex
             readonly property bool hasWordTiming: isCurrentLine && root.currentLineHasWords
             readonly property string lineText: lineData ? (lineData.text ?? "") : ""
+            readonly property string lineVoice: lineData ? (lineData.voice ?? "") : ""
+            readonly property var textSplit: root.splitBackgroundText(lineText, Boolean(lineData?.isBackground))
+            readonly property bool isPureBg: textSplit.isPureBg
+            readonly property bool isMixedBg: !textSplit.isPureBg && textSplit.bgText.length > 0
+            readonly property int voiceAlignment: {
+                if (root.hasMultipleVoices) {
+                    if (lineVoice === "v2")
+                        return Text.AlignRight;
+                    if (lineVoice === "both")
+                        return Text.AlignHCenter;
+                    return Text.AlignLeft;
+                }
+                return Text.AlignHCenter;
+            }
+            readonly property color mainTextColor: ColorUtils.mix(
+                root.focusedTextColor,
+                root.dimTextColor,
+                lyricRow.focusFactor
+            )
+            readonly property color bgTextColor: ColorUtils.mix(
+                root.focusedBackgroundVoiceColor,
+                root.dimBackgroundVoiceColor,
+                lyricRow.focusFactor
+            )
 
             width: lyricsList.width
             height: root.rowHeight
@@ -532,7 +768,13 @@ Item {
                 lyricRow.chainOffset = 0;
             }
 
-            Component.onCompleted: {
+            function seekAt(localY) {
+        const idx = lyricsList.indexAt(lyricsList.width / 2, lyricsList.contentY + localY);
+        if (idx >= 0)
+            LyricsService.changeDurationToIndex(idx);
+    }
+
+    Component.onCompleted: {
                 if (root.chainActive)
                     beginChain();
             }
@@ -582,7 +824,7 @@ Item {
                 transform: Translate {
                     y: lyricRow.parallaxTranslation + lyricRow.chainOffset
                 }
-                layer.enabled: true
+                layer.enabled: !root.useShaderBlur
                 layer.smooth: true
                 layer.effect: MultiEffect {
                     blurEnabled: true
@@ -593,39 +835,92 @@ Item {
                 StyledText {
                     id: lyricText
 
+                    visible: !lyricRow.isMixedBg
                     anchors.fill: parent
                     anchors.leftMargin: root.nearBlurRadius + Appearance.font.pixelSize.normal
                     anchors.rightMargin: root.nearBlurRadius + Appearance.font.pixelSize.normal
                     textFormat: lyricRow.hasWordTiming ? Text.StyledText : Text.PlainText
-                    text: lyricRow.hasWordTiming ? root.currentLineHtml : lyricRow.lineText
-                    color: ColorUtils.mix(
-                        root.focusedTextColor,
-                        root.dimTextColor,
-                        lyricRow.focusFactor
-                    )
+                    text: {
+                        if (lyricRow.isPureBg)
+                            return lyricRow.hasWordTiming ? root.currentLineBgHtml : lyricRow.textSplit.bgText;
+                        return lyricRow.hasWordTiming ? root.currentLineHtml : lyricRow.lineText;
+                    }
+                    color: lyricRow.isPureBg ? lyricRow.bgTextColor : lyricRow.mainTextColor
                     font.family: Appearance.font.family.main
                     // Layout always uses the focused metrics. A real transform supplies
                     // the visual size transition without relayout or integer pixel steps.
-                    font.pixelSize: root.layoutFontSize
+                    font.pixelSize: lyricRow.isPureBg ? Math.round(root.layoutFontSize * 0.88) : root.layoutFontSize
                     font.variableAxes: ({
-                        "wght": lyricRow.weightAxis,
+                        "wght": lyricRow.isPureBg ? Math.max(400, lyricRow.weightAxis - 100) : lyricRow.weightAxis,
                         "wdth": 100,
-                        "opsz": root.layoutFontSize,
+                        "opsz": lyricRow.isPureBg ? Math.round(root.layoutFontSize * 0.88) : root.layoutFontSize,
                         // GRAD changes stroke emphasis without changing glyph advances.
                         "GRAD": lyricRow.gradeAxis,
                         "ROND": Config.options.appearance.fonts.roundnessFull ? 100 : 0
                     })
                     scale: 1.0
                     transformOrigin: Item.Center
-                    horizontalAlignment: Text.AlignHCenter
+                    horizontalAlignment: lyricRow.isPureBg ? Text.AlignRight : lyricRow.voiceAlignment
                     verticalAlignment: Text.AlignVCenter
                     wrapMode: Text.WordWrap
                     maximumLineCount: root.maximumLyricLines
                     elide: Text.ElideRight
                 }
+
+                // Mixed line: lead vocal + right-aligned tertiary background vocal "(...)"
+                Column {
+                    visible: lyricRow.isMixedBg
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.leftMargin: root.nearBlurRadius + Appearance.font.pixelSize.normal
+                    anchors.rightMargin: root.nearBlurRadius + Appearance.font.pixelSize.normal
+                    spacing: 2
+
+                    StyledText {
+                        width: parent.width
+                        textFormat: lyricRow.hasWordTiming ? Text.StyledText : Text.PlainText
+                        text: lyricRow.hasWordTiming ? root.currentLineHtml : lyricRow.textSplit.mainText
+                        color: lyricRow.mainTextColor
+                        font.family: Appearance.font.family.main
+                        font.pixelSize: Math.round(root.layoutFontSize * 0.92)
+                        font.variableAxes: ({
+                            "wght": lyricRow.weightAxis,
+                            "wdth": 100,
+                            "opsz": Math.round(root.layoutFontSize * 0.92),
+                            "GRAD": lyricRow.gradeAxis,
+                            "ROND": Config.options.appearance.fonts.roundnessFull ? 100 : 0
+                        })
+                        horizontalAlignment: lyricRow.voiceAlignment
+                        wrapMode: Text.WordWrap
+                        maximumLineCount: Math.max(1, root.maximumLyricLines - 1)
+                        elide: Text.ElideRight
+                    }
+
+                    StyledText {
+                        width: parent.width
+                        textFormat: lyricRow.hasWordTiming ? Text.StyledText : Text.PlainText
+                        text: lyricRow.hasWordTiming ? root.currentLineBgHtml : lyricRow.textSplit.bgText
+                        color: lyricRow.bgTextColor
+                        font.family: Appearance.font.family.main
+                        font.pixelSize: Math.round(root.layoutFontSize * 0.78)
+                        font.variableAxes: ({
+                            "wght": Math.max(400, lyricRow.weightAxis - 100),
+                            "wdth": 100,
+                            "opsz": Math.round(root.layoutFontSize * 0.78),
+                            "GRAD": lyricRow.gradeAxis,
+                            "ROND": Config.options.appearance.fonts.roundnessFull ? 100 : 0
+                        })
+                        horizontalAlignment: Text.AlignRight
+                        wrapMode: Text.WordWrap
+                        maximumLineCount: 1
+                        elide: Text.ElideRight
+                    }
+                }
             }
 
             TapHandler {
+                enabled: root.interactiveSeek
                 cursorShape: Qt.PointingHandCursor
                 onTapped: LyricsService.changeDurationToIndex(lyricRow.index)
             }

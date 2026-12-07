@@ -5028,6 +5028,14 @@ Singleton {
                         property int blurStrength: 70
                         property bool artistChip: true
                     }
+                    property JsonObject media_lyrics: JsonObject {
+                        property bool enable: false
+                        property string placementStrategy: "free"
+                        property real x: 200
+                        property real y: 200
+                        property int widgetSize: 100
+                        property string colorVariant: "onSurface"
+                    }
                     property JsonObject compact_media: JsonObject {
                         property bool enable: false
                         property string placementStrategy: "free"

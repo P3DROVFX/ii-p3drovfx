@@ -155,11 +155,69 @@ Item {
             .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
     }
 
+    function _normalizeTtmlAgent(rawAgent, agentOrder) {
+        if (!rawAgent)
+            return "";
+        const id = String(rawAgent).trim();
+        if (!id)
+            return "";
+        const lower = id.toLowerCase();
+        if (lower === "v1000" || lower === "all" || lower === "both" || lower === "group" || lower === "chorus")
+            return "both";
+        if (lower === "v1")
+            return "v1";
+        if (lower === "v2")
+            return "v2";
+        if (!(id in agentOrder)) {
+            const idx = Object.keys(agentOrder).length;
+            agentOrder[id] = idx === 0 ? "v1" : (idx === 1 ? "v2" : "both");
+        }
+        return agentOrder[id];
+    }
+
+    function _extractTtmlWords(htmlFragment, defaultEndTime) {
+        const words = [];
+        const spanRegex = /<span\b([^>]*)>([\s\S]*?)<\/span>(\s*)/gi;
+        let spanMatch;
+        while ((spanMatch = spanRegex.exec(htmlFragment)) !== null) {
+            const spanAttrs = spanMatch[1];
+            const spanContent = spanMatch[2];
+            const trailingSpace = spanMatch[3] !== undefined ? spanMatch[3] : " ";
+            const spanBegin = /\bbegin=["']([^"']+)["']/i.exec(spanAttrs);
+            const spanEnd = /\bend=["']([^"']+)["']/i.exec(spanAttrs);
+            const spanText = decodeXmlEntities(spanContent.replace(/<[^>]+>/g, ""));
+
+            if (spanBegin && spanText) {
+                const bTime = parseTime(spanBegin[1]);
+                const eTime = spanEnd ? parseTime(spanEnd[1]) : 0;
+                words.push({
+                    text: spanText,
+                    trailingSpace: trailingSpace,
+                    begin: bTime,
+                    end: eTime > 0 ? eTime : 0,
+                    startTime: bTime,
+                    endTime: eTime > 0 ? eTime : 0
+                });
+            }
+        }
+        for (let w = 0; w < words.length; w++) {
+            if (words[w].end <= words[w].begin) {
+                const nextBegin = (w + 1 < words.length)
+                    ? words[w + 1].begin
+                    : (defaultEndTime > words[w].begin ? defaultEndTime : words[w].begin + 0.35);
+                words[w].end = Math.max(words[w].begin + 0.1, nextBegin);
+                words[w].endTime = words[w].end;
+            }
+        }
+        return words;
+    }
+
     function parseTtmlLyrics(ttmlText) {
         if (!ttmlText)
             return [];
 
         const parsed = [];
+        const agentOrder = {};
         const pRegex = /<p\b([^>]*)>([\s\S]*?)<\/p>/gi;
         let match;
 
@@ -169,58 +227,56 @@ Item {
 
             const beginMatch = /\bbegin=["']([^"']+)["']/i.exec(attrs);
             const endMatch = /\bend=["']([^"']+)["']/i.exec(attrs);
+            const agentMatch = /\b(?:ttm:)?agent=["']([^"']+)["']/i.exec(attrs);
+            const pIsBg = /\b(?:ttm:)?role=["']x-bg["']/i.test(attrs);
+            const voice = root._normalizeTtmlAgent(agentMatch ? agentMatch[1] : "", agentOrder);
+
             let time = beginMatch ? parseTime(beginMatch[1]) : 0;
             let endTime = endMatch ? parseTime(endMatch[1]) : 0;
 
-            const words = [];
-            const spanRegex = /<span\b([^>]*)>([\s\S]*?)<\/span>(\s*)/gi;
-            let spanMatch;
+            // Extract nested background vocal spans (<span ttm:role="x-bg">...</span>)
+            // separately when mixed with lead vocals, so they render as right-aligned
+            // tertiary background lines with their own word timing.
+            const bgFragments = [];
+            const bgSpanRegex = /<span\b[^>]*\b(?:ttm:)?role=["']x-bg["'][^>]*>([\s\S]*?)<\/span>/gi;
+            const mainContent = pIsBg ? content : content.replace(bgSpanRegex, function(full, inner) {
+                bgFragments.push(inner);
+                return " ";
+            });
 
-            while ((spanMatch = spanRegex.exec(content)) !== null) {
-                const spanAttrs = spanMatch[1];
-                const spanContent = spanMatch[2];
-                const trailingSpace = spanMatch[3] !== undefined ? spanMatch[3] : " ";
-                const spanBegin = /\bbegin=["']([^"']+)["']/i.exec(spanAttrs);
-                const spanEnd = /\bend=["']([^"']+)["']/i.exec(spanAttrs);
-                const spanText = decodeXmlEntities(spanContent.replace(/<[^>]+>/g, ""));
-
-                if (spanBegin && spanText) {
-                    const bTime = parseTime(spanBegin[1]);
-                    const eTime = spanEnd ? parseTime(spanEnd[1]) : 0;
-                    words.push({
-                        text: spanText,
-                        trailingSpace: trailingSpace,
-                        begin: bTime,
-                        end: eTime > 0 ? eTime : 0,
-                        startTime: bTime,
-                        endTime: eTime > 0 ? eTime : 0
-                    });
-                }
-            }
-
-            // Ensure positive duration for every word/syllable
-            for (let w = 0; w < words.length; w++) {
-                if (words[w].end <= words[w].begin) {
-                    const nextBegin = (w + 1 < words.length)
-                        ? words[w + 1].begin
-                        : (endTime > words[w].begin ? endTime : words[w].begin + 0.35);
-                    words[w].end = Math.max(words[w].begin + 0.1, nextBegin);
-                    words[w].endTime = words[w].end;
-                }
-            }
-
+            const words = root._extractTtmlWords(mainContent, endTime);
             if (!beginMatch && words.length > 0)
                 time = words[0].begin;
             if (!endMatch && words.length > 0)
                 endTime = words[words.length - 1].end;
 
-            const text = decodeXmlEntities(content.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
+            const text = decodeXmlEntities(mainContent.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
             if (text) {
                 parsed.push({
                     time,
                     endTime,
                     text,
-                    words
+                    words,
+                    voice,
+                    isBackground: pIsBg
+                });
+            }
+
+            for (let b = 0; b < bgFragments.length; b++) {
+                const frag = bgFragments[b];
+                const bgWords = root._extractTtmlWords(frag, endTime);
+                const bgText = decodeXmlEntities(frag.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
+                if (!bgText)
+                    continue;
+                const bgStart = bgWords.length > 0 ? bgWords[0].begin : (time + 0.01 * (b + 1));
+                const bgEnd = bgWords.length > 0 ? bgWords[bgWords.length - 1].end : endTime;
+                parsed.push({
+                    time: bgStart,
+                    endTime: bgEnd,
+                    text: bgText,
+                    words: bgWords,
+                    voice,
+                    isBackground: true
                 });
             }
         }

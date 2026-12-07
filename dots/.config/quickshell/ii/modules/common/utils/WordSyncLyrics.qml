@@ -109,11 +109,30 @@ Item {
         const text = clean.map(w => w.text + w.trailingSpace).join("").replace(/\s+/g, " ").trim();
         if (!text || root.creditPattern.test(text))
             return null;
+        let voice = "";
+        let isBackground = false;
+        let cleanText = text;
+        let m = /^(?:v1|1|m)\s*:\s*(.+)$/i.exec(text);
+        if (m) {
+            voice = "v1";
+            cleanText = m[1].trim();
+        } else if ((m = /^(?:v2|2|f)\s*:\s*(.+)$/i.exec(text)) !== null) {
+            voice = "v2";
+            cleanText = m[1].trim();
+        } else if ((m = /^(?:v1000|both|duet|d)\s*:\s*(.+)$/i.exec(text)) !== null) {
+            voice = "both";
+            cleanText = m[1].trim();
+        } else if ((m = /^(?:bg|background)\s*:\s*(.+)$/i.exec(text)) !== null) {
+            isBackground = true;
+            cleanText = m[1].trim();
+        }
         return {
             time: time,
             endTime: Math.max(endTime, clean[clean.length - 1].end),
-            text: text,
-            words: clean
+            text: cleanText,
+            words: clean,
+            voice: voice,
+            isBackground: isBackground
         };
     }
 

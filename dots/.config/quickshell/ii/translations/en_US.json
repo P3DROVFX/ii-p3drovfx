@@ -17330,5 +17330,11 @@
   "Could not load calendar events.": "Could not load calendar events.",
   "Could not save the calendar change.": "Could not save the calendar change.",
   "This time range crosses an unavailable local time.": "This time range crosses an unavailable local time.",
-  "This calendar is read-only.": "This calendar is read-only."
+  "This calendar is read-only.": "This calendar is read-only.",
+  "Lyrics (2x1)": "Lyrics (2x1)",
+  "Lyrics Options": "Lyrics Options",
+  "Lyrics color": "Lyrics color",
+  "Card-less 2x1 synced lyrics widget with smooth wave animations, word-by-word karaoke, and three color variants.": "Card-less 2x1 synced lyrics widget with smooth wave animations, word-by-word karaoke, and three color variants.",
+  "No lyrics found": "No lyrics found",
+  "On Surface": "On Surface"
 }

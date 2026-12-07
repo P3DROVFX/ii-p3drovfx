@@ -16649,5 +16649,11 @@
   "Could not load calendar events.": "Não foi possível carregar os eventos do calendário.",
   "Could not save the calendar change.": "Não foi possível salvar a alteração no calendário.",
   "This time range crosses an unavailable local time.": "O intervalo passa por um horário local inexistente.",
-  "This calendar is read-only.": "Este calendário é somente leitura."
+  "This calendar is read-only.": "Este calendário é somente leitura.",
+  "Lyrics (2x1)": "Letras (2x1)",
+  "Lyrics Options": "Opções de Letras",
+  "Lyrics color": "Cor das letras",
+  "Card-less 2x1 synced lyrics widget with smooth wave animations, word-by-word karaoke, and three color variants.": "Widget 2x1 sem fundo de letras sincronizadas com animações fluidas em onda, karaokê palavra por palavra e três variantes de cor.",
+  "No lyrics found": "Nenhuma letra encontrada",
+  "On Surface": "On Surface"
 }
