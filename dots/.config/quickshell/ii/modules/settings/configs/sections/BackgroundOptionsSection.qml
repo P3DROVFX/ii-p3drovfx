@@ -103,7 +103,26 @@ ColumnLayout {
                     { displayName: Translation.tr("Peel"), icon: "sticky_note_2", value: "Peel" },
                     { displayName: Translation.tr("Transition"), icon: "swap_horiz", value: "transition" },
                     { displayName: Translation.tr("Pixelate"), icon: "grid_on", value: "pixelate" },
-                    { displayName: Translation.tr("Stripes"), icon: "view_column", value: "stripes" }
+                    { displayName: Translation.tr("Stripes"), icon: "view_column", value: "stripes" },
+                    { displayName: Translation.tr("Voronoi Shatter"), icon: "broken_image", value: "voronoiShatter" },
+                    { displayName: Translation.tr("Ink Splash"), icon: "water_drop", value: "inkSplash" },
+                    { displayName: Translation.tr("Inkwell Drop"), icon: "waves", value: "inkwellDrop" },
+                    { displayName: Translation.tr("Smoke"), icon: "cloud", value: "smoke" },
+                    { displayName: Translation.tr("Plasma Flow"), icon: "fluid", value: "plasmaFlow" },
+                    { displayName: Translation.tr("Chromatic Bloom"), icon: "flare", value: "chromaticBloom" },
+                    { displayName: Translation.tr("Zoom Blur"), icon: "zoom_out_map", value: "zoomBlurPull" },
+                    { displayName: Translation.tr("Heat Melt"), icon: "local_fire_department", value: "heatMelt" },
+                    { displayName: Translation.tr("Pixelfade Wave"), icon: "gradient", value: "pixelfadeWave" },
+                    { displayName: Translation.tr("Glitch"), icon: "bolt", value: "glitchDisplace" },
+                    { displayName: Translation.tr("Sand Bloom"), icon: "grain", value: "sand-bloom" },
+                    { displayName: Translation.tr("Sand Maelstrom"), icon: "cyclone", value: "sand-maelstrom" },
+                    { displayName: Translation.tr("Sand Murmuration"), icon: "air", value: "sand-murmuration" },
+                    { displayName: Translation.tr("Sand Donut"), icon: "donut_large", value: "sand-donut" },
+                    { displayName: Translation.tr("Sand Globe"), icon: "public", value: "sand-globe" },
+                    { displayName: Translation.tr("Sand Helix"), icon: "genetics", value: "sand-helix" },
+                    { displayName: Translation.tr("Sand Galaxy"), icon: "flare", value: "sand-galaxy" },
+                    { displayName: Translation.tr("Sand Möbius"), icon: "all_inclusive", value: "sand-mobius" },
+                    { displayName: Translation.tr("Sand Tornado"), icon: "tornado", value: "sand-tornado" }
                 ]
             }
         }

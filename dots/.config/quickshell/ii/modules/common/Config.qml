@@ -5243,6 +5243,8 @@ Singleton {
                 property string centeredBackground: "#000000"
                 property bool animateWallpaperChanges: true
                 property string wallpaperAnimation: ""
+                property string sandTransitionQuality: "auto" // auto | low | medium | high | full
+                property int sandTransitionDuration: 3600
                 property bool zoomOutEnabled: true  // master toggle for zoom-out animations
                 property bool useBackgroundOverviewAlways: false // keep overview background style permanently active on desktop
                 // Desktop shortcut icon scale (apps, folders, files). Fixed

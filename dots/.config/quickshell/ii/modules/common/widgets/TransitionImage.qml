@@ -33,6 +33,29 @@ Item {
     property var shadersPath: ""
     property string activeShader: ""
     property real transitionProgress: 1.0
+    property string sandQuality: Config.options.background.sandTransitionQuality ?? "auto"
+    property int sandDuration: Config.options.background.sandTransitionDuration ?? 3600
+
+    readonly property var sandStyleMap: ({
+        "sand-bloom": 0,
+        "sand-maelstrom": 4,
+        "sand-murmuration": 7,
+        "sand-donut": 8,
+        "sand-globe": 10,
+        "sand-helix": 11,
+        "sand-galaxy": 12,
+        "sand-mobius": 13,
+        "sand-tornado": 14
+    })
+    readonly property bool activeIsSand: root.sandStyleMap[root.activeShader] !== undefined
+    readonly property int activeSandStyle: root.activeIsSand ? root.sandStyleMap[root.activeShader] : -1
+    readonly property bool sandPluginAvailable: sandProbeLoader.status === Loader.Ready
+
+    Loader {
+        id: sandProbeLoader
+        visible: false
+        source: Qt.resolvedUrl("../../ii/background/wallpaper/SandTransitionProbe.qml")
+    }
 
     readonly property Item fromImage: imgAIsBack ? imgA : imgB
     readonly property Item toImage: imgAIsBack ? imgB : imgA
@@ -205,12 +228,27 @@ Item {
         var back = root.fromImage;
         if (root.animated) {
             if (root.transitionShader !== "") {
-                if (root.transitionShader === "random") {
-                    let list = ["circle", "circlePit", "circleSelect", "magic", "Peel", "transition", "pixelate", "stripes"];
-                    root.activeShader = list[Math.floor(Math.random() * list.length)];
-                } else {
-                    root.activeShader = root.transitionShader;
+                let chosen = root.transitionShader;
+                if (chosen === "random") {
+                    let list = [
+                        "circlePit", "circleSelect", "magic", "Peel", "transition", "pixelate", "stripes",
+                        "voronoiShatter", "inkSplash", "inkwellDrop", "smoke", "plasmaFlow",
+                        "chromaticBloom", "zoomBlurPull", "heatMelt", "pixelfadeWave", "glitchDisplace"
+                    ];
+                    if (root.sandPluginAvailable) {
+                        list = list.concat(Object.keys(root.sandStyleMap));
+                    }
+                    chosen = list[Math.floor(Math.random() * list.length)];
                 }
+                const wantsSand = root.sandStyleMap[chosen] !== undefined;
+                if (wantsSand && !root.sandPluginAvailable) {
+                    // Plugin not built/loaded yet: fall back cleanly to crossfade.
+                    front.opacity = 0;
+                    fadeAnim.target = front;
+                    fadeAnim.restart();
+                    return;
+                }
+                root.activeShader = chosen;
                 // Standard crossfade animation is skipped; reset opacities to 1.0 so
                 // ShaderEffectSource captures the complete images
                 front.opacity = 1.0;
@@ -245,8 +283,8 @@ Item {
         property: "transitionProgress"
         from: 0.0
         to: 1.0
-        duration: root.animationDuration
-        easing.type: Easing.InOutCubic
+        duration: root.activeIsSand ? root.sandDuration : root.animationDuration
+        easing.type: root.activeIsSand ? Easing.Linear : Easing.InOutCubic
         onFinished: {
             var front = root.imgAIsBack ? imgB : imgA;
             var back = root.imgAIsBack ? imgA : imgB;
@@ -292,20 +330,37 @@ Item {
             ShaderEffect {
                 id: transitionEffect
                 anchors.fill: parent
-                visible: root.animated && root.activeShader !== "" && shaderProgressAnim.running
+                visible: root.animated && root.activeShader !== "" && !root.activeIsSand && shaderProgressAnim.running
 
                 property var source: fromSource
                 property var fromImage: fromSource
                 property var toImage: toSource
                 property real progress: root.transitionProgress
-                property real aspectX: width / height
+                property real aspectX: width / Math.max(1, height)
                 property real aspectY: 1.0
                 property vector2d aspectRatio: Qt.vector2d(aspectX, aspectY)
                 property vector2d origin: Qt.vector2d(0.5, 0.5)
 
-                fragmentShader: (root.activeShader !== "" && root.shadersPath !== "")
+                fragmentShader: (!root.activeIsSand && root.activeShader !== "" && root.shadersPath !== "")
                     ? root.shadersPath + "/" + root.activeShader + ".frag.qsb"
                     : ""
+            }
+
+            Loader {
+                id: sandEffectLoader
+                anchors.fill: parent
+                active: root.animated && root.activeIsSand && root.sandPluginAvailable && shaderProgressAnim.running
+                visible: active
+                source: Qt.resolvedUrl("../../ii/background/wallpaper/SandTransitionSurface.qml")
+                onLoaded: {
+                    if (!item)
+                        return;
+                    item.fromSource = Qt.binding(() => fromSource);
+                    item.toSource = Qt.binding(() => toSource);
+                    item.progress = Qt.binding(() => root.transitionProgress);
+                    item.style = Qt.binding(() => root.activeSandStyle);
+                    item.quality = Qt.binding(() => root.sandQuality);
+                }
             }
         }
     }
