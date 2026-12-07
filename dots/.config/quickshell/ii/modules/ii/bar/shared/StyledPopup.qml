@@ -555,7 +555,7 @@ LazyLoader {
         }
 
         Component.onCompleted: {
-            if (root.selfDismiss && BarInteraction.clickToShow && !root._ipcActive) {
+            if (root.selfDismiss && (BarInteraction.clickToShow || root.forceClick) && !root._ipcActive) {
                 dismissGrabArmTimer.restart();
             }
             popupWindow.animProgress = 0.0;

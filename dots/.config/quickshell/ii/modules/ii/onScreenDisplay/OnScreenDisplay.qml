@@ -18,11 +18,11 @@ import "tuner"
 
 Scope {
     id: root
+
     property string protectionMessage: ""
     property var focusedScreen: Quickshell.screens.find(s => s.name === (Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : "")) || Quickshell.screens[0] || null
 
     // Reactive count of Pipewire program playback nodes (output apps with audio)
-    // Updated explicitly via Connections to guarantee reactivity for width bindings
     property int programPlaybackCount: Audio.outputAppNodes.length
 
     Connections {
@@ -42,30 +42,6 @@ Scope {
 
     property string currentIndicator: "volume"
     readonly property bool isDisplayIndicator: currentIndicator === "brightness" || currentIndicator === "gamma"
-    property var indicators: [
-        {
-            id: "volume",
-            sourceUrl: "indicators/VolumeIndicator.qml"
-        },
-        {
-            id: "brightness",
-            sourceUrl: "indicators/BrightnessIndicator.qml"
-        },
-        {
-            id: "playerVolume",
-            sourceUrl: "indicators/PlayerVolumeIndicator.qml"
-        },
-        {
-            id: "gamma",
-            sourceUrl: "indicators/GammaIndicator.qml"
-        },
-        {
-            id: "keyboardBrightness",
-            sourceUrl: "indicators/KeyboardBrightnessIndicator.qml"
-        }
-    ]
-
-    property bool isClosing: false
 
     readonly property real currentValue: {
         if (currentIndicator === "volume") {
@@ -73,12 +49,12 @@ Scope {
                 return Audio.sink.audio.muted ? 0 : Audio.sink.audio.volume;
             return 0;
         } else if (currentIndicator === "brightness") {
-            let brightnessMonitor = Brightness.getTargetMonitor();
+            const brightnessMonitor = Brightness.getTargetMonitor();
             return brightnessMonitor ? brightnessMonitor.brightness : 0.5;
         } else if (currentIndicator === "playerVolume") {
             return MprisController.activePlayer ? MprisController.activePlayer.volume : 0;
         } else if (currentIndicator === "gamma") {
-            let from = Hyprsunset.gammaLowerLimit / 100;
+            const from = Hyprsunset.gammaLowerLimit / 100;
             return (Hyprsunset.gamma / 100 - from) / (1.0 - from);
         } else if (currentIndicator === "keyboardBrightness") {
             return KeyboardBacklight.percentage / 100;
@@ -92,8 +68,6 @@ Scope {
             const vol = root.currentValue;
             if (muted)
                 return "volume_off";
-            if (vol <= 0.0)
-                return "volume_mute";
             if (vol <= 0.33)
                 return "volume_mute";
             if (vol <= 0.66)
@@ -127,7 +101,7 @@ Scope {
                 }
             }
         } else if (currentIndicator === "brightness") {
-            let brightnessMonitor = Brightness.getTargetMonitor();
+            const brightnessMonitor = Brightness.getTargetMonitor();
             if (brightnessMonitor) {
                 brightnessMonitor.setBrightness(newValue);
             }
@@ -136,14 +110,20 @@ Scope {
                 MprisController.activePlayer.volume = newValue;
             }
         } else if (currentIndicator === "gamma") {
-            let from = Hyprsunset.gammaLowerLimit / 100;
-            let actualValue = newValue * (1.0 - from) + from;
+            const from = Hyprsunset.gammaLowerLimit / 100;
+            const actualValue = newValue * (1.0 - from) + from;
             Hyprsunset.setGamma(Math.round(actualValue * 100));
         } else if (currentIndicator === "keyboardBrightness") {
             if (KeyboardBacklight.available && KeyboardBacklight.ready) {
                 const step = Math.round(newValue * KeyboardBacklight.maxValue);
                 KeyboardBacklight.setValue(step);
             }
+        }
+    }
+
+    function resetTimeout() {
+        if (GlobalStates.osdVolumeOpen && !(osdLoader.item && (osdLoader.item.isHovered || osdLoader.item.isDragging))) {
+            osdTimeout.restart();
         }
     }
 
@@ -154,12 +134,12 @@ Scope {
             return;
         if (Config.ready && Config.options.osd && Config.options.osd.hideWhenFullscreen && Notifications.focusedWindowFullscreen)
             return;
-        root.isClosing = false;
         if (osdLoader.item) {
             osdLoader.item.openedProgress = 1.0;
             if (!GlobalStates.osdVolumeOpen) {
                 osdLoader.item.isExpanded = false;
                 osdLoader.item.expandedProgress = 0.0;
+                osdLoader.item.deviceOutputOpen = false;
             }
         }
         GlobalStates.osdVolumeOpen = true;
@@ -172,30 +152,10 @@ Scope {
         repeat: false
         running: false
         onTriggered: {
-            if (osdLoader.item && (osdLoader.item._mouseInside || (osdLoader.item.deviceOutputPopup && osdLoader.item.deviceOutputPopup.opened)))
+            if (osdLoader.item && (osdLoader.item.isHovered || osdLoader.item.isDragging))
                 return;
             GlobalStates.osdVolumeOpen = false;
             root.protectionMessage = "";
-        }
-    }
-
-    Timer {
-        id: stateResetTimer
-        interval: 150
-        repeat: true
-        // Its check needs an OSD window; without one it only woke the shell
-        // ~7 times a second for nothing.
-        running: osdLoader.item !== null
-        onTriggered: {
-            // If the OSD Loader has a live item but the shell-level flags say it
-            // should be fully closed, force-reset the expansion state. This catches
-            // edge cases where the Loader keeps the PanelWindow alive across
-            // rapid brightness-scroll re-triggers and the normal close-path
-            // signals never fire.
-            if (osdLoader.item && !GlobalStates.osdVolumeOpen && !root.isClosing) {
-                osdLoader.item.isExpanded = false;
-                osdLoader.item.expandedProgress = 0.0;
-            }
         }
     }
 
@@ -232,7 +192,6 @@ Scope {
     Connections {
         target: KeyboardBacklight
         function onCurrentValueChanged() {
-            // With keysOnly on, the service gates changes and reports the ones that pass as keyChanged.
             if (root.isStartup || GlobalStates.dashboardPanelOpen || KeyboardBacklight.suppressOsd || KeyboardBacklight.keysOnly)
                 return;
             if (!KeyboardBacklight.initialValueLoaded) {
@@ -253,9 +212,6 @@ Scope {
     }
 
     // ── On/off pills ──────────────────────────────────────────────────────────────
-    // The "toggle" indicator only exists in the Dynamic Island and the connected OSD; the
-    // classic popup has no face for it, so there nothing is shown. The Tuner style draws it
-    // everywhere.
     readonly property bool tunerStyle: Config.ready && Config.options.osd.style === "tuner"
     readonly property bool pillsDrawn: IslandPolicy.ownsOsd || GlobalStates.osdConnectActive || root.tunerStyle
 
@@ -270,8 +226,6 @@ Scope {
         };
         root.protectionMessage = "";
         root.currentIndicator = "toggle";
-        // Also written directly: `osd trigger` and the settings preview set the global
-        // without going through currentIndicator, which then no longer changes here.
         GlobalStates.osdCurrentIndicator = "toggle";
         root.triggerOsd();
     }
@@ -298,10 +252,6 @@ Scope {
         }
     }
 
-    // Caps Lock and Num Lock: the default keybinds forward the key releases here without
-    // consuming them, and Hyprland's own keyboard state says which way they went. The
-    // release, not the press: xkb switches a lock off only when the second press is
-    // released, so at press time it still reads "on". Nothing runs between presses.
     GlobalShortcut {
         name: "osdCapsLock"
         description: "Caps Lock pill (bind the Caps_Lock release to it, non-consuming)"
@@ -360,10 +310,6 @@ Scope {
             root.currentIndicator = "volume";
             root.triggerOsd();
         }
-    }
-
-    Connections {
-        target: Audio
         function onSinkProtectionTriggered(reason) {
             root.protectionMessage = reason;
             root.currentIndicator = "volume";
@@ -387,14 +333,11 @@ Scope {
         function onEnableChanged() {
             if (!Config.options.osd.enable) {
                 GlobalStates.osdVolumeOpen = false;
-                root.isClosing = false;
             }
         }
     }
 
     // ── Tuner style without the island ────────────────────────────────────────────
-    // With the Dynamic Island on, the island draws the Tuner face itself (NotchContent).
-    // Kept loaded for the length of the fade-out after the OSD closes.
     Timer {
         id: tunerCloseTimer
         interval: 250
@@ -419,17 +362,12 @@ Scope {
         }
     }
 
-    // ── Classic OSD slide-out ─────────────────────────────────────────────────────
-    // The window is destroyed as soon as the Loader's `active` turns false. Reading
-    // `isClosing` there was a race: the Loader re-evaluates before the window's own handler
-    // sets it, so the window died before it could slide out. This latch changes only when
-    // the OSD opens (immediately) or once the slide has finished (the timer), never in the
-    // close notification itself.
+    // ── Android-style OSD slide-out latch ─────────────────────────────────────────
+    // Keep the PanelWindow alive for the full slide-out animation before destroying it.
     property bool osdWindowAlive: false
 
     Timer {
         id: osdCloseTimer
-        // The slide is the 300 ms openedProgress Behavior below, plus a little margin.
         interval: Math.round(300 * Appearance.animMultiplier) + 50
         onTriggered: root.osdWindowAlive = false
     }
@@ -448,139 +386,101 @@ Scope {
 
     Loader {
         id: osdLoader
-        active: root.osdWindowAlive && !GlobalStates.osdConnectActive && !IslandPolicy.ownsOsd
-            && !root.tunerStyle
+        active: root.osdWindowAlive && !GlobalStates.osdConnectActive && !IslandPolicy.ownsOsd && !root.tunerStyle
 
         sourceComponent: PanelWindow {
             id: osdRoot
-            color: "transparent"
-            implicitWidth: 800
 
-            property alias deviceOutputPopup: deviceOutputPopup
+            screen: root.focusedScreen
+            color: "transparent"
 
             // === SIZING TOKENS ===
+            readonly property bool isLeftPosition: Config.ready && Config.options.osd && Config.options.osd.position === "left"
             readonly property real osdBaseHeight: (Config.ready && Config.options.osd && Config.options.osd.height) ? Config.options.osd.height : 500
             readonly property real osdMargin: 12
             readonly property real osdItemSpacing: 10
             readonly property real osdRowSpacing: 8
             readonly property real osdGroupSpacing: 28
             readonly property real osdButtonHeight: 56
-            readonly property real osdCollapseButtonHeight: osdButtonHeight
             readonly property real osdSliderTrackWidth: 38
-            readonly property real osdSliderFillHeight: osdBaseHeight - 2 * osdMargin - 2 * osdButtonHeight - 3 * osdItemSpacing - osdCollapseButtonHeight
+            readonly property real popupWidth: 320
+            readonly property real popupGap: 12
 
             readonly property real osdContractedWidth: 2 * osdMargin + osdButtonHeight
             readonly property real extrasExpandedWidth: {
                 if (root.currentIndicator === "volume") {
-                    var count = root.programPlaybackCount;
-                    var slidersW = (2 + count) * osdButtonHeight;
-                    if (count > 0) {
-                        return slidersW + 2 * osdGroupSpacing + count * osdRowSpacing;
-                    } else {
-                        return slidersW + osdGroupSpacing + osdRowSpacing;
-                    }
+                    const count = root.programPlaybackCount;
+                    if (count > 0)
+                        return (2 + count) * osdButtonHeight + 2 * osdGroupSpacing + (count - 1) * osdRowSpacing;
+                    return 2 * osdButtonHeight + osdGroupSpacing;
                 } else if (root.isDisplayIndicator) {
-                    var kbd = KeyboardBacklight.available ? 1 : 0;
-                    var n = 2 + kbd; // 2 complementary display sliders + optional KeyboardBacklight
-                    return n * osdButtonHeight + 2 * osdGroupSpacing + (n - 1) * osdRowSpacing;
+                    return KeyboardBacklight.available
+                        ? (3 * osdButtonHeight + 2 * osdGroupSpacing)
+                        : (2 * osdButtonHeight + osdGroupSpacing);
                 }
                 return 0;
             }
-            readonly property real osdExpandedWidth: osdContractedWidth + extrasExpandedWidth
-            readonly property real osdExtrasMaxWidth: extrasExpandedWidth
+            readonly property real osdExpandedWidth: osdContractedWidth + (extrasExpandedWidth > 0 ? osdRowSpacing + extrasExpandedWidth : 0)
 
-            component OsdMorphToggle: RippleButton {
-                id: morphToggle
-
-                property bool isFirstInGroup: false
-                property bool isLastInGroup: false
-                property var _leftNeighbor: null
-                property var _rightNeighbor: null
-                property real baseWidth: 200
-
-                // Check press state of neighbors
-                readonly property bool prevIsPressed: _leftNeighbor ? (_leftNeighbor.isPressed || _leftNeighbor.down) : false
-                readonly property bool nextIsPressed: _rightNeighbor ? (_rightNeighbor.isPressed || _rightNeighbor.down) : false
-
-                // Width animation logic (matching GroupButton / sidebar dashboard behavior)
-                // When pressed: expand width. When neighbor pressed: shrink width.
-                Layout.preferredWidth: {
-                    if (isPressed || down) {
-                        return baseWidth + 16;
-                    } else if (prevIsPressed || nextIsPressed) {
-                        return Math.max(40, baseWidth - 16);
-                    }
-                    return baseWidth;
-                }
-
-                Behavior on Layout.preferredWidth {
-                    animation: Appearance.animation.clickBounce.numberAnimation.createObject(this)
-                }
-
-                // Radius logic (ii standard):
-                // Full radius value = height / 2 (or full rounding token)
-                readonly property real rFull: Appearance?.rounding?.scale === 0 ? 0 : height / 2
-                readonly property real rSmall: Appearance?.rounding?.small ?? 8
-
-                // Check toggled state of neighbors
-                // Note: In RightToLeft layout, _leftNeighbor is physically to the RIGHT, and _rightNeighbor is physically to the LEFT.
-                readonly property bool isSelfToggled: morphToggle.toggledState === true || morphToggle.toggled === true || morphToggle.activated === true
-                readonly property bool prevIsToggled: _leftNeighbor ? (_leftNeighbor.isSelfToggled || _leftNeighbor.toggledState === true || _leftNeighbor.toggled === true || _leftNeighbor.activated === true) : false
-                readonly property bool nextIsToggled: _rightNeighbor ? (_rightNeighbor.isSelfToggled || _rightNeighbor.toggledState === true || _rightNeighbor.toggled === true || _rightNeighbor.activated === true) : false
-
-                // Physical Left side radius:
-                readonly property real leftRadiusCalc: osdRoot.isLeftPosition
-                    ? ((isFirstInGroup || isSelfToggled || prevIsToggled) ? rFull : rSmall)
-                    : ((isLastInGroup || isSelfToggled || nextIsToggled) ? rFull : rSmall)
-
-                // Physical Right side radius:
-                readonly property real rightRadiusCalc: osdRoot.isLeftPosition
-                    ? ((isLastInGroup || isSelfToggled || nextIsToggled) ? rFull : rSmall)
-                    : ((isFirstInGroup || isSelfToggled || prevIsToggled) ? rFull : rSmall)
-
-                topLeftRadius: leftRadiusCalc
-                bottomLeftRadius: leftRadiusCalc
-                topRightRadius: rightRadiusCalc
-                bottomRightRadius: rightRadiusCalc
-
-                Behavior on topLeftRadius { animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this) }
-                Behavior on bottomLeftRadius { animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this) }
-                Behavior on topRightRadius { animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this) }
-                Behavior on bottomRightRadius { animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this) }
-
-                Layout.fillWidth: true
-            }
-
-            Connections {
-                target: root
-                function onFocusedScreenChanged() {
-                    osdRoot.screen = root.focusedScreen;
-                }
-            }
-
-            readonly property bool isLeftPosition: (Config.ready && Config.options.osd && Config.options.osd.position === "left")
+            // Wide enough for the expanded OSD plus the output device card or protection banner.
+            // Everything outside the explicit Region mask passes clicks straight through.
+            implicitWidth: Math.min(osdRoot.screen ? osdRoot.screen.width : 1920,
+                Math.max(800, osdExpandedWidth + popupWidth + popupGap + 3 * osdMargin))
 
             WlrLayershell.namespace: "quickshell:onScreenDisplay"
             WlrLayershell.layer: WlrLayer.Overlay
+            WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
             anchors {
                 top: true
                 bottom: true
                 right: !osdRoot.isLeftPosition
                 left: osdRoot.isLeftPosition
             }
-            mask: Region {
-                item: osdGroupWrapper
-                Region {
-                    item: musicCircleContainer
-                }
-            }
-
             exclusionMode: ExclusionMode.Ignore
             exclusiveZone: 0
 
-            readonly property real maxLimit: (root.currentIndicator === "volume") ? ((Config.options.audio && Config.options.audio.protection && Config.options.audio.protection.enable) ? Config.options.audio.protection.maxAllowed / 100 : 1.5) : 1.0
+            // Exact click-through mask: bind window-relative coordinates directly so
+            // parent slide animations (osdGroupWrapper.x) always update the Wayland input region.
+            mask: Region {
+                regions: [osdCardRegion, musicCircleRegion, deviceOutputRegion, protectionMessageRegion]
+            }
+
+            Region {
+                id: osdCardRegion
+                x: Math.round(osdGroupWrapper.x + osdContainer.x)
+                y: Math.round(osdGroupWrapper.y + osdContainer.y)
+                width: osdRoot.openedProgress > 0.01 ? Math.round(osdContainer.width) : 0
+                height: osdRoot.openedProgress > 0.01 ? Math.round(osdContainer.height) : 0
+            }
+            Region {
+                id: musicCircleRegion
+                x: Math.round(osdGroupWrapper.x + musicCircleContainer.x)
+                y: Math.round(osdGroupWrapper.y + musicCircleContainer.y)
+                width: musicCircleContainer.visible ? Math.round(musicCircleContainer.width) : 0
+                height: musicCircleContainer.visible ? Math.round(musicCircleContainer.height) : 0
+            }
+            Region {
+                id: deviceOutputRegion
+                x: Math.round(deviceOutputPopup.x)
+                y: Math.round(deviceOutputPopup.y)
+                width: deviceOutputPopup.visible ? Math.round(deviceOutputPopup.width) : 0
+                height: deviceOutputPopup.visible ? Math.round(deviceOutputPopup.height) : 0
+            }
+            Region {
+                id: protectionMessageRegion
+                x: Math.round(protectionMessageWrapper.x)
+                y: Math.round(protectionMessageWrapper.y)
+                width: protectionMessageWrapper.visible ? Math.round(protectionMessageWrapper.width) : 0
+                height: protectionMessageWrapper.visible ? Math.round(protectionMessageWrapper.height) : 0
+            }
+
+            readonly property real maxLimit: (root.currentIndicator === "volume")
+                ? ((Config.options.audio && Config.options.audio.protection && Config.options.audio.protection.enable)
+                    ? Config.options.audio.protection.maxAllowed / 100 : 1.5)
+                : 1.0
 
             property bool isExpanded: false
+            property bool deviceOutputOpen: false
             property real openedProgress: 0.0
             property real expandedProgress: 0.0
 
@@ -597,7 +497,7 @@ Scope {
                 target: osdRoot
                 property: "expandedProgress"
                 to: 1.0
-                duration: 250
+                duration: Math.round(250 * Appearance.animMultiplier)
                 easing.type: Easing.OutCubic
             }
 
@@ -606,29 +506,29 @@ Scope {
                 target: osdRoot
                 property: "expandedProgress"
                 to: 0.0
-                duration: 250
+                duration: Math.round(250 * Appearance.animMultiplier)
                 easing.type: Easing.OutCubic
             }
 
             onIsExpandedChanged: {
-                if (osdRoot.isExpanded) {
+                if (isExpanded) {
                     collapseAnim.stop();
                     expandAnim.start();
+                    root.resetTimeout();
                 } else {
+                    deviceOutputOpen = false;
                     expandAnim.stop();
                     collapseAnim.start();
                 }
-                if (isExpanded)
-                    root.triggerOsd();
             }
 
-            Component.onCompleted: {
-                root.isClosing = false;
-                openedProgress = 1.0;
-            }
-
-            Component.onDestruction: {
-                root.isClosing = false;
+            Connections {
+                target: root
+                function onCurrentIndicatorChanged() {
+                    if (root.currentIndicator !== "volume") {
+                        osdRoot.deviceOutputOpen = false;
+                    }
+                }
             }
 
             Connections {
@@ -636,57 +536,45 @@ Scope {
                 function onOsdVolumeOpenChanged() {
                     if (GlobalStates.osdVolumeOpen) {
                         osdRoot.openedProgress = 1.0;
-                        root.isClosing = false;
-                        // Ensure collapsed state at the start of every open session.
-                        // The Loader may reuse the same PanelWindow across rapid
-                        // brightness-scroll re-triggers, so we zero out expansion
-                        // here before the user sees the OSD.
                         osdRoot.isExpanded = false;
                         osdRoot.expandedProgress = 0.0;
+                        osdRoot.deviceOutputOpen = false;
                     } else {
-                        root.isClosing = true;
+                        osdRoot.deviceOutputOpen = false;
                         osdRoot.openedProgress = 0.0;
                     }
                 }
             }
 
-            onOpenedProgressChanged: {
-                if (openedProgress === 0.0) {
-                    root.isClosing = false;
+            Component.onCompleted: {
+                openedProgress = GlobalStates.osdVolumeOpen ? 1.0 : 0.0;
+            }
+
+            readonly property bool isDragging: slidersRow.isDragging
+            onIsDraggingChanged: {
+                if (!isDragging && !isHovered && GlobalStates.osdVolumeOpen) {
+                    osdTimeout.restart();
                 }
             }
 
-            onVisibleChanged: {
-                if (!visible) {
-                    osdRoot.isExpanded = false;
-                }
-            }
-
-            property bool isDragging: slidersRow.isDragging
             property real displayValue: root.currentValue
-
             Behavior on displayValue {
-                id: displayValueBehavior
                 enabled: !osdRoot.isDragging
                 SmoothedAnimation {
                     velocity: 4.0
                 }
             }
 
-            property bool _mouseInside: false
-            property bool _mouseEverInside: false
+            // Unified reactive hover across all visible OSD surfaces
+            readonly property bool isHovered: osdHoverHandler.hovered
+                || musicCircleHoverHandler.hovered
+                || protectionHoverHandler.hovered
+                || deviceOutputPopup.hovered
 
-            function _updateOsdHover(hovered) {
-                if (osdRoot._mouseInside === hovered)
-                    return;
-                osdRoot._mouseInside = hovered;
-                if (hovered) {
-                    osdRoot._mouseEverInside = true;
+            onIsHoveredChanged: {
+                if (isHovered) {
                     osdTimeout.stop();
                     osdHoverGraceTimer.stop();
-                    if (!GlobalStates.osdVolumeOpen) {
-                        GlobalStates.osdVolumeOpen = true;
-                    }
                 } else {
                     osdHoverGraceTimer.restart();
                 }
@@ -697,16 +585,7 @@ Scope {
                 interval: 150
                 repeat: false
                 onTriggered: {
-                    if (!osdRoot._mouseInside && !deviceOutputPopup.opened) {
-                        root.triggerOsd();
-                    }
-                }
-            }
-
-            Connections {
-                target: deviceOutputPopup
-                function onOpenedChanged() {
-                    if (!deviceOutputPopup.opened && !osdRoot._mouseInside) {
+                    if (!osdRoot.isHovered && !osdRoot.isDragging && GlobalStates.osdVolumeOpen) {
                         osdTimeout.restart();
                     }
                 }
@@ -716,22 +595,20 @@ Scope {
                 id: windowWrapper
                 anchors.fill: parent
 
+                // Protection warning banner
                 Item {
                     id: protectionMessageWrapper
                     anchors.left: osdRoot.isLeftPosition ? osdGroupWrapper.right : undefined
                     anchors.right: !osdRoot.isLeftPosition ? osdGroupWrapper.left : undefined
-                    anchors.leftMargin: osdRoot.isLeftPosition ? 12 : undefined
-                    anchors.rightMargin: !osdRoot.isLeftPosition ? -12 : undefined
-                    anchors.verticalCenter: osdGroupWrapper.verticalCenter
+                    y: osdGroupWrapper.y + osdRoot.osdMargin + (osdContainer.height - height) / 2
                     implicitHeight: protectionMessageBackground.implicitHeight
                     implicitWidth: protectionMessageBackground.implicitWidth
-                    opacity: root.protectionMessage !== "" ? 1 : 0
-                    visible: opacity > 0
+                    opacity: (root.protectionMessage !== "" && !deviceOutputPopup.visible) ? osdRoot.openedProgress : 0
+                    visible: opacity > 0.01
 
                     HoverHandler {
                         id: protectionHoverHandler
                         enabled: protectionMessageWrapper.visible
-                        onHoveredChanged: osdRoot._updateOsdHover(hovered)
                     }
 
                     Rectangle {
@@ -748,13 +625,11 @@ Scope {
                             id: protectionMessageRowLayout
                             anchors.centerIn: parent
                             MaterialSymbol {
-                                id: protectionMessageIcon
                                 text: "dangerous"
                                 iconSize: Appearance.font.pixelSize.hugeass
                                 color: Appearance.m3colors.m3onError
                             }
                             StyledText {
-                                id: protectionMessageTextWidget
                                 horizontalAlignment: Text.AlignHCenter
                                 color: Appearance.m3colors.m3onError
                                 wrapMode: Text.Wrap
@@ -764,6 +639,24 @@ Scope {
                     }
                 }
 
+                // In-window Output Devices picker card
+                OsdDeviceOutputPopup {
+                    id: deviceOutputPopup
+                    opened: osdRoot.deviceOutputOpen && osdRoot.isExpanded && GlobalStates.osdVolumeOpen && root.currentIndicator === "volume"
+                    isLeftPosition: osdRoot.isLeftPosition
+                    cardWidth: osdRoot.popupWidth
+                    cardHeight: osdContainer.height
+                    anchors.top: osdGroupWrapper.top
+                    anchors.topMargin: osdRoot.osdMargin
+                    anchors.left: osdRoot.isLeftPosition ? osdGroupWrapper.right : undefined
+                    anchors.right: !osdRoot.isLeftPosition ? osdGroupWrapper.left : undefined
+                    onCloseRequested: {
+                        osdRoot.deviceOutputOpen = false;
+                        root.resetTimeout();
+                    }
+                }
+
+                // Main OSD container (slides in/out from the screen edge)
                 Item {
                     id: osdGroupWrapper
                     anchors.verticalCenter: parent.verticalCenter
@@ -772,20 +665,12 @@ Scope {
                     anchors.leftMargin: osdRoot.isLeftPosition ? (-width + width * osdRoot.openedProgress) : undefined
                     anchors.rightMargin: !osdRoot.isLeftPosition ? (-width + width * osdRoot.openedProgress) : undefined
                     width: osdContainer.width + 2 * osdMargin
-                    height: osdBaseHeight + 2 * osdMargin + (osdGroupWrapper.hasExpandableIndicator ? osdContractedWidth + osdMargin : 0)
+                    height: osdBaseHeight + 2 * osdMargin + (hasExpandableIndicator ? osdContractedWidth + osdMargin : 0)
                     opacity: osdRoot.openedProgress
 
-                    readonly property bool hasExpandableIndicator: root.currentIndicator === "volume" || root.currentIndicator === "playerVolume" || root.currentIndicator === "brightness" || root.currentIndicator === "gamma"
-                    readonly property bool hasTopButton: hasExpandableIndicator || root.currentIndicator === "keyboardBrightness"
+                    readonly property bool hasExpandableIndicator: root.currentIndicator === "volume" || root.isDisplayIndicator
 
-                    HoverHandler {
-                        id: osdHoverHandler
-                        onHoveredChanged: osdRoot._updateOsdHover(hovered)
-                    }
-
-                    // (C.2) Drop Shadow
                     StyledDropShadow {
-                        id: osdShadow
                         target: osdContainer
                         radius: 24
                         samples: 49
@@ -804,15 +689,16 @@ Scope {
 
                         width: osdContractedWidth + (osdExpandedWidth - osdContractedWidth) * osdRoot.expandedProgress
                         height: osdBaseHeight
-
-                        // Radius interpolated directly from expandedProgress — synchronised with the
-                        // master animation. No separate Behavior (it would lag the width growth).
-                        // Contracted (expandedProgress=0) -> width/2 (pill shape).
-                        // Expanded   (expandedProgress=1) -> windowRounding.
                         radius: (Appearance.rounding.windowRounding - osdContractedWidth / 2) * osdRoot.expandedProgress + osdContractedWidth / 2
-
-                        color: Config.options.appearance.transparency.popups ? Appearance.colors.colLayer0 : Appearance.m3colors.m3surfaceContainer
+                        color: Config.options.appearance.transparency.popups
+                            ? Appearance.colors.colLayer0
+                            : Appearance.m3colors.m3surfaceContainer
                         border.width: 0
+
+                        HoverHandler {
+                            id: osdHoverHandler
+                            enabled: osdRoot.openedProgress > 0.01
+                        }
 
                         ColumnLayout {
                             id: osdLayout
@@ -820,7 +706,7 @@ Scope {
                             anchors.margins: osdMargin
                             spacing: osdItemSpacing
 
-                            // (1) Volume Top Row Layout (headphones, disable system sounds, mute sound)
+                            // (1) Volume Top Row (Mute, System Sounds, Output Devices)
                             RowLayout {
                                 id: volumeTopRow
                                 visible: root.currentIndicator === "volume"
@@ -841,7 +727,6 @@ Scope {
                                     colBackground: toggledState ? Appearance.colors.colPrimary : Appearance.colors.colSecondaryContainer
                                     colBackgroundHover: toggledState ? Appearance.colors.colPrimaryHover : Appearance.colors.colSecondaryContainerHover
                                     colRipple: toggledState ? Appearance.colors.colPrimaryActive : Appearance.colors.colSecondaryContainerActive
-
                                     readonly property color contentColor: toggledState ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSecondaryContainer
 
                                     contentItem: RowLayout {
@@ -852,13 +737,12 @@ Scope {
 
                                         Item { Layout.fillWidth: true }
                                         MaterialSymbol {
-                                             text: muteSoundBtn.toggledState ? "volume_off" : "volume_up"
-                                             iconSize: 20
-                                             color: muteSoundBtn.contentColor
-                                             Layout.alignment: Qt.AlignVCenter | (osdRoot.expandedProgress > 0.01 ? Qt.AlignLeft : Qt.AlignHCenter)
-                                             fill: muteSoundBtn.toggledState ? 1.0 : 0.0
-                                         }
-
+                                            text: muteSoundBtn.toggledState ? "volume_off" : "volume_up"
+                                            iconSize: 20
+                                            color: muteSoundBtn.contentColor
+                                            Layout.alignment: Qt.AlignVCenter | (osdRoot.expandedProgress > 0.01 ? Qt.AlignLeft : Qt.AlignHCenter)
+                                            fill: muteSoundBtn.toggledState ? 1.0 : 0.0
+                                        }
                                         StyledText {
                                             id: muteSoundBtnText
                                             text: muteSoundBtn.toggledState ? Translation.tr("Unmute sound") : Translation.tr("Mute sound")
@@ -871,25 +755,23 @@ Scope {
                                             Layout.fillWidth: true
                                             Layout.alignment: Qt.AlignVCenter
                                         }
-                                         Item { Layout.fillWidth: true }
+                                        Item { Layout.fillWidth: true }
                                     }
 
-                                     onClicked: {
-                                         if (Audio.sink && Audio.sink.audio) {
-                                             Audio.sink.audio.muted = !Audio.sink.audio.muted;
-                                         }
-                                         root.triggerOsd();
-                                     }
+                                    onClicked: {
+                                        if (Audio.sink && Audio.sink.audio) {
+                                            Audio.sink.audio.muted = !Audio.sink.audio.muted;
+                                        }
+                                        root.triggerOsd();
+                                    }
 
-                                     StyledToolTip {
-                                         id: muteSoundBtnToolTip
-                                         text: muteSoundBtn.toggledState ? Translation.tr("Unmute sound") : Translation.tr("Mute sound")
-                                         extraVisibleCondition: !muteSoundBtnText.visible || muteSoundBtnText.truncated
-                                     }
+                                    StyledToolTip {
+                                        text: muteSoundBtn.toggledState ? Translation.tr("Unmute sound") : Translation.tr("Mute sound")
+                                        extraVisibleCondition: !muteSoundBtnText.visible || muteSoundBtnText.truncated
+                                    }
                                 }
 
                                 Item {
-                                    id: expandingTogglesContainerTop
                                     Layout.fillHeight: true
                                     Layout.fillWidth: true
                                     Layout.preferredWidth: (200 + 4 + osdButtonHeight) * osdRoot.expandedProgress
@@ -903,121 +785,42 @@ Scope {
 
                                         OsdMorphToggle {
                                             id: disableSystemSoundsBtn
+                                            isLeftPosition: osdRoot.isLeftPosition
                                             isFirstInGroup: true
                                             isLastInGroup: false
-                                            Layout.fillHeight: true
-                                            Layout.fillWidth: true
-                                            baseWidth: 200
-
-                                            property bool toggledState: !Config.options.sounds.enable
-                                            colBackground: toggledState ? Appearance.colors.colPrimary : Appearance.colors.colSecondaryContainer
-                                            colBackgroundHover: toggledState ? Appearance.colors.colPrimaryHover : Appearance.colors.colSecondaryContainerHover
-                                            colRipple: toggledState ? Appearance.colors.colPrimaryActive : Appearance.colors.colSecondaryContainerActive
-
-                                            readonly property color contentColor: toggledState ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSecondaryContainer
-
-                                            contentItem: RowLayout {
-                                                anchors.fill: parent
-                                                anchors.leftMargin: 12
-                                                anchors.rightMargin: 12
-                                                spacing: disableSystemSoundsBtnText.visible ? 8 : 0
-
-                                                Item { Layout.fillWidth: true }
-                                                MaterialSymbol {
-                                                    text: Config.options.sounds.enable ? "volume_up" : "volume_off"
-                                                    iconSize: 20
-                                                    color: disableSystemSoundsBtn.contentColor
-                                                    Layout.alignment: Qt.AlignVCenter
-                                                    fill: disableSystemSoundsBtn.toggledState ? 1.0 : 0.0
-                                                }
-                                                  StyledText {
-                                                      id: disableSystemSoundsBtnText
-                                                      text: Config.options.sounds.enable ? Translation.tr("Disable system sounds") : Translation.tr("Enable system sounds")
-                                                      font.pixelSize: Appearance.font.pixelSize.small
-                                                      color: disableSystemSoundsBtn.contentColor
-                                                      elide: Text.ElideRight
-                                                      wrapMode: Text.NoWrap
-                                                      Layout.fillWidth: true
-                                                      Layout.alignment: Qt.AlignVCenter
-                                                      visible: parent.width > 60
-                                                  }
-                                                Item { Layout.fillWidth: true }
-                                            }
-
+                                            rightNeighbor: outputDevicesBtn
+                                            iconName: Config.options.sounds.enable ? "volume_up" : "volume_off"
+                                            label: Config.options.sounds.enable ? Translation.tr("Disable system sounds") : Translation.tr("Enable system sounds")
+                                            toggledState: !Config.options.sounds.enable
                                             onClicked: {
                                                 Config.options.sounds.enable = !Config.options.sounds.enable;
                                                 root.triggerOsd();
-                                            }
-
-                                            StyledToolTip {
-                                                id: disableSystemSoundsBtnToolTip
-                                                text: Config.options.sounds.enable ? Translation.tr("Disable system sounds") : Translation.tr("Enable system sounds")
-                                                extraVisibleCondition: !disableSystemSoundsBtnText.visible || disableSystemSoundsBtnText.truncated
-                                            }
-
-                                            Component.onCompleted: {
-                                                _rightNeighbor = outputDevicesBtn;
                                             }
                                         }
 
                                         OsdMorphToggle {
                                             id: outputDevicesBtn
+                                            isLeftPosition: osdRoot.isLeftPosition
                                             isFirstInGroup: false
                                             isLastInGroup: true
-                                            Layout.preferredHeight: osdButtonHeight
-                                            Layout.fillWidth: false
-                                            Layout.preferredWidth: osdButtonHeight
+                                            leftNeighbor: disableSystemSoundsBtn
+                                            iconOnly: true
+                                            useTertiary: true
                                             baseWidth: osdButtonHeight
-
-                                            property bool activated: deviceOutputPopup.opened
-                                            colBackground: activated ? Appearance.colors.colTertiary : Appearance.colors.colTertiaryContainer
-                                            colBackgroundHover: activated ? Appearance.colors.colTertiaryHover : Appearance.colors.colTertiaryContainerHover
-                                            colRipple: activated ? Appearance.colors.colTertiaryActive : Appearance.colors.colTertiaryContainerActive
-
-                                            contentItem: MaterialSymbol {
-                                                text: "headphones"
-                                                iconSize: 20
-                                                color: outputDevicesBtn.activated ? Appearance.colors.colOnTertiary : Appearance.colors.colOnTertiaryContainer
-                                                horizontalAlignment: Text.AlignHCenter
-                                                verticalAlignment: Text.AlignVCenter
-                                                fill: outputDevicesBtn.activated ? 1.0 : 0.0
-                                            }
-
+                                            Layout.preferredHeight: osdButtonHeight
+                                            iconName: "headphones"
+                                            tooltipText: Translation.tr("Output devices")
+                                            toggledState: osdRoot.deviceOutputOpen
                                             onClicked: {
-                                                deviceOutputPopup._clickActive = !deviceOutputPopup._clickActive;
-                                                root.triggerOsd();
-                                            }
-
-                                            OsdDeviceOutputPopup {
-                                                 id: deviceOutputPopup
-                                                 hoverTarget: outputDevicesBtn
-                                                 keyboardFocus: WlrKeyboardFocus.Click
-                                                 forceClick: true
-                                                 // The button's own onClicked toggles this
-                                                 // popup; a second trigger on the press
-                                                 // would open it and then close it again.
-                                                 touchToggle: false
-                                                 customPosition: true
-                                                 anchorRight: true
-                                                 anchorTop: true
-                                                 customMarginRight: osdContainer.width + 6
-                                                 customMarginTop: (osdRoot && osdContainer) ? (osdRoot.height - osdContainer.height) / 2 - 10 : 0
-                                                 contentHeight: osdContainer.height - 20
-                                             }
-
-                                            StyledToolTip {
-                                                text: Translation.tr("Output devices")
-                                            }
-
-                                            Component.onCompleted: {
-                                                _leftNeighbor = disableSystemSoundsBtn;
+                                                osdRoot.deviceOutputOpen = !osdRoot.deviceOutputOpen;
+                                                root.resetTimeout();
                                             }
                                         }
                                     }
                                 }
                             }
 
-                            // (1c) Brightness Top Row Layout (dark mode, nightlight, auto nightlight)
+                            // (1b) Display Top Row (Dark Mode, Nightlight, Auto Nightlight)
                             RowLayout {
                                 id: brightnessTopRow
                                 visible: root.isDisplayIndicator
@@ -1038,7 +841,6 @@ Scope {
                                     colBackground: toggledState ? Appearance.colors.colPrimary : Appearance.colors.colSecondaryContainer
                                     colBackgroundHover: toggledState ? Appearance.colors.colPrimaryHover : Appearance.colors.colSecondaryContainerHover
                                     colRipple: toggledState ? Appearance.colors.colPrimaryActive : Appearance.colors.colSecondaryContainerActive
-
                                     readonly property color contentColor: toggledState ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSecondaryContainer
 
                                     contentItem: RowLayout {
@@ -1049,13 +851,12 @@ Scope {
 
                                         Item { Layout.fillWidth: true }
                                         MaterialSymbol {
-                                             text: darkModeBtn.toggledState ? "dark_mode" : "light_mode"
-                                             iconSize: 20
-                                             color: darkModeBtn.contentColor
-                                             Layout.alignment: Qt.AlignVCenter | (osdRoot.expandedProgress > 0.01 ? Qt.AlignLeft : Qt.AlignHCenter)
-                                             fill: darkModeBtn.toggledState ? 1.0 : 0.0
-                                         }
-
+                                            text: darkModeBtn.toggledState ? "dark_mode" : "light_mode"
+                                            iconSize: 20
+                                            color: darkModeBtn.contentColor
+                                            Layout.alignment: Qt.AlignVCenter | (osdRoot.expandedProgress > 0.01 ? Qt.AlignLeft : Qt.AlignHCenter)
+                                            fill: darkModeBtn.toggledState ? 1.0 : 0.0
+                                        }
                                         StyledText {
                                             id: darkModeBtnText
                                             text: darkModeBtn.toggledState ? Translation.tr("Dark mode") : Translation.tr("Light mode")
@@ -1072,23 +873,20 @@ Scope {
                                     }
 
                                     onClicked: {
-                                        if (Appearance.m3colors.darkmode) {
+                                        if (Appearance.m3colors.darkmode)
                                             DarkModeService.disableDarkMode();
-                                        } else {
+                                        else
                                             DarkModeService.enableDarkMode();
-                                        }
                                         root.triggerOsd();
                                     }
 
                                     StyledToolTip {
-                                        id: darkModeBtnToolTip
                                         text: darkModeBtn.toggledState ? Translation.tr("Dark mode") : Translation.tr("Light mode")
                                         extraVisibleCondition: !darkModeBtnText.visible || darkModeBtnText.truncated
                                     }
                                 }
 
                                 Item {
-                                    id: expandingTogglesContainerTopBrightness
                                     Layout.fillHeight: true
                                     Layout.fillWidth: true
                                     Layout.preferredWidth: (200 + 4 + osdButtonHeight) * osdRoot.expandedProgress
@@ -1102,173 +900,73 @@ Scope {
 
                                         OsdMorphToggle {
                                             id: nightlightBtn
+                                            isLeftPosition: osdRoot.isLeftPosition
                                             isFirstInGroup: true
                                             isLastInGroup: false
-                                            Layout.fillHeight: true
-                                            Layout.fillWidth: true
-                                            baseWidth: 200
-
-                                            property bool toggledState: Hyprsunset.temperatureActive
-                                            colBackground: toggledState ? Appearance.colors.colPrimary : Appearance.colors.colSecondaryContainer
-                                            colBackgroundHover: toggledState ? Appearance.colors.colPrimaryHover : Appearance.colors.colSecondaryContainerHover
-                                            colRipple: toggledState ? Appearance.colors.colPrimaryActive : Appearance.colors.colSecondaryContainerActive
-
-                                            readonly property color contentColor: toggledState ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSecondaryContainer
-
-                                            contentItem: RowLayout {
-                                                anchors.fill: parent
-                                                anchors.leftMargin: 12
-                                                anchors.rightMargin: 12
-                                                spacing: nightlightBtnText.visible ? 8 : 0
-
-                                                Item { Layout.fillWidth: true }
-                                                MaterialSymbol {
-                                                    text: "wb_twilight"
-                                                    iconSize: 20
-                                                    color: nightlightBtn.contentColor
-                                                    Layout.alignment: Qt.AlignVCenter
-                                                    fill: nightlightBtn.toggledState ? 1.0 : 0.0
-                                                }
-                                                  StyledText {
-                                                      id: nightlightBtnText
-                                                      text: nightlightBtn.toggledState ? Translation.tr("Disable nightlight") : Translation.tr("Enable nightlight")
-                                                      font.pixelSize: Appearance.font.pixelSize.small
-                                                      color: nightlightBtn.contentColor
-                                                      elide: Text.ElideRight
-                                                      wrapMode: Text.NoWrap
-                                                      Layout.fillWidth: true
-                                                      Layout.alignment: Qt.AlignVCenter
-                                                      visible: parent.width > 60
-                                                  }
-                                                Item { Layout.fillWidth: true }
-                                            }
-
+                                            rightNeighbor: autoNightlightBtn
+                                            iconName: "wb_twilight"
+                                            label: toggledState ? Translation.tr("Disable nightlight") : Translation.tr("Enable nightlight")
+                                            toggledState: Hyprsunset.temperatureActive
                                             onClicked: {
                                                 Hyprsunset.toggleTemperature();
                                                 root.triggerOsd();
                                             }
-
-                                            StyledToolTip {
-                                                id: nightlightBtnToolTip
-                                                text: nightlightBtn.toggledState ? Translation.tr("Disable nightlight") : Translation.tr("Enable nightlight")
-                                                extraVisibleCondition: !nightlightBtnText.visible || nightlightBtnText.truncated
-                                            }
-
-                                            Component.onCompleted: {
-                                                _rightNeighbor = autoNightlightBtn;
-                                            }
                                         }
 
-                                         OsdMorphToggle {
-                                              id: autoNightlightBtn
-                                              isFirstInGroup: false
-                                              isLastInGroup: true
-                                              Layout.preferredHeight: osdButtonHeight
-                                              Layout.fillWidth: false
-                                              Layout.preferredWidth: osdButtonHeight
-                                              baseWidth: osdButtonHeight
-
-                                             property bool toggledState: Config.options.light.night.automatic
-                                             colBackground: toggledState ? Appearance.colors.colPrimary : Appearance.colors.colSecondaryContainer
-                                             colBackgroundHover: toggledState ? Appearance.colors.colPrimaryHover : Appearance.colors.colSecondaryContainerHover
-                                             colRipple: toggledState ? Appearance.colors.colPrimaryActive : Appearance.colors.colSecondaryContainerActive
-
-                                             readonly property color contentColor: toggledState ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSecondaryContainer
-
-                                             contentItem: MaterialSymbol {
-                                                 text: "schedule"
-                                                 iconSize: 20
-                                                 color: autoNightlightBtn.contentColor
-                                                 horizontalAlignment: Text.AlignHCenter
-                                                 verticalAlignment: Text.AlignVCenter
-                                                 fill: autoNightlightBtn.toggledState ? 1.0 : 0.0
-                                             }
-
-                                             onClicked: {
-                                                 Config.options.light.night.automatic = !Config.options.light.night.automatic;
-                                                 root.triggerOsd();
-                                             }
-
-                                             StyledToolTip {
-                                                 text: autoNightlightBtn.toggledState ? Translation.tr("Auto nightlight on") : Translation.tr("Auto nightlight off")
-                                             }
-
-                                             Component.onCompleted: {
-                                                 _leftNeighbor = nightlightBtn;
-                                             }
-                                         }
+                                        OsdMorphToggle {
+                                            id: autoNightlightBtn
+                                            isLeftPosition: osdRoot.isLeftPosition
+                                            isFirstInGroup: false
+                                            isLastInGroup: true
+                                            leftNeighbor: nightlightBtn
+                                            iconOnly: true
+                                            baseWidth: osdButtonHeight
+                                            Layout.preferredHeight: osdButtonHeight
+                                            iconName: "schedule"
+                                            tooltipText: toggledState ? Translation.tr("Auto nightlight on") : Translation.tr("Auto nightlight off")
+                                            toggledState: Config.options.light.night.automatic
+                                            onClicked: {
+                                                Config.options.light.night.automatic = !Config.options.light.night.automatic;
+                                                root.triggerOsd();
+                                            }
+                                        }
                                     }
                                 }
                             }
 
-                            // (1b) Original Top button (for keyboard/audio indicators)
+                            // (1c) Top button for non-volume/display indicators (playerVolume, keyboardBrightness)
                             OsdTopButton {
-                                id: topButton
                                 visible: root.currentIndicator !== "volume" && !root.isDisplayIndicator
                                 currentIndicator: root.currentIndicator
                                 expandedProgress: osdRoot.expandedProgress
                                 buttonHeight: osdButtonHeight
-
                                 Layout.fillWidth: false
-                                Layout.alignment: Qt.AlignRight
+                                Layout.alignment: osdRoot.isLeftPosition ? Qt.AlignLeft : Qt.AlignRight
                                 Layout.preferredHeight: buttonHeight
                                 Layout.preferredWidth: osdButtonHeight + (parent.width - osdButtonHeight) * osdRoot.expandedProgress
                                 onClicked: root.triggerOsd()
                             }
 
-                            // (2) Section title "Output" (no longer used in redesigned volume mode)
-                            OsdSectionLabel {
-                                text: Translation.tr("Output")
-                                visible: false
-                                Layout.preferredHeight: 18 * osdRoot.expandedProgress
-                                opacity: osdRoot.expandedProgress
-                            }
-
-                            // (3) Device output selector button (no longer used here in redesigned volume mode)
-                            OsdDeviceOutputButton {
-                                id: deviceOutputButton
-                                visible: false
-                                buttonHeight: osdButtonHeight
-                                rootOsd: root
-
-                                Layout.preferredHeight: osdButtonHeight * osdRoot.expandedProgress
-                                opacity: osdRoot.expandedProgress
-                            }
-
-                            // (4) Section title "Sliders" or "Display"
-                            OsdSectionLabel {
-                                text: root.currentIndicator === "volume" ? Translation.tr("Sliders") : Translation.tr("Display")
-                                visible: false
-                                Layout.preferredHeight: 18 * osdRoot.expandedProgress
-                                opacity: osdRoot.expandedProgress
-                            }
-
-                            // (5) Sliders Row - always visible
+                            // (2) Sliders Row
                             OsdSlidersRow {
                                 id: slidersRow
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
                                 currentIndicator: root.currentIndicator
                                 expandedProgress: osdRoot.expandedProgress
-                                sliderTrackWidth: osdSliderTrackWidth
+                                sliderTrackWidth: osdRoot.osdSliderTrackWidth
                                 displayValue: osdRoot.displayValue
                                 maxLimit: osdRoot.maxLimit
                                 currentIcon: root.currentIcon
+                                isLeftPosition: osdRoot.isLeftPosition
+                                buttonWidth: osdRoot.osdButtonHeight
+                                extrasExpandedWidth: osdRoot.extrasExpandedWidth
                                 rootOsd: root
-                                osdRoot: osdRoot
-                                osdRowSpacing: osdRowSpacing
-                                osdGroupSpacing: osdGroupSpacing
+                                osdRowSpacing: osdRoot.osdRowSpacing
+                                osdGroupSpacing: osdRoot.osdGroupSpacing
                             }
 
-                            // (6) Section title "Audio Options" or "Backlight & Nightlight"
-                            OsdSectionLabel {
-                                text: root.currentIndicator === "volume" ? Translation.tr("Audio Options") : Translation.tr("Backlight & Nightlight")
-                                visible: false
-                                Layout.preferredHeight: 18 * osdRoot.expandedProgress
-                                opacity: osdRoot.expandedProgress
-                            }
-
-                            // (7) Volume Bottom Row Layout (Mute Mic, Easy Effects, Stereo/Mono, Collapse)
+                            // (3) Volume Bottom Row (Collapse, Stereo/Mono, EasyEffects, Mute Mic)
                             RowLayout {
                                 id: volumeBottomRow
                                 visible: root.currentIndicator === "volume"
@@ -1279,29 +977,26 @@ Scope {
                                 layoutDirection: osdRoot.isLeftPosition ? Qt.LeftToRight : Qt.RightToLeft
 
                                 OsdCollapseButton {
-                                    id: volumeCollapseButton
                                     isExpanded: osdRoot.isExpanded
                                     hasExpandableIndicator: osdGroupWrapper.hasExpandableIndicator
+                                    isLeftPosition: osdRoot.isLeftPosition
                                     buttonHeight: osdButtonHeight
                                     expandedProgress: osdRoot.expandedProgress
                                     buttonRadius: osdButtonHeight / 2
                                     showText: false
-
                                     Layout.fillWidth: false
-                                    Layout.alignment: Qt.AlignRight
                                     Layout.preferredHeight: osdButtonHeight
                                     Layout.preferredWidth: osdButtonHeight
                                     onClicked: {
                                         osdRoot.isExpanded = !osdRoot.isExpanded;
-                                        root.triggerOsd();
+                                        root.resetTimeout();
                                     }
                                 }
 
                                 Item {
-                                    id: expandingTogglesContainer
                                     Layout.fillHeight: true
                                     Layout.fillWidth: true
-                                    Layout.preferredWidth: osdRoot.osdExtrasMaxWidth * osdRoot.expandedProgress
+                                    Layout.preferredWidth: osdRoot.extrasExpandedWidth * osdRoot.expandedProgress
                                     visible: osdRoot.expandedProgress > 0.001
                                     clip: true
 
@@ -1312,180 +1007,54 @@ Scope {
 
                                         OsdMorphToggle {
                                             id: stereoMonoBtn
+                                            isLeftPosition: osdRoot.isLeftPosition
                                             isFirstInGroup: true
                                             isLastInGroup: false
-                                            Layout.fillHeight: true
-                                            Layout.fillWidth: true
-                                            baseWidth: 200
-
-                                            property bool toggledState: Config.options.sounds.monoAudio
-                                            colBackground: toggledState ? Appearance.colors.colPrimary : Appearance.colors.colSecondaryContainer
-                                            colBackgroundHover: toggledState ? Appearance.colors.colPrimaryHover : Appearance.colors.colSecondaryContainerHover
-                                            colRipple: toggledState ? Appearance.colors.colPrimaryActive : Appearance.colors.colSecondaryContainerActive
-
-                                            readonly property color contentColor: toggledState ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSecondaryContainer
-
-                                            contentItem: RowLayout {
-                                                anchors.fill: parent
-                                                anchors.leftMargin: 12
-                                                anchors.rightMargin: 12
-                                                spacing: stereoMonoBtnText.visible ? 8 : 0
-
-                                                Item { Layout.fillWidth: true }
-                                                MaterialSymbol {
-                                                     text: Config.options.sounds.monoAudio ? "hearing_disabled" : "surround_sound"
-                                                     iconSize: 20
-                                                     color: stereoMonoBtn.contentColor
-                                                     fill: stereoMonoBtn.toggledState ? 1.0 : 0.0
-                                                 }
-                                                   StyledText {
-                                                       id: stereoMonoBtnText
-                                                       text: Config.options.sounds.monoAudio ? Translation.tr("Mono") : Translation.tr("Stereo")
-                                                       font.pixelSize: Appearance.font.pixelSize.small
-                                                       color: stereoMonoBtn.contentColor
-                                                       elide: Text.ElideRight
-                                                       wrapMode: Text.NoWrap
-                                                       Layout.fillWidth: true
-                                                       visible: parent.width > 60
-                                                   }
-                                                Item { Layout.fillWidth: true }
-                                            }
-
+                                            rightNeighbor: easyEffectsBtn
+                                            iconName: Config.options.sounds.monoAudio ? "hearing_disabled" : "surround_sound"
+                                            label: Config.options.sounds.monoAudio ? Translation.tr("Mono") : Translation.tr("Stereo")
+                                            toggledState: Config.options.sounds.monoAudio
                                             onClicked: {
                                                 MonoAudioService.toggle();
                                                 root.triggerOsd();
-                                            }
-
-                                            StyledToolTip {
-                                                id: stereoMonoBtnToolTip
-                                                text: Config.options.sounds.monoAudio ? Translation.tr("Mono") : Translation.tr("Stereo")
-                                                extraVisibleCondition: !stereoMonoBtnText.visible || stereoMonoBtnText.truncated
-                                            }
-
-                                            Component.onCompleted: {
-                                                _rightNeighbor = easyEffectsBtn;
                                             }
                                         }
 
                                         OsdMorphToggle {
                                             id: easyEffectsBtn
+                                            isLeftPosition: osdRoot.isLeftPosition
                                             isFirstInGroup: false
                                             isLastInGroup: false
-                                            Layout.fillHeight: true
-                                            Layout.fillWidth: true
-                                            baseWidth: 200
-
-                                            property bool toggledState: EasyEffects.active
-                                            colBackground: toggledState ? Appearance.colors.colPrimary : Appearance.colors.colSecondaryContainer
-                                            colBackgroundHover: toggledState ? Appearance.colors.colPrimaryHover : Appearance.colors.colSecondaryContainerHover
-                                            colRipple: toggledState ? Appearance.colors.colPrimaryActive : Appearance.colors.colSecondaryContainerActive
-
-                                            readonly property color contentColor: toggledState ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSecondaryContainer
-
-                                            contentItem: RowLayout {
-                                                anchors.fill: parent
-                                                anchors.leftMargin: 12
-                                                anchors.rightMargin: 12
-                                                spacing: easyEffectsBtnText.visible ? 8 : 0
-
-                                                Item { Layout.fillWidth: true }
-                                                 MaterialSymbol {
-                                                     text: "graphic_eq"
-                                                     iconSize: 20
-                                                     color: easyEffectsBtn.contentColor
-                                                     fill: easyEffectsBtn.toggledState ? 1.0 : 0.0
-                                                 }
-                                                    StyledText {
-                                                        id: easyEffectsBtnText
-                                                        text: EasyEffects.active ? Translation.tr("EasyEffects On") : Translation.tr("EasyEffects Off")
-                                                        font.pixelSize: Appearance.font.pixelSize.small
-                                                        color: easyEffectsBtn.contentColor
-                                                        elide: Text.ElideRight
-                                                        wrapMode: Text.NoWrap
-                                                        Layout.fillWidth: true
-                                                        visible: parent.width > 60
-                                                    }
-                                                Item { Layout.fillWidth: true }
-                                            }
-
+                                            leftNeighbor: stereoMonoBtn
+                                            rightNeighbor: muteMicBtn
+                                            iconName: "graphic_eq"
+                                            label: EasyEffects.active ? Translation.tr("EasyEffects On") : Translation.tr("EasyEffects Off")
+                                            toggledState: EasyEffects.active
                                             onClicked: {
                                                 EasyEffects.toggle();
                                                 root.triggerOsd();
-                                            }
-
-                                            StyledToolTip {
-                                                id: easyEffectsBtnToolTip
-                                                text: EasyEffects.active ? Translation.tr("EasyEffects On") : Translation.tr("EasyEffects Off")
-                                                extraVisibleCondition: !easyEffectsBtnText.visible || easyEffectsBtnText.truncated
-                                            }
-
-                                            Component.onCompleted: {
-                                                _leftNeighbor = stereoMonoBtn;
-                                                _rightNeighbor = muteMicBtn;
                                             }
                                         }
 
                                         OsdMorphToggle {
                                             id: muteMicBtn
+                                            isLeftPosition: osdRoot.isLeftPosition
                                             isFirstInGroup: false
                                             isLastInGroup: true
-                                            Layout.fillHeight: true
-                                            Layout.fillWidth: true
-                                            baseWidth: 200
-
-                                            property bool toggledState: (Audio.source && Audio.source.audio && Audio.source.audio.muted) ? true : false
-                                            colBackground: toggledState ? Appearance.colors.colPrimary : Appearance.colors.colSecondaryContainer
-                                            colBackgroundHover: toggledState ? Appearance.colors.colPrimaryHover : Appearance.colors.colSecondaryContainerHover
-                                            colRipple: toggledState ? Appearance.colors.colPrimaryActive : Appearance.colors.colSecondaryContainerActive
-
-                                            readonly property color contentColor: toggledState ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSecondaryContainer
-
-                                            contentItem: RowLayout {
-                                                anchors.fill: parent
-                                                anchors.leftMargin: 12
-                                                anchors.rightMargin: 12
-                                                spacing: muteMicBtnText.visible ? 8 : 0
-
-                                                Item { Layout.fillWidth: true }
-                                                MaterialSymbol {
-                                                     text: (Audio.source && Audio.source.audio && Audio.source.audio.muted) ? "mic_off" : "mic"
-                                                     iconSize: 20
-                                                     color: muteMicBtn.contentColor
-                                                     fill: muteMicBtn.toggledState ? 1.0 : 0.0
-                                                 }
-                                                    StyledText {
-                                                        id: muteMicBtnText
-                                                        text: (Audio.source && Audio.source.audio && Audio.source.audio.muted) ? Translation.tr("Unmute Mic") : Translation.tr("Mute Mic")
-                                                        font.pixelSize: Appearance.font.pixelSize.small
-                                                        color: muteMicBtn.contentColor
-                                                        elide: Text.ElideRight
-                                                        wrapMode: Text.NoWrap
-                                                        Layout.fillWidth: true
-                                                        visible: parent.width > 60
-                                                    }
-                                                Item { Layout.fillWidth: true }
-                                            }
-
+                                            leftNeighbor: easyEffectsBtn
+                                            iconName: toggledState ? "mic_off" : "mic"
+                                            label: toggledState ? Translation.tr("Unmute Mic") : Translation.tr("Mute Mic")
+                                            toggledState: (Audio.source && Audio.source.audio && Audio.source.audio.muted) ? true : false
                                             onClicked: {
                                                 Audio.toggleMicMute();
                                                 root.triggerOsd();
-                                            }
-
-                                            StyledToolTip {
-                                                id: muteMicBtnToolTip
-                                                text: (Audio.source && Audio.source.audio && Audio.source.audio.muted) ? Translation.tr("Unmute Mic") : Translation.tr("Mute Mic")
-                                                extraVisibleCondition: !muteMicBtnText.visible || muteMicBtnText.truncated
-                                            }
-
-                                            Component.onCompleted: {
-                                                _leftNeighbor = easyEffectsBtn;
                                             }
                                         }
                                     }
                                 }
                             }
 
-                            // (7c) Brightness Bottom Row Layout (keyboard backlight, gamma reset, collapse)
+                            // (3b) Display Bottom Row (Collapse, Keyboard Backlight, Gamma Reset)
                             RowLayout {
                                 id: brightnessBottomRow
                                 visible: root.isDisplayIndicator
@@ -1496,29 +1065,26 @@ Scope {
                                 layoutDirection: osdRoot.isLeftPosition ? Qt.LeftToRight : Qt.RightToLeft
 
                                 OsdCollapseButton {
-                                    id: brightnessCollapseButton
                                     isExpanded: osdRoot.isExpanded
                                     hasExpandableIndicator: osdGroupWrapper.hasExpandableIndicator
+                                    isLeftPosition: osdRoot.isLeftPosition
                                     buttonHeight: osdButtonHeight
                                     expandedProgress: osdRoot.expandedProgress
                                     buttonRadius: osdButtonHeight / 2
                                     showText: false
-
                                     Layout.fillWidth: false
-                                    Layout.alignment: Qt.AlignRight
                                     Layout.preferredHeight: osdButtonHeight
                                     Layout.preferredWidth: osdButtonHeight
                                     onClicked: {
                                         osdRoot.isExpanded = !osdRoot.isExpanded;
-                                        root.triggerOsd();
+                                        root.resetTimeout();
                                     }
                                 }
 
                                 Item {
-                                    id: expandingTogglesContainerBottomBrightness
                                     Layout.fillHeight: true
                                     Layout.fillWidth: true
-                                    Layout.preferredWidth: osdRoot.osdExtrasMaxWidth * osdRoot.expandedProgress
+                                    Layout.preferredWidth: osdRoot.extrasExpandedWidth * osdRoot.expandedProgress
                                     visible: osdRoot.expandedProgress > 0.001
                                     clip: true
 
@@ -1529,180 +1095,62 @@ Scope {
 
                                         OsdMorphToggle {
                                             id: keyboardBacklightBtn
+                                            visible: KeyboardBacklight.available
+                                            isLeftPosition: osdRoot.isLeftPosition
                                             isFirstInGroup: true
                                             isLastInGroup: false
-                                            Layout.fillHeight: true
-                                            Layout.fillWidth: true
-                                            baseWidth: 200
-
-                                            property bool toggledState: KeyboardBacklight.currentValue > 0
-                                            colBackground: toggledState ? Appearance.colors.colPrimary : Appearance.colors.colSecondaryContainer
-                                            colBackgroundHover: toggledState ? Appearance.colors.colPrimaryHover : Appearance.colors.colSecondaryContainerHover
-                                            colRipple: toggledState ? Appearance.colors.colPrimaryActive : Appearance.colors.colSecondaryContainerActive
-
-                                            readonly property color contentColor: toggledState ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSecondaryContainer
-
-                                            contentItem: RowLayout {
-                                                anchors.fill: parent
-                                                anchors.leftMargin: 12
-                                                anchors.rightMargin: 12
-                                                spacing: keyboardBacklightBtnText.visible ? 8 : 0
-
-                                                Item { Layout.fillWidth: true }
-                                                MaterialSymbol {
-                                                     text: "keyboard"
-                                                     iconSize: 20
-                                                     color: keyboardBacklightBtn.contentColor
-                                                     fill: keyboardBacklightBtn.toggledState ? 1.0 : 0.0
-                                                 }
-                                                   StyledText {
-                                                       id: keyboardBacklightBtnText
-                                                       text: KeyboardBacklight.currentValue > 0 ? Translation.tr("Kbd Backlight On") : Translation.tr("Kbd Backlight Off")
-                                                       font.pixelSize: Appearance.font.pixelSize.small
-                                                       color: keyboardBacklightBtn.contentColor
-                                                       elide: Text.ElideRight
-                                                       wrapMode: Text.NoWrap
-                                                       Layout.fillWidth: true
-                                                       visible: parent.width > 60
-                                                   }
-                                                Item { Layout.fillWidth: true }
-                                            }
-
+                                            rightNeighbor: gammaResetBtn
+                                            iconName: "keyboard"
+                                            label: toggledState ? Translation.tr("Kbd Backlight On") : Translation.tr("Kbd Backlight Off")
+                                            toggledState: KeyboardBacklight.currentValue > 0
                                             onClicked: {
                                                 if (KeyboardBacklight.available && KeyboardBacklight.ready) {
                                                     KeyboardBacklight.setValue(KeyboardBacklight.currentValue > 0 ? 0 : KeyboardBacklight.maxValue);
                                                 }
                                                 root.triggerOsd();
                                             }
-
-                                            StyledToolTip {
-                                                id: keyboardBacklightBtnToolTip
-                                                text: KeyboardBacklight.currentValue > 0 ? Translation.tr("Kbd Backlight On") : Translation.tr("Kbd Backlight Off")
-                                                extraVisibleCondition: !keyboardBacklightBtnText.visible || keyboardBacklightBtnText.truncated
-                                            }
-
-                                            Component.onCompleted: {
-                                                _rightNeighbor = gammaResetBtn;
-                                            }
                                         }
 
                                         OsdMorphToggle {
                                             id: gammaResetBtn
-                                            isFirstInGroup: false
+                                            isLeftPosition: osdRoot.isLeftPosition
+                                            isFirstInGroup: !KeyboardBacklight.available
                                             isLastInGroup: true
-                                            Layout.fillHeight: true
-                                            Layout.fillWidth: true
+                                            leftNeighbor: KeyboardBacklight.available ? keyboardBacklightBtn : null
                                             Layout.minimumWidth: osdButtonHeight
-                                            baseWidth: 200
-
-                                            property bool toggledState: Hyprsunset.gamma !== 100
-                                            colBackground: toggledState ? Appearance.colors.colPrimary : Appearance.colors.colSecondaryContainer
-                                            colBackgroundHover: toggledState ? Appearance.colors.colPrimaryHover : Appearance.colors.colSecondaryContainerHover
-                                            colRipple: toggledState ? Appearance.colors.colPrimaryActive : Appearance.colors.colSecondaryContainerActive
-
-                                            readonly property color contentColor: toggledState ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSecondaryContainer
-
-                                            contentItem: RowLayout {
-                                                anchors.fill: parent
-                                                anchors.leftMargin: 12
-                                                anchors.rightMargin: 12
-                                                spacing: gammaResetBtnText.visible ? 8 : 0
-
-                                                Item { Layout.fillWidth: true }
-                                                 MaterialSymbol {
-                                                     text: "wb_sunny"
-                                                     iconSize: 20
-                                                     color: gammaResetBtn.contentColor
-                                                     fill: gammaResetBtn.toggledState ? 1.0 : 0.0
-                                                 }
-                                                   StyledText {
-                                                       id: gammaResetBtnText
-                                                       text: Hyprsunset.gamma !== 100 ? Translation.tr("Low Gamma") : Translation.tr("Normal Gamma")
-                                                       font.pixelSize: Appearance.font.pixelSize.small
-                                                       color: gammaResetBtn.contentColor
-                                                       elide: Text.ElideRight
-                                                       wrapMode: Text.NoWrap
-                                                       Layout.fillWidth: true
-                                                       visible: parent.width > 60
-                                                   }
-                                                Item { Layout.fillWidth: true }
-                                            }
-
+                                            iconName: "wb_sunny"
+                                            label: toggledState ? Translation.tr("Low Gamma") : Translation.tr("Normal Gamma")
+                                            toggledState: Hyprsunset.gamma !== 100
                                             onClicked: {
-                                                if (Hyprsunset.gamma === 100) {
-                                                    Hyprsunset.setGamma(Hyprsunset.gammaLowerLimit);
-                                                } else {
-                                                    Hyprsunset.setGamma(100);
-                                                }
+                                                Hyprsunset.setGamma(Hyprsunset.gamma === 100 ? Hyprsunset.gammaLowerLimit : 100);
                                                 root.triggerOsd();
-                                            }
-
-                                            StyledToolTip {
-                                                id: gammaResetBtnToolTip
-                                                text: Hyprsunset.gamma !== 100 ? Translation.tr("Low Gamma") : Translation.tr("Normal Gamma")
-                                                extraVisibleCondition: !gammaResetBtnText.visible || gammaResetBtnText.truncated
-                                            }
-
-                                            Component.onCompleted: {
-                                                _leftNeighbor = keyboardBacklightBtn;
                                             }
                                         }
                                     }
                                 }
                             }
-
-                            // (7b) Original Toggles Row (for brightness/gamma/keyboard indicators)
-                            OsdToggleRow {
-                                id: toggleRow
-                                Layout.fillWidth: true
-                                currentIndicator: root.currentIndicator
-                                buttonHeight: osdButtonHeight
-                                rootOsd: root
-
-                                Layout.preferredHeight: (root.currentIndicator === "volume" ? (2 * osdButtonHeight + 8) : osdButtonHeight) * osdRoot.expandedProgress
-                                opacity: osdRoot.expandedProgress
-                                visible: root.currentIndicator !== "volume" && root.currentIndicator !== "brightness" && (root.currentIndicator === "volume" || root.currentIndicator === "brightness") && osdRoot.expandedProgress > 0.01
-                            }
-
-                            // (8) Original Collapse button at the bottom right
-                            OsdCollapseButton {
-                                id: collapseButton
-                                isExpanded: osdRoot.isExpanded
-                                hasExpandableIndicator: osdGroupWrapper.hasExpandableIndicator
-                                buttonHeight: osdCollapseButtonHeight
-                                expandedProgress: osdRoot.expandedProgress
-                                buttonRadius: osdCollapseButtonHeight / 2
-
-                                Layout.fillWidth: false
-                                Layout.alignment: Qt.AlignRight
-                                Layout.preferredHeight: osdCollapseButtonHeight
-                                Layout.preferredWidth: osdCollapseButtonHeight + (parent.width - osdCollapseButtonHeight) * osdRoot.expandedProgress
-                                visible: root.currentIndicator !== "volume" && !root.isDisplayIndicator
-                                    onClicked: {
-                                        osdRoot.isExpanded = !osdRoot.isExpanded;
-                                        root.triggerOsd();
-                                    }
-                            }
                         }
                     }
 
+                    // Quick action circle below the contracted OSD (SongRec for volume, Nightlight for display)
                     Rectangle {
                         id: musicCircleContainer
-                        width: osdRoot ? osdRoot.osdContractedWidth : 80
-                        height: osdRoot ? osdRoot.osdContractedWidth : 80
+                        width: osdRoot.osdContractedWidth
+                        height: osdRoot.osdContractedWidth
                         radius: width / 2
                         anchors.top: osdContainer.bottom
                         anchors.topMargin: osdMargin
                         anchors.horizontalCenter: osdContainer.horizontalCenter
-                        visible: osdGroupWrapper.hasExpandableIndicator && opacity > 0.001
-                        opacity: (root.currentIndicator === "volume" || root.currentIndicator === "gamma") && !osdRoot.isExpanded ? osdRoot.openedProgress : 0.0
+                        opacity: (root.currentIndicator === "volume" || root.isDisplayIndicator) && !osdRoot.isExpanded ? osdRoot.openedProgress : 0.0
                         scale: opacity
-
-                        color: Config.options.appearance.transparency.popups ? Appearance.colors.colLayer0 : Appearance.m3colors.m3surfaceContainer
+                        visible: osdGroupWrapper.hasExpandableIndicator && opacity > 0.001
+                        color: Config.options.appearance.transparency.popups
+                            ? Appearance.colors.colLayer0
+                            : Appearance.m3colors.m3surfaceContainer
 
                         HoverHandler {
-                            id: musicCircleContainerHoverHandler
-                            onHoveredChanged: osdRoot._updateOsdHover(hovered)
+                            id: musicCircleHoverHandler
+                            enabled: musicCircleContainer.visible
                         }
 
                         RippleButton {
@@ -1713,11 +1161,7 @@ Scope {
                             buttonRadius: width / 2
                             rippleEnabled: true
 
-                            toggled: {
-                                if (root.currentIndicator === "brightness" || root.currentIndicator === "gamma")
-                                    return Hyprsunset.temperatureActive;
-                                return SongRec.running;
-                            }
+                            toggled: root.isDisplayIndicator ? Hyprsunset.temperatureActive : SongRec.running
                             colBackground: Appearance.colors.colSecondaryContainer
                             colBackgroundHover: Appearance.colors.colSecondaryContainerHover
                             colBackgroundToggled: Appearance.colors.colPrimary
@@ -1728,12 +1172,7 @@ Scope {
                             readonly property color contentColor: toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSecondaryContainer
 
                             contentItem: MaterialSymbol {
-                                id: musicIcon
-                                text: {
-                                    if (root.currentIndicator === "brightness" || root.currentIndicator === "gamma")
-                                        return "wb_twilight";
-                                    return "music_note";
-                                }
+                                text: root.isDisplayIndicator ? "wb_twilight" : "music_note"
                                 color: musicCircle.contentColor
                                 iconSize: 24
                                 horizontalAlignment: Text.AlignHCenter
@@ -1741,21 +1180,17 @@ Scope {
                             }
 
                             onClicked: {
-                                if (root.currentIndicator === "brightness" || root.currentIndicator === "gamma") {
+                                if (root.isDisplayIndicator)
                                     Hyprsunset.toggleTemperature();
-                                } else {
+                                else
                                     SongRec.toggleRunning();
-                                }
                                 root.triggerOsd();
                             }
 
                             StyledToolTip {
-                                text: {
-                                    if (root.currentIndicator === "brightness" || root.currentIndicator === "gamma") {
-                                        return Hyprsunset.temperatureActive ? Translation.tr("Disable nightlight") : Translation.tr("Enable nightlight");
-                                    }
-                                    return SongRec.running ? Translation.tr("Stop music recognition") : Translation.tr("Start music recognition");
-                                }
+                                text: root.isDisplayIndicator
+                                    ? (Hyprsunset.temperatureActive ? Translation.tr("Disable nightlight") : Translation.tr("Enable nightlight"))
+                                    : (SongRec.running ? Translation.tr("Stop music recognition") : Translation.tr("Start music recognition"))
                                 extraVisibleCondition: musicCircle.hovered
                             }
                         }
@@ -1792,21 +1227,17 @@ Scope {
             root.triggerOsd();
         }
     }
+
     GlobalShortcut {
         name: "osdVolumeTrigger"
         description: "Triggers volume OSD on press"
-
-        onPressed: {
-            root.triggerOsd();
-        }
+        onPressed: root.triggerOsd()
     }
+
     GlobalShortcut {
         name: "osdVolumeHide"
         description: "Hides volume OSD on press"
-
-        onPressed: {
-            GlobalStates.osdVolumeOpen = false;
-        }
+        onPressed: GlobalStates.osdVolumeOpen = false
     }
 
     onCurrentIndicatorChanged: GlobalStates.osdCurrentIndicator = currentIndicator
