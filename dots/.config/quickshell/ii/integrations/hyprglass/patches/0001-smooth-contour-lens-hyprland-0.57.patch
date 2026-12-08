@@ -365,7 +365,7 @@ index 4f22892..83237df 100644
  };
  
 diff --git a/src/Shaders.hpp b/src/Shaders.hpp
-index 66ce430..01215b2 100644
+index 66ce430..b9f688a 100644
 --- a/src/Shaders.hpp
 +++ b/src/Shaders.hpp
 @@ -435,7 +435,13 @@ void main() {
@@ -382,31 +382,36 @@ index 66ce430..01215b2 100644
                            (1.0 - smoothstep(0.5 * contourReachPx, contourReachPx, -bevelSdf));
      vec2 inwardDir = -contourOutward;
  #else
-@@ -445,48 +451,78 @@ void main() {
+@@ -445,48 +451,90 @@ void main() {
      vec2 posPx = (glassUV - 0.5) * glassBoxSizePx; // pixel-space position for the edge-flow direction below
  #endif
  
 -#ifdef HYPRGLASS_FEATURE_LENS_EDGE
 +#if defined(HYPRGLASS_FEATURE_LENS_EDGE) && defined(HYPRGLASS_FEATURE_CONTOUR)
 +    // Figma-style convex lens refraction: pulls background samples inward toward
-+    // each card's stadium centerline/center with a smooth cubic edge profile.
++    // each card's stadium centerline/center with a C2-smooth stretch-dominant
++    // bezel profile so borders zoom outward instead of folding into mirrored repeats.
 +    // contourSample.a holds the card's exact local half-span (from Contour.cpp).
 +    vec2 offsetG = vec2(0.0);
 +    float lensDispScale = 0.0;
-+    float maxSafeSpanPx = min(150.0 * monitorScale, max(contourReachPx * 0.88, 8.0 * monitorScale));
++    float maxSafeSpanPx = min(220.0 * monitorScale, max(contourReachPx * 0.94, 8.0 * monitorScale));
 +    float localSpanPx = clamp(contourSample.a, 8.0 * monitorScale, maxSafeSpanPx);
 +    float depthPx = max(-bevelSdf, 0.0);
 +    float depthParam = clamp(refractionSpread, 0.0, 1.0);
-+    float reachPx = max(mix(0.10, 0.92, depthParam) * localSpanPx, 1e-4);
++    float reachPx = max(mix(0.10, 1.00, depthParam) * localSpanPx, 1e-4);
 +    float depthGate = smoothstep(0.0, 0.10, depthParam);
 +    if (depthPx < reachPx && contourGradLen > 0.05 && refractionStrength > 0.001 && depthGate > 0.001) {
 +        float u = 1.0 - clamp(depthPx / reachPx, 0.0, 1.0);
-+        float profile = u * u * u;
++        // Integral of (1+b^2)u^2/(1+b^2*u^2) with b=2: unit max slope at u=1, flat interior entry.
++        // Scaling by reachPx keeps s'(d) = 1 - stretchGain*S'(u) >= 0 at normal refraction
++        // (pure outward zoom, no mirrored repeat) and confines any slight wrap to max refraction.
++        float profile = 1.25 * (u - atan(2.0 * u) * 0.5);
++        float rn = clamp(refractionStrength / 6.0, 0.0, 1.0);
++        float stretchGain = 1.12 * (rn / (0.32 + 0.68 * rn)) * depthGate;
 +        float normalWeight = smoothstep(0.05, 0.45, contourGradLen);
-+        float maxBendPx = (0.22 * refractionStrength) * localSpanPx * depthGate;
-+        float bendPx = maxBendPx * profile * normalWeight;
++        float bendPx = reachPx * stretchGain * profile * normalWeight;
 +        offsetG = inwardDir * (bendPx * invFullSize);
-+        lensDispScale = 0.070 * clamp(chromaticAberration, 0.0, 1.0);
++        lensDispScale = 0.14 * clamp(chromaticAberration, 0.0, 1.0);
 +    }
 +    vec2 offsetR = offsetG * (1.0 + lensDispScale);
 +    vec2 offsetB = offsetG * (1.0 - lensDispScale);
@@ -425,11 +430,11 @@ index 66ce430..01215b2 100644
 -    vec2  offsetG    = vec2(0.0);
 -    vec2  offsetB    = vec2(0.0);
 +    vec2  halfBox       = max(glassBoxSizePx * 0.5, vec2(1.0));
-+    float maxWinSpanPx  = clamp(max(bezelWidthPx, 16.0 * monitorScale), 16.0 * monitorScale, 150.0 * monitorScale);
-+    float localSpanPx   = clamp(min(min(halfBox.x, halfBox.y), maxWinSpanPx), 8.0 * monitorScale, 150.0 * monitorScale);
++    float maxWinSpanPx  = clamp(max(bezelWidthPx, 16.0 * monitorScale), 16.0 * monitorScale, 220.0 * monitorScale);
++    float localSpanPx   = clamp(min(min(halfBox.x, halfBox.y), maxWinSpanPx), 8.0 * monitorScale, 220.0 * monitorScale);
 +    float depthPx       = max(-bevelSdf, 0.0);
 +    float depthParam    = clamp(refractionSpread, 0.0, 1.0);
-+    float reachPx       = max(mix(0.10, 0.92, depthParam) * localSpanPx, 1e-4);
++    float reachPx       = max(mix(0.10, 1.00, depthParam) * localSpanPx, 1e-4);
 +    float depthGate     = smoothstep(0.0, 0.10, depthParam);
 +    float rimDepthPx    = depthPx;
 +    bool  inRim         = depthPx < reachPx;
@@ -476,16 +481,23 @@ index 66ce430..01215b2 100644
 +            sign(posPx.y) * max(abs(posPx.y) - spineY, 0.0)
 +        );
 +        float spineLen  = length(fromSpine);
-+        vec2  winInward = spineLen > 1e-3 ? (-fromSpine / spineLen) : inwardDir;
++        vec2  normBoxIn = vec2(-posPx.x / halfBox.x, -posPx.y / halfBox.y);
++        float nbLen     = length(normBoxIn);
++        vec2  radialIn  = nbLen > 1e-3 ? (normBoxIn / nbLen) : inwardDir;
++        vec2  baseIn    = spineLen > 1e-3 ? (-fromSpine / spineLen) : radialIn;
++        vec2  mixedIn   = mix(baseIn, radialIn, 0.45);
++        float mLen      = length(mixedIn);
++        vec2  winInward = mLen > 1e-3 ? (mixedIn / mLen) : baseIn;
 +        lensInward = winInward;
 +
-+        float u          = 1.0 - clamp(depthPx / reachPx, 0.0, 1.0);
-+        float profile    = u * u * u;
-+        float normWeight = smoothstep(0.0, 4.0 * monitorScale, spineLen);
-+        float maxBendPx  = (0.20 * refractionStrength) * localSpanPx * depthGate;
-+        float bendPx     = maxBendPx * profile * normWeight;
-+        offsetG          = winInward * (bendPx * invFullSize);
-+        lensDispScale    = 0.070 * clamp(chromaticAberration, 0.0, 1.0);
++        float u           = 1.0 - clamp(depthPx / reachPx, 0.0, 1.0);
++        float profile     = 1.25 * (u - atan(2.0 * u) * 0.5);
++        float rn          = clamp(refractionStrength / 6.0, 0.0, 1.0);
++        float stretchGain = 1.08 * (rn / (0.32 + 0.68 * rn)) * depthGate;
++        float normWeight  = smoothstep(0.0, 4.0 * monitorScale, spineLen);
++        float bendPx      = reachPx * stretchGain * profile * normWeight;
++        offsetG           = winInward * (bendPx * invFullSize);
++        lensDispScale     = 0.14 * clamp(chromaticAberration, 0.0, 1.0);
 +
 +        float rise    = sqrt(max(1.0 - u * u, 0.0));
 +        lensSurfacePx = lensHeightPx * rise;
@@ -497,25 +509,30 @@ index 66ce430..01215b2 100644
  #else
      // ========================================
      // EDGE REFRACTION
-@@ -554,16 +590,32 @@ void main() {
+@@ -554,16 +602,37 @@ void main() {
      vec2 uvB = uv + offsetB + domeUV;
  
  #ifdef HYPRGLASS_FEATURE_LENS_EDGE
 -    if (chromaticAberration > 0.001 && inRim) {
 +    if (lensDispScale > 0.0005 && any(notEqual(offsetG, vec2(0.0)))) {
-+        // 5-tap spectral prism dispersion: smooth warm-to-cool transition without
-+        // separated 3-band RGB ghosting.
++        // 11-tap continuous spectral prism: densely samples along the refraction
++        // vector with overlapping smooth spectral response curves so high-contrast
++        // edges produce a seamless rainbow gradient with zero discrete RGB splits.
 +        vec2 baseUV = uv + domeUV;
-+        vec3 s0 = sampleBlurred(baseUV + offsetG * (1.0 + lensDispScale)).rgb;
-+        vec3 s1 = sampleBlurred(baseUV + offsetG * (1.0 + 0.5 * lensDispScale)).rgb;
-+        vec3 s2 = sampleBlurred(baseUV + offsetG).rgb;
-+        vec3 s3 = sampleBlurred(baseUV + offsetG * (1.0 - 0.5 * lensDispScale)).rgb;
-+        vec3 s4 = sampleBlurred(baseUV + offsetG * (1.0 - lensDispScale)).rgb;
-+        color = vec3(
-+            0.50 * s0.r + 0.50 * s1.r,
-+            0.35 * s1.g + 0.30 * s2.g + 0.35 * s3.g,
-+            0.50 * s3.b + 0.50 * s4.b
-+        );
++        vec3 acc = vec3(0.0);
++        vec3 wSum = vec3(0.0);
++        for (int i = -5; i <= 5; ++i) {
++            float t = float(i) * 0.2; // -1.0 .. +1.0
++            vec3 s = sampleBlurred(baseUV + offsetG * (1.0 + t * lensDispScale)).rgb;
++            vec3 w = vec3(
++                exp(-3.2 * (t - 0.55) * (t - 0.55)),
++                exp(-3.6 * t * t),
++                exp(-3.2 * (t + 0.55) * (t + 0.55))
++            );
++            acc += s * w;
++            wSum += w;
++        }
++        color = acc / wSum;
 +    } else {
 +        color = sampleBlurred(uvG).rgb;
 +    }
@@ -532,7 +549,7 @@ index 66ce430..01215b2 100644
  
  #ifdef HYPRGLASS_FEATURE_FROST
      // Frosted glass (frost): the backdrop was blurred further above; it also gets
-@@ -606,7 +658,7 @@ void main() {
+@@ -606,7 +675,7 @@ void main() {
      // ========================================
      color = mix(color, tintColor, tintAlpha);
  
@@ -541,7 +558,7 @@ index 66ce430..01215b2 100644
      // ========================================
      // RIM REFLECTION — the rim mirrors what is around the glass, as much as
      // Schlick's Fresnel term gives for its slope: strongest where it is steepest.
-@@ -641,6 +693,57 @@ void main() {
+@@ -641,6 +710,57 @@ void main() {
      if (noiseStrength > 0.001)
          color += (pixelHash(floor(uv * fullSize)) - 0.5) * noiseStrength * 0.1;
  
@@ -599,7 +616,7 @@ index 66ce430..01215b2 100644
      // ========================================
      // BEVEL — thin lit line hugging the edge, brightest on the side facing the light
      // ========================================
-@@ -722,6 +825,8 @@ void main() {
+@@ -722,6 +842,8 @@ void main() {
          color *= 1.0 - shadow;
      }
  
@@ -608,7 +625,7 @@ index 66ce430..01215b2 100644
  #ifdef HYPRGLASS_FEATURE_FOCUS_LIGHT
      // ========================================
      // FOCUS LIGHT — the active window's edge lit all the way round: a bright
-@@ -914,16 +1019,18 @@ void main() {
+@@ -914,16 +1036,18 @@ void main() {
          // an outside texel has best.x == 0: its own squared distance to "outside" is nothing
          float signedPx = best.x > 0.0 ? -(sqrt(best.x) - 0.5) * texelPx
                                        :  (sqrt(best.y) - 0.5) * texelPx;
@@ -631,7 +648,7 @@ index 66ce430..01215b2 100644
      {"contoursmooth.frag", R"GLSL(
  #version 300 es
  precision highp float;
-@@ -935,6 +1042,8 @@ uniform vec2 fieldSize;
+@@ -935,6 +1059,8 @@ uniform vec2 fieldSize;
  uniform vec2 direction;
  uniform int radius;           // taps each side
  uniform float negHalfInvSigmaSq;
@@ -640,7 +657,7 @@ index 66ce430..01215b2 100644
  
  layout(location = 0) out vec4 fragColor;
  
-@@ -942,19 +1051,71 @@ void main() {
+@@ -942,19 +1068,71 @@ void main() {
      ivec2 p = ivec2(gl_FragCoord.xy);
      ivec2 last = ivec2(fieldSize) - 1;
      ivec2 axis = ivec2(direction);
@@ -720,7 +737,7 @@ index 66ce430..01215b2 100644
      {"contourfield.frag", R"GLSL(
  #version 300 es
  precision highp float;
-@@ -962,20 +1123,87 @@ precision highp int;
+@@ -962,20 +1140,93 @@ precision highp int;
  precision highp sampler2D;
  
  uniform sampler2D tex;
@@ -757,7 +774,13 @@ index 66ce430..01215b2 100644
 +    );
 +    float span = min(hxFull, hyFull);
 +    float len = length(toSpine);
-+    vec2 outward = len > 1e-3 ? (-toSpine / len) * smoothstep(0.0, 2.0 * texelPx, len) : vec2(0.0);
++    vec2 normBoxOut = vec2(-dxCenter / max(hxFull, 1.0), -dyCenter / max(hyFull, 1.0));
++    float nbLen = length(normBoxOut);
++    vec2 radialOut = nbLen > 1e-3 ? normBoxOut / nbLen : vec2(0.0);
++    vec2 baseOut = len > 1e-3 ? (-toSpine / len) : radialOut;
++    vec2 mixedOut = mix(baseOut, radialOut, 0.45);
++    float mLen = length(mixedOut);
++    vec2 outward = mLen > 1e-3 ? (mixedOut / mLen) * smoothstep(0.0, 2.0 * texelPx, len) : vec2(0.0);
 +    return vec3(outward, span);
 +}
 +

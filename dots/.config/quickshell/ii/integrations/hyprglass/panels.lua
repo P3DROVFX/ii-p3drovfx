@@ -118,23 +118,23 @@ hg.preset("ii_liquid_bar", {
 
 hg.preset("ii_liquid_panel", {
     inherits = "ii_liquid_base",
-    edge_thickness_px = smoothContourLens and 80 or 20,
-    edge_height = smoothContourLens and 90 or 20,
+    edge_thickness_px = smoothContourLens and 110 or 20,
+    edge_height = smoothContourLens and 120 or 20,
 })
 
 hg.preset("ii_liquid_widget", {
     inherits = "ii_liquid_base",
     -- The patched contour field derives each card's exact local half-span.
-    edge_thickness_px = smoothContourLens and 80 or 14,
-    edge_height = smoothContourLens and 90 or 16,
+    edge_thickness_px = smoothContourLens and 110 or 14,
+    edge_height = smoothContourLens and 120 or 16,
 })
 
 hg.preset("ii_liquid_window", {
     inherits = "ii_liquid_base",
     -- Sleek Figma crystal bezel for app windows (Settings, shell apps, Zen, Kitty, VS Code)
-    -- so edges wrap smoothly without distorting content in the middle of the window.
-    edge_thickness_px = smoothContourLens and 56 or 14,
-    edge_height = smoothContourLens and 64 or 16,
+    -- so edges wrap smoothly with deep reach when Depth is raised.
+    edge_thickness_px = smoothContourLens and 120 or 14,
+    edge_height = smoothContourLens and 130 or 16,
     bevel_strength = smoothContourLens and 0.65 or 0.28,
     bevel_size = smoothContourLens and 1.25 or 3.0,
 })
