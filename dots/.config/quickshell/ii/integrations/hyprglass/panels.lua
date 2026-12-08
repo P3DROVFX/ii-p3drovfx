@@ -96,8 +96,8 @@ hg.preset("ii_liquid_base", {
     fresnel_reflection = 0.0,
     fresnel_strength = 0.09,
     specular_angle = 232,
-    bevel_strength = smoothContourLens and 0.78 or 0.28,
-    bevel_size = smoothContourLens and 1.35 or 3.2,
+    bevel_strength = smoothContourLens and 0.62 or 0.28,
+    bevel_size = smoothContourLens and 1.15 or 3.2,
     bevel_tint = 0.5,
     bevel_shadow = 0.0,
     bevel_angle = 232,
@@ -135,19 +135,23 @@ hg.preset("ii_liquid_window", {
     -- so edges wrap smoothly with deep reach when Depth is raised.
     edge_thickness_px = smoothContourLens and 120 or 14,
     edge_height = smoothContourLens and 130 or 16,
-    bevel_strength = smoothContourLens and 0.65 or 0.28,
-    bevel_size = smoothContourLens and 1.25 or 3.0,
+    bevel_strength = smoothContourLens and 0.58 or 0.28,
+    bevel_size = smoothContourLens and 1.15 or 3.0,
 })
 
 ii_set_liquid_glass_controls(state.frost, state.refraction, state.depth, state.dispersion, state.splay)
 applyRuntimeWindowClasses()
 
 local function panel(namespace, preset, threshold, feather)
+    -- Keep a wide alpha feather (0.18+) so QML's sub-pixel antialiasing on circles
+    -- and rounded corners is preserved instead of crushed into a hard binary cutoff.
+    local smoothThreshold = smoothContourLens and math.min(threshold, 0.06) or threshold
+    local smoothFeather = smoothContourLens and math.max(feather, 0.18) or feather
     hg.layer(namespace, {
         preset = preset,
         mask_mode = "contour",
-        mask_threshold = threshold,
-        mask_feather = feather,
+        mask_threshold = smoothThreshold,
+        mask_feather = smoothFeather,
     })
 end
 

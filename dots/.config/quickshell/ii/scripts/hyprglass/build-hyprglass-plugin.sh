@@ -21,7 +21,7 @@ PANELS_LUA="$II_ROOT/integrations/hyprglass/panels.lua"
 
 UPSTREAM_REPO="https://github.com/hyprnux/hyprglass.git"
 UPSTREAM_COMMIT="7fc328064c63d9fbaaac8d8204eadf85dcdeae19"
-II_VERSION="0.11.0-ii.9"
+II_VERSION="0.11.0-ii.11"
 BUILD_COMPATIBILITY_ERROR=""
 
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/quickshell-ii/hyprglass-build"
@@ -76,7 +76,7 @@ select_build_profile() {
         0.57.[012]|0.57.[012]-*)
             UPSTREAM_COMMIT="56714382e7ee6a46826bc8586f6d68b662c60c8a"
             PATCH_FILE="$PATCH_DIR/0001-smooth-contour-lens-hyprland-0.57.patch"
-            II_VERSION="1.2.0-ii.9"
+            II_VERSION="1.2.0-ii.11"
             ;;
         *) BUILD_COMPATIBILITY_ERROR="Hyprland $version is unsupported by ii Hyprglass. Supported releases: 0.56.x and 0.57.0–0.57.2." ;;
     esac

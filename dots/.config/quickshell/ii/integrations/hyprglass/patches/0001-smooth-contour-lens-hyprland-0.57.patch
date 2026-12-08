@@ -365,7 +365,7 @@ index 4f22892..83237df 100644
  };
  
 diff --git a/src/Shaders.hpp b/src/Shaders.hpp
-index 66ce430..b9f688a 100644
+index 66ce430..00de287 100644
 --- a/src/Shaders.hpp
 +++ b/src/Shaders.hpp
 @@ -435,7 +435,13 @@ void main() {
@@ -558,57 +558,78 @@ index 66ce430..b9f688a 100644
      // ========================================
      // RIM REFLECTION — the rim mirrors what is around the glass, as much as
      // Schlick's Fresnel term gives for its slope: strongest where it is steepest.
-@@ -641,6 +710,57 @@ void main() {
+@@ -641,6 +710,78 @@ void main() {
      if (noiseStrength > 0.001)
          color += (pixelHash(floor(uv * fullSize)) - 0.5) * noiseStrength * 0.1;
  
 +#if defined(HYPRGLASS_FEATURE_LENS_EDGE) && defined(HYPRGLASS_FEATURE_CONTOUR)
-+    if (hasMask && contourGradLen > 0.05 && abs(cornerSdf) <= max(bevelSize + 3.0, 5.0) * monitorScale) {
++    if (hasMask && bevelStrength > 0.001 && contourGradLen > 0.05 && abs(cornerSdf) <= max(bevelSize * 2.0 + 3.0, 5.0) * monitorScale) {
 +        vec2 maskUV = uv * maskUVScale + maskUVOffset;
-+        vec2 dx = vec2(invFullSize.x * maskUVScale.x, 0.0);
-+        vec2 dy = vec2(0.0, invFullSize.y * maskUVScale.y);
-+        float occSpan = max(maskCoverage, 0.04);
-+        float selfOcc = clamp((surfacePixel.a - maskAlphaThreshold) / occSpan, 0.0, 1.0);
-+        float occXp = clamp((texture(maskTex, clamp(maskUV + dx, 0.001, 0.999)).a - maskAlphaThreshold) / occSpan, 0.0, 1.0);
-+        float occXm = clamp((texture(maskTex, clamp(maskUV - dx, 0.001, 0.999)).a - maskAlphaThreshold) / occSpan, 0.0, 1.0);
-+        float occYp = clamp((texture(maskTex, clamp(maskUV + dy, 0.001, 0.999)).a - maskAlphaThreshold) / occSpan, 0.0, 1.0);
-+        float occYm = clamp((texture(maskTex, clamp(maskUV - dy, 0.001, 0.999)).a - maskAlphaThreshold) / occSpan, 0.0, 1.0);
-+        vec2 gradient = vec2(occXp - occXm, occYp - occYm);
-+        float gradientLen = length(gradient);
-+        vec2 outward = gradientLen > 0.02 ? -gradient / gradientLen : contourOutward;
-+        vec2 normalStep = -outward * invFullSize * maskUVScale;
++        vec2 pxUV = invFullSize * maskUVScale;
++        vec2 dx = vec2(pxUV.x, 0.0);
++        vec2 dy = vec2(0.0, pxUV.y);
++        // Wide-ramp occupancy on full-res maskTex: flat 1.0 inside translucent panels
++        // (so opaque child widgets never carve inner rims), yet smoothly antialiased on curves.
++        float occMin = max(maskAlphaThreshold * 0.6, 0.03);
++        float occSpan = max(maskCoverage, 0.20);
++        float selfOcc = clamp((surfacePixel.a - occMin) / occSpan, 0.0, 1.0);
++        float aTL = clamp((texture(maskTex, clamp(maskUV - dx - dy, 0.001, 0.999)).a - occMin) / occSpan, 0.0, 1.0);
++        float aTC = clamp((texture(maskTex, clamp(maskUV      - dy, 0.001, 0.999)).a - occMin) / occSpan, 0.0, 1.0);
++        float aTR = clamp((texture(maskTex, clamp(maskUV + dx - dy, 0.001, 0.999)).a - occMin) / occSpan, 0.0, 1.0);
++        float aML = clamp((texture(maskTex, clamp(maskUV - dx,      0.001, 0.999)).a - occMin) / occSpan, 0.0, 1.0);
++        float aMR = clamp((texture(maskTex, clamp(maskUV + dx,      0.001, 0.999)).a - occMin) / occSpan, 0.0, 1.0);
++        float aBL = clamp((texture(maskTex, clamp(maskUV - dx + dy, 0.001, 0.999)).a - occMin) / occSpan, 0.0, 1.0);
++        float aBC = clamp((texture(maskTex, clamp(maskUV      + dy, 0.001, 0.999)).a - occMin) / occSpan, 0.0, 1.0);
++        float aBR = clamp((texture(maskTex, clamp(maskUV + dx + dy, 0.001, 0.999)).a - occMin) / occSpan, 0.0, 1.0);
++        vec2 sobel = vec2(
++            (aTR + 2.0 * aMR + aBR) - (aTL + 2.0 * aML + aBL),
++            (aBL + 2.0 * aBC + aBR) - (aTL + 2.0 * aTC + aTR)
++        );
++        float sobelLen = length(sobel);
++        vec2 sobelOut = sobelLen > 0.04 ? (-sobel / sobelLen) : contourOutward;
++        vec2 mixedOut = mix(contourOutward, sobelOut, smoothstep(0.04, 0.40, sobelLen));
++        float outLen = length(mixedOut);
++        vec2 outward = outLen > 1e-3 ? (mixedOut / outLen) : contourOutward;
 +
-+        // An inner line from the real exterior silhouette only: flat 1.0 occupancy
-+        // inside the panel keeps opaque child widgets/pills from carving holes or
-+        // drawing fake inner rims.
-+        float outsideOcc = clamp((texture(maskTex, clamp(maskUV - normalStep * (bevelSize * monitorScale), 0.001, 0.999)).a - maskAlphaThreshold) / occSpan, 0.0, 1.0);
-+        float line = smoothstep(0.65, 0.98, selfOcc) *
-+                     (1.0 - smoothstep(0.08, 0.85, outsideOcc));
++        // Full-res bilinear rim profile along the smooth outward normal: consistent thin
++        // width even on small 32px circles, with zero half-res contourTex wobble.
++        float stepPx = max(bevelSize * monitorScale, 1.0);
++        vec2 outStep = outward * pxUV * stepPx;
++        float out1 = clamp((texture(maskTex, clamp(maskUV + outStep * 0.95, 0.001, 0.999)).a - occMin) / occSpan, 0.0, 1.0);
++        float out2 = clamp((texture(maskTex, clamp(maskUV + outStep * 1.75, 0.001, 0.999)).a - occMin) / occSpan, 0.0, 1.0);
++        float core = selfOcc * (1.0 - out1);
++        float soft = selfOcc * (1.0 - out2);
++        float line = clamp(0.78 * core + 0.28 * soft, 0.0, 1.0);
 +        if (line > 0.001) {
-+            float facing = clamp(0.5 + 0.5 * dot(outward, lightDir(bevelAngle)), 0.0, 1.0);
++            float d = dot(outward, lightDir(bevelAngle));
 +            float splay = clamp(specularStrength, 0.0, 1.0);
-+            float primary = pow(facing, mix(9.0, 1.15, splay));
-+            float opposite = pow(1.0 - facing, mix(13.0, 4.0, splay));
-+            vec3 reflected = sampleBlurred(uv + outward * invFullSize * (6.0 * monitorScale)).rgb;
++            float primary = pow(max(d, 0.0), mix(7.5, 1.8, splay));
++            float opposite = pow(max(-d, 0.0), mix(9.0, 2.4, splay));
++            float directional = clamp(primary + 0.78 * opposite, 0.0, 1.0);
++            vec3 reflected = sampleBlurred(uv + outward * invFullSize * (5.0 * monitorScale)).rgb;
 +            float reflectedLight = max(reflected.r, max(reflected.g, reflected.b));
-+            float light = clamp(0.18 + 0.84 * primary + 0.64 * opposite + 0.16 * reflectedLight, 0.0, 1.0);
++            float light = clamp(directional + 0.12 * reflectedLight * (0.15 + 0.85 * directional), 0.0, 1.0);
 +            color = mix(color, vec3(1.0, 0.99, 0.97), line * light * bevelStrength);
 +        }
 +    }
 +#elif defined(HYPRGLASS_FEATURE_LENS_EDGE)
-+    if (bevelStrength > 0.001 && cornerSdf <= 0.5 && cornerSdf >= -4.0 * monitorScale) {
++    if (bevelStrength > 0.001 && cornerSdf <= 0.5 && cornerSdf >= -max(bevelSize * 2.2 + 2.0, 4.5) * monitorScale) {
 +        float sizePx = max(bevelSize * monitorScale, 1.0);
-+        float line = smoothstep(-sizePx - 1.0, -0.5 * sizePx, cornerSdf) *
-+                     (1.0 - smoothstep(-0.35 * sizePx, 0.35, cornerSdf));
++        float core = smoothstep(-sizePx * 1.05 - 0.6, -sizePx * 0.30, cornerSdf) *
++                     (1.0 - smoothstep(-0.20 * sizePx, 0.35, cornerSdf));
++        float soft = smoothstep(-sizePx * 1.9 - 0.9, -sizePx * 0.45, cornerSdf) *
++                     (1.0 - smoothstep(-0.15 * sizePx, 0.45, cornerSdf));
++        float line = clamp(0.82 * core + 0.22 * soft, 0.0, 1.0);
 +        if (line > 0.001) {
 +            vec2 outward = sdfOutwardNormal(uv);
-+            float facing = clamp(0.5 + 0.5 * dot(outward, lightDir(bevelAngle)), 0.0, 1.0);
++            float d = dot(outward, lightDir(bevelAngle));
 +            float splay = clamp(specularStrength, 0.0, 1.0);
-+            float primary = pow(facing, mix(9.0, 1.15, splay));
-+            float opposite = pow(1.0 - facing, mix(13.0, 4.0, splay));
-+            vec3 reflected = sampleBlurred(uv + outward * invFullSize * (6.0 * monitorScale)).rgb;
++            float primary = pow(max(d, 0.0), mix(7.5, 1.8, splay));
++            float opposite = pow(max(-d, 0.0), mix(9.0, 2.4, splay));
++            float directional = clamp(primary + 0.78 * opposite, 0.0, 1.0);
++            vec3 reflected = sampleBlurred(uv + outward * invFullSize * (5.0 * monitorScale)).rgb;
 +            float reflectedLight = max(reflected.r, max(reflected.g, reflected.b));
-+            float light = clamp(0.18 + 0.84 * primary + 0.64 * opposite + 0.16 * reflectedLight, 0.0, 1.0);
++            float light = clamp(directional + 0.12 * reflectedLight * (0.15 + 0.85 * directional), 0.0, 1.0);
 +            color = mix(color, vec3(1.0, 0.99, 0.97), line * light * bevelStrength);
 +        }
 +    }
@@ -616,7 +637,7 @@ index 66ce430..b9f688a 100644
      // ========================================
      // BEVEL — thin lit line hugging the edge, brightest on the side facing the light
      // ========================================
-@@ -722,6 +842,8 @@ void main() {
+@@ -722,6 +863,8 @@ void main() {
          color *= 1.0 - shadow;
      }
  
@@ -625,7 +646,7 @@ index 66ce430..b9f688a 100644
  #ifdef HYPRGLASS_FEATURE_FOCUS_LIGHT
      // ========================================
      // FOCUS LIGHT — the active window's edge lit all the way round: a bright
-@@ -914,16 +1036,18 @@ void main() {
+@@ -914,16 +1057,18 @@ void main() {
          // an outside texel has best.x == 0: its own squared distance to "outside" is nothing
          float signedPx = best.x > 0.0 ? -(sqrt(best.x) - 0.5) * texelPx
                                        :  (sqrt(best.y) - 0.5) * texelPx;
@@ -648,7 +669,7 @@ index 66ce430..b9f688a 100644
      {"contoursmooth.frag", R"GLSL(
  #version 300 es
  precision highp float;
-@@ -935,6 +1059,8 @@ uniform vec2 fieldSize;
+@@ -935,6 +1080,8 @@ uniform vec2 fieldSize;
  uniform vec2 direction;
  uniform int radius;           // taps each side
  uniform float negHalfInvSigmaSq;
@@ -657,7 +678,7 @@ index 66ce430..b9f688a 100644
  
  layout(location = 0) out vec4 fragColor;
  
-@@ -942,19 +1068,71 @@ void main() {
+@@ -942,19 +1089,71 @@ void main() {
      ivec2 p = ivec2(gl_FragCoord.xy);
      ivec2 last = ivec2(fieldSize) - 1;
      ivec2 axis = ivec2(direction);
@@ -737,7 +758,7 @@ index 66ce430..b9f688a 100644
      {"contourfield.frag", R"GLSL(
  #version 300 es
  precision highp float;
-@@ -962,20 +1140,93 @@ precision highp int;
+@@ -962,20 +1161,93 @@ precision highp int;
  precision highp sampler2D;
  
  uniform sampler2D tex;
