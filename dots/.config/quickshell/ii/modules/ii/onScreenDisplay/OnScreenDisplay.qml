@@ -143,8 +143,11 @@ Scope {
             }
         }
         GlobalStates.osdVolumeOpen = true;
+        root._closingByTimeout = false;
         osdTimeout.restart();
     }
+
+    property bool _closingByTimeout: false
 
     Timer {
         id: osdTimeout
@@ -154,6 +157,7 @@ Scope {
         onTriggered: {
             if (osdLoader.item && (osdLoader.item.isHovered || osdLoader.item.isDragging))
                 return;
+            root._closingByTimeout = true;
             GlobalStates.osdVolumeOpen = false;
             root.protectionMessage = "";
         }
@@ -369,7 +373,10 @@ Scope {
     Timer {
         id: osdCloseTimer
         interval: Math.round(300 * Appearance.animMultiplier) + 50
-        onTriggered: root.osdWindowAlive = false
+        onTriggered: {
+            root._closingByTimeout = false;
+            root.osdWindowAlive = false;
+        }
     }
 
     Connections {
@@ -377,11 +384,19 @@ Scope {
         function onOsdVolumeOpenChanged() {
             if (GlobalStates.osdVolumeOpen) {
                 osdCloseTimer.stop();
+                root._closingByTimeout = false;
                 root.osdWindowAlive = true;
             } else {
                 osdCloseTimer.restart();
             }
         }
+    }
+
+    Binding {
+        target: GlobalStates
+        property: "osdInteractiveActive"
+        value: osdLoader.active
+        restoreMode: Binding.RestoreBindingOrValue
     }
 
     Loader {
@@ -575,6 +590,10 @@ Scope {
                 if (isHovered) {
                     osdTimeout.stop();
                     osdHoverGraceTimer.stop();
+                    if (!GlobalStates.osdVolumeOpen && root._closingByTimeout && osdRoot.openedProgress > 0.1) {
+                        root._closingByTimeout = false;
+                        GlobalStates.osdVolumeOpen = true;
+                    }
                 } else {
                     osdHoverGraceTimer.restart();
                 }

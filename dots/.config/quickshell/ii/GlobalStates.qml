@@ -398,6 +398,9 @@ Singleton {
     property var islandWindow: null
     property bool osdBrightnessOpen: false
     property bool osdVolumeOpen: false
+    // True while the interactive Android-style OSD window is active, so bar/corner
+    // scroll areas do not dismiss it when the pointer moves toward the OSD.
+    property bool osdInteractiveActive: false
     property bool oskOpen: false
     property bool overlayOpen: false
     property bool overviewOpen: false

@@ -162,7 +162,7 @@ Item {
         implicitHeight: Appearance.sizes.baseBarHeight
         onScrollDown: if (Config.options.bar.enableBrightnessScroll) Brightness.decreaseBrightness()
         onScrollUp:   if (Config.options.bar.enableBrightnessScroll) Brightness.increaseBrightness()
-        onMovedAway:  GlobalStates.osdBrightnessOpen = false
+        onMovedAway:  if (Config.options.bar.enableBrightnessScroll) GlobalStates.osdBrightnessOpen = false
         onPressed: event => { if (event.button === Qt.LeftButton && Config.options.bar.sidebarClickOpen) GlobalStates.toggleLeftSidebar(root.screen?.name); }
 
         ScrollHint {
@@ -181,7 +181,7 @@ Item {
         implicitHeight: Appearance.sizes.baseBarHeight
         onScrollDown: if (Config.options.bar.enableVolumeScroll) Audio.decrementVolume()
         onScrollUp:   if (Config.options.bar.enableVolumeScroll) Audio.incrementVolume()
-        onMovedAway:  GlobalStates.osdVolumeOpen = false
+        onMovedAway:  if (Config.options.bar.enableVolumeScroll && !GlobalStates.osdInteractiveActive) GlobalStates.osdVolumeOpen = false
         onPressed: event => { if (event.button === Qt.LeftButton && Config.options.bar.sidebarClickOpen) GlobalStates.toggleRightSidebar(root.screen?.name); }
 
         ScrollHint {

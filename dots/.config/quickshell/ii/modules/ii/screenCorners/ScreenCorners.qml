@@ -148,7 +148,7 @@ Scope {
                         return;
                     if (cornerPanelWindow.isLeft)
                         GlobalStates.osdBrightnessOpen = false;
-                    else
+                    else if (!GlobalStates.osdInteractiveActive)
                         GlobalStates.osdVolumeOpen = false;
                 }
 
