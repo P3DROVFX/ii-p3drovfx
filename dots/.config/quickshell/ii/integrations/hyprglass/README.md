@@ -1,12 +1,17 @@
 # Liquid Glass do ii (motor calibrado pelo Figma)
 
-**Settings → Windows → Transparency & Blur → Liquid Glass** controla o plugin [Hyprglass](https://github.com/hyprnux/hyprglass) com o patch óptico do `ii` (`0.11.0-ii.5`):
+**Settings → Windows → Transparency & Blur → Liquid Glass** controla o plugin [Hyprglass](https://github.com/hyprnux/hyprglass) com o patch óptico do `ii`.
 
-- **Build local com 1 clique:** `scripts/hyprglass/build-hyprglass-plugin.sh` clona a revisão pinada (`7fc328064c63d9fbaaac8d8204eadf85dcdeae19`, v0.11.0), aplica `integrations/hyprglass/patches/0001-smooth-contour-lens.patch`, compila contra os headers do Hyprland local e instala em `~/.local/share/ii/hyprglass/` usando nomes versionados (nunca sobrescreve um `.so` carregado em memória).
+- **Build local com 1 clique:** `scripts/hyprglass/build-hyprglass-plugin.sh` escolhe a revisão upstream e o patch a partir da versão ativa do Hyprland. Compila com os headers locais correspondentes e instala em `~/.local/share/ii/hyprglass/` com nomes versionados.
 - **Segurança para quem já usa (ou não usa) Hyprglass:**
   - Sem o plugin instalado ou sem ativação explícita, o shell continua usando 100% o blur nativo do Hyprland sem erro nem sobrecarga.
   - Se o usuário já possui Hyprglass upstream (inclusive via `hyprpm`), o shell não sobrescreve a configuração dele automaticamente. Ao optar por **Compilar e trocar para ii** nas Configurações, o script descarrega a cópia anterior via `/proc/<pid>/maps` antes de carregar o binário do `ii`, detecta conflito com `hyprpm` e oferece botão para desabilitar a cópia upstream.
   - Se o Hyprland atualizar a ABI, o `--autoload` verifica o hash da ABI gravado em `meta.json` antes de carregar e cai de volta ao blur nativo até o usuário clicar em **Recompilar**.
+
+| Hyprland | Base upstream | Patch do ii |
+| --- | --- | --- |
+| 0.56.x | [Hyprglass v0.11.0](https://github.com/hyprnux/hyprglass/releases/tag/v0.11.0) | [Patch para 0.56](patches/0001-smooth-contour-lens.patch) |
+| 0.57.0–0.57.2 | [Hyprglass v1.2.0](https://github.com/hyprnux/hyprglass/releases/tag/v1.2.0) | [Patch para 0.57](patches/0001-smooth-contour-lens-hyprland-0.57.patch) |
 
 ## Óptica e controles
 

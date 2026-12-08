@@ -15,12 +15,14 @@ unset LD_LIBRARY_PATH LD_PRELOAD
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 II_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-PATCH_FILE="$II_ROOT/integrations/hyprglass/patches/0001-smooth-contour-lens.patch"
+PATCH_DIR="$II_ROOT/integrations/hyprglass/patches"
+PATCH_FILE="$PATCH_DIR/0001-smooth-contour-lens.patch"
 PANELS_LUA="$II_ROOT/integrations/hyprglass/panels.lua"
 
 UPSTREAM_REPO="https://github.com/hyprnux/hyprglass.git"
 UPSTREAM_COMMIT="7fc328064c63d9fbaaac8d8204eadf85dcdeae19"
 II_VERSION="0.11.0-ii.6"
+BUILD_COMPATIBILITY_ERROR=""
 
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/quickshell-ii/hyprglass-build"
 SRC_DIR="$CACHE_DIR/src"
@@ -60,6 +62,24 @@ try:
 except Exception:
     pass
 ' 2>/dev/null || true
+}
+
+select_build_profile() {
+    local version
+    version="$(running_hyprland_version)"
+    if [[ -z "$version" ]] && command -v pkg-config >/dev/null 2>&1; then
+        version="$(pkg-config --modversion hyprland 2>/dev/null || true)"
+        version="${version#v}"
+    fi
+    case "$version" in
+        ""|0.56|0.56.*) ;;
+        0.57.[012]|0.57.[012]-*)
+            UPSTREAM_COMMIT="56714382e7ee6a46826bc8586f6d68b662c60c8a"
+            PATCH_FILE="$PATCH_DIR/0001-smooth-contour-lens-hyprland-0.57.patch"
+            II_VERSION="1.2.0-ii.6"
+            ;;
+        *) BUILD_COMPATIBILITY_ERROR="Hyprland $version is unsupported by ii Hyprglass. Supported releases: 0.56.x and 0.57.0–0.57.2." ;;
+    esac
 }
 
 setup_pkg_config_path() {
@@ -156,6 +176,7 @@ distro_family() {
 
 resolve_hyprland_env
 setup_pkg_config_path
+select_build_profile
 DISTRO="$(distro_family)"
 
 dep_package() {
@@ -357,10 +378,15 @@ sys.exit(1)
 }
 
 emit_status_json() {
-    mapfile -t missing < <(missing_keys)
-    local labels_json="[]"
-    if (( ${#missing[@]} )); then
-        labels_json="$(python3 - "${missing[@]}" <<'PY'
+    local labels_json="[]" inst_cmd=""
+    if [[ -n "$BUILD_COMPATIBILITY_ERROR" ]]; then
+        # Settings uses missing to disable Build. No dependency install can fix an API mismatch.
+        labels_json="$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1:]))' "$BUILD_COMPATIBILITY_ERROR")"
+    else
+        mapfile -t missing < <(missing_keys)
+        if (( ${#missing[@]} )); then
+            inst_cmd="$(install_command "${missing[@]}")"
+            labels_json="$(python3 - "${missing[@]}" <<'PY'
 import json, sys
 labels = {
     "git": "Git",
@@ -375,9 +401,8 @@ labels = {
 print(json.dumps([labels.get(k, k) for k in sys.argv[1:]]))
 PY
 )"
+        fi
     fi
-    local inst_cmd
-    inst_cmd="$(install_command "${missing[@]}")"
     local hl_info
     hl_info="$(current_hyprland_info)"
     local hyprpm_conflict="false"
@@ -617,6 +642,15 @@ do_autoload() {
     sleep 0.25
     hyprctl reload >/dev/null 2>&1 || true
 }
+
+case "${1:-}" in
+    ""|--build-and-activate|--install-deps)
+        if [[ -n "$BUILD_COMPATIBILITY_ERROR" ]]; then
+            printf '%s\n' "$BUILD_COMPATIBILITY_ERROR" >&2
+            exit 2
+        fi
+        ;;
+esac
 
 case "${1:-}" in
     --status)

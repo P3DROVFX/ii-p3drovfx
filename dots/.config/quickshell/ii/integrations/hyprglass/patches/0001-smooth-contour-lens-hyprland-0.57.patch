@@ -1,0 +1,816 @@
+diff --git a/src/Contour.cpp b/src/Contour.cpp
+index 39431f3..89cdba8 100644
+--- a/src/Contour.cpp
++++ b/src/Contour.cpp
+@@ -238,7 +238,7 @@ bool CField::build(Render::CRenderContext& ctx, const SBuildKey& key, const SP<R
+         });
+     }
+ 
+-    // 4-5. round the creases where distances from two edges meet
++    // 4-5. round the creases where distances from two edges meet, and scan local card chords
+     {
+         const auto& uniforms = programs->smoothUniforms;
+         const auto  common = [&] {
+@@ -246,6 +246,8 @@ bool CField::build(Render::CRenderContext& ctx, const SBuildKey& key, const SP<R
+             glUniform2f(uniforms.fieldSize, fieldWidth, fieldHeight);
+             glUniform1i(uniforms.radius, plan.smoothRadius);
+             glUniform1f(uniforms.negHalfInvSigmaSq, plan.smoothNegHalfInvSigmaSq);
++            glUniform1i(uniforms.chordMaxTexels, plan.chordMaxTexels);
++            glUniform1f(uniforms.texelPx, divisor);
+         };
+         pass(programs->smooth, second, first, [&] {
+             common();
+@@ -257,11 +259,15 @@ bool CField::build(Render::CRenderContext& ctx, const SBuildKey& key, const SP<R
+         });
+     }
+ 
+-    // 6. the field the glass shader reads: distance and gradient
++    // 6. the field the glass shader reads: distance, stadium-radial outward direction and local half-span
+     {
+         const auto& uniforms = programs->packUniforms;
+         pass(programs->pack, m_field, first, [&] {
++            glActiveTexture(GL_TEXTURE1);
++            second->getTexture()->bind();
++            glActiveTexture(GL_TEXTURE0);
+             glUniform1i(uniforms.tex, 0);
++            glUniform1i(uniforms.chordXTex, 1);
+             glUniform2f(uniforms.fieldSize, fieldWidth, fieldHeight);
+             glUniform1f(uniforms.texelPx, divisor);
+         });
+diff --git a/src/Contour.hpp b/src/Contour.hpp
+index 449fdd2..28716d2 100644
+--- a/src/Contour.hpp
++++ b/src/Contour.hpp
+@@ -73,6 +73,7 @@ struct SPlan {
+     int   reachTexels = 0;
+     int   smoothRadius = 0;
+     float smoothNegHalfInvSigmaSq = 0.0f;
++    int   chordMaxTexels = 0;
+ 
+     [[nodiscard]] bool operator==(const SPlan&) const noexcept = default;
+ };
+@@ -109,10 +110,14 @@ struct SPlan {
+         plan.fieldHeight = static_cast<int>(height);
+         plan.reachTexels = reach;
+ 
+-        const float sigmaPx     = std::clamp(SMOOTH_SIGMA_PER_BEZEL * std::max(bezelPx, 0.0f), SMOOTH_SIGMA_MIN_PX, SMOOTH_SIGMA_MAX_PX);
++        // Broad refraction should not round off the visible contour.
++        const float smoothingWidthPx = std::clamp(bezelPx, 0.0f, 14.0f * monitorScale);
++        const float sigmaPx = std::clamp(SMOOTH_SIGMA_PER_BEZEL * smoothingWidthPx, SMOOTH_SIGMA_MIN_PX, SMOOTH_SIGMA_MAX_PX);
+         const float sigmaTexels = std::max(sigmaPx / static_cast<float>(divisor), SMOOTH_SIGMA_MIN_TEXELS);
+         plan.smoothRadius            = std::min(static_cast<int>(std::ceil(3.0f * sigmaTexels)), SMOOTH_MAX_RADIUS);
+         plan.smoothNegHalfInvSigmaSq = -0.5f / (sigmaTexels * sigmaTexels);
++        const float chordReachPx     = std::max(220.0f * (monitorScale > 0.0f ? monitorScale : 1.0f), plan.reachPx);
++        plan.chordMaxTexels          = std::clamp(static_cast<int>(std::ceil(chordReachPx / static_cast<float>(divisor))), 32, 128);
+         return plan;
+     }
+ 
+diff --git a/src/GlassDecoration.cpp b/src/GlassDecoration.cpp
+index 94759b8..88c9857 100644
+--- a/src/GlassDecoration.cpp
++++ b/src/GlassDecoration.cpp
+@@ -155,6 +155,50 @@ void CGlassDecoration::onActiveWindowChanged(const PHLWINDOW& activeWindow) {
+         damageFocusLight();
+ }
+ 
++static bool wildcardMatchLower(std::string_view pattern, std::string_view text) {
++    size_t p = 0, t = 0, star = std::string_view::npos, match = 0;
++    while (t < text.size()) {
++        if (p < pattern.size() && pattern[p] == text[t]) {
++            ++p;
++            ++t;
++        } else if (p < pattern.size() && pattern[p] == '*') {
++            star = p++;
++            match = t;
++        } else if (star != std::string_view::npos) {
++            p = star + 1;
++            t = ++match;
++        } else {
++            return false;
++        }
++    }
++    while (p < pattern.size() && pattern[p] == '*')
++        ++p;
++    return p == pattern.size();
++}
++
++static bool matchesIiWindowClasses(const PHLWINDOW& window) {
++    if (!window || !g_pGlobalState || g_pGlobalState->iiWindowClasses.empty())
++        return false;
++    auto toLower = [](const std::string& src) {
++        std::string out;
++        out.reserve(src.size());
++        for (unsigned char c : src)
++            out.push_back(static_cast<char>(std::tolower(c)));
++        return out;
++    };
++    const auto& metadata = window->metadata();
++    const std::string cls = toLower(metadata.appID());
++    const std::string initCls = toLower(metadata.initialAppID());
++    for (const auto& pat : g_pGlobalState->iiWindowClasses) {
++        if (pat.empty())
++            continue;
++        if ((!cls.empty() && wildcardMatchLower(pat, cls)) ||
++            (!initCls.empty() && wildcardMatchLower(pat, initCls)))
++            return true;
++    }
++    return false;
++}
++
+ CGlassDecoration::EEnabledResolution CGlassDecoration::resolveEnabled() const {
+     const auto& config = g_pGlobalState->config;
+     const bool globalEnabled = config.enabled && **config.enabled;
+@@ -172,10 +216,12 @@ CGlassDecoration::EEnabledResolution CGlassDecoration::resolveEnabled() const {
+                 return EEnabledResolution::Enabled;
+         }
+ 
++        const bool iiMatched = matchesIiWindowClasses(window);
++
+         // A global disable must pre-empt the opaque-skip check below: otherwise
+         // an opaque window with the plugin off entirely would still resolve to
+         // DisabledBecauseOpaque and inflate the opaque-skip counter in draw().
+-        if (!globalEnabled)
++        if (!globalEnabled && !iiMatched)
+             return EEnabledResolution::Disabled;
+ 
+         // Nothing behind an opaque window is visible, unless the window
+@@ -188,6 +234,9 @@ CGlassDecoration::EEnabledResolution CGlassDecoration::resolveEnabled() const {
+             if (selfSampleFor(ctx) <= 0.0f)
+                 return EEnabledResolution::DisabledBecauseOpaque;
+         }
++
++        if (iiMatched)
++            return EEnabledResolution::Enabled;
+     } catch (...) {}
+ 
+     return globalEnabled ? EEnabledResolution::Enabled : EEnabledResolution::Disabled;
+@@ -234,6 +283,10 @@ std::string CGlassDecoration::resolvePresetName() const {
+             }
+         }
+ 
++        if (matchesIiWindowClasses(window) &&
++            g_pGlobalState->customPresets.find("ii_liquid_window") != g_pGlobalState->customPresets.end())
++            return "ii_liquid_window";
++
+         const auto& config = g_pGlobalState->config;
+         const auto preset = readStringConfig(config.defaultPreset);
+         if (!preset.empty())
+@@ -464,7 +517,11 @@ bool CGlassDecoration::wantsBackgroundResample(Render::CRenderContext& ctx, PHLM
+     const std::string preset              = resolvePresetName();
+     const SResolveContext resolveContext  = {preset, isDark, config, g_pGlobalState->customPresets};
+     const float blurStrength              = resolvePresetFloat(resolveContext, &SPresetValues::blurStrength, &SOverridableConfig::blurStrength);
+-    const int   downscale                 = blurStrength >= GlassRenderer::BLUR_DOWNSCALE_THRESHOLD ? GlassRenderer::BLUR_DOWNSCALE_MAX : 1;
++    const int blurIterations = std::clamp(static_cast<int>(resolvePresetInt(resolveContext, &SPresetValues::blurIterations, &SOverridableConfig::blurIterations)), 1, 5);
++    if (std::abs(blurStrength - m_lastBlurStrength) > 0.001f || blurIterations != m_lastBlurIterations)
++        return true;
++
++    const int downscale = blurStrength >= GlassRenderer::BLUR_DOWNSCALE_THRESHOLD ? GlassRenderer::BLUR_DOWNSCALE_MAX : 1;
+ 
+     const auto required = GlassRenderer::sampleMapFor(windowBox, source->m_size, downscale);
+ 
+@@ -586,7 +643,8 @@ void CGlassDecoration::renderPass(Render::CRenderContext& ctx, PHLMONITOR monito
+                                                m_sampleMap, m_lastSelfSample, cornerRadius, roundingPower);
+ 
+             float blurRadius     = blurStrength * 12.0f / downscale;
+-            int blurIterations   = std::clamp(static_cast<int>(resolvePresetInt(resolveContext, &SPresetValues::blurIterations, &SOverridableConfig::blurIterations)), 1, 5);
++            const int configuredBlurIterations = std::clamp(static_cast<int>(resolvePresetInt(resolveContext, &SPresetValues::blurIterations, &SOverridableConfig::blurIterations)), 1, 5);
++            int blurIterations = configuredBlurIterations;
+ 
+             if (resolveContext.config.blurFold && **resolveContext.config.blurFold) {
+                 const GlassRenderer::SFoldedBlur folded = GlassRenderer::foldBlurPasses(blurRadius, blurIterations);
+@@ -602,6 +660,8 @@ void CGlassDecoration::renderPass(Render::CRenderContext& ctx, PHLMONITOR monito
+             m_cachedFromSnapshot    = xray;
+             m_lastSceneGeneration   = g_pGlobalState->getSceneGeneration(monitor);
+             m_lastGenerationMonitor = monitorId;
++            m_lastBlurStrength      = blurStrength;
++            m_lastBlurIterations    = configuredBlurIterations;
+             m_backgroundDirty       = false;
+             Diagnostics::recordWindowCacheMiss(monitorId);
+         } else if (m_hasCachedSample && (!xray || m_cachedFromSnapshot)) {
+diff --git a/src/GlassDecoration.hpp b/src/GlassDecoration.hpp
+index c03c1b7..317e7e4 100644
+--- a/src/GlassDecoration.hpp
++++ b/src/GlassDecoration.hpp
+@@ -100,6 +100,8 @@ class CGlassDecoration : public IHyprWindowDecoration {
+     // closes that gap.
+     uint64_t  m_lastSceneGeneration   = 0;
+     MONITORID m_lastGenerationMonitor = 0;
++    float     m_lastBlurStrength      = -1.0f;
++    int       m_lastBlurIterations    = -1;
+ 
+     // Whether we currently hold the noblur window property on our window.
+     // Glass replaces Hyprland's blur, and Hyprland's cached-blur optimization
+diff --git a/src/GlassLayerSurface.cpp b/src/GlassLayerSurface.cpp
+index 9f2f9dc..cee96c3 100644
+--- a/src/GlassLayerSurface.cpp
++++ b/src/GlassLayerSurface.cpp
+@@ -410,13 +410,20 @@ bool CGlassLayerSurface::wantsBackgroundResample(PHLMONITOR monitor, const CBox&
+     // region mode: the cached texture is still region-shrunk.
+     const bool regionBoxChanged = sampleRegionBox(monitor, layerBox) != m_cachedRegionSampleBox;
+ 
++    const std::string preset = resolvePresetName();
++    const SResolveContext resolveContext = {preset, resolveThemeIsDark(), config, g_pGlobalState->customPresets};
++    const float blurStrength = resolvePresetFloat(resolveContext, &SPresetValues::blurStrength, &SOverridableConfig::blurStrength);
++    const int blurIterations = std::clamp(static_cast<int>(resolvePresetInt(resolveContext, &SPresetValues::blurIterations, &SOverridableConfig::blurIterations)), 1, 5);
++    const bool blurParamsChanged = std::abs(blurStrength - m_lastBlurStrength) > 0.001f ||
++                                   blurIterations != m_lastBlurIterations;
++
+     // a popup's move bumps no scene generation (see damageIfMoved())
+     const bool popupMoved = m_target == ETarget::POPUP && m_sampledPixelBox != layerBox;
+ 
+     return !m_hasCachedSample ||
+            g_pGlobalState->getSceneGeneration(monitor) != m_lastSceneGeneration ||
+            isAnimating || m_backgroundDirty || forceLive || regionBoxChanged || popupMoved ||
+-           xray != m_cachedFromSnapshot;
++           xray != m_cachedFromSnapshot || blurParamsChanged;
+ }
+ 
+ void CGlassLayerSurface::sampleAndRedirect(Render::CRenderContext& ctx, PHLMONITOR monitor, float alpha, bool xray) {
+@@ -500,7 +507,8 @@ void CGlassLayerSurface::sampleAndRedirect(Render::CRenderContext& ctx, PHLMONIT
+         m_sampledPixelBox       = *layerBox;
+ 
+         float blurRadius     = blurStrength * 12.0f / downscale;
+-        int blurIterations   = std::clamp(static_cast<int>(resolvePresetInt(resolveContext, &SPresetValues::blurIterations, &SOverridableConfig::blurIterations)), 1, 5);
++        const int configuredBlurIterations = std::clamp(static_cast<int>(resolvePresetInt(resolveContext, &SPresetValues::blurIterations, &SOverridableConfig::blurIterations)), 1, 5);
++        int blurIterations = configuredBlurIterations;
+ 
+         if (resolveContext.config.blurFold && **resolveContext.config.blurFold) {
+             const GlassRenderer::SFoldedBlur folded = GlassRenderer::foldBlurPasses(blurRadius, blurIterations);
+@@ -513,6 +521,8 @@ void CGlassLayerSurface::sampleAndRedirect(Render::CRenderContext& ctx, PHLMONIT
+         m_hasCachedSample      = true;
+         m_cachedFromSnapshot   = xray;
+         m_lastSceneGeneration  = currentGeneration;
++        m_lastBlurStrength     = blurStrength;
++        m_lastBlurIterations   = configuredBlurIterations;
+         m_backgroundDirty      = false;
+     } else {
+         // background unchanged, reuse cached blur — skip 7 GPU operations
+diff --git a/src/GlassLayerSurface.hpp b/src/GlassLayerSurface.hpp
+index 0c20cad..416520a 100644
+--- a/src/GlassLayerSurface.hpp
++++ b/src/GlassLayerSurface.hpp
+@@ -145,6 +145,8 @@ class CGlassLayerSurface {
+     // Scene generation at last blur — skip re-sampling when only the layer
+     // surface content changed (e.g. clock tick) but the background didn't.
+     uint64_t     m_lastSceneGeneration = 0;
++    float        m_lastBlurStrength    = -1.0f;
++    int          m_lastBlurIterations  = -1;
+ 
+     // Transformed blur region computed by sampleAndRedirect() this frame
+     // (PROTOCOL_REGION only, empty otherwise), reused by compositeAndRestore()'s
+diff --git a/src/Globals.hpp b/src/Globals.hpp
+index 7bea61b..980b7de 100644
+--- a/src/Globals.hpp
++++ b/src/Globals.hpp
+@@ -40,6 +40,9 @@ struct SGlobalState {
+     // User-defined presets (populated by hyprglass.preset() calls, swapped in on config.reloaded)
+     std::unordered_map<std::string, SCustomPreset> customPresets;
+ 
++    // Runtime opt-in window class patterns (lowercase, optional '*' wildcard) managed by ii.
++    std::vector<std::string> iiWindowClasses;
++
+     // Shared blur temp framebuffer (reused across all decorations since they render sequentially)
+     SP<Render::IFramebuffer> blurTempFramebuffer;
+ 
+diff --git a/src/PluginConfig.cpp b/src/PluginConfig.cpp
+index b99e64f..db1c2a2 100644
+--- a/src/PluginConfig.cpp
++++ b/src/PluginConfig.cpp
+@@ -1,9 +1,11 @@
+ #include "PluginConfig.hpp"
+ #include "BuiltInPresets.hpp"
++#include "GlassDecoration.hpp"
+ #include "Globals.hpp"
+ 
+ #include <algorithm>
+ #include <array>
++#include <cctype>
+ #include <cmath>
+ #include <span>
+ #include <hyprland/src/config/ConfigManager.hpp>
+@@ -231,6 +233,41 @@ void registerConfig(HANDLE handle) {
+ 
+     // Lua callbacks for custom presets, layers and config.
+     HyprlandAPI::addLuaFunction(handle, "hyprglass", "preset", handleLuaPreset);
++    HyprlandAPI::addLuaFunction(handle, "hyprglass", "ii_contour_lens", [](lua_State* L) -> int {
++        lua_pushboolean(L, true);
++        return 1;
++    });
++    HyprlandAPI::addLuaFunction(handle, "hyprglass", "ii_window_classes", [](lua_State* L) -> int {
++        if (!g_pGlobalState)
++            return 0;
++        if (lua_gettop(L) < 1 || !lua_istable(L, 1))
++            return luaL_error(L, "hyprglass.ii_window_classes: expected a table of window class strings");
++
++        std::vector<std::string> next;
++        const size_t n = static_cast<size_t>(lua_rawlen(L, 1));
++        next.reserve(n);
++        for (size_t i = 1; i <= n; ++i) {
++            lua_rawgeti(L, 1, static_cast<int>(i));
++            if (lua_isstring(L, -1)) {
++                size_t len = 0;
++                const char* raw = lua_tolstring(L, -1, &len);
++                std::string lowered;
++                lowered.reserve(len);
++                for (size_t j = 0; j < len; ++j)
++                    lowered.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(raw[j]))));
++                if (!lowered.empty() && std::find(next.begin(), next.end(), lowered) == next.end())
++                    next.push_back(std::move(lowered));
++            }
++            lua_pop(L, 1);
++        }
++
++        g_pGlobalState->iiWindowClasses = std::move(next);
++        for (const auto& dec : g_pGlobalState->decorations) {
++            if (auto* d = dec.get())
++                d->damageEntire();
++        }
++        return 0;
++    });
+     HyprlandAPI::addLuaFunction(handle, "hyprglass", "layer", handleLuaLayer);
+     HyprlandAPI::addLuaFunction(handle, "hyprglass", "config", handleLuaConfig);
+ }
+diff --git a/src/ShaderManager.cpp b/src/ShaderManager.cpp
+index 68ed282..dbc3b04 100644
+--- a/src/ShaderManager.cpp
++++ b/src/ShaderManager.cpp
+@@ -152,9 +152,12 @@ bool CShaderManager::compileContourPrograms() {
+     smooth.direction         = locate(m_contour.smooth, "direction");
+     smooth.radius            = locate(m_contour.smooth, "radius");
+     smooth.negHalfInvSigmaSq = locate(m_contour.smooth, "negHalfInvSigmaSq");
++    smooth.chordMaxTexels    = locate(m_contour.smooth, "chordMaxTexels");
++    smooth.texelPx           = locate(m_contour.smooth, "texelPx");
+ 
+     auto& pack     = m_contour.packUniforms;
+     pack.tex       = locate(m_contour.pack, "tex");
++    pack.chordXTex = locate(m_contour.pack, "chordXTex");
+     pack.fieldSize = locate(m_contour.pack, "fieldSize");
+     pack.texelPx   = locate(m_contour.pack, "texelPx");
+ 
+diff --git a/src/ShaderManager.hpp b/src/ShaderManager.hpp
+index 4f22892..83237df 100644
+--- a/src/ShaderManager.hpp
++++ b/src/ShaderManager.hpp
+@@ -105,10 +105,10 @@ struct SContourPrograms {
+         GLint tex = -1, fieldSize = -1, direction = -1, reachTexels = -1, resolveSigned = -1, texelPx = -1, reachPx = -1;
+     } edtUniforms;
+     struct {
+-        GLint tex = -1, fieldSize = -1, direction = -1, radius = -1, negHalfInvSigmaSq = -1;
++        GLint tex = -1, fieldSize = -1, direction = -1, radius = -1, negHalfInvSigmaSq = -1, chordMaxTexels = -1, texelPx = -1;
+     } smoothUniforms;
+     struct {
+-        GLint tex = -1, fieldSize = -1, texelPx = -1;
++        GLint tex = -1, chordXTex = -1, fieldSize = -1, texelPx = -1;
+     } packUniforms;
+ };
+ 
+diff --git a/src/Shaders.hpp b/src/Shaders.hpp
+index 66ce430..01215b2 100644
+--- a/src/Shaders.hpp
++++ b/src/Shaders.hpp
+@@ -435,7 +435,13 @@ void main() {
+     // The field is smoothed, so it has no corner seam to avoid. Its reach is the end of the
+     // data: the window takes the effects to zero before it, rather than cutting them off.
+     float bevelSdf = cornerSdf;
++    // Widen the optical profile without stretching the stock rim lighting.
++#ifdef HYPRGLASS_FEATURE_LENS_EDGE
++    float lightingWidthPx = max(min(bezelWidthPx, 14.0 * monitorScale), 1e-4);
++    float edgeProximity = min(exp(bevelSdf / lightingWidthPx), 1.0) *
++#else
+     float edgeProximity = min(exp(bevelSdf * invBezelWidthPx), 1.0) *
++#endif
+                           (1.0 - smoothstep(0.5 * contourReachPx, contourReachPx, -bevelSdf));
+     vec2 inwardDir = -contourOutward;
+ #else
+@@ -445,48 +451,78 @@ void main() {
+     vec2 posPx = (glassUV - 0.5) * glassBoxSizePx; // pixel-space position for the edge-flow direction below
+ #endif
+ 
+-#ifdef HYPRGLASS_FEATURE_LENS_EDGE
++#if defined(HYPRGLASS_FEATURE_LENS_EDGE) && defined(HYPRGLASS_FEATURE_CONTOUR)
++    // Figma-style convex lens refraction: pulls background samples inward toward
++    // each card's stadium centerline/center with a smooth cubic edge profile.
++    // contourSample.a holds the card's exact local half-span (from Contour.cpp).
++    vec2 offsetG = vec2(0.0);
++    float lensDispScale = 0.0;
++    float maxSafeSpanPx = min(150.0 * monitorScale, max(contourReachPx * 0.88, 8.0 * monitorScale));
++    float localSpanPx = clamp(contourSample.a, 8.0 * monitorScale, maxSafeSpanPx);
++    float depthPx = max(-bevelSdf, 0.0);
++    float depthParam = clamp(refractionSpread, 0.0, 1.0);
++    float reachPx = max(mix(0.10, 0.92, depthParam) * localSpanPx, 1e-4);
++    float depthGate = smoothstep(0.0, 0.10, depthParam);
++    if (depthPx < reachPx && contourGradLen > 0.05 && refractionStrength > 0.001 && depthGate > 0.001) {
++        float u = 1.0 - clamp(depthPx / reachPx, 0.0, 1.0);
++        float profile = u * u * u;
++        float normalWeight = smoothstep(0.05, 0.45, contourGradLen);
++        float maxBendPx = (0.22 * refractionStrength) * localSpanPx * depthGate;
++        float bendPx = maxBendPx * profile * normalWeight;
++        offsetG = inwardDir * (bendPx * invFullSize);
++        lensDispScale = 0.070 * clamp(chromaticAberration, 0.0, 1.0);
++    }
++    vec2 offsetR = offsetG * (1.0 + lensDispScale);
++    vec2 offsetB = offsetG * (1.0 - lensDispScale);
++#elif defined(HYPRGLASS_FEATURE_LENS_EDGE)
+     // ========================================
+-    // LENS EDGE REFRACTION (see lensBendPx). Replaces the soft edge refraction
+-    // below: refraction_flow and refraction_spread do not apply. Each channel has
+-    // its own refractive index, so the rainbow shows only where the rim is steep.
++    // FIGMA-STYLE WINDOW LENS REFRACTION
++    // Analytical stadium-radial convex bezel for xdg-toplevel windows (Settings,
++    // shell apps, and user-whitelisted apps like Zen, Kitty, VS Code).
+     // ========================================
+-    float rimDepthPx = max(-bevelSdf, 0.0);
+-    bool  inRim      = rimDepthPx < bezelWidthPx;
+-    vec2  offsetR    = vec2(0.0);
+-    vec2  offsetG    = vec2(0.0);
+-    vec2  offsetB    = vec2(0.0);
++    vec2  halfBox       = max(glassBoxSizePx * 0.5, vec2(1.0));
++    float maxWinSpanPx  = clamp(max(bezelWidthPx, 16.0 * monitorScale), 16.0 * monitorScale, 150.0 * monitorScale);
++    float localSpanPx   = clamp(min(min(halfBox.x, halfBox.y), maxWinSpanPx), 8.0 * monitorScale, 150.0 * monitorScale);
++    float depthPx       = max(-bevelSdf, 0.0);
++    float depthParam    = clamp(refractionSpread, 0.0, 1.0);
++    float reachPx       = max(mix(0.10, 0.92, depthParam) * localSpanPx, 1e-4);
++    float depthGate     = smoothstep(0.0, 0.10, depthParam);
++    float rimDepthPx    = depthPx;
++    bool  inRim         = depthPx < reachPx;
++    vec2  offsetG       = vec2(0.0);
++    float lensDispScale = 0.0;
+     vec2  lensInward    = inwardDir;
+-    vec2  lensNormal    = vec2(0.0, 1.0); // (inward, up)
+-    float lensSurfacePx = 0.0;            // glass height over the backdrop here
++    vec2  lensNormal    = vec2(0.0, 1.0);
++    float lensSurfacePx = 0.0;
+     float lensCornerWeight = 1.0;
+-    if (inRim) {
+-        float u    = 1.0 - rimDepthPx / bezelWidthPx; // 1 at the edge, 0 at the rim's inner side
+-        float rise = sqrt(max(1.0 - u * u, 0.0));
+-        lensSurfacePx = lensHeightPx * rise;
+-        lensNormal    = normalize(vec2(-u / bezelWidthPx, rise / max(lensHeightPx, 1e-3)));
+-
+-#ifdef HYPRGLASS_FEATURE_CONTOUR
+-        lensInward = inwardDir;
+-#else
+-        vec2 grad = vec2(lensEdgeSDF(uv + vec2(invFullSize.x, 0.0)) - bevelSdf,
+-                         lensEdgeSDF(uv + vec2(0.0, invFullSize.y)) - bevelSdf);
+-        float gradLen = length(grad);
+-        if (gradLen > 1e-4) lensInward = -grad / gradLen;
+ 
+-        lensCornerWeight = lensCornerFade(uv, bezelWidthPx);
+-#endif
+-        float gain   = refractionStrength / LENS_REFERENCE_STRENGTH * lensCornerWeight;
+-        vec2  inwardStep = lensInward * invFullSize;
+-        offsetG = inwardStep * lensBendPx(lensNormal, lensSurfacePx, LENS_IOR, gain, bezelWidthPx);
+-        offsetR = offsetG;
+-        offsetB = offsetG;
+-        if (chromaticAberration > 0.001) {
+-            float spread = chromaticAberration * LENS_DISPERSION;
+-            offsetR = inwardStep * lensBendPx(lensNormal, lensSurfacePx, max(LENS_IOR - spread, 1.0), gain, bezelWidthPx);
+-            offsetB = inwardStep * lensBendPx(lensNormal, lensSurfacePx, LENS_IOR + spread, gain, bezelWidthPx);
+-        }
++    if (inRim && refractionStrength > 0.001 && depthGate > 0.001) {
++        float aspectTol = 6.0 * monitorScale;
++        float spineX    = max(halfBox.x - halfBox.y - aspectTol, 0.0);
++        float spineY    = max(halfBox.y - halfBox.x - aspectTol, 0.0);
++        vec2  fromSpine = vec2(
++            sign(posPx.x) * max(abs(posPx.x) - spineX, 0.0),
++            sign(posPx.y) * max(abs(posPx.y) - spineY, 0.0)
++        );
++        float spineLen  = length(fromSpine);
++        vec2  winInward = spineLen > 1e-3 ? (-fromSpine / spineLen) : inwardDir;
++        lensInward = winInward;
++
++        float u          = 1.0 - clamp(depthPx / reachPx, 0.0, 1.0);
++        float profile    = u * u * u;
++        float normWeight = smoothstep(0.0, 4.0 * monitorScale, spineLen);
++        float maxBendPx  = (0.20 * refractionStrength) * localSpanPx * depthGate;
++        float bendPx     = maxBendPx * profile * normWeight;
++        offsetG          = winInward * (bendPx * invFullSize);
++        lensDispScale    = 0.070 * clamp(chromaticAberration, 0.0, 1.0);
++
++        float rise    = sqrt(max(1.0 - u * u, 0.0));
++        lensSurfacePx = lensHeightPx * rise;
++        lensNormal    = normalize(vec2(-u / max(reachPx, 1e-3), rise / max(lensHeightPx, 1e-3)));
++        lensCornerWeight = lensCornerFade(uv, reachPx);
+     }
++    vec2 offsetR = offsetG * (1.0 + lensDispScale);
++    vec2 offsetB = offsetG * (1.0 - lensDispScale);
+ #else
+     // ========================================
+     // EDGE REFRACTION
+@@ -554,16 +590,32 @@ void main() {
+     vec2 uvB = uv + offsetB + domeUV;
+ 
+ #ifdef HYPRGLASS_FEATURE_LENS_EDGE
+-    if (chromaticAberration > 0.001 && inRim) {
++    if (lensDispScale > 0.0005 && any(notEqual(offsetG, vec2(0.0)))) {
++        // 5-tap spectral prism dispersion: smooth warm-to-cool transition without
++        // separated 3-band RGB ghosting.
++        vec2 baseUV = uv + domeUV;
++        vec3 s0 = sampleBlurred(baseUV + offsetG * (1.0 + lensDispScale)).rgb;
++        vec3 s1 = sampleBlurred(baseUV + offsetG * (1.0 + 0.5 * lensDispScale)).rgb;
++        vec3 s2 = sampleBlurred(baseUV + offsetG).rgb;
++        vec3 s3 = sampleBlurred(baseUV + offsetG * (1.0 - 0.5 * lensDispScale)).rgb;
++        vec3 s4 = sampleBlurred(baseUV + offsetG * (1.0 - lensDispScale)).rgb;
++        color = vec3(
++            0.50 * s0.r + 0.50 * s1.r,
++            0.35 * s1.g + 0.30 * s2.g + 0.35 * s3.g,
++            0.50 * s3.b + 0.50 * s4.b
++        );
++    } else {
++        color = sampleBlurred(uvG).rgb;
++    }
+ #else
+     if (chromaticAberration > 0.001 && edgeProximity > 0.01) {
+-#endif
+         color.r = sampleBlurred(uvR).r;
+         color.g = sampleBlurred(uvG).g;
+         color.b = sampleBlurred(uvB).b;
+     } else {
+         color = sampleBlurred(uvG).rgb;
+     }
++#endif
+ 
+ #ifdef HYPRGLASS_FEATURE_FROST
+     // Frosted glass (frost): the backdrop was blurred further above; it also gets
+@@ -606,7 +658,7 @@ void main() {
+     // ========================================
+     color = mix(color, tintColor, tintAlpha);
+ 
+-#ifdef HYPRGLASS_FEATURE_LENS_EDGE
++#if defined(HYPRGLASS_FEATURE_LENS_EDGE) && !defined(HYPRGLASS_FEATURE_CONTOUR)
+     // ========================================
+     // RIM REFLECTION — the rim mirrors what is around the glass, as much as
+     // Schlick's Fresnel term gives for its slope: strongest where it is steepest.
+@@ -641,6 +693,57 @@ void main() {
+     if (noiseStrength > 0.001)
+         color += (pixelHash(floor(uv * fullSize)) - 0.5) * noiseStrength * 0.1;
+ 
++#if defined(HYPRGLASS_FEATURE_LENS_EDGE) && defined(HYPRGLASS_FEATURE_CONTOUR)
++    if (hasMask && contourGradLen > 0.05 && abs(cornerSdf) <= max(bevelSize + 3.0, 5.0) * monitorScale) {
++        vec2 maskUV = uv * maskUVScale + maskUVOffset;
++        vec2 dx = vec2(invFullSize.x * maskUVScale.x, 0.0);
++        vec2 dy = vec2(0.0, invFullSize.y * maskUVScale.y);
++        float occSpan = max(maskCoverage, 0.04);
++        float selfOcc = clamp((surfacePixel.a - maskAlphaThreshold) / occSpan, 0.0, 1.0);
++        float occXp = clamp((texture(maskTex, clamp(maskUV + dx, 0.001, 0.999)).a - maskAlphaThreshold) / occSpan, 0.0, 1.0);
++        float occXm = clamp((texture(maskTex, clamp(maskUV - dx, 0.001, 0.999)).a - maskAlphaThreshold) / occSpan, 0.0, 1.0);
++        float occYp = clamp((texture(maskTex, clamp(maskUV + dy, 0.001, 0.999)).a - maskAlphaThreshold) / occSpan, 0.0, 1.0);
++        float occYm = clamp((texture(maskTex, clamp(maskUV - dy, 0.001, 0.999)).a - maskAlphaThreshold) / occSpan, 0.0, 1.0);
++        vec2 gradient = vec2(occXp - occXm, occYp - occYm);
++        float gradientLen = length(gradient);
++        vec2 outward = gradientLen > 0.02 ? -gradient / gradientLen : contourOutward;
++        vec2 normalStep = -outward * invFullSize * maskUVScale;
++
++        // An inner line from the real exterior silhouette only: flat 1.0 occupancy
++        // inside the panel keeps opaque child widgets/pills from carving holes or
++        // drawing fake inner rims.
++        float outsideOcc = clamp((texture(maskTex, clamp(maskUV - normalStep * (bevelSize * monitorScale), 0.001, 0.999)).a - maskAlphaThreshold) / occSpan, 0.0, 1.0);
++        float line = smoothstep(0.65, 0.98, selfOcc) *
++                     (1.0 - smoothstep(0.08, 0.85, outsideOcc));
++        if (line > 0.001) {
++            float facing = clamp(0.5 + 0.5 * dot(outward, lightDir(bevelAngle)), 0.0, 1.0);
++            float splay = clamp(specularStrength, 0.0, 1.0);
++            float primary = pow(facing, mix(9.0, 1.15, splay));
++            float opposite = pow(1.0 - facing, mix(13.0, 4.0, splay));
++            vec3 reflected = sampleBlurred(uv + outward * invFullSize * (6.0 * monitorScale)).rgb;
++            float reflectedLight = max(reflected.r, max(reflected.g, reflected.b));
++            float light = clamp(0.18 + 0.84 * primary + 0.64 * opposite + 0.16 * reflectedLight, 0.0, 1.0);
++            color = mix(color, vec3(1.0, 0.99, 0.97), line * light * bevelStrength);
++        }
++    }
++#elif defined(HYPRGLASS_FEATURE_LENS_EDGE)
++    if (bevelStrength > 0.001 && cornerSdf <= 0.5 && cornerSdf >= -4.0 * monitorScale) {
++        float sizePx = max(bevelSize * monitorScale, 1.0);
++        float line = smoothstep(-sizePx - 1.0, -0.5 * sizePx, cornerSdf) *
++                     (1.0 - smoothstep(-0.35 * sizePx, 0.35, cornerSdf));
++        if (line > 0.001) {
++            vec2 outward = sdfOutwardNormal(uv);
++            float facing = clamp(0.5 + 0.5 * dot(outward, lightDir(bevelAngle)), 0.0, 1.0);
++            float splay = clamp(specularStrength, 0.0, 1.0);
++            float primary = pow(facing, mix(9.0, 1.15, splay));
++            float opposite = pow(1.0 - facing, mix(13.0, 4.0, splay));
++            vec3 reflected = sampleBlurred(uv + outward * invFullSize * (6.0 * monitorScale)).rgb;
++            float reflectedLight = max(reflected.r, max(reflected.g, reflected.b));
++            float light = clamp(0.18 + 0.84 * primary + 0.64 * opposite + 0.16 * reflectedLight, 0.0, 1.0);
++            color = mix(color, vec3(1.0, 0.99, 0.97), line * light * bevelStrength);
++        }
++    }
++#else
+     // ========================================
+     // BEVEL — thin lit line hugging the edge, brightest on the side facing the light
+     // ========================================
+@@ -722,6 +825,8 @@ void main() {
+         color *= 1.0 - shadow;
+     }
+ 
++#endif
++
+ #ifdef HYPRGLASS_FEATURE_FOCUS_LIGHT
+     // ========================================
+     // FOCUS LIGHT — the active window's edge lit all the way round: a bright
+@@ -914,16 +1019,18 @@ void main() {
+         // an outside texel has best.x == 0: its own squared distance to "outside" is nothing
+         float signedPx = best.x > 0.0 ? -(sqrt(best.x) - 0.5) * texelPx
+                                       :  (sqrt(best.y) - 0.5) * texelPx;
+-        fragColor = vec4(clamp(signedPx, -reachPx, reachPx), 0.0, 0.0, 1.0);
++        float clampedSdf = clamp(signedPx, -reachPx, reachPx);
++        fragColor = vec4(clampedSdf, 0.0, 0.0, clampedSdf);
+     } else {
+         fragColor = vec4(best, 0.0, 1.0);
+     }
+ }
+ )GLSL"},
+ 
+-    // Passes 4 and 5: a Gaussian along one axis on the signed distance. The distance is linear
+-    // through the outline, so this leaves the outline where it is and only rounds the creases
+-    // where distances from two edges meet at a corner.
++    // Passes 4 and 5: Gaussian smoothing on the signed distance plus a boundary-stopped
++    // chord scan along each axis. Stopping at rawSdf >= 0 isolates adjacent widgets cleanly.
++    //   Pass X (direction.x > 0.5): outputs (smoothSdfX, dxCenterPx, halfWidthPx, rawSdf)
++    //   Pass Y (direction.y > 0.5): outputs (smoothSdfXY, dyCenterPx, halfHeightPx, maxHalfWidthPx)
+     {"contoursmooth.frag", R"GLSL(
+ #version 300 es
+ precision highp float;
+@@ -935,6 +1042,8 @@ uniform vec2 fieldSize;
+ uniform vec2 direction;
+ uniform int radius;           // taps each side
+ uniform float negHalfInvSigmaSq;
++uniform int chordMaxTexels;
++uniform float texelPx;
+ 
+ layout(location = 0) out vec4 fragColor;
+ 
+@@ -942,19 +1051,71 @@ void main() {
+     ivec2 p = ivec2(gl_FragCoord.xy);
+     ivec2 last = ivec2(fieldSize) - 1;
+     ivec2 axis = ivec2(direction);
+-    float sum = 0.0;
+-    float weights = 0.0;
+-    for (int k = -radius; k <= radius; k++) {
++    vec4 centre = texelFetch(tex, p, 0);
++
++    float sum = centre.r;
++    float weights = 1.0;
++    for (int k = 1; k <= radius; k++) {
+         float w = exp(float(k * k) * negHalfInvSigmaSq);
+-        sum += w * texelFetch(tex, clamp(p + axis * k, ivec2(0), last), 0).r;
+-        weights += w;
++        float vp = texelFetch(tex, clamp(p + axis * k, ivec2(0), last), 0).r;
++        float vn = texelFetch(tex, clamp(p - axis * k, ivec2(0), last), 0).r;
++        sum += w * (vp + vn);
++        weights += 2.0 * w;
++    }
++    float smoothSdf = sum / weights;
++
++    float dCenterPx = 0.0;
++    float halfExtentPx = 0.0;
++    float maxCrossHalf = centre.b;
++    if (centre.a < 0.0) {
++        float distPos = 0.5;
++        float distNeg = 0.5;
++        for (int k = 1; k <= chordMaxTexels; k++) {
++            ivec2 q = p + axis * k;
++            if (q.x < 0 || q.y < 0 || q.x > last.x || q.y > last.y) {
++                distPos = float(k) - 0.5;
++                break;
++            }
++            vec4 s = texelFetch(tex, q, 0);
++            if (s.a >= 0.0) {
++                float prevSdf = texelFetch(tex, q - axis, 0).a;
++                float frac = clamp(-prevSdf / max(s.a - prevSdf, 1e-4), 0.0, 1.0);
++                distPos = float(k - 1) + frac;
++                break;
++            }
++            maxCrossHalf = max(maxCrossHalf, s.b);
++            distPos = float(k) + 0.5;
++        }
++        for (int k = 1; k <= chordMaxTexels; k++) {
++            ivec2 q = p - axis * k;
++            if (q.x < 0 || q.y < 0 || q.x > last.x || q.y > last.y) {
++                distNeg = float(k) - 0.5;
++                break;
++            }
++            vec4 s = texelFetch(tex, q, 0);
++            if (s.a >= 0.0) {
++                float prevSdf = texelFetch(tex, q + axis, 0).a;
++                float frac = clamp(-prevSdf / max(s.a - prevSdf, 1e-4), 0.0, 1.0);
++                distNeg = float(k - 1) + frac;
++                break;
++            }
++            maxCrossHalf = max(maxCrossHalf, s.b);
++            distNeg = float(k) + 0.5;
++        }
++        dCenterPx = 0.5 * (distPos - distNeg) * texelPx;
++        halfExtentPx = 0.5 * (distPos + distNeg) * texelPx;
++    }
++
++    if (direction.x > 0.5) {
++        fragColor = vec4(smoothSdf, dCenterPx, halfExtentPx, centre.a);
++    } else {
++        fragColor = vec4(smoothSdf, dCenterPx, halfExtentPx, maxCrossHalf);
+     }
+-    fragColor = vec4(sum / weights, 0.0, 0.0, 1.0);
+ }
+ )GLSL"},
+ 
+-    // Pass 6: the field the glass shader reads. r: the signed distance, gb: its gradient
+-    // (outward, about unit length), so the shader needs one fetch for both.
++    // Pass 6: the field the glass shader reads.
++    // r: smoothed signed distance, gb: stadium-radial outward direction, a: local card half-span in px.
+     {"contourfield.frag", R"GLSL(
+ #version 300 es
+ precision highp float;
+@@ -962,20 +1123,87 @@ precision highp int;
+ precision highp sampler2D;
+ 
+ uniform sampler2D tex;
++uniform sampler2D chordXTex;
+ uniform vec2 fieldSize;
+ uniform float texelPx;
+ 
+ layout(location = 0) out vec4 fragColor;
+ 
++vec3 computeInside(ivec2 p, ivec2 last) {
++    vec4 passY = texelFetch(tex, p, 0);
++    vec4 passX = texelFetch(chordXTex, p, 0);
++
++    float dxCenter = passX.g;
++    float dyCenter = passY.g;
++    float hxFull = max(passY.a, passX.b);
++
++    // Linear X lookup on the card's horizontal centerline avoids any 1-texel seam across cx.
++    float fx = clamp(float(p.x) + dxCenter / texelPx, 0.0, float(last.x));
++    int x0 = int(floor(fx));
++    int x1 = min(x0 + 1, last.x);
++    float hyCenter = mix(texelFetch(tex, ivec2(x0, p.y), 0).b,
++                         texelFetch(tex, ivec2(x1, p.y), 0).b,
++                         fract(fx));
++    float hyFull = max(hyCenter, passY.b);
++
++    // Ignore sub-2-texel aspect jitter so squares stay perfectly radial with zero spine notch.
++    float aspectTol = 2.0 * texelPx;
++    float spineX = max(hxFull - hyFull - aspectTol, 0.0);
++    float spineY = max(hyFull - hxFull - aspectTol, 0.0);
++    vec2 toSpine = vec2(
++        sign(dxCenter) * max(abs(dxCenter) - spineX, 0.0),
++        sign(dyCenter) * max(abs(dyCenter) - spineY, 0.0)
++    );
++    float span = min(hxFull, hyFull);
++    float len = length(toSpine);
++    vec2 outward = len > 1e-3 ? (-toSpine / len) * smoothstep(0.0, 2.0 * texelPx, len) : vec2(0.0);
++    return vec3(outward, span);
++}
++
+ void main() {
+     ivec2 p = ivec2(gl_FragCoord.xy);
+     ivec2 last = ivec2(fieldSize) - 1;
+-    float centre = texelFetch(tex, p, 0).r;
+-    float left   = texelFetch(tex, clamp(p + ivec2(-1, 0), ivec2(0), last), 0).r;
+-    float right  = texelFetch(tex, clamp(p + ivec2(1, 0), ivec2(0), last), 0).r;
+-    float above  = texelFetch(tex, clamp(p + ivec2(0, -1), ivec2(0), last), 0).r;
+-    float below  = texelFetch(tex, clamp(p + ivec2(0, 1), ivec2(0), last), 0).r;
+-    fragColor = vec4(centre, vec2(right - left, below - above) / (2.0 * texelPx), 1.0);
++    vec4 passY = texelFetch(tex, p, 0);
++    vec4 passX = texelFetch(chordXTex, p, 0);
++    float smoothSdf = passY.r;
++
++    if (passX.a < 0.0) {
++        vec3 info = computeInside(p, last);
++        fragColor = vec4(smoothSdf, info.xy, info.z);
++        return;
++    }
++
++    // Borrow the nearest inside direction/span in the 1-texel exterior rim so
++    // hardware linear filtering across the card silhouette stays clean.
++    if (smoothSdf < 3.5 * texelPx) {
++        vec2 sumDir = vec2(0.0);
++        float maxSpan = 0.0;
++        float count = 0.0;
++        for (int dy = -1; dy <= 1; ++dy) {
++            for (int dx = -1; dx <= 1; ++dx) {
++                if (dx == 0 && dy == 0) continue;
++                ivec2 q = clamp(p + ivec2(dx, dy), ivec2(0), last);
++                if (texelFetch(chordXTex, q, 0).a < 0.0) {
++                    vec3 info = computeInside(q, last);
++                    sumDir += info.xy;
++                    maxSpan = max(maxSpan, info.z);
++                    count += 1.0;
++                }
++            }
++        }
++        if (count > 0.0) {
++            float dLen = length(sumDir);
++            vec2 dir = dLen > 1e-4 ? sumDir / dLen : vec2(0.0);
++            fragColor = vec4(smoothSdf, dir, maxSpan);
++            return;
++        }
++    }
++
++    float left  = texelFetch(tex, clamp(p + ivec2(-1, 0), ivec2(0), last), 0).r;
++    float right = texelFetch(tex, clamp(p + ivec2( 1, 0), ivec2(0), last), 0).r;
++    float above = texelFetch(tex, clamp(p + ivec2( 0,-1), ivec2(0), last), 0).r;
++    float below = texelFetch(tex, clamp(p + ivec2( 0, 1), ivec2(0), last), 0).r;
++    fragColor = vec4(smoothSdf, vec2(right - left, below - above) / (2.0 * texelPx), 0.0);
+ }
+ )GLSL"},
+ };
