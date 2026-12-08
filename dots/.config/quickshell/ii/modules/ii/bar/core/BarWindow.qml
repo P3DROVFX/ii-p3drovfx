@@ -169,6 +169,7 @@ Scope {
         // ── Hover delay trigger ───────────────────────────────────────────────
         property bool hoverTriggered: false
         readonly property int hoverDelay: Config?.options.bar.autoHide.hoverDelay ?? 0
+        readonly property bool sidebarKeepsBarVisible: GlobalStates.sidebarKeepsBarVisibleFor(root.screen?.name ?? "", root.isBottom ? "bottom" : "top")
 
         Timer {
             id: hoverOpenTimer
@@ -181,7 +182,7 @@ Scope {
             target: hoverRegion
             function onContainsMouseChanged() {
                 if (hoverRegion.containsMouse) {
-                    if (barRoot.hoverDelay <= 0 || barRoot.hiddenAmount < 1 || barRoot.superShow || GlobalStates.sidebarKeepsBarVisible) {
+                    if (barRoot.hoverDelay <= 0 || barRoot.hiddenAmount < 1 || barRoot.superShow || barRoot.sidebarKeepsBarVisible) {
                         barRoot.hoverTriggered = true;
                     } else {
                         hoverOpenTimer.restart();
@@ -194,7 +195,7 @@ Scope {
         }
 
         property bool superShow: false
-        property bool mustShow: hoverTriggered || superShow || GlobalStates.sidebarKeepsBarVisible || GlobalStates.editMode || GlobalStates.anyBarPopupOpen
+        property bool mustShow: hoverTriggered || superShow || sidebarKeepsBarVisible || GlobalStates.editMode || GlobalStates.anyBarPopupOpen
         // BarInteraction, not the stored flag: a touch-first family forces auto-hide off
         // without rewriting the preference the user has saved.
         property real hiddenAmount: (BarInteraction.autoHide && !mustShow) ? Appearance.sizes.barHeight : 0

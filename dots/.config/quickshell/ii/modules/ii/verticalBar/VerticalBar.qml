@@ -174,6 +174,7 @@ Scope {
                     // ── Hover delay trigger ───────────────────────────────────────
                     property bool hoverTriggered: false
                     readonly property int hoverDelay: Config.options.bar.autoHide.hoverDelay ?? 0
+                    readonly property bool sidebarKeepsBarVisible: GlobalStates.sidebarKeepsBarVisibleFor(barRoot.screen?.name ?? "", BarPlacement.bottom ? "right" : "left")
 
                     Timer {
                         id: hoverOpenTimer
@@ -186,7 +187,7 @@ Scope {
                         target: hoverRegion
                         function onContainsMouseChanged() {
                             if (hoverRegion.containsMouse) {
-                                if (barRoot.hoverDelay <= 0 || barRoot.hiddenAmount < 1 || barRoot.superShow || GlobalStates.sidebarKeepsBarVisible) {
+                                if (barRoot.hoverDelay <= 0 || barRoot.hiddenAmount < 1 || barRoot.superShow || barRoot.sidebarKeepsBarVisible) {
                                     barRoot.hoverTriggered = true;
                                 } else {
                                     hoverOpenTimer.restart();
@@ -199,7 +200,7 @@ Scope {
                     }
 
                     property bool superShow: false
-                    property bool mustShow: hoverTriggered || superShow || GlobalStates.sidebarKeepsBarVisible || GlobalStates.editMode || GlobalStates.anyBarPopupOpen
+                    property bool mustShow: hoverTriggered || superShow || sidebarKeepsBarVisible || GlobalStates.editMode || GlobalStates.anyBarPopupOpen
                     property real hiddenAmount: (Config.options.bar.autoHide.enable && !mustShow) ? Appearance.sizes.verticalBarWindowWidth : 0
                     Behavior on hiddenAmount {
                         animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(barRoot)

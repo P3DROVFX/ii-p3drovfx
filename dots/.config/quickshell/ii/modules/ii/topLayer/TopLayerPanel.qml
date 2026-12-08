@@ -231,8 +231,9 @@ PanelWindow {
 
     readonly property bool leftSidebarOpenOnMonitor: GlobalStates.sidebarLeftOpen && screen.name === GlobalStates.effectiveLeftMonitor
     readonly property bool rightSidebarOpenOnMonitor: GlobalStates.sidebarRightOpen && screen.name === GlobalStates.effectiveRightMonitor
-    readonly property bool sidebarKeepsBarVisibleOnMonitor: (topPanel.leftSidebarOpenOnMonitor && !GlobalStates.policiesOpenedByKeybind)
-        || (topPanel.rightSidebarOpenOnMonitor && !GlobalStates.dashboardOpenedByKeybind)
+    readonly property bool sidebarKeepsBarVisibleOnMonitor: GlobalStates.sidebarKeepsBarVisibleFor(
+        topPanel.screen?.name ?? "",
+        topPanel.barVertical ? (topPanel.barOnRight ? "right" : "left") : (topPanel.barBottom ? "bottom" : "top"))
     /// The "keep loaded" sidebars are built only once the panel queue has drained
     /// and any preset transition has settled. In connect mode this window also
     /// carries the bar, and building both sidebars during boot or a preset swap
@@ -462,6 +463,21 @@ PanelWindow {
         }
     }
 
+    // The window also receives input for the sidebars. Restrict bar hover
+    // to its own moving strip, even over empty areas of another panel.
+    component BarHoverArea: MouseArea {
+        id: barHoverArea
+        required property Item hitRegion
+
+        hoverEnabled: true
+        containmentMask: QtObject {
+            function contains(point: point): bool {
+                const region = barHoverArea.hitRegion;
+                return region.contains(region.mapFromItem(barHoverArea, point));
+            }
+        }
+    }
+
     // 2. Horizontal Bar Visual Layer
     Loader {
         id: horizontalBarLoader
@@ -543,9 +559,9 @@ PanelWindow {
                 property bool superShow: false
                 property bool mustShow: hoverTriggered || superShow || topPanel.sidebarKeepsBarVisibleOnMonitor
 
-                MouseArea {
+                BarHoverArea {
                     id: hoverRegion
-                    hoverEnabled: true
+                    hitRegion: hoverMaskRegion
                     anchors {
                         left: parent.left
                         right: parent.right
@@ -777,9 +793,9 @@ PanelWindow {
                 property bool superShow: false
                 property bool mustShow: hoverTriggered || superShow || topPanel.sidebarKeepsBarVisibleOnMonitor
 
-                MouseArea {
+                BarHoverArea {
                     id: hoverRegion
-                    hoverEnabled: true
+                    hitRegion: hoverMaskRegion
                     anchors.fill: parent
 
                     Item {
