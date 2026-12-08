@@ -593,7 +593,13 @@ PanelWindow {
         root.grabAnnotated(function (tempPath) {
             var esc = StringUtils.shellSingleQuoteEscape;
             var base = ScreenshotAction.imageSearchEngineBaseUrl;
-            var cmd = "url=$(curl -sF files[]=@'" + esc(tempPath) + "' https://uguu.se/upload | jq -r '.files[0].url'); [ -n " + '"$url"' + " ] && xdg-open '" + esc(base) + "'" + '"$url"' + "; rm -f '" + esc(tempPath) + "'";
+            var cmd;
+            if (base.includes("lens.google.com")) {
+                var lensScript = ScreenshotAction.lensSearchScriptPath;
+                cmd = "bash '" + esc(lensScript) + "' '" + esc(tempPath) + "' || notify-send -a 'Google Lens' 'Image search failed' 'Could not prepare the screenshot for Google Lens'; rm -f '" + esc(tempPath) + "'";
+            } else {
+                cmd = "url=$(curl -sS -F reqtype=fileupload -F time=1h -F 'fileToUpload=@" + esc(tempPath) + ";filename=image.png;type=image/png' '" + esc(ScreenshotAction.fileUploadApiEndpoint) + "'); [ -n " + '"$url"' + " ] && xdg-open '" + esc(base) + "'" + '"$url"' + "; rm -f '" + esc(tempPath) + "'";
+            }
             Quickshell.execDetached(["bash", "-c", cmd]);
             root.dismiss();
         });
