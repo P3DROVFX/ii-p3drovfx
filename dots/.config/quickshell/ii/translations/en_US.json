@@ -17425,5 +17425,22 @@
   "Custom app windows": "Custom app windows",
   "Add transparent app window classes (e.g. zen, kitty, code, or wildcards like zen*). Apps must have transparency enabled so the glass backdrop shows through.": "Add transparent app window classes (e.g. zen, kitty, code, or wildcards like zen*). Apps must have transparency enabled so the glass backdrop shows through.",
   "Window class (e.g. zen, kitty, code)": "Window class (e.g. zen, kitty, code)",
-  "Open windows (click to add)": "Open windows (click to add)"
+  "Open windows (click to add)": "Open windows (click to add)",
+  "FILE CONFLICT": "FILE CONFLICT",
+  "File already exists": "File already exists",
+  "Incoming": "Incoming",
+  "Existing": "Existing",
+  "Same size": "Same size",
+  "Incoming +%1": "Incoming +%1",
+  "Incoming -%1": "Incoming -%1",
+  "Same date": "Same date",
+  "Incoming is newer": "Incoming is newer",
+  "Existing is newer": "Existing is newer",
+  "INCOMING (SOURCE)": "INCOMING (SOURCE)",
+  "EXISTING (DESTINATION)": "EXISTING (DESTINATION)",
+  "Apply to all remaining conflicts": "Apply to all remaining conflicts",
+  "Use this choice for remaining items": "Use this choice for remaining items",
+  "Keep both (auto-rename)": "Keep both (auto-rename)",
+  "Replace existing": "Replace existing",
+  "Cancel transfer": "Cancel transfer"
 }

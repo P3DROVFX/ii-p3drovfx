@@ -16744,5 +16744,22 @@
   "Custom app windows": "Janelas de aplicativos personalizados",
   "Add transparent app window classes (e.g. zen, kitty, code, or wildcards like zen*). Apps must have transparency enabled so the glass backdrop shows through.": "Adicione classes de janelas transparentes (ex.: zen, kitty, code ou curingas como zen*). Os apps precisam estar com transparência ativada para o vidro aparecer atrás deles.",
   "Window class (e.g. zen, kitty, code)": "Classe da janela (ex.: zen, kitty, code)",
-  "Open windows (click to add)": "Janelas abertas (clique para adicionar)"
+  "Open windows (click to add)": "Janelas abertas (clique para adicionar)",
+  "FILE CONFLICT": "CONFLITO DE ARQUIVO",
+  "File already exists": "O arquivo já existe",
+  "Incoming": "Novo",
+  "Existing": "Existente",
+  "Same size": "Mesmo tamanho",
+  "Incoming +%1": "Novo +%1",
+  "Incoming -%1": "Novo -%1",
+  "Same date": "Mesma data",
+  "Incoming is newer": "Novo é mais recente",
+  "Existing is newer": "Existente é mais recente",
+  "INCOMING (SOURCE)": "NOVO (ORIGEM)",
+  "EXISTING (DESTINATION)": "EXISTENTE (DESTINO)",
+  "Apply to all remaining conflicts": "Aplicar aos conflitos restantes",
+  "Use this choice for remaining items": "Usar esta escolha nos demais itens",
+  "Keep both (auto-rename)": "Manter ambos (renomear)",
+  "Replace existing": "Substituir existente",
+  "Cancel transfer": "Cancelar envio"
 }
