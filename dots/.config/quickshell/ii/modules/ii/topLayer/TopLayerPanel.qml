@@ -293,7 +293,7 @@ PanelWindow {
         var scrim = Qt.color(Appearance.colors.colScrim);
         return Qt.rgba(base.r * (1 - scrim.a) + scrim.r * scrim.a, base.g * (1 - scrim.a) + scrim.g * scrim.a, base.b * (1 - scrim.a) + scrim.b * scrim.a, base.a);
     }
-    readonly property bool searchDropSuppressed: (Config.ready && Config.options.bar.dynamicIsland.notchMode.enable) || GlobalStates.floatingNotchOwnsSearch || !GlobalStates.searchConnectActive
+    readonly property bool searchDropSuppressed: (Config.ready && Config.options.bar.dynamicIsland.notchMode.enable) || GlobalStates.floatingNotchOwnsSearch || GlobalStates.islandHostsSearch || !GlobalStates.searchConnectActive
     readonly property bool searchOpenOnMonitor: (GlobalStates.overviewOpen || (searchDropLoader.item && searchDropLoader.item.openProgress > 0.001)) && GlobalStates.searchConnectActive && screen.name === GlobalStates.activeSearchMonitor && !topPanel.searchDropSuppressed
     readonly property bool osdOpenOnMonitor: GlobalStates.osdVolumeOpen && GlobalStates.osdConnectActive && !(Config.ready && (Config.options.osd.style === "minimalist" || Config.options.osd.style === "material" || Config.options.osd.style === "tuner")) && !(Config.ready && !BarPlacement.vertical && BarInteraction.cornerStyle === 3) && screen.name === (Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name) ?? Quickshell.screens[0])?.name && !IslandPolicy.ownsOsd
 
@@ -1632,37 +1632,47 @@ PanelWindow {
     // Static mask item for search drop bounds
     Item {
         id: searchDropMaskItem
-        visible: searchDropLoader.active && searchDropLoader.item && searchDropLoader.item.isWidgetActive
+        readonly property bool activeMask: searchDropLoader.active && !!searchDropLoader.item && searchDropLoader.item.isWidgetActive
+        visible: activeMask
         x: {
-            if (searchDropLoader.item && searchDropLoader.item.coversScreen)
+            if (!activeMask)
                 return 0;
-            return searchDropLoader.item ? searchDropLoader.item.x + (searchDropLoader.item.maskItem ? searchDropLoader.item.maskItem.x : 0) : 0;
+            if (searchDropLoader.item.coversScreen)
+                return 0;
+            return searchDropLoader.item.x + (searchDropLoader.item.maskItem ? searchDropLoader.item.maskItem.x : 0);
         }
         y: {
-            if (searchDropLoader.item && searchDropLoader.item.coversScreen)
+            if (!activeMask)
                 return 0;
-            return searchDropLoader.item ? searchDropLoader.item.y + (searchDropLoader.item.maskItem ? searchDropLoader.item.maskItem.y : 0) : 0;
+            if (searchDropLoader.item.coversScreen)
+                return 0;
+            return searchDropLoader.item.y + (searchDropLoader.item.maskItem ? searchDropLoader.item.maskItem.y : 0);
         }
         width: {
-            if (searchDropLoader.item && searchDropLoader.item.coversScreen)
+            if (!activeMask)
+                return 0;
+            if (searchDropLoader.item.coversScreen)
                 return topPanel.width;
-            return searchDropLoader.item ? (searchDropLoader.item.maskItem ? searchDropLoader.item.maskItem.width : 0) : 0;
+            return searchDropLoader.item.maskItem ? searchDropLoader.item.maskItem.width : 0;
         }
         height: {
-            if (searchDropLoader.item && searchDropLoader.item.coversScreen)
+            if (!activeMask)
+                return 0;
+            if (searchDropLoader.item.coversScreen)
                 return topPanel.height;
-            return searchDropLoader.item ? (searchDropLoader.item.maskItem ? searchDropLoader.item.maskItem.height : 0) : 0;
+            return searchDropLoader.item.maskItem ? searchDropLoader.item.maskItem.height : 0;
         }
     }
 
     // Static mask item for OSD drop bounds
     Item {
         id: osdDropMaskItem
-        visible: osdDropLoader.active && osdDropLoader.item && osdDropLoader.item.isWidgetActive
-        x: osdDropLoader.item ? osdDropLoader.item.x + (osdDropLoader.item.maskItem ? osdDropLoader.item.maskItem.x : 0) : 0
-        y: osdDropLoader.item ? osdDropLoader.item.y + (osdDropLoader.item.maskItem ? osdDropLoader.item.maskItem.y : 0) : 0
-        width: osdDropLoader.item ? (osdDropLoader.item.maskItem ? osdDropLoader.item.maskItem.width : 0) : 0
-        height: osdDropLoader.item ? (osdDropLoader.item.maskItem ? osdDropLoader.item.maskItem.height : 0) : 0
+        readonly property bool activeMask: osdDropLoader.active && !!osdDropLoader.item && osdDropLoader.item.isWidgetActive
+        visible: activeMask
+        x: activeMask ? osdDropLoader.item.x + (osdDropLoader.item.maskItem ? osdDropLoader.item.maskItem.x : 0) : 0
+        y: activeMask ? osdDropLoader.item.y + (osdDropLoader.item.maskItem ? osdDropLoader.item.maskItem.y : 0) : 0
+        width: activeMask ? (osdDropLoader.item.maskItem ? osdDropLoader.item.maskItem.width : 0) : 0
+        height: activeMask ? (osdDropLoader.item.maskItem ? osdDropLoader.item.maskItem.height : 0) : 0
     }
 
     // Mask region definitions
@@ -1717,11 +1727,11 @@ PanelWindow {
         }
         Region {
             // Search drop
-            item: searchDropMaskItem
+            item: searchDropMaskItem.activeMask ? searchDropMaskItem : null
         }
         Region {
             // OSD drop
-            item: osdDropMaskItem
+            item: osdDropMaskItem.activeMask ? osdDropMaskItem : null
         }
         Region {
             // Embedded phone mirror cut-out

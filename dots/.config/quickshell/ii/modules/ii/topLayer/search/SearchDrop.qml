@@ -529,13 +529,14 @@ Item {
 
     // Static target bounds for the Wayland input mask: avoids recalculating the
     // PanelWindow Region on every frame of the drop's spring and morph clocks.
+    // Collapses to 0x0 while idle because Quickshell Region ignores Item.visible.
     Item {
         id: staticMaskBounds
         visible: false
         x: positioner.anchorX
         y: positioner.anchorY
-        width: dropState.targetW
-        height: dropState.targetH
+        width: root.isWidgetActive ? dropState.targetW : 0
+        height: root.isWidgetActive ? dropState.targetH : 0
     }
 
     readonly property var maskItem: staticMaskBounds
