@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SERVICE = ROOT / "services/NotesService.qml"
 STORE = ROOT / "services/notes/NotesStore.qml"
 DOCUMENT_FILE = ROOT / "services/notes/NotesDocumentFile.qml"
-SHELL = ROOT / "shell.qml"
+DEFERRED_SERVICES = ROOT / "modules/common/startup/DeferredServices.qml"
 
 CONSUMERS = [
     ROOT / "modules/ii/overlay/notes/NotesContent.qml",
@@ -144,7 +144,7 @@ class BootstrapTests(unittest.TestCase):
         # A QML singleton is created on first use. Left to that, the migration would run
         # whenever some surface happened to ask for a note first — mid-interaction, and
         # only on the machines where such a surface is enabled at all.
-        self.assertIn("NotesService.ready;", read(SHELL))
+        self.assertIn("NotesService.ready;", read(DEFERRED_SERVICES))
 
 
 if __name__ == "__main__":

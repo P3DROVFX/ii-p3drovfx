@@ -41,7 +41,7 @@ from gi.repository import GLib, Gio
 ROOT = Path(__file__).resolve().parents[2]
 BRIDGE_JS = ROOT / "scripts" / "budslink" / "bridge.js"
 SERVICE_QML = ROOT / "services" / "BudsLinkService.qml"
-SHELL_QML = ROOT / "shell.qml"
+DEFERRED_SERVICES = ROOT / "modules/common/startup/DeferredServices.qml"
 
 
 class IsolatedDBusFixture:
@@ -1276,7 +1276,7 @@ class BudsLinkServiceContractTests(unittest.TestCase):
 
     def setUp(self):
         self.service_code = SERVICE_QML.read_text(encoding="utf-8")
-        self.shell_code = SHELL_QML.read_text(encoding="utf-8")
+        self.deferred_services = DEFERRED_SERVICES.read_text(encoding="utf-8")
 
     def test_singleton_pragmas(self):
         self.assertIn("pragma Singleton", self.service_code)
@@ -1415,8 +1415,8 @@ class BudsLinkServiceContractTests(unittest.TestCase):
         # Disconnected audio device: rejected
         self.assertFalse(is_audio_candidate({"connected": False, "address": "11:22:33:44:55:66", "icon": "audio-headset"}))
 
-    def test_registered_in_shell_qml(self):
-        self.assertIn("BudsLinkService.serviceAvailable;", self.shell_code)
+    def test_registered_in_deferred_services(self):
+        self.assertIn("BudsLinkService.serviceAvailable;", self.deferred_services)
 
 
 if __name__ == "__main__":

@@ -140,6 +140,7 @@ Item {
 
     onOverviewWantedChanged: root.syncOverviewShown()
     onIsOpenChanged: {
+        root.syncDismissal();
         if (!root.isOpen)
             return;
         // Shortcuts queue the prefix before opening; a retained widget does
@@ -441,19 +442,18 @@ Item {
         }
     }
 
-    Connections {
-        target: GlobalStates
-        function onOverviewOpenChanged() {
-            if (root.isOpen) {
-                GlobalFocusGrab.addDismissable(root);
-                if (root.searchWidgetRef) {
-                    Qt.callLater(() => root.searchWidgetRef.focusSearchInput());
-                }
-            } else {
-                GlobalFocusGrab.removeDismissable(root);
-            }
+    function syncDismissal() {
+        if (root.isOpen) {
+            GlobalFocusGrab.addDismissable(root);
+            Qt.callLater(() => root.searchWidgetRef?.focusSearchInput());
+        } else {
+            GlobalFocusGrab.removeDismissable(root);
         }
     }
+
+    // A cold loader can create this item after the first open change was emitted.
+    Component.onCompleted: if (root.isOpen) root.syncDismissal()
+    Component.onDestruction: if (root.isOpen) GlobalFocusGrab.removeDismissable(root)
 
     Connections {
         target: GlobalFocusGrab

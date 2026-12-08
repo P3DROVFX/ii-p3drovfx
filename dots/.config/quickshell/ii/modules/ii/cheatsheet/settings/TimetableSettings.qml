@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.services
+import qs.services.calendarImports
 
 /**
  * The Timetable tab's settings: display, reminders, birthdays, calendar and

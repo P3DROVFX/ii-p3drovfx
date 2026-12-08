@@ -72,7 +72,7 @@ class SubscriptionSyncTests(unittest.TestCase):
         self.assertIn("network down", reply["error"])
 
     def test_service_runs_the_bridge_and_always_clears_the_syncing_state(self) -> None:
-        service = (ROOT / "services" / "CalendarSubscriptions.qml").read_text(encoding="utf-8")
+        service = (ROOT / "services" / "calendarImports" / "CalendarSubscriptions.qml").read_text(encoding="utf-8")
 
         self.assertIn('"/calendar/subscriptions_sync.py"', service)
         self.assertNotIn('command: ["vdirsyncer", "sync"]', service)

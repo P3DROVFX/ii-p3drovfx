@@ -11,10 +11,9 @@ import Quickshell
  * monitor — and nothing paints until the last one exists. That is the multi-second freeze
  * at startup, and a smaller one whenever a family is rebuilt.
  *
- * Panels are still built synchronously, one at a time. Quickshell's own asynchronous
- * incubation is not an option for them: an `IpcHandler` finalised from the incubation
- * controller crashes in post-reload registration, and most panels declare one. Yielding
- * between panels is what keeps the shell drawing; the work itself is unchanged.
+ * Supported builds incubate panels asynchronously. During startup, hold nonessential
+ * grants while the requested bar waits for its first frame so a background or dock
+ * cannot finish in front of it merely because its incubation is shorter.
  *
  * The order is set by each panel's `priority`, not by when it asked. Every panel asks
  * from the same `Config.ready` change, and QML notifies the last-declared loader first:
@@ -34,6 +33,30 @@ Singleton {
     /// frames later — each costing a 40–100 ms first frame. A panel that stops
     /// being wanted while held gives its slot back and is never built.
     property bool hold: false
+
+    property QtObject firstBar: null
+    property bool firstBarFinished: false
+    readonly property bool waitingForBarFrame: root.firstBar !== null
+    readonly property bool canGrant: root.waiting.length > 0
+        && (!root.waitingForBarFrame || root.waiting.some(loader => loader.startupEssential))
+
+    readonly property bool traceStartup: Quickshell.env("II_BOOT_TRACE") === "1"
+
+    function finishBarStartup(reason) {
+        if (!root.waitingForBarFrame)
+            return;
+        if (root.traceStartup)
+            console.info("II_BOOT bar startup", reason);
+        root.firstBarFinished = true;
+        root.firstBar = null;
+    }
+
+    Timer {
+        // Release the queue if the output disappears, creation fails, or no frame is sent.
+        interval: 1500
+        running: root.waitingForBarFrame
+        onTriggered: root.finishBarStartup("timeout")
+    }
 
     /// Number of granted loaders currently incubating asynchronously.
     property int incubatingCount: 0
@@ -59,7 +82,7 @@ Singleton {
     readonly property bool supportsAsyncPanels: hasWlrExclusiveZone
 
     /// Nothing queued, nothing held, and no async panel still incubating: every wanted panel exists.
-    readonly property bool idle: !root.hold && root.waiting.length === 0 && root.incubatingCount === 0
+    readonly property bool idle: !root.hold && !root.waitingForBarFrame && root.waiting.length === 0 && root.incubatingCount === 0
 
     /// Monotonic counter incremented each time a panel slot is granted so
     /// PresetTransition can tell whether any panels were actually rebuilt.
@@ -91,6 +114,8 @@ Singleton {
     }
 
     function withdraw(loader) {
+        if (root.firstBar === loader)
+            root.finishBarStartup("withdrawn");
         const i = root.waiting.indexOf(loader);
         if (i === -1)
             return;
@@ -104,13 +129,18 @@ Singleton {
         // render, and beating it to the next one puts the stall back.
         interval: 8
         repeat: true
-        running: !root.hold && root.waiting.length > 0
+        running: !root.hold && root.canGrant
 
         onTriggered: {
             const queue = root.waiting.slice();
-            const loader = queue.shift();
+            const index = root.waitingForBarFrame ? queue.findIndex(loader => loader.startupEssential) : 0;
+            if (index < 0 || index >= queue.length)
+                return;
+            const [loader] = queue.splice(index, 1);
             root.waiting = queue;
-            if (loader && loader.wanted) {
+            if (loader.wanted) {
+                if (!root.firstBarFinished && !root.bootSettled && loader.expectStartupFrame)
+                    root.firstBar = loader;
                 loader.granted = true;
                 root.grantSerial++;
             }

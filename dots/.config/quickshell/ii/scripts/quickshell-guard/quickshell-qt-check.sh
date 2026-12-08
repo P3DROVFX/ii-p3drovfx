@@ -10,7 +10,7 @@
 #
 # The rebuild cannot happen here: this runs as root inside pacman's transaction,
 # makepkg refuses root, and nothing can be installed until pacman exits. So the
-# running shell is told instead (services/QuickshellRebuild.qml): it offers the
+# running shell is told instead (services/maintenance/QuickshellRebuild.qml): it offers the
 # rebuild in its own notification and runs it in the background once accepted.
 
 set -u

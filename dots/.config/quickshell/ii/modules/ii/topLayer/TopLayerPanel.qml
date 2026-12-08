@@ -12,11 +12,13 @@ import qs.modules.common.widgets
 import qs.modules.ii.bar as Bar
 import qs.modules.ii.bar.shared
 import qs.modules.ii.verticalBar as VBar
-import qs.modules.ii.sidebarPolicies as Policies
-import qs.modules.ii.sidebarDashboard as Dashboard
+// Register URL-loaded modules in the classic scanner. No visual type from these
+// imports is needed to compile this window.
+import qs.modules.ii.sidebarPolicies
+import qs.modules.ii.sidebarDashboard
 import qs.modules.ii.wrappedFrame as Frame
-import qs.modules.ii.topLayer.search as SearchConnect
-import qs.modules.ii.topLayer.osd as OsdConnect
+import qs.modules.ii.topLayer.search
+import qs.modules.ii.topLayer.osd
 import qs.modules.ii.overview
 
 PanelWindow {
@@ -25,6 +27,11 @@ PanelWindow {
     WlrLayershell.namespace: "quickshell:topLayer"
     WlrLayershell.layer: searchOpenOnMonitor ? WlrLayer.Overlay : WlrLayer.Top
     exclusionMode: ExclusionMode.Ignore
+
+    BarStartupFrame {
+        eligible: topPanel.hasBarOnThisMonitor && topPanel.shellSeated
+            && (horizontalBarLoader.item !== null || verticalBarLoader.item !== null)
+    }
 
     anchors {
         top: true
@@ -45,25 +52,27 @@ PanelWindow {
         id: barThemes
     }
 
-    Component {
-        id: policiesContentComponent
-        Policies.SidebarPoliciesContent {
-            scopeRoot: topPanel
-        }
-    }
+    component SidebarContentLoader: Loader {
+        id: contentLoader
 
-    Component {
-        id: leftDashboardContentComponent
-        Dashboard.SidebarDashboardContent {
-            keepWarm: topPanel.keepLeftSidebarContentLoaded
-        }
-    }
+        required property bool dashboard
+        property bool onLeft: false
+        property bool keepWarm: false
 
-    Component {
-        id: rightDashboardContentComponent
-        Dashboard.SidebarDashboardContent {
-            keepWarm: topPanel.keepRightSidebarContentLoaded
+        function selectContent() {
+            if (dashboard) {
+                setSource(Qt.resolvedUrl("../sidebarDashboard/SidebarDashboardContent.qml"), {
+                    isLoadedOnLeft: onLeft,
+                    keepWarm: Qt.binding(() => contentLoader.keepWarm)
+                });
+            } else {
+                setSource(Qt.resolvedUrl("../sidebarPolicies/SidebarPoliciesContent.qml"), {
+                    scopeRoot: topPanel
+                });
+            }
         }
+        Component.onCompleted: selectContent()
+        onDashboardChanged: selectContent()
     }
 
     readonly property var activeTheme: barThemes.getTheme(Config.options.bar.expressiveColorTheme)
@@ -1091,7 +1100,7 @@ PanelWindow {
         // A Float card changes size every frame, so its constant-size content takes the layer.
         layer.enabled: GlobalStates.leftSidebarAnimating && !topPanel.floatSidebarCards
 
-        Loader {
+        SidebarContentLoader {
             id: leftSidebarContentLoader
             active: GlobalStates.connectModeActive && !GlobalStates.connectSidebarsSeparate && topPanel.leftSidebarContentWanted && !(GlobalStates.policiesDetached && topPanel.policiesRenderedOnLeft)
             anchors {
@@ -1101,25 +1110,11 @@ PanelWindow {
             }
             width: Math.round(Math.max(topPanel.leftContentWidth, GlobalStates.animatedLeftSidebarWidth))
             layer.enabled: GlobalStates.leftSidebarAnimating && topPanel.floatSidebarCards
-            sourceComponent: {
-                const pos = Config.options.sidebar.position;
-                if (pos === "inverted") {
-                    return leftDashboardContentComponent;
-                } else if (pos === "left") {
-                    if (GlobalStates.dashboardPanelOpen || !GlobalStates.policiesEnabled) {
-                        return leftDashboardContentComponent;
-                    } else {
-                        return policiesContentComponent;
-                    }
-                } else {
-                    return policiesContentComponent;
-                }
-            }
-            onLoaded: {
-                if (item && "isLoadedOnLeft" in item) {
-                    item.isLoadedOnLeft = true;
-                }
-            }
+            onLeft: true
+            keepWarm: topPanel.keepLeftSidebarContentLoaded
+            dashboard: Config.options.sidebar.position === "inverted"
+                || (Config.options.sidebar.position === "left"
+                    && (GlobalStates.dashboardPanelOpen || !GlobalStates.policiesEnabled))
         }
     }
 
@@ -1163,10 +1158,9 @@ PanelWindow {
                 color: Config.options.bar.expressiveColors ? activeTheme.barBackground : Appearance.colors.colLayer0
                 radius: Appearance.rounding.screenRounding - Appearance.sizes.hyprlandGapsOut + 1
 
-                Loader {
+                SidebarContentLoader {
                     anchors.fill: parent
-                    active: true
-                    sourceComponent: policiesContentComponent
+                    dashboard: false
                 }
 
                 Keys.onPressed: event => {
@@ -1231,7 +1225,7 @@ PanelWindow {
         // A Float card changes size every frame, so its constant-size content takes the layer.
         layer.enabled: GlobalStates.rightSidebarAnimating && !topPanel.floatSidebarCards
 
-        Loader {
+        SidebarContentLoader {
             id: rightSidebarContentLoader
             active: GlobalStates.connectModeActive && !GlobalStates.connectSidebarsSeparate && topPanel.rightSidebarContentWanted && !(GlobalStates.policiesDetached && topPanel.policiesRenderedOnRight)
             anchors {
@@ -1241,25 +1235,10 @@ PanelWindow {
             }
             width: Math.round(Math.max(topPanel.rightContentWidth, GlobalStates.animatedRightSidebarWidth))
             layer.enabled: GlobalStates.rightSidebarAnimating && topPanel.floatSidebarCards
-            sourceComponent: {
-                const pos = Config.options.sidebar.position;
-                if (pos === "inverted") {
-                    return policiesContentComponent;
-                } else if (pos === "right") {
-                    if (GlobalStates.sidebarLeftOpen || !GlobalStates.dashboardEnabled) {
-                        return policiesContentComponent;
-                    } else {
-                        return rightDashboardContentComponent;
-                    }
-                } else {
-                    return rightDashboardContentComponent;
-                }
-            }
-            onLoaded: {
-                if (item && "isLoadedOnLeft" in item) {
-                    item.isLoadedOnLeft = false;
-                }
-            }
+            keepWarm: topPanel.keepRightSidebarContentLoaded
+            dashboard: Config.options.sidebar.position !== "inverted"
+                && (Config.options.sidebar.position !== "right"
+                    || (!GlobalStates.sidebarLeftOpen && GlobalStates.dashboardEnabled))
         }
     }
 
@@ -1470,68 +1449,65 @@ PanelWindow {
         }
     }
 
-    // 4. Search Drop (Connect Mode integration)
-    Loader {
+    component ConnectDropLoader: Loader {
+        required property bool search
+        required property bool available
+        required property bool requested
+        property bool opened: false
+
+        active: available && (opened || requested || PanelSchedule.bootSettled)
+        onRequestedChanged: {
+            if (requested)
+                opened = true;
+        }
+
+        Component.onCompleted: {
+            opened = requested;
+            const initial = {
+                screen: Qt.binding(() => topPanel.screen),
+                panelWindow: topPanel,
+                barVertical: Qt.binding(() => topPanel.barVertical),
+                barBottom: Qt.binding(() => topPanel.barBottom),
+                barOnLeft: Qt.binding(() => topPanel.barOnLeft),
+                barOnRight: Qt.binding(() => topPanel.barOnRight),
+                usingWrappedFrame: Qt.binding(() => topPanel.usingWrappedFrame),
+                frameThickness: Qt.binding(() => Config.options.appearance.wrappedFrameThickness),
+                barHeight: Qt.binding(() => topPanel.hasBarOnThisMonitor ? Appearance.sizes.barHeight : 0),
+                verticalBarWidth: Qt.binding(() => topPanel.hasBarOnThisMonitor ? Appearance.sizes.verticalBarWindowWidth : 0),
+                barMargin: Qt.binding(() => topPanel.barMargin),
+                hBarHiddenAmount: Qt.binding(() => topPanel.hBarHiddenAmount),
+                vBarHiddenAmount: Qt.binding(() => topPanel.vBarHiddenAmount),
+                animatedLeftSidebarWidth: Qt.binding(() => GlobalStates.animatedLeftSidebarWidth),
+                animatedRightSidebarWidth: Qt.binding(() => GlobalStates.animatedRightSidebarWidth),
+                leftSidebarActiveOnMonitor: Qt.binding(() => topPanel.leftSidebarActiveOnMonitor),
+                rightSidebarActiveOnMonitor: Qt.binding(() => topPanel.rightSidebarActiveOnMonitor)
+            };
+            if (search)
+                initial.monitorIndex = Qt.binding(() => Quickshell.screens.indexOf(topPanel.screen));
+            else
+                initial.hasFullscreenWindow = Qt.binding(() => topPanel.hasFullscreenWindowOnMonitor);
+            setSource(search ? Qt.resolvedUrl("search/SearchDrop.qml") : Qt.resolvedUrl("osd/OsdDrop.qml"), initial);
+        }
+    }
+
+    ConnectDropLoader {
         id: searchDropLoader
         z: 10
-        active: !GlobalStates.screenLocked && !topPanel.searchDropSuppressed
-        focus: searchOpenOnMonitor
-        sourceComponent: Component {
-            SearchConnect.SearchDrop {
-                id: searchDrop
-                screen: topPanel.screen
-                monitorIndex: Quickshell.screens.indexOf(topPanel.screen)
-                panelWindow: topPanel
-                barVertical: topPanel.barVertical
-                barBottom: topPanel.barBottom
-                barOnLeft: topPanel.barOnLeft
-                barOnRight: topPanel.barOnRight
-                usingWrappedFrame: topPanel.usingWrappedFrame
-                frameThickness: Config.options.appearance.wrappedFrameThickness
-                barHeight: hasBarOnThisMonitor ? Appearance.sizes.barHeight : 0
-                verticalBarWidth: hasBarOnThisMonitor ? Appearance.sizes.verticalBarWindowWidth : 0
-                barMargin: topPanel.barMargin
-                hBarHiddenAmount: topPanel.hBarHiddenAmount
-                vBarHiddenAmount: topPanel.vBarHiddenAmount
-                animatedLeftSidebarWidth: GlobalStates.animatedLeftSidebarWidth
-                animatedRightSidebarWidth: GlobalStates.animatedRightSidebarWidth
-                leftSidebarActiveOnMonitor: topPanel.leftSidebarActiveOnMonitor
-                rightSidebarActiveOnMonitor: topPanel.rightSidebarActiveOnMonitor
-            }
-        }
+        search: true
+        available: !GlobalStates.screenLocked && !topPanel.searchDropSuppressed
+        requested: topPanel.searchOpenOnMonitor
+        focus: topPanel.searchOpenOnMonitor
     }
 
-    // 5. OSD Drop (Connect Mode integration)
-    Loader {
+    ConnectDropLoader {
         id: osdDropLoader
         z: 11
+        search: false
         // Only the horizontal Dynamic Island renders its own OSD.
-        active: GlobalStates.osdConnectActive && !GlobalStates.screenLocked && !(Config.ready && (Config.options.osd.style === "minimalist" || Config.options.osd.style === "material" || Config.options.osd.style === "tuner")) && !(Config.ready && !BarPlacement.vertical && BarInteraction.cornerStyle === 3) && !(Config.ready && Config.options.bar.dynamicIsland.notchMode.enable) && !IslandPolicy.ownsOsd
-        sourceComponent: Component {
-            OsdConnect.OsdDrop {
-                screen: topPanel.screen
-                panelWindow: topPanel
-                barVertical: topPanel.barVertical
-                barBottom: topPanel.barBottom
-                barOnLeft: topPanel.barOnLeft
-                barOnRight: topPanel.barOnRight
-                usingWrappedFrame: topPanel.usingWrappedFrame
-                frameThickness: Config.options.appearance.wrappedFrameThickness
-                barHeight: hasBarOnThisMonitor ? Appearance.sizes.barHeight : 0
-                verticalBarWidth: hasBarOnThisMonitor ? Appearance.sizes.verticalBarWindowWidth : 0
-                barMargin: topPanel.barMargin
-                hBarHiddenAmount: topPanel.hBarHiddenAmount
-                vBarHiddenAmount: topPanel.vBarHiddenAmount
-                animatedLeftSidebarWidth: GlobalStates.animatedLeftSidebarWidth
-                animatedRightSidebarWidth: GlobalStates.animatedRightSidebarWidth
-                leftSidebarActiveOnMonitor: topPanel.leftSidebarActiveOnMonitor
-                rightSidebarActiveOnMonitor: topPanel.rightSidebarActiveOnMonitor
-                hasFullscreenWindow: topPanel.hasFullscreenWindowOnMonitor
-            }
-        }
+        available: GlobalStates.osdConnectActive && !GlobalStates.screenLocked && !(Config.ready && (Config.options.osd.style === "minimalist" || Config.options.osd.style === "material" || Config.options.osd.style === "tuner")) && !(Config.ready && !BarPlacement.vertical && BarInteraction.cornerStyle === 3) && !(Config.ready && Config.options.bar.dynamicIsland.notchMode.enable) && !IslandPolicy.ownsOsd
+        requested: topPanel.osdOpenOnMonitor
     }
 
-    // Static items for input masking to avoid per-frame Region recalculations
     Item {
         id: leftSidebarMaskItem
         x: 0

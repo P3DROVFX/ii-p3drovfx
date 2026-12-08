@@ -209,6 +209,8 @@ Scope {
                     exclusionMode: ExclusionMode.Ignore
                     exclusiveZone: 0
                     WlrLayershell.namespace: "quickshell:verticalBar"
+
+                    BarStartupFrame {}
                     // WlrLayershell.layer: WlrLayer.Overlay // TODO: enable this when bar can reliably hide when fullscreen without crashing
 
                     mask: Region {

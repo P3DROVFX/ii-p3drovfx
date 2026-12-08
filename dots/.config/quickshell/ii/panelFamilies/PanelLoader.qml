@@ -19,6 +19,13 @@ LazyLoader {
     /// Higher builds first. Only what the first paint shows (bar, background, island,
     /// dock) should set it; everything else keeps 0.
     property int priority: 0
+    property bool expectStartupFrame: false
+    property bool startupEssential: false
+
+    onExpectStartupFrameChanged: {
+        if (!root.expectStartupFrame && PanelSchedule.firstBar === root)
+            PanelSchedule.finishBarStartup("hidden");
+    }
 
     readonly property bool wanted: Config.ready && root.extraCondition
 

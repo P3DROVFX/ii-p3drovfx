@@ -58,12 +58,13 @@ import qs.modules.ii.dynamicIsland
 import qs.modules.ii.dynamicIsland.core
 import qs.modules.ii.touchGestures
 import qs.modules.ii.editMode
-import qs.modules.tablet.appDrawer
 import qs.modules.ii.phoneControls
 import qs.modules.ii.recordingToolbar
 
 Scope {
     property bool barExtraCondition: true
+    readonly property bool expectBarFrame: GlobalStates.barOpen && GlobalStates.allowedScreens.length > 0
+        && GlobalStates.allowedScreens.some(screen => !GlobalStates.isMediaModeActiveForScreen(screen.name))
     readonly property bool usingWrappedFrame: GlobalStates.barEnabled && Config.options.appearance.fakeScreenRounding === 3
     readonly property bool barBot: BarPlacement.bottom
     readonly property bool barVert: BarPlacement.vertical
@@ -86,6 +87,7 @@ Scope {
     PanelUrlLoader {
         extraCondition: GlobalStates.barEnabled && !BarPlacement.vertical && barExtraCondition && !GlobalStates.connectModeActive
         panelUrl: Qt.resolvedUrl("../modules/ii/bar/Bar.qml")
+        expectStartupFrame: expectBarFrame
         priority: 4 // First paint: bar, background, island, dock (see PanelSchedule)
     }
     PanelUrlLoader {
@@ -144,6 +146,7 @@ Scope {
     }
     PanelUrlLoader {
         panelUrl: Qt.resolvedUrl("../modules/ii/lock/Lock.qml")
+        startupEssential: true
     }
     PanelUrlLoader {
         panelUrl: Qt.resolvedUrl("../modules/ii/mediaControls/MediaControls.qml")
@@ -219,18 +222,9 @@ Scope {
     // Optional primary surface for the ii family. This is the Tablet Family's
     // actual drawer, not a fork: only the tablet-native app/home actions are
     // disabled, while the shared Search panels are injected as usual.
-    PanelLoader {
+    PanelUrlLoader {
         extraCondition: Config.options.overview.useAppDrawer
-        component: TabletAppDrawer {
-            toolHostComponent: appDrawerToolHost
-            showTabletSystemApps: false
-            allowHomeScreenPlacement: false
-            allowDragToLaunch: false
-        }
-    }
-    Component {
-        id: appDrawerToolHost
-        SearchPanelHost {}
+        panelUrl: Qt.resolvedUrl("../modules/ii/overview/DesktopOverviewDrawer.qml")
     }
     // GNOME-like window scale-out during overview. Keep the scope out of the
     // object graph when the feature is disabled; its startup hook otherwise
@@ -239,10 +233,11 @@ Scope {
         active: !GlobalStates.overviewUsesAppDrawer
             && (Config.options?.background?.zoomOutEnabled ?? false)
             && (Config.options?.background?.windowZoomOnOverview ?? false)
-        sourceComponent: OverviewWindowTransition {}
+        source: Qt.resolvedUrl("../modules/ii/overview/OverviewWindowTransition.qml")
     }
     PanelUrlLoader {
         panelUrl: Qt.resolvedUrl("../modules/ii/polkit/Polkit.qml")
+        startupEssential: true
     }
     // Kept loaded rather than gated: the Scope decides on its own whether BlueZ
     // is asking anything, and nothing is built until it is.
@@ -306,6 +301,7 @@ Scope {
     PanelUrlLoader {
         extraCondition: GlobalStates.barEnabled && BarPlacement.vertical && barExtraCondition && !GlobalStates.connectModeActive
         panelUrl: Qt.resolvedUrl("../modules/ii/verticalBar/VerticalBar.qml")
+        expectStartupFrame: expectBarFrame
         priority: 4
     }
     PanelUrlLoader {
@@ -371,6 +367,7 @@ Scope {
     PanelUrlLoader {
         extraCondition: GlobalStates.connectModeActive
         panelUrl: Qt.resolvedUrl("../modules/ii/topLayer/TopLayer.qml")
+        expectStartupFrame: expectBarFrame
         priority: 4 // Carries the bar in connect mode: first paint
     }
     PanelUrlLoader {

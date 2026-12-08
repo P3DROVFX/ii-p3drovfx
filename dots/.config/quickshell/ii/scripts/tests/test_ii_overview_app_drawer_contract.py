@@ -25,12 +25,14 @@ class IiOverviewAppDrawerContractTests(unittest.TestCase):
     def test_ii_family_borrows_the_tablet_drawer_without_copying_it(self):
         family = read("panelFamilies/IllogicalImpulseFamily.qml")
 
-        self.assertIn("import qs.modules.tablet.appDrawer", family)
-        self.assertIn("component: TabletAppDrawer", family)
+        drawer = read("modules/ii/overview/DesktopOverviewDrawer.qml")
+        self.assertIn("import qs.modules.tablet.appDrawer", drawer)
+        self.assertIn("TabletAppDrawer {", drawer)
+        self.assertIn('panelUrl: Qt.resolvedUrl("../modules/ii/overview/DesktopOverviewDrawer.qml")', family)
         self.assertIn("extraCondition: Config.options.overview.useAppDrawer", family)
-        self.assertIn("toolHostComponent: appDrawerToolHost", family)
-        self.assertIn("showTabletSystemApps: false", family)
-        self.assertIn("allowHomeScreenPlacement: false", family)
+        self.assertIn("toolHostComponent: appDrawerToolHost", drawer)
+        self.assertIn("showTabletSystemApps: false", drawer)
+        self.assertIn("allowHomeScreenPlacement: false", drawer)
         self.assertNotIn("TabletAppDrawerWindow {", family)
         self.assertNotIn("TabletAppDrawerContent {", family)
 

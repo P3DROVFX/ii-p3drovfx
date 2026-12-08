@@ -34,9 +34,9 @@ class RemindersContractTests(unittest.TestCase):
         self.assertIn('{ id: "reminders", label: Translation.tr("Reminders") }', read("modules/ii/clock/tabs/ClockSettingsPage.qml"))
 
     def test_service_is_touched_at_startup_and_owns_its_own_file(self) -> None:
-        shell = read("shell.qml")
-        self.assertIn("RemindersService.loaded;", shell)
-        self.assertIn("RemindersSync.enabled;", shell)
+        deferred_services = read("modules/common/startup/DeferredServices.qml")
+        self.assertIn("RemindersService.loaded;", deferred_services)
+        self.assertIn("RemindersSync.enabled;", deferred_services)
         self.assertIn("remindersPath", read("modules/common/Directories.qml"))
         service = read("services/RemindersService.qml")
         self.assertIn("path: Qt.resolvedUrl(Directories.remindersPath)", service)

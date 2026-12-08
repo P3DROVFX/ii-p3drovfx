@@ -7,6 +7,7 @@ import Quickshell.Io
 import qs
 import qs.modules.common
 import qs.modules.common.functions
+import qs.services
 
 /*
  * The Quickshell rebuild a Qt update calls for, offered and run by the shell itself.

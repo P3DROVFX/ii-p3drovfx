@@ -188,6 +188,8 @@ offer_file="${XDG_STATE_HOME:-$HOME/.local/state}/quickshell/qs-build-offered"
 OFFER_EVERY=$((7 * 24 * 3600))
 
 offer_patch_rebuild() {
+    # This profile supplies file-based QML through the config, independently of the patch set.
+    [[ -f "$dir/../../../.ii-local-qml" ]] && return 0
     [[ "$qt_ok" == true && -n "$qsbuild" && -f "$builder" ]] || return 0
     [[ "$(bash "$builder" check 2>/dev/null)" == outdated ]] || return 0
     # Built on purpose from another checkout that still exists (a developer's

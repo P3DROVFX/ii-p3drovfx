@@ -59,6 +59,8 @@ Scope {
         id: barRoot
         screen: root.screen
 
+        BarStartupFrame {}
+
         property int monitorIndex: root.monitorIndex
         property bool hasActiveWindows: false
         readonly property bool isSearchActiveHere: {
