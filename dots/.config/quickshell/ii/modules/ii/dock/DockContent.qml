@@ -521,6 +521,9 @@ Item {
     // Islands are derived from the final flattened order. Keeping this model
     // independent from the visual surfaces preserves global drag indices.
     readonly property var islandSegments: root._buildIslandSegments(root.flattenedItems)
+    // Repeater.itemAt() is not a notifying lookup, and count can settle before
+    // the delegates exist; island surfaces re-read their endpoints on this.
+    property int _itemWrapperRevision: 0
     readonly property var islandByItemIndex: {
         const lookup = [];
         for (const segment of root.islandSegments) {
@@ -3083,6 +3086,7 @@ Item {
                         if (!repeater)
                             return null;
                         repeater.count;
+                        root._itemWrapperRevision;
                         return root.getItemWrapper(modelData.startIndex);
                     }
                     readonly property var lastWrapper: {
@@ -3090,6 +3094,7 @@ Item {
                         if (!repeater)
                             return null;
                         repeater.count;
+                        root._itemWrapperRevision;
                         return root.getItemWrapper(modelData.endIndex);
                     }
                     readonly property bool endpointGeometryReady: !!firstWrapper
@@ -3141,6 +3146,7 @@ Item {
                         if (!repeater)
                             return null;
                         repeater.count;
+                        root._itemWrapperRevision;
                         return root.getItemWrapper(modelData.startIndex);
                     }
                     readonly property var lastWrapper: {
@@ -3148,6 +3154,7 @@ Item {
                         if (!repeater)
                             return null;
                         repeater.count;
+                        root._itemWrapperRevision;
                         return root.getItemWrapper(modelData.endIndex);
                     }
                     readonly property bool endpointGeometryReady: !!firstWrapper
@@ -3242,6 +3249,8 @@ Item {
                 // each dock item (and its nested Loader tree) exists once.
                 model: root.isVertical ? null : dockItemModel
                 delegate: unifiedItemDelegate
+                onItemAdded: root._itemWrapperRevision++
+                onItemRemoved: root._itemWrapperRevision++
             }
         }
 
@@ -3261,6 +3270,8 @@ Item {
                 // same active repeater.
                 model: root.isVertical ? dockItemModel : null
                 delegate: unifiedItemDelegate
+                onItemAdded: root._itemWrapperRevision++
+                onItemRemoved: root._itemWrapperRevision++
             }
         }
     }
