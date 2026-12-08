@@ -93,7 +93,7 @@ function buildScript(size, options, liquidGlass) {
     if (!liquidGlass)
         return blurScript;
 
-    const enabled = booleanValue(liquidGlass.enable, true);
+    const enabled = booleanValue(liquidGlass.enable, false);
     const frost = numberInRange(liquidGlass.frost, 0.25, 0, 2, false);
     const refraction = numberInRange(liquidGlass.refraction, 3.20, 0, 6, false);
     const depth = numberInRange(liquidGlass.depth, 0.90, 0, 1, false);

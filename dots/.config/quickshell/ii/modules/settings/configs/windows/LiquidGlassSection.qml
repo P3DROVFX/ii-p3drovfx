@@ -340,7 +340,7 @@ ContentSubsection {
     ConfigSwitch {
         buttonIcon: "auto_awesome"
         text: Translation.tr("Enable Liquid Glass")
-        checked: sectionRoot.liquidGlass?.enable ?? true
+        checked: sectionRoot.liquidGlass?.enable ?? false
         onCheckedChanged: sectionRoot.liquidGlass.enable = checked
         StyledToolTip {
             text: Translation.tr("Applies Liquid Glass to shell panels, Connect mode, sidebars, popups and selected windows. Turning this off restores native Hyprland blur.")
@@ -351,7 +351,7 @@ ContentSubsection {
     ConfigSlider {
         buttonIcon: "lens_blur"
         text: Translation.tr("Frost")
-        enabled: sectionRoot.liquidGlass?.enable ?? true
+        enabled: sectionRoot.liquidGlass?.enable ?? false
         from: 0
         to: 2
         stepSize: 0.01
@@ -366,7 +366,7 @@ ContentSubsection {
     ConfigSlider {
         buttonIcon: "gradient"
         text: Translation.tr("Refraction")
-        enabled: sectionRoot.liquidGlass?.enable ?? true
+        enabled: sectionRoot.liquidGlass?.enable ?? false
         from: 0
         to: 6
         stepSize: 0.01
@@ -394,7 +394,7 @@ ContentSubsection {
 
             buttonIcon: modelData.icon
             text: modelData.label
-            enabled: sectionRoot.liquidGlass?.enable ?? true
+            enabled: sectionRoot.liquidGlass?.enable ?? false
             from: 0
             to: 1
             stepSize: 0.01
@@ -410,7 +410,7 @@ ContentSubsection {
     ConfigSwitch {
         buttonIcon: "apps"
         text: Translation.tr("Apply to shell apps & Settings")
-        enabled: sectionRoot.liquidGlass?.enable ?? true
+        enabled: sectionRoot.liquidGlass?.enable ?? false
         checked: sectionRoot.liquidGlass?.applyToShellApps ?? true
         onCheckedChanged: sectionRoot.liquidGlass.applyToShellApps = checked
         StyledToolTip {
@@ -422,7 +422,7 @@ ContentSubsection {
         Layout.fillWidth: true
         Layout.topMargin: 4
         spacing: 8
-        enabled: sectionRoot.liquidGlass?.enable ?? true
+        enabled: sectionRoot.liquidGlass?.enable ?? false
 
         StyledText {
             Layout.fillWidth: true

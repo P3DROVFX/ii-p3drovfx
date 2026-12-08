@@ -665,7 +665,7 @@ Singleton {
         hyprlandRuleCooldownTimer.restart();
 
         Quickshell.execDetached(["hyprctl", "eval", "hl.config({ decoration = { rounding = " + root.windowRounding + " } })"]);
-        if (!root._liquidGlassAutoloaded && (Config.options.appearance.liquidGlass?.enable ?? true)) {
+        if (!root._liquidGlassAutoloaded && (Config.options.appearance.liquidGlass?.enable ?? false)) {
             root._liquidGlassAutoloaded = true;
             liquidGlassAutoloadProcess.running = true;
         }
