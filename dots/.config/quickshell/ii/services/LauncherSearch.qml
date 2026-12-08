@@ -486,13 +486,23 @@ Singleton {
         return primary.concat(extra);
     }
 
+    function shellActionMatchTier(action: var, queryText: string): int {
+        return SearchRanking.shellActionMatchTier(
+            action?.name ?? "",
+            Translation.tr(action?.name ?? ""),
+            action?.keywords ?? [],
+            queryText,
+            action?.app === true
+        );
+    }
+
     function shellActionMatches(action: var, queryLower: string): bool {
-        return action.keywords.some(keyword => String(keyword).toLowerCase().includes(queryLower));
+        return root.shellActionMatchTier(action, queryLower) >= 0;
     }
 
     function matchingShellApps(query: string): var {
         const queryLower = query.trim().toLowerCase();
-        if (!Config.options.search.modules.shellActions || queryLower.length < 2)
+        if (!Config.options.search.modules.shellActions || queryLower.length === 0)
             return [];
         return ShellActionRegistry.actions.filter(action => action.app && action.searchable && action.enabled()
             && root.shellActionMatches(action, queryLower));
@@ -3077,7 +3087,7 @@ Singleton {
         "isAlias", "isFallback", "keepOverviewOpen", "pinned", "pinnable", "blurImage", "shown",
         "runInTerminal", "genericName", "isPlaying", "canGoPrevious", "canGoNext",
         "canTogglePlaying", "trackTitle", "trackArtist", "trackAlbum", "trackArtUrl",
-        "playerIdentity"]
+        "playerIdentity", "matchTier"]
 
     function _resultsEquivalent(left, right): bool {
         const fields = root.comparedResultFields;
@@ -3879,19 +3889,35 @@ Singleton {
         }
 
         ////////// Shell actions //////////
-        if (Config.options.search.modules.shellActions && queryTrimmed.length >= 2) {
+        if (Config.options.search.modules.shellActions && queryTrimmed.length >= 1) {
             const shellActionQuery = queryTrimmedLower;
+            const matchedShellActions = [];
             for (const action of ShellActionRegistry.actions) {
                 if (!action.searchable || !action.enabled())
                     continue;
-                if (!root.shellActionMatches(action, shellActionQuery))
+                const tier = root.shellActionMatchTier(action, shellActionQuery);
+                if (tier < 0)
                     continue;
+                const localizedName = Translation.tr(action.name);
+                const usageScore = action.app ? AppUsage.getScore("shell:" + action.id) : 0;
+                const score = SearchRanking.shellActionScore(
+                    action.name,
+                    localizedName,
+                    tier,
+                    usageScore,
+                    AppSearch.frecencySearch
+                );
+                matchedShellActions.push({ action, localizedName, tier, score });
+            }
+            matchedShellActions.sort((left, right) => right.score - left.score);
+            for (const entry of matchedShellActions) {
+                const action = entry.action;
                 const useIiMono = String(Config.options?.appearance?.iconTheme ?? "") === "ii-icon-pack" && Boolean(action.customMonoLogo);
                 const resolvedShellLogo = useIiMono ? action.customMonoLogo : (action.customLogo || "");
                 result.push(resultComp.createObject(null, {
                     key: "shell:" + action.id,
                     id: "shell:" + action.id,
-                    name: Translation.tr(action.name),
+                    name: entry.localizedName,
                     type: action.app ? Translation.tr("App") : Translation.tr("Shell"),
                     comment: action.app ? Translation.tr("Shell app") : Translation.tr(action.category),
                     iconName: resolvedShellLogo ? resolvedShellLogo : action.icon,
@@ -3901,7 +3927,12 @@ Singleton {
                     controlKind: action.id === "barToggle" ? "switch" : "",
                     controlValue: action.id === "barToggle" ? GlobalStates.barOpen : null,
                     keepOverviewOpen: action.id === "barToggle",
-                    execute: () => ShellActionRegistry.trigger(action.id)
+                    matchTier: entry.tier,
+                    execute: () => {
+                        if (action.app)
+                            AppUsage.recordLaunch("shell:" + action.id);
+                        ShellActionRegistry.trigger(action.id);
+                    }
                 }));
             }
         }
@@ -4053,6 +4084,14 @@ Singleton {
     }
 
     Connections {
+        target: AppUsage
+        function onLaunchDataChanged() {
+            if (root.hasResultConsumer)
+                root._scheduleResultsUpdate();
+        }
+    }
+
+    Connections {
         target: HyprlandKeybinds
         function onDefaultKeybindsChanged() {
             root._scheduleResultsUpdate();
@@ -4110,7 +4149,8 @@ Singleton {
             playerIdentity: properties.playerIdentity || "",
             canGoPrevious: properties.canGoPrevious !== undefined ? !!properties.canGoPrevious : false,
             canGoNext: properties.canGoNext !== undefined ? !!properties.canGoNext : false,
-            canTogglePlaying: properties.canTogglePlaying !== undefined ? !!properties.canTogglePlaying : false
+            canTogglePlaying: properties.canTogglePlaying !== undefined ? !!properties.canTogglePlaying : false,
+            matchTier: properties.matchTier !== undefined ? properties.matchTier : -1
         };
     }
 

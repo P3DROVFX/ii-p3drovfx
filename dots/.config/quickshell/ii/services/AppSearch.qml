@@ -116,16 +116,10 @@ Singleton {
             const fuzzyScore = r.score;
             const normalizedFuzzy = maxFuzzy > 0 ? fuzzyScore / maxFuzzy : 1;
             const usageScore = AppUsage.getScore(entry.id);
-            // Normalize usage score (log scale to prevent single high-freq app dominating)
-            const normalizedUsage = usageScore > 0 ? Math.min(1, Math.log(usageScore + 1) / Math.log(100)) : 0;
-
-            // Boost score if the app name starts with the search string
-            const startsWithQuery = entry.name.toLowerCase().startsWith(search.toLowerCase());
-            const prefixBonus = startsWithQuery ? 1.0 : 0.0;
 
             return {
                 entry: entry,
-                combinedScore: normalizedFuzzy * 0.6 + normalizedUsage * 0.4 + prefixBonus,
+                combinedScore: SearchRanking.frecencyScore(entry.name, search, normalizedFuzzy, usageScore),
                 isAlias: false
             };
         });

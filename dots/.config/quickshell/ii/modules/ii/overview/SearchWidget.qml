@@ -1280,11 +1280,17 @@ Item {
         // Pass one gives every section its opening few rows; pass two hands the
         // leftover budget to whoever still has more, in section order. Paging
         // then extends the same split as the user scrolls.
+        // Respect user sectionOrder on equal match quality, while allowing a
+        // strictly stronger textual match in Applications vs Shell apps (e.g.
+        // a direct name prefix like "Steam" or "Eden") to outrank a secondary
+        // keyword match (e.g. "stats" or "alarm").
+        const effectiveOrder = SearchRanking.effectiveSectionOrder(root.sectionOrder, buckets, query);
+
         const takes = ({});
         let remaining = maxItems;
         for (let pass = 0; pass < 2 && remaining > 0; pass++) {
-            for (let s = 0; s < root.sectionOrder.length && remaining > 0; s++) {
-                const sectionId = root.sectionOrder[s];
+            for (let s = 0; s < effectiveOrder.length && remaining > 0; s++) {
+                const sectionId = effectiveOrder[s];
                 const items = buckets[sectionId];
                 if (!items || items.length === 0)
                     continue;
@@ -1302,8 +1308,8 @@ Item {
         // group it names nothing, and costs 30px plus a line to read at the top
         // of every short query.
         let groupCount = 0;
-        for (let s = 0; s < root.sectionOrder.length; s++) {
-            if ((takes[root.sectionOrder[s]] ?? 0) > 0)
+        for (let s = 0; s < effectiveOrder.length; s++) {
+            if ((takes[effectiveOrder[s]] ?? 0) > 0)
                 groupCount++;
         }
         // Best-match mode answers the question the captions were organising an
@@ -1317,8 +1323,8 @@ Item {
             && (root.expressiveResults || !(heroActive && root.bestMatchUniformList));
 
         const rows = [];
-        for (let s = 0; s < root.sectionOrder.length; s++) {
-            const sectionId = root.sectionOrder[s];
+        for (let s = 0; s < effectiveOrder.length; s++) {
+            const sectionId = effectiveOrder[s];
             const take = takes[sectionId] ?? 0;
             if (take <= 0)
                 continue;
