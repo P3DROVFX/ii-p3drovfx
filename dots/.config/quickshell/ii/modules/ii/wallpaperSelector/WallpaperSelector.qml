@@ -13,14 +13,17 @@ import Quickshell.Hyprland
 Scope {
     id: root
 
-    Loader {
+    RetainedLoader {
         id: wallpaperSelectorLoader
         // The island draws the picker itself when it owns it; two surfaces showing the
         // same browser is the duplicate-surface bug. See IslandPolicy.ownsWallpaper.
-        active: GlobalStates.wallpaperSelectorOpen && !GlobalStates.islandOwnsWallpaper
+        requested: GlobalStates.wallpaperSelectorOpen && !GlobalStates.islandOwnsWallpaper
+        retainFor: 400
+        asynchronous: false
 
         sourceComponent: PanelWindow {
             id: panelWindow
+            visible: wallpaperSelectorLoader.requested
             screen: Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name) ?? Quickshell.screens[0]
             readonly property HyprlandMonitor monitor: Hyprland.monitorFor(panelWindow.screen)
             property bool monitorIsFocused: (Hyprland.focusedMonitor?.id == monitor?.id)
@@ -43,9 +46,19 @@ Scope {
             implicitHeight: Appearance.sizes.wallpaperSelectorHeight
             implicitWidth: Appearance.sizes.wallpaperSelectorWidth
 
+            onVisibleChanged: {
+                if (visible) {
+                    Qt.callLater(() => {
+                        if (panelWindow && panelWindow.visible)
+                            GlobalFocusGrab.addDismissable(panelWindow);
+                    });
+                } else {
+                    GlobalFocusGrab.removeDismissable(panelWindow);
+                }
+            }
             Component.onCompleted: {
                 Qt.callLater(() => {
-                    if (wallpaperSelectorLoader.active) {
+                    if (panelWindow && panelWindow.visible) {
                         GlobalFocusGrab.addDismissable(panelWindow);
                     }
                 });
@@ -56,7 +69,8 @@ Scope {
             Connections {
                 target: GlobalFocusGrab
                 function onDismissed() {
-                    GlobalStates.wallpaperSelectorOpen = false;
+                    if (panelWindow.visible)
+                        GlobalStates.wallpaperSelectorOpen = false;
                 }
             }
 

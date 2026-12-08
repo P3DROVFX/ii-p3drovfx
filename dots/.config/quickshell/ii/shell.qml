@@ -254,11 +254,15 @@ ShellRoot {
 
     Loader {
         id: settingsLoader
-        // Seconds; 0 frees Settings as soon as it closes, a negative value never does.
+        // Seconds; 0 frees Settings shortly after it closes (after a brief
+        // Wayland teardown grace period so rapid Super+I toggles do not destroy
+        // the xdg_toplevel in the same tick as unmap), a negative value never does.
         readonly property int unloadDelay: Config.options?.appearance?.settingsUnloadDelay ?? 0
-        readonly property bool keepAliveWanted: unloadDelay !== 0
+        readonly property int teardownGraceMs: 400
+        readonly property int effectiveUnloadMs: unloadDelay > 0 ? unloadDelay * 1000 : teardownGraceMs
         // Raised when Settings opens, not when it closes: the close would
-        // otherwise race `active` below and tear the window down first.
+        // otherwise race `active` below and tear the window down synchronously
+        // while the Wayland surface / render thread is still unmapping.
         property bool keptAlive: false
 
         active: GlobalStates.settingsOpen || GlobalStates.settingsSuspendedForScreenshot || keptAlive
@@ -273,11 +277,9 @@ ShellRoot {
         }
         onUnloadDelayChanged: {
             settingsUnloadTimer.stop();
-            if (!keepAliveWanted) {
-                keptAlive = false;
-            } else if (GlobalStates.settingsOpen) {
+            if (GlobalStates.settingsOpen) {
                 keptAlive = true;
-            } else if (keptAlive && unloadDelay > 0) {
+            } else if (keptAlive && unloadDelay >= 0) {
                 settingsUnloadTimer.restart();
             }
         }
@@ -285,9 +287,9 @@ ShellRoot {
 
     Timer {
         id: settingsUnloadTimer
-        interval: Math.max(1, settingsLoader.unloadDelay) * 1000
+        interval: settingsLoader.effectiveUnloadMs
         onTriggered: {
-            if (!GlobalStates.settingsOpen)
+            if (!GlobalStates.settingsOpen && !GlobalStates.settingsSuspendedForScreenshot)
                 settingsLoader.keptAlive = false;
         }
     }
@@ -297,8 +299,8 @@ ShellRoot {
         function onSettingsOpenChanged() {
             if (GlobalStates.settingsOpen) {
                 settingsUnloadTimer.stop();
-                settingsLoader.keptAlive = settingsLoader.keepAliveWanted;
-            } else if (settingsLoader.keptAlive && settingsLoader.unloadDelay > 0) {
+                settingsLoader.keptAlive = true;
+            } else if (settingsLoader.keptAlive && settingsLoader.unloadDelay >= 0) {
                 settingsUnloadTimer.restart();
             }
         }
@@ -327,7 +329,7 @@ ShellRoot {
     // window-owned search data have been released, never inside destruction.
     Timer {
         id: settingsGarbageCollect
-        interval: 0
+        interval: 1000
         onTriggered: {
             if (!settingsLoader.active)
                 gc();
@@ -335,12 +337,35 @@ ShellRoot {
     }
 
     // Welcome runs in-process so it shares Config, GlobalStates and the same
-    // Quickshell lifecycle as Settings and is also destroyed on close.
+    // Quickshell lifecycle as Settings and is also destroyed on close after a
+    // short Wayland teardown grace period.
     Loader {
         id: welcomeLoader
-        active: Config.ready && GlobalStates.welcomeOpen
+        property bool keptAlive: false
+        active: Config.ready && (GlobalStates.welcomeOpen || keptAlive)
         asynchronous: true
         source: "modules/welcome/WelcomeWindow.qml"
+    }
+
+    Timer {
+        id: welcomeUnloadTimer
+        interval: 400
+        onTriggered: {
+            if (!GlobalStates.welcomeOpen)
+                welcomeLoader.keptAlive = false;
+        }
+    }
+
+    Connections {
+        target: GlobalStates
+        function onWelcomeOpenChanged() {
+            if (GlobalStates.welcomeOpen) {
+                welcomeUnloadTimer.stop();
+                welcomeLoader.keptAlive = true;
+            } else if (welcomeLoader.keptAlive) {
+                welcomeUnloadTimer.restart();
+            }
+        }
     }
 
     // The Welcome's stand-in while it is stepped aside for Edit Mode. A layer
