@@ -27,8 +27,19 @@ Singleton {
     property int pomodoroCycle: Persistent.states.timer.pomodoro.cycle
 
     property bool stopwatchRunning: Persistent.states.timer.stopwatch.running
-    property int stopwatchTime: 0
-    property int stopwatchStart: Persistent.states.timer.stopwatch.start
+    readonly property real stopwatchTime: stopwatchRunning && stopwatchStart > 0
+        ? Math.max(0, stopwatchNow - stopwatchStart)
+        : Persistent.states.timer.stopwatch.elapsed
+    readonly property real stopwatchStart: {
+        const start = Persistent.states.timer.stopwatch.start;
+        if (start === 0 || start > 0x7fffffff)
+            return start;
+
+        // Old states.json files stored the epoch in a signed 32-bit int.
+        const now = getCurrentTimeIn10ms();
+        return now - ((now - start) >>> 0);
+    }
+    property real stopwatchNow: getCurrentTimeIn10ms()
     property var stopwatchLaps: Persistent.states.timer.stopwatch.laps
     readonly property var countdowns: Persistent.states.timer.countdowns
     // Shared display clock for every countdown consumer. The list stores an
@@ -38,12 +49,6 @@ Singleton {
     // Monotonic suffix for timer ids: two timers created in the same
     // millisecond would otherwise share one id and be cancelled together.
     property int countdownSerial: 0
-
-    // General
-    Component.onCompleted: {
-        if (!stopwatchRunning)
-            stopwatchReset();
-    }
 
     function getCurrentTimeInSeconds() {  // Pomodoro uses Seconds
         return Math.floor(Date.now() / 1000);
@@ -397,7 +402,7 @@ Singleton {
 
     // Stopwatch
     function refreshStopwatch() {  // Stopwatch stores time in 10ms
-        stopwatchTime = getCurrentTimeIn10ms() - stopwatchStart;
+        stopwatchNow = getCurrentTimeIn10ms();
     }
 
     Timer {
@@ -416,19 +421,31 @@ Singleton {
     }
 
     function stopwatchPause() {
-        Persistent.states.timer.stopwatch.running = false;
+        const state = Persistent.states.timer.stopwatch;
+        if (!state.running)
+            return;
+
+        refreshStopwatch();
+        state.elapsed = stopwatchTime;
+        state.running = false;
     }
 
     function stopwatchResume() {
-        if (stopwatchTime === 0) Persistent.states.timer.stopwatch.laps = [];
-        Persistent.states.timer.stopwatch.running = true;
-        Persistent.states.timer.stopwatch.start = getCurrentTimeIn10ms() - stopwatchTime;
+        const state = Persistent.states.timer.stopwatch;
+        if (state.running)
+            return;
+
+        refreshStopwatch();
+        state.start = stopwatchNow - state.elapsed;
+        state.running = true;
     }
 
     function stopwatchReset() {
-        stopwatchTime = 0;
-        Persistent.states.timer.stopwatch.laps = [];
-        Persistent.states.timer.stopwatch.running = false;
+        const state = Persistent.states.timer.stopwatch;
+        state.elapsed = 0;
+        state.running = false;
+        state.start = 0;
+        state.laps = [];
     }
 
     function stopwatchRecordLap() {
