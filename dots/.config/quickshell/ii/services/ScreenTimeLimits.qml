@@ -525,16 +525,16 @@ Singleton {
             const used = root.usedFor(limit);
             const remaining = root.budgetFor(limit) - used;
             const warned = root.dayState.warned?.[id] ?? ({});
-            const name = root.ruleName(limit);
             const icon = limit.kind === "total" ? "" : (limit.keys?.[0] ?? "");
 
             if (remaining > 0) {
                 if (warnAt > 0 && remaining <= warnAt && !warned.warn) {
-                    root.notify(Translation.tr("%1 left on %2").arg(root.formatSeconds(remaining)).arg(name),
+                    root.notify(Translation.tr("%1 left on %2").arg(root.formatSeconds(remaining)).arg(root.ruleName(limit)),
                         Translation.tr("Your daily limit is almost up."), icon);
                     changes.push(d => root.markWarned(d, id, "warn"));
                 } else if ((root.opts?.warnLastMinute ?? true) && remaining <= 60 && !warned.last) {
-                    root.notify(Translation.tr("1 minute left on %1").arg(name), Translation.tr("Save what you are doing."), icon);
+                    root.notify(Translation.tr("1 minute left on %1").arg(root.ruleName(limit)),
+                        Translation.tr("Save what you are doing."), icon);
                     changes.push(d => root.markWarned(d, id, "last"));
                 }
                 continue;
@@ -542,7 +542,7 @@ Singleton {
 
             if (!warned.limit) {
                 if (root.opts?.notifyOnLimit ?? true)
-                    root.notify(Translation.tr("Time's up for %1").arg(name),
+                    root.notify(Translation.tr("Time's up for %1").arg(root.ruleName(limit)),
                         Translation.tr("You reached your daily limit of %1.").arg(root.formatMinutes(limit.minutes ?? 0)), icon);
                 changes.push(d => {
                     root.markWarned(d, id, "limit");

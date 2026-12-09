@@ -1010,9 +1010,15 @@ PanelWindow {
                         right: true
                     }
 
-                    MediaMode {
+                    Loader {
+                        id: mediaModeContent
                         anchors.fill: parent
-                        onCloseRequested: function(allMonitors) {
+                        source: Qt.resolvedUrl("MediaMode.qml")
+                    }
+
+                    Connections {
+                        target: mediaModeContent.item
+                        function onCloseRequested(allMonitors) {
                             if (allMonitors)
                                 GlobalStates.mediaModeCloseAllTrigger++;
                             else

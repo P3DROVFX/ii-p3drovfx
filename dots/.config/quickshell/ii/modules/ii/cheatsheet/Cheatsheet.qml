@@ -106,6 +106,14 @@ Scope {
         }
     }
 
+    // The first request can already be pending when the surface is compiled.
+    Component.onCompleted: {
+        if (GlobalStates.cheatsheetOpen) {
+            root.consumePendingTab();
+            root.requestOpen();
+        }
+    }
+
     property bool activeState: false
     property bool cachePrepared: false
     // Opt-in diagnostic; normal sessions have no sampler or diagnostic timers.
@@ -154,14 +162,6 @@ Scope {
             GlobalStates.cheatsheetOpen = false;
         }
         if (!cheatsheetLoader.item) root.activeState = false;
-    }
-
-    function requestToggle() {
-        if (GlobalStates.cheatsheetOpen) {
-            requestClose();
-        } else {
-            requestOpen();
-        }
     }
 
     RetainedLoader {
@@ -757,30 +757,6 @@ Scope {
                     }
                 }
             }
-        }
-    }
-
-    GlobalShortcut {
-        name: "cheatsheetToggle"
-        description: "Toggles cheatsheet on press"
-        onPressed: {
-            root.requestToggle();
-        }
-    }
-
-    GlobalShortcut {
-        name: "cheatsheetOpen"
-        description: "Opens cheatsheet on press"
-        onPressed: {
-            root.requestOpen();
-        }
-    }
-
-    GlobalShortcut {
-        name: "cheatsheetClose"
-        description: "Closes cheatsheet on press"
-        onPressed: {
-            root.requestClose();
         }
     }
 }

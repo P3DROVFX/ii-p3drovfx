@@ -57,7 +57,7 @@ Scope {
     PanelLoader { component: WaffleTaskView {} }
 
     PanelLoader { component: BluetoothPairing {} }
-    PanelLoader { component: Cheatsheet {} }
+    PanelLoader { component: CheatsheetController {} }
     PanelLoader { component: OledSaver {} }
     PanelLoader { component: KeypressDisplay {} }
     PanelLoader { component: OnScreenKeyboard {} }

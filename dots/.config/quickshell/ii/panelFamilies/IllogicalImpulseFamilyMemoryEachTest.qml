@@ -90,7 +90,7 @@ Scope {
     }
     PanelLoader {
         extraCondition: memScope.selectedItem === "Cheatsheet"
-        component: Cheatsheet {}
+        component: CheatsheetController {}
     }
     PanelLoader {
         // The Scope stays loaded so the keybind and the IPC target exist; the window

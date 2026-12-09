@@ -124,7 +124,7 @@ Scope {
         panelUrl: Qt.resolvedUrl("../modules/ii/background/desktopMenu/DesktopMenu.qml")
     }
     PanelUrlLoader {
-        panelUrl: Qt.resolvedUrl("../modules/ii/cheatsheet/Cheatsheet.qml")
+        panelUrl: Qt.resolvedUrl("../modules/ii/cheatsheet/CheatsheetController.qml")
     }
     PanelUrlLoader {
         // Always loaded: its keybinds and IPC switch presets even with the app off; the

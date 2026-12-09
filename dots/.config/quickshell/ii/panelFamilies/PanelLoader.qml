@@ -50,9 +50,9 @@ LazyLoader {
 
     on_ShouldLoadChanged: root._applyLoadState()
     onItemChanged: {
-        if (root.active && root.wanted && root.granted && root.startupSurface === "bar"
+        if (root.active && root.wanted && root.granted && root.startupSurface !== ""
                 && PanelSchedule.traceStartup && !PanelSchedule.bootSettled)
-            console.info("II_BOOT bar loaded");
+            console.info("II_BOOT", root.startupSurface, "loaded");
     }
 
     onLoadingChanged: {

@@ -109,7 +109,11 @@ Singleton {
         repeat: false
         // Stops automatically if panels queue or hold engages before the window elapses.
         running: !root.bootSettled && Config.ready && root.idle
-        onTriggered: root.bootSettled = true
+        onTriggered: {
+            root.bootSettled = true;
+            if (root.traceStartup)
+                console.info("II_BOOT boot settled");
+        }
     }
 
     function request(loader) {
@@ -155,8 +159,8 @@ Singleton {
                     else if (loader.startupSurface === "bar" && !root.firstBarFinished)
                         root.frameOwner = loader;
                 }
-                if (root.traceStartup && !root.bootSettled && loader.startupSurface === "bar")
-                    console.info("II_BOOT bar grant");
+                if (root.traceStartup && !root.bootSettled && loader.startupSurface !== "")
+                    console.info("II_BOOT", loader.startupSurface, "grant");
                 loader.granted = true;
                 root.grantSerial++;
             }

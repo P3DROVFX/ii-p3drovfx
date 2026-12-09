@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import qs
 import qs.services
+import qs.services.imageBrowsers
 import qs.modules.common
 import qs.modules.common.widgets
 
@@ -51,7 +52,7 @@ RippleButton {
     }
 
     Connections {
-        target: Config.options.policies.weeb !== 0 ? Booru : null
+        target: PanelSchedule.afterFirstPaint && Config.options.policies.weeb !== 0 ? Booru : null
         function onResponseFinished() {
             if (GlobalStates.sidebarLeftOpen)
                 return;

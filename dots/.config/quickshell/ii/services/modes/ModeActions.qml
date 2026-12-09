@@ -6,6 +6,7 @@ import Quickshell.Services.Pipewire
 import Quickshell.Services.UPower
 import qs
 import qs.services
+import qs.services.desktopTools
 import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.models.hyprland

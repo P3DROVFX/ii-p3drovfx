@@ -20,8 +20,12 @@ BAR_NAMES = {"quickshell:bar", "quickshell:verticalBar", "quickshell:topLayer"}
 BOOT_TIMINGS = {
     "config ready": "config_ready_ms",
     "family loaded": "family_loaded_ms",
+    "wallpaper grant": "wallpaper_grant_ms",
+    "wallpaper source compiled": "wallpaper_compiled_ms",
+    "wallpaper loaded": "wallpaper_loaded_ms",
     "bar grant": "bar_grant_ms",
     "bar loaded": "bar_loaded_ms",
+    "boot settled": "boot_settled_ms",
     "deferred services started": "deferred_services_ms",
 }
 SOCKET = "ii-boot-benchmark"
@@ -59,6 +63,10 @@ def measure(binary, root, log_path, seconds, after_bar_seconds, expected, named)
                     print(now, line, file=log)
                     if "Configuration Loaded" in line:
                         events.setdefault("configuration_loaded_ms", now)
+                    if "quickshell.desktopentry" in line:
+                        events.setdefault("desktop_entry_log_ms", now)
+                        if events.get("bar_gate_reason") != "frame":
+                            events["desktop_entry_logs_before_bar"] = events.get("desktop_entry_logs_before_bar", 0) + 1
                     if "II_BOOT " in line:
                         event = line.split("II_BOOT ", 1)[1].strip()
                         for prefix, key in BOOT_TIMINGS.items():
@@ -73,6 +81,8 @@ def measure(binary, root, log_path, seconds, after_bar_seconds, expected, named)
                     layer = LAYER.search(line)
                     if layer:
                         layers[layer[1]] = layer[2]
+                        if layer[2] == "quickshell:background":
+                            events.setdefault("wallpaper_layer_created_ms", now)
                     attach = ATTACH.search(line)
                     if attach and attach[2] == "nil":
                         attached.discard(attach[1])
@@ -107,6 +117,13 @@ def run_inside(args, root, sample):
             if events.get("exited_before_measurement"):
                 return 1
             bar_frames = BAR_NAMES & events.keys()
+            if args.verify_desktop_entry_order:
+                if events.get("bar_gate_reason") != "frame" or "desktop_entry_log_ms" not in events:
+                    print("Missing bar frame or quickshell.desktopentry evidence", file=sys.stderr)
+                    return 1
+                if events.get("desktop_entry_logs_before_bar", 0):
+                    print("quickshell.desktopentry logged before the bar frame", file=sys.stderr)
+                    return 1
             if args.expect == "none":
                 return 0 if "configuration_loaded_ms" in events and not bar_frames else 1
             if args.expect == "any":
@@ -125,6 +142,10 @@ def sample_command(args, root, sample, cache):
         (sample / "config/quickshell").mkdir()
         (sample / "config/quickshell/ii").symlink_to(root, target_is_directory=True)
     (sample / "config/illogical-impulse/config.json").write_bytes(args.config.read_bytes())
+    if args.state:
+        state = sample / "state/quickshell/states.json"
+        state.parent.mkdir()
+        state.write_bytes(args.state.read_bytes())
     bus = sample / "dbus.conf"
     bus.write_text(
         Path("/usr/share/dbus-1/session.conf").read_text().replace("/tmp</listen>", f"{sample}</listen>"),
@@ -150,7 +171,9 @@ def sample_command(args, root, sample, cache):
         str(Path(__file__).resolve()), "--inside", str(root), str(sample),
         "--quickshell", str(args.quickshell), "--seconds", str(args.seconds),
         "--after-bar-seconds", str(args.after_bar_seconds), "--expect", args.expect,
-    ] + (["--named"] if args.named else [])
+    ] + (["--named"] if args.named else []) + (
+        ["--verify-desktop-entry-order"] if args.verify_desktop_entry_order else []
+    )
 
 
 def main():
@@ -158,9 +181,12 @@ def main():
     parser.add_argument("roots", nargs="*", type=Path, help="configuration directories containing shell.qml")
     parser.add_argument("--quickshell", type=Path, default=Path("/usr/bin/quickshell"))
     parser.add_argument("--config", type=Path, help="config.json copied into each sandbox")
+    parser.add_argument("--state", type=Path, help="optional states.json copied into each sandbox")
     parser.add_argument("--output", type=Path, help="new directory for samples and Wayland logs")
     parser.add_argument("--cache", choices=["off", "cold", "warm"], default="off")
     parser.add_argument("--expect", choices=["any", "bar", "verticalBar", "topLayer", "none"], default="any")
+    parser.add_argument("--verify-desktop-entry-order", action="store_true",
+                        help="require a desktop-entry log after the bar frame and none before")
     parser.add_argument("--named", action="store_true", help="start with -c ii in the isolated XDG config")
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--seconds", type=float, default=18)

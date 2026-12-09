@@ -39,5 +39,10 @@ PanelLoader {
     }
 
     source: root._loadedOnce ? root.panelUrl : ""
+    onSourceChanged: {
+        if (root.source !== "" && root.startupSurface === "wallpaper"
+                && PanelSchedule.traceStartup && !PanelSchedule.bootSettled)
+            console.info("II_BOOT wallpaper source compiled");
+    }
     _shouldLoad: root.slotReady && root.source !== ""
 }

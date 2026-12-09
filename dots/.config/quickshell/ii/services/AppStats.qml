@@ -1222,9 +1222,24 @@ Singleton {
         return mj / 3600000;
     }
 
+    readonly property QtObject _desktopEntries: PanelSchedule.afterFirstPaint ? DesktopEntries : null
+    property int _desktopEntryRevision: 0
+
+    Connections {
+        target: root._desktopEntries
+        function onApplicationsChanged() {
+            root._desktopEntryRevision++;
+        }
+    }
+
     function entryFor(key) {
-        if (!key || key === root.systemKey) return null;
-        return DesktopEntries.heuristicLookup(key) ?? DesktopEntries.byId(key) ?? null;
+        // Rules may need a fallback label before the bar paints. Bindings
+        // then update when the gate opens and when Quickshell publishes the
+        // index, since the first lookup can still see an empty index.
+        if (!key || key === root.systemKey || !root._desktopEntries)
+            return null;
+        root._desktopEntryRevision;
+        return root._desktopEntries.heuristicLookup(key) ?? root._desktopEntries.byId(key) ?? null;
     }
 
     function displayName(key) {

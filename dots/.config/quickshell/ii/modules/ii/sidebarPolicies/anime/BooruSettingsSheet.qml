@@ -1,4 +1,5 @@
 import qs.services
+import qs.services.imageBrowsers
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions
