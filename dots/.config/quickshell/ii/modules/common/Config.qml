@@ -7471,14 +7471,44 @@ Singleton {
                     property int maxSnoozes: 3
                     property int shutdownGraceSeconds: 30
                 }
-                // Mirror the phone's next alarm over ADB (read-only).
+                // Mirror the phone's next alarm over ADB or ii link (read-only).
                 property JsonObject phoneAlarm: JsonObject {
                     property bool enable: true
                     property int pollMinutes: 10
+                    // Only accept alarms owned by known clock/alarm packages. Many Android apps
+                    // (Samsung Routines, TickTick, Tasker, reminders, calendars) call
+                    // AlarmManager.setAlarmClock() for exact wakeups that are not real alarms.
+                    property bool onlyClockApps: true
+                    // Packages treated as real alarm clock apps when onlyClockApps is enabled.
+                    property list<string> clockPackages: [
+                        "com.google.android.deskclock",
+                        "com.sec.android.app.clockpackage",
+                        "com.android.deskclock",
+                        "com.oneplus.deskclock",
+                        "com.coloros.alarmclock",
+                        "com.miui.clock",
+                        "com.huawei.deskclock",
+                        "com.hihonor.deskclock",
+                        "com.asus.deskclock",
+                        "com.lge.clock",
+                        "com.htc.android.worldclock",
+                        "com.sonyericsson.organizer",
+                        "com.motorola.deskclock",
+                        "com.android.bbk.clock",
+                        "com.vivo.alarmclock",
+                        "com.urbandroid.sleep",
+                        "droom.sleepIfUCan",
+                        "com.amdroidalarmclock.amdroid",
+                        "com.alarmclock.xtreme",
+                        "com.alarmclock.xtreme.free",
+                        "com.simplemobiletools.clock",
+                        "org.fossify.clock",
+                        "com.better.alarm"
+                    ]
                     // Notification app names that mean "the phone's alarm is ringing".
                     property list<string> clockApps: ["Clock", "Relógio", "Alarm", "Alarme", "com.google.android.deskclock", "com.sec.android.app.clockpackage"]
-                    // Packages whose alarm-clock alarms aren't alarms (automations that borrow the API).
-                    property list<string> ignorePackages: ["com.samsung.android.app.routines"]
+                    // Packages whose alarm-clock alarms aren't alarms (automations/reminders that borrow the API).
+                    property list<string> ignorePackages: ["com.samsung.android.app.routines", "com.ticktick.task"]
                 }
                 // The Reminders tab (Samsung Reminder's model). The list itself lives in
                 // $STATE/user/reminders.json; these are its preferences.

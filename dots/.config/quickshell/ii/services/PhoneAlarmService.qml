@@ -39,11 +39,24 @@ Singleton {
     readonly property bool enabled: Config.ready && (root.opts?.enable ?? true) && (KdeConnectService.adbPresent || root.linkSource)
     readonly property bool polls: root.enabled && !root.linkSource
     readonly property int pollMs: Math.max(1, root.opts?.pollMinutes ?? 10) * 60000
-    readonly property var clockApps: Array.from(root.opts?.clockApps ?? []).map(app => String(app).toLowerCase())
-    readonly property var ignorePackages: Array.from(root.opts?.ignorePackages ?? []).map(pkg => String(pkg))
+    readonly property bool onlyClockApps: root.opts?.onlyClockApps ?? true
+    readonly property var clockApps: Array.from(root.opts?.clockApps ?? []).map(app => String(app).trim().toLowerCase()).filter(Boolean)
+    readonly property var clockPackages: {
+        const explicit = Array.from(root.opts?.clockPackages ?? []).map(pkg => String(pkg).trim().toLowerCase()).filter(Boolean);
+        const fromClockApps = root.clockApps.filter(app => app.indexOf(".") !== -1);
+        return [...new Set(explicit.concat(fromClockApps))];
+    }
+    readonly property var ignorePackages: Array.from(root.opts?.ignorePackages ?? []).map(pkg => String(pkg).trim().toLowerCase()).filter(Boolean)
 
     /// The phone's next alarm, or null when there is none or the phone is unreachable.
     property var nextAt: null
+    /// Package that owns the accepted next alarm (empty if unknown).
+    property string nextPkg: ""
+    /// Last raw alarm received before filtering (for diagnostics).
+    property real lastRawAt: 0
+    property string lastRawPkg: ""
+    /// Last raw alarm list received from ADB or iiLink, kept so config edits take effect immediately.
+    property var _lastAlarms: []
     /// A device answered the last poll.
     property bool reachable: false
     property real checkedAt: 0
@@ -99,15 +112,40 @@ Singleton {
         root._apply(alarm && Number(alarm.at) > 0 ? [{ pkg: String(alarm.pkg ?? ""), at: Number(alarm.at) }] : [], true);
     }
 
+    function isAllowedPackage(pkg: string): bool {
+        const norm = String(pkg ?? "").trim().toLowerCase();
+        if (norm.length > 0 && root.ignorePackages.indexOf(norm) !== -1)
+            return false;
+        if (!root.onlyClockApps)
+            return true;
+        return norm.length > 0 && root.clockPackages.indexOf(norm) !== -1;
+    }
+
     function _apply(alarms, reachable): void {
         const now = Date.now();
+        root._lastAlarms = Array.isArray(alarms) ? alarms : [];
         root.checkedAt = now;
         root.reachable = reachable;
-        const times = alarms
-            .filter(a => root.ignorePackages.indexOf(a.pkg) === -1)
-            .map(a => a.at)
-            .filter(ms => ms > now);
-        const value = times.length > 0 ? new Date(Math.min(...times)) : null;
+        const futureAll = root._lastAlarms.filter(a => a.at > now);
+        if (futureAll.length > 0) {
+            futureAll.sort((a, b) => a.at - b.at);
+            root.lastRawAt = futureAll[0].at;
+            root.lastRawPkg = futureAll[0].pkg;
+        } else {
+            root.lastRawAt = 0;
+            root.lastRawPkg = "";
+        }
+        if (!(root.opts?.enable ?? true)) {
+            root.nextPkg = "";
+            if (root.nextAt !== null)
+                root.nextAt = null;
+            root.ringing = false;
+            return;
+        }
+        const candidates = futureAll
+            .filter(a => root.isAllowedPackage(a.pkg));
+        const best = candidates.length > 0 ? candidates[0] : null;
+        const value = best ? new Date(best.at) : null;
         const previous = root.nextAt;
         // The mirrored time came and went, and the phone moved on to its next alarm: it
         // rang. A dismissal ahead of time moves the time before it passes, so it does not
@@ -117,9 +155,15 @@ Singleton {
             root.announcedAt = previous.getTime();
             root.markRang(Translation.tr("Alarm at %1").arg(Qt.formatTime(previous, "HH:mm")));
         }
+        root.nextPkg = best ? best.pkg : "";
         if ((value?.getTime() ?? 0) !== (previous?.getTime() ?? 0))
             root.nextAt = value;
     }
+
+    onOnlyClockAppsChanged: if (root.checkedAt > 0) root._apply(root._lastAlarms, root.reachable)
+    onClockPackagesChanged: if (root.checkedAt > 0) root._apply(root._lastAlarms, root.reachable)
+    onIgnorePackagesChanged: if (root.checkedAt > 0) root._apply(root._lastAlarms, root.reachable)
+    onEnabledChanged: if (root.checkedAt > 0) root._apply(root._lastAlarms, root.reachable)
 
     function markRang(summary: string): void {
         root.ringing = true;
@@ -223,7 +267,12 @@ Singleton {
             return root.nextAt ? Qt.formatDateTime(root.nextAt, "yyyy-MM-dd HH:mm") : "";
         }
         function status(): string {
-            return `next ${root.nextAt ? Qt.formatDateTime(root.nextAt, "HH:mm") : "-"} | reachable ${root.reachable}`
+            const rawStr = root.lastRawAt > 0
+                ? `${Qt.formatDateTime(new Date(root.lastRawAt), "HH:mm")}(${root.lastRawPkg || "?"})`
+                : "-";
+            return `next ${root.nextAt ? Qt.formatDateTime(root.nextAt, "HH:mm") : "-"}`
+                + ` | pkg ${root.nextPkg || "-"} | raw ${rawStr}`
+                + ` | source ${root.linkSource ? "iiLink" : "adb"} | reachable ${root.reachable}`
                 + ` | ringing ${root.ringing} | mismatch ${root.mismatch} | notifications ${KdeConnectService.notificationCount}`
                 + ` | newest ${Array.from(KdeConnectService.notifications ?? []).slice().sort((a, b) => (b.time || 0) - (a.time || 0))
                     .slice(0, 3).map(n => `[${n.appName}: ${n.summary}]`).join(" ")}`;
