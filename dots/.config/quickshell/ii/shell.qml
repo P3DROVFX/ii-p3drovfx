@@ -24,8 +24,9 @@
 // Qt falls back to the basic render loop on NVIDIA's Wayland EGL, which renders every window in
 // turn on the GUI thread. When the GPU has clocked down after a while idle, the driver spin-waits
 // there for 50-200 ms and every GUI-driven animation (the overview's opening zoom first) jumps.
-// Threaded gives each window its own render thread and keeps the GUI thread's clock at 120 Hz.
-//@ pragma Env QSG_RENDER_LOOP=threaded
+// This is applied conditionally in hyprland/env.lua when the active compositor GPU is NVIDIA and
+// QSG_RENDER_LOOP is unset — `//@ pragma Env` calls qputenv() unconditionally and would force it on
+// non-NVIDIA / hybrid-iGPU sessions and override `QSG_RENDER_LOOP=basic` from custom/env.lua.
 
 // Remove two slashes below and adjust the value to change the UI scale
 ////@ pragma Env QT_SCALE_FACTOR=1
