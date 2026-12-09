@@ -76,6 +76,77 @@ if qt_is("6.12.0") then
     end
 end
 
+-- Qt falls back to the basic render loop on NVIDIA's Wayland EGL, which renders every
+-- window in turn on the GUI thread and spin-waits 50-200 ms after idle clock-down.
+-- Only apply `threaded` when QSG_RENDER_LOOP is unset and the compositor's active DRM
+-- GPU is actually NVIDIA (0x10de) so hybrid iGPU+dGPU laptops and explicit user
+-- overrides (e.g. `QSG_RENDER_LOOP=basic` in custom/env.lua) are respected.
+local function read_trimmed(path)
+    local f = io.open(path, "r")
+    if not f then return nil end
+    local val = f:read("*line")
+    f:close()
+    if not val then return nil end
+    return (val:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function drm_card_from_path(dev_path)
+    local card = dev_path:match("^.*/(card%d+)$") or dev_path:match("^(card%d+)$")
+    if card then return card end
+    local escaped = dev_path:gsub("'", "'\\''")
+    local p = io.popen("readlink -f -- '" .. escaped .. "' 2>/dev/null")
+    if not p then return nil end
+    local resolved = p:read("*line")
+    p:close()
+    if not resolved then return nil end
+    return resolved:match("^.*/(card%d+)$") or resolved:match("^(card%d+)$")
+end
+
+local function compositor_uses_nvidia()
+    local aq_devices = os.getenv("AQ_DRM_DEVICES")
+    if aq_devices and aq_devices ~= "" then
+        -- Aquamarine splits AQ_DRM_DEVICES strictly on ':' (paths with colons must use
+        -- a colon-free symlink alias per the Hyprland Multi-GPU docs).
+        for entry in aq_devices:gmatch("[^:]+") do
+            local card = drm_card_from_path(entry)
+            if card then
+                local vendor = read_trimmed("/sys/class/drm/" .. card .. "/device/vendor")
+                if vendor then return vendor == "0x10de" end
+            end
+        end
+    end
+
+    local has_nvidia = false
+    local has_other = false
+    local boot_vendor = nil
+
+    for i = 0, 15 do
+        local card = "card" .. i
+        local vendor = read_trimmed("/sys/class/drm/" .. card .. "/device/vendor")
+        if vendor then
+            if vendor == "0x10de" then
+                has_nvidia = true
+            else
+                has_other = true
+            end
+            if read_trimmed("/sys/class/drm/" .. card .. "/device/boot_vga") == "1" then
+                boot_vendor = vendor
+            end
+        end
+    end
+
+    if not has_nvidia then return false end
+    if not has_other then return true end
+    -- Without AQ_DRM_DEVICES, Aquamarine prioritizes boot_vga over external connectors.
+    -- If no boot_vga is marked, leave QSG_RENDER_LOOP unset rather than guessing NVIDIA.
+    return boot_vendor == "0x10de"
+end
+
+local existing_render_loop = os.getenv("QSG_RENDER_LOOP")
+if (not existing_render_loop or existing_render_loop == "") and compositor_uses_nvidia() then
+    hl.env("QSG_RENDER_LOOP", "threaded")
+end
+
 -- Virtual environment
 hl.env("ILLOGICAL_IMPULSE_VIRTUAL_ENV", home_dir .. "/.local/state/quickshell/.venv")
 
