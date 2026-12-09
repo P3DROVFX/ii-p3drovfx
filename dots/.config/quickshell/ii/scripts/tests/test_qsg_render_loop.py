@@ -86,28 +86,6 @@ io.popen = function(cmd)
                 close = function() end,
             }
         end
-    elseif cmd:match("^grep %-H '%^connected%$' /sys/class/drm/card%*%-") then
-        local matches = {}
-        local paths = {}
-        for path, val in pairs(config.files) do
-            if path:match("^/sys/class/drm/card%d+%-[^/]+/status$") and val == "connected" then
-                paths[#paths + 1] = path
-            end
-        end
-        table.sort(paths)
-        for _, path in ipairs(paths) do
-            matches[#matches + 1] = path .. ":connected"
-        end
-        local i = 0
-        return {
-            lines = function()
-                return function()
-                    i = i + 1
-                    return matches[i]
-                end
-            end,
-            close = function() end,
-        }
     end
     error("Unexpected io.popen command in test: " .. tostring(cmd))
 end
@@ -173,7 +151,7 @@ print(captured["QSG_RENDER_LOOP"] or "<unset>")
         )
         self.assertEqual(result, "<unset>")
 
-    def test_hybrid_nvidia_only_connected_sets_threaded(self):
+    def test_hybrid_intel_boot_vga_leaves_unset_even_with_external_nvidia_display(self):
         result = self._run_env_lua(
             {},
             {
@@ -185,18 +163,28 @@ print(captured["QSG_RENDER_LOOP"] or "<unset>")
                 "/sys/class/drm/card1-eDP-1/status": "disconnected",
             },
         )
-        self.assertEqual(result, "threaded")
+        self.assertEqual(result, "<unset>")
 
-    def test_hybrid_both_connected_follows_boot_vga_when_aq_unset(self):
+    def test_hybrid_without_boot_vga_leaves_unset(self):
+        result = self._run_env_lua(
+            {},
+            {
+                "/sys/class/drm/card0/device/vendor": "0x10de",
+                "/sys/class/drm/card0/device/boot_vga": "0",
+                "/sys/class/drm/card1/device/vendor": "0x8086",
+                "/sys/class/drm/card1/device/boot_vga": "0",
+            },
+        )
+        self.assertEqual(result, "<unset>")
+
+    def test_hybrid_follows_boot_vga_when_aq_unset(self):
         intel_boot = self._run_env_lua(
             {},
             {
                 "/sys/class/drm/card0/device/vendor": "0x10de",
                 "/sys/class/drm/card0/device/boot_vga": "0",
-                "/sys/class/drm/card0-DP-1/status": "connected",
                 "/sys/class/drm/card1/device/vendor": "0x8086",
                 "/sys/class/drm/card1/device/boot_vga": "1",
-                "/sys/class/drm/card1-eDP-1/status": "connected",
             },
         )
         self.assertEqual(intel_boot, "<unset>")
@@ -206,33 +194,41 @@ print(captured["QSG_RENDER_LOOP"] or "<unset>")
             {
                 "/sys/class/drm/card0/device/vendor": "0x10de",
                 "/sys/class/drm/card0/device/boot_vga": "1",
-                "/sys/class/drm/card0-DP-1/status": "connected",
                 "/sys/class/drm/card1/device/vendor": "0x8086",
                 "/sys/class/drm/card1/device/boot_vga": "0",
-                "/sys/class/drm/card1-eDP-1/status": "connected",
             },
         )
         self.assertEqual(nvidia_boot, "threaded")
 
-    def test_aq_drm_devices_primary_overrides_connector_and_boot_vga(self):
+    def test_aq_drm_devices_primary_overrides_boot_vga_and_splits_on_colons(self):
         sysfs = {
             "/sys/class/drm/card0/device/vendor": "0x10de",
             "/sys/class/drm/card0/device/boot_vga": "0",
             "/sys/class/drm/card1/device/vendor": "0x8086",
             "/sys/class/drm/card1/device/boot_vga": "1",
-            "/sys/class/drm/card1-eDP-1/status": "connected",
         }
         self.assertEqual(
             self._run_env_lua({"AQ_DRM_DEVICES": "/dev/dri/card0:/dev/dri/card1"}, sysfs),
             "threaded",
         )
+        # Colon-free symlink alias (per Hyprland Multi-GPU docs) resolves to NVIDIA.
         self.assertEqual(
             self._run_env_lua(
-                {"AQ_DRM_DEVICES": "/dev/dri/by-path/pci-0000:01:00.0-card"},
+                {"AQ_DRM_DEVICES": "/dev/dri/nvidia-dgpu:/dev/dri/card1"},
+                sysfs,
+                {"/dev/dri/nvidia-dgpu": "/dev/dri/card0"},
+            ),
+            "threaded",
+        )
+        # Aquamarine splits strictly on ':', so a raw PCI by-path with colons falls
+        # through to the next valid entry (/dev/dri/card1, Intel).
+        self.assertEqual(
+            self._run_env_lua(
+                {"AQ_DRM_DEVICES": "/dev/dri/by-path/pci-0000:01:00.0-card:/dev/dri/card1"},
                 sysfs,
                 {"/dev/dri/by-path/pci-0000:01:00.0-card": "/dev/dri/card0"},
             ),
-            "threaded",
+            "<unset>",
         )
         self.assertEqual(
             self._run_env_lua({"AQ_DRM_DEVICES": "/dev/dri/card1:/dev/dri/card0"}, sysfs),

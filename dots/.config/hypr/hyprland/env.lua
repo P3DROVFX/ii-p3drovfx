@@ -105,9 +105,9 @@ end
 local function compositor_uses_nvidia()
     local aq_devices = os.getenv("AQ_DRM_DEVICES")
     if aq_devices and aq_devices ~= "" then
-        local split_pattern = aq_devices:find("/", 1, true) and "[^%z]+" or "[^:]+"
-        local normalized = aq_devices:find("/", 1, true) and aq_devices:gsub(":/+", "\0/") or aq_devices
-        for entry in normalized:gmatch(split_pattern) do
+        -- Aquamarine splits AQ_DRM_DEVICES strictly on ':' (paths with colons must use
+        -- a colon-free symlink alias per the Hyprland Multi-GPU docs).
+        for entry in aq_devices:gmatch("[^:]+") do
             local card = drm_card_from_path(entry)
             if card then
                 local vendor = read_trimmed("/sys/class/drm/" .. card .. "/device/vendor")
@@ -116,7 +116,6 @@ local function compositor_uses_nvidia()
         end
     end
 
-    local vendors = {}
     local has_nvidia = false
     local has_other = false
     local boot_vendor = nil
@@ -125,7 +124,6 @@ local function compositor_uses_nvidia()
         local card = "card" .. i
         local vendor = read_trimmed("/sys/class/drm/" .. card .. "/device/vendor")
         if vendor then
-            vendors[card] = vendor
             if vendor == "0x10de" then
                 has_nvidia = true
             else
@@ -139,26 +137,8 @@ local function compositor_uses_nvidia()
 
     if not has_nvidia then return false end
     if not has_other then return true end
-
-    local nvidia_connected = false
-    local other_connected = false
-    local pipe = io.popen("grep -H '^connected$' /sys/class/drm/card*-*/status 2>/dev/null")
-    if pipe then
-        for line in pipe:lines() do
-            local card = line:match("^/sys/class/drm/(card%d+)%-")
-            local vendor = card and vendors[card]
-            if vendor == "0x10de" then
-                nvidia_connected = true
-            elseif vendor then
-                other_connected = true
-            end
-        end
-        pipe:close()
-    end
-
-    if nvidia_connected ~= other_connected then
-        return nvidia_connected
-    end
+    -- Without AQ_DRM_DEVICES, Aquamarine prioritizes boot_vga over external connectors.
+    -- If no boot_vga is marked, leave QSG_RENDER_LOOP unset rather than guessing NVIDIA.
     return boot_vendor == "0x10de"
 end
 
