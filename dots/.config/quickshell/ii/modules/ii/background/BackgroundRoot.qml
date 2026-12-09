@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Window
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
@@ -25,6 +26,20 @@ PanelWindow {
 
     required property var modelData
     required property var widgetStateManager
+    property bool prioritizeStartup: false
+    property bool sizeInitialized: false
+    property bool initialDecode: false
+    readonly property bool deferSizeProbe: initialDecode && !PanelSchedule.afterFirstPaint
+    onDeferSizeProbeChanged: if (!deferSizeProbe && sizeInitialized) Qt.callLater(bgRoot.updateZoomScale)
+
+    Connections {
+        target: bgRoot.prioritizeStartup && PanelSchedule.waitingForWallpaperFrame
+            && contentRoot.visible && wallpaperImage.startupPictureReady ? contentRoot.Window.window : null
+
+        function onFrameSwapped() {
+            PanelSchedule.finishStartupFrame("wallpaper", "frame");
+        }
+    }
 
     property bool anyWidgetIsDragging: (widgetStateManager?.draggingActive) ?? false
 
@@ -58,51 +73,58 @@ PanelWindow {
     property real baseWallpaperScale: 1 // Calculated scale from wallpaper size
     property int wallpaperWidth: modelData.width // Some reasonable init value, to be updated
     property int wallpaperHeight: modelData.height // Some reasonable init value, to be updated
-    // Those init values are the screen's, not the wallpaper file's, so the wallpaper plane changes
-    // size the moment the probe answers. Effects that capture the plane into a texture must wait
-    // for it: the capture is taken once, when the effect is created, and is never retaken, so a
-    // plane that grows underneath one leaves a band the blurred texture no longer reaches.
+    // Effects that capture the plane once wait for validated geometry.
+    // The first image can decode against persisted dimensions or the output size.
     property bool wallpaperSizeKnown: false
-    // Whether the size probe has answered *for the current path*. TransitionImage freezes the
-    // decode at source-set and never re-decodes, so feeding it a source before the probe answers
-    // would freeze the PREVIOUS wallpaper's decode size (native on boot, or the wrong size after
-    // a preset switch). The wallpaper source is committed to the plane only while this is true.
     property bool wallpaperSizeFresh: false
-    // The file revision (WallpaperLayout.fileRevisions) the probe last answered
-    // for: a file rewritten in place keeps its path, so `wallpaperSizeFresh`
-    // alone cannot tell the old answer from the new one.
     property int probedRevision: 0
 
-    // State controllers
     WallpaperSizeProbe {
         id: getWallpaperSizeProc
-        path: bgRoot.wallpaperPath
+        property string requestedPath: ""
+        property int requestedRevision: -1
+        property bool current: requestedPath === bgRoot.wallpaperPath
+            && requestedRevision === bgRoot.wallpaperRevision
+
         onSizeDetected: function(w, h) {
+            if (!current)
+                return;
             bgRoot.wallpaperWidth = w;
             bgRoot.wallpaperHeight = h;
             bgRoot.recalcWallpaperScale();
-            bgRoot.wallpaperSizeKnown = true;
-            bgRoot.wallpaperSizeFresh = true;
-            bgRoot.probedRevision = WallpaperLayout.revisionOf(bgRoot.wallpaperPath);
+            const path = WallpaperLayout.cleanPath(requestedPath);
+            const entries = Persistent.states.wallpaper.dimensions ?? {};
+            if (path !== "" && (entries[path]?.width !== w || entries[path]?.height !== h)) {
+                const next = {};
+                for (const key of Object.keys(entries).filter(key => key !== path).slice(-15))
+                    next[key] = entries[key];
+                next[path] = { width: w, height: h };
+                Persistent.states.wallpaper.dimensions = next;
+            }
         }
-        // A missing or failing `magick` must never keep the wallpaper effects switched off for the
-        // whole session - let them capture the screen-sized guess instead.
-        onExited: (exitCode, exitStatus) => {
-            bgRoot.wallpaperSizeKnown = true;
-            bgRoot.wallpaperSizeFresh = true;
-            bgRoot.probedRevision = WallpaperLayout.revisionOf(bgRoot.wallpaperPath);
+        onExited: {
+            wallpaperProbeTimeout.stop();
+            if (current)
+                bgRoot.finishSizeProbe();
+            else
+                Qt.callLater(bgRoot.updateZoomScale);
         }
     }
 
     Timer {
         id: wallpaperProbeTimeout
         interval: 3000
-        repeat: false
         onTriggered: {
-            bgRoot.wallpaperSizeKnown = true;
-            bgRoot.wallpaperSizeFresh = true;
-            bgRoot.probedRevision = WallpaperLayout.revisionOf(bgRoot.wallpaperPath);
+            if (getWallpaperSizeProc.current)
+                bgRoot.finishSizeProbe();
+            getWallpaperSizeProc.running = false;
         }
+    }
+
+    function finishSizeProbe() {
+        bgRoot.probedRevision = bgRoot.wallpaperRevision;
+        bgRoot.wallpaperSizeKnown = true;
+        bgRoot.wallpaperSizeFresh = true;
     }
 
     // ── Lock animation reusing the overview designs ─────────────────────────
@@ -519,18 +541,17 @@ PanelWindow {
         animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
     }
 
-    onWallpaperPathChanged: {
-        // A new file has unknown dimensions until its own probe answers; the
-        // decode-geometry gate in WallpaperImage holds the source until then.
+    function wallpaperGeometryChanged() {
+        if (!bgRoot.sizeInitialized)
+            return;
+        bgRoot.initialDecode = false;
         bgRoot.wallpaperSizeFresh = false;
-        bgRoot.updateZoomScale();
+        Qt.callLater(bgRoot.updateZoomScale);
     }
-    // The same file rewritten (a quarter turn written into it): new dimensions.
+
+    onWallpaperPathChanged: wallpaperGeometryChanged()
     readonly property int wallpaperRevision: WallpaperLayout.revisionOf(bgRoot.wallpaperPath)
-    onWallpaperRevisionChanged: {
-        bgRoot.wallpaperSizeFresh = false;
-        bgRoot.updateZoomScale();
-    }
+    onWallpaperRevisionChanged: wallpaperGeometryChanged()
     onPreferredWallpaperScaleChanged: bgRoot.recalcWallpaperScale()
 
     function recalcWallpaperScale() {
@@ -549,9 +570,17 @@ PanelWindow {
         bgRoot.baseWallpaperScale = targetScale;
     }
 
-    // Wallpaper zoom scale
     function updateZoomScale() {
-        getWallpaperSizeProc.path = bgRoot.wallpaperPath;
+        if (bgRoot.deferSizeProbe || getWallpaperSizeProc.running)
+            return;
+        const path = WallpaperLayout.cleanPath(bgRoot.wallpaperPath);
+        if (path === "") {
+            bgRoot.finishSizeProbe();
+            return;
+        }
+        getWallpaperSizeProc.requestedPath = bgRoot.wallpaperPath;
+        getWallpaperSizeProc.requestedRevision = bgRoot.wallpaperRevision;
+        getWallpaperSizeProc.path = path;
         getWallpaperSizeProc.running = true;
         wallpaperProbeTimeout.restart();
     }
@@ -731,9 +760,23 @@ PanelWindow {
         bgRoot.publishFramingGeometry();
         // Do not re-run matugen / switchwall on quickshell reload/startup.
         // Theme colors and wallpaper are already persisted on disk.
-        // The path-changed handler cannot carry the first probe on its own: when the config is
-        // already loaded by the time this is created the path never changes, and the plane would
-        // keep the screen-sized guess for the whole session.
+        bgRoot.probedRevision = bgRoot.wallpaperRevision;
+        if (bgRoot.prioritizeStartup && PanelSchedule.waitingForWallpaperFrame) {
+            const path = WallpaperLayout.cleanPath(bgRoot.wallpaperPath);
+            const size = Persistent.states.wallpaper.dimensions?.[path];
+            if (bgRoot.wallpaperRevision === 0 && size?.width > 0 && size?.height > 0) {
+                bgRoot.wallpaperWidth = size.width;
+                bgRoot.wallpaperHeight = size.height;
+                bgRoot.recalcWallpaperScale();
+                bgRoot.wallpaperSizeFresh = true;
+            }
+            if (PanelSchedule.traceStartup)
+                console.info("II_BOOT wallpaper dimensions", bgRoot.wallpaperSizeFresh ? "cache-hit" : "uncached");
+            bgRoot.initialDecode = true;
+            if (bgRoot.videoEffectsDisabled || bgRoot.wallpaperSafetyTriggered || (path === "" && !bgRoot.videoInShell))
+                PanelSchedule.finishStartupFrame("wallpaper", "no-shell-picture");
+        }
+        bgRoot.sizeInitialized = true;
         bgRoot.updateZoomScale();
     }
 
@@ -775,6 +818,7 @@ PanelWindow {
             framingKey: bgRoot.framingSourcePath
             wallpaperSizeKnown: bgRoot.wallpaperSizeKnown
             wallpaperSizeFresh: bgRoot.wallpaperSizeFresh
+            allowInitialDecode: bgRoot.initialDecode
             probedRevision: bgRoot.probedRevision
             wallpaperToScreenRatio: bgRoot.wallpaperToScreenRatio
             movableXSpace: bgRoot.movableXSpace
@@ -792,7 +836,6 @@ PanelWindow {
             mediaModeOpen: bgRoot.mediaModeOpen
             lockAnimationActive: bgRoot.lockAnimationActive
             hasWindowsInActiveWorkspace: bgRoot.hasWindowsInActiveWorkspace
-            widgetStateManager: bgRoot.widgetStateManager
             editMatrix: bgRoot.editMatrix
             // The same per-monitor scalar the plane's own shrink is built from,
             // so the wallpaper's parallax ramps to centre on the mode's clock

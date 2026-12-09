@@ -13,6 +13,7 @@ Singleton {
     property string filePath: Directories.shellConfigPath
     property alias options: configOptionsJsonAdapter
     property bool ready: false
+    onReadyChanged: if (ready && Quickshell.env("II_BOOT_TRACE") === "1") console.info("II_BOOT config ready")
     property int readWriteDelay: 75 // milliseconds
     property bool blockWrites: false
     // Wall-clock time (ms) at singleton init. Used to detect legitimately missing

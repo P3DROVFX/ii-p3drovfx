@@ -49,6 +49,8 @@ Singleton {
     // Deduped through a Set rather than findIndex per entry: this rebuilds on every
     // desktop entry rescan, and the quadratic version made each rescan a visible hitch.
     readonly property list<DesktopEntry> list: {
+        if (!PanelSchedule.afterFirstPaint)
+            return [];
         const seen = new Set();
         const arr = [];
         // Keep the .desktop file available for xdg-mime and non-shell launchers,
@@ -224,7 +226,7 @@ Singleton {
     // A rescan can bring in entries whose icons were not on disk when a name was last
     // guessed, so both caches are dropped rather than left to answer from before.
     Connections {
-        target: DesktopEntries
+        target: PanelSchedule.afterFirstPaint ? DesktopEntries : null
         function onApplicationsChanged() {
             root._iconExistsCache = ({});
             root._iconCache = ({});
@@ -270,15 +272,17 @@ Singleton {
     function guessIcon(str) {
         if (!str || str.length == 0)
             return "image-missing";
-        if (_iconCache[str] !== undefined)
+        const useDesktopEntries = PanelSchedule.afterFirstPaint;
+        if (useDesktopEntries && _iconCache[str] !== undefined)
             return _iconCache[str];
-        
-        let result = _guessIconImpl(str);
-        _iconCache[str] = result;
+
+        const result = _guessIconImpl(str, useDesktopEntries);
+        if (useDesktopEntries)
+            _iconCache[str] = result;
         return result;
     }
 
-    function _guessIconImpl(str) {
+    function _guessIconImpl(str, useDesktopEntries) {
         // Try common substitutions first
         if (substitutions[str])
             return substitutions[str];
@@ -318,7 +322,7 @@ Singleton {
             return noUnderscores;
 
         // Quickshell's desktop entry lookup
-        const entry = DesktopEntries.byId(str);
+        const entry = useDesktopEntries ? DesktopEntries.byId(str) : null;
         if (entry) {
             // Even if we have an entry, check if its ID (basename) has a themed version
             // because the entry.icon might be an absolute path
@@ -360,6 +364,9 @@ Singleton {
         const undescoreToKebabGuess = getUndescoreToKebabAppName(str);
         if (iconExists(undescoreToKebabGuess))
             return undescoreToKebabGuess;
+
+        if (!useDesktopEntries)
+            return "application-x-executable";
 
         // Search in desktop entries
         const iconSearchResults = Fuzzy.go(str, preppedIcons, {

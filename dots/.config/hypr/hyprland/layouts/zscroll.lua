@@ -687,7 +687,7 @@ end
 -- Load the plugin at startup once Settings has built it. The script refuses a
 -- .so built for another Hyprland commit, which could take the compositor down.
 hl.on("hyprland.start", function()
-    hl.exec_cmd("bash \"$HOME/.config/quickshell/$qsConfig/scripts/hyprland/scrolloverview.sh\" load")
+    hl.exec_cmd("sleep 1.5 && exec bash \"$HOME/.config/quickshell/$qsConfig/scripts/hyprland/scrolloverview.sh\" load")
 end)
 
 function M.overview_available()

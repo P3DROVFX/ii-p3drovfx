@@ -10,10 +10,14 @@ Item {
     visible: false
 
     Connections {
-        target: root.eligible && PanelSchedule.waitingForBarFrame ? root.Window.window : null
+        target: root.eligible && !PanelSchedule.firstBarPainted && !PanelSchedule.bootSettled
+            ? root.Window.window : null
 
         function onFrameSwapped() {
-            PanelSchedule.finishBarStartup("frame");
+            if (PanelSchedule.waitingForBarFrame)
+                PanelSchedule.finishStartupFrame("bar", "frame");
+            else
+                PanelSchedule.firstBarPainted = true;
         }
     }
 }

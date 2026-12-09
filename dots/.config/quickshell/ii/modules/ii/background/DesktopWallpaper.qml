@@ -1,0 +1,3 @@
+WallpaperPanel {
+    prioritizeStartup: true
+}

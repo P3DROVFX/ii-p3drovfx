@@ -384,7 +384,7 @@ Singleton {
 			return false;
 		if (root._musicPattern.test(joined))
 			return true;
-		const entry = player.desktopEntry ? DesktopEntries.heuristicLookup(player.desktopEntry) : null;
+		const entry = player.desktopEntry && PanelSchedule.afterFirstPaint ? DesktopEntries.heuristicLookup(player.desktopEntry) : null;
 		const categories = entry?.categories ?? [];
 		return (categories.indexOf("Audio") !== -1 || categories.indexOf("Music") !== -1)
 			&& categories.indexOf("Video") === -1 && categories.indexOf("WebBrowser") === -1;

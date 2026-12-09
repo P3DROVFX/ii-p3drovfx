@@ -87,13 +87,31 @@ Scope {
     PanelUrlLoader {
         extraCondition: GlobalStates.barEnabled && !BarPlacement.vertical && barExtraCondition && !GlobalStates.connectModeActive
         panelUrl: Qt.resolvedUrl("../modules/ii/bar/Bar.qml")
+        startupSurface: "bar"
         expectStartupFrame: expectBarFrame
-        priority: 4 // First paint: bar, background, island, dock (see PanelSchedule)
+        priority: 4
     }
     PanelUrlLoader {
         extraCondition: Config.options.background.enable
-        panelUrl: Qt.resolvedUrl("../modules/ii/background/Background.qml")
-        priority: 3
+        priority: 5
+        asyncLoad: false
+        startupSurface: "wallpaper"
+        expectStartupFrame: Quickshell.screens.length > 0
+        panelUrl: Qt.resolvedUrl("../modules/ii/background/DesktopWallpaper.qml")
+        onItemChanged: {
+            if (active && item)
+                item.widgetStateManager = Qt.binding(() => backgroundExtras.widgetStateManager);
+        }
+    }
+    PanelUrlLoader {
+        id: backgroundExtras
+        extraCondition: Config.options.background.enable
+        panelUrl: Qt.resolvedUrl("../modules/ii/background/BackgroundExtras.qml")
+        priority: 2
+
+        property QtObject widgetStateManager: null
+        onItemChanged: widgetStateManager = active && item ? item.widgetStateManager : null
+        onActiveChanged: if (!active) widgetStateManager = null
     }
     PanelUrlLoader {
         // The desktop layout editor's chrome; nothing to edit without the background.
@@ -301,6 +319,7 @@ Scope {
     PanelUrlLoader {
         extraCondition: GlobalStates.barEnabled && BarPlacement.vertical && barExtraCondition && !GlobalStates.connectModeActive
         panelUrl: Qt.resolvedUrl("../modules/ii/verticalBar/VerticalBar.qml")
+        startupSurface: "bar"
         expectStartupFrame: expectBarFrame
         priority: 4
     }
@@ -367,8 +386,9 @@ Scope {
     PanelUrlLoader {
         extraCondition: GlobalStates.connectModeActive
         panelUrl: Qt.resolvedUrl("../modules/ii/topLayer/TopLayer.qml")
+        startupSurface: "bar"
         expectStartupFrame: expectBarFrame
-        priority: 4 // Carries the bar in connect mode: first paint
+        priority: 4 // Carries the bar in Connect mode
     }
     PanelUrlLoader {
         extraCondition: IslandPolicy.enabled

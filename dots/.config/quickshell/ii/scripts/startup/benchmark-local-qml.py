@@ -17,6 +17,13 @@ LAYER = re.compile(r'get_layer_surface\([^,]+, (wl_surface#\d+), [^,]+, [^,]+, "
 ATTACH = re.compile(r'(wl_surface#\d+)\.attach\((wl_buffer#\d+|nil)')
 COMMIT = re.compile(r'(wl_surface#\d+)\.commit\(')
 BAR_NAMES = {"quickshell:bar", "quickshell:verticalBar", "quickshell:topLayer"}
+BOOT_TIMINGS = {
+    "config ready": "config_ready_ms",
+    "family loaded": "family_loaded_ms",
+    "bar grant": "bar_grant_ms",
+    "bar loaded": "bar_loaded_ms",
+    "deferred services started": "deferred_services_ms",
+}
 SOCKET = "ii-boot-benchmark"
 
 
@@ -52,11 +59,17 @@ def measure(binary, root, log_path, seconds, after_bar_seconds, expected, named)
                     print(now, line, file=log)
                     if "Configuration Loaded" in line:
                         events.setdefault("configuration_loaded_ms", now)
-                    if "II_BOOT deferred services started" in line:
-                        events.setdefault("deferred_services_ms", now)
-                    if "II_BOOT bar startup" in line:
-                        events.setdefault("bar_gate_reason", line.split("II_BOOT bar startup", 1)[1].strip())
-                        events.setdefault("bar_gate_ms", now)
+                    if "II_BOOT " in line:
+                        event = line.split("II_BOOT ", 1)[1].strip()
+                        for prefix, key in BOOT_TIMINGS.items():
+                            if event == prefix or event.startswith(prefix + " "):
+                                events.setdefault(key, now)
+                        surface, _, reason = event.partition(" startup ")
+                        if reason and surface in {"bar", "wallpaper"}:
+                            events.setdefault(f"{surface}_gate_reason", reason)
+                            events.setdefault(f"{surface}_gate_ms", now)
+                        if event.startswith("wallpaper dimensions "):
+                            events.setdefault("wallpaper_dimensions", event.rsplit(" ", 1)[1])
                     layer = LAYER.search(line)
                     if layer:
                         layers[layer[1]] = layer[2]

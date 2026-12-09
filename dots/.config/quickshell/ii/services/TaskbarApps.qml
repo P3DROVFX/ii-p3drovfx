@@ -47,6 +47,8 @@ Singleton {
             _desktopEntryCache[appId] = synthetic
             return synthetic
         }
+        if (!PanelSchedule.afterFirstPaint)
+            return null
         const entry = DesktopEntries.heuristicLookup(appId)
         _desktopEntryCache[appId] = entry ?? null
         return _desktopEntryCache[appId]
@@ -62,7 +64,7 @@ Singleton {
     }
 
     Connections {
-        target: DesktopEntries
+        target: PanelSchedule.afterFirstPaint ? DesktopEntries : null
         function onApplicationsChanged() { root.invalidateDesktopEntryCache() }
     }
 

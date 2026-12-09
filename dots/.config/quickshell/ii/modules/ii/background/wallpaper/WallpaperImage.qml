@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
-import QtMultimedia
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
@@ -38,6 +37,11 @@ Item {
     required property real movableYSpace
     required property real minSafeScale
     required property bool wallpaperSizeFresh
+    property bool allowInitialDecode: false
+    readonly property bool startupPictureReady: wallpaper.visible && wallpaper.status === Image.Ready
+        || (shellVideoLoader.visible && (shellVideoLoader.item?.hasVideo ?? false))
+        || (lockscreenWallpaper.visible && lockscreenWallpaper.status === Image.Ready)
+        || (lockscreenVideo.visible && (lockscreenVideo.item?.hasVideo ?? false))
     property int probedRevision: 0
     // `wallpaperIsVideo` means a video painted by another process (mpvpaper);
     // a video the shell plays itself arrives here instead, with the poster
@@ -250,7 +254,9 @@ Item {
         }
         return CF.WallpaperFraming.layout(sw * base, sh * base, lw, lh, wallpaperImageRoot.savedFraming);
     }
-    readonly property size rawDecodeSize: decodeSizeFor(decodeFrame.width, decodeFrame.height)
+    readonly property size rawDecodeSize: (wallpaperSizeFresh || !allowInitialDecode)
+        ? decodeSizeFor(decodeFrame.width, decodeFrame.height)
+        : Qt.size(Math.ceil((screen?.width ?? 1920) * devicePixelRatio), Math.ceil((screen?.height ?? 1080) * devicePixelRatio))
     property size stableDecodeSize: Qt.size(-1, -1)
     // A stored zoom or turn changed the size the picture on the plane wants;
     // the next settled decode size re-decodes it (TransitionImage.refreshDecode).
@@ -275,8 +281,20 @@ Item {
                 && wallpaperImageRoot.committedWallpaperSource !== ""
                 && wallpaperImageRoot.committedWallpaperSource === wallpaperImageRoot.stableWallpaperSource
                 && wallpaperImageRoot.wallpaperSizeFresh) {
-            wallpaperImageRoot.framingRedecodePending = false;
-            wallpaper.refreshDecode();
+            _refreshVisibleDecode();
+        }
+    }
+    function _refreshVisibleDecode() {
+        if (!framingRedecodePending || !decodeGeometryFresh || wallpaper.status !== Image.Ready)
+            return;
+        framingRedecodePending = false;
+        wallpaper.refreshDecode();
+    }
+
+    onAllowInitialDecodeChanged: {
+        if (allowInitialDecode) {
+            _commitDecodeSize();
+            _commitCommittedSource();
         }
     }
     onRawDecodeSizeChanged: {
@@ -293,16 +311,15 @@ Item {
     // Whether the decode geometry describes the wallpaper that is about to be
     // shown: the size probe answered for the current path (or its fallback
     // fired) AND the committed decode size reflects those dimensions.
-    readonly property bool decodeGeometryFresh: wallpaperSizeKnown
-        && wallpaperSizeFresh
-        && decodeSizeSettled
+    readonly property bool decodeGeometryFresh: wallpaperSizeFresh && decodeSizeSettled
     // Written imperatively, never a binding: while the geometry is stale the
     // source holds at the CURRENT value, so the wallpaper already on screen
     // stays there until the new file's probe has answered — the same wait the
     // crossfade already does for the decode, without a black gap.
     property string committedWallpaperSource: ""
     function _commitCommittedSource() {
-        if (!decodeGeometryFresh)
+        const firstPicture = allowInitialDecode && committedWallpaperSource === "" && !wallpaperEverReady;
+        if (!decodeGeometryFresh && !(firstPicture && decodeSizeSettled))
             return;
         // A file rewritten in place: its new dimensions are not known until
         // the probe has answered for this revision. Read through the function,
@@ -315,7 +332,7 @@ Item {
         committedFramingKey = framingKey;
         if (committedWallpaperSource === stableWallpaperSource)
             return;
-        framingRedecodePending = false;
+        framingRedecodePending = firstPicture;
         // The same file rewritten (a quarter turn written into it) looks
         // exactly like the turned picture on screen: swap without a transition.
         wallpaper.quietChange = committedWallpaperSource !== ""
@@ -404,7 +421,6 @@ Item {
     required property bool mediaModeOpen
     property bool lockAnimationActive: false
     required property bool hasWindowsInActiveWorkspace
-    required property var widgetStateManager
 
     // The quality switch is also the opt-in for the reduced wallpaper render
     // targets.  With it off, keep the original full-resolution composition so
@@ -1101,7 +1117,12 @@ Item {
                             visible: opacity > 0
                             // Stay visible through a re-decode once shown (see wallpaperEverReady),
                             // but still hide before the first load and whenever work-safety blanks it.
-                            onStatusChanged: if (wallpaper.status === Image.Ready) wallpaperImageRoot.wallpaperEverReady = true
+                            onStatusChanged: {
+                                if (wallpaper.status === Image.Ready) {
+                                    wallpaperImageRoot.wallpaperEverReady = true;
+                                    Qt.callLater(wallpaperImageRoot._refreshVisibleDecode);
+                                }
+                            }
                             opacity: (((wallpaper.status === Image.Ready) || (wallpaperImageRoot.wallpaperEverReady && !wallpaperSafetyTriggered)) && !Config.options.background.useWallpaperEngine && (!wallpaperIsVideo || (windowBlur && windowBlur.shouldBlur))) ? 1 : 0
                             // GPU: the decode is capped at the plane's device size with zoom
                             // headroom (decodeSizeFor) whenever the file is larger than the plane,
@@ -1158,11 +1179,12 @@ Item {
                                     easing.type: Easing.OutCubic
                                 }
                             }
-                            sourceComponent: VideoWallpaper {
-                                source: wallpaperImageRoot.shellVideoPath
-                                playbackPath: Config.options.background.videoPlaybackSource === wallpaperImageRoot.shellVideoPath
-                                    ? (Config.options.background.videoPlaybackPath ?? "") : ""
-                                playing: wallpaperImageRoot.shellVideoPlaying
+                            source: Qt.resolvedUrl("VideoWallpaper.qml")
+                            onLoaded: {
+                                item.source = Qt.binding(() => wallpaperImageRoot.shellVideoPath);
+                                item.playbackPath = Qt.binding(() => Config.options.background.videoPlaybackSource === wallpaperImageRoot.shellVideoPath
+                                    ? (Config.options.background.videoPlaybackPath ?? "") : "");
+                                item.playing = Qt.binding(() => wallpaperImageRoot.shellVideoPlaying);
                             }
                         }
                     }
@@ -1193,25 +1215,8 @@ Item {
                             }
                         }
 
-                        sourceComponent: Item {
-                            MediaPlayer {
-                                id: lockVideoPlayer
-                                source: CF.FileUtils.trimFileProtocol(wallpaperImageRoot.lockscreenWallpaperPath)
-                                autoPlay: true
-                                loops: MediaPlayer.Infinite
-                                // Muted deliberately: this is wallpaper, and the
-                                // lock screen is the last place that should make
-                                // noise on its own.
-                                audioOutput: null
-                                videoOutput: lockVideoOutput
-                                Component.onCompleted: play()
-                            }
-                            VideoOutput {
-                                id: lockVideoOutput
-                                anchors.fill: parent
-                                fillMode: VideoOutput.PreserveAspectCrop
-                            }
-                        }
+                        source: Qt.resolvedUrl("QtVideoSurface.qml")
+                        onLoaded: item.videoSource = Qt.binding(() => CF.FileUtils.trimFileProtocol(wallpaperImageRoot.lockscreenWallpaperPath));
                     }
 
                     TransitionImage {

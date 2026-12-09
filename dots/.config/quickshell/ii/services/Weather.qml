@@ -10,6 +10,11 @@ import qs.modules.common
 Singleton {
     id: root
 
+    readonly property bool canStart: Config.ready && PanelSchedule.afterFirstPaint
+    property bool automaticStarted: false
+    onCanStartChanged: if (canStart) Qt.callLater(root.startAutomaticWeather)
+    Component.onCompleted: if (canStart) Qt.callLater(root.startAutomaticWeather)
+
     readonly property int fetchInterval: Config.options.bar.weather.fetchInterval * 60 * 1000
     readonly property bool useUSCS: Config.options.bar.weather.useUSCS
     
@@ -25,7 +30,8 @@ Singleton {
     property string lastFetchedKey: ""
 
     function requestRefetch() {
-        refetchDebounce.restart();
+        if (root.canStart)
+            refetchDebounce.restart();
     }
 
     signal dataRefreshed
@@ -99,6 +105,8 @@ Singleton {
     onUseUSCSChanged: requestRefetch()
     onCityChanged: requestRefetch()
     onGpsActiveChanged: {
+        if (!root.canStart)
+            return;
         if (root.gpsActive) {
             positionSource.start();
             fallbackTimer.restart();
@@ -109,7 +117,8 @@ Singleton {
         }
     }
     onFetchIntervalChanged: {
-        timer.restart();
+        if (timer.running)
+            timer.restart();
     }
 
     property var location: ({
@@ -307,6 +316,8 @@ Singleton {
     property double lastFetchTimestamp: 0
 
     function getData(force = false) {
+        if (!root.canStart)
+            return;
         const now = Date.now();
         if (!force && (now - lastFetchTimestamp < 60000)) { // 1 minute rate limit
             return;
@@ -512,7 +523,14 @@ Singleton {
         xhr.send();
     }
 
-    Component.onCompleted: {
+    function startAutomaticWeather() {
+        if (!root.canStart || root.automaticStarted)
+            return;
+        root.automaticStarted = true;
+        if (root.manualRefreshPending) {
+            root.getData(true);
+            return;
+        }
         if (root.gpsActive) {
             console.info("[WeatherService] Starting the GPS service.");
             positionSource.start();
@@ -566,7 +584,7 @@ Singleton {
         }
 
         onValidityChanged: {
-            if (!positionSource.valid) {
+            if (root.canStart && root.gpsActive && !positionSource.valid) {
                 positionSource.stop();
                 fallbackTimer.stop();
                 Quickshell.execDetached(["notify-send", Translation.tr("Weather Service"), Translation.tr("Cannot find a GPS service. Using the fallback method instead."), "-a", "Shell"]);
@@ -578,10 +596,10 @@ Singleton {
 
     Timer {
         id: timer
-        running: Config.options.bar.weather.enable
+        running: root.canStart && Config.options.bar.weather.enable
         repeat: true
         interval: root.fetchInterval
-        // No triggeredOnStart: the initial fetch is owned by Component.onCompleted
+        // No triggeredOnStart: the initial fetch is owned by startAutomaticWeather
         // (or by the GPS/fallback path), otherwise startup fetches twice.
         onTriggered: root.getData()
     }

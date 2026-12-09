@@ -12,8 +12,8 @@ import Quickshell
  * at startup, and a smaller one whenever a family is rebuilt.
  *
  * Supported builds incubate panels asynchronously. During startup, hold nonessential
- * grants while the requested bar waits for its first frame so a background or dock
- * cannot finish in front of it merely because its incubation is shorter.
+ * grants during the first wallpaper and bar frames so later panels do not
+ * compete for those frames or map ahead of them.
  *
  * The order is set by each panel's `priority`, not by when it asked. Every panel asks
  * from the same `Config.ready` change, and QML notifies the last-declared loader first:
@@ -34,28 +34,38 @@ Singleton {
     /// being wanted while held gives its slot back and is never built.
     property bool hold: false
 
-    property QtObject firstBar: null
+    property QtObject frameOwner: null
+    property bool firstWallpaperFinished: false
     property bool firstBarFinished: false
-    readonly property bool waitingForBarFrame: root.firstBar !== null
+    property bool firstBarPainted: false
+    readonly property bool afterFirstPaint: root.firstBarPainted || root.bootSettled
+    readonly property bool waitingForWallpaperFrame: root.frameOwner?.startupSurface === "wallpaper"
+    readonly property bool waitingForBarFrame: root.frameOwner?.startupSurface === "bar"
     readonly property bool canGrant: root.waiting.length > 0
-        && (!root.waitingForBarFrame || root.waiting.some(loader => loader.startupEssential))
+        && (root.frameOwner === null || root.waiting.some(loader => loader.startupEssential))
 
     readonly property bool traceStartup: Quickshell.env("II_BOOT_TRACE") === "1"
 
-    function finishBarStartup(reason) {
-        if (!root.waitingForBarFrame)
+    function finishStartupFrame(surface, reason) {
+        if (root.frameOwner?.startupSurface !== surface)
             return;
         if (root.traceStartup)
-            console.info("II_BOOT bar startup", reason);
-        root.firstBarFinished = true;
-        root.firstBar = null;
+            console.info("II_BOOT", surface, "startup", reason);
+        if (surface === "wallpaper")
+            root.firstWallpaperFinished = true;
+        else {
+            if (reason === "frame")
+                root.firstBarPainted = true;
+            root.firstBarFinished = true;
+        }
+        root.frameOwner = null;
     }
 
     Timer {
         // Release the queue if the output disappears, creation fails, or no frame is sent.
         interval: 1500
-        running: root.waitingForBarFrame
-        onTriggered: root.finishBarStartup("timeout")
+        running: root.frameOwner !== null
+        onTriggered: root.finishStartupFrame(root.frameOwner.startupSurface, "timeout")
     }
 
     /// Number of granted loaders currently incubating asynchronously.
@@ -82,7 +92,7 @@ Singleton {
     readonly property bool supportsAsyncPanels: hasWlrExclusiveZone
 
     /// Nothing queued, nothing held, and no async panel still incubating: every wanted panel exists.
-    readonly property bool idle: !root.hold && !root.waitingForBarFrame && root.waiting.length === 0 && root.incubatingCount === 0
+    readonly property bool idle: !root.hold && root.frameOwner === null && root.waiting.length === 0 && root.incubatingCount === 0
 
     /// Monotonic counter incremented each time a panel slot is granted so
     /// PresetTransition can tell whether any panels were actually rebuilt.
@@ -114,8 +124,8 @@ Singleton {
     }
 
     function withdraw(loader) {
-        if (root.firstBar === loader)
-            root.finishBarStartup("withdrawn");
+        if (root.frameOwner === loader)
+            root.finishStartupFrame(loader.startupSurface, "withdrawn");
         const i = root.waiting.indexOf(loader);
         if (i === -1)
             return;
@@ -133,14 +143,20 @@ Singleton {
 
         onTriggered: {
             const queue = root.waiting.slice();
-            const index = root.waitingForBarFrame ? queue.findIndex(loader => loader.startupEssential) : 0;
+            const index = root.frameOwner !== null ? queue.findIndex(loader => loader.startupEssential) : 0;
             if (index < 0 || index >= queue.length)
                 return;
             const [loader] = queue.splice(index, 1);
             root.waiting = queue;
             if (loader.wanted) {
-                if (!root.firstBarFinished && !root.bootSettled && loader.expectStartupFrame)
-                    root.firstBar = loader;
+                if (!root.bootSettled && loader.expectStartupFrame) {
+                    if (loader.startupSurface === "wallpaper" && !root.firstWallpaperFinished && !root.firstBarFinished)
+                        root.frameOwner = loader;
+                    else if (loader.startupSurface === "bar" && !root.firstBarFinished)
+                        root.frameOwner = loader;
+                }
+                if (root.traceStartup && !root.bootSettled && loader.startupSurface === "bar")
+                    console.info("II_BOOT bar grant");
                 loader.granted = true;
                 root.grantSerial++;
             }
