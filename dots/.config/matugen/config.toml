@@ -48,6 +48,10 @@ output_path = '~/.local/state/quickshell/user/generated/wallpaper/path.txt'
 input_path = '~/.config/matugen/templates/vscode/ii-material-you.json'
 output_path = '~/.local/state/quickshell/user/generated/vscode/theme.json'
 
+[templates.lazygit]
+input_path = '~/.config/matugen/templates/lazygit/theme.yml'
+output_path = '~/.config/lazygit/theme.yml'
+
 [templates.vesktop]
 input_path = '~/.config/matugen/templates/vesktop/Material-Discord.theme.css'
 output_path = '~/.config/vesktop/themes/Material-Discord.theme.css'

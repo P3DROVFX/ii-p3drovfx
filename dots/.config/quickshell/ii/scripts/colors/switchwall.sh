@@ -409,6 +409,25 @@ set_thumbnail_path() {
     update_config_value_if_changed '.background.thumbnailPath' string "$path" '""'
 }
 
+generate_terminal_palette() {
+    local output="$STATE_DIR/user/generated/material_colors.scss" staged
+    local venv="${ILLOGICAL_IMPULSE_VIRTUAL_ENV:-$STATE_DIR/.venv}"
+    venv="${venv/#\~/$HOME}"
+    staged=$(mktemp "${output}.tmp.XXXXXX") || return 1
+    if ! "$venv/bin/python3" "$SCRIPT_DIR/generate_colors_material.py" "$@" > "$staged"; then
+        rm -f -- "$staged"
+        echo "[switchwall.sh] Color generation skipped; preserving the previous terminal palette." >&2
+        return 1
+    fi
+    (
+        flock -x 201
+        if [[ $(<"$request_token_file") == "$my_request_token" ]]; then
+            mv -f -- "$staged" "$output"
+        fi
+    ) 201>"$request_token_file.lock"
+    rm -f -- "$staged"
+}
+
 categorize_wallpaper() {
     img_cat=$("$SCRIPT_DIR/../ai/gemini-categorize-wallpaper.sh" "$1")
     # notify-send "Wallpaper category" "$img_cat"
@@ -854,22 +873,20 @@ done"
         fi
     fi
 
-    # enforce dark mode for terminal
+    local terminal_mode="$mode_flag"
     if [[ -n "$mode_flag" ]]; then
         matugen_args+=(--mode "$mode_flag")
         if [[ $(jq -r '.appearance.wallpaperTheming.terminalGenerationProps.forceDarkMode' "$SHELL_CONFIG_FILE") == "true" ]]; then
-            generate_colors_material_args+=(--mode "dark")
-        else
-            generate_colors_material_args+=(--mode "$mode_flag")
+            terminal_mode="dark"
         fi
     fi
+    local terminal_args=(--mode "$terminal_mode" --termscheme "$terminalscheme" --blend_bg_fg)
     if [[ "$type_flag" == "scheme-intense" ]]; then
         matugen_args+=(--type "scheme-fidelity")
     elif [[ -n "$type_flag" ]]; then
         matugen_args+=(--type "$type_flag")
     fi
     generate_colors_material_args+=(--scheme "$type_flag")
-    generate_colors_material_args+=(--termscheme "$terminalscheme" --blend_bg_fg)
     generate_colors_material_args+=(--cache "$STATE_DIR/user/generated/color.txt")
 
     # Preset application already has the mode/config state in place. Avoid the
@@ -893,9 +910,9 @@ done"
         harmony=$(jq -r '.appearance.wallpaperTheming.terminalGenerationProps.harmony' "$SHELL_CONFIG_FILE")
         harmonize_threshold=$(jq -r '.appearance.wallpaperTheming.terminalGenerationProps.harmonizeThreshold' "$SHELL_CONFIG_FILE")
         term_fg_boost=$(jq -r '.appearance.wallpaperTheming.terminalGenerationProps.termFgBoost' "$SHELL_CONFIG_FILE")
-        [[ "$harmony" != "null" && -n "$harmony" ]] && generate_colors_material_args+=(--harmony "$harmony")
-        [[ "$harmonize_threshold" != "null" && -n "$harmonize_threshold" ]] && generate_colors_material_args+=(--harmonize_threshold "$harmonize_threshold")
-        [[ "$term_fg_boost" != "null" && -n "$term_fg_boost" ]] && generate_colors_material_args+=(--term_fg_boost "$term_fg_boost")
+        [[ "$harmony" != "null" && -n "$harmony" ]] && terminal_args+=(--harmony "$harmony")
+        [[ "$harmonize_threshold" != "null" && -n "$harmonize_threshold" ]] && terminal_args+=(--harmonize_threshold "$harmonize_threshold")
+        [[ "$term_fg_boost" != "null" && -n "$term_fg_boost" ]] && terminal_args+=(--term_fg_boost "$term_fg_boost")
     fi
 
     if [[ -n "$theme_file" ]]; then
@@ -904,6 +921,14 @@ done"
         rm -f "$STATE_DIR/matugen_error_notified"
         apply_color_overrides_flat "$mode_flag"
         echo "[switchwall.sh] Applied theme: $type_flag"
+        generate_terminal_palette "${terminal_args[@]}" \
+            --palette "$STATE_DIR/user/generated/colors.json" --palette-mode "$mode_flag"
+        if [[ -z "$colors_only_flag" && $(<"$request_token_file") == "$my_request_token" ]]; then
+            local app_theme
+            for app_theme in vscode yazi lazygit; do
+                python3 "$SCRIPT_DIR/render_app_theme.py" "$app_theme" "$STATE_DIR/user/generated/colors.json" --mode "$mode_flag"
+            done
+        fi
         if [[ -z "$colors_only_flag" ]]; then render_filemanager_branding_in_background; fi
         if [[ -z "$colors_only_flag" && "$(jq -r '.appearance.icons.enableThemed' "$SHELL_CONFIG_FILE" 2>/dev/null)" == "true" ]]; then recolor_icons_in_background; fi
         "$SCRIPT_DIR"/applycolor.sh
@@ -948,7 +973,6 @@ done"
         fi
         if [[ -z "$colors_only_flag" ]]; then render_filemanager_branding_in_background; fi
         if [[ -z "$colors_only_flag" && "$(jq -r '.appearance.icons.enableThemed' "$SHELL_CONFIG_FILE" 2>/dev/null)" == "true" ]]; then recolor_icons_in_background; fi
-        source "$(eval echo $ILLOGICAL_IMPULSE_VIRTUAL_ENV)/bin/activate"
         preview_args=()
         if [[ -z "$colors_only_flag" ]]; then
             preview_args+=(
@@ -957,14 +981,7 @@ done"
                 --request-value "$my_request_token"
             )
         fi
-        if python3 "$SCRIPT_DIR/generate_colors_material.py" "${generate_colors_material_args[@]}" "${preview_args[@]}" \
-            > "$STATE_DIR"/user/generated/material_colors.scss.tmp; then
-            mv "$STATE_DIR"/user/generated/material_colors.scss.tmp "$STATE_DIR"/user/generated/material_colors.scss
-        else
-            rm -f "$STATE_DIR"/user/generated/material_colors.scss.tmp
-            echo "[switchwall.sh] Color generation skipped; preserving the previous terminal palette." >&2
-        fi
-        deactivate
+        generate_terminal_palette "${generate_colors_material_args[@]}" "${terminal_args[@]}" "${preview_args[@]}"
         "$SCRIPT_DIR"/applycolor.sh
     fi
 
