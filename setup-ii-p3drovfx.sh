@@ -2308,25 +2308,39 @@ deps_required_step() {
 # carry_protected <live_dir> <stage_dir> — prints the number of files carried
 carry_protected() {
     local live="$1" stage="$2" n=0
-    [[ -f "$live/.ii-local-qml" ]] && live="$live/.ii-source"
-    [[ -d "$live" ]] || {
+    local -a roots=()
+    if [[ -f "$live/.ii-local-qml" ]]; then
+        [[ -d "$live/.ii-source" ]] && roots+=("$live/.ii-source")
+        roots+=("$live")
+    elif [[ -d "$live" ]]; then
+        roots+=("$live")
+    fi
+    ((${#roots[@]} > 0)) || {
         printf '0'
         return 0
     }
-    # One walk of the live tree for every pattern, not one per pattern.
-    local -a expr=()
-    local pattern f rel
-    for pattern in "${PROTECTED_PATTERNS[@]}"; do
-        ((${#expr[@]} > 0)) && expr+=(-o)
-        expr+=(-path "$live/$pattern")
+    # One walk per root for every pattern, not one per pattern.
+    # For local-qml deploys, also check the runtime root so regular files added
+    # directly under ~/.config/quickshell/ii (such as a new .env) are carried.
+    local root pattern f rel
+    local -A seen=()
+    for root in "${roots[@]}"; do
+        local -a expr=()
+        for pattern in "${PROTECTED_PATTERNS[@]}"; do
+            ((${#expr[@]} > 0)) && expr+=(-o)
+            expr+=(-path "$root/$pattern")
+        done
+        while IFS= read -r -d '' f; do
+            rel="${f#"$root"/}"
+            mkdir -p "$stage/$(dirname "$rel")"
+            cp -a "$f" "$stage/$rel"
+            ui_verbose "carried $rel"
+            if [[ -z "${seen[$rel]+x}" ]]; then
+                seen[$rel]=1
+                n=$((n + 1))
+            fi
+        done < <(find "$root" \( -path "$root/.ii-source" -o -path "$root/.ii-qml" \) -prune -o -type f \( "${expr[@]}" \) -print0 2>/dev/null)
     done
-    while IFS= read -r -d '' f; do
-        rel="${f#"$live"/}"
-        mkdir -p "$stage/$(dirname "$rel")"
-        cp -a "$f" "$stage/$rel"
-        ui_verbose "carried $rel"
-        n=$((n + 1))
-    done < <(find "$live" -type f \( "${expr[@]}" \) -print0 2>/dev/null)
     printf '%s' "$n"
 }
 
@@ -3806,7 +3820,11 @@ cmd_install() {
 
     # Before any config files land, so the shell the user ends up looking at
     # is running the Quickshell this fork was written against.
-    if ! local_qml_enabled; then
+    if local_qml_enabled; then
+        if ! (have pacman && pacman -Qq quickshell-ii-git >/dev/null 2>&1); then
+            ensure_quickshell_git
+        fi
+    else
         ensure_quickshell
     fi
 

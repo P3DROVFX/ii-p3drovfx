@@ -64,7 +64,7 @@ import qs.modules.ii.recordingToolbar
 Scope {
     property bool barExtraCondition: true
     readonly property bool expectBarFrame: GlobalStates.barOpen && GlobalStates.allowedScreens.length > 0
-        && GlobalStates.allowedScreens.some(screen => !GlobalStates.isMediaModeActiveForScreen(screen.name))
+        && GlobalStates.allowedScreens.some(screen => GlobalStates.isScreenAllowedForBar(screen) && !GlobalStates.isMediaModeActiveForScreen(screen.name))
     readonly property bool usingWrappedFrame: GlobalStates.barEnabled && Config.options.appearance.fakeScreenRounding === 3
     readonly property bool barBot: BarPlacement.bottom
     readonly property bool barVert: BarPlacement.vertical
