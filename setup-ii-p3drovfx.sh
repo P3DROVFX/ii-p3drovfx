@@ -236,11 +236,12 @@ PROTECTED_PATTERNS=(
 # live, so the fork never writes there.
 HYPR_EXCLUDE_DIRS=("custom")
 
-# Matugen rewrites both of these on every wallpaper change — see the
-# [templates.hyprland] and [templates.hyprlock] blocks in matugen's config.toml.
-# The repo's copies are a snapshot of whatever wallpaper was set at commit time,
-# so they are seeded when missing and never overwritten afterwards.
-HYPR_SEED_ONLY=("hyprland/colors.lua" "hyprlock/colors.conf")
+# Matugen rewrites hyprlock/colors.conf on every wallpaper change — see the
+# [templates.hyprlock] block in matugen's config.toml. The repo's copy is a
+# snapshot of whatever wallpaper was set at commit time, so it is seeded when
+# missing and never overwritten afterwards. (hyprland/colors.lua is a static
+# boot fallback; live Hyprland colors are pushed by Quickshell via hyprctl eval.)
+HYPR_SEED_ONLY=("hyprlock/colors.conf")
 
 # ── Options ──────────────────────────────────────────────────────────────────
 COMMAND=""

@@ -272,17 +272,47 @@ Singleton {
         return colors.colPrimary;
     }
 
+    function _hexRgb(colorValue): string {
+        let colorStr = colorValue ? colorValue.toString() : "";
+        if (!colorStr.startsWith("#"))
+            return "";
+        let hex = colorStr.substring(1);
+        return hex.length === 8 ? hex.substring(2) : hex;
+    }
+
     function pushBorderColor(): void {
-        let colorStr = root.activeBorderColor.toString();
-        let rgb = "";
-        if (colorStr.startsWith("#")) {
-            let hex = colorStr.substring(1);
-            rgb = hex.length === 8 ? hex.substring(2) : hex;
+        let activeRgb = root._hexRgb(root.activeBorderColor);
+        let inactiveRgb = root._hexRgb(colors.colOutlineVariant);
+        let bgRgb = root._hexRgb(m3colors.m3surface);
+        let pinnedRgb = root._hexRgb(colors.colPrimary);
+
+        let generalParts = [];
+        let configParts = [];
+        if (activeRgb !== "") {
+            let hyprActive = "rgba(" + activeRgb + "AA)";
+            generalParts.push("['col.active_border'] = '" + hyprActive + "'");
+            configParts.push("group = { ['col.border_active'] = '" + hyprActive + "', groupbar = { ['col.active'] = '" + hyprActive + "' } }");
         }
-        if (rgb === "")
+        if (inactiveRgb !== "") {
+            generalParts.push("['col.inactive_border'] = 'rgba(" + inactiveRgb + "55)'");
+        }
+        if (generalParts.length > 0) {
+            configParts.unshift("general = { " + generalParts.join(", ") + " }");
+        }
+        if (bgRgb !== "") {
+            configParts.push("misc = { background_color = 'rgba(" + bgRgb + "FF)' }");
+        }
+
+        let script = "";
+        if (configParts.length > 0) {
+            script += "hl.config({ " + configParts.join(", ") + " }) ";
+        }
+        if (pinnedRgb !== "") {
+            script += "hl.window_rule({ name = 'ii:colors:pinned-border', match = { pin = true }, border_color = 'rgba(" + pinnedRgb + "AA) rgba(" + pinnedRgb + "77)' })";
+        }
+        if (script === "")
             return;
-        let hyprColor = "rgba(" + rgb + "AA)";
-        Quickshell.execDetached(["hyprctl", "eval", "hl.config({ general = { ['col.active_border'] = '" + hyprColor + "' }, group = { ['col.border_active'] = '" + hyprColor + "', groupbar = { ['col.active'] = '" + hyprColor + "' } } })"]);
+        Quickshell.execDetached(["hyprctl", "eval", script]);
     }
 
     function pushBorderSize(): void {
@@ -300,7 +330,8 @@ Singleton {
         }
     }
 
-    onActiveBorderColorChanged: {
+    readonly property string hyprlandColorsKey: `${root.activeBorderColor}|${colors.colOutlineVariant}|${m3colors.m3surface}|${colors.colPrimary}`
+    onHyprlandColorsKeyChanged: {
         if (Config.ready) {
             hyprctlBorderTimer.restart();
         }
