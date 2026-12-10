@@ -24,7 +24,8 @@ Singleton {
     property int missingFileRetryInterval: 1500
     // Same write guard as Config.qml — prevents hot-reload race condition.
     // Increased from 3000 to 5000 to match Config.qml.
-    property int writeGuardDelay: 5000
+    readonly property bool _isSettingsApp: Quickshell.env("II_SETTINGS_APP") === "1"
+    property int writeGuardDelay: _isSettingsApp ? 150 : 5000
 
     property bool applyingPersistentState: false
 
@@ -163,6 +164,15 @@ Singleton {
         onTriggered: {
             persistentStatesFileView.reload();
         }
+    }
+
+    function flushPendingWrites(): void {
+        if (!fileWriteTimer.running)
+            return;
+        fileWriteTimer.stop();
+        if (root.blockWrites || !root.ready)
+            return;
+        persistentStatesFileView.writeAdapter();
     }
 
     Timer {

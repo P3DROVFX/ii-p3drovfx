@@ -165,89 +165,9 @@ ShellRoot {
     // capture only hides it temporarily; its Process belongs to the current
     // page and must survive until capture finishes.
 
-    Loader {
-        id: settingsLoader
-        // Seconds; 0 frees Settings shortly after it closes (after a brief
-        // Wayland teardown grace period so rapid Super+I toggles do not destroy
-        // the xdg_toplevel in the same tick as unmap), a negative value never does.
-        readonly property int unloadDelay: Config.options?.appearance?.settingsUnloadDelay ?? 0
-        readonly property int teardownGraceMs: 400
-        readonly property int effectiveUnloadMs: unloadDelay > 0 ? unloadDelay * 1000 : teardownGraceMs
-        // Raised when Settings opens, not when it closes: the close would
-        // otherwise race `active` below and tear the window down synchronously
-        // while the Wayland surface / render thread is still unmapping.
-        property bool keptAlive: false
-
-        active: GlobalStates.settingsOpen || GlobalStates.settingsSuspendedForScreenshot || keptAlive
-        // Synchronous: the window itself builds in a few tens of ms once
-        // compiled (see settingsWarmup), while an asynchronous build held the
-        // window back for most of a second. Pages still load asynchronously.
-        asynchronous: false
-        source: "SettingsWindow.qml"
-        onActiveChanged: {
-            if (!active && settingsGarbageCollect)
-                settingsGarbageCollect.restart();
-        }
-        onUnloadDelayChanged: {
-            settingsUnloadTimer.stop();
-            if (GlobalStates.settingsOpen) {
-                keptAlive = true;
-            } else if (keptAlive && unloadDelay >= 0) {
-                settingsUnloadTimer.restart();
-            }
-        }
-    }
-
-    Timer {
-        id: settingsUnloadTimer
-        interval: settingsLoader.effectiveUnloadMs
-        onTriggered: {
-            if (!GlobalStates.settingsOpen && !GlobalStates.settingsSuspendedForScreenshot)
-                settingsLoader.keptAlive = false;
-        }
-    }
-
-    Connections {
-        target: GlobalStates
-        function onSettingsOpenChanged() {
-            if (GlobalStates.settingsOpen) {
-                settingsUnloadTimer.stop();
-                settingsLoader.keptAlive = true;
-            } else if (settingsLoader.keptAlive && settingsLoader.unloadDelay >= 0) {
-                settingsUnloadTimer.restart();
-            }
-        }
-    }
-
-    // Compiles Settings and the page it opens on ahead of the first open.
-    // Compiling is what made the first open of a session slow; an asynchronous
-    // component compiles off the GUI thread, and holding it here keeps the
-    // compiled code. No objects are created. The other pages (~150 files)
-    // compile on their first visit instead of staying resident all session.
-    // A fresh window always opens on the first registry page (currentPage 0);
-    // deep links name their own page.
-    Timer {
-        id: settingsWarmup
-        property var components: []
-        interval: 15000
-        running: Config.ready && components.length === 0
-        onTriggered: {
-            const first = SettingsPageRegistry.pages.length > 0 ? SettingsPageRegistry.pages[0].component : "";
-            const urls = first !== "" ? ["SettingsWindow.qml", first] : ["SettingsWindow.qml"];
-            settingsWarmup.components = urls.map(url => Qt.createComponent(url, Component.Asynchronous));
-        }
-    }
-
-    // Loader deletion is deferred. Collect only after its tree and the
-    // window-owned search data have been released, never inside destruction.
-    Timer {
-        id: settingsGarbageCollect
-        interval: 1000
-        onTriggered: {
-            if (!settingsLoader.active)
-                gc();
-        }
-    }
+    // Settings runs as a standalone process (apps/settingsApp/settings.qml)
+    // launched by GlobalStates.openSettings / toggleSettings / openSettingsPage,
+    // so closing it returns 100% of its RAM to the OS and qs -c ii retains 0 MB.
 
     // Welcome runs in-process so it shares Config, GlobalStates and the same
     // Quickshell lifecycle as Settings and is also destroyed on close after a

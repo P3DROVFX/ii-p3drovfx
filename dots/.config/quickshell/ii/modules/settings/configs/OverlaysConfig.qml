@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
-import "../../.."
+import qs
 import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.widgets

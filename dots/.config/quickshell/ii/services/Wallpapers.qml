@@ -512,6 +512,7 @@ Singleton {
     Connections {
         target: Appearance.m3colors
         function onDarkmodeChanged() {
+            if (Quickshell.env("II_SETTINGS_APP") === "1") return;
             if (!Config.options || !Config.options.background) return;
             if (!Config.options.background.useSeparateLightModeWallpaper) return;
             const lightPath = Config.options.background.lightModeWallpaperPath;

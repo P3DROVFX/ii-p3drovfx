@@ -33,7 +33,10 @@ Singleton {
     // JsonAdapter hasn't fully merged values into all nested JsonObjects yet.
     // Increased from 3000 to 5000 to prevent config.json resets during
     // shell hot-reload while Phone services are initializing.
-    property int writeGuardDelay: 5000
+    // Standalone Settings app only edits config and exits on close, so keep the
+    // guard short so immediate toggles persist right away.
+    readonly property bool _isSettingsApp: Quickshell.env("II_SETTINGS_APP") === "1"
+    property int writeGuardDelay: _isSettingsApp ? 150 : 5000
 
     /**
      * What kind of thing a config value is, in the vocabulary the checks below
@@ -700,6 +703,17 @@ Singleton {
         interval: 16
         repeat: false
         onTriggered: root._applyIncomingStep()
+    }
+
+    function flushPendingWrites(): void {
+        if (!fileWriteTimer.running)
+            return;
+        fileWriteTimer.stop();
+        if (root.blockWrites || !root.ready)
+            return;
+        configFileView.writeAdapter();
+        root._adapterMatchesDisk();
+        LocalPreferences.syncFromConfig();
     }
 
     Timer {

@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Fast launcher for the standalone Settings app (apps/settingsApp/settings.qml).
+# Uses a pre-generated local-QML module cache (QS_NO_FILE_VFS=1) for ~500 ms opens
+# and falls back to apps/settingsApp/settings.qml if the cache cannot be built.
+#
+# Usage:
+#   launch-settings.sh toggle
+#   launch-settings.sh open [page] [subPage] [section]
+#   launch-settings.sh quit
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
+SRC_APP_DIR="$REPO_ROOT/apps/settingsApp"
+FALLBACK_ENTRY="$SRC_APP_DIR/settings.qml"
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/quickshell/ii-settings-qml"
+CACHE_ENTRY="$CACHE_DIR/runtime/settings.qml"
+
+ACTION="${1:-open}"
+PAGE="${2:-}"
+SUBPAGE="${3:-}"
+SECTION="${4:-}"
+
+# Find any currently running standalone Settings entry (cached or fallback).
+find_running_entry() {
+    if pgrep -f "$CACHE_ENTRY" >/dev/null 2>&1; then
+        printf '%s\n' "$CACHE_ENTRY"
+        return 0
+    fi
+    if pgrep -f "$FALLBACK_ENTRY" >/dev/null 2>&1; then
+        printf '%s\n' "$FALLBACK_ENTRY"
+        return 0
+    fi
+    return 1
+}
+
+if [[ "$ACTION" == "quit" ]]; then
+    if RUNNING="$(find_running_entry)"; then
+        qs -p "$RUNNING" ipc call settings quit >/dev/null 2>&1 || true
+    fi
+    exit 0
+fi
+
+if [[ "$ACTION" == "toggle" ]]; then
+    if RUNNING="$(find_running_entry)"; then
+        if qs -p "$RUNNING" ipc call settings quit >/dev/null 2>&1; then
+            exit 0
+        fi
+    fi
+fi
+
+if [[ "$ACTION" == "open" ]]; then
+    if RUNNING="$(find_running_entry)"; then
+        if qs -p "$RUNNING" ipc call settings openTarget "$PAGE" "$SUBPAGE" "$SECTION" >/dev/null 2>&1; then
+            exit 0
+        fi
+    fi
+fi
+
+# Refresh cache if missing or if settings.qml / GlobalStates.qml is newer than .stamp.
+STAMP_FILE="$CACHE_DIR/.stamp"
+ENTRY="$FALLBACK_ENTRY"
+if [[ -f "$CACHE_ENTRY" && -f "$STAMP_FILE" \
+      && ! "$SRC_APP_DIR/settings.qml" -nt "$STAMP_FILE" \
+      && ! "$SRC_APP_DIR/GlobalStates.qml" -nt "$STAMP_FILE" ]]; then
+    ENTRY="$CACHE_ENTRY"
+else
+    if BUILT="$(python3 "$SCRIPT_DIR/ensure-settings-qml-cache.py" "$SRC_APP_DIR" "$CACHE_DIR" 2>/dev/null)" && [[ -f "$BUILT" ]]; then
+        ENTRY="$BUILT"
+    fi
+fi
+
+II_SETTINGS_INITIAL_PAGE="$PAGE" \
+II_SETTINGS_INITIAL_SUBPAGE="$SUBPAGE" \
+II_SETTINGS_INITIAL_SECTION="$SECTION" \
+setsid -f qs -p "$ENTRY" >/dev/null 2>&1 </dev/null
