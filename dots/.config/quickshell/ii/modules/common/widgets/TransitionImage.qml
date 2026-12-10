@@ -77,6 +77,17 @@ Item {
         }
 
         if (newSrc === back.source) {
+            if (fadeAnim.running)
+                fadeAnim.stop();
+            if (shaderProgressAnim.running || root.activeShader !== "") {
+                shaderProgressAnim.stop();
+                root.activeShader = "";
+                root.transitionProgress = 1.0;
+            }
+            root.pendingTransition = false;
+            front.opacity = 0;
+            front.source = "";
+            back.opacity = 1;
             root.releasePins();
             return;
         }
@@ -92,18 +103,27 @@ Item {
         if (fadeAnim.running) {
             fadeAnim.stop();
             var oldBack = root.imgAIsBack ? imgA : imgB;
+            oldBack.opacity = 0;
             oldBack.source = "";
             root.imgAIsBack = !root.imgAIsBack;
             back = root.imgAIsBack ? imgA : imgB;
             front = root.imgAIsBack ? imgB : imgA;
+            back.opacity = 1;
         }
-        if (shaderProgressAnim.running) {
+        if (shaderProgressAnim.running || root.activeShader !== "") {
+            const wasRunning = shaderProgressAnim.running;
             shaderProgressAnim.stop();
-            var oldBackShader = root.imgAIsBack ? imgA : imgB;
-            oldBackShader.source = "";
-            root.imgAIsBack = !root.imgAIsBack;
-            back = root.imgAIsBack ? imgA : imgB;
-            front = root.imgAIsBack ? imgB : imgA;
+            root.activeShader = "";
+            root.transitionProgress = 1.0;
+            if (wasRunning) {
+                var oldBackShader = root.imgAIsBack ? imgA : imgB;
+                oldBackShader.opacity = 0;
+                oldBackShader.source = "";
+                root.imgAIsBack = !root.imgAIsBack;
+                back = root.imgAIsBack ? imgA : imgB;
+                front = root.imgAIsBack ? imgB : imgA;
+                back.opacity = 1;
+            }
         }
 
         front.pinned = false;
