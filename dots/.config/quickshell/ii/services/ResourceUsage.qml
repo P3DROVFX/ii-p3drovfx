@@ -226,6 +226,9 @@ Singleton {
 		if (gpuMonitoringEnabled) {
 			if (gpuVendor === "unknown" && !gpuModelProc.running)
 				gpuModelProc.running = true;
+			// The AMD sysfs paths are cleared on disable; resolve them again on re-enable
+			if (gpuVendor === "amd" && !amdPathResolveProc.running)
+				amdPathResolveProc.running = true;
 			requestGpuSample()
 		} else {
 			gpuMonitorProc.running = false
