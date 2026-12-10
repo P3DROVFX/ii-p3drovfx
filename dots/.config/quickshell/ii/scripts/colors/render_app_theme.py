@@ -16,6 +16,17 @@ from matugen_templates import config_path, expand, matugen_command, toml_key, to
 HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
 
 
+def palette_mode(palette: dict) -> str:
+    dark = palette.get("darkmode")
+    if isinstance(dark, bool):
+        return "dark" if dark else "light"
+    background = palette.get("background") or palette.get("surface")
+    if isinstance(background, str) and HEX_COLOR.fullmatch(background):
+        rgb = bytes.fromhex(background[1:])
+        return "dark" if min(rgb) + max(rgb) < 255 else "light"
+    return "dark"
+
+
 def render(name: str, palette_path: Path, mode: str) -> None:
     config_file = config_path()
     if not config_file.is_file():
@@ -27,8 +38,11 @@ def render(name: str, palette_path: Path, mode: str) -> None:
         return
 
     palette_text = palette_path.read_text()
+    colors = json.loads(palette_text)
+    if mode == "auto":
+        mode = palette_mode(colors)
     palette = {
-        role: value for role, value in json.loads(palette_text).items()
+        role: value for role, value in colors.items()
         if isinstance(value, str) and HEX_COLOR.fullmatch(value)
     }
     source_color = palette.get("source_color") or palette["primary"]
@@ -55,15 +69,19 @@ def render(name: str, palette_path: Path, mode: str) -> None:
         dump = json.loads(subprocess.check_output([
             *command, "color", "hex", source_color, "--mode", mode, "--dry-run", "-q", "-j", "hex",
         ], text=True))
+        # Vesktop chooses its appearance independently of the shell.
+        variants = ("default", "dark", "light") if name == "vesktop" else ("default", mode)
         for role, value in palette.items():
             entry = dump["colors"].get(role)
             if entry is not None:
-                entry["default"]["color"] = value
-                entry[mode]["color"] = value
+                for variant in variants:
+                    entry[variant]["color"] = value
         dump_path.write_text(json.dumps(dump))
         subprocess.run([*command, "json", str(dump_path)], check=True, stdout=subprocess.DEVNULL)
 
         content = rendered.read_text()
+        if not content.strip():
+            raise ValueError("Matugen produced an empty theme")
         if name == "vscode":
             theme = json.loads(content)
             if theme.get("type") != mode or not isinstance(theme.get("colors"), dict):
@@ -71,7 +89,7 @@ def render(name: str, palette_path: Path, mode: str) -> None:
         elif name == "lazygit":
             if not isinstance(json.loads(content).get("gui", {}).get("theme"), dict):
                 raise ValueError("Matugen did not produce a Lazygit theme")
-        elif not tomllib.loads(content):
+        elif name == "yazi" and not tomllib.loads(content):
             raise ValueError("Matugen produced an empty Yazi theme")
         if palette_path.read_text() == palette_text:
             os.replace(rendered, output)
@@ -79,9 +97,9 @@ def render(name: str, palette_path: Path, mode: str) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("name", choices=["vscode", "yazi", "lazygit"])
+    parser.add_argument("name", choices=["vscode", "yazi", "lazygit", "vesktop", "gtk4", "mpv"])
     parser.add_argument("palette", type=Path)
-    parser.add_argument("--mode", choices=["dark", "light"], required=True)
+    parser.add_argument("--mode", choices=["dark", "light", "auto"], required=True)
     args = parser.parse_args()
     try:
         render(args.name, args.palette, args.mode)

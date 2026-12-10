@@ -925,7 +925,7 @@ done"
             --palette "$STATE_DIR/user/generated/colors.json" --palette-mode "$mode_flag"
         if [[ -z "$colors_only_flag" && $(<"$request_token_file") == "$my_request_token" ]]; then
             local app_theme
-            for app_theme in vscode yazi lazygit; do
+            for app_theme in vscode yazi lazygit vesktop gtk4 mpv; do
                 python3 "$SCRIPT_DIR/render_app_theme.py" "$app_theme" "$STATE_DIR/user/generated/colors.json" --mode "$mode_flag"
             done
         fi

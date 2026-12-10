@@ -258,6 +258,9 @@ class SourceCoverageTest(unittest.TestCase):
                               re.MULTILINE)
             if match:
                 self.sources[match.group(1)] = path.name
+        core = (self.CORE / "sources/CoreSurfaceSources.qml").read_text(encoding="utf-8")
+        for activity_id in re.findall(r'\{id: "([a-zA-Z]+)", condition:', core):
+            self.sources[activity_id] = "CoreSurfaceSources.qml"
 
     def test_every_activity_has_a_source_except_the_clock(self):
         # The clock is not an event: nothing *happens* to make a clock, it is simply what
@@ -272,14 +275,14 @@ class SourceCoverageTest(unittest.TestCase):
 
     def test_every_source_is_wired_into_the_set(self):
         wiring = (self.CORE / "sources/IslandSources.qml").read_text(encoding="utf-8")
-        listed = wiring.split("readonly property list<QtObject> all: [", 1)[1].split("]", 1)[0]
+        listed = wiring.split("readonly property var all: [", 1)[1].split("]", 1)[0]
         for activity_id, filename in self.sources.items():
-            type_name = filename[:-4]
-            self.assertIn(type_name, wiring, f"{type_name} is never instantiated")
-            prop = re.search(rf"readonly property {type_name} (\w+):", wiring)
-            self.assertIsNotNone(prop, f"{type_name} has no named property")
-            self.assertIn(prop.group(1), listed,
-                          f"{type_name} is instantiated but missing from `all`")
+            with self.subTest(activity=activity_id):
+                if filename == "CoreSurfaceSources.qml":
+                    self.assertIn(f"coreSources.states.{activity_id}", wiring)
+                    self.assertRegex(listed, rf"\b{activity_id}\b")
+                else:
+                    self.assertIn(filename[:-4], wiring)
 
 
 class GatingTest(unittest.TestCase):

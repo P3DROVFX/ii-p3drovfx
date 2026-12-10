@@ -12,10 +12,10 @@ import Quickshell.Widgets
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.ii.bar.shared
+import qs.modules.ii.bar.registry
 import qs.modules.ii.dynamicIsland.core
 import qs.modules.ii.dynamicIsland.dashboard
 import qs.modules.ii.dynamicIsland.bubble
-import qs.modules.ii.overview
 
 /**
  * The notch: one surface hanging from the top edge, driven by the engine.
@@ -422,41 +422,12 @@ Scope {
     }
 
     Connections {
-        target: controller.sources.search
-        function onActiveChanged() {
+        target: controller.sources.core
+        function onActivityChanged(activityId, active) {
+            if (["search", "wallpaper", "session", "askpass"].indexOf(activityId) === -1)
+                return;
             root.forceCollapse();
-            if (!controller.sources.search.active && !root.explicitSurfaceActive && !hoverIntent.hovered)
-                root.expandSuppressed = false;
-        }
-    }
-
-    // The wallpaper browser is the same kind of request: the user asked for it by name,
-    // so it takes the surface from whatever was expanded rather than queueing behind it.
-    Connections {
-        target: controller.sources.wallpaper
-        function onActiveChanged() {
-            root.forceCollapse();
-            if (!controller.sources.wallpaper.active && !root.explicitSurfaceActive && !hoverIntent.hovered)
-                root.expandSuppressed = false;
-        }
-    }
-
-    Connections {
-        target: controller.sources.session
-        function onActiveChanged() {
-            root.forceCollapse();
-            if (!controller.sources.session.active && !root.explicitSurfaceActive && !hoverIntent.hovered)
-                root.expandSuppressed = false;
-        }
-    }
-
-    // A password prompt is a question the user did not ask for, so it takes the surface
-    // from whatever was expanded - and from the dashboard - and gives it back after.
-    Connections {
-        target: controller.sources.askpass
-        function onActiveChanged() {
-            root.forceCollapse();
-            if (!controller.sources.askpass.active && !root.explicitSurfaceActive && !hoverIntent.hovered)
+            if (!active && !root.explicitSurfaceActive && !hoverIntent.hovered)
                 root.expandSuppressed = false;
         }
     }
@@ -1272,7 +1243,7 @@ Scope {
         // island out — over a fullscreen window included, because presenting from
         // the island is exactly what a fullscreen recording looks like. Its own
         // `holdVisible` switch decides, and a text drag hovering the drop area.
-        if (controller.sources.teleprompter.holdsSurface)
+        if (controller.sources.teleprompter?.holdsSurface ?? false)
             return false;
         // A text drag heading for the island must find the island: no hover
         // signal fires mid-drag, so the panel's own drag flag reveals it.
@@ -1435,6 +1406,47 @@ Scope {
     /** One entry per slot, "" for a hole. The index fixes the side and the chain. */
     readonly property int bubbleSlotCount: IslandPolicy.bubbleActivities.length
     property var bubbleSlots: []
+    // Keep the logical slot number even when the opposite side has no bubble.
+    // ListModel updates preserve existing delegates and their animation clocks.
+    property ListModel bubbleDelegateModel: ListModel {}
+
+    function bubbleAtSlot(slotNumber) {
+        for (let i = 0; i < bubbleDelegateModel.count; ++i) {
+            if (bubbleDelegateModel.get(i).slotNumber === slotNumber)
+                return bubbleRepeater.itemAt(i);
+        }
+        return null;
+    }
+
+    function syncBubbleDelegates() {
+        for (let i = bubbleDelegateModel.count - 1; i >= 0; --i) {
+            const slotNumber = bubbleDelegateModel.get(i).slotNumber;
+            const bubble = bubbleRepeater.itemAt(i);
+            // An outer bubble still returning needs its inner anchor even after
+            // that anchor itself has reached zero.
+            let hasOuterBubble = false;
+            for (let j = i + 1; j < bubbleDelegateModel.count; ++j) {
+                const other = bubbleDelegateModel.get(j).slotNumber;
+                if (other > slotNumber && other % 2 === slotNumber % 2) {
+                    hasOuterBubble = true;
+                    break;
+                }
+            }
+            if (!(root.bubbleSlots[slotNumber] ?? "") && !hasOuterBubble
+                    && (!bubble || bubble.progress <= 0.001))
+                bubbleDelegateModel.remove(i);
+        }
+        for (let slotNumber = 0; slotNumber < root.bubbleSlots.length; ++slotNumber) {
+            if (!root.bubbleSlots[slotNumber])
+                continue;
+            let at = 0;
+            while (at < bubbleDelegateModel.count && bubbleDelegateModel.get(at).slotNumber < slotNumber)
+                ++at;
+            if (at === bubbleDelegateModel.count || bubbleDelegateModel.get(at).slotNumber !== slotNumber)
+                bubbleDelegateModel.insert(at, { slotNumber: slotNumber });
+        }
+    }
+    onBubbleSlotsChanged: Qt.callLater(root.syncBubbleDelegates)
     /**
      * Seated activities holding the island's centre for the moment (a turn announced, an
      * agent asking): their bubble goes in, but they keep their place in the chain.
@@ -2009,12 +2021,12 @@ Scope {
             Loader {
                 anchors.fill: parent
                 active: root.realGnome
-                sourceComponent: RealGnomeWindowPicker {
-                    screenName: root.targetScreen?.name ?? ""
-                    shown: GlobalStates.overviewOpen && root.realGnomeSearchOpen
+                Component.onCompleted: setSource(Quickshell.shellPath("modules/ii/overview/RealGnomeWindowPicker.qml"), {
+                    screenName: Qt.binding(() => root.targetScreen?.name ?? ""),
+                    shown: Qt.binding(() => GlobalStates.overviewOpen && root.realGnomeSearchOpen
                         && GlobalStates.activeSearchQuery === "" && !GlobalStates.searchPanelActive
-                        && !!root.realGnomeController && root.realGnomeController.progress > 0.9
-                }
+                        && !!root.realGnomeController && root.realGnomeController.progress > 0.9)
+                })
             }
 
             Loader {
@@ -2022,12 +2034,12 @@ Scope {
                 readonly property var reserved: HyprlandData.monitors.find(m => m.name === (root.targetScreen?.name ?? ""))?.reserved ?? [0, 0, 0, 0]
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: parent.height - reserved[3] - root.realGnomeIndicatorRoom / 2 - (item ? item.height / 2 : 0)
-                sourceComponent: RealGnomeWorkspaceIndicator {
-                    screenName: root.targetScreen?.name ?? ""
-                    shown: GlobalStates.overviewOpen && root.realGnomeSearchOpen
+                Component.onCompleted: setSource(Quickshell.shellPath("modules/ii/overview/RealGnomeWorkspaceIndicator.qml"), {
+                    screenName: Qt.binding(() => root.targetScreen?.name ?? ""),
+                    shown: Qt.binding(() => GlobalStates.overviewOpen && root.realGnomeSearchOpen
                         && GlobalStates.activeSearchQuery === "" && !GlobalStates.searchPanelActive
-                        && !!root.realGnomeController && root.realGnomeController.progress > 0.6
-                }
+                        && !!root.realGnomeController && root.realGnomeController.progress > 0.6)
+                })
             }
         }
 
@@ -2180,15 +2192,16 @@ Scope {
         // is the island's own, so the surfaces read as one body pulling apart.
         Repeater {
             id: bubbleRepeater
-            model: root.bubbleSlotCount
+            model: root.bubbleDelegateModel
             AuxiliaryBubble {
-                side: index % 2 === 0 ? "right" : "left"
+                required property int slotNumber
+                side: slotNumber % 2 === 0 ? "right" : "left"
                 // Faded, not hidden: a bubble keeps its place and its hover.
                 opacity: root.oledFade
                 // Index 2 and beyond chain out of the bubble two places back.
-                parentBubble: index < 2 ? null : bubbleRepeater.itemAt(index - 2)
-                activityId: root.bubbleSlots[index] ?? ""
-                away: root.bubbleAway.indexOf(root.bubbleSlots[index] ?? "") !== -1
+                parentBubble: slotNumber < 2 ? null : root.bubbleAtSlot(slotNumber - 2)
+                activityId: root.bubbleSlots[slotNumber] ?? ""
+                away: root.bubbleAway.indexOf(root.bubbleSlots[slotNumber] ?? "") !== -1
                 enabledState: root.bubbleEnabled
                 islandHidden: root.hidden || root.fullscreenOsdOnly
                 expanded: root.expanded
@@ -2228,10 +2241,14 @@ Scope {
                 cutAtEdge: root.sculptedFlare
                 onExpandRequested: activityId => root.requestBubbleExpand(activityId)
                 onCollapseRequested: activityId => root.requestBubbleCollapse(activityId)
-                onPointerChanged: over => root.noteBubblePointer(index, over)
-                onReachChanged: (right, left) => root.noteBubbleReach(index, right, left)
+                onPointerChanged: over => root.noteBubblePointer(slotNumber, over)
+                onReachChanged: (right, left) => root.noteBubbleReach(slotNumber, right, left)
                 onWeightChanged: (activityId, width) =>
                     root.noteBubbleWeight(activityId, width, progress < 0.1)
+                onProgressChanged: {
+                    if (progress <= 0.001 && activityId === "")
+                        Qt.callLater(root.syncBubbleDelegates);
+                }
             }
         }
 
@@ -2599,7 +2616,7 @@ Scope {
 
                 color: Config.options.bar.amoledBackground ? "#000000"
                     : Config.options.bar.expressiveColors
-                    ? barThemes.getTheme(Config.options.bar.expressiveColorTheme).barBackground
+                    ? BarWidgetRegistry.getTheme(Config.options.bar.expressiveColorTheme).barBackground
                     : Appearance.colors.colLayer0
 
                 layer.enabled: (Config.options.bar.floatingNotch.dropShadow ?? false) && !root.hidden
@@ -2766,6 +2783,7 @@ Scope {
             readonly property bool needsShapeMask: !root.hidden && !root.dashboardActive
                 && !root.searchActive && !root.wallpaperActive && !root.sessionActive
                 && !root.windowSwitcherActive && notchContent.dashboardReveal <= 0.001
+                && !(root.restingFace && !root.expanded && notchContent.morphBlur <= 0.001)
 
             // The body's silhouette, rendered only as the content's mask.
             Item {
@@ -2890,14 +2908,14 @@ Scope {
                 }
             ]
 
-            sourceComponent: OverviewWidget {
-                panelWindow: win
-                monitorIndex: Quickshell.screens.indexOf(win.screen)
-                gridRows: root.integratedOverview ? root.overviewRows : Config.options.overview.rows
-                gridColumns: root.integratedOverview ? root.overviewColumns : Config.options.overview.columns
-                fixedScale: root.integratedOverview ? root.overviewScale : 0
-                suppressEntrance: root.integratedOverview
-            }
+            Component.onCompleted: setSource(Quickshell.shellPath("modules/ii/overview/OverviewWidget.qml"), {
+                panelWindow: win,
+                monitorIndex: Qt.binding(() => Quickshell.screens.indexOf(win.screen)),
+                gridRows: Qt.binding(() => root.integratedOverview ? root.overviewRows : Config.options.overview.rows),
+                gridColumns: Qt.binding(() => root.integratedOverview ? root.overviewColumns : Config.options.overview.columns),
+                fixedScale: Qt.binding(() => root.integratedOverview ? root.overviewScale : 0),
+                suppressEntrance: Qt.binding(() => root.integratedOverview)
+            })
         }
 
         // Reveals the notch again after it slid away, and the only thing the window
@@ -2927,7 +2945,4 @@ Scope {
         }
     }
 
-    BarThemes {
-        id: barThemes
-    }
 }

@@ -22,7 +22,7 @@ PANEL = PANEL_DIR / "WindowSwitcherPanel.qml"
 CARD = PANEL_DIR / "SwitcherCard.qml"
 ISLAND = ROOT / "modules/ii/dynamicIsland"
 ISLAND_FACE = ISLAND / "widgets/IslandWindowSwitcher.qml"
-ISLAND_SOURCE = ISLAND / "core/sources/WindowSwitcherSource.qml"
+ISLAND_SOURCE = ISLAND / "core/sources/CoreSurfaceSources.qml"
 ISLAND_SOURCES = ISLAND / "core/sources/IslandSources.qml"
 REGISTRY = ISLAND / "core/IslandRegistry.qml"
 POLICY = ISLAND / "core/IslandPolicy.qml"
@@ -354,8 +354,8 @@ class StructureTests(unittest.TestCase):
         self.assertIn('id: "windowSwitcher"', read(REGISTRY))
         sources = read(ISLAND_SOURCES)
         self.assertIn("windowSwitcher, askpass", sources)
-        self.assertIn("WindowSwitcherSource windowSwitcher", sources)
-        self.assertIn('activityId: "windowSwitcher"', read(ISLAND_SOURCE))
+        self.assertIn("coreSources.states.windowSwitcher", sources)
+        self.assertIn('id: "windowSwitcher", condition: WindowSwitcher.shown', read(ISLAND_SOURCE))
 
     def test_island_switcher_covers_the_face_instead_of_replacing_it(self):
         content = read(NOTCH_CONTENT)

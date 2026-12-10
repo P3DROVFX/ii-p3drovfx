@@ -12,7 +12,6 @@ import qs.modules.common.widgets
 import qs.modules.common.functions
 import qs.modules.common.models
 import qs.services
-import Qt5Compat.GraphicalEffects
 
 Item {
     id: root
@@ -145,16 +144,22 @@ Item {
     readonly property string resolvedArtPath: root.localArtFilePath !== "" ? Qt.resolvedUrl(root.localArtFilePath) : ""
 
     readonly property bool useDynamicColors: Config.options.media.dynamicAlbumColors && root.localArtFilePath !== ""
+    // Keep all copies (including the preload) at the same bounded decode size so
+    // high-resolution covers do not allocate a full bitmap for every transition.
+    readonly property int artDecodeSize: Math.ceil(512 * Screen.devicePixelRatio)
 
-    ColorQuantizer {
-        id: colorQuantizer
-        source: root.resolvedArtPath
-        depth: 0
-        rescaleSize: 1
+    Loader {
+        id: colorQuantizerLoader
+        active: root.useDynamicColors
+        sourceComponent: ColorQuantizer {
+            source: root.resolvedArtPath
+            depth: 0
+            rescaleSize: 1
+        }
     }
 
     property color artDominantColor: ColorUtils.mix(
-        (colorQuantizer?.colors[0] ?? Appearance.colors.colPrimary),
+        (colorQuantizerLoader.item?.colors?.[0] ?? Appearance.colors.colPrimary),
         Appearance.colors.colPrimaryContainer, 0.8
     ) || Appearance.m3colors.m3secondaryContainer
 
@@ -450,6 +455,7 @@ Item {
     Image {
         id: artPreload
         source: root.awaitingImageLoad ? (CoverArt.source(root.pendingArtUrl) || root.effectiveSource(root.pendingArtUrl)) : ""
+        sourceSize: Qt.size(root.artDecodeSize, root.artDecodeSize)
         visible: false
         asynchronous: true
         width: 16
@@ -664,189 +670,26 @@ Item {
         // conflicted with contractAnim, causing the expanded art to "snap" out and
         // the contracted scale to bounce back to its binding value (1.0).
 
-        // OpacityMask to clip album art to rounded corners
+        // Mask to clip album art to rounded corners
         Rectangle {
             id: contractedMaskRect
+            layer.enabled: root.visible && contractedLayout.opacity > 0.001
             anchors.fill: parent
             radius: Math.max(0, root.notchBottomRadius - 4)
             visible: false
         }
 
-        layer.enabled: true
-        layer.effect: OpacityMask {
+        layer.enabled: root.visible && contractedLayout.opacity > 0.001
+        layer.effect: MultiEffect {
+            maskEnabled: true
             maskSource: contractedMaskRect
         }
 
-        Item {
+        Loader {
             anchors.fill: parent
-
-            Item {
-                anchors.fill: parent
-                visible: root.previousArtUrl !== ""
-
-                Image {
-                    anchors.fill: parent
-                    source: root.previousArtSource
-                    fillMode: Image.PreserveAspectCrop
-                    smooth: true
-                    asynchronous: true
-                    layer.enabled: root.artVignetteBlur > 0
-                    layer.effect: MultiEffect {
-                        blurEnabled: root.artVignetteBlur > 0
-                        blurMax: 128
-                        blur: root.artVignetteBlur / 128
-                    }
-                }
-
-                Item {
-                    id: contractedArtHost1
-                    anchors.fill: parent
-                    layer.enabled: true
-                    layer.effect: OpacityMask {
-                        maskSource: Rectangle {
-                            width: contractedArtHost1.width
-                            height: contractedArtHost1.height
-                            color: "transparent"
-                            gradient: Gradient {
-                                orientation: Gradient.Horizontal
-                                GradientStop { position: 0.0; color: "transparent" }
-                                GradientStop { position: 0.08; color: "transparent" }
-                                GradientStop { position: 0.2; color: Qt.rgba(1, 1, 1, 0.3) }
-                                GradientStop { position: 0.35; color: Qt.rgba(1, 1, 1, 0.7) }
-                                GradientStop { position: 0.45; color: "white" }
-                                GradientStop { position: 0.55; color: "white" }
-                                GradientStop { position: 0.65; color: Qt.rgba(1, 1, 1, 0.7) }
-                                GradientStop { position: 0.8; color: Qt.rgba(1, 1, 1, 0.3) }
-                                GradientStop { position: 0.92; color: "transparent" }
-                                GradientStop { position: 1.0; color: "transparent" }
-                            }
-                        }
-                    }
-
-                    Item {
-                        anchors.fill: parent
-                        layer.enabled: true
-                        layer.effect: OpacityMask {
-                            maskSource: Rectangle {
-                                width: contractedArtHost1.width
-                                height: contractedArtHost1.height
-                                color: "transparent"
-                                gradient: Gradient {
-                                    orientation: Gradient.Vertical
-                                    GradientStop { position: 0.0; color: "transparent" }
-                                    GradientStop { position: 0.15; color: Qt.rgba(1, 1, 1, 0.3) }
-                                    GradientStop { position: 0.35; color: Qt.rgba(1, 1, 1, 0.7) }
-                                    GradientStop { position: 0.5; color: "white" }
-                                    GradientStop { position: 0.65; color: Qt.rgba(1, 1, 1, 0.7) }
-                                    GradientStop { position: 0.85; color: Qt.rgba(1, 1, 1, 0.3) }
-                                    GradientStop { position: 1.0; color: "transparent" }
-                                }
-                            }
-                        }
-
-                        Image {
-                            id: contractedArtOutgoing
-                            anchors.centerIn: parent
-                            width: parent.width * root.artOutgoingScale
-                            height: parent.height * root.artOutgoingScale
-                            source: root.previousArtSource
-                            fillMode: Image.PreserveAspectCrop
-                            smooth: true
-                            asynchronous: true
-                            layer.enabled: root.artOutgoingBlur > 0
-                            layer.effect: MultiEffect {
-                                blurEnabled: root.artOutgoingBlur > 0
-                                blurMax: 128
-                                blur: root.artOutgoingBlur / 128
-                            }
-                        }
-                    }
-                }
-            }
-
-            Item {
-                anchors.fill: parent
-                visible: root.currentArtUrl !== ""
-
-                Image {
-                    anchors.fill: parent
-                    source: root.currentArtSource
-                    fillMode: Image.PreserveAspectCrop
-                    smooth: true
-                    asynchronous: true
-                    layer.enabled: root.artVignetteBlur > 0
-                    layer.effect: MultiEffect {
-                        blurEnabled: root.artVignetteBlur > 0
-                        blurMax: 128
-                        blur: root.artVignetteBlur / 128
-                    }
-                }
-
-                Item {
-                    id: contractedArtHost2
-                    anchors.fill: parent
-                    layer.enabled: true
-                    layer.effect: OpacityMask {
-                        maskSource: Rectangle {
-                            width: contractedArtHost2.width
-                            height: contractedArtHost2.height
-                            color: "transparent"
-                            gradient: Gradient {
-                                orientation: Gradient.Horizontal
-                                GradientStop { position: 0.0; color: "transparent" }
-                                GradientStop { position: 0.08; color: "transparent" }
-                                GradientStop { position: 0.2; color: Qt.rgba(1, 1, 1, 0.3) }
-                                GradientStop { position: 0.35; color: Qt.rgba(1, 1, 1, 0.7) }
-                                GradientStop { position: 0.45; color: "white" }
-                                GradientStop { position: 0.55; color: "white" }
-                                GradientStop { position: 0.65; color: Qt.rgba(1, 1, 1, 0.7) }
-                                GradientStop { position: 0.8; color: Qt.rgba(1, 1, 1, 0.3) }
-                                GradientStop { position: 0.92; color: "transparent" }
-                                GradientStop { position: 1.0; color: "transparent" }
-                            }
-                        }
-                    }
-
-                    Item {
-                        anchors.fill: parent
-                        layer.enabled: true
-                        layer.effect: OpacityMask {
-                            maskSource: Rectangle {
-                                width: contractedArtHost2.width
-                                height: contractedArtHost2.height
-                                color: "transparent"
-                                gradient: Gradient {
-                                    orientation: Gradient.Vertical
-                                    GradientStop { position: 0.0; color: "transparent" }
-                                    GradientStop { position: 0.15; color: Qt.rgba(1, 1, 1, 0.3) }
-                                    GradientStop { position: 0.35; color: Qt.rgba(1, 1, 1, 0.7) }
-                                    GradientStop { position: 0.5; color: "white" }
-                                    GradientStop { position: 0.65; color: Qt.rgba(1, 1, 1, 0.7) }
-                                    GradientStop { position: 0.85; color: Qt.rgba(1, 1, 1, 0.3) }
-                                    GradientStop { position: 1.0; color: "transparent" }
-                                }
-                            }
-                        }
-
-                        Image {
-                            id: contractedArtIncoming
-                            anchors.centerIn: parent
-                            width: parent.width * root.artIncomingScale
-                            height: parent.height * root.artIncomingScale
-                            source: root.currentArtSource
-                            fillMode: Image.PreserveAspectCrop
-                            smooth: true
-                            asynchronous: true
-                            layer.enabled: root.artIncomingBlur > 0
-                            layer.effect: MultiEffect {
-                                blurEnabled: root.artIncomingBlur > 0
-                                blurMax: 128
-                                blur: root.artIncomingBlur / 128
-                            }
-                        }
-                    }
-                }
-            }
+            active: root.visible && contractedLayout.opacity > 0.001
+                && (root.currentArtUrl !== "" || root.previousArtUrl !== "")
+            Component.onCompleted: setSource(Qt.resolvedUrl("NotchMediaArt.qml"), {host: root, layoutItem: contractedLayout, artOpacity: 1.0})
         }
 
         // Fallback gradient when no art
@@ -917,7 +760,7 @@ Item {
 
     // ── Contracted content row (text + visualizer) ───────────────────────────
     // Kept OUTSIDE contractedLayout's masked layer so the 30 Hz visualizer no
-    // longer forces the whole album-art FBO + OpacityMask to re-render on every
+    // longer forces the whole album-art FBO + mask to re-render on every
     // Cava sample (the steady-state cost the 2026-09-10 pass traced to the media
     // visualizer). Mirrors contractedLayout's opacity/scale/visibility so it
     // still fades and scales with the expand/contract animation; at rest
@@ -1040,6 +883,7 @@ Item {
         // Mask shape defining the rounded sections
         Rectangle {
             id: maskRect
+            layer.enabled: root.visible && expandedBg.opacity > 0.001 && !root.inBubbleCard
             anchors.fill: parent
             radius: Math.max(0, root.notchBottomRadius - 4)
             visible: false
@@ -1048,185 +892,17 @@ Item {
         // Not in a bubble's card: the bubble masks it to the card's own outline, and a
         // layer's effect is drawn beside its item, so it stayed on screen over the art the
         // bubble hands over while the item itself was hidden for it.
-        layer.enabled: !root.inBubbleCard
-        layer.effect: OpacityMask {
+        layer.enabled: root.visible && expandedBg.opacity > 0.001 && !root.inBubbleCard
+        layer.effect: MultiEffect {
+            maskEnabled: true
             maskSource: maskRect
         }
 
-        Item {
+        Loader {
             anchors.fill: parent
-
-            Item {
-                anchors.fill: parent
-                visible: root.previousArtUrl !== ""
-
-                Image {
-                    anchors.fill: parent
-                    source: root.previousArtSource
-                    fillMode: Image.PreserveAspectCrop
-                    opacity: 0.85
-                    smooth: true
-                    asynchronous: true
-                    layer.enabled: root.artVignetteBlur > 0
-                    layer.effect: MultiEffect {
-                        blurEnabled: root.artVignetteBlur > 0
-                        blurMax: 128
-                        blur: root.artVignetteBlur / 128
-                    }
-                }
-
-                Item {
-                    id: expandedArtHost1
-                    anchors.fill: parent
-                    layer.enabled: true
-                    layer.effect: OpacityMask {
-                        maskSource: Rectangle {
-                            width: expandedArtHost1.width
-                            height: expandedArtHost1.height
-                            color: "transparent"
-                            gradient: Gradient {
-                                orientation: Gradient.Horizontal
-                                GradientStop { position: 0.0; color: "transparent" }
-                                GradientStop { position: 0.08; color: "transparent" }
-                                GradientStop { position: 0.2; color: Qt.rgba(1, 1, 1, 0.3) }
-                                GradientStop { position: 0.35; color: Qt.rgba(1, 1, 1, 0.7) }
-                                GradientStop { position: 0.45; color: "white" }
-                                GradientStop { position: 0.55; color: "white" }
-                                GradientStop { position: 0.65; color: Qt.rgba(1, 1, 1, 0.7) }
-                                GradientStop { position: 0.8; color: Qt.rgba(1, 1, 1, 0.3) }
-                                GradientStop { position: 0.92; color: "transparent" }
-                                GradientStop { position: 1.0; color: "transparent" }
-                            }
-                        }
-                    }
-
-                    Item {
-                        anchors.fill: parent
-                        layer.enabled: true
-                        layer.effect: OpacityMask {
-                            maskSource: Rectangle {
-                                width: expandedArtHost1.width
-                                height: expandedArtHost1.height
-                                color: "transparent"
-                                gradient: Gradient {
-                                    orientation: Gradient.Vertical
-                                    GradientStop { position: 0.0; color: "transparent" }
-                                    GradientStop { position: 0.15; color: Qt.rgba(1, 1, 1, 0.3) }
-                                    GradientStop { position: 0.35; color: Qt.rgba(1, 1, 1, 0.7) }
-                                    GradientStop { position: 0.5; color: "white" }
-                                    GradientStop { position: 0.65; color: Qt.rgba(1, 1, 1, 0.7) }
-                                    GradientStop { position: 0.85; color: Qt.rgba(1, 1, 1, 0.3) }
-                                    GradientStop { position: 1.0; color: "transparent" }
-                                }
-                            }
-                        }
-
-                        Image {
-                            id: expandedArtOutgoing
-                            anchors.centerIn: parent
-                            width: parent.width * root.artOutgoingScale
-                            height: parent.height * root.artOutgoingScale
-                            source: root.previousArtSource
-                            fillMode: Image.PreserveAspectCrop
-                            opacity: 0.85
-                            smooth: true
-                            asynchronous: true
-                            layer.enabled: root.artOutgoingBlur > 0
-                            layer.effect: MultiEffect {
-                                blurEnabled: root.artOutgoingBlur > 0
-                                blurMax: 128
-                                blur: root.artOutgoingBlur / 128
-                            }
-                        }
-                    }
-                }
-            }
-
-            Item {
-                anchors.fill: parent
-                visible: root.currentArtUrl !== ""
-
-                Image {
-                    anchors.fill: parent
-                    source: root.currentArtSource
-                    fillMode: Image.PreserveAspectCrop
-                    opacity: 0.85
-                    smooth: true
-                    asynchronous: true
-                    layer.enabled: root.artVignetteBlur > 0
-                    layer.effect: MultiEffect {
-                        blurEnabled: root.artVignetteBlur > 0
-                        blurMax: 128
-                        blur: root.artVignetteBlur / 128
-                    }
-                }
-
-                Item {
-                    id: expandedArtHost2
-                    anchors.fill: parent
-                    layer.enabled: true
-                    layer.effect: OpacityMask {
-                        maskSource: Rectangle {
-                            width: expandedArtHost2.width
-                            height: expandedArtHost2.height
-                            color: "transparent"
-                            gradient: Gradient {
-                                orientation: Gradient.Horizontal
-                                GradientStop { position: 0.0; color: "transparent" }
-                                GradientStop { position: 0.08; color: "transparent" }
-                                GradientStop { position: 0.2; color: Qt.rgba(1, 1, 1, 0.3) }
-                                GradientStop { position: 0.35; color: Qt.rgba(1, 1, 1, 0.7) }
-                                GradientStop { position: 0.45; color: "white" }
-                                GradientStop { position: 0.55; color: "white" }
-                                GradientStop { position: 0.65; color: Qt.rgba(1, 1, 1, 0.7) }
-                                GradientStop { position: 0.8; color: Qt.rgba(1, 1, 1, 0.3) }
-                                GradientStop { position: 0.92; color: "transparent" }
-                                GradientStop { position: 1.0; color: "transparent" }
-                            }
-                        }
-                    }
-
-                    Item {
-                        anchors.fill: parent
-                        layer.enabled: true
-                        layer.effect: OpacityMask {
-                            maskSource: Rectangle {
-                                width: expandedArtHost2.width
-                                height: expandedArtHost2.height
-                                color: "transparent"
-                                gradient: Gradient {
-                                    orientation: Gradient.Vertical
-                                    GradientStop { position: 0.0; color: "transparent" }
-                                    GradientStop { position: 0.15; color: Qt.rgba(1, 1, 1, 0.3) }
-                                    GradientStop { position: 0.35; color: Qt.rgba(1, 1, 1, 0.7) }
-                                    GradientStop { position: 0.5; color: "white" }
-                                    GradientStop { position: 0.65; color: Qt.rgba(1, 1, 1, 0.7) }
-                                    GradientStop { position: 0.85; color: Qt.rgba(1, 1, 1, 0.3) }
-                                    GradientStop { position: 1.0; color: "transparent" }
-                                }
-                            }
-                        }
-
-                        Image {
-                            id: expandedArtIncoming
-                            anchors.centerIn: parent
-                            width: parent.width * root.artIncomingScale
-                            height: parent.height * root.artIncomingScale
-                            source: root.currentArtSource
-                            fillMode: Image.PreserveAspectCrop
-                            opacity: 0.85
-                            smooth: true
-                            asynchronous: true
-                            layer.enabled: root.artIncomingBlur > 0
-                            layer.effect: MultiEffect {
-                                blurEnabled: root.artIncomingBlur > 0
-                                blurMax: 128
-                                blur: root.artIncomingBlur / 128
-                            }
-                        }
-                    }
-                }
-            }
+            active: root.visible && expandedBg.opacity > 0.001
+                && (root.currentArtUrl !== "" || root.previousArtUrl !== "")
+            Component.onCompleted: setSource(Qt.resolvedUrl("NotchMediaArt.qml"), {host: root, layoutItem: expandedBg, artOpacity: 0.85})
         }
 
         // Radial gradient dimming overlay

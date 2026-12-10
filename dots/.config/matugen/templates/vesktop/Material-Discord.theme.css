@@ -268,3 +268,50 @@
     /* Scrollbar */
     --scrollbar-color: {{colors.outline_variant.light.hex}};
 }
+
+/* Discord components that still use native tokens instead of Material Discord's. */
+:is(:root.theme-dark, :root.theme-light, .theme-dark, .theme-light) {
+    --background-primary: var(--main-color);
+    --background-secondary: var(--sidebar-panel-color);
+    --background-secondary-alt: var(--status-picker-color);
+    --background-tertiary: var(--main-alt);
+    --background-floating: var(--popout-color);
+    --background-base-lowest: var(--main-alt);
+    --background-base-lower: var(--sidebar-panel-color);
+    --background-base-low: var(--main-color);
+    --bg-base-primary: var(--main-color);
+    --bg-base-secondary: var(--sidebar-panel-color);
+    --bg-base-tertiary: var(--main-alt);
+    --bg-surface-overlay: var(--popout-color);
+    --bg-surface-raised: var(--card-color-filled);
+    --background-modifier-hover: var(--card-color-hover);
+    --background-modifier-active: var(--card-color-active);
+    --background-modifier-selected: var(--menu-item-select);
+    --input-background: var(--input-color);
+    --border-subtle: var(--separator-color);
+
+    --text-normal: var(--input-text-color);
+    --text-primary: var(--input-text-color);
+    --text-strong: var(--input-text-color);
+    --text-secondary: var(--header-secondary);
+    --text-subtle: var(--header-secondary);
+    --text-tertiary: var(--header-secondary);
+    --text-muted: var(--header-secondary);
+    --header-primary: var(--input-text-color);
+    --channels-default: var(--header-secondary);
+    --channel-icon: var(--header-secondary);
+    --icon-strong: var(--input-text-color);
+    --icon-secondary: var(--header-secondary);
+    --icon-subtle: var(--header-secondary);
+    --interactive-normal: var(--header-secondary);
+    --interactive-hover: var(--input-text-color);
+    --interactive-active: var(--input-text-color);
+    --interactive-text-default: var(--header-secondary);
+
+    --brand-500: var(--text-link);
+    --button-filled-brand-background: var(--text-link);
+    --button-filled-brand-background-hover: color-mix(in srgb, var(--text-link) 88%, var(--accent-text-color));
+    --button-filled-brand-text: var(--accent-text-color);
+    --mention-foreground: var(--accent-secondary-text-color);
+    --mention-background: var(--accent-secondary-color);
+}

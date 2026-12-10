@@ -55,6 +55,10 @@ output_path = '~/.config/lazygit/theme.yml'
 input_path = '~/.config/matugen/templates/vesktop/Material-Discord.theme.css'
 output_path = '~/.config/vesktop/themes/Material-Discord.theme.css'
 
+[templates.mpv]
+input_path = '~/.config/matugen/templates/mpv/ii-colors.conf'
+output_path = '~/.config/mpv/ii-colors.conf'
+
 # Kvantum theme for Qt apps (Dolphin); rebuild the templates with
 # quickshell/ii/scripts/kvantum/build_m3e_theme.py. Running apps keep the old
 # colours until restarted.

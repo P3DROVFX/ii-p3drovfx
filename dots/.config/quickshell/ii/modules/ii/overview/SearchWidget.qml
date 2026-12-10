@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 
-import Qt5Compat.GraphicalEffects
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
@@ -8,14 +7,23 @@ import Quickshell.Io
 
 import qs
 import qs.services
-import qs.services.ai
-import qs.services.ai.blocks
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions
 
 Item {
     id: root
+    readonly property var aiService: aiBridgeLoader.item?.service ?? null
+    readonly property var aiActions: aiBridgeLoader.item?.actions ?? null
+    Loader {
+        id: aiBridgeLoader
+        active: root.isAiMode
+        source: active ? Qt.resolvedUrl("SearchAiBridge.qml") : ""
+        onLoaded: {
+            root.hydrateAiDraft();
+            root.tryConsumeSurfaceIntent();
+        }
+    }
     width: root.hostDrivesSize ? root.hostWidth : implicitWidth
     height: root.hostDrivesSize
         ? root.hostHeight
@@ -342,13 +350,7 @@ Item {
     onIsAiModeChanged: {
         root.publishPanelOwnership();
         if (root.isAiMode) {
-            if (!root.aiDraftHydrated) {
-                root.aiDraftHydrated = true;
-                const initialDraft = StringUtils.cleanOnePrefix(root.searchingText, [Config.options.search.prefix.ai]).trim();
-                if (Ai.draft.trim().length === 0 && initialDraft.length > 0)
-                    Ai.draft = initialDraft;
-                LauncherSearch.query = "";
-            }
+            root.hydrateAiDraft();
             // Focus the AI composer immediately so the user can type without
             // clicking. The latch is *not* set here: `isAiMode` reads
             // `aiModeLocked`, so writing it back from this handler made the
@@ -359,6 +361,16 @@ Item {
             root.aiDraftHydrated = false;
         }
         root.tryConsumeSurfaceIntent();
+    }
+
+    function hydrateAiDraft() {
+        if (!root.isAiMode || root.aiDraftHydrated || !root.aiService)
+            return;
+        root.aiDraftHydrated = true;
+        const initialDraft = StringUtils.cleanOnePrefix(root.searchingText, [Config.options.search.prefix.ai]).trim();
+        if (root.aiService.draft.trim().length === 0 && initialDraft.length > 0)
+            root.aiService.draft = initialDraft;
+        LauncherSearch.query = "";
     }
 
     /**
@@ -772,11 +784,12 @@ Item {
     }
 
     function continueInSidebar() {
+        if (!root.aiService) return;
         const panel = aiPanelLoader.item;
-        Ai.surfaceRouter.open({
+        root.aiService.surfaceRouter.open({
             surface: "sidebar",
             monitorName: root.surfaceMonitorName,
-            sessionId: Ai.sessions.currentId,
+            sessionId: root.aiService.sessions.currentId,
             focusIntent: "composer",
             scrollAnchor: panel && typeof panel.captureHandoffState === "function"
                 ? panel.captureHandoffState()
@@ -789,9 +802,9 @@ Item {
     // only after Ai has selected the requested session, so a deep-link cannot
     // clear itself while another conversation is still on screen.
     function tryConsumeSurfaceIntent() {
-        if (!root.isAiMode)
+        if (!root.isAiMode || !root.aiService)
             return;
-        const intent = Ai.surfaceRouter.pendingIntent;
+        const intent = root.aiService.surfaceRouter.pendingIntent;
         if (!intent || intent.surface !== "search" || intent.monitorName !== root.surfaceMonitorName)
             return;
         // A chat handed over from the sidebar opens the panel rather than
@@ -800,10 +813,10 @@ Item {
             root.engageAiMode();
         if (!GlobalStates.overviewOpen || !root.isAiMode || !aiPanelLoader.item)
             return;
-        if (intent.sessionId.length > 0 && Ai.sessions.currentId !== intent.sessionId) {
+        if (intent.sessionId.length > 0 && root.aiService.sessions.currentId !== intent.sessionId) {
             if (root.routedSessionRequestId !== intent.requestId) {
                 root.routedSessionRequestId = intent.requestId;
-                Ai.openSession(intent.sessionId);
+                root.aiService.openSession(intent.sessionId);
             }
             return;
         }
@@ -812,19 +825,19 @@ Item {
             return;
         if (!panel.applySurfaceIntent(intent))
             return;
-        Ai.surfaceRouter.acknowledge(intent.requestId);
+        root.aiService.surfaceRouter.acknowledge(intent.requestId);
         root.routedSessionRequestId = "";
     }
 
     Connections {
-        target: root.isAiMode ? Ai.surfaceRouter : null
+        target: root.isAiMode ? root.aiService?.surfaceRouter ?? null : null
         function onPendingIntentChanged() {
             root.tryConsumeSurfaceIntent();
         }
     }
 
     Connections {
-        target: root.isAiMode ? Ai.sessions : null
+        target: root.isAiMode ? root.aiService?.sessions ?? null : null
         function onCurrentIdChanged() {
             root.tryConsumeSurfaceIntent();
         }
@@ -834,7 +847,7 @@ Item {
     }
 
     Connections {
-        target: root.isAiMode ? Ai : null
+        target: root.isAiMode ? root.aiService : null
         function onMessageIDsChanged() {
             root.tryConsumeSurfaceIntent();
         }
@@ -880,7 +893,7 @@ Item {
     // AI state belongs to the AI surface, never to the normal launcher. Clear
     // both halves of the query synchronizer so a previous "&" handoff cannot
     // immediately relatch the panel when the ordinary Search opens again.
-    // `Ai.draft` remains untouched: the AI panel alone owns that unsent text.
+    // `root.aiService.draft` remains untouched: the AI panel alone owns that unsent text.
     function resetAiSearchState(focusNormalSearch = false) {
         root.aiAutoEngaged = false;
         root.aiModeLocked = false;
@@ -964,16 +977,17 @@ Item {
     // the composer in AI mode, so both Enter in the field and the send button
     // in the panel funnel through here.
     function sendAiMessage(messageText) {
-        const raw = (typeof messageText === "string" && messageText.length > 0) ? messageText : Ai.draft;
+        if (!root.aiService || !root.aiActions) return;
+        const raw = (typeof messageText === "string" && messageText.length > 0) ? messageText : root.aiService.draft;
         const cleaned = StringUtils.cleanOnePrefix(raw, [Config.options.search.prefix.ai]).trim();
         if (!cleaned)
             return;
-        const parsed = AiActionRegistry.parseInput(cleaned, "/");
+        const parsed = root.aiActions.parseInput(cleaned, "/");
         if (parsed.kind === "command" || parsed.kind === "unknown-command") {
             if (root.executeAiCommand(parsed))
-                Ai.clearDraftIfCurrent();
+                root.aiService.clearDraftIfCurrent();
         } else {
-            Ai.sendUserMessage(Ai.expandComposerReferences(parsed.text));
+            root.aiService.sendUserMessage(root.aiService.expandComposerReferences(parsed.text));
         }
         if (aiPanelLoader.item && typeof aiPanelLoader.item.focusComposer === "function")
             aiPanelLoader.item.focusComposer();
@@ -982,36 +996,37 @@ Item {
     // Search and sidebar share the parser; commands that need a sidebar host
     // hand off through the same router instead of becoming accidental prompts.
     function executeAiCommand(parsed: var) {
+        if (!root.aiService) return false;
         if (parsed.kind === "unknown-command") {
-            Ai.submissionNotice = Translation.tr("Unknown AI command: %1").arg(parsed.name);
+            root.aiService.submissionNotice = Translation.tr("Unknown AI command: %1").arg(parsed.name);
             return false;
         }
         const args = parsed.args ?? [];
         switch (parsed.id) {
         case "model":
-            Ai.setModel(args.join(" ").trim());
+            root.aiService.setModel(args.join(" ").trim());
             break;
         case "provider":
-            Ai.setProvider(args.join(" ").trim());
+            root.aiService.setProvider(args.join(" ").trim());
             break;
         case "temp":
         case "temperature":
-            Ai.setTemperature(Number(args[0] ?? 0.7));
+            root.aiService.setTemperature(Number(args[0] ?? 0.7));
             break;
         case "think":
-            Ai.setThinkingLevel(args[0] ?? "medium");
+            root.aiService.setThinkingLevel(args[0] ?? "medium");
             break;
         case "effort":
-            Ai.setResponseMode(args[0] ?? "balanced");
+            root.aiService.setResponseMode(args[0] ?? "balanced");
             break;
         case "web":
-            Ai.setWebMode(args[0] ?? "auto");
+            root.aiService.setWebMode(args[0] ?? "auto");
             break;
         case "tools":
-            Ai.setFunctionExposure(args[0] ?? "all");
+            root.aiService.setFunctionExposure(args[0] ?? "all");
             break;
         case "tool":
-            Ai.setTool(args[0] ?? "");
+            root.aiService.setTool(args[0] ?? "");
             break;
         case "chats":
             if (aiPanelLoader.item)
@@ -1019,10 +1034,10 @@ Item {
             break;
         case "clear":
         case "new":
-            Ai.newChat();
+            root.aiService.newChat();
             break;
         default:
-            Ai.submissionNotice = Translation.tr("/%1 is available in the sidebar.").arg(parsed.name);
+            root.aiService.submissionNotice = Translation.tr("/%1 is available in the sidebar.").arg(parsed.name);
             return false;
         }
         return true;
@@ -1555,23 +1570,7 @@ Item {
         width: root.hostOwnsSurface ? parent.width : (root.exiting ? root.exitWidth : implicitWidth)
         height: root.hostOwnsSurface ? parent.height : (root.exiting ? root.exitHeight : implicitHeight)
         clip: true
-        // An antialiased rounded clip costs a render target recreated on every
-        // frame of the height animation. Result rows are inset by
-        // `rowSideMargin` and rounded themselves, so they never reach the
-        // container's corners — only the hosted panels, which draw to their own
-        // edges, actually need the mask.
-        layer.enabled: !root.hostOwnsSurface
-            && (root.activePanelUsesHost || root.isAiMode)
-        layer.effect: OpacityMask {
-            maskSource: Rectangle {
-                width: searchWidgetContent.width
-                height: searchWidgetContent.height
-                topLeftRadius: searchWidgetContent.topLeftRadius
-                topRightRadius: searchWidgetContent.topRightRadius
-                bottomLeftRadius: searchWidgetContent.bottomLeftRadius
-                bottomRightRadius: searchWidgetContent.bottomRightRadius
-            }
-        }
+        // The content is inset and clipped without an offscreen mask.
 
         MouseArea {
             anchors.fill: parent
@@ -2194,104 +2193,6 @@ Item {
                         return true;
                     }
 
-                    // An offscreen render target plus a shader pass on every frame of
-                    // every resize is not worth paying for a list that fits: the fade
-                    // only means anything while there is something to scroll to. The
-                    // test is stated against the fixed cap rather than the list's own
-                    // height, which is itself derived from contentHeight — comparing
-                    // the two made the layer flicker on and off around the boundary.
-                    layer.enabled: appResults.count > 0
-                        && appResults.contentHeight + appResults.topMargin + appResults.bottomMargin > root.maxResultsHeight
-                    layer.effect: OpacityMask {
-                        maskSource: Item {
-                            id: maskRoot
-                            width: appResults.width
-                            height: appResults.height
-
-                            property color topFadeColor: {
-                                if (appResults.currentItem) {
-                                    const visY = appResults.currentItem.y - appResults.contentY;
-                                    if (visY <= appResults.topMargin + maskRoot.topFadeHeight)
-                                        return "white";
-                                }
-                                return appResults.atYBeginning ? "white" : "transparent";
-                            }
-                            property color bottomFadeColor: {
-                                if (appResults.currentItem) {
-                                    const visBottom = appResults.currentItem.y - appResults.contentY + appResults.currentItem.height;
-                                    if (visBottom >= appResults.height - appResults.bottomMargin - maskRoot.bottomFadeHeight)
-                                        return "white";
-                                }
-                                return appResults.atYEnd ? "white" : "transparent";
-                            }
-
-                            Behavior on topFadeColor {
-                                enabled: !root.inNotchMode && !root.animationsDisabled
-                                ColorAnimation {
-                                    duration: Appearance.animation.elementMoveFast.duration
-                                    easing.type: Easing.BezierSpline
-                                    easing.bezierCurve: Appearance.animationCurves.emphasizedDecel
-                                }
-                            }
-                            Behavior on bottomFadeColor {
-                                enabled: !root.inNotchMode && !root.animationsDisabled
-                                ColorAnimation {
-                                    duration: Appearance.animation.elementMoveFast.duration
-                                    easing.type: Easing.BezierSpline
-                                    easing.bezierCurve: Appearance.animationCurves.emphasizedDecel
-                                }
-                            }
-
-                            // Edge fades long enough to read as depth rather than a
-                            // clipped line: 46/56px only softened the last few pixels.
-                            readonly property real topFadeHeight: Math.min(80, height / 3)
-                            readonly property real bottomFadeHeight: Math.min(110, height / 3)
-
-                            Column {
-                                anchors.fill: parent
-                                spacing: 0
-
-                                Rectangle {
-                                    width: parent.width
-                                    height: maskRoot.topFadeHeight
-                                    color: "transparent"
-                                    gradient: Gradient {
-                                        GradientStop {
-                                            position: 0.0
-                                            color: maskRoot.topFadeColor
-                                        }
-                                        GradientStop {
-                                            position: 1.0
-                                            color: "white"
-                                        }
-                                    }
-                                }
-
-                                Rectangle {
-                                    width: parent.width
-                                    height: Math.max(0, parent.height - maskRoot.topFadeHeight - maskRoot.bottomFadeHeight)
-                                    color: "white"
-                                }
-
-                                Rectangle {
-                                    width: parent.width
-                                    height: maskRoot.bottomFadeHeight
-                                    color: "transparent"
-                                    gradient: Gradient {
-                                        GradientStop {
-                                            position: 0.0
-                                            color: "white"
-                                        }
-                                        GradientStop {
-                                            position: 1.0
-                                            color: maskRoot.bottomFadeColor
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
                     /**
                      * Hold the list at its first row until the user leaves it.
                      *
@@ -2832,8 +2733,10 @@ Item {
                     }
 
                     Component.onCompleted: {
-                        applyResultDiff(root.processResults(LauncherSearch.results));
-                        appResults.resyncSelection();
+                        if (GlobalStates.overviewOpen) {
+                            applyResultDiff(root.processResults(LauncherSearch.results));
+                            appResults.resyncSelection();
+                        }
                     }
 
                     delegate: Loader {
@@ -2865,35 +2768,24 @@ Item {
                                 ? resultModel.get(resultDelegate.index)
                                 : null)
 
-                        /**
-                         * Which of the row shapes below this row is, or `null`.
-                         *
-                         * Never `undefined`, and it never throws: those are the two
-                         * ways `sourceComponent` ends up empty for good.
-                         */
-                        function resolveRowComponent(): var {
+                        readonly property string rowFile: {
                             const row = resultDelegate.rowData;
-                            if (!row)
-                                return null;
-                            if (row.isHeader === true)
-                                return sectionCaption;
-                            if (row.isHero === true /* if (resultDelegate.modelData.isHero === true) */)
-                                return root.expressiveResults ? expressiveHeroRow : bestMatchRow;
-                            if (row.modelRef?.key === "mpris:now-playing" /* resultDelegate.modelData.modelRef?.key === "mpris:now-playing" */)
-                                return nowPlayingRow;
-                            return row.modelRef?.settingRef ? settingResultCard : normalSearchItem;
+                            if (!row) return "";
+                            if (row.isHeader === true) return "SectionCaption.qml";
+                            if (row.isHero === true) return root.expressiveResults ? "ExpressiveHeroRow.qml" : "BestMatchRow.qml";
+                            if (row.modelRef?.key === "mpris:now-playing") return "NowPlayingRow.qml";
+                            return row.modelRef?.settingRef ? "SettingResultCard.qml" : "NormalSearchItem.qml";
                         }
-
-                        /**
-                         * Re-arm the binding for a delegate that ended up with no
-                         * item. Re-establishing it is what forces a fresh
-                         * evaluation; bumping some counter it reads would not,
-                         * because the binding compiler is free to drop a dependency
-                         * whose value the result does not use.
-                         */
                         function rebuildRow() {
-                            resultDelegate.sourceComponent = Qt.binding(() => resultDelegate.resolveRowComponent());
+                            if (resultDelegate.rowFile === "") {
+                                resultDelegate.setSource("");
+                                return;
+                            }
+                            resultDelegate.setSource(Qt.resolvedUrl("resultRows/" + resultDelegate.rowFile), {
+                                host: root, rowDelegate: resultDelegate, results: appResults, searchField: searchBar
+                            });
                         }
+                        onRowFileChanged: resultDelegate.rebuildRow()
 
                         // A child, so it dies with the delegate. `Qt.callLater`
                         // would still fire against a row the view destroyed in the
@@ -2911,7 +2803,6 @@ Item {
                         width: appResults.width
                         height: item ? item.implicitHeight : 0
                         onHeightChanged: appResults.scheduleRelayout()
-                        sourceComponent: resultDelegate.resolveRowComponent()
                         onLoaded: root.refreshSelectedResultNavigation()
 
                         // Entrance belongs to the delegate, not to the view's `add`
@@ -3019,6 +2910,8 @@ Item {
                         }
 
                         Component.onCompleted: {
+                            if (!resultDelegate.item)
+                                resultDelegate.rebuildRow();
                             resultDelegate.arriveInView();
                         }
 
@@ -3100,355 +2993,17 @@ Item {
                             antialiasing: true
                         }
 
-                        Component {
-                            id: sectionCaption
 
-                            Item {
-                                readonly property real topGap: resultDelegate.rowData?.isFirst
-                                    ? 0
-                                    : Appearance.sizes.elevationMargin * (root.expressiveResults ? 1.4 : 1)
-                                // Expressive: the pane's own padding above the heading.
-                                readonly property real innerTop: root.expressiveResults ? 14 : 0
-                                readonly property real bottomGap: Appearance.sizes.elevationMargin * (root.expressiveResults ? 0.8 : 0.4)
 
-                                /**
-                                 * The caption's height must be right in the frame
-                                 * the row is created, not in the one after it.
-                                 *
-                                 * A `RowLayout` reports `implicitHeight: 0` until
-                                 * the layout engine polishes it, which is a frame
-                                 * later. Deriving the row height from `captionRow`
-                                 * therefore handed the view 6px for the first
-                                 * caption (`topGap` 0) and 21px for the others, and
-                                 * the view laid every row below out against that.
-                                 * When the layout then polished and the caption grew
-                                 * ~19px, the rows kept the positions they were given
-                                 * and sat on top of it — the group label vanishing
-                                 * under the first result.
-                                 *
-                                 * The label is a `Text`: its `implicitHeight` is
-                                 * correct immediately. Every result row already
-                                 * sizes itself this way — `SearchItem.implicitHeight`
-                                 * is a constant — which is why rows never drifted
-                                 * and only captions did.
-                                 */
-                                readonly property real contentHeight: Math.max(captionIcon.implicitHeight, captionLabel.implicitHeight)
-                                implicitHeight: contentHeight + topGap + innerTop + bottomGap
 
-                                RowLayout {
-                                    id: captionRow
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.top: parent.top
-                                    anchors.leftMargin: root.expressiveResults ? root.rowInset + 10 : Appearance.sizes.elevationMargin + 6
-                                    anchors.rightMargin: root.expressiveResults ? root.rowInset + 10 : Appearance.sizes.elevationMargin + 6
-                                    anchors.topMargin: parent.topGap + parent.innerTop
-                                    // Given, not asked for: the layout is free to
-                                    // report its own implicit size a frame late as
-                                    // long as nothing sizes the row from it.
-                                    height: parent.contentHeight
-                                    spacing: 7
 
-                                    MaterialSymbol {
-                                        id: captionIcon
-                                        text: root.sectionPresentation(resultDelegate.rowData?.sectionId ?? "").icon
-                                        iconSize: root.expressiveResults ? Appearance.font.pixelSize.larger : Appearance.font.pixelSize.small
-                                        fill: root.expressiveResults ? 1 : 0
-                                        color: root.expressiveResults ? Appearance.colors.colPrimary : Appearance.colors.colOutline
-                                    }
 
-                                    // Expressive: the group name in the rounded
-                                    // title face, wide and heavy, so captions read
-                                    // as headings over the rows' lighter names.
-                                    StyledText {
-                                        id: captionLabel
-                                        Layout.fillWidth: true
-                                        text: root.sectionPresentation(resultDelegate.rowData?.sectionId ?? "").label
-                                        color: root.expressiveResults ? Appearance.m3colors.m3onSurface : Appearance.colors.colOnSurfaceVariant
-                                        font.pixelSize: root.expressiveResults ? Appearance.font.pixelSize.larger : Appearance.font.pixelSize.small
-                                        font.family: Appearance.font.family.main
-                                        font.weight: Font.Medium
-                                        font.variableAxes: root.expressiveResults
-                                            ? ({ "wght": 780, "wdth": 118, "ROND": 100 })
-                                            : Appearance.font.variableAxes.main
-                                    }
 
-                                    // Category hint inline on first section caption
-                                    RowLayout {
-                                        visible: root.showNormalCategoryFilter && resultDelegate.rowData?.isFirst === true
-                                        spacing: 4
 
-                                        StyledText {
-                                            text: root.activeResultCategory.label
-                                            color: Appearance.colors.colOutline
-                                            font.pixelSize: Appearance.font.pixelSize.small
-                                            font.weight: Font.Medium
-                                        }
 
-                                        KeyHint {
-                                            visible: Config.options.search.appearance.showKeyHints
-                                            keys: ["Tab"]
-                                            surface: "transparent"
-                                            onSurface: Appearance.colors.colOutline
-                                        }
-                                    }
-                                }
-                            }
-                        }
 
-                        Component {
-                            id: bestMatchRow
 
-                            // Inset to the same edge as every other row, so the
-                            // prominence comes from its shape rather than from
-                            // it sitting in a different place.
-                            Item {
-                                implicitHeight: heroItem.implicitHeight
 
-                                function activate(): bool {
-                                    return heroItem.activate();
-                                }
-
-                                function clicked(): bool {
-                                    heroItem.clicked();
-                                    return true;
-                                }
-
-                                function runSecondary(index: int) {
-                                    heroItem.runSecondary(index);
-                                }
-
-                                SearchBestMatch {
-                                    id: heroItem
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.leftMargin: root.rowSideMargin
-                                    anchors.rightMargin: root.rowSideMargin
-                                    entry: resultDelegate.rowData?.modelRef ?? null
-                                    query: root.searchingText
-                                    listIndex: resultDelegate.index
-                                    listCurrentIndex: appResults.currentIndex
-                                    secondaryLimit: Config.options.search.bestMatch?.secondaryActions ?? 4
-                                    onResultExecuted: feedbackText => root.showActionFeedback(feedbackText)
-                                }
-                            }
-                        }
-
-                        Component {
-                            id: expressiveHeroRow
-
-                            Item {
-                                implicitHeight: expressiveHero.implicitHeight
-
-                                function activate(): bool {
-                                    return expressiveHero.activate();
-                                }
-
-                                function clicked(): bool {
-                                    expressiveHero.clicked();
-                                    return true;
-                                }
-
-                                function runSecondary(index: int) {
-                                    expressiveHero.runSecondary(index);
-                                }
-
-                                function resetTransientState(): void {
-                                    expressiveHero.resetTransientState();
-                                }
-
-                                // Ctrl+K opens the hero's own action mode.
-                                Connections {
-                                    target: root
-                                    function onRequestToggleActions() {
-                                        if (expressiveHero.listIndex !== appResults.currentIndex)
-                                            return;
-                                        expressiveHero.actionMode = !expressiveHero.actionMode;
-                                        if (expressiveHero.actionMode)
-                                            expressiveHero.forceActiveFocus();
-                                        else
-                                            root.focusSearchInput();
-                                    }
-                                }
-
-                                SearchHeroExpressive {
-                                    id: expressiveHero
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.leftMargin: root.rowSideMargin
-                                    anchors.rightMargin: root.rowSideMargin
-                                    entry: resultDelegate.rowData?.modelRef ?? null
-                                    query: root.searchingText
-                                    listIndex: resultDelegate.index
-                                    listCurrentIndex: appResults.currentIndex
-                                    secondaryLimit: Config.options.search.bestMatch?.secondaryActions ?? 4
-                                    onResultExecuted: feedbackText => root.showActionFeedback(feedbackText)
-                                    onActionModeClosed: root.focusSearchInput()
-                                }
-                            }
-                        }
-
-                        Component {
-                            id: settingResultCard
-
-                            // Loader owns this item's explicit width and
-                            // resizes it to the delegate. The card must be a
-                            // child instead: a direct child gets stretched
-                            // back to full width after its x inset is applied.
-                            Item {
-                                implicitHeight: settingCardItem.implicitHeight
-                                readonly property bool supportsHorizontalNavigation: settingCardItem.supportsHorizontalNavigation
-
-                                function activate(): bool {
-                                    return settingCardItem.activate();
-                                }
-
-                                function clicked(): bool {
-                                    return settingCardItem.clicked();
-                                }
-
-                                function navigateLeft(): bool {
-                                    return settingCardItem.navigateLeft();
-                                }
-
-                                function navigateRight(): bool {
-                                    return settingCardItem.navigateRight();
-                                }
-
-                                AiSettingResultCard {
-                                    id: settingCardItem
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.margins: Appearance.sizes.elevationMargin
-                                    anchors.leftMargin: root.rowInset
-                                    anchors.rightMargin: root.rowInset
-                                    height: implicitHeight
-                                    setting: resultDelegate.rowData?.modelRef?.settingRef ?? null
-                                    compact: true
-                                    launcherStyle: true
-                                    listIndex: resultDelegate.index
-                                    listCount: appResults.count
-                                    listCurrentIndex: appResults.currentIndex
-                                    groupFirst: resultDelegate.rowData?.isFirst === true
-                                    groupLast: resultDelegate.rowData?.isLast === true
-                                }
-                            }
-                        }
-
-                        Component {
-                            id: nowPlayingRow
-
-                            Item {
-                                implicitHeight: nowPlayingItem.implicitHeight
-                                readonly property bool supportsHorizontalNavigation: nowPlayingItem.supportsHorizontalNavigation
-
-                                function activate(): bool {
-                                    return nowPlayingItem.activate();
-                                }
-
-                                function clicked(): bool {
-                                    return nowPlayingItem.clicked();
-                                }
-
-                                function navigateLeft(): bool {
-                                    return nowPlayingItem.navigateLeft();
-                                }
-
-                                function navigateRight(): bool {
-                                    return nowPlayingItem.navigateRight();
-                                }
-
-                                SearchNowPlaying {
-                                    id: nowPlayingItem
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.leftMargin: root.rowInset
-                                    anchors.rightMargin: root.rowInset
-                                    entry: resultDelegate.rowData?.modelRef ?? null
-                                    listIndex: resultDelegate.index
-                                    listCount: appResults.count
-                                    listCurrentIndex: appResults.currentIndex
-                                    isFirst: resultDelegate.rowData?.isFirst === true
-                                    isLast: resultDelegate.rowData?.isLast === true
-                                    onResultExecuted: feedbackText => root.showActionFeedback(feedbackText)
-                                }
-                            }
-                        }
-
-                        Component {
-                            id: normalSearchItem
-
-                            SearchItem {
-                                id: searchItem
-                                width: resultDelegate.width
-                                listIndex: resultDelegate.index
-                                listCurrentIndex: appResults.currentIndex
-                                snapSelection: appResults.snapSelectionVisuals
-                                recycling: resultDelegate.recycling || appResults.quietDiff
-                                // The model row wraps the result; `modelRef` is the
-                                // original LauncherSearchResult, not a copy of it.
-                                entry: resultDelegate.rowData?.modelRef ?? null
-                                isFirst: resultDelegate.rowData?.isFirst === true
-                                isLast: resultDelegate.rowData?.isLast === true
-                                horizontalMargin: root.rowInset
-                                clipInset: root.expressiveResults ? root.rowSideMargin : 0
-                                // This row's slice of the list-wide selection pill.
-                                indicatorTop: appResults.selectionIndicatorY - resultDelegate.y
-                                indicatorBottom: appResults.selectionIndicatorY + appResults.selectionIndicatorHeight - resultDelegate.y
-                                // The delegate owns the entrance for every row kind,
-                                // captions included; a second fade underneath it only
-                                // muddies the curve.
-                                animateEntrance: false
-                                query: StringUtils.cleanOnePrefix(root.searchingText, [Config.options.search.prefix.action, Config.options.search.prefix.app, Config.options.search.prefix.clipboard, Config.options.search.prefix.math, Config.options.search.prefix.shellCommand, Config.options.search.prefix.webSearch])
-                                onResultExecuted: feedbackText => root.showActionFeedback(feedbackText)
-                                onKeybindCaptureFinished: root.focusSearchInput()
-
-                                Connections {
-                                    target: root
-                                    function onRequestToggleActions() {
-                                        if (searchItem.listIndex === appResults.currentIndex) {
-                                            searchItem.actionPanelOpen = !searchItem.actionPanelOpen;
-                                            searchItem.actionSelectedIndex = 0;
-                                            if (searchItem.actionPanelOpen) {
-                                                searchItem.forceActiveFocus();
-                                            } else {
-                                                root.focusSearchInput();
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Keys.onPressed: event => {
-                                    // The row's keybind recorder owns every key while open.
-                                    if (searchItem.keybindCaptureOpen || searchItem.aliasCaptureOpen)
-                                        return;
-                                    if (event.key === Qt.Key_K && (event.modifiers & Qt.ControlModifier)) {
-                                        searchItem.actionPanelOpen = !searchItem.actionPanelOpen;
-                                        searchItem.actionSelectedIndex = 0;
-                                        if (searchItem.actionPanelOpen) {
-                                            searchItem.forceActiveFocus();
-                                        } else {
-                                            root.focusSearchInput();
-                                        }
-                                        event.accepted = true;
-                                    } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
-                                        if (searchItem.actionPanelOpen)
-                                            return;
-                                        if (root.showNormalCategoryFilter) {
-                                            root.cycleResultCategory(event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier) ? -1 : 1);
-                                        } else if (event.key === Qt.Key_Tab && resultDelegate.rowData?.modelRef) {
-                                            const tabbedText = resultDelegate.rowData.modelRef.name;
-                                            LauncherSearch.query = tabbedText;
-                                            searchBar.searchInput.text = tabbedText;
-                                            root.focusSearchInput();
-                                        } else {
-                                            return;
-                                        }
-                                        event.accepted = true;
-                                    }
-                                }
-                            }
-                        }
                     }
 
                     // No view transitions at all — `move`, `displaced` and `add`

@@ -112,10 +112,22 @@ RippleButton {
         const themePath = FileUtils.trimFileProtocol(themeFilePath);
         const targetPath = FileUtils.trimFileProtocol(Directories.generatedMaterialThemePath);
         const recolor = FileUtils.trimFileProtocol(`${Directories.scriptPath}/colors/recolor_icons.py`);
-        let command = `cp "${themePath}" "${targetPath}.tmp" && mv "${targetPath}.tmp" "${targetPath}"`;
-        if (Config.options.appearance.icons.enableThemed)
-            command += ` && python3 "${recolor}"`;
-        Quickshell.execDetached(["bash", "-c", command]);
+        const render = FileUtils.trimFileProtocol(`${Directories.scriptPath}/colors/render_app_theme.py`);
+        const command = `
+            staged=$(mktemp "$2.tmp.XXXXXX") || exit 1
+            trap 'rm -f -- "$staged"' EXIT
+            cp -- "$1" "$staged" && mv -f -- "$staged" "$2" || exit 1
+            if [[ "$4" == "true" ]]; then
+                python3 "$3" vesktop "$2" --mode auto
+            fi
+            if [[ "$6" == "true" ]]; then
+                python3 "$5"
+            fi
+        `;
+        Quickshell.execDetached(["env", "-u", "LD_LIBRARY_PATH", "-u", "PYTHONHOME", "-u", "PYTHONPATH",
+            "bash", "-c", command, "ii-color-preview", themePath, targetPath,
+            render, String(Config.options.appearance.wallpaperTheming.enableAppsAndShell),
+            recolor, String(Config.options.appearance.icons.enableThemed)]);
     }
 
     onClicked: {

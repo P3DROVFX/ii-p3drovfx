@@ -117,7 +117,7 @@ class RealGnomeStyleTests(unittest.TestCase):
         # In-use workspaces of the group plus one empty, like GNOME's dynamic workspaces.
         self.assertIn("Math.max(root.highestUsed, root.activeWs) - root.groupStart + 2", indicator)
         self.assertIn("hl.dsp.focus({ workspace = ${dot.workspaceId} })", indicator)
-        self.assertIn("RealGnomeWorkspaceIndicator {", NOTCH_ISLAND)
+        self.assertIn('modules/ii/overview/RealGnomeWorkspaceIndicator.qml', NOTCH_ISLAND)
         self.assertIn("RealGnomeWorkspaceIndicator {", OVERVIEW)
         # The plane leaves the bottom strip to it.
         self.assertIn("root.realGnomeIndicatorRoom - top", NOTCH_ISLAND)
@@ -206,7 +206,7 @@ class RealGnomeStyleTests(unittest.TestCase):
         self.assertIn('LauncherSearch.query === ""', NOTCH_ISLAND)
 
     def test_island_hosts_picker_and_publishes_area(self):
-        self.assertIn("RealGnomeWindowPicker {", NOTCH_ISLAND)
+        self.assertIn('modules/ii/overview/RealGnomeWindowPicker.qml', NOTCH_ISLAND)
         self.assertIn("container.mapToItem(null, 0, container.height).y", NOTCH_ISLAND)
         self.assertIn("outsideGrid || root.realGnomeSearchOpen ? fullWindow : maskTarget", NOTCH_ISLAND)
         self.assertIn("active: root.realGnome && root.monitorIsFocused && !GlobalStates.islandOwnsSearch", OVERVIEW)
