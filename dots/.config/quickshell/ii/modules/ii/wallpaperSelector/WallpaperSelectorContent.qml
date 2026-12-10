@@ -635,6 +635,10 @@ function moveToTrashFile(modelData) {
                 Quickshell.execDetached(["notify-send", "-a", "Shell", Translation.tr("Wallpaper"),
                     Translation.tr("A screen with its own wallpaper can only show a picture. Videos play on the shared wallpaper.")]);
         } else {
+            if (!WallpaperLayout.multiScreen) {
+                for (const name of WallpaperLayout.screenNames)
+                    WallpaperLayout.attach(name);
+            }
             Wallpapers.select(filePath, wallpaperSelectorContent.useDarkMode);
         }
     }
