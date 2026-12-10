@@ -98,7 +98,9 @@ Singleton {
         "dock.monitor",
         "background.widgets.showOnlyOnSingleMonitor",
         "background.widgets.targetMonitor",
-        "background.monitorWallpapers",
+        // background.monitorWallpapers is NOT protected: presets_helper.py lets a preset
+        // carry it, and restoring a saved copy over a preset's empty list kept a dead
+        // wallpaper from an older preset on screen after every preset switch.
         "interactions.touchGestures.targetMonitor",
         "notifications.monitor.enable",
         "notifications.monitor.name",
