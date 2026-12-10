@@ -927,7 +927,8 @@ Item {
         // below it. Leaving it reveals an overview grid nobody asked for, so
         // the first Esc/Backspace closes the whole surface instead.
         if (GlobalStates.panelOpenedDirectly) {
-            GlobalStates.panelOpenedDirectly = false;
+            // GlobalStates clears the flag after closing. Clearing it here
+            // would request the scroll overview while the surface is still open.
             GlobalStates.closeSearchSurfaces();
             return true;
         }

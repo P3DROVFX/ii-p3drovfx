@@ -969,7 +969,7 @@ Scope {
         // the compositor sends `released` twice: once for the key release and once
         // for the modifier state change. The 50ms window catches both without
         // affecting normal press-release cycles.
-        property int _lastToggleTime: 0
+        property double _lastToggleTime: 0
 
         onPressed: {
             GlobalStates.superReleaseMightTrigger = true;

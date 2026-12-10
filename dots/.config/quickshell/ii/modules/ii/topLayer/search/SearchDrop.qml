@@ -106,7 +106,9 @@ Item {
         && !GlobalStates.scrollingLayoutActive
     // The plugin's overview stays up behind the search for as long as it is open,
     // query or not: it goes with the search (an app launched, Esc, Super again).
-    readonly property bool pluginOverviewWanted: root.isOpen && GlobalStates.scrollingLayoutActive
+    // The closed session takes effect before bindings derived from it update.
+    readonly property bool pluginOverviewWanted: GlobalStates.overviewOpen
+        && root.isOpen && GlobalStates.scrollingLayoutActive
         && !GlobalStates.searchOnlyMode && !GlobalStates.panelOpenedDirectly
     onPluginOverviewWantedChanged: {
         if (root.pluginOverviewWanted)

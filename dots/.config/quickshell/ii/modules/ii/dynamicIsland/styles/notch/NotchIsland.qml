@@ -699,8 +699,9 @@ Scope {
         // On the scrolling layouts the scrolloverview plugin stands behind the search.
         && !ScrollOverviewPlugin.hosting
         && !GlobalStates.scrollingLayoutActive
-    // The plugin's overview stays up behind the island's search from open to close.
-    readonly property bool pluginOverviewWanted: root.searchActive && GlobalStates.islandOwnsSearch
+    // The island can still show the search face while the launcher is closing.
+    readonly property bool pluginOverviewWanted: GlobalStates.overviewOpen
+        && root.searchActive && GlobalStates.islandOwnsSearch
         && GlobalStates.scrollingLayoutActive
         && !GlobalStates.searchOnlyMode && !GlobalStates.panelOpenedDirectly
     onPluginOverviewWantedChanged: {
