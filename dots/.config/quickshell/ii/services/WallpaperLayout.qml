@@ -840,6 +840,27 @@ magick "$f" -rotate "$deg" "$tmp" && mv -f "$tmp" "$f" || { rm -f "$tmp"; exit 4
         root.writeList(list);
     }
 
+    // On a single-screen setup, selecting a shared wallpaper should not stay
+    // hidden behind a stale per-monitor override (e.g. from a preset or an
+    // unplugged monitor). Does not require `available` so switching away from
+    // a video wallpaper also clears any stale override, and skips edit history.
+    function clearSingleScreenOverrides() {
+        if (!Config.ready || root.multiScreen)
+            return false;
+        const list = root.listCopy();
+        let changed = false;
+        for (const name of root.screenNames) {
+            const entry = root.matchEntry(list, name);
+            if (entry && entry.path !== "") {
+                entry.path = "";
+                changed = true;
+            }
+        }
+        if (!changed)
+            return false;
+        return root.writeList(list, true);
+    }
+
     // The colours from another screen's picture. That picture becomes the
     // shared one - through Wallpapers, so the colour scripts run as for any
     // other pick - and every screen that was showing the old shared wallpaper

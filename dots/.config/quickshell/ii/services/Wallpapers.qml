@@ -448,6 +448,8 @@ Singleton {
                     optionsChanged = true;
                 }
             }
+            if (WallpaperLayout.clearSingleScreenOverrides())
+                optionsChanged = true;
         }
         if (optionsChanged) Config.saveOptionsNow();
         const requestSeq = ++root._wallpaperRequestSeq;
@@ -493,6 +495,8 @@ Singleton {
                 Config.options.background.lightModeWallpaperPath = path;
                 optionsChanged = true;
             }
+            if (WallpaperLayout.clearSingleScreenOverrides())
+                optionsChanged = true;
         }
         if (optionsChanged) Config.saveOptionsNow();
         const requestSeq = ++root._wallpaperRequestSeq;
