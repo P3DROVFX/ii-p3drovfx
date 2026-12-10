@@ -5435,6 +5435,7 @@ Singleton {
                     property bool showPlayerSwitcher: true
                     property bool showSeekBar: true
                     property bool showVolumeSlider: true
+                    property string lyricsTranslationLanguage: ""
                     property int lyricsOffsetMs: 0 // offset in milliseconds for lyrics sync adjustment
                     property JsonObject backgroundAnimation: JsonObject {
                         property bool enable: true

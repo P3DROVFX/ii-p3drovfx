@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell.Io
 import qs.modules.common
 import qs.modules.common.functions
+import qs.modules.common.widgets
 import qs.services
 
 // Kinetic typography for word-timed lyrics (BetterLyrics, lrcmux or NetEase), Immersive only.
@@ -583,6 +584,12 @@ Item {
         for (let i = 0; i < root.lines.length; i++) {
             const layout = root.layoutLine(i);
             const line = root.lines[i];
+            const translation = LyricsTranslation.forLine(line.text ?? "");
+            const translationSize = Math.max(1, Math.round(layout.width * 0.052));
+            const translationGap = translation ? translationSize * 0.45 : 0;
+            const translationY = layout.height + translationGap;
+            if (translation)
+                layout.height = translationY + translationSize * 4.5;
             const before = root.lines[i - 1];
             const newStanza = !stanza || i - stanza.start >= root.stanzaMaximumLines
                 || (line.time - (before?.endTime || before?.time || 0)) > root.stanzaGapSeconds;
@@ -636,7 +643,8 @@ Item {
             }
             stanza.end = i;
             result.push({ "x": x, "y": y, "rotation": rotation, "width": layout.width, "height": layout.height,
-                          "layout": layout, "stanza": stanzas.length - 1 });
+                          "layout": layout, "stanza": stanzas.length - 1,
+                          "translation": translation, "translationSize": translationSize, "translationY": translationY });
             previous = layout;
         }
         root.stanzas = stanzas;
@@ -644,6 +652,13 @@ Item {
     }
     // Deferred: during creation the measurer's font is not bound yet and reads 0.
     onLinesChanged: Qt.callLater(rebuild)
+
+    Connections {
+        target: LyricsTranslation
+        function onTranslationsChanged() {
+            Qt.callLater(root.rebuild);
+        }
+    }
 
     // Window of live blocks around the current line, kept in a ListModel so blocks
     // that stay in the window are never rebuilt.
@@ -702,6 +717,10 @@ Item {
             return null;
         const viewHeight = root.height - root.bottomInset * 0.35;
         const fit = Math.min(root.width * 0.8 / placement.width, viewHeight * 0.8 / placement.height);
+        // Bilingual blocks stay in frame as a pair while the original words reveal.
+        if (placement.translation)
+            return { "x": placement.x, "y": placement.y, "zoom": fit, "rotation": placement.rotation };
+
         let x = placement.x, y = placement.y, zoom = fit;
         const word = block ? block.focusWord(root.clock) : null;
         const mark = word?.modelData.mark ?? "";
@@ -983,6 +1002,31 @@ Item {
                     first = item;
             }
             return found ?? first;
+        }
+
+        StyledText {
+            id: caption
+            readonly property var face: root.faceFor(root.scriptOf(caption.text), {
+                "wght": 650,
+                "wdth": 100,
+                "slnt": 0,
+                "ROND": Config.options.appearance.fonts.roundnessFull ? 100 : 0,
+                "opsz": Appearance.font.pixelSize.normal
+            })
+            width: block.width
+            y: block.placement?.translationY ?? 0
+            text: block.placement?.translation ?? ""
+            visible: text.length > 0 && block.lineIndex <= root.currentIndex
+            textFormat: Text.PlainText
+            color: ColorUtils.applyAlpha(root.textInk, 0.76)
+            font.family: caption.face.family
+            font.pixelSize: block.placement?.translationSize ?? Appearance.font.pixelSize.normal
+            font.variableAxes: caption.face.axes
+            font.weight: caption.face.weight || Font.Normal
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            maximumLineCount: 3
+            elide: Text.ElideRight
         }
 
         Repeater {

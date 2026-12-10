@@ -99,6 +99,25 @@ Item {
                 }
             }
 
+            RowLayout {
+                Layout.fillWidth: true
+
+                StyledText {
+                    text: Translation.tr("Lyrics translation")
+                }
+
+                LyricsTranslationPicker {}
+            }
+
+            StyledText {
+                Layout.fillWidth: true
+                visible: Config.options.background.mediaMode.lyricsTranslationLanguage !== ""
+                text: Translation.tr("Google Translate receives the lyrics when translation is enabled.")
+                wrapMode: Text.Wrap
+                color: Appearance.colors.colSubtext
+                font.pixelSize: Appearance.font.pixelSize.small
+            }
+
             ConfigSwitch {
                 buttonIcon: "tune"
                 text: Translation.tr("Show top media player switcher bar")

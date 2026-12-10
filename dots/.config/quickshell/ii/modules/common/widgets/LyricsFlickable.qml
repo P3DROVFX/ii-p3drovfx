@@ -14,6 +14,8 @@ Item {
     property string plainLyricsString: LyricsService.plainLyrics
     property bool hasPlainLyrics: plainLyricsString.trim().length > 0
     property string geniusLyricsString: plainLyricsString
+    property var translations: null
+    property color translationColor: Appearance.colors.colSubtext
 
     property bool hasSyncedLines: LyricsService.syncedLines.length > 0
     property real fontPixelSize: Appearance.font.pixelSize.hugeass * 1.2
@@ -49,7 +51,7 @@ Item {
         
 
         clip: true
-        contentHeight: geniusText.implicitHeight
+        contentHeight: root.translations ? bilingualLyrics.implicitHeight : geniusText.implicitHeight
         interactive: true
 
         property bool isSyncing: true
@@ -78,13 +80,15 @@ Item {
 
         onMovementStarted: isSyncing = false
 
+        onContentHeightChanged: updateScrolling()
+
         onRawTargetYChanged: {
             updateScrolling()
         }
 
         function updateScrolling() {
             if (isSyncing && !dragging && !flicking) {
-                contentY = Math.min(contentHeight - height, rawTargetY + Persistent.states.background.mediaMode.userScrollOffset)
+                contentY = Math.max(0, Math.min(contentHeight - height, rawTargetY + userScrollOffset))
             }
         }
 
@@ -111,6 +115,7 @@ Item {
 
         StyledText {
             id: geniusText
+            visible: !root.translations
             width: parent.width
             text: root.geniusLyricsString
             color: root.textColor
@@ -120,6 +125,45 @@ Item {
             horizontalAlignment: Text.AlignLeft
             verticalAlignment: Text.AlignTop
             lineHeight: 1.6
+        }
+
+        Loader {
+            id: bilingualLyrics
+            width: parent.width
+            active: root.translations !== null
+            sourceComponent: Column {
+                spacing: Appearance.sizes.elevationMargin
+                Repeater {
+                    model: root.geniusLyricsString.split("\n")
+                    delegate: Column {
+                        id: verse
+                        required property string modelData
+                        width: parent.width
+                        spacing: Appearance.sizes.elevationMargin / 2
+
+                        StyledText {
+                            width: verse.width
+                            text: verse.modelData || " "
+                            textFormat: Text.PlainText
+                            color: root.textColor
+                            font.pixelSize: root.fontPixelSize
+                            font.weight: Font.Medium
+                            wrapMode: Text.Wrap
+                        }
+
+                        StyledText {
+                            width: verse.width
+                            text: root.translations?.[verse.modelData.trim()] ?? ""
+                            visible: text.length > 0
+                            textFormat: Text.PlainText
+                            color: root.translationColor
+                            font.pixelSize: Math.round(root.fontPixelSize * 0.72)
+                            font.variableAxes: Object.assign({}, Appearance.font.variableAxes.main, { "wght": 600 })
+                            wrapMode: Text.Wrap
+                        }
+                    }
+                }
+            }
         }
 
         TouchpadScrollHandler {

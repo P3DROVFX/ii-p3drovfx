@@ -280,6 +280,34 @@ Item {
                         onClicked: LyricsService.initiliazeLyrics()
                     }
                 }
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: root.context.showLyricsPanel
+
+                    StyledText {
+                        text: Translation.tr("Lyrics translation")
+                        color: root.foreground
+                    }
+
+                    LyricsTranslationPicker {
+                        colForeground: root.foreground
+                        colBackground: ColorUtils.applyAlpha(root.foreground, 0.1)
+                        colBackgroundHover: ColorUtils.applyAlpha(root.foreground, 0.16)
+                        colBackgroundActive: ColorUtils.applyAlpha(root.foreground, 0.24)
+                        StyledToolTip {
+                            text: Translation.tr("Google Translate receives the lyrics when translation is enabled.")
+                        }
+                    }
+
+                    MediaModeImmersiveButton {
+                        visible: LyricsTranslation.failed
+                        symbol: "refresh"
+                        foreground: root.foreground
+                        tooltip: Translation.tr("Translation unavailable. Retry")
+                        onClicked: LyricsTranslation.retry()
+                    }
+                }
+
                 SwitchRow {
                     visible: root.context.showLyricsPanel
                     symbol: "animated_images"

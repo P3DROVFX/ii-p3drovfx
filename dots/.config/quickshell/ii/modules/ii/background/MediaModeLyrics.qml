@@ -25,6 +25,7 @@ Item {
     property real shaderBlurMaxRadius: 15
     property real shaderBlurSharpZone: 0.20
     property real shaderBlurMaxAlpha: 1.0
+    property var translations: null
     property real rowHeightOverride: -1
     property real largeFontSize: Appearance.font.pixelSize.hugeass * 1.3
     property color activeColor: Appearance.colors.colPrimary
@@ -72,14 +73,30 @@ Item {
     readonly property real layoutFontSize: largeFontSize * focusedFontSizeMultiplier
     // A row only decides spacing. Text is laid out inside a centered box so
     // that rows distribute naturally and never clip or overlap.
-    readonly property real rowContentHeight: Math.ceil(layoutFontSize * 1.3) * maximumLyricLines
+    readonly property int translationFontSize: Math.round(layoutFontSize * 0.72)
+    readonly property int maximumTranslationLines: 3
+    readonly property real bilingualRowHeight: !root.translations ? 0
+        : Math.ceil(originalMetrics.lineSpacing) * maximumLyricLines
+            + Math.ceil(translationMetrics.lineSpacing) * maximumTranslationLines
+            + Appearance.sizes.elevationMargin * 2
     // Vertical spacing with compact, elegant rhythm for both single and multi-line lyrics.
     readonly property real rowHeight: {
         if (root.rowHeightOverride > 0) return root.rowHeightOverride;
         if (root.height <= 0) return layoutFontSize * 2.4;
         const target = (height / visibleLineCount) * (root.height < 460 ? 1.18 : 0.95);
-        return Math.max(layoutFontSize * 2.2, Math.min(layoutFontSize * 3.6, target));
+        return Math.max(bilingualRowHeight, layoutFontSize * 2.2, Math.min(layoutFontSize * 3.6, target));
     }
+    FontMetrics {
+        id: originalMetrics
+        font.family: Appearance.font.family.main
+        font.pixelSize: root.layoutFontSize
+    }
+    FontMetrics {
+        id: translationMetrics
+        font.family: Appearance.font.family.main
+        font.pixelSize: root.translationFontSize
+    }
+
     readonly property real viewportEdgePadding: Math.max(0, height / 2 - rowHeight / 2)
     readonly property real playbackRate: Math.max(0.25, player?.rate ?? 1)
     // Median gap between synced lines, i.e. this track's own lyric cadence.
@@ -714,6 +731,7 @@ Item {
             readonly property bool isCurrentLine: lyricRow.index === root.currentIndex
             readonly property bool hasWordTiming: isCurrentLine && root.currentLineHasWords
             readonly property string lineText: lineData ? (lineData.text ?? "") : ""
+            readonly property string translatedText: root.translations?.[lineText.trim()] ?? ""
             readonly property string lineVoice: lineData ? (lineData.voice ?? "") : ""
             readonly property var textSplit: root.splitBackgroundText(lineText, Boolean(lineData?.isBackground))
             readonly property bool isPureBg: textSplit.isPureBg
@@ -832,88 +850,108 @@ Item {
                     blur: Math.min(1, lyricRow.blurRadius / root.blurMaximum)
                 }
 
-                StyledText {
-                    id: lyricText
-
-                    visible: !lyricRow.isMixedBg
-                    anchors.fill: parent
-                    anchors.leftMargin: root.nearBlurRadius + Appearance.font.pixelSize.normal
-                    anchors.rightMargin: root.nearBlurRadius + Appearance.font.pixelSize.normal
-                    textFormat: lyricRow.hasWordTiming ? Text.StyledText : Text.PlainText
-                    text: {
-                        if (lyricRow.isPureBg)
-                            return lyricRow.hasWordTiming ? root.currentLineBgHtml : lyricRow.textSplit.bgText;
-                        return lyricRow.hasWordTiming ? root.currentLineHtml : lyricRow.lineText;
-                    }
-                    color: lyricRow.isPureBg ? lyricRow.bgTextColor : lyricRow.mainTextColor
-                    font.family: Appearance.font.family.main
-                    // Layout always uses the focused metrics. A real transform supplies
-                    // the visual size transition without relayout or integer pixel steps.
-                    font.pixelSize: lyricRow.isPureBg ? Math.round(root.layoutFontSize * 0.88) : root.layoutFontSize
-                    font.variableAxes: ({
-                        "wght": lyricRow.isPureBg ? Math.max(400, lyricRow.weightAxis - 100) : lyricRow.weightAxis,
-                        "wdth": 100,
-                        "opsz": lyricRow.isPureBg ? Math.round(root.layoutFontSize * 0.88) : root.layoutFontSize,
-                        // GRAD changes stroke emphasis without changing glyph advances.
-                        "GRAD": lyricRow.gradeAxis,
-                        "ROND": Config.options.appearance.fonts.roundnessFull ? 100 : 0
-                    })
-                    scale: 1.0
-                    transformOrigin: Item.Center
-                    horizontalAlignment: lyricRow.isPureBg ? Text.AlignRight : lyricRow.voiceAlignment
-                    verticalAlignment: Text.AlignVCenter
-                    wrapMode: Text.WordWrap
-                    maximumLineCount: root.maximumLyricLines
-                    elide: Text.ElideRight
-                }
-
-                // Mixed line: lead vocal + right-aligned tertiary background vocal "(...)"
                 Column {
-                    visible: lyricRow.isMixedBg
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.leftMargin: root.nearBlurRadius + Appearance.font.pixelSize.normal
                     anchors.rightMargin: root.nearBlurRadius + Appearance.font.pixelSize.normal
-                    spacing: 2
+                    spacing: Appearance.sizes.elevationMargin / 2
 
                     StyledText {
+                        visible: !lyricRow.isMixedBg
                         width: parent.width
                         textFormat: lyricRow.hasWordTiming ? Text.StyledText : Text.PlainText
-                        text: lyricRow.hasWordTiming ? root.currentLineHtml : lyricRow.textSplit.mainText
-                        color: lyricRow.mainTextColor
+                        text: {
+                            if (lyricRow.isPureBg)
+                                return lyricRow.hasWordTiming ? root.currentLineBgHtml : lyricRow.textSplit.bgText;
+                            return lyricRow.hasWordTiming ? root.currentLineHtml : lyricRow.lineText;
+                        }
+                        color: lyricRow.isPureBg ? lyricRow.bgTextColor : lyricRow.mainTextColor
                         font.family: Appearance.font.family.main
-                        font.pixelSize: Math.round(root.layoutFontSize * 0.92)
+                        // Layout always uses the focused metrics. A real transform supplies
+                        // the visual size transition without relayout or integer pixel steps.
+                        font.pixelSize: lyricRow.isPureBg ? Math.round(root.layoutFontSize * 0.88) : root.layoutFontSize
                         font.variableAxes: ({
-                            "wght": lyricRow.weightAxis,
+                            "wght": lyricRow.isPureBg ? Math.max(400, lyricRow.weightAxis - 100) : lyricRow.weightAxis,
                             "wdth": 100,
-                            "opsz": Math.round(root.layoutFontSize * 0.92),
+                            "opsz": lyricRow.isPureBg ? Math.round(root.layoutFontSize * 0.88) : root.layoutFontSize,
+                            // GRAD changes stroke emphasis without changing glyph advances.
                             "GRAD": lyricRow.gradeAxis,
                             "ROND": Config.options.appearance.fonts.roundnessFull ? 100 : 0
                         })
-                        horizontalAlignment: lyricRow.voiceAlignment
+                        horizontalAlignment: lyricRow.isPureBg ? Text.AlignRight : lyricRow.voiceAlignment
+                        verticalAlignment: Text.AlignVCenter
                         wrapMode: Text.WordWrap
-                        maximumLineCount: Math.max(1, root.maximumLyricLines - 1)
+                        maximumLineCount: root.maximumLyricLines
                         elide: Text.ElideRight
+                    }
+
+                    // Mixed line: lead vocal + right-aligned tertiary background vocal "(...)"
+                    Column {
+                        visible: lyricRow.isMixedBg
+                        width: parent.width
+                        spacing: 2
+
+                        StyledText {
+                            width: parent.width
+                            textFormat: lyricRow.hasWordTiming ? Text.StyledText : Text.PlainText
+                            text: lyricRow.hasWordTiming ? root.currentLineHtml : lyricRow.textSplit.mainText
+                            color: lyricRow.mainTextColor
+                            font.family: Appearance.font.family.main
+                            font.pixelSize: Math.round(root.layoutFontSize * 0.92)
+                            font.variableAxes: ({
+                                "wght": lyricRow.weightAxis,
+                                "wdth": 100,
+                                "opsz": Math.round(root.layoutFontSize * 0.92),
+                                "GRAD": lyricRow.gradeAxis,
+                                "ROND": Config.options.appearance.fonts.roundnessFull ? 100 : 0
+                            })
+                            horizontalAlignment: lyricRow.voiceAlignment
+                            wrapMode: Text.WordWrap
+                            maximumLineCount: Math.max(1, root.maximumLyricLines - 1)
+                            elide: Text.ElideRight
+                        }
+
+                        StyledText {
+                            width: parent.width
+                            textFormat: lyricRow.hasWordTiming ? Text.StyledText : Text.PlainText
+                            text: lyricRow.hasWordTiming ? root.currentLineBgHtml : lyricRow.textSplit.bgText
+                            color: lyricRow.bgTextColor
+                            font.family: Appearance.font.family.main
+                            font.pixelSize: Math.round(root.layoutFontSize * 0.78)
+                            font.variableAxes: ({
+                                "wght": Math.max(400, lyricRow.weightAxis - 100),
+                                "wdth": 100,
+                                "opsz": Math.round(root.layoutFontSize * 0.78),
+                                "GRAD": lyricRow.gradeAxis,
+                                "ROND": Config.options.appearance.fonts.roundnessFull ? 100 : 0
+                            })
+                            horizontalAlignment: Text.AlignRight
+                            wrapMode: Text.WordWrap
+                            maximumLineCount: 1
+                            elide: Text.ElideRight
+                        }
                     }
 
                     StyledText {
                         width: parent.width
-                        textFormat: lyricRow.hasWordTiming ? Text.StyledText : Text.PlainText
-                        text: lyricRow.hasWordTiming ? root.currentLineBgHtml : lyricRow.textSplit.bgText
-                        color: lyricRow.bgTextColor
+                        text: lyricRow.translatedText
+                        visible: text.length > 0
+                        textFormat: Text.PlainText
+                        color: root.dimTextColor
                         font.family: Appearance.font.family.main
-                        font.pixelSize: Math.round(root.layoutFontSize * 0.78)
+                        font.pixelSize: root.translationFontSize
                         font.variableAxes: ({
-                            "wght": Math.max(400, lyricRow.weightAxis - 100),
+                            "wght": Math.max(400, lyricRow.weightAxis - (lyricRow.isPureBg ? 100 : 50)),
                             "wdth": 100,
-                            "opsz": Math.round(root.layoutFontSize * 0.78),
+                            "opsz": root.translationFontSize,
                             "GRAD": lyricRow.gradeAxis,
                             "ROND": Config.options.appearance.fonts.roundnessFull ? 100 : 0
                         })
-                        horizontalAlignment: Text.AlignRight
-                        wrapMode: Text.WordWrap
-                        maximumLineCount: 1
+                        horizontalAlignment: lyricRow.isPureBg ? Text.AlignRight : lyricRow.voiceAlignment
+                        wrapMode: Text.Wrap
+                        maximumLineCount: root.maximumTranslationLines
                         elide: Text.ElideRight
                     }
                 }
