@@ -1101,6 +1101,30 @@ FocusScope {
                 }
             });
         }
+        if (!isDir) {
+            const share = FileManagerService.phoneShare ?? {};
+            const method = String(share.method ?? "");
+            const device = String(share.device ?? "");
+            const files = (ids.length > 1 ? root.selectedItemObjects() : [item])
+                .filter(o => !(o.isDir || o.kind === "folder")).map(o => String(o.path));
+            g3.push({
+                icon: "mobile_share",
+                label: method === "localsend" ? Translation.tr("Send with LocalSend")
+                    : device.length > 0 ? Translation.tr("Send to %1").arg(device)
+                    : Translation.tr("Send to phone"),
+                disabled: method === "" || files.length === 0,
+                onClick: () => {
+                    FileManagerService.sendToPhone(files, res => {
+                        if (!res || !res.ok)
+                            root.store.showToast(Translation.tr("No phone available"), "error", "", null);
+                        else if (res.method !== "localsend")
+                            root.store.showToast(files.length > 1 ? Translation.tr("Sending %1 files to %2").arg(files.length).arg(device)
+                                : Translation.tr("Sending %1 to %2").arg(item.name).arg(device), "mobile_share", "", null);
+                    });
+                }
+            });
+        }
+        FileManagerService.refreshPhoneShare();
         g3.push({ icon: "content_paste_go", label: Translation.tr("Copy path"), onClick: () => {
             Quickshell.clipboardText = ids.join("\n");
             root.store.showToast(Translation.tr("Copied path"), "content_copy", "", null);

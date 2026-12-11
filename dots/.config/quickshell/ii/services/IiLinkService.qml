@@ -5864,6 +5864,60 @@ Singleton {
         }
     }
 
+    // ── Send to phone (file manager app) ────────────────────────────────
+    /// The way a file reaches the phone right now, in priority order: ii tools with a
+    /// connected phone, KDE Connect when it is the phone service and the phone is
+    /// reachable, LocalSend while its server runs. `method` is "" when none works.
+    function _phoneShareRoute(): var {
+        const ii = root.enabled ? root.phoneDevices.find(d => d.reachable) : null;
+        if (ii)
+            return { method: "iiTools", dev: ii.id, device: String(ii.name ?? "") };
+        if (KdeConnectService.activePhoneService === "kdeconnect") {
+            const d = KdeConnectService.activeDevice;
+            if (d && d.reachable && d.paired && !KdeConnectService._isIi(d.id))
+                return { method: "kdeconnect", dev: d.id, device: String(d.name ?? "") };
+        }
+        if (LocalSend.serverRunning)
+            return { method: "localsend", dev: "", device: "" };
+        return { method: "", dev: "", device: "" };
+    }
+
+    IpcHandler {
+        target: "phoneShare"
+
+        /// {"method": "iiTools"|"kdeconnect"|"localsend"|"", "device": name}
+        function status(): string {
+            const r = root._phoneShareRoute();
+            return JSON.stringify({ method: r.method, device: r.device });
+        }
+        /// Files (newline-separated absolute paths) to the phone through the current route.
+        function send(paths: string): string {
+            const list = String(paths ?? "").split("\n").map(p => p.trim()).filter(p => p !== "");
+            if (list.length === 0)
+                return "no_files";
+            const r = root._phoneShareRoute();
+            if (r.method === "iiTools") {
+                const sent = list.filter(p => root.sendFileToPhone(r.dev, p)).length;
+                return sent > 0 ? `iiTools ${sent}` : "unavailable";
+            }
+            if (r.method === "kdeconnect") {
+                for (const p of list)
+                    KdeConnectService.shareUrl(r.dev, "file://" + p.split("/").map(s => encodeURIComponent(s)).join("/"));
+                return `kdeconnect ${list.length}`;
+            }
+            if (r.method === "localsend") {
+                // The dashboard's LocalSend dialog picks the device and sends the queue.
+                LocalSend.clearDroppedFiles();
+                for (const p of list)
+                    LocalSend.addDroppedFile("file://" + p);
+                GlobalStates.localSendDialogPending = true;
+                GlobalStates.sidebarRightOpen = true;
+                return `localsend ${list.length}`;
+            }
+            return "unavailable";
+        }
+    }
+
     // ── Process ─────────────────────────────────────────────────────────
     readonly property bool wanted: root.enabled && (root.hasPeers || (root.pcLinkEnabled && root.hasPcPeers) || root.pairingRequested || root._linger)
 

@@ -47,6 +47,69 @@ Singleton {
         Quickshell.execDetached(["bash", "-c", "qs -c ii ipc call \"$@\" >/dev/null 2>&1 || true", "--"].concat(args));
     }
 
+    // ── Send to phone ───────────────────────────────────────────────────
+    // The shell picks the route (ii tools → KDE Connect → LocalSend); the context
+    // menu is built synchronously, so it reads the last answer kept here.
+    /// { method: "iiTools"|"kdeconnect"|"localsend"|"", device: string }
+    property var phoneShare: ({ method: "", device: "" })
+    /// Set by the file manager window while it has focus; the picker never polls.
+    property bool phoneShareWatch: false
+
+    function refreshPhoneShare(): void {
+        if (phoneShareProc.running)
+            return;
+        phoneShareProc.running = true;
+    }
+
+    function sendToPhone(paths, cb): void {
+        const list = (Array.isArray(paths) ? paths : [paths]).map(p => String(p ?? "")).filter(p => p.length > 0);
+        if (list.length === 0 || phoneSendProc.running) {
+            if (cb) cb({ ok: false });
+            return;
+        }
+        phoneSendProc._cb = cb || null;
+        phoneSendProc.command = ["qs", "-c", "ii", "ipc", "call", "phoneShare", "send", list.join("\n")];
+        phoneSendProc.running = true;
+    }
+
+    Process {
+        id: phoneShareProc
+        command: ["qs", "-c", "ii", "ipc", "call", "phoneShare", "status"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const parsed = JSON.parse(text.trim());
+                    root.phoneShare = { method: String(parsed.method ?? ""), device: String(parsed.device ?? "") };
+                } catch (e) {
+                    root.phoneShare = { method: "", device: "" };
+                }
+            }
+        }
+    }
+
+    Process {
+        id: phoneSendProc
+        property var _cb: null
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const out = text.trim();
+                const cb = phoneSendProc._cb;
+                phoneSendProc._cb = null;
+                root.refreshPhoneShare();
+                if (cb) cb({ ok: out.length > 0 && out !== "unavailable" && out !== "no_files", method: out.split(" ")[0] });
+            }
+        }
+    }
+
+    Timer {
+        // Cheap enough (one short qs client) and keeps the menu honest as phones come and go.
+        interval: 15000
+        running: root.phoneShareWatch
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: root.refreshPhoneShare()
+    }
+
     function loadSystemIntegrationStatus(cb): void {
         if (cb)
             root._sysIntCbs.push(cb);

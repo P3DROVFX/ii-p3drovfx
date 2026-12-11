@@ -82,6 +82,7 @@ ApplicationWindow {
     }
     onActiveChanged: {
         TransferService.windowFocused = root.active;
+        FileManagerService.phoneShareWatch = root.active;
         if (root.active)
             FileManagerService.loadIiLinkPhones();
     }
@@ -153,6 +154,8 @@ ApplicationWindow {
 
     Component.onCompleted: {
         TransferService.windowFocused = root.active;
+        FileManagerService.phoneShareWatch = root.active;
+        FileManagerService.refreshPhoneShare();
         FileManagerService.loadRoots(null);
         deferredRcloneTimer.start();
     }
