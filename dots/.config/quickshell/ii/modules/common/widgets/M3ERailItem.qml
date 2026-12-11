@@ -25,6 +25,9 @@ RippleButton {
     property string trailingIcon: ""        // e.g. "eject" | "cloud_done" | "wifi"
     property bool trailingClickable: false
     property string trailingTooltip: ""
+    /// Show the clickable trailing action only while the pointer is over the row
+    /// (its space stays reserved, so the label never reflows).
+    property bool trailingOnHover: false
     property real usageRatio: -1            // 0..1 when >= 0; hidden when < 0
     property color usageColor: Appearance.colors.colPrimary
 
@@ -99,6 +102,11 @@ RippleButton {
         acceptedButtons: Qt.RightButton
         enabled: !root.editing
         onTapped: ev => root.contextMenuRequested(ev.position.x, ev.position.y)
+    }
+
+    HoverHandler {
+        id: rowHover
+        enabled: root.trailingOnHover
     }
 
     readonly property color fgColor: root.current
@@ -233,7 +241,16 @@ RippleButton {
 
             // Optional trailing icon or clickable eject action
             RippleButton {
+                id: trailingBtn
+                // A HoverHandler stays hovered over the button itself; the row's own
+                // `hovered` drops as the pointer reaches it and would hide it mid-reach.
+                readonly property bool revealed: !root.trailingOnHover || rowHover.hovered || trailingBtn.activeFocus
                 visible: !root.collapsed && !root.editing && root.trailingIcon.length > 0 && root.trailingClickable
+                opacity: revealed ? 1 : 0
+                enabled: revealed
+                Behavior on opacity {
+                    animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+                }
                 Layout.alignment: Qt.AlignVCenter
                 implicitWidth: 28
                 implicitHeight: 28

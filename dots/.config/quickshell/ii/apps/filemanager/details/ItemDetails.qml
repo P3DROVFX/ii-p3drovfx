@@ -567,7 +567,7 @@ ColumnLayout {
                 }
             }
 
-            // 28 prototype folder icon presets
+            // Folder icon presets (shared with the sidebar's pin icon popup)
             GridLayout {
                 Layout.fillWidth: true
                 columns: 7

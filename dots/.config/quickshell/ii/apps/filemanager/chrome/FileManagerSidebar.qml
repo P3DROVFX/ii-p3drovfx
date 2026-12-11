@@ -12,6 +12,7 @@ import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.widgets
 import ".."
+import "../FileManagerFormat.js" as Fmt
 
 /**
  * Material 3 Expressive responsive collapsible sidebar (ClockRail + Sidebar.tsx).
@@ -314,6 +315,7 @@ Item {
                 trailingIcon: "close",
                 trailingClickable: true,
                 trailingTooltip: Translation.tr("Unpin"),
+                trailingOnHover: true,
                 unpinPath: p
             });
         }
@@ -642,12 +644,8 @@ Item {
         pinIconPopup.open();
     }
 
-    readonly property var pinIconChoices: [
-        "push_pin", "folder", "star", "favorite", "work", "code_blocks",
-        "terminal", "palette", "photo_library", "music_note", "movie", "sports_esports",
-        "school", "book_2", "science", "rocket_launch", "cloud", "lock",
-        "archive", "build", "lightbulb", "home", "inventory_2", "bolt"
-    ]
+    // The same presets as the Details folder picker, so both offer every icon.
+    readonly property var pinIconChoices: Fmt.FOLDER_ICON_PRESETS
 
     Popup {
         id: pinIconPopup
@@ -657,7 +655,7 @@ Item {
         property string currentHue: "primary"
 
         parent: root
-        width: 248
+        width: 296
         padding: 12
         modal: false
         focus: true
@@ -719,9 +717,16 @@ Item {
                 }
             }
 
-            GridLayout {
+            StyledFlickable {
                 Layout.fillWidth: true
-                columns: 6
+                Layout.preferredHeight: Math.min(pinIconGrid.implicitHeight, 304)
+                contentHeight: pinIconGrid.implicitHeight
+                clip: true
+
+            GridLayout {
+                id: pinIconGrid
+                width: parent.width
+                columns: 7
                 columnSpacing: 4
                 rowSpacing: 4
 
@@ -730,8 +735,8 @@ Item {
 
                     delegate: RippleButton {
                         id: icoBtn
-                        required property string modelData
-                        readonly property bool selected: pinIconPopup.currentIcon === modelData
+                        required property var modelData
+                        readonly property bool selected: pinIconPopup.currentIcon === modelData.icon
 
                         Layout.fillWidth: true
                         implicitWidth: 34
@@ -741,19 +746,22 @@ Item {
                         colBackground: selected ? FileManagerStyle.colPrimary : "transparent"
                         colBackgroundHover: selected ? FileManagerStyle.colPrimaryHover : Qt.alpha(FileManagerStyle.colOnSurface, 0.10)
                         onClicked: {
-                            root.store.setFolderAppearance(pinIconPopup.targetPath, icoBtn.modelData, pinIconPopup.currentHue);
+                            root.store.setFolderAppearance(pinIconPopup.targetPath, icoBtn.modelData.icon, pinIconPopup.currentHue);
                             pinIconPopup.close();
                         }
 
                         contentItem: MaterialSymbol {
                             anchors.centerIn: parent
-                            text: icoBtn.modelData
+                            text: icoBtn.modelData.icon
                             iconSize: 18
                             fill: 1
                             color: icoBtn.selected ? FileManagerStyle.colOnPrimary : FileManagerStyle.colOnSurfaceVariant
                         }
+
+                        StyledToolTip { text: Translation.tr(icoBtn.modelData.label) }
                     }
                 }
+            }
             }
         }
     }
