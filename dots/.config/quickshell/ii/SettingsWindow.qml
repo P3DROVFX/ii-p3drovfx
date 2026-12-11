@@ -691,13 +691,43 @@ Item {
             return;
         root.contentRevealed = true;
         root.hostWindow.contentShown = true;
+        root.writeWindowStyle(root.hostWindow.placeholder.snapshot);
+        if (root.currentPage === 0 && !root.hostWindow.deepLinked)
+            snapshotTimer.start();
+    }
+
+    function writeWindowStyle(snapshot) {
         const style = JSON.stringify({
             color: String(Appearance.colors.colLayer0),
             border: String(Appearance.colors.colLayer0Border),
-            radius: Appearance.windowRounding
+            radius: Appearance.windowRounding,
+            snapshot: snapshot
         });
         if (style !== root.hostWindow.placeholderStyle)
             placeholderStyleFile.setText(style);
+    }
+
+    // What settings.qml shows of the first page while the next window builds.
+    // Taken once per open, after the page's images are in, and only of what a
+    // plain open shows: the first page at the top, no sub-page.
+    Timer {
+        id: snapshotTimer
+        interval: 1500
+        onTriggered: {
+            const page = pageLoader.item;
+            if (root.currentPage !== 0 || !root.hostWindow.visible || !page
+                    || (page.contentY ?? 0) !== 0 || String(page.activeSubPage ?? "") !== "")
+                return;
+            const snapshot = {
+                width: root.hostWindow.width,
+                height: root.hostWindow.height,
+                colors: root.hostWindow.colorsDigest
+            };
+            root.grabToImage(result => {
+                if (result.saveToFile(root.hostWindow.snapshotPath))
+                    root.writeWindowStyle(snapshot);
+            });
+        }
     }
 
     // What settings.qml paints in the empty window next time, so the window

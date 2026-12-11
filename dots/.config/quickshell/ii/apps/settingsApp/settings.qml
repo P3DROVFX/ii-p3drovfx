@@ -37,7 +37,12 @@ ShellRoot {
 
         // Set by SettingsWindow once its sidebar and first page are built.
         property bool contentShown: false
-        readonly property string placeholderStylePath: `${String(StandardPaths.writableLocation(StandardPaths.StateLocation)).replace(/^file:\/\//, "")}/user/generated/settings_window_style.json`
+        readonly property string generatedDir: `${String(StandardPaths.writableLocation(StandardPaths.StateLocation)).replace(/^file:\/\//, "")}/user/generated`
+        readonly property string placeholderStylePath: `${window.generatedDir}/settings_window_style.json`
+        readonly property string snapshotPath: `${window.generatedDir}/settings_window_snapshot.png`
+        readonly property string colorsDigest: Qt.md5(colorsFile.text())
+        readonly property bool deepLinked: ["II_SETTINGS_INITIAL_PAGE", "II_SETTINGS_INITIAL_SUBPAGE", "II_SETTINGS_INITIAL_SECTION"]
+            .some(name => String(Quickshell.env(name) ?? "").trim() !== "")
         readonly property string placeholderStyle: placeholderStyleFile.loaded ? placeholderStyleFile.text() : ""
         readonly property var placeholder: {
             try {
@@ -76,11 +81,33 @@ ShellRoot {
             border.width: window.placeholder.border ? 1 : 0
             border.color: window.placeholder.border ?? "transparent"
         }
+
+        // The first page as SettingsWindow last saw it, shown until the real one
+        // is built (~400 ms). Not when the window would open on something else
+        // or look different: another page, another size, another palette.
+        Image {
+            readonly property var shot: window.placeholder.snapshot
+            readonly property bool matches: !window.deepLinked && !!shot
+                && shot.width === window.width && shot.height === window.height
+                && shot.colors === window.colorsDigest
+            anchors.fill: parent
+            visible: !window.contentShown && status === Image.Ready
+            source: matches ? `file://${window.snapshotPath}` : ""
+            asynchronous: true
+            cache: false
+        }
     }
 
     FileView {
         id: placeholderStyleFile
         path: window.placeholderStylePath
+        blockLoading: true
+        printErrors: false
+    }
+
+    FileView {
+        id: colorsFile
+        path: `${window.generatedDir}/colors.json`
         blockLoading: true
         printErrors: false
     }
