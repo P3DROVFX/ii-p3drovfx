@@ -79,9 +79,9 @@ Item {
             color: host.expressiveResults ? Appearance.m3colors.m3onSurface : Appearance.colors.colOnSurfaceVariant
             font.pixelSize: host.expressiveResults ? Appearance.font.pixelSize.larger : Appearance.font.pixelSize.small
             font.family: Appearance.font.family.main
-            font.weight: Font.Medium
+            font.weight: host.expressiveResults ? Font.Bold : Font.Medium
             font.variableAxes: host.expressiveResults
-                ? ({ "wght": 780, "wdth": 118, "ROND": 100 })
+                ? Appearance.font.variableAxes.titleRounded
                 : Appearance.font.variableAxes.main
         }
 

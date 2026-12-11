@@ -22,6 +22,9 @@ Item {
     implicitWidth: panelWidth
     implicitHeight: mainColumn.implicitHeight + 32
 
+    Component.onCompleted: MediaDownloaderService.active = true
+    Component.onDestruction: MediaDownloaderService.active = false
+
     // ── Format definitions ───────────────────────────────────────────────────
     readonly property var formatOptions: [
         { id: "best",       label: "Best",  icon: "star" },
