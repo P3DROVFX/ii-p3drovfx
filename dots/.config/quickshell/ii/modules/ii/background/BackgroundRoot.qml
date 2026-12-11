@@ -287,10 +287,19 @@ PanelWindow {
         onTriggered: bgRoot.deferredFullscreen = bgRoot.isFullscreen
     }
     onIsFullscreenChanged: fullscreenDeferTimer.restart()
-    readonly property bool _pictureReadyToMap: wallpaperImage.startupPictureReady
+    // Holds the first map until there is a picture (no black first frame), then
+    // latches. startupPictureReady reads the items' `visible`, and an unmapped
+    // layer surface has no window, so its items read invisible: un-gating again
+    // (a static -> video switch reloads the poster while the video has no frame
+    // yet) hid the window and nothing inside could ever bring it back.
+    property bool pictureMappedOnce: false
+    readonly property bool pictureReadyNow: wallpaperImage.startupPictureReady
         || bgRoot.videoEffectsDisabled
         || bgRoot.wallpaperSafetyTriggered
         || WallpaperLayout.cleanPath(bgRoot.wallpaperPath) === ""
+    // Any change means it was true on one side of it (an initial true emits none).
+    onPictureReadyNowChanged: bgRoot.pictureMappedOnce = true
+    readonly property bool _pictureReadyToMap: bgRoot.pictureMappedOnce || bgRoot.pictureReadyNow
     visible: bgRoot._pictureReadyToMap
         && (GlobalStates.screenLocked || !bgRoot.deferredFullscreen || !(Config && Config.options && Config.options.background && Config.options.background.hideWhenFullscreen))
 
