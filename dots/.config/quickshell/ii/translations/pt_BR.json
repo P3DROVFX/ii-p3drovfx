@@ -16777,5 +16777,17 @@
   "Nothing to do": "Nada para fazer",
   "No reminders": "Nenhum lembrete",
   "note": "nota",
-  "No timer": "Nenhum timer"
+  "No timer": "Nenhum timer",
+  "Connected over USB": "Conectado pelo USB",
+  "Paired · listening for your phone on LAN, USB or Tailscale.": "Pareado · aguardando o celular na rede local, USB ou Tailscale.",
+  "Waiting for a paired phone on your network, a USB cable or Tailscale.": "Aguardando um celular pareado na rede, num cabo USB ou no Tailscale.",
+  "USB cable": "Cabo USB",
+  "Use the link over a USB cable, with no network": "Use o link por um cabo USB, sem rede",
+  "Linked over USB": "Conectado pelo USB",
+  "Allow USB debugging for this PC on the phone": "Permita a depuração USB deste PC no celular",
+  "ii tools is not installed on the plugged phone": "O ii tools não está instalado no celular conectado",
+  "Install adb (android-tools) on this PC": "Instale o adb (android-tools) neste PC",
+  "Plug the phone in with USB debugging on": "Conecte o celular com a depuração USB ligada",
+  "Could not reach the phone's storage over the USB cable": "Não foi possível acessar o armazenamento do celular pelo cabo USB",
+  "Remote input, media transport, shared storage, stream deck, Wake-on-LAN, access away from home, and the USB cable.": "Controle remoto, reprodução de mídia, arquivos, stream deck, Wake-on-LAN, acesso fora de casa e cabo USB."
 }

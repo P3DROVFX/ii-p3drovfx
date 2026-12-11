@@ -435,7 +435,10 @@ async fn serve(stream: TcpStream, addr: SocketAddr, acceptor: TlsAcceptor, state
             let _ = old.tx.send(Message::Close(None));
         }
         let ip = addr.ip().to_string();
-        if let Some(p) = s.peers.iter_mut().find(|p| p.id == dev && p.addr != ip) {
+        // Over USB (`adb reverse`) the phone comes from loopback: its LAN address stays,
+        // for the PC-up announce.
+        let lan = !addr.ip().to_canonical().is_loopback();
+        if let Some(p) = s.peers.iter_mut().find(|p| lan && p.id == dev && p.addr != ip) {
             p.addr = ip;
             let (dir, peers) = (s.dir.clone(), s.peers.clone());
             save_peers(&dir, &peers);

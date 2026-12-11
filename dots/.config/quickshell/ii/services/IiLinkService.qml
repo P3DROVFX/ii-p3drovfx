@@ -74,6 +74,15 @@ Singleton {
         return out;
     }
 
+    /// The phone came over the USB cable (`adb reverse`, IiLinkUsbService).
+    function isLoopback(addr): bool {
+        const a = String(addr);
+        return a.startsWith("127.") || a === "::1" || a.startsWith("::ffff:127.");
+    }
+
+    /// Phones reach the link over USB right now (also what keeps the USB route alive).
+    readonly property bool usbReady: IiLinkUsbService.ready
+
     function isTailnet(addr): bool {
         const p = String(addr).split(".").map(Number);
         return p.length === 4 && p[0] === 100 && p[1] >= 64 && p[1] < 128;
@@ -4000,13 +4009,54 @@ Singleton {
         const paths = Array.isArray(m.paths) ? m.paths.map(String) : [];
         // Internal storage first; the folder above it shows every volume.
         const open = paths.length === 1 ? `${dir}${paths[0]}` : (paths.length > 0 ? `${dir}${paths[0]}` : dir);
+        // Over USB the phone came from loopback: its SFTP port reaches the PC through
+        // `adb forward` to a free local port.
+        if (root.isLoopback(addr)) {
+            const serial = IiLinkUsbService.serialFor(dev);
+            if (serial === "") {
+                root._filesUsbFailed(dev);
+                return;
+            }
+            filesForward.args = { dev: dev, dir: dir, open: open, key: key, password: String(m.password ?? ""), user: String(m.user ?? "iitools") };
+            filesForward.serial = serial;
+            filesForward.command = ["adb", "-s", serial, "forward", "tcp:0", `tcp:${port}`];
+            filesForward.running = true;
+            return;
+        }
+        root._mountFiles(dev, dir, open, addr, port, key, String(m.password ?? ""), String(m.user ?? "iitools"), null);
+    }
+
+    Process {
+        id: filesForward
+        property var args: ({})
+        property string serial: ""
+        stdout: StdioCollector { id: filesForwardOut }
+        onExited: code => {
+            const a = filesForward.args;
+            const local = Number(String(filesForwardOut.text ?? "").trim());
+            if (code !== 0 || !(local > 0)) {
+                root._filesUsbFailed(a.dev);
+                return;
+            }
+            root._mountFiles(a.dev, a.dir, a.open, "127.0.0.1", local, a.key, a.password, a.user, { serial: filesForward.serial, port: local });
+        }
+    }
+
+    function _filesUsbFailed(dev): void {
+        if (!root._filesSilent[dev])
+            root._filesProblem(Translation.tr("Could not reach the phone's storage over the USB cable"));
+        root._resolveFilesMount(dev, "", "", "usb");
+    }
+
+    function _mountFiles(dev, dir, open, addr, port, key, password, user, fwd): void {
         filesMount.dev = dev;
         filesMount.dir = dir;
         filesMount.open = open;
+        filesMount.fwd = fwd;
         // sshfs injects the password through a PTY it watches; the island's
         // SSH_ASKPASS_REQUIRE=prefer would divert that prompt to the askpass card.
         filesMount.environment = {
-            IILINK_PW: String(m.password ?? ""),
+            IILINK_PW: password,
             SSH_ASKPASS_REQUIRE: "never"
         };
         filesMount.command = ["bash", "-c",
@@ -4017,7 +4067,7 @@ Singleton {
             + 'UserKnownHostsFile="$5",StrictHostKeyChecking=yes,PubkeyAuthentication=no,idmap=user,'
             + 'uid=$(id -u),gid=$(id -g),follow_symlinks,fsname=ii-tools '
             + '"$6@$2:/" "$1"',
-            "mount", dir, addr, String(port), key, `${root.stateDir}/files_known_hosts`, String(m.user ?? "iitools")];
+            "mount", dir, addr, String(port), key, `${root.stateDir}/files_known_hosts`, user];
         filesMount.running = true;
     }
 
@@ -4026,9 +4076,11 @@ Singleton {
         property string dev: ""
         property string dir: ""
         property string open: ""
+        property var fwd: null
         stderr: StdioCollector { id: filesMountErr }
         onExited: exitCode => {
             if (exitCode !== 0) {
+                root._unforward(filesMount.fwd);
                 console.warn("[IiLinkService] sshfs failed:", filesMountErr.text);
                 const msg = Translation.tr("Could not mount the phone's storage: %1").arg(filesMountErr.text.trim() || exitCode);
                 if (!root._filesSilent[filesMount.dev])
@@ -4037,10 +4089,15 @@ Singleton {
                 return;
             }
             const next = Object.assign({}, root.filesMounts);
-            next[filesMount.dev] = { dir: filesMount.dir, open: filesMount.open };
+            next[filesMount.dev] = { dir: filesMount.dir, open: filesMount.open, fwd: filesMount.fwd };
             root.filesMounts = next;
             root._resolveFilesMount(filesMount.dev, filesMount.dir, filesMount.open, "");
         }
+    }
+
+    function _unforward(fwd): void {
+        if (fwd && fwd.serial)
+            Quickshell.execDetached(["adb", "-s", fwd.serial, "forward", "--remove", `tcp:${fwd.port}`]);
     }
 
     /// The phone went away (or stops sharing): let the mount go, lazily, so an open
@@ -4051,6 +4108,7 @@ Singleton {
         if (!m)
             return;
         Quickshell.execDetached(["fusermount3", "-uz", "--", m.dir]);
+        root._unforward(m.fwd);
         const next = Object.assign({}, root.filesMounts);
         delete next[dev];
         root.filesMounts = next;
@@ -4239,7 +4297,8 @@ Singleton {
                 signalStrength: Math.max(0, Number(st?.net?.signal ?? 0)),
                 supportedPlugins: plugins,
                 loadedPlugins: plugins,
-                reachableAddresses: conn ? [conn.addr] : [],
+                // Loopback is the USB cable: no address another tool could dial.
+                reachableAddresses: conn && !root.isLoopback(conn.addr) ? [conn.addr] : [],
                 backend: "iitools"
             };
         });

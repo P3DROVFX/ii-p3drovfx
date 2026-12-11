@@ -3064,6 +3064,11 @@ Singleton {
                 property JsonObject tailscale: JsonObject {
                     property bool enable: false
                 }
+                // The link over a USB cable, with no network: `adb reverse` of the link's
+                // port when the phone is plugged in with USB debugging allowed.
+                property JsonObject usb: JsonObject {
+                    property bool enable: true
+                }
                 // Other PCs linked to this one, straight from helper to helper (paired once
                 // through the phone): the copied text and images go to them.
                 property JsonObject pcLink: JsonObject {

@@ -17454,5 +17454,17 @@
   "Nothing to do": "Nothing to do",
   "No reminders": "No reminders",
   "note": "note",
-  "No timer": "No timer"
+  "No timer": "No timer",
+  "Connected over USB": "Connected over USB",
+  "Paired · listening for your phone on LAN, USB or Tailscale.": "Paired · listening for your phone on LAN, USB or Tailscale.",
+  "Waiting for a paired phone on your network, a USB cable or Tailscale.": "Waiting for a paired phone on your network, a USB cable or Tailscale.",
+  "USB cable": "USB cable",
+  "Use the link over a USB cable, with no network": "Use the link over a USB cable, with no network",
+  "Linked over USB": "Linked over USB",
+  "Allow USB debugging for this PC on the phone": "Allow USB debugging for this PC on the phone",
+  "ii tools is not installed on the plugged phone": "ii tools is not installed on the plugged phone",
+  "Install adb (android-tools) on this PC": "Install adb (android-tools) on this PC",
+  "Plug the phone in with USB debugging on": "Plug the phone in with USB debugging on",
+  "Could not reach the phone's storage over the USB cable": "Could not reach the phone's storage over the USB cable",
+  "Remote input, media transport, shared storage, stream deck, Wake-on-LAN, access away from home, and the USB cable.": "Remote input, media transport, shared storage, stream deck, Wake-on-LAN, access away from home, and the USB cable."
 }

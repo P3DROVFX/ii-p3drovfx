@@ -42,6 +42,17 @@ happens (`~/Projects/ii-tools/tools/measure.sh` checks this).
   there while it stays connected and retries that PC at once, instead of waiting out a
   backoff that a sleeping phone stretches to many minutes.
 
+- **USB** (no network needed): while the helper runs, the shell (`IiLinkUsbService`) sets
+  `adb reverse tcp:<port> tcp:<port>` on each phone plugged in with USB debugging allowed
+  and the app installed, then sends it `am broadcast -a dev.ii.tools.USB_LINK -n
+  dev.ii.tools/.link.UsbNudge` (the receiver requires `DUMP`, which only adb's shell and
+  the system hold). On a cable with debugging on, the app tries `127.0.0.1:<port>` before
+  any other address, pairing included (a QR code may then carry no `h` at all); a PC
+  without the reverse refuses it at once. The same TLS and pinned fingerprint apply. The
+  helper sees the phone come from loopback and keeps its LAN address for the PC-up
+  announce. Anything the PC dials on the phone (the SFTP server of *files*) goes through
+  `adb forward tcp:0 tcp:<phone port>`.
+
 ## Pairing
 
 1. The shell sends `{"op":"pair"}`. The helper opens a 5-minute window with a one-time
