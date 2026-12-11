@@ -49,9 +49,12 @@ pub fn read_boot(boot: Option<&str>) -> (Vec<Value>, Option<String>) {
     (entries, cursor)
 }
 
-/// Boot ids, oldest first, newest (current) last.
-pub fn list_boots() -> Vec<String> {
-    let out = run("journalctl", &["--list-boots", "-o", "json", "-q", "--no-pager"]).unwrap_or_default();
+/// The last `n` boot ids, oldest first, newest (current) last. `-n` matters: the
+/// full list walks every archived journal file (176 boots: ~400 MB touched, read
+/// off a cold disk while the shell was still building its panels at login).
+pub fn list_boots(n: usize) -> Vec<String> {
+    let n = n.to_string();
+    let out = run("journalctl", &["--list-boots", "-n", &n, "-o", "json", "-q", "--no-pager"]).unwrap_or_default();
     let mut ids: Vec<(i64, String)> = match serde_json::from_str::<Value>(out.trim()) {
         Ok(Value::Array(a)) => a
             .iter()
