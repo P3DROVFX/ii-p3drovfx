@@ -51,7 +51,6 @@ Rectangle {
     property int entranceTrigger: -1
     property int contentEntranceTrigger: -1
     readonly property bool entranceAnimationsEnabled: Config.options.sidebar.dashboardEntranceAnimations
-    signal collapseRequested(bool shouldCollapse)
 
     readonly property bool showNotesTab: Config.ready && (Config.options.sidebar?.bottomGroup?.notesTab ?? true) && (Config.options.notes?.enable ?? true)
     property var tabs: {
@@ -102,6 +101,15 @@ Rectangle {
     property bool outerSidebarAnimating: GlobalStates.rightSidebarAnimating
     property bool entrancePending: false
 
+    // Armed when the group collapses while the sidebar is settled, and on tab
+    // switches while settled: the next activation then creates the widget
+    // synchronously (one pass) instead of incubating it over several frames.
+    // Cold opens and activations during the sidebar slide stay asynchronous.
+    property bool syncCreationArmed: false
+    readonly property bool syncWidgetCreation: !root.effectivelyCollapsed
+        && PerformancePolicy.shouldCreateSynchronouslyWhenSettled(
+            root.syncCreationArmed, GlobalStates.sidebarRightOpen, root.outerSidebarAnimating)
+
     /// The control center hosts the dashboard without this group: never build its content.
     property bool suppressed: false
 
@@ -130,8 +138,11 @@ Rectangle {
     Component.onCompleted: root.activateContentWhenSafe()
 
     onEffectivelyCollapsedChanged: {
-        if (!effectivelyCollapsed)
+        if (effectivelyCollapsed) {
+            root.syncCreationArmed = GlobalStates.sidebarRightOpen && !root.outerSidebarAnimating;
+        } else {
             root.activateContentWhenSafe();
+        }
     }
 
     function triggerContentEntrance() {
@@ -147,7 +158,6 @@ Rectangle {
 
     function setCollapsed(state) {
         Persistent.states.sidebar.bottomGroup.collapsed = state;
-        root.collapseRequested(state);
     }
 
     state: effectivelyCollapsed ? "collapsed" : "expanded"
@@ -447,10 +457,12 @@ Rectangle {
             Loader {
                 id: tabStack
                 anchors.fill: parent
+                // Declared before active so this binding settles first when an
+                // expand activates the loader in the same cascade.
+                asynchronous: !root.syncWidgetCreation
                 // Unload the active bottom widget when collapsed so collapsing
                 // the bottom group actually frees its RAM.
                 active: root.contentActivated && !root.effectivelyCollapsed
-                asynchronous: true
 
                 property url pendingUrl: root.currentTabMeta.url
                 source: pendingUrl
@@ -471,7 +483,10 @@ Rectangle {
                         it.showShortcutHints = root.hintVisible;
                 }
 
-                onLoaded: tabStack.syncTabProps()
+                onLoaded: {
+                    root.syncCreationArmed = false;
+                    tabStack.syncTabProps();
+                }
 
                 Connections {
                     target: root
@@ -496,6 +511,7 @@ Rectangle {
                             root.previousIndex = idx;
                             return;
                         }
+                        root.syncCreationArmed = GlobalStates.sidebarRightOpen && !root.outerSidebarAnimating;
                         if (root.selectedTab > root.previousIndex)
                             tabSwitchAnimation.down = true;
                         else if (root.selectedTab < root.previousIndex)

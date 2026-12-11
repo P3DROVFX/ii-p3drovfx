@@ -146,7 +146,6 @@ AndroidQuickToggleButton {
     Component {
         id: calendarContent
         CalendarWidget {
-            entranceTrigger: root.entranceTrigger
             sizeW: root.effectiveSizeW
             sizeH: root.effectiveSizeH
         }
