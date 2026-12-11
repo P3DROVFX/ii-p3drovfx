@@ -1,21 +1,7 @@
-//@ pragma UseQApplication
-//@ pragma Env II_SETTINGS_APP=1
-//@ pragma Env QS_NO_RELOAD_POPUP=1
-//@ pragma Env QT_QUICK_CONTROLS_STYLE=Basic
-//@ pragma Env QT_QUICK_FLICKABLE_WHEEL_DECELERATION=10000
-//@ pragma Env QSG_NO_DEPTH_BUFFER=1
-//@ pragma Env QSG_ATLAS_WIDTH=512
-//@ pragma Env QSG_ATLAS_HEIGHT=512
-//@ pragma Env QT_FFMPEG_DECODING_HW_DEVICE_TYPES=
-//@ pragma Env QT_FFMPEG_ENCODING_HW_DEVICE_TYPES=
-
-// Settings: standalone shell app running in its own qs -p process.
+// Everything in Settings except its window: built by settings.qml into the
+// window it has already mapped, once Qt has loaded the shell's QML types.
 // Closing the window flushes pending Config/Persistent writes and exits the
 // process so 100% of its RAM is reclaimed by the OS and qs -c ii retains 0 MB.
-//
-//   qs -p ~/.config/quickshell/ii/apps/settingsApp/settings.qml
-//   qs -p ~/.config/quickshell/ii/apps/settingsApp/settings.qml ipc call settings openPage background
-//   qs -p ~/.config/quickshell/ii/apps/settingsApp/settings.qml ipc call settings quit
 
 import QtQuick
 import Quickshell
@@ -24,8 +10,10 @@ import Quickshell.Io
 import qs
 import qs.modules.common
 
-ShellRoot {
+Scope {
     id: appRoot
+
+    required property FloatingWindow hostWindow
 
     property bool _quitting: false
     property bool _started: false
@@ -35,8 +23,7 @@ ShellRoot {
             return;
         appRoot._quitting = true;
         GlobalStates.settingsOpen = false;
-        if (settingsWindow)
-            settingsWindow.visible = false;
+        appRoot.hostWindow.visible = false;
         if (typeof Config.flushPendingWrites === "function")
             Config.flushPendingWrites();
         if (typeof Persistent.flushPendingWrites === "function")
@@ -121,6 +108,8 @@ ShellRoot {
     }
 
     SettingsWindow {
-        id: settingsWindow
+        hostWindow: appRoot.hostWindow
+        parent: appRoot.hostWindow.contentItem
+        anchors.fill: parent
     }
 }

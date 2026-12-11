@@ -7,6 +7,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Io
 import Quickshell.Widgets
 import qs.services
 import qs.modules.common
@@ -15,8 +16,10 @@ import qs.modules.common.widgets
 import Qt5Compat.GraphicalEffects
 import "modules/settings"
 
-FloatingWindow {
+Item {
     id: root
+    // The window from apps/settingsApp/settings.qml, mapped before this was built.
+    required property FloatingWindow hostWindow
     property bool _destroying: false
     property string firstRunFilePath: CF.FileUtils.trimFileProtocol(`${Directories.state}/user/first_run.txt`)
     property string firstRunFileContent: "This file is just here to confirm you've been greeted :>"
@@ -661,35 +664,55 @@ FloatingWindow {
                     }))
             })).filter(g => g.pages.length > 0)
 
-    // Whether pages should be built: the window may still be hidden while
-    // its first content comes in, and hidden-while-open must not stop that.
+    // Whether pages should be built: hidden-while-open (a screenshot) must
+    // not stop the page that is coming in.
     readonly property bool pageWanted: GlobalStates.settingsOpen && !GlobalStates.settingsSuspendedForScreenshot
 
-    // Map the window once its sidebar is complete; a rebuilt group list is
-    // created asynchronously and would otherwise land group by group. The
-    // page loads after and is revealed whole (see pageLoader).
-    readonly property bool readyToShow: sidebarV2.built
+    // The window is already on screen, empty, when this is built
+    // (apps/settingsApp/settings.qml). Sidebar and first page appear together
+    // and at once: a rebuilt group list lands group by group, and fading the
+    // page in after Hyprland's own open animation only made it arrive later.
+    // A page that waits on something else (the search index) does not hold
+    // the sidebar back for long.
+    property bool contentRevealed: false
+    readonly property bool firstContentBuilt: sidebarV2.built
+        && (pageLoader.status === Loader.Ready || pageLoader.status === Loader.Error)
+    onFirstContentBuiltChanged: if (root.firstContentBuilt) root.revealContent()
+    opacity: root.contentRevealed ? 1 : 0
 
-    onReadyToShowChanged: {
-        if (root.readyToShow && GlobalStates.settingsOpen && !root.visible)
-            root.visible = true;
+    Timer {
+        running: sidebarV2.built && !root.contentRevealed
+        interval: 300
+        onTriggered: root.revealContent()
     }
 
-    title: "illogical-impulse Settings"
-    // Clamped to the screen: on a 1366x768 laptop the fixed 750 px height (and minimum)
-    // ran past the bottom edge.
-    readonly property real screenWidth: root.screen?.width ?? 1920
-    readonly property real screenHeight: root.screen?.height ?? 1080
-    implicitWidth: Math.min(1100, Math.round(root.screenWidth * 0.92))
-    implicitHeight: Math.min(750, Math.round(root.screenHeight * 0.88))
-    minimumSize: Qt.size(Math.min(750, Math.round(root.screenWidth * 0.9)),
-        Math.min(500, Math.round(root.screenHeight * 0.75)))
-    color: "transparent"
+    function revealContent() {
+        if (root.contentRevealed)
+            return;
+        root.contentRevealed = true;
+        root.hostWindow.contentShown = true;
+        const style = JSON.stringify({
+            color: String(Appearance.colors.colLayer0),
+            border: String(Appearance.colors.colLayer0Border),
+            radius: Appearance.windowRounding
+        });
+        if (style !== root.hostWindow.placeholderStyle)
+            placeholderStyleFile.setText(style);
+    }
+
+    // What settings.qml paints in the empty window next time, so the window
+    // is the right colour before the theme is loaded.
+    FileView {
+        id: placeholderStyleFile
+        path: root.hostWindow.placeholderStylePath
+        blockLoading: false
+        printErrors: false
+    }
 
     Connections {
         target: GlobalStates
         function onSettingsOpenChanged() {
-            root.visible = GlobalStates.settingsOpen && root.readyToShow;
+            root.hostWindow.visible = GlobalStates.settingsOpen;
             if (GlobalStates.settingsOpen) {
                 if (GlobalStates.settingsSuspendedForScreenshot) {
                     GlobalStates.settingsSuspendedForScreenshot = false;
@@ -721,7 +744,7 @@ FloatingWindow {
     Connections {
         target: GlobalStates
         function onSettingsNavigationRequestChanged() {
-            if (!GlobalStates.settingsOpen || !root.visible)
+            if (!GlobalStates.settingsOpen || !root.hostWindow.visible)
                 return;
             root.consumePendingSettingsPage();
             settingsSearchBar.forceFocus();
@@ -731,7 +754,7 @@ FloatingWindow {
     Connections {
         target: SearchRegistry
         function onIndexReady() {
-            if (!root.visible)
+            if (!root.hostWindow.visible)
                 return;
             if (root.pendingSearchText === "") {
                 root.ensurePageReady();
@@ -745,27 +768,29 @@ FloatingWindow {
         }
     }
 
-    onVisibleChanged: {
-        if (!visible) {
-            root.pendingSearchText = "";
-            SearchRegistry.setSettingsActive(false);
-            if (!GlobalStates.settingsSuspendedForScreenshot)
-                root.endNavigationSession();
-            if (GlobalStates.settingsOpen && !GlobalStates.settingsSuspendedForScreenshot)
-                GlobalStates.settingsOpen = false;
-        } else if (GlobalStates.settingsOpen) {
-            SearchRegistry.setSettingsActive(true);
-            if (!GlobalStates.settingsSuspendedForScreenshot)
-                Qt.callLater(() => {
-                    if (!root || root._destroying || !root.pageWanted)
-                        return;
-                    root.ensurePageReady();
-                });
+    Connections {
+        target: root.hostWindow
+        function onVisibleChanged() {
+            if (!root.hostWindow.visible) {
+                root.pendingSearchText = "";
+                SearchRegistry.setSettingsActive(false);
+                if (!GlobalStates.settingsSuspendedForScreenshot)
+                    root.endNavigationSession();
+                if (GlobalStates.settingsOpen && !GlobalStates.settingsSuspendedForScreenshot)
+                    GlobalStates.settingsOpen = false;
+            } else if (GlobalStates.settingsOpen) {
+                SearchRegistry.setSettingsActive(true);
+                if (!GlobalStates.settingsSuspendedForScreenshot)
+                    Qt.callLater(() => {
+                        if (!root || root._destroying || !root.pageWanted)
+                            return;
+                        root.ensurePageReady();
+                    });
+            }
         }
     }
 
     Component.onCompleted: {
-        root.visible = GlobalStates.settingsOpen && root.readyToShow;
         if (GlobalStates.settingsOpen) {
             // The deep link that opened this window fired before the window
             // existed: the loader below shell.qml only starts building it when
@@ -1011,8 +1036,8 @@ FloatingWindow {
                     // Built whole inside one frame when the window is on screen:
                     // incubating asynchronously there gets a few ms per frame while
                     // anything animates, which made a page take 3-4x longer to show.
-                    // Hidden (the first page, built while the window maps) stays async.
-                    asynchronous: !root.visible
+                    // Hidden (a screenshot in progress) stays async.
+                    asynchronous: !root.hostWindow.visible
                     // An incubating page is parented as soon as it exists and
                     // would be drawn piece by piece. Show it once it is whole.
                     visible: status === Loader.Ready
@@ -1049,7 +1074,11 @@ FloatingWindow {
                         pageSkeleton.revealed = false;
                         skeletonDelayTimer.restart();
                         source = nextSource;
-                        pageActivationTimer.restart();
+                        // The first page has no outgoing page to wait for.
+                        if (root.contentRevealed)
+                            pageActivationTimer.restart();
+                        else
+                            pageLoadArmed = true;
                     }
 
                     function resetPageSkeleton() {
@@ -1085,7 +1114,7 @@ FloatingWindow {
                         }
                         if (_waitingForLoad) {
                             _waitingForLoad = false;
-                            if (root.settingsPerformanceMode) {
+                            if (root.settingsPerformanceMode || !root.contentRevealed) {
                                 pageLoader.opacity = 1;
                                 pageLoader.scale = 1;
                             } else {
