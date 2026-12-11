@@ -54,9 +54,22 @@ ShellRoot {
     IdleDim {} // hypridle's 120 s dim, see hypr/hypridle.conf
     BarPopupService {}
 
+    // Each Process start blocks this thread until the child has exec'd. At login ~100
+    // status probes waited on a cold disk and held the wallpaper's first frame back
+    // ~0.8 s, so quickshell-ii-git (patch 0014) queues them until the bar has painted.
+    // Stock Quickshell has no such property: the assignment throws and is ignored.
+    readonly property bool holdProcesses: !PanelSchedule.afterFirstPaint
+    onHoldProcessesChanged: root.applyProcessHold()
+    function applyProcessHold() {
+        try {
+            Quickshell.holdProcesses = root.holdProcesses;
+        } catch (e) {}
+    }
+
     // Initialize the services the desktop needs before the bars and panels.
     // The delayed services start once per engine generation.
     Component.onCompleted: {
+        root.applyProcessHold();
         if (Qt.application) {
             Qt.application.applicationName = "quickshell";
             Qt.application.organizationName = "Unknown Organization";
