@@ -24,8 +24,9 @@ QtObject {
         interval: 2000
         repeat: false
         onTriggered: {
-            // The cascade has not played yet while a preset holds motion.
-            if (GlobalStates.presetHoldMotion) {
+            // The cascade has not played yet while a preset holds motion or
+            // startup panels are still settling before the initial widget entry.
+            if (GlobalStates.presetHoldMotion || !PanelSchedule.idle) {
                 restart();
                 return;
             }

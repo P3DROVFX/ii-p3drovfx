@@ -83,6 +83,9 @@ Item {
     required property bool lockAnimationActive
     // The desktop is covered: widgets hold their continuous updates (AbstractBackgroundWidget.live).
     property bool widgetsPaused: false
+    // True once the host surface has painted its first frame and startup panel
+    // loading has settled; defaults to true for standalone/test hosts.
+    property bool surfaceReady: true
     required property var widgetSizes
     required property int widgetSizesVersion
     required property int staggerDelay
@@ -151,7 +154,8 @@ Item {
             "screenHeight": Qt.binding(() => delegateRoot.screenHeight),
             "scaledScreenWidth": Qt.binding(() => delegateRoot.screenWidth),
             "scaledScreenHeight": Qt.binding(() => delegateRoot.screenHeight),
-            "wallpaperScale": Qt.binding(() => delegateRoot.wallpaperScale)
+            "wallpaperScale": Qt.binding(() => delegateRoot.wallpaperScale),
+            "entryReady": Qt.binding(() => delegateRoot.surfaceReady && widgetLoader.shown)
         };
         const extra = delegateRoot.widgetExtraProps[delegateRoot.widgetId];
         if (extra) {
@@ -176,12 +180,16 @@ Item {
     FadeLoader {
         id: widgetLoader
 
-        // Drive lifecycle fade (entry/exit) here on the loader rather than
-        // relying on each widget's `opacity` binding: ~45+ subclasses (including
-        // ExpressiveCardWidget) override `opacity` for lock visibility and would
-        // otherwise pop in at opacity 1 during `presetHoldMotion` and then scale
-        // up afterwards.
-        property bool _bornDuringPresetHold: GlobalStates.presetHoldMotion
+        // Drive lifecycle fade (entry/exit) and lock/tab visibility fade (`shown`)
+        // as two independent animated scalars on the loader:
+        //  - `_shownOpacity` keeps FadeLoader's 200 ms fade whenever `shown`
+        //    toggles (locking, unlocking once `lockAnimationActive` clears, and
+        //    Edit Mode tab switches) without snapping `hide` / `lockOnly` widgets.
+        //  - `lifecycleOpacity` (or `_plainOpacity` for non-AbstractBackgroundWidget
+        //    extensions) drives entry/exit on its own clock so ~45+ subclasses
+        //    that override `opacity` for lock visibility never bypass it, and
+        //    FadeLoader's outer Behavior never double-animates it.
+        property bool _bornDeferred: false
         property bool _plainEntryDone: false
         readonly property bool _hasLifecycle: widgetLoader.status === Loader.Ready
             && widgetLoader.item !== null
@@ -190,27 +198,38 @@ Item {
             && widgetLoader.item !== null
             && !widgetLoader._hasLifecycle
 
-        // Disable FadeLoader's own Behavior when the widget's entryProgress /
-        // exitProgress Behaviors already drive `lifecycleOpacity` smoothly.
-        fade: !widgetLoader._hasLifecycle
-        opacity: {
-            if (!widgetLoader.shown || widgetLoader.status !== Loader.Ready || !widgetLoader.item)
-                return 0;
-            if (widgetLoader._hasLifecycle)
-                return widgetLoader.item.lifecycleOpacity;
-            return (widgetLoader._bornDuringPresetHold && !widgetLoader._plainEntryDone) ? 0 : 1;
+        property real _shownOpacity: widgetLoader.shown ? 1 : 0
+        Behavior on _shownOpacity {
+            animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(widgetLoader)
         }
-        scale: (widgetLoader._isPlainWidget && widgetLoader._bornDuringPresetHold && !widgetLoader._plainEntryDone) ? 0.86 : 1
+        property real _plainOpacity: (widgetLoader._bornDeferred && !widgetLoader._plainEntryDone) ? 0 : 1
+        Behavior on _plainOpacity {
+            enabled: widgetLoader._isPlainWidget && widgetLoader._bornDeferred
+            animation: Appearance.animation.elementMoveEnter.numberAnimation.createObject(widgetLoader)
+        }
+
+        // Disable FadeLoader's outer Behavior: `_shownOpacity` animates `shown`
+        // and `lifecycleOpacity` / `_plainOpacity` animate entry/exit directly.
+        fade: false
+        opacity: {
+            if (widgetLoader.status !== Loader.Ready || !widgetLoader.item)
+                return 0;
+            return widgetLoader._shownOpacity
+                * (widgetLoader._hasLifecycle ? widgetLoader.item.lifecycleOpacity : widgetLoader._plainOpacity);
+        }
+        scale: (widgetLoader._isPlainWidget && widgetLoader._bornDeferred && !widgetLoader._plainEntryDone) ? 0.86 : 1
         Behavior on scale {
-            enabled: widgetLoader._isPlainWidget && widgetLoader._bornDuringPresetHold
+            enabled: widgetLoader._isPlainWidget && widgetLoader._bornDeferred
             animation: Appearance.animation.elementMoveEnter.numberAnimation.createObject(widgetLoader)
         }
         Timer {
             interval: Math.max(16, delegateRoot.staggerDelay)
             repeat: false
             running: widgetLoader._isPlainWidget
-                && widgetLoader._bornDuringPresetHold
+                && widgetLoader._bornDeferred
                 && !widgetLoader._plainEntryDone
+                && delegateRoot.surfaceReady
+                && widgetLoader.shown
                 && !GlobalStates.presetHoldMotion
             onTriggered: widgetLoader._plainEntryDone = true
         }
@@ -235,6 +254,7 @@ Item {
         // source is set by delegateRoot.syncWidgetLoader(); a URL that fails to
         // load leaves the loader empty, like an unknown id did before.
         Component.onCompleted: {
+            widgetLoader._bornDeferred = GlobalStates.presetHoldMotion || !delegateRoot.surfaceReady || !widgetLoader.shown;
             delegateRoot._widgetLoaderReady = true;
             delegateRoot.syncWidgetLoader();
         }
@@ -328,6 +348,16 @@ Item {
             when: widgetLoader.status == Loader.Ready
                 && widgetLoader.item !== null
                 && widgetLoader.item.hasOwnProperty("exiting")
+        }
+
+        Binding {
+            target: widgetLoader.item
+            property: "entryReady"
+            value: delegateRoot.surfaceReady && widgetLoader.shown
+            when: widgetLoader.status == Loader.Ready
+                && delegateRoot.widgetId.startsWith("ext:")
+                && widgetLoader.item !== null
+                && widgetLoader.item.hasOwnProperty("entryReady")
         }
 
         Binding {

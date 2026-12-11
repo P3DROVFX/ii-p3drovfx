@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import qs.modules.ii.background.blur
 
@@ -27,33 +28,53 @@ Item {
     required property real containerScale
     // Handed in by the widgets window: the lock's look on its screen.
     property bool lockLook: false
+    // Window-space alpha mask of the widget canvas and the threshold from
+    // which pixels are left transparent so Hyprland keeps blurring the real
+    // wallpaper behind translucent widgets while bare wallpaper stays on this
+    // surface in step with the cutout.
+    property var maskSource: null
+    property real holeThreshold: 0.02
+    property bool holeMaskActive: false
 
-    DepthPlaneChain {
-        id: chain
+    Item {
+        id: wallpaperVisual
         anchors.fill: parent
-        plane: root.plane
-        overviewController: root.overviewController
-        containerEditMatrix: root.containerEditMatrix
-        containerScale: root.containerScale
-
-        // As WallpaperImage's TransitionImage draws it.
-        Image {
-            anchors.fill: parent
-            source: root.plane ? root.plane.committedWallpaperSource : ""
-            sourceSize: root.plane ? root.plane.stableDecodeSize : Qt.size(-1, -1)
-            fillMode: Image.PreserveAspectCrop
-            mipmap: root.plane ? !root.plane.decodeCapped : true
-            cache: true
-            asynchronous: true
-            smooth: true
-            antialiasing: true
+        layer.enabled: root.holeMaskActive && root.maskSource !== null
+        layer.smooth: true
+        layer.effect: ShaderEffect {
+            property var source
+            property var maskSource: root.maskSource
+            property real holeThreshold: root.holeThreshold
+            fragmentShader: Qt.resolvedUrl("../shaders/depthWallpaperCopyMask.frag.qsb")
         }
-    }
 
-    BarGradientOverlay {
-        sourceItem: chain
-        lockLook: root.lockLook
-        screenWidth: root.width
-        screenHeight: root.height
+        DepthPlaneChain {
+            id: chain
+            anchors.fill: parent
+            plane: root.plane
+            overviewController: root.overviewController
+            containerEditMatrix: root.containerEditMatrix
+            containerScale: root.containerScale
+
+            // As WallpaperImage's TransitionImage draws it.
+            Image {
+                anchors.fill: parent
+                source: root.plane ? root.plane.committedWallpaperSource : ""
+                sourceSize: root.plane ? root.plane.stableDecodeSize : Qt.size(-1, -1)
+                fillMode: Image.PreserveAspectCrop
+                mipmap: root.plane ? !root.plane.decodeCapped : true
+                cache: true
+                asynchronous: true
+                smooth: true
+                antialiasing: true
+            }
+        }
+
+        BarGradientOverlay {
+            sourceItem: chain
+            lockLook: root.lockLook
+            screenWidth: root.width
+            screenHeight: root.height
+        }
     }
 }
