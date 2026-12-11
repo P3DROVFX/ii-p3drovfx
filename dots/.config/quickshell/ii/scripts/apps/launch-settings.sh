@@ -24,15 +24,14 @@ SECTION="${4:-}"
 
 # Find any currently running standalone Settings entry (cached or fallback).
 find_running_entry() {
-    if pgrep -f "$CACHE_ENTRY" >/dev/null 2>&1; then
+    # One /proc scan for both: each pgrep costs 5-10 ms on every Super+S.
+    local running
+    running="$(pgrep -af -- "$CACHE_ENTRY|$FALLBACK_ENTRY" 2>/dev/null)" || return 1
+    if [[ "$running" == *"$CACHE_ENTRY"* ]]; then
         printf '%s\n' "$CACHE_ENTRY"
-        return 0
-    fi
-    if pgrep -f "$FALLBACK_ENTRY" >/dev/null 2>&1; then
+    else
         printf '%s\n' "$FALLBACK_ENTRY"
-        return 0
     fi
-    return 1
 }
 
 if [[ "$ACTION" == "quit" ]]; then

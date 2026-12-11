@@ -176,9 +176,13 @@ Singleton {
             return;
         }
 
+        // One stat for the whole folder. Lines are matched to paths by
+        // position, so a file that vanished meanwhile sends it back to one
+        // stat per file, which prints 0 in its place.
         creationTimesProc.command = [
             "bash", "-c",
-            "for path do stat -c '%W' -- \"$path\" 2>/dev/null || printf '0\\n'; done",
+            "if out=$(stat -c '%W' -- \"$@\" 2>/dev/null); then printf '%s\\n' \"$out\"; "
+                + "else for path do stat -c '%W' -- \"$path\" 2>/dev/null || printf '0\\n'; done; fi",
             "wallpaper-birth-times"
         ].concat(paths);
         creationTimesProc.running = true;
