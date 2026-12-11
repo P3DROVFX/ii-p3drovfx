@@ -1626,7 +1626,10 @@ Item {
                 }
                 introMotion.stop();
                 tile.intro = 0;
-                introDelay.duration = !root.introWave ? 0 : Math.min(700, 30 * (tile.settled.x / root.cellWidth + tile.settled.y / root.cellHeight));
+                // At shell start the same wave runs at 30 % (≤ 210 ms): the folders are
+                // what a login waits for, and the full one held the last back ~0.5 s.
+                const pace = PanelSchedule.bootSettled ? 1 : 0.3;
+                introDelay.duration = !root.introWave ? 0 : pace * Math.min(700, 30 * (tile.settled.x / root.cellWidth + tile.settled.y / root.cellHeight));
                 introMotion.start();
             }
             Component.onCompleted: {
