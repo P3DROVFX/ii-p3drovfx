@@ -225,7 +225,8 @@ Scope {
         }
     }
 
-    function lock() {
+    function lock(source) {
+        GlobalStates.noteLock(source ?? "lock screen");
         if (Config.options.lock.useHyprlock) {
             Quickshell.execDetached(["bash", "-c", "pidof hyprlock || hyprlock"]);
             return;
@@ -259,7 +260,7 @@ Scope {
     function completeSleepLock() {
         sleepLockFailsafeTimer.stop();
         root.sleepLockPending = false;
-        root.lock();
+        root.lock("before sleep (hypridle)");
     }
     Timer {
         id: sleepLockFailsafeTimer
@@ -271,7 +272,7 @@ Scope {
         target: "lock"
 
         function activate(): void {
-            root.lock();
+            root.lock("IPC lock activate (Super+L, a script, KDE Connect run command)");
         }
         function sleep(): void {
             root.lockForSleep();
@@ -290,7 +291,7 @@ Scope {
         description: "Locks the screen"
 
         onPressed: {
-            root.lock();
+            root.lock("global shortcut quickshell:lock (hypridle lock_cmd after loginctl lock-session, or a keybind)");
         }
     }
 
@@ -317,7 +318,7 @@ Scope {
         if (!Config.ready || !Persistent.ready)
             return;
         if (Config.options.lock.launchOnStartup && Persistent.isNewHyprlandInstance) {
-            root.lock();
+            root.lock("launch on startup");
         } else {
             KeyringStorage.fetchKeyringData();
         }

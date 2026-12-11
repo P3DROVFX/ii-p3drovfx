@@ -823,6 +823,7 @@ Singleton {
             // Unlocking stays with the PC's own authentication.
             if (GlobalStates.screenLocked)
                 return "locked";
+            console.info("[IiLink] a phone asked to lock the PC");
             ShellActionRegistry.trigger("lock", "");
             return "";
         case "lockAod":
@@ -831,8 +832,10 @@ Singleton {
                 GlobalStates.oledSaverMonitors = [];
                 return "";
             }
-            if (!GlobalStates.screenLocked)
+            if (!GlobalStates.screenLocked) {
+                console.info("[IiLink] a phone asked to lock the PC (AOD)");
                 ShellActionRegistry.trigger("lock", "");
+            }
             // The lock raises its AOD on the same monitors list once it is up.
             lockAodTimer.restart();
             return "";
