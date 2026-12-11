@@ -769,6 +769,100 @@ Singleton {
         duProc.running = true;
     }
 
+    // ── Recursive folder size (Details) ─────────────────────────────────
+    // Own process, latest request wins: a big walk must never hold up listDir in the
+    // shared queue. Breadth-first under an entry/time budget; `complete: false` means
+    // only the shallow part of the tree was counted (the total is a lower bound).
+    property var _dirSizeCache: ({})
+    property var _pendingDirSize: null
+
+    // A change inside a folder changes the size of it and of every folder above it.
+    onDirectoryMutated: dirPath => {
+        const p = String(dirPath ?? "");
+        const keys = Object.keys(root._dirSizeCache).filter(k => p === k || p.startsWith(k.endsWith("/") ? k : k + "/"));
+        if (keys.length === 0)
+            return;
+        const next = Object.assign({}, root._dirSizeCache);
+        for (const k of keys)
+            delete next[k];
+        root._dirSizeCache = next;
+    }
+
+    function loadDirSize(path: string, cb, force): void {
+        const key = String(path ?? "");
+        if (key.length === 0) {
+            if (cb) cb({ ok: false });
+            return;
+        }
+        const hit = root._dirSizeCache[key];
+        if (!force && hit && (Date.now() - hit.at) < 120000) {
+            if (cb) cb(hit.res);
+            return;
+        }
+        if (dirSizeProc.running && dirSizeProc._req && dirSizeProc._req.path === key && root._pendingDirSize === null) {
+            dirSizeProc._req.cb = cb || null;   // same walk already under way: answer the newest caller
+            return;
+        }
+        const req = { path: key, cb: cb || null, useCpp: root.helperReady };
+        if (dirSizeProc.running) {
+            root._pendingDirSize = req;
+            dirSizeProc.running = false;
+            return;
+        }
+        root._startDirSize(req);
+    }
+
+    function _startDirSize(req): void {
+        root._pendingDirSize = null;
+        dirSizeProc._req = req;
+        const args = ["dirsize", "--path", req.path, "--budget", "250000", "--ms", "1500", "--limit", "16"];
+        dirSizeProc.command = req.useCpp ? [root.helperBinPath].concat(args) : ["python3", root.helperPyPath].concat(args);
+        dirSizeProc.running = true;
+    }
+
+    Process {
+        id: dirSizeProc
+        property var _req: null
+        property string _buf: ""
+        stdout: StdioCollector {
+            onStreamFinished: dirSizeProc._buf = text
+        }
+        onExited: (exitCode, exitStatus) => {
+            const req = dirSizeProc._req;
+            const raw = dirSizeProc._buf.trim();
+            dirSizeProc._buf = "";
+            dirSizeProc._req = null;
+            if (root._pendingDirSize !== null) {
+                root._startDirSize(root._pendingDirSize);
+                return;
+            }
+            if (!req)
+                return;
+            let res = null;
+            try { res = JSON.parse(raw); } catch (e) { res = null; }
+            // A downloaded helper older than `dirsize` answers "Unknown command": use Python.
+            if (req.useCpp && !(res && res.ok && res.total !== undefined) && !(res && res.error === "Not a folder")) {
+                root._startDirSize(Object.assign({}, req, { useCpp: false }));
+                return;
+            }
+            if (!res)
+                res = { ok: false };
+            if (res.ok) {
+                const next = Object.assign({}, root._dirSizeCache);
+                const keys = Object.keys(next);
+                if (keys.length >= 32) {
+                    keys.sort((a, b) => next[a].at - next[b].at);
+                    delete next[keys[0]];
+                }
+                next[req.path] = { at: Date.now(), res: res };
+                root._dirSizeCache = next;
+            }
+            if (req.cb) {
+                try { req.cb(res); } catch (e) { console.warn("[FileManagerService] dirsize callback error:", e); }
+            }
+        }
+    }
+
     function loadDu(path: string, limit: int, cb, force): void {
         const key = String(path ?? "");
         const lim = limit > 0 ? limit : 6;

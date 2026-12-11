@@ -17445,5 +17445,6 @@
   "Cancel transfer": "Cancel transfer",
   "Send to phone": "Send to phone",
   "No phone available": "No phone available",
-  "Sending %1 files to %2": "Sending %1 files to %2"
+  "Sending %1 files to %2": "Sending %1 files to %2",
+  "%1 in this folder (at least)": "%1 in this folder (at least)"
 }

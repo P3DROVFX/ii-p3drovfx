@@ -16767,5 +16767,7 @@
   "Cancel transfer": "Cancelar envio",
   "Send to phone": "Enviar para o celular",
   "No phone available": "Nenhum celular disponível",
-  "Sending %1 files to %2": "Enviando %1 arquivos para %2"
+  "Sending %1 files to %2": "Enviando %1 arquivos para %2",
+  "%1 in this folder (at least)": "%1 nesta pasta (no mínimo)",
+  "%1 in this folder": "%1 nesta pasta"
 }

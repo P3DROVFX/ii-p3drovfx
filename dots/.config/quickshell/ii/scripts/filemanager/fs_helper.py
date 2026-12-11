@@ -1364,6 +1364,78 @@ def cmd_du(args: argparse.Namespace) -> int:
     return emit({"ok": True, "backend": "python", "items": items})
 
 
+def cmd_dirsize(args: argparse.Namespace) -> int:
+    """Recursive folder size, breadth-first under an entry/time budget (see fs_helper.cpp)."""
+    path = expand_path(args.path)
+    try:
+        root_dev = os.stat(path).st_dev
+        if not os.path.isdir(path):
+            raise NotADirectoryError(path)
+    except OSError:
+        return emit({"ok": False, "error": "Not a folder"})
+    budget = max(1, int(args.budget))
+    deadline = time.monotonic() + max(1, int(args.ms)) / 1000.0
+    limit = int(args.limit)
+    children = []  # [name, size, is_dir]
+    level = [(path, -1)]
+    total = files = dirs = seen = depth = 0
+    linked = set()
+    complete = True
+    while level and complete:
+        nxt = []
+        for i, (cur, owner0) in enumerate(level):
+            if seen >= budget or (i % 32 == 0 and time.monotonic() >= deadline):
+                complete = False
+                break
+            try:
+                if os.stat(cur, follow_symlinks=False).st_dev != root_dev:
+                    continue
+                it = os.scandir(cur)
+            except OSError:
+                continue
+            with it:
+                for e in it:
+                    seen += 1
+                    try:
+                        is_dir = e.is_dir(follow_symlinks=False)
+                        is_reg = e.is_file(follow_symlinks=False)
+                        sz = 0
+                        if is_reg:
+                            st = e.stat(follow_symlinks=False)
+                            if st.st_nlink <= 1:
+                                sz = st.st_size
+                            elif st.st_ino not in linked:
+                                linked.add(st.st_ino)
+                                sz = st.st_size
+                    except OSError:
+                        continue
+                    owner = owner0
+                    if owner < 0:
+                        children.append([e.name, sz, is_dir])
+                        owner = len(children) - 1
+                    else:
+                        children[owner][1] += sz
+                    if is_dir:
+                        dirs += 1
+                        nxt.append((e.path, owner))
+                    elif is_reg:
+                        files += 1
+                        total += sz
+        if complete:
+            depth += 1
+        level = nxt
+    children.sort(key=lambda c: c[1], reverse=True)
+    if limit >= 0:
+        children = children[:limit]
+    base = "" if path == "/" else path
+    return emit({
+        "ok": True, "backend": "python", "path": path, "total": total, "files": files, "dirs": dirs,
+        "entries": seen, "depth": depth, "complete": complete,
+        "children": [{"path": f"{base}/{n}", "name": n, "size": sz, "isDir": d, "kind": kind_from_name(n, d)}
+                     for n, sz, d in children],
+    })
+
+
 def cmd_eject(args: argparse.Namespace) -> int:
     mnt = args.mount or ""
     for cmd in (["gio", "mount", "-u", mnt], ["udisksctl", "unmount", "-b", mnt]):
@@ -1776,6 +1848,12 @@ def main() -> int:
     p_wa = sub.add_parser("watch")
     p_wa.add_argument("--path", default=str(Path.home()))
 
+    p_ds = sub.add_parser("dirsize")
+    p_ds.add_argument("--path", default=str(Path.home()))
+    p_ds.add_argument("--budget", default="200000")
+    p_ds.add_argument("--ms", default="1500")
+    p_ds.add_argument("--limit", default="8")
+
     p_du = sub.add_parser("du")
     p_du.add_argument("--path", default=str(Path.home()))
     p_du.add_argument("--limit", default="6")
@@ -1825,6 +1903,7 @@ def main() -> int:
         "complete": cmd_complete,
         "watch": cmd_watch,
         "du": cmd_du,
+        "dirsize": cmd_dirsize,
         "mount-device": cmd_mount_device,
         "eject": cmd_eject,
         "compress": cmd_compress,

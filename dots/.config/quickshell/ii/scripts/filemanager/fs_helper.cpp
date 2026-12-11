@@ -1407,6 +1407,96 @@ static int cmd_du(const std::string &raw_path, int limit) {
     return 0;
 }
 
+// Recursive folder size for the Details panel. Breadth-first, so when the entry or
+// time budget runs out what was counted is the shallow part of the tree (every level
+// above the cut-off is whole); `complete` says whether the walk reached the bottom.
+// Apparent sizes (st_size, like the listing), symlinks not followed, one filesystem.
+static int cmd_dirsize(const std::string &raw_path, long long budget, int ms, int limit) {
+    const std::string path = expand_path(raw_path);
+    struct stat rst {};
+    if (stat(path.c_str(), &rst) != 0 || !S_ISDIR(rst.st_mode)) {
+        std::cout << "{\"ok\":false,\"error\":\"Not a folder\"}\n";
+        return 0;
+    }
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    struct Child { std::string name; long long size; bool is_dir; };
+    std::vector<Child> children;   // direct entries; folders accumulate their subtree
+    struct Node { std::string path; int child; };   // child: index in `children`, -1 = root
+    std::vector<Node> level{{path, -1}};
+    long long total = 0, files = 0, dirs = 0, seen = 0;
+    std::unordered_set<unsigned long long> linked;   // inodes with nlink > 1, counted once (like du)
+    int depth = 0;
+    bool complete = true;
+
+    while (!level.empty() && complete) {
+        std::vector<Node> next;
+        for (size_t li = 0; li < level.size(); ++li) {
+            if (seen >= budget || ((li & 31) == 0 && std::chrono::steady_clock::now() >= deadline)) {
+                complete = false;
+                break;
+            }
+            const Node &node = level[li];
+            int fd = open(node.path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+            if (fd < 0) continue;
+            struct stat dst {};
+            if (fstat(fd, &dst) != 0 || dst.st_dev != rst.st_dev) { close(fd); continue; }
+            DIR *d = fdopendir(fd);
+            if (!d) { close(fd); continue; }
+            struct dirent *ent;
+            while ((ent = readdir(d)) != nullptr) {
+                const char *nm = ent->d_name;
+                if (nm[0] == '.' && (nm[1] == '\0' || (nm[1] == '.' && nm[2] == '\0'))) continue;
+                ++seen;
+                bool is_dir = ent->d_type == DT_DIR;
+                bool is_reg = ent->d_type == DT_REG;
+                long long sz = 0;
+                if (ent->d_type == DT_UNKNOWN || ent->d_type == DT_REG) {
+                    struct stat st {};
+                    if (fstatat(dirfd(d), nm, &st, AT_SYMLINK_NOFOLLOW) != 0) continue;
+                    is_dir = S_ISDIR(st.st_mode);
+                    is_reg = S_ISREG(st.st_mode);
+                    if (is_reg && (st.st_nlink <= 1 || linked.insert(static_cast<unsigned long long>(st.st_ino)).second))
+                        sz = static_cast<long long>(st.st_size);
+                }
+                int owner = node.child;
+                if (owner < 0) {
+                    children.push_back({nm, sz, is_dir});
+                    owner = static_cast<int>(children.size()) - 1;
+                } else {
+                    children[owner].size += sz;
+                }
+                if (is_dir) {
+                    ++dirs;
+                    next.push_back({node.path == "/" ? std::string("/") + nm : node.path + "/" + nm, owner});
+                } else if (is_reg) {
+                    ++files;
+                    total += sz;
+                }
+            }
+            closedir(d);
+        }
+        if (complete) ++depth;
+        level.swap(next);
+    }
+
+    std::sort(children.begin(), children.end(), [](const Child &a, const Child &b) { return a.size > b.size; });
+    if (limit >= 0 && static_cast<int>(children.size()) > limit) children.resize(limit);
+    std::cout << "{\"ok\":true,\"backend\":\"cpp\",\"path\":" << jstr(path)
+              << ",\"total\":" << total << ",\"files\":" << files << ",\"dirs\":" << dirs
+              << ",\"entries\":" << seen << ",\"depth\":" << depth
+              << ",\"complete\":" << (complete ? "true" : "false") << ",\"children\":[";
+    for (size_t i = 0; i < children.size(); ++i) {
+        if (i) std::cout << ",";
+        const std::string full = (path == "/" ? "" : path) + "/" + children[i].name;
+        std::cout << "{\"path\":" << jstr(full) << ",\"name\":" << jstr(children[i].name)
+                  << ",\"size\":" << children[i].size
+                  << ",\"isDir\":" << (children[i].is_dir ? "true" : "false")
+                  << ",\"kind\":" << jstr(kind_from_name(children[i].name, children[i].is_dir)) << "}";
+    }
+    std::cout << "]}\n";
+    return 0;
+}
+
 static std::unordered_map<std::string, std::string> parse_lsblk_line(const std::string &line) {
     std::unordered_map<std::string, std::string> kv;
     size_t i = 0, n = line.size();
@@ -2899,6 +2989,8 @@ int main(int argc, char **argv) {
     if (cmd == "unmount-iso") return cmd_unmount_iso(arg_val("--device", ""));
     if (cmd == "complete") return cmd_complete(arg_val("--prefix", ""));
     if (cmd == "watch") return cmd_watch(arg_val("--path", home_dir()));
+    if (cmd == "dirsize") return cmd_dirsize(arg_val("--path", home_dir()), std::atoll(arg_val("--budget", "200000").c_str()),
+                                             std::atoi(arg_val("--ms", "1500").c_str()), std::atoi(arg_val("--limit", "8").c_str()));
     if (cmd == "du") return cmd_du(arg_val("--path", home_dir()), std::atoi(arg_val("--limit", "6").c_str()));
     if (cmd == "mount-device") return cmd_mount_device(arg_val("--device", ""));
     if (cmd == "eject") return cmd_eject(arg_val("--mount", ""));
