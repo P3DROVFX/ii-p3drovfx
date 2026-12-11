@@ -7429,14 +7429,14 @@ Singleton {
             }
 
             /**
-             * Live draw on the desktop (Super+Alt+D). Only whether it exists and what the
-             * mouse does live out here; the pen's own preferences (pressure, smoothing,
-             * width, palette, workspace slide) are shared with the tablet family under
+             * Live draw preferences (Super+Alt+D on the desktop). Pen preferences
+             * (pressure, smoothing, width, palette, workspace slide) are shared under
              * `tablet.liveDraw`, and every one of them is edited from the drawing toolbar's
              * settings popup.
              */
             property JsonObject liveDraw: JsonObject {
                 property bool enable: true
+                property bool hideInkOnClose: false
                 /// How hard a mouse or a finger stroke is steadied, 0–100. The brush trails
                 /// the pointer on a short string, so the tremble of a hand on a mouse never
                 /// reaches the ink. A pen is never steadied this way: it is precise already.

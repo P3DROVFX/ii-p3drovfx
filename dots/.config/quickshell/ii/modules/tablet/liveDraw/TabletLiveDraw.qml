@@ -16,8 +16,8 @@ import qs.services
  * the workspace it was drawn on and stays there — over the applications, out of their
  * way — until it is rubbed out or saved into Notes.
  *
- * One surface per screen, loaded only while there is a reason: drawing mode, or ink on a
- * sheet somewhere. An always-mapped Overlay layer per monitor is a surface the
+ * One surface per screen, loaded only while drawing mode is on or ink is eligible for
+ * display. An always-mapped Overlay layer per monitor is a surface the
  * compositor composites forever for nothing.
  */
 Scope {
@@ -38,7 +38,9 @@ Scope {
 
         function stop(): string {
             LiveDraw.close();
-            return "Toolbar closed. Anything drawn stays on its workspace.";
+            return LiveDraw.hideInkOnClose
+                ? "Closed. Drawings are hidden until Live Draw reopens."
+                : "Toolbar closed. Anything drawn stays on its workspace.";
         }
 
         function toggle(): string {
@@ -71,7 +73,7 @@ Scope {
 
             Loader {
                 active: root.enabled
-                    && (LiveDraw.trayOpen || LiveDraw.screenHasInk(screenScope.modelData.name))
+                    && (LiveDraw.trayOpen || (LiveDraw.inkVisible && LiveDraw.screenHasInk(screenScope.modelData.name)))
 
                 sourceComponent: TabletLiveDrawWindow {
                     screen: screenScope.modelData

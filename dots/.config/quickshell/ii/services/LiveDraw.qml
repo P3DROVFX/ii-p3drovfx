@@ -102,10 +102,11 @@ Singleton {
      * Whether the toolbar is on screen.
      *
      * Separate from `drawing`, because "put the pen down" and "put everything away" are
-     * different requests and were previously the same button. Closing the tray leaves the
-     * ink exactly where it is: losing work must never be a side effect of tidying up.
+     * different requests. Closing the tray preserves all sheets.
      */
     property alias trayOpen: keptSheets.trayOpen
+    readonly property bool hideInkOnClose: Config.options?.liveDraw?.hideInkOnClose ?? false
+    readonly property bool inkVisible: root.trayOpen || !root.hideInkOnClose
 
     /**
      * Whether live draw exists at all in the running family. Off, every launcher hides
@@ -156,13 +157,14 @@ Singleton {
     /// a recording as possible.
     property alias trayCollapsed: keptSheets.trayCollapsed
 
-    /// Leave live draw entirely. The ink stays on its workspace until it is rubbed out;
-    /// the board, the spotlight and the zoom go, since they cover the screen.
+    /// Leave live draw entirely. The sheets stay in memory while the board, spotlight,
+    /// and zoom are dismissed.
     function close() {
         root.drawing = false;
         root.trayOpen = false;
         root.trayHidden = false;
-        root.board = "";
+        if (!root.hideInkOnClose)
+            root.board = "";
         root.spotlight = false;
         root.zoom = false;
     }
@@ -195,7 +197,7 @@ Singleton {
      * on again brings the board's drawing back.
      */
     property alias board: keptSheets.board
-    readonly property bool boardOn: root.board.length > 0
+    readonly property bool boardOn: root.trayOpen && root.board.length > 0
     readonly property string boardPattern: Config.options?.liveDraw?.boardPattern ?? "grid"
     readonly property color boardColor: root.board === "dark"
         ? (Config.options?.liveDraw?.boardDark ?? "#1f2124")
@@ -205,9 +207,10 @@ Singleton {
     /// is already up turns it off, unless `exact` says to just make sure it is up.
     function setBoard(tone, exact) {
         const next = tone === "light" || tone === "dark" ? tone : "";
+        const togglingOff = exact !== true && root.boardOn && root.board === next;
         if (next.length > 0 && !root.trayOpen)
             root.open();
-        root.board = exact !== true && root.board === next ? "" : next;
+        root.board = togglingOff ? "" : next;
         if (root.boardOn) {
             root.drawing = true;
             root.ensureTools();
