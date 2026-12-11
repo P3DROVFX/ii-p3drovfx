@@ -165,6 +165,9 @@ Scope {
         extraCondition: Config.options.dock.enable
         panelUrl: Qt.resolvedUrl("../modules/ii/dock/Dock.qml")
         priority: 1
+        // Same reason as the desktop icons above: ~80 ms to build at once, ~750 ms
+        // incubated among the other panels, which left it the last thing to appear.
+        asyncLoad: false
     }
     PanelUrlLoader {
         panelUrl: Qt.resolvedUrl("../modules/ii/lock/Lock.qml")
