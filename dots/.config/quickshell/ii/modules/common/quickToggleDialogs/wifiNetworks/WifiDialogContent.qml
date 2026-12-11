@@ -127,6 +127,10 @@ StyledFlickable {
             Layout.bottomMargin: 12
         }
 
+        HotspotSection {
+            Layout.bottomMargin: 10
+        }
+
         WiredConnectionSection {
             Layout.bottomMargin: 10
             wiredConnected: root.wiredOnline

@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Networking as QNet
+import qs.services
 import "network/NmcliDeviceStatus.js" as Nmcli
 
 /**
@@ -30,7 +31,8 @@ Singleton {
     // singleton reads this one back, and the two would otherwise define each
     // other.
     readonly property var backendDevices: QNet.Networking.devices?.values ?? []
-    readonly property bool backendHasWifi: root.backendDevices.some(d => d.type === QNet.DeviceType.Wifi)
+    readonly property bool backendHasWifi: root.backendDevices.some(d => d.type === QNet.DeviceType.Wifi
+        && d.name !== NetworkCommands.hotspotInterface)
     readonly property bool backendHasWired: root.backendDevices.some(d => d.type === QNet.DeviceType.Wired)
 
     /**
@@ -108,7 +110,7 @@ Singleton {
         root.radioHardwareEnabled = radio.hardwareEnabled;
 
         const devices = Nmcli.parseDevices(blocks[1] ?? "");
-        const wifi = Nmcli.pickDevice(devices, "wifi");
+        const wifi = Nmcli.pickDevice(devices.filter(device => device.device !== NetworkCommands.hotspotInterface), "wifi");
         root.hasWifiDevice = wifi !== null;
         root.wifiInterface = wifi?.device ?? "";
         root.wifiMac = wifi?.mac ?? "";

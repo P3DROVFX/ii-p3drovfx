@@ -174,7 +174,7 @@ RippleButton { // Right sidebar button
                     visible: iconDriver.shownNetworkKind === "hotspot"
                     iconSize: rightSidebarButton.iconPixelSize
                     color: rightSidebarButton.colText
-                    active: NetworkState.accessPointMode
+                    active: Hotspot.running
                 }
 
                 WifiIcon {
