@@ -117,10 +117,16 @@ Item {
         return Qt.point(snap(card.x + root.shelfPad + (k % cols) * colW + (colW - root.cellWidth) / 2),
             snap(card.y + root.shelfPad + root.bandOf(title) + Math.floor(k / cols) * (root.cellHeight + root.sectionRowGap)));
     }
-    // A section's members in reading order of where they are (or, for the
-    // `landed` ones, where they were dropped), so a layout keeps the order
-    // and a drop ranks the tile where it landed.
-    function orderedMembers(list, landed) {
+    // A section's members in its saved order (`section.items`), so a layout
+    // never depends on where the tiles happen to be. A drop ranks the tiles
+    // by reading order of where they are (the `landed` ones: where they were
+    // dropped), and so does a section from before the list kept the order.
+    function orderedMembers(section, list, landed) {
+        if (section?.ordered && !list.some(e => landed[e.id] !== undefined)) {
+            const keys = Array.from(section.items ?? []).map(String);
+            const rank = e => keys.findIndex(k => k === e.name || k === e.path || k === e.fileName);
+            return list.slice().sort((a, b) => rank(a) - rank(b));
+        }
         const pos = e => landed[e.id] ?? root.positionAt(e.x, e.y);
         const stayed = list.filter(e => landed[e.id] === undefined);
         const top = Math.min(...(stayed.length > 0 ? stayed : list).map(e => pos(e).y));
@@ -180,7 +186,7 @@ Item {
             Math.max(rect.height, root.cardHeightFor(list.length, rect.width, title)));
         root.cardPreview = { "index": index, "rect": card };
         const slots = {};
-        root.orderedMembers(list, {}).forEach((e, k) => slots[e.id] = root.slotIn(card, title, k));
+        root.orderedMembers(g, list, {}).forEach((e, k) => slots[e.id] = root.slotIn(card, title, k));
         root.sectionPreview = slots;
     }
     function commitCard() {
@@ -283,6 +289,8 @@ Item {
                 s.width = Number(g.width);
                 s.height = Number(g.height);
             }
+            if (g?.ordered)
+                s.ordered = true;
             return s;
         });
     }
@@ -389,7 +397,13 @@ Item {
             if (!low || s.y + s.height > low.bottom)
                 low = { "x": low ? low.x : s.x, "bottom": s.y + s.height };
             const card = Qt.rect(s.x, s.y, s.width, s.height);
-            root.orderedMembers(list, landed).forEach((e, k) => {
+            const ordered = root.orderedMembers(s, list, landed);
+            // The order is saved as the list itself; names not on the desktop
+            // right now keep their place at the end.
+            const placed = ordered.map(e => s.items.find(k => k === e.name || k === e.path || k === e.fileName));
+            s.items = placed.concat(s.items.filter(k => !placed.includes(k)));
+            s.ordered = true;
+            ordered.forEach((e, k) => {
                 const p = root.slotIn(card, s.title, k);
                 moves.push({ "id": e.id, "x": p.x, "y": p.y });
             });
@@ -416,10 +430,22 @@ Item {
     readonly property string sectionSignature: JSON.stringify(root.sectionsCopy()) + "|"
         + root.items.filter(e => root.sectionIndexOf(e) >= 0).map(e => e.id).sort().join(",")
     onSectionSignatureChanged: sectionReflowTimer.restart()
+    // Hidden under a fullscreen window the layer has no size yet: positionAt
+    // would clamp every tile onto one point. A reflow due meanwhile waits
+    // for the size instead of polling for it.
+    readonly property bool sized: root.width >= root.cellWidth && root.height >= root.cellHeight
+    property bool reflowDue: false
+    onSizedChanged: {
+        if (root.sized && root.reflowDue)
+            sectionReflowTimer.restart();
+    }
     Timer {
         id: sectionReflowTimer
         interval: 250
         onTriggered: {
+            root.reflowDue = !root.sized;
+            if (root.reflowDue)
+                return;
             const busy = root.dragId !== "" || root.cardPreview !== null;
             if (busy || root.items.length === 0 || root.groups.length === 0) {
                 if (busy)
