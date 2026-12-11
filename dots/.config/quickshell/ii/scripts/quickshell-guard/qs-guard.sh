@@ -39,6 +39,14 @@ cd "$HOME" 2>/dev/null || cd /
 # The allocator setting every other shell start uses (see hyprland/execs.lua).
 export MALLOC_CONF="${MALLOC_CONF:-narenas:1}"
 
+# One-shot boot trace: `touch ~/.cache/ii-boot-trace/enable`, then log in. The flag
+# is consumed here, so only the next start is traced (scripts/startup/boot-trace.py).
+trace_flag="${XDG_CACHE_HOME:-$HOME/.cache}/ii-boot-trace/enable"
+if [[ -e "$trace_flag" ]] && rm -f "$trace_flag"; then
+    export II_BOOT_TRACE=1
+    setsid -f python3 -I "$(dirname "$(readlink -f "$0")")/../startup/boot-trace.py" 20 >/dev/null 2>&1 </dev/null
+fi
+
 config="${XDG_CONFIG_HOME:-$HOME/.config}/illogical-impulse/config.json"
 
 have() { command -v "$1" >/dev/null 2>&1; }
@@ -243,6 +251,10 @@ trap '((child > 0)) && kill -TERM "$child" 2>/dev/null; exit 0' TERM INT HUP
 early=0
 crashes=()
 display_check=socket
+# Read ahead the pages the last session touched (scripts/startup/preload.py): at
+# login the bar otherwise waits on them one page fault at a time. Asynchronous.
+preload="$(dirname "$(readlink -f "$0")")/../startup/preload.py"
+[[ -r "$preload" ]] && have python3 && python3 -I "$preload" warm >/dev/null 2>&1 </dev/null &
 while :; do
     wayland_alive "$display_check" || exit 0
     display_check=full
@@ -268,6 +280,9 @@ while :; do
     if [[ "$up" == true && -z "${patches_checked:-}" ]]; then
         patches_checked=1
         offer_patch_rebuild </dev/null &
+        # Once startup has settled, refresh the list the next login reads ahead.
+        [[ -r "$preload" ]] && have python3 &&
+            (sleep 20 && kill -0 "$child" 2>/dev/null && python3 -I "$preload" record "$child") >/dev/null 2>&1 </dev/null &
     fi
 
     wait "$child"
