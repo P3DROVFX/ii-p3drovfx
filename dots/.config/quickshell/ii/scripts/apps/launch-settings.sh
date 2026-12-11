@@ -57,12 +57,17 @@ if [[ "$ACTION" == "open" ]]; then
     fi
 fi
 
-# Refresh cache if missing or if settings.qml / GlobalStates.qml is newer than .stamp.
+# Refresh cache if missing, schema version changed, or core files are newer than .stamp.
 STAMP_FILE="$CACHE_DIR/.stamp"
+VERSION_FILE="$CACHE_DIR/.version"
+EXPECTED_CACHE_VERSION="2"
 ENTRY="$FALLBACK_ENTRY"
-if [[ -f "$CACHE_ENTRY" && -f "$STAMP_FILE" \
+if [[ -f "$CACHE_ENTRY" && -f "$STAMP_FILE" && -f "$VERSION_FILE" \
+      && "$(<"$VERSION_FILE")" == "$EXPECTED_CACHE_VERSION" \
       && ! "$SRC_APP_DIR/settings.qml" -nt "$STAMP_FILE" \
-      && ! "$SRC_APP_DIR/GlobalStates.qml" -nt "$STAMP_FILE" ]]; then
+      && ! "$SRC_APP_DIR/SettingsSession.qml" -nt "$STAMP_FILE" \
+      && ! "$SRC_APP_DIR/GlobalStates.qml" -nt "$STAMP_FILE" \
+      && ! "$SCRIPT_DIR/ensure-settings-qml-cache.py" -nt "$STAMP_FILE" ]]; then
     ENTRY="$CACHE_ENTRY"
 else
     if BUILT="$(python3 "$SCRIPT_DIR/ensure-settings-qml-cache.py" "$SRC_APP_DIR" "$CACHE_DIR" 2>/dev/null)" && [[ -f "$BUILT" ]]; then

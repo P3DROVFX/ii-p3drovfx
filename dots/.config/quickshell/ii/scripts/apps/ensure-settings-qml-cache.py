@@ -14,11 +14,16 @@ import sys
 import tempfile
 from pathlib import Path
 
+CACHE_VERSION = "2"
 TYPE_FILE = re.compile(r"[A-Z][A-Za-z0-9_]*\.qml\Z")
 MODULE_PART = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 SINGLETON = re.compile(r"^\s*pragma\s+Singleton\b", re.M)
 INTERNAL = re.compile(r"^\s*//@\s+pragma\s+Internal\s*$", re.M)
 MODULE = re.compile(r"^\s*module\s+(\S+)", re.M)
+MANAGED_ENV_PRAGMA = re.compile(
+    r"^\s*//@\s+pragma\s+Env\s+(?:QML2_IMPORT_PATH|QS_NO_FILE_VFS|II_SETTINGS_SESSION_URL)=.*\n?",
+    re.M,
+)
 MODULE_TREES = {"modules", "services"}
 RUNTIME_LINKS = (
     "assets",
@@ -34,16 +39,18 @@ RUNTIME_LINKS = (
 
 def compute_fingerprint(src: Path) -> str:
     h = hashlib.sha256()
+    h.update(f"v{CACHE_VERSION}\0".encode())
     h.update(str(src.resolve()).encode())
     h.update(b"\0")
-    settings_qml = src / "settings.qml"
-    if settings_qml.exists():
-        st = settings_qml.stat()
-        h.update(f"settings.qml:{st.st_mtime_ns}:{st.st_size}\n".encode())
-    gs_qml = src / "GlobalStates.qml"
-    if gs_qml.exists():
-        st = gs_qml.stat()
-        h.update(f"GlobalStates.qml:{st.st_mtime_ns}:{st.st_size}\n".encode())
+    for name in ("settings.qml", "SettingsSession.qml", "GlobalStates.qml"):
+        p = src / name
+        if p.exists():
+            st = p.stat()
+            h.update(f"{name}:{st.st_mtime_ns}:{st.st_size}\n".encode())
+    self_path = Path(__file__).resolve()
+    if self_path.exists():
+        st = self_path.stat()
+        h.update(f"builder:{st.st_mtime_ns}:{st.st_size}\n".encode())
     for tree_name in sorted(MODULE_TREES):
         tree = (src / tree_name).resolve()
         if not tree.is_dir():
@@ -112,7 +119,12 @@ def build_cache(src: Path, cache_dir: Path) -> Path:
 
     inherited_raw = os.environ.get("QML2_IMPORT_PATH", "")
     qml_root_final = cache_dir / "qml"
-    inherited_parts = [p for p in inherited_raw.split(":") if p and p != str(qml_root_final)]
+    # Never inherit the shell's own local-qml tree (.ii-qml), which provides
+    # the shell's GlobalStates and would shadow apps/settingsApp/GlobalStates.qml.
+    inherited_parts = [
+        p for p in inherited_raw.split(":")
+        if p and p != str(qml_root_final) and Path(p).name != ".ii-qml"
+    ]
     import_paths = ":".join((str(qml_root_final), *inherited_parts))
 
     stage = Path(tempfile.mkdtemp(prefix=".ii-settings-qml-", dir=cache_dir.parent))
@@ -131,7 +143,10 @@ def build_cache(src: Path, cache_dir: Path) -> Path:
 
         # settings.qml imports nothing from the module tree, so a copy of it
         # runs from runtime/ and is told where the session lives.
-        boot = (src / "settings.qml").read_text(encoding="utf-8")
+        # Strip any QML2_IMPORT_PATH pragma injected by build-local-qml.py into
+        # apps/settingsApp/settings.qml, otherwise it would appear *after* ours
+        # and overwrite QML2_IMPORT_PATH with an empty string.
+        boot = MANAGED_ENV_PRAGMA.sub("", (src / "settings.qml").read_text(encoding="utf-8"))
         session_url = (qml_root_final / "qs" / "SettingsSession.qml").as_uri()
         (runtime / "settings.qml").write_text(
             f"""//@ pragma Env QML2_IMPORT_PATH={import_paths}
@@ -142,6 +157,7 @@ def build_cache(src: Path, cache_dir: Path) -> Path:
             encoding="utf-8",
         )
         (stage / ".stamp").write_text(fp + "\n", encoding="utf-8")
+        (stage / ".version").write_text(CACHE_VERSION + "\n", encoding="utf-8")
 
         old_dir = None
         if cache_dir.exists():
