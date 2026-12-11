@@ -16769,5 +16769,10 @@
   "No phone available": "Nenhum celular disponível",
   "Sending %1 files to %2": "Enviando %1 arquivos para %2",
   "%1 in this folder (at least)": "%1 nesta pasta (no mínimo)",
-  "%1 in this folder": "%1 nesta pasta"
+  "%1 in this folder": "%1 nesta pasta",
+  "Nothing pending": "Nada pendente",
+  "Nothing to do": "Nada para fazer",
+  "No reminders": "Nenhum lembrete",
+  "note": "nota",
+  "No timer": "Nenhum timer"
 }
