@@ -35,10 +35,12 @@ hl.on("hyprland.start", function()
 
 
     -- Audio (wait for Quickshell's tray watcher so EasyEffects registers its tray icon successfully).
+    -- Then 10 s more: the Flatpak reads ~340 MB off a cold disk, and at login that
+    -- starved the shell while it built its screen corners and desktop widgets.
     -- Which build runs follows Settings > Overlays (easyEffects.preferFlatpak), as in
     -- services/EasyEffects.qml: the Flatpak when asked for or when it is the only one.
     hl.exec_cmd(
-        "until busctl --user status org.kde.StatusNotifierWatcher >/dev/null 2>&1; do sleep 0.2; done; "
+        "until busctl --user status org.kde.StatusNotifierWatcher >/dev/null 2>&1; do sleep 0.2; done; sleep 10; "
         .. "pf=$(jq -r '.easyEffects.preferFlatpak // false' ~/.config/illogical-impulse/config.json 2>/dev/null); "
         .. "if flatpak info com.github.wwmm.easyeffects >/dev/null 2>&1 && { [ \"$pf\" = true ] || ! command -v easyeffects >/dev/null 2>&1; }; "
         .. "then flatpak run --env=TMPDIR=$XDG_RUNTIME_DIR/app/com.github.wwmm.easyeffects com.github.wwmm.easyeffects --hide-window --service-mode; "
