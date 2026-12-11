@@ -53,6 +53,7 @@ Item {
     property int builtGroups: 0
     readonly property bool built: groupRepeater.count === sidebarRoot.groups.length
         && sidebarRoot.builtGroups >= sidebarRoot.groups.length
+    readonly property bool atTop: pagesScrollView.atYBeginning
 
     // ── Geometry ───────────────────────────────────────────────────────────
     property real sidebarPadding: 10

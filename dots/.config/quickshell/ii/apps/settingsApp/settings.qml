@@ -86,15 +86,25 @@ ShellRoot {
         // is built (~400 ms). Not when the window would open on something else
         // or look different: another page, another size, another palette.
         Image {
+            id: snapshot
             readonly property var shot: window.placeholder.snapshot
             readonly property bool matches: !window.deepLinked && !!shot
                 && shot.width === window.width && shot.height === window.height
                 && shot.colors === window.colorsDigest
             anchors.fill: parent
-            visible: !window.contentShown && status === Image.Ready
+            // Above the real page, and kept a moment after it is built: its wallpaper
+            // preview and swatches load asynchronously and were blank for ~125 ms.
+            z: 1
+            visible: opacity > 0 && status === Image.Ready
             source: matches ? `file://${window.snapshotPath}` : ""
             asynchronous: true
             cache: false
+
+            SequentialAnimation {
+                running: window.contentShown
+                PauseAnimation { duration: 200 }
+                NumberAnimation { target: snapshot; property: "opacity"; to: 0; duration: 120 }
+            }
         }
     }
 

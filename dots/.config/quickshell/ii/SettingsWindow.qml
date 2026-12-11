@@ -715,7 +715,7 @@ Item {
         interval: 1500
         onTriggered: {
             const page = pageLoader.item;
-            if (root.currentPage !== 0 || !root.hostWindow.visible || !page
+            if (root.currentPage !== 0 || !root.hostWindow.visible || !page || !sidebarV2.atTop
                     || (page.contentY ?? 0) !== 0 || String(page.activeSubPage ?? "") !== "")
                 return;
             const snapshot = {
