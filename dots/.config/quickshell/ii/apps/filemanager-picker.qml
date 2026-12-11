@@ -60,6 +60,10 @@ ApplicationWindow {
     }
     property bool showHidden: false
     property string viewMode: "grid"        // "grid" | "list"
+    property string sortKey: "name"         // "name" | "date" | "size" | "type"
+    property int sortDir: 1                 // 1 = ascending, -1 = descending
+    property bool sortMenuOpen: false
+    property var fmState: null              // the file manager's filemanager.json (places, pins, defaults)
     property int tileSize: 152
     property string searchQuery: ""
     property bool editingPath: false
@@ -134,6 +138,26 @@ ApplicationWindow {
         return "application/octet-stream";
     }
 
+    // The backend expands every filter (MIME types included, via shared-mime-info) into
+    // lowercase globs. "*.ext" globs go into a lookup table, the rest into regexes.
+    readonly property var activeMatcher: {
+        const filt = root.activeFilterObj;
+        if (!filt || filt.match_all || !Array.isArray(filt.match_globs))
+            return null;
+        const exts = {};
+        const regexes = [];
+        for (let i = 0; i < filt.match_globs.length; i++) {
+            const g = String(filt.match_globs[i] ?? "");
+            if (/^\*\.[^*?\[\]]+$/.test(g)) {
+                exts[g.slice(1)] = true;
+            } else {
+                const re = root._globToRegex(g);
+                if (re) regexes.push(re);
+            }
+        }
+        return { exts: exts, regexes: regexes, mimes: Array.isArray(filt.match_mimes) ? filt.match_mimes : [] };
+    }
+
     function matchesPortalFilter(item): bool {
         if (!item) return false;
         const isDir = !!(item.isDir || item.kind === "folder");
@@ -143,9 +167,29 @@ ApplicationWindow {
         if (root.directoryMode)
             return false;
         const filt = root.activeFilterObj;
-        if (!filt || !Array.isArray(filt.patterns) || filt.patterns.length === 0)
+        if (!filt || filt.match_all || !Array.isArray(filt.patterns) || filt.patterns.length === 0)
             return true;
         const name = String(item.name ?? "");
+        const m = root.activeMatcher;
+        if (m) {
+            const lower = name.toLowerCase();
+            for (let i = lower.indexOf("."); i >= 0; i = lower.indexOf(".", i + 1)) {
+                if (m.exts[lower.slice(i)])
+                    return true;
+            }
+            for (let i = 0; i < m.regexes.length; i++) {
+                if (m.regexes[i].test(name))
+                    return true;
+            }
+            // Last resort: the file's coarse kind against a MIME family (image/* etc.)
+            const guess = root._guessMime(item);
+            for (let i = 0; i < m.mimes.length; i++) {
+                const mm = String(m.mimes[i]);
+                if (mm === guess || (mm.endsWith("/*") && guess.startsWith(mm.slice(0, -1))))
+                    return true;
+            }
+            return false;
+        }
         const mime = root._guessMime(item);
         for (let i = 0; i < filt.patterns.length; i++) {
             const p = filt.patterns[i];
@@ -180,11 +224,23 @@ ApplicationWindow {
                 continue;
             out.push(it);
         }
+        // Same ordering as the file manager's FolderView.
+        const sk = root.sortKey;
+        const sd = root.sortDir;
         out.sort((a, b) => {
             const aDir = !!(a.isDir || a.kind === "folder");
             const bDir = !!(b.isDir || b.kind === "folder");
-            if (aDir !== bDir) return aDir ? -1 : 1;
-            return String(a.name ?? "").localeCompare(String(b.name ?? ""), undefined, { numeric: true, sensitivity: "base" });
+            if (sk !== "date" && aDir !== bDir) return aDir ? -1 : 1;
+            let r = 0;
+            if (sk === "date")
+                r = Number(b.mtime ?? 0) - Number(a.mtime ?? 0);
+            else if (sk === "size")
+                r = Number(b.size ?? 0) - Number(a.size ?? 0);
+            else if (sk === "type")
+                r = String(a.kind ?? "").localeCompare(String(b.kind ?? ""));
+            if (r === 0)
+                r = String(a.name ?? "").localeCompare(String(b.name ?? ""), undefined, { numeric: true, sensitivity: "base" });
+            return r * sd;
         });
         return out;
     }
@@ -257,15 +313,66 @@ ApplicationWindow {
         return Translation.tr("Open");
     }
 
-    readonly property var placesList: [
-        { label: Translation.tr("Home"),      icon: "home",        path: FileUtils.trimFileProtocol(Directories.home) || "/home" },
-        { label: Translation.tr("Desktop"),   icon: "desktop_windows", path: (FileUtils.trimFileProtocol(Directories.home) || "/home") + "/Desktop" },
-        { label: Translation.tr("Documents"), icon: "description", path: FileUtils.trimFileProtocol(Directories.documents) || ((FileUtils.trimFileProtocol(Directories.home) || "/home") + "/Documents") },
-        { label: Translation.tr("Downloads"), icon: "download",    path: FileUtils.trimFileProtocol(Directories.downloads) || ((FileUtils.trimFileProtocol(Directories.home) || "/home") + "/Downloads") },
-        { label: Translation.tr("Pictures"),  icon: "image",       path: FileUtils.trimFileProtocol(Directories.pictures) || ((FileUtils.trimFileProtocol(Directories.home) || "/home") + "/Pictures") },
-        { label: Translation.tr("Music"),     icon: "music_note",  path: FileUtils.trimFileProtocol(Directories.music) || ((FileUtils.trimFileProtocol(Directories.home) || "/home") + "/Music") },
-        { label: Translation.tr("Videos"),    icon: "movie",       path: FileUtils.trimFileProtocol(Directories.videos) || ((FileUtils.trimFileProtocol(Directories.home) || "/home") + "/Videos") }
-    ]
+    // Places like the file manager's sidebar: the built-in folders plus the user's pins
+    // (pinnedFolders and group pins), in the user's order, minus rows they hid; then
+    // starred folders.
+    readonly property var placesList: {
+        const home = root.homePath;
+        const dirOr = (d, fb) => FileUtils.trimFileProtocol(d) || (home + "/" + fb);
+        const base = [
+            { key: "home-dir",  label: Translation.tr("Home"),      icon: "home",            path: home },
+            { key: "desktop",   label: Translation.tr("Desktop"),   icon: "desktop_windows", path: home + "/Desktop" },
+            { key: "documents", label: Translation.tr("Documents"), icon: "description",     path: dirOr(Directories.documents, "Documents") },
+            { key: "downloads", label: Translation.tr("Downloads"), icon: "download",        path: dirOr(Directories.downloads, "Downloads") },
+            { key: "pictures",  label: Translation.tr("Pictures"),  icon: "image",           path: dirOr(Directories.pictures, "Pictures") },
+            { key: "music",     label: Translation.tr("Music"),     icon: "music_note",      path: dirOr(Directories.music, "Music") },
+            { key: "videos",    label: Translation.tr("Videos"),    icon: "movie",           path: dirOr(Directories.videos, "Videos") },
+            { key: "projects",  label: Translation.tr("Projects"),  icon: "code_blocks",     path: home + "/Projects" }
+        ];
+        const st = root.fmState ?? {};
+        const icons = st.folderIcons ?? {};
+        const groups = Array.isArray(st.sidebarGroups) ? st.sidebarGroups : [];
+        const placesGroup = groups.find(g => g && g.id === "places") ?? null;
+        const seen = {};
+        const rows = [];
+        const add = (key, label, icon, path) => {
+            const p = String(path ?? "");
+            if (!p || seen[p]) return;
+            seen[p] = true;
+            const custom = String(icons[p]?.icon ?? "");
+            rows.push({ key: key, label: label, icon: custom.length > 0 ? custom : icon, path: p });
+        };
+        const baseName = p => { const parts = String(p).split("/").filter(Boolean); return parts.length > 0 ? parts[parts.length - 1] : "/"; };
+
+        const candidates = base.slice();
+        const pins = (Array.isArray(st.pinnedFolders) ? st.pinnedFolders : [])
+            .concat(placesGroup && Array.isArray(placesGroup.pins) ? placesGroup.pins : []);
+        for (let i = 0; i < pins.length; i++) {
+            const p = String(pins[i] ?? "");
+            if (p) candidates.push({ key: "pin:" + p, label: baseName(p), icon: "push_pin", path: p });
+        }
+        const hidden = placesGroup && Array.isArray(placesGroup.hiddenRows) ? placesGroup.hiddenRows : [];
+        const order = placesGroup && Array.isArray(placesGroup.order) ? placesGroup.order : [];
+        const visible = candidates.filter(r => hidden.indexOf(r.key) < 0);
+        const rank = r => { const i = order.indexOf(r.key); return i < 0 ? 1e6 : i; };
+        visible.map((r, i) => ({ r: r, i: i }))
+            .sort((a, b) => (rank(a.r) - rank(b.r)) || (a.i - b.i))
+            .forEach(x => add(x.r.key, x.r.label, x.r.icon, x.r.path));
+
+        // Pins in the user's custom sidebar groups
+        for (let g = 0; g < groups.length; g++) {
+            const grp = groups[g];
+            if (!grp || grp.id === "places" || !Array.isArray(grp.pins)) continue;
+            for (let i = 0; i < grp.pins.length; i++) {
+                const p = String(grp.pins[i] ?? "");
+                if (p) add("pin:" + p, baseName(p), "push_pin", p);
+            }
+        }
+        return rows;
+    }
+
+    // Starred folders (files can't be navigated to, so the list is filtered by the helper)
+    property var starredFolders: []
 
     readonly property var breadcrumbSegments: {
         const p = root.currentDir || "/";
@@ -555,6 +662,51 @@ ApplicationWindow {
         onLoadFailed: root.reloadDir()
     }
 
+    FileView {
+        id: fmStateView
+        path: `${Directories.appsState}/filemanager.json`
+        blockLoading: true
+        printErrors: false
+        onLoaded: {
+            let st = null;
+            try {
+                st = JSON.parse(text());
+            } catch (e) {}
+            if (!st || typeof st !== "object")
+                return;
+            root.fmState = st;
+            if (["name", "date", "size", "type"].indexOf(st.defaultSort) >= 0)
+                root.sortKey = st.defaultSort;
+            if (st.defaultSortDir === 1 || st.defaultSortDir === -1)
+                root.sortDir = st.defaultSortDir;
+            if (st.defaultView === "grid" || st.defaultView === "list")
+                root.viewMode = st.defaultView;
+            const starred = Array.isArray(st.starredPaths) ? st.starredPaths.map(p => String(p ?? "")).filter(Boolean) : [];
+            if (starred.length > 0) {
+                starredDirsProc.command = ["sh", "-c", 'for p; do [ -d "$p" ] && printf "%s\\n" "$p"; done', "sh"].concat(starred);
+                starredDirsProc.running = true;
+            }
+        }
+    }
+
+    Process {
+        id: starredDirsProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const known = {};
+                root.placesList.forEach(r => { known[r.path] = true; });
+                const out = [];
+                text.split("\n").filter(Boolean).forEach(p => {
+                    if (known[p]) return;
+                    known[p] = true;
+                    const parts = p.split("/").filter(Boolean);
+                    out.push({ key: "star:" + p, label: parts.length > 0 ? parts[parts.length - 1] : "/", icon: "star", path: p });
+                });
+                root.starredFolders = out;
+            }
+        }
+    }
+
     Component.onCompleted: {
         FileManagerService.loadRoots(null);
         if (root.requestFilePath.length === 0)
@@ -716,7 +868,7 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                     collapsed: root.width < 840
                                     currentLoc: root.currentDir
-                                    rows: root.placesList.map(p => ({
+                                    rows: root.placesList.concat(root.starredFolders).map(p => ({
                                         key: p.path,
                                         loc: p.path,
                                         label: p.label,
@@ -983,22 +1135,86 @@ ApplicationWindow {
                                 }
                             }
 
-                            // Grid / List toggle
-                            RippleButton {
-                                implicitWidth: 38
-                                implicitHeight: 38
-                                buttonRadius: 19
-                                padding: 0
-                                colBackground: FileManagerStyle.colSurfaceHigh
-                                colBackgroundHover: FileManagerStyle.colSurfaceHighest
-                                onClicked: root.viewMode = (root.viewMode === "grid" ? "list" : "grid")
-                                StyledToolTip { text: root.viewMode === "grid" ? Translation.tr("Switch to list view") : Translation.tr("Switch to grid view") }
-                                contentItem: MaterialSymbol {
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                    text: root.viewMode === "grid" ? "view_list" : "grid_view"
-                                    iconSize: 19
-                                    color: FileManagerStyle.colOnSurface
+                            // View & sort split button (same as the file manager's toolbar)
+                            Row {
+                                id: viewSplit
+                                spacing: 3
+
+                                RippleButton {
+                                    implicitWidth: 38
+                                    implicitHeight: 38
+                                    padding: 0
+                                    topLeftRadius: 19
+                                    bottomLeftRadius: 19
+                                    topRightRadius: 6
+                                    bottomRightRadius: 6
+                                    colBackground: FileManagerStyle.colSurfaceHigh
+                                    colBackgroundHover: FileManagerStyle.colSurfaceHighest
+                                    onClicked: root.viewMode = (root.viewMode === "grid" ? "list" : "grid")
+                                    StyledToolTip { text: root.viewMode === "grid" ? Translation.tr("Switch to list view") : Translation.tr("Switch to grid view") }
+                                    contentItem: MaterialSymbol {
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        text: root.viewMode === "grid" ? "grid_view" : "view_list"
+                                        iconSize: 19
+                                        color: FileManagerStyle.colOnSurface
+                                    }
+                                }
+
+                                RippleButton {
+                                    id: sortChevBtn
+                                    implicitWidth: root.sortMenuOpen ? 38 : 32
+                                    implicitHeight: 38
+                                    padding: 0
+                                    topLeftRadius: root.sortMenuOpen ? 19 : 6
+                                    bottomLeftRadius: topLeftRadius
+                                    topRightRadius: 19
+                                    bottomRightRadius: 19
+                                    colBackground: root.sortMenuOpen ? FileManagerStyle.colSecondaryContainer : FileManagerStyle.colSurfaceHigh
+                                    colBackgroundHover: root.sortMenuOpen ? FileManagerStyle.colSecondaryContainerHover : FileManagerStyle.colSurfaceHighest
+
+                                    Behavior on implicitWidth {
+                                        enabled: !FileManagerStyle.reducedMotion
+                                        animation: FileManagerStyle.motionSmall.numberAnimation.createObject(this)
+                                    }
+                                    Behavior on topLeftRadius {
+                                        enabled: !FileManagerStyle.reducedMotion
+                                        animation: FileManagerStyle.motionSmall.numberAnimation.createObject(this)
+                                    }
+
+                                    onClicked: {
+                                        root.sortMenuOpen = true;
+                                        pickerMenu.openAtItem(sortChevBtn, [
+                                            [
+                                                { icon: "grid_view", label: Translation.tr("Grid"), checked: root.viewMode === "grid", onClick: () => { root.viewMode = "grid"; } },
+                                                { icon: "view_list", label: Translation.tr("List"), checked: root.viewMode === "list", onClick: () => { root.viewMode = "list"; } }
+                                            ],
+                                            [
+                                                { icon: "sort_by_alpha", label: Translation.tr("Sort by name"), checked: root.sortKey === "name", onClick: () => { root.sortKey = "name"; } },
+                                                { icon: "schedule", label: Translation.tr("Sort by date"), checked: root.sortKey === "date", onClick: () => { root.sortKey = "date"; } },
+                                                { icon: "straighten", label: Translation.tr("Sort by size"), checked: root.sortKey === "size", onClick: () => { root.sortKey = "size"; } },
+                                                { icon: "category", label: Translation.tr("Sort by type"), checked: root.sortKey === "type", onClick: () => { root.sortKey = "type"; } },
+                                                { icon: root.sortDir === 1 ? "arrow_downward" : "arrow_upward", label: root.sortDir === 1 ? Translation.tr("Descending") : Translation.tr("Ascending"), onClick: () => { root.sortDir = -root.sortDir; } }
+                                            ],
+                                            [
+                                                { icon: "visibility", label: Translation.tr("Show hidden files"), checked: root.showHidden, onClick: () => { root.showHidden = !root.showHidden; root.reloadDir(); } }
+                                            ]
+                                        ], { align: "right", width: 250, onClose: () => { root.sortMenuOpen = false; } });
+                                    }
+
+                                    StyledToolTip { text: Translation.tr("View & sort options") }
+                                    contentItem: MaterialSymbol {
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        text: "keyboard_arrow_down"
+                                        iconSize: 19
+                                        rotation: root.sortMenuOpen ? 180 : 0
+                                        color: root.sortMenuOpen ? FileManagerStyle.colOnSecondaryContainer : FileManagerStyle.colOnSurface
+                                        Behavior on rotation {
+                                            enabled: !FileManagerStyle.reducedMotion
+                                            animation: FileManagerStyle.motionFast.numberAnimation.createObject(this)
+                                        }
+                                    }
                                 }
                             }
                         }

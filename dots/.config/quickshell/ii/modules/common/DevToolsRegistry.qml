@@ -5,23 +5,35 @@ import QtQuick
 import Quickshell
 import qs.services
 import qs.modules.common
-import "functions/devtools.js" as DevToolsEngine
 
 Singleton {
     id: root
 
+    // Load the 20k-line devtools.js engine (and QrCode) only when a tool is
+    // actually executed or rendered — never during LauncherSearch.inlineMatches().
+    property var _engineComponent: null
+    property var _engineHost: null
+
+    function _ensureEngineHost(): var {
+        if (root._engineHost)
+            return root._engineHost;
+        if (!root._engineComponent)
+            root._engineComponent = Qt.createComponent(Qt.resolvedUrl("DevToolsEngineHost.qml"));
+        if (root._engineComponent.status === Component.Ready)
+            root._engineHost = root._engineComponent.createObject(root);
+        else
+            console.warn("[DevToolsRegistry] Failed to load DevToolsEngineHost:", root._engineComponent.errorString());
+        return root._engineHost;
+    }
+
     function qrColors(style: string, colors = ({})): var {
-        if (colors && Object.keys(colors).length > 0)
-            return DevToolsEngine.qrSvgResolveColors(style || QrCode.style, colors);
-        return QrCode.colors(style);
+        const host = root._ensureEngineHost();
+        return host ? host.qrColors(style, colors) : ({});
     }
 
     function qrSvg(visual: var, colors = ({}), options = ({})): string {
-        if (colors && Object.keys(colors).length > 0) {
-            const opts = Object.assign({}, options, { shapes: QrCode._shapesCache });
-            return DevToolsEngine.qrSvg(visual, colors, opts);
-        }
-        return QrCode.svg(visual, options?.style ?? "", options);
+        const host = root._ensureEngineHost();
+        return host ? host.qrSvg(visual, colors, options) : "";
     }
 
     readonly property var categories: [
@@ -1426,14 +1438,19 @@ Singleton {
     function defaultOptionsFor(tool): var {
         const base = Object.assign({}, tool?.defaultOptions ?? {});
         if (tool?.id === "qr_code") {
-            base.style = QrCode.style;
-            base.decoration = QrCode.decoration;
+            const host = root._ensureEngineHost();
+            if (host) {
+                const defaults = host.qrDefaults();
+                base.style = defaults.style;
+                base.decoration = defaults.decoration;
+            }
         }
         return base;
     }
 
     function run(toolId: string, input = "", options = {}): var {
-        return DevToolsEngine.runTool(toolId, input, options);
+        const host = root._ensureEngineHost();
+        return host ? host.runTool(toolId, input, options) : ({ output: "", error: "DevTools engine unavailable" });
     }
 
     function _normalizeText(text: string): string {

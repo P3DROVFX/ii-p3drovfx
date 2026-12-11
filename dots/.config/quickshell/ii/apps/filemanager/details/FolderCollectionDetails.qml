@@ -26,7 +26,50 @@ ColumnLayout {
     readonly property bool isCollection: root.loc === "recent" || root.loc === "starred"
     readonly property bool isFolder: !root.isTrash && !root.isCollection
 
-    readonly property real totalBytes: {
+    // Recursive size of the open folder (`dirsize`); -1 until it answers. The listing
+    // alone gives folders their entry size only, so subfolders would not count.
+    property real scanTotal: -1
+    property bool scanComplete: true
+    property var scanChildren: []
+    property int _scanToken: 0
+
+    function loadScan(): void {
+        const tok = ++root._scanToken;
+        if (!root.isFolder || !root.loc) {
+            root.scanTotal = -1;
+            root.scanChildren = [];
+            return;
+        }
+        const loc = root.loc;
+        FileManagerService.loadDirSize(loc, res => {
+            if (tok !== root._scanToken || loc !== root.loc)
+                return;
+            const ok = !!(res && res.ok);
+            root.scanTotal = ok ? Number(res.total ?? 0) : -1;
+            root.scanComplete = !ok || res.complete !== false;
+            root.scanChildren = ok && Array.isArray(res.children) ? res.children : [];
+        });
+    }
+
+    onLocChanged: {
+        root.scanTotal = -1;
+        root.scanChildren = [];
+        root.scanComplete = true;
+        root.loadScan();
+    }
+    // A new listing after a change re-asks; the service answers from cache unless
+    // the folder (or one below it) was mutated.
+    onItemsChanged: scanDebounce.restart()
+    Component.onCompleted: root.loadScan()
+
+    Timer {
+        id: scanDebounce
+        interval: 400
+        onTriggered: root.loadScan()
+    }
+
+    readonly property real totalBytes: root.isFolder && root.scanTotal >= 0 ? root.scanTotal : root.listedBytes
+    readonly property real listedBytes: {
         let s = 0;
         const list = root.items ?? [];
         for (let i = 0; i < list.length; i++)
@@ -55,7 +98,11 @@ ColumnLayout {
     }
 
     readonly property var largestRows: {
-        const list = (root.items ?? []).slice();
+        // Scanned children carry recursive sizes; hidden ones stay in the total only.
+        const showHidden = !!root.store?.showHidden;
+        const list = root.isFolder && root.scanChildren.length > 0
+            ? root.scanChildren.filter(c => showHidden || !String(c.name ?? "").startsWith("."))
+            : (root.items ?? []).slice();
         list.sort((a, b) => Number(b.size ?? 0) - Number(a.size ?? 0));
         const out = [];
         for (let i = 0; i < Math.min(5, list.length); i++) {
@@ -168,7 +215,8 @@ ColumnLayout {
 
                 StyledText {
                     Layout.topMargin: 4
-                    text: Translation.tr("%1 in this folder").arg(Fmt.fmtSize(root.totalBytes, 1).split(" ")[1] || "B")
+                    text: (root.scanComplete ? Translation.tr("%1 in this folder") : Translation.tr("%1 in this folder (at least)"))
+                        .arg(Fmt.fmtSize(root.totalBytes, 1).split(" ")[1] || "B")
                     font.family: FileManagerStyle.fontDigits
                     font.pixelSize: 15
                     font.weight: Font.Bold

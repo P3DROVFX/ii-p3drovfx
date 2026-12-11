@@ -89,6 +89,116 @@ def parse_choices(raw_choices: Any) -> list[dict[str, Any]]:
     return out
 
 
+_MIME_DB: tuple[dict[str, set[str]], dict[str, str], dict[str, set[str]]] | None = None
+_MATCH_ALL_PATTERNS = {"*", "*.*", "*/*", "application/octet-stream"}
+
+
+def _mime_dirs() -> list[Path]:
+    data_home = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+    data_dirs = (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")
+    out: list[Path] = []
+    for d in [data_home, *data_dirs]:
+        if d:
+            p = Path(d) / "mime"
+            if p not in out:
+                out.append(p)
+    return out
+
+
+def _load_mime_db() -> tuple[dict[str, set[str]], dict[str, str], dict[str, set[str]]]:
+    """shared-mime-info: mime -> globs, alias -> canonical, parent -> direct children."""
+    global _MIME_DB
+    if _MIME_DB is not None:
+        return _MIME_DB
+    globs: dict[str, set[str]] = {}
+    aliases: dict[str, str] = {}
+    children: dict[str, set[str]] = {}
+    for mdir in _mime_dirs():
+        try:
+            for line in (mdir / "globs2").read_text(encoding="utf-8", errors="replace").splitlines():
+                if not line or line.startswith("#"):
+                    continue
+                parts = line.split(":")
+                if len(parts) >= 3:
+                    globs.setdefault(parts[1].lower(), set()).add(parts[2].lower())
+        except OSError:
+            pass
+        try:
+            for line in (mdir / "aliases").read_text(encoding="utf-8", errors="replace").splitlines():
+                parts = line.split()
+                if len(parts) == 2:
+                    aliases.setdefault(parts[0].lower(), parts[1].lower())
+        except OSError:
+            pass
+        try:
+            for line in (mdir / "subclasses").read_text(encoding="utf-8", errors="replace").splitlines():
+                parts = line.split()
+                if len(parts) == 2:
+                    children.setdefault(parts[1].lower(), set()).add(parts[0].lower())
+        except OSError:
+            pass
+    _MIME_DB = (globs, aliases, children)
+    return _MIME_DB
+
+
+def mime_to_globs(mime: str) -> set[str]:
+    """Every filename glob whose type is `mime` or a subclass of it (`image/*` wildcards too)."""
+    mime = mime.strip().lower()
+    globs, aliases, children = _load_mime_db()
+    mime = aliases.get(mime, mime)
+    if mime.endswith("/*"):
+        prefix = mime[:-1]
+        roots = {m for m in globs if m.startswith(prefix)}
+        roots |= {a for a, c in aliases.items() if c.startswith(prefix)}
+    else:
+        roots = {mime}
+    seen: set[str] = set()
+    stack = [aliases.get(m, m) for m in roots]
+    while stack:
+        m = stack.pop()
+        if m in seen:
+            continue
+        seen.add(m)
+        stack.extend(children.get(m, ()))
+    out: set[str] = set()
+    for m in seen:
+        out |= globs.get(m, set())
+    if not out and not mime.endswith("/*"):
+        # Non-registered names apps still send (image/jpg, image/x-webp, …): try Python's
+        # table, then treat the subtype as the extension.
+        import mimetypes
+        out = {"*" + ext.lower() for ext in mimetypes.guess_all_extensions(mime, strict=False)}
+        sub = mime.split("/", 1)[-1]
+        if sub.startswith("x-"):
+            sub = sub[2:]
+        if sub and sub.isalnum():
+            out.add("*." + sub)
+            if sub == "jpg":
+                out |= mime_to_globs("image/jpeg")
+    return out
+
+
+def annotate_filter(f: dict[str, Any]) -> dict[str, Any]:
+    """Add `match_globs` (lowercase globs incl. MIME expansion) and `match_all` for the picker."""
+    match_all = False
+    match_globs: set[str] = set()
+    mimes: set[str] = set()
+    for p in f.get("patterns") or []:
+        pat = str(p.get("pattern", "")).strip()
+        if pat.lower() in _MATCH_ALL_PATTERNS:
+            match_all = True
+            continue
+        if int(p.get("type", 0)) == 1:
+            mimes.add(pat.lower())
+            match_globs |= mime_to_globs(pat)
+        elif pat:
+            match_globs.add(pat.lower())
+    f["match_all"] = match_all
+    f["match_globs"] = sorted(match_globs)
+    f["match_mimes"] = sorted(mimes)
+    return f
+
+
 def build_picker_request(mode: str, title: str, options: dict[str, Any]) -> dict[str, Any]:
     cur_folder = decode_cstr_bytes(options.get("current_folder"))
     cur_file = decode_cstr_bytes(options.get("current_file"))
@@ -116,6 +226,31 @@ def build_picker_request(mode: str, title: str, options: dict[str, Any]) -> dict
         else:
             filters.insert(0, cur_filter_obj)
             cur_filter_idx = 0
+
+    for f in filters:
+        annotate_filter(f)
+
+    # Opening files: default to every format the app accepts (a synthetic union of its
+    # filters) instead of the app's narrow current filter, and always offer "All files".
+    is_open = mode == "open" and not bool(options.get("directory", False))
+    if is_open and filters:
+        if len(filters) > 1 and not any(f["match_all"] for f in filters):
+            union_pats: list[dict[str, Any]] = []
+            seen_pats: set[tuple[int, str]] = set()
+            for f in filters:
+                for p in f["patterns"]:
+                    key = (int(p["type"]), str(p["pattern"]))
+                    if key not in seen_pats:
+                        seen_pats.add(key)
+                        union_pats.append(dict(p))
+            union = annotate_filter({"name": "All supported files", "patterns": union_pats})
+            union["synthetic"] = True
+            filters.insert(0, union)
+            cur_filter_idx = 0
+        if not any(f["match_all"] for f in filters):
+            all_files = annotate_filter({"name": "All files", "patterns": [{"type": 0, "pattern": "*"}]})
+            all_files["synthetic"] = True
+            filters.append(all_files)
 
     files_list: list[str] = []
     for raw_fn in options.get("files") or []:
@@ -313,7 +448,8 @@ def run_portal_service() -> int:
 
                             f_idx = data.get("current_filter_index")
                             filters = req_payload.get("filters") or []
-                            if isinstance(f_idx, int) and 0 <= f_idx < len(filters):
+                            if (isinstance(f_idx, int) and 0 <= f_idx < len(filters)
+                                    and not filters[f_idx].get("synthetic")):
                                 results["current_filter"] = to_dbus_filter(filters[f_idx])
 
                             raw_choices = data.get("choices") or []
@@ -391,6 +527,23 @@ def main() -> int:
         assert req["current_name"] == "shot.png"
         assert req["filters"][0]["patterns"][0]["pattern"] == "*.png"
         assert req["choices"][0]["id"] == "compress"
+        assert "*.png" in req["filters"][0]["match_globs"]
+        assert len(req["filters"]) == 1  # save mode: no synthetic filters
+        req = build_picker_request(
+            "open",
+            "Pick",
+            {
+                "filters": [("PNG", [(1, "image/png")]), ("JPEG", [(1, "image/jpg")]), ("Images", [(1, "image/*")])],
+                "current_filter": ("PNG", [(1, "image/png")]),
+            },
+        )
+        names = [f["name"] for f in req["filters"]]
+        assert names == ["All supported files", "PNG", "JPEG", "Images", "All files"], names
+        assert req["current_filter_index"] == 0
+        assert "*.jpeg" in req["filters"][2]["match_globs"]  # image/jpg alias -> image/jpeg
+        assert "*.webp" in req["filters"][3]["match_globs"]
+        assert req["filters"][-1]["match_all"]
+        assert "*.py" in mime_to_globs("text/plain")  # subclasses
         assert path_to_uri("/tmp/a b.png") == "file:///tmp/a%20b.png"
         assert PICKER_QML.is_file(), f"Missing {PICKER_QML}"
         print("OK")

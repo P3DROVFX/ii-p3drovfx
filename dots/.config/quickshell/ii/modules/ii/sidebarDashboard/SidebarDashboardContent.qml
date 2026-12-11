@@ -262,12 +262,12 @@ Item {
             root.entrancePending = false;
     }
 
-    // Compact-space arbitration is runtime-only. When the height that the
-    // notification center would receive with the bottom group expanded falls
-    // below its useful minimum, exactly one of the two groups stays expanded.
-    // Notifications win when compact mode first activates; a manual expansion
-    // request from the bottom group hands the space to it until it is collapsed.
-    property bool compactBottomRequestedExpanded: false
+    // Compact-space arbitration. When the height that the notification center
+    // would receive with the bottom group expanded falls below its useful
+    // minimum, exactly one of the two groups stays expanded. Who owns the
+    // space follows the persisted bottom-group state, so the dashboard
+    // reopens with whichever group was left expanded last time; expanding or
+    // collapsing the bottom group writes that state immediately.
     readonly property real expandedNotificationsHeightBudget: SpaceArbitration.expandedCenterBudget(
         adaptiveGroups.availableHeight,
         bottomGroup.expandedHeight,
@@ -281,14 +281,12 @@ Item {
     )
     readonly property var compactSpaceResolution: SpaceArbitration.resolve(
         compactModeRequired,
-        compactBottomRequestedExpanded,
+        !bottomGroup.collapsed,
         bottomGroup.collapsed,
         editMode
     )
     readonly property bool notificationsCollapsed: compactSpaceResolution.notificationsCollapsed
     readonly property bool bottomForceCollapsed: compactSpaceResolution.bottomForcedCollapsed
-
-    onCompactModeRequiredChanged: compactBottomRequestedExpanded = false
 
     // Retained dashboards preheat heavy delegates while hidden. Cold dashboards
     // start their asynchronous Loaders at the open request, regardless of the
@@ -637,10 +635,6 @@ Item {
                         && (root.isLoadedOnLeft ? GlobalStates.sidebarLeftOpen : GlobalStates.sidebarRightOpen)
                     outerSidebarAnimating: root.dashboardSidebarAnimating
                     entranceTrigger: root.entranceTrigger
-                    onCollapseRequested: shouldCollapse => {
-                        if (root.compactModeRequired)
-                            root.compactBottomRequestedExpanded = !shouldCollapse;
-                    }
                 }
             }
         }

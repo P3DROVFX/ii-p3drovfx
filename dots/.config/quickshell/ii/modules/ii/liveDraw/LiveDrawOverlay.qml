@@ -25,8 +25,8 @@ import qs.modules.common.draw
  * the search and `qs -c ii ipc call liveDraw toggle`. All of them call LiveDraw.toggle().
  *
  * One surface per screen, and only while there is a reason: the tray is open, or that
- * screen has ink on one of its workspaces. An always-mapped Overlay layer is a surface
- * the compositor blends over every frame for nothing — and one that keeps a fullscreen
+ * screen has ink to show on one of its workspaces. An always-mapped Overlay layer is a
+ * surface the compositor blends over every frame — and one that keeps a fullscreen
  * game off direct scanout.
  */
 Scope {
@@ -78,7 +78,9 @@ Scope {
 
         function stop(): string {
             LiveDraw.close();
-            return "Closed. Anything drawn stays on its workspace.";
+            return LiveDraw.hideInkOnClose
+                ? "Closed. Drawings are hidden until Live Draw reopens."
+                : "Closed. Anything drawn stays on its workspace.";
         }
 
         function toggle(): string {
@@ -213,7 +215,7 @@ Scope {
                 tool: LiveDraw.eraser ? "eraser" : LiveDraw.tool,
                 color: LiveDraw.color,
                 width: LiveDraw.width,
-                board: LiveDraw.board,
+                board: LiveDraw.boardOn ? LiveDraw.board : "",
                 spotlight: LiveDraw.spotlight,
                 zoom: LiveDraw.zoom,
                 sheetMode: LiveDraw.sheetMode,
@@ -247,7 +249,7 @@ Scope {
                 readonly property bool focused: String(Hyprland.focusedMonitor?.name ?? "") === screenScope.modelData.name
                 active: LiveDraw.enabled
                     && (((LiveDraw.trayOpen || LiveDraw.spotlight || LiveDraw.zoom) && focused)
-                        || LiveDraw.screenHasInk(screenScope.modelData.name))
+                        || (LiveDraw.inkVisible && LiveDraw.screenHasInk(screenScope.modelData.name)))
 
                 sourceComponent: LiveDrawWindow {
                     screen: screenScope.modelData

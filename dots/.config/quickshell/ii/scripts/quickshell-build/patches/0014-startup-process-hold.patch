@@ -1,0 +1,230 @@
+diff --git a/src/core/qmlglobal.cpp b/src/core/qmlglobal.cpp
+--- a/src/core/qmlglobal.cpp
++++ b/src/core/qmlglobal.cpp
+@@ -301,12 +301,25 @@
+ 	QuickshellGlobal::execDetached(qs::io::process::ProcessContext(std::move(command)));
+ }
+ 
++bool QuickshellGlobal::holdProcesses() { return qs::io::process::SpawnGate::held(); }
++
++void QuickshellGlobal::setHoldProcesses(bool hold) {
++	if (hold == qs::io::process::SpawnGate::held()) return;
++	qs::io::process::SpawnGate::setHeld(hold);
++	emit this->holdProcessesChanged();
++}
++
+ void QuickshellGlobal::execDetached(const qs::io::process::ProcessContext& context) {
+ 	if (context.command.isEmpty()) {
+ 		qWarning() << "Cannot start process as command is empty.";
+ 		return;
+ 	}
+ 
++	if (qs::io::process::SpawnGate::held()) {
++		qs::io::process::SpawnGate::defer(nullptr, [context] { QuickshellGlobal::execDetached(context); });
++		return;
++	}
++
+ 	const auto& cmd = context.command.first();
+ 	auto args = context.command.sliced(1);
+ 
+diff --git a/src/core/qmlglobal.hpp b/src/core/qmlglobal.hpp
+--- a/src/core/qmlglobal.hpp
++++ b/src/core/qmlglobal.hpp
+@@ -135,6 +135,11 @@
+ 	/// If true then the configuration will be reloaded whenever any files change.
+ 	/// Defaults to true.
+ 	Q_PROPERTY(bool watchFiles READ watchFiles WRITE setWatchFiles NOTIFY watchFilesChanged);
++	/// While true, Process and execDetached starts are queued instead of spawned, and
++	/// they run in short time slices once it turns false (or 8 s after it was set).
++	/// Set it while building the first frames: each spawn blocks the GUI thread
++	/// until the child has exec'd.
++	Q_PROPERTY(bool holdProcesses READ holdProcesses WRITE setHoldProcesses NOTIFY holdProcessesChanged);
+ 	/// The system clipboard.
+ 	///
+ 	/// > [!WARNING] Under wayland the clipboard will be empty unless a quickshell window is focused.
+@@ -280,6 +285,9 @@
+ 	[[nodiscard]] bool watchFiles() const;
+ 	void setWatchFiles(bool watchFiles);
+ 
++	[[nodiscard]] static bool holdProcesses();
++	void setHoldProcesses(bool hold);
++
+ 	[[nodiscard]] static QString clipboardText();
+ 	static void setClipboardText(const QString& text);
+ 
+@@ -302,6 +310,7 @@
+ 	void screensChanged();
+ 	void workingDirectoryChanged();
+ 	void watchFilesChanged();
++	void holdProcessesChanged();
+ 	void clipboardTextChanged();
+ 
+ private slots:
+diff --git a/src/io/process.cpp b/src/io/process.cpp
+--- a/src/io/process.cpp
++++ b/src/io/process.cpp
+@@ -182,6 +182,17 @@
+ 	    || this->mCommand.isEmpty())
+ 		return;
+ 
++	if (qs::io::process::SpawnGate::held()) {
++		if (!this->spawnDeferred) {
++			this->spawnDeferred = true;
++			qs::io::process::SpawnGate::defer(this, [this] {
++				this->spawnDeferred = false;
++				this->startProcessIfReady();
++			});
++		}
++		return;
++	}
++
+ 	this->targetRunning = false;
+ 
+ 	auto& cmd = this->mCommand.first();
+@@ -241,6 +252,11 @@
+ 		return;
+ 	}
+ 
++	if (qs::io::process::SpawnGate::held()) {
++		qs::io::process::SpawnGate::defer(this, [this] { this->startDetached(); });
++		return;
++	}
++
+ 	auto& cmd = this->mCommand.first();
+ 	auto args = this->mCommand.sliced(1);
+ 
+diff --git a/src/io/process.hpp b/src/io/process.hpp
+--- a/src/io/process.hpp
++++ b/src/io/process.hpp
+@@ -254,6 +254,7 @@
+ 	QByteArray stderrBuffer;
+ 
+ 	bool targetRunning = false;
++	bool spawnDeferred = false;
+ 	bool mStdinEnabled = false;
+ 	bool mClearEnvironment = false;
+ };
+diff --git a/src/io/processcore.cpp b/src/io/processcore.cpp
+--- a/src/io/processcore.cpp
++++ b/src/io/processcore.cpp
+@@ -5,10 +5,85 @@
+ #include <qprocess.h>
+ #include <qvariant.h>
+ 
++#include <qlogging.h>
++#include <qloggingcategory.h>
++#include <qpointer.h>
++#include <qelapsedtimer.h>
++#include <qtimer.h>
++
+ #include "../core/common.hpp"
+ 
+ namespace qs::io::process {
+ 
++namespace {
++Q_LOGGING_CATEGORY(logSpawnGate, "quickshell.process.hold", QtInfoMsg);
++
++constexpr int FALLBACK_MS = 8000;
++// Each tick spawns until it has spent this long, then waits as long as it spent:
++// on a warm disk the queue drains in a few ticks, on a cold one (each spawn
++// waiting ~15 ms on exec) the GUI thread still keeps half of its time.
++constexpr qint64 SLICE_MS = 4;
++
++struct Deferred {
++	QPointer<QObject> owner;
++	bool owned = false;
++	std::function<void()> fn;
++};
++
++bool gHeld = false;               // NOLINT
++QList<Deferred>* gQueue = nullptr; // NOLINT
++QTimer* gDrain = nullptr;          // NOLINT
++QTimer* gFallback = nullptr;       // NOLINT
++
++void drainBatch() {
++	QElapsedTimer spent;
++	spent.start();
++	while (gQueue != nullptr && !gQueue->isEmpty() && !gHeld && spent.elapsed() < SLICE_MS) {
++		auto entry = gQueue->takeFirst();
++		if (entry.owned && entry.owner.isNull()) continue;
++		entry.fn();
++	}
++
++	if (gQueue == nullptr || gQueue->isEmpty() || gHeld) gDrain->stop();
++	else gDrain->setInterval(static_cast<int>(spent.elapsed()));
++}
++} // namespace
++
++bool SpawnGate::held() { return gHeld; }
++
++void SpawnGate::setHeld(bool held) {
++	if (gDrain == nullptr) {
++		gQueue = new QList<Deferred>();
++		gDrain = new QTimer();
++		gDrain->setInterval(0);
++		QObject::connect(gDrain, &QTimer::timeout, &drainBatch);
++		gFallback = new QTimer();
++		gFallback->setSingleShot(true);
++		gFallback->setInterval(FALLBACK_MS);
++		QObject::connect(gFallback, &QTimer::timeout, [] {
++			if (gHeld) qCWarning(logSpawnGate) << "Process hold was never released; releasing it now.";
++			SpawnGate::setHeld(false);
++		});
++	}
++
++	if (held == gHeld) return;
++	gHeld = held;
++
++	if (held) {
++		gFallback->start();
++	} else {
++		gFallback->stop();
++		qCInfo(logSpawnGate) << "Releasing" << gQueue->length() << "held process starts.";
++		gDrain->setInterval(0);
++		if (!gQueue->isEmpty()) gDrain->start();
++	}
++}
++
++void SpawnGate::defer(QObject* owner, std::function<void()> fn) {
++	if (gQueue == nullptr) SpawnGate::setHeld(gHeld); // lazy init
++	gQueue->append(Deferred {.owner = owner, .owned = owner != nullptr, .fn = std::move(fn)});
++}
++
+ void setupProcessEnvironment(
+     QProcess* process,
+     bool clear,
+diff --git a/src/io/processcore.hpp b/src/io/processcore.hpp
+--- a/src/io/processcore.hpp
++++ b/src/io/processcore.hpp
+@@ -2,6 +2,8 @@
+ 
+ #include <utility>
+ 
++#include <functional>
++
+ #include <qcontainerfwd.h>
+ #include <qhash.h>
+ #include <qlist.h>
+@@ -11,6 +13,22 @@
+ 
+ namespace qs::io::process {
+ 
++/// Holds process spawns while the shell builds its first frames.
++///
++/// Every QProcess start blocks the GUI thread until the child has exec'd (vfork
++/// semantics). At login a hundred status probes each wait on a cold disk, which
++/// kept the wallpaper's first frame back by ~0.8 s. While held, starts are queued;
++/// on release they run in short time slices that leave the GUI thread at least
++/// half of its time, so frames still get through. A fallback timer releases the hold if the config never does.
++class SpawnGate {
++public:
++	[[nodiscard]] static bool held();
++	static void setHeld(bool held);
++	/// Runs `fn` once the hold is released, unless `owner` (when given) died first.
++	static void defer(QObject* owner, std::function<void()> fn);
++};
++
++
+ class ProcessContext {
+ 	Q_PROPERTY(QList<QString> command MEMBER command WRITE setCommand);
+ 	Q_PROPERTY(QVariantHash environment MEMBER environment WRITE setEnvironment);

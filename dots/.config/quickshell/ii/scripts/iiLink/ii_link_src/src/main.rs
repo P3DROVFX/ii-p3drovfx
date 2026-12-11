@@ -49,9 +49,13 @@ use tokio_tungstenite::tungstenite::Message;
 const WS_PATH: &str = "/iilink/1";
 const PAIR_WINDOW: Duration = Duration::from_secs(300);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
-/// The app pings every 60 s and now stays connected in the background; three missed
-/// pings is a phone that walked away without closing the socket.
+/// Silence this long (no frame, pongs included) is a phone that walked away without
+/// closing the socket.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(200);
+/// The helper pings the phone itself: a sleeping phone's own 60 s ping timer counts only
+/// awake time, so it can go quiet for minutes while still there. An incoming packet wakes
+/// it and OkHttp answers the ping, so the PC never mistakes a phone in Doze for a gone one.
+const PING_EVERY: Duration = Duration::from_secs(60);
 const MAX_CONNECTIONS: usize = 8;
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -63,6 +67,9 @@ struct Peer {
     token_hash: String,
     paired_at: u64,
     last_seen: u64,
+    /// Where the phone last connected from: the helper tells it there that the PC is up.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    addr: String,
 }
 
 struct Pairing {
@@ -323,7 +330,7 @@ fn authenticate(state: &State, hello: &Hello) -> Result<(String, Value), &'stati
             let name: String = hello.name.chars().take(64).collect();
             let model: String = hello.model.chars().take(64).collect();
             let now = now_ms();
-            s.peers.push(Peer { id: id.clone(), name: name.clone(), model: model.clone(), token_hash: sha256_hex(token.as_bytes()), paired_at: now, last_seen: now });
+            s.peers.push(Peer { id: id.clone(), name: name.clone(), model: model.clone(), token_hash: sha256_hex(token.as_bytes()), paired_at: now, last_seen: now, addr: String::new() });
             save_peers(&s.dir, &s.peers);
             // Peers before pairingEnd: the shell keeps the helper alive only while a
             // phone is paired or a pairing is open, and must never see neither.
@@ -427,6 +434,15 @@ async fn serve(stream: TcpStream, addr: SocketAddr, acceptor: TlsAcceptor, state
         if let Some(old) = s.conns.insert(dev.clone(), Conn { serial, tx: tx.clone() }) {
             let _ = old.tx.send(Message::Close(None));
         }
+        let ip = addr.ip().to_string();
+        // Over USB (`adb reverse`) the phone comes from loopback: its LAN address stays,
+        // for the PC-up announce.
+        let lan = !addr.ip().to_canonical().is_loopback();
+        if let Some(p) = s.peers.iter_mut().find(|p| lan && p.id == dev && p.addr != ip) {
+            p.addr = ip;
+            let (dir, peers) = (s.dir.clone(), s.peers.clone());
+            save_peers(&dir, &peers);
+        }
         let peer = s.peers.iter().find(|p| p.id == dev);
         emit(json!({"ev": "connected", "dev": dev, "addr": addr.ip().to_string(),
             "name": peer.map(|p| p.name.as_str()).unwrap_or(""), "model": peer.map(|p| p.model.as_str()).unwrap_or("")}));
@@ -447,10 +463,15 @@ async fn serve(stream: TcpStream, addr: SocketAddr, acceptor: TlsAcceptor, state
     let mut incoming: Option<files::Incoming> = None;
     let mut thumb_batch = gallery::ThumbBatch::new();
     let mut idle_deadline = tokio::time::Instant::now() + IDLE_TIMEOUT;
+    let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + PING_EVERY, PING_EVERY);
+    ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         let thumb_deadline = thumb_batch.deadline();
         tokio::select! {
             _ = tokio::time::sleep_until(idle_deadline) => break,
+            _ = ping.tick() => {
+                let _ = tx.send(Message::Ping(Vec::new().into()));
+            }
             _ = async {
                 match thumb_deadline {
                     Some(d) => tokio::time::sleep_until(d).await,
@@ -850,6 +871,54 @@ async fn discovery(sock: Arc<UdpSocket>, state: State) {
     }
 }
 
+/// Tells the paired phones the PC is up (`iilink!`, PROTOCOL.md "Discovery"): at start
+/// and after a resume, to each one's last address and the LAN broadcast. A phone in the
+/// background otherwise waits out its backoff, which only counts its awake time, so it can
+/// take many minutes to notice a PC that just booted.
+async fn announce(sock: Arc<UdpSocket>, state: State) {
+    let _ = sock.set_broadcast(true);
+    // The network may still be settling at login: a few tries, the last ones far apart.
+    const BURST: [u64; 5] = [0, 3, 10, 30, 90];
+    let mut burst_at = tokio::time::Instant::now();
+    let mut next = 0;
+    // A suspend stops the monotonic clock but not the wall clock: the gap is a resume.
+    let mut wall = SystemTime::now();
+    let mut mono = tokio::time::Instant::now();
+    loop {
+        let wake = match BURST.get(next) {
+            Some(&at) => burst_at + Duration::from_secs(at),
+            None => mono + Duration::from_secs(30),
+        };
+        tokio::time::sleep_until(wake).await;
+        let resumed = wall.elapsed().unwrap_or_default() > mono.elapsed() + Duration::from_secs(20);
+        wall = SystemTime::now();
+        mono = tokio::time::Instant::now();
+        if resumed {
+            burst_at = mono;
+            next = 0;
+            continue;
+        }
+        if next >= BURST.len() {
+            continue;
+        }
+        next += 1;
+        let (msg, port, targets) = {
+            let s = state.lock().unwrap();
+            let away: Vec<&Peer> = s.peers.iter().filter(|p| !s.conns.contains_key(&p.id)).collect();
+            if away.is_empty() {
+                next = BURST.len();
+                continue;
+            }
+            let msg = format!("iilink!{}", json!({"iilink": 1, "port": s.port, "fp": s.fingerprint, "name": s.name}));
+            let targets: Vec<IpAddr> = away.iter().filter_map(|p| p.addr.parse().ok()).collect();
+            (msg, s.port, targets)
+        };
+        for ip in targets.into_iter().chain(std::iter::once(IpAddr::from([255, 255, 255, 255]))) {
+            let _ = sock.send_to(msg.as_bytes(), SocketAddr::new(ip, port)).await;
+        }
+    }
+}
+
 // ── Main ─────────────────────────────────────────────────────────────────
 
 fn arg(args: &[String], name: &str) -> Option<String> {
@@ -968,6 +1037,7 @@ async fn main() {
     emit(pclink::peers_event(&state.lock().unwrap().pcs));
 
     if let Some(sock) = udp {
+        tokio::spawn(announce(sock.clone(), state.clone()));
         tokio::spawn(discovery(sock, state.clone()));
     }
 

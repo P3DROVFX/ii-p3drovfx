@@ -311,6 +311,8 @@ Singleton {
             [name].concat(current.filter(n => n !== name)).slice(0, 50);
     }
 
+    readonly property bool _isSettingsApp: Quickshell.env("II_SETTINGS_APP") === "1"
+
     // Apply and revert queue with the rest on purpose: applying a preset reads
     // the same files an install or a pull rewrites.
     function applyPreset(name) {
@@ -319,7 +321,11 @@ Singleton {
         root.recordRecent(name);
         // Start the staged transition at the click — the earliest point, so the
         // bar is already sliding off its edge by the time the reload lands.
-        PresetTransition.begin();
+        if (root._isSettingsApp) {
+            Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "presetStore", "beginTransition"]);
+        } else {
+            PresetTransition.begin();
+        }
         root._enqueue({
             action: "apply",
             name: name,
@@ -1017,6 +1023,9 @@ Singleton {
         }
         function apply(name: string): void {
             root.applyPreset(name);
+        }
+        function beginTransition(): void {
+            PresetTransition.begin();
         }
         function revert(): void {
             root.revert();

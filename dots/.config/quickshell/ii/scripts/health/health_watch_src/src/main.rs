@@ -635,11 +635,11 @@ impl App {
         if self.journal_access == "none" {
             return;
         }
-        let mut boots = journal::list_boots();
+        let keep = self.cfg.of_last.max(1);
+        let mut boots = journal::list_boots(keep);
         if !boots.contains(&self.boot) {
             boots.push(self.boot.clone());
         }
-        let keep = self.cfg.of_last.max(1);
         if boots.len() > keep {
             boots.drain(..boots.len() - keep);
         }

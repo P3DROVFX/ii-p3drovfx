@@ -548,27 +548,25 @@ Scope {
                             }
 
                             Loader { // Real Gnome window picker input and affordances
+                                id: realGnomePickerLoader
                                 anchors.fill: parent
                                 // The Dynamic Island hosts the picker when it owns search.
                                 active: root.realGnome && root.monitorIsFocused && !GlobalStates.islandOwnsSearch
-                                sourceComponent: RealGnomeWindowPicker {
-                                    screenName: root.screen?.name ?? ""
-                                    offsetX: root.screenOffsetX
-                                    offsetY: root.screenOffsetY
-                                    shown: GlobalStates.overviewOpen && root.overviewShouldShow
-                                        && !!root.backgroundController && root.backgroundController.progress > 0.9
-                                }
+                                source: active ? Qt.resolvedUrl("RealGnomeWindowPicker.qml") : ""
+                                Binding { target: realGnomePickerLoader.item; property: "screenName"; value: root.screen?.name ?? ""; when: realGnomePickerLoader.status === Loader.Ready }
+                                Binding { target: realGnomePickerLoader.item; property: "offsetX"; value: root.screenOffsetX; when: realGnomePickerLoader.status === Loader.Ready }
+                                Binding { target: realGnomePickerLoader.item; property: "offsetY"; value: root.screenOffsetY; when: realGnomePickerLoader.status === Loader.Ready }
+                                Binding { target: realGnomePickerLoader.item; property: "shown"; value: GlobalStates.overviewOpen && root.overviewShouldShow && !!root.backgroundController && root.backgroundController.progress > 0.9; when: realGnomePickerLoader.status === Loader.Ready }
                             }
 
                             Loader { // Real Gnome workspace indicator
+                                id: realGnomeIndicatorLoader
                                 active: root.realGnome && root.monitorIsFocused && !GlobalStates.islandOwnsSearch
                                 x: root.screenOffsetX + ((root.screen?.width ?? 0) - (item ? item.width : 0)) / 2
                                 y: root.screenOffsetY + (root.screen?.height ?? 0) - root.monitorReserved[3] - 20 - (item ? item.height / 2 : 0)
-                                sourceComponent: RealGnomeWorkspaceIndicator {
-                                    screenName: root.screen?.name ?? ""
-                                    shown: GlobalStates.overviewOpen && root.overviewShouldShow
-                                        && !!root.backgroundController && root.backgroundController.progress > 0.6
-                                }
+                                source: active ? Qt.resolvedUrl("RealGnomeWorkspaceIndicator.qml") : ""
+                                Binding { target: realGnomeIndicatorLoader.item; property: "screenName"; value: root.screen?.name ?? ""; when: realGnomeIndicatorLoader.status === Loader.Ready }
+                                Binding { target: realGnomeIndicatorLoader.item; property: "shown"; value: GlobalStates.overviewOpen && root.overviewShouldShow && !!root.backgroundController && root.backgroundController.progress > 0.6; when: realGnomeIndicatorLoader.status === Loader.Ready }
                             }
 
                             Item { // Wrapper for animation
@@ -777,7 +775,7 @@ Scope {
                                 // opacity alone is what let the workspaces stay on
                                 // screen behind them.
                                 // Real Gnome has no grid: the plane and its neighbours are the workspaces.
-                                active: root.visible && !root.realGnome && !GlobalStates.searchOnlyMode && !GlobalStates.searchCenterMode && !Config.options.search.suggestions.enable && (Config?.options.overview.enable ?? true) && !root.searchPanelOwned
+                                active: root.visible && !root.realGnome && !GlobalStates.searchOnlyMode && !GlobalStates.searchCenterMode && !Config.options.search.suggestions.enable && (Config?.options.overview.enable ?? true) && !root.searchPanelOwned && (root.overviewShouldShow || root.overviewFadeProgress > 0.001)
                                 // Driven by the reveal progress alone. Gating this on
                                 // `overviewShouldShow` too meant a panel that opened
                                 // without ever changing the query could leave the grid

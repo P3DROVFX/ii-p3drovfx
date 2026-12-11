@@ -242,7 +242,7 @@ Singleton {
             LiveDraw.setZoom(!LiveDraw.zoom);
             return;
         case "liveDrawBoard":
-            LiveDraw.setBoard(LiveDraw.board === "" ? "light" : LiveDraw.board === "light" ? "dark" : "", true);
+            LiveDraw.setBoard(!LiveDraw.boardOn ? "light" : LiveDraw.board === "light" ? "dark" : "", true);
             return;
         case "liveDrawToolbar":
             if (LiveDraw.trayOpen)

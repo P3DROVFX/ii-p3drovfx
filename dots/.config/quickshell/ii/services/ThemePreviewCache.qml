@@ -126,7 +126,10 @@ Singleton {
             if (root.consumers > 0 && wallpaperPreviewFile.loaded)
                 root._parseWallpaperPreviews();
         }
-        onLoadFailed: root.userWallpaperPreviews = ({})
+        onLoadFailed: {
+            root.userWallpaperPreviews = ({});
+            root.userPreviewReadFailed = true;
+        }
     }
 
     // The shipped previews for the wallpaper the shell shows until the user
@@ -148,7 +151,31 @@ Singleton {
             if (root.consumers > 0 && seedPreviewFile.loaded)
                 root._parseSeedWallpaperPreviews();
         }
-        onLoadFailed: root.seedWallpaperPreviews = ({})
+        onLoadFailed: {
+            root.seedWallpaperPreviews = ({});
+            root.seedPreviewReadFailed = true;
+        }
+    }
+
+    // acquire() only starts the reads above, and the first swatch asks for
+    // the previews straight after. Answered then, every Colors page open
+    // regenerated previews that were already on disk (a python run on all
+    // cores, and the file rewritten). A question asked before both reads
+    // have finished waits for them instead.
+    property bool userPreviewReadFailed: false
+    property bool seedPreviewReadFailed: false
+    property bool previewQuestionPending: false
+    readonly property bool previewReadsSettled: (wallpaperPreviewFile.loaded || root.userPreviewReadFailed)
+        && (seedPreviewFile.path === "" || seedPreviewFile.loaded || root.seedPreviewReadFailed)
+
+    onPreviewReadsSettledChanged: {
+        if (!root.previewReadsSettled || !root.previewQuestionPending)
+            return;
+        root.previewQuestionPending = false;
+        // The swatches that were told to wait own their fallback if this
+        // cannot help after all.
+        if (!root.ensureWallpaperPreviews())
+            root.wallpaperPreviewsGenerationFailed();
     }
 
     // ── Regenerating a missing file ─────────────────────────────────────────
@@ -204,6 +231,10 @@ Singleton {
     function ensureWallpaperPreviews() {
         if (root.consumers === 0)
             return false;
+        if (!root.previewReadsSettled) {
+            root.previewQuestionPending = true;
+            return true;
+        }
         const wallpaper = Wallpapers.effectiveWallpaperPath;
         const mode = root._previewMode();
         const decision = PreviewLogic.generationDecision({
@@ -298,6 +329,9 @@ Singleton {
         root.generatedFor = "";
         root.userWallpaperPreviews = ({});
         root.seedWallpaperPreviews = ({});
+        root.userPreviewReadFailed = false;
+        root.seedPreviewReadFailed = false;
+        root.previewQuestionPending = false;
         root.pendingPaths = [];
         root.currentPath = "";
         // The shipped presets never change and are a few bytes each; keeping

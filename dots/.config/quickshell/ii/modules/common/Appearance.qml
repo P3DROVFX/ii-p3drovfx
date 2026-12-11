@@ -25,8 +25,10 @@ Singleton {
         return Math.round(18 * rv / 24.0);
     }
 
+    readonly property bool _isSettingsApp: Quickshell.env("II_SETTINGS_APP") === "1"
+
     onWindowRoundingChanged: {
-        if (Config.ready) {
+        if (Config.ready && !root._isSettingsApp) {
             Quickshell.execDetached(["hyprctl", "eval", "hl.config({ decoration = { rounding = " + windowRounding + " } })"]);
         }
     }
@@ -310,12 +312,14 @@ Singleton {
         if (pinnedRgb !== "") {
             script += "hl.window_rule({ name = 'ii:colors:pinned-border', match = { pin = true }, border_color = 'rgba(" + pinnedRgb + "AA) rgba(" + pinnedRgb + "77)' })";
         }
-        if (script === "")
+        if (script === "" || root._isSettingsApp)
             return;
         Quickshell.execDetached(["hyprctl", "eval", script]);
     }
 
     function pushBorderSize(): void {
+        if (root._isSettingsApp)
+            return;
         Quickshell.execDetached(["hyprctl", "eval", "hl.config({ general = { border_size = " + (root.borderless ? "0" : root.borderWidth) + " } })"]);
     }
 
@@ -374,7 +378,7 @@ Singleton {
     readonly property string compositorBlurMode: Config.options.appearance.blur?.mode ?? "live"
     readonly property bool compositorBlurOff: root.compositorBlurMode === "off"
     onCompositorBlurOffChanged: {
-        if (Config.ready && !root.compositorBlurOff)
+        if (Config.ready && !root.compositorBlurOff && !root._isSettingsApp)
             Quickshell.execDetached(["sh", "-c", "hyprctl getoption animations:enabled -j | grep -qE '\"(int|bool)\": *(0|false)' "
                 + "|| hyprctl eval 'hl.config({ decoration = { blur = { enabled = true } } })'"]);
     }
@@ -388,7 +392,7 @@ Singleton {
     property bool _blurLayerRulesPending: false
 
     function scheduleBlurUpdate() {
-        if (!Config.ready)
+        if (!Config.ready || root._isSettingsApp)
             return;
         root._blurUpdatePending = true;
         if (!hyprlandBlurTimer.running && !hyprlandBlurProcess.running)
@@ -613,7 +617,7 @@ Singleton {
     }
 
     function pushHyprlandLayerRules() {
-        if (Config.ready) {
+        if (Config.ready && !root._isSettingsApp) {
             root._blurLayerRulesPending = true;
             if (!hyprlandBlurTimer.running && !hyprlandBlurProcess.running)
                 hyprlandBlurTimer.start();
@@ -690,7 +694,7 @@ Singleton {
     }
 
     function applyHyprlandRules() {
-        if (!Config.ready || root._isApplyingRules)
+        if (!Config.ready || root._isApplyingRules || root._isSettingsApp)
             return;
         root._isApplyingRules = true;
         hyprlandRuleCooldownTimer.restart();
@@ -731,7 +735,7 @@ Singleton {
     Timer {
         id: startupRoundingTimer
         interval: 1500
-        running: Config.ready
+        running: Config.ready && !root._isSettingsApp
         repeat: false
         onTriggered: {
             root.applyHyprlandRules();
@@ -747,14 +751,14 @@ Singleton {
             + Math.max(0, Config.options?.tablet?.windows?.splitHandleSpacing ?? 4))
         : root.gapsIn
     onEffectiveGapsInChanged: {
-        if (Config.ready) {
+        if (Config.ready && !root._isSettingsApp) {
             Quickshell.execDetached(["hyprctl", "eval", "hl.config({ general = { gaps_in = '" + root.effectiveGapsIn + "' } })"]);
         }
     }
 
     property int gapsOut: Config.options.appearance.gapsOut ?? 5
     onGapsOutChanged: {
-        if (Config.ready) {
+        if (Config.ready && !root._isSettingsApp) {
             Quickshell.execDetached(["hyprctl", "eval", "hl.config({ general = { gaps_out = '" + gapsOut + "' } })"]);
         }
     }

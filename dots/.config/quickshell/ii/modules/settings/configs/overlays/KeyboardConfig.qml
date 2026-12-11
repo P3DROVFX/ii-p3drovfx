@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
-import "../../../.."
+import qs
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.settings.configs.widgets

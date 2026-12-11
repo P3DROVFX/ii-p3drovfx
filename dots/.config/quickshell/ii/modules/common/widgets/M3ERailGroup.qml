@@ -18,7 +18,7 @@ import qs.modules.common.widgets
 Item {
     id: root
 
-    property var rows: []               // [{ key, label, icon, loc, active, badge, badgeTone, usageRatio, usageColor, trailingText, trailingIcon, trailingClickable, trailingTooltip, hiddenRow, pin }]
+    property var rows: []               // [{ key, label, icon, loc, active, badge, badgeTone, usageRatio, usageColor, trailingText, trailingIcon, trailingClickable, trailingTooltip, trailingOnHover, hiddenRow, pin }]
     property string currentLoc: ""
     property bool collapsed: false
     property bool editing: false
@@ -101,6 +101,7 @@ Item {
                 trailingIcon: String(modelData.trailingIcon ?? "")
                 trailingClickable: !!modelData.trailingClickable
                 trailingTooltip: String(modelData.trailingTooltip ?? "")
+                trailingOnHover: !!modelData.trailingOnHover
                 usageRatio: modelData.usageRatio !== undefined ? Number(modelData.usageRatio) : -1
                 usageColor: modelData.usageColor !== undefined ? modelData.usageColor : Appearance.colors.colPrimary
 

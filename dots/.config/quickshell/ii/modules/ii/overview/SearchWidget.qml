@@ -1,9 +1,11 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
+import Quickshell.Widgets
 
 import qs
 import qs.services
@@ -1563,15 +1565,15 @@ Item {
         opacity: root.shadowOpacity
         offset: Qt.vector2d(0.0, 0.0)
     }
-    Rectangle {
+    ClippingRectangle {
         id: searchWidgetContent
         // Centered vertically like every other mode — the AI panel is just
         // another panel below the search bar, same as clipboard/translator.
         anchors.centerIn: parent
         width: root.hostOwnsSurface ? parent.width : (root.exiting ? root.exitWidth : implicitWidth)
         height: root.hostOwnsSurface ? parent.height : (root.exiting ? root.exitHeight : implicitHeight)
-        clip: true
-        // The content is inset and clipped without an offscreen mask.
+        contentUnderBorder: true
+        antialiasing: true
 
         MouseArea {
             anchors.fill: parent
@@ -1867,8 +1869,94 @@ Item {
                 // mushy, laggy expansion. The container animates; the content is
                 // simply revealed by it.
 
+                Item {
+                    id: appResultsFadeMask
+                    anchors.fill: appResults
+                    visible: false
+                    layer.enabled: appResults.fadeMaskActive
+                    layer.smooth: true
+
+                    property color topFadeColor: {
+                        if (appResults.currentItem) {
+                            const visY = appResults.currentItem.y - appResults.contentY;
+                            if (visY <= appResults.topMargin + appResultsFadeMask.topFadeHeight)
+                                return "white";
+                        }
+                        return appResults.atYBeginning ? "white" : "transparent";
+                    }
+                    property color bottomFadeColor: {
+                        if (appResults.currentItem) {
+                            const visBottom = appResults.currentItem.y - appResults.contentY + appResults.currentItem.height;
+                            if (visBottom >= appResults.height - appResults.bottomMargin - appResultsFadeMask.bottomFadeHeight)
+                                return "white";
+                        }
+                        return appResults.atYEnd ? "white" : "transparent";
+                    }
+
+                    Behavior on topFadeColor {
+                        enabled: !root.inNotchMode && !root.animationsDisabled
+                        ColorAnimation {
+                            duration: Appearance.animation.elementMoveFast.duration
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Appearance.animationCurves.emphasizedDecel
+                        }
+                    }
+                    Behavior on bottomFadeColor {
+                        enabled: !root.inNotchMode && !root.animationsDisabled
+                        ColorAnimation {
+                            duration: Appearance.animation.elementMoveFast.duration
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Appearance.animationCurves.emphasizedDecel
+                        }
+                    }
+
+                    readonly property real topFadeHeight: Math.min(80, height / 3)
+                    readonly property real bottomFadeHeight: Math.min(110, height / 3)
+
+                    Column {
+                        anchors.fill: parent
+                        spacing: 0
+
+                        Rectangle {
+                            width: parent.width
+                            height: appResultsFadeMask.topFadeHeight
+                            color: "transparent"
+                            gradient: Gradient {
+                                GradientStop { position: 0.0; color: appResultsFadeMask.topFadeColor }
+                                GradientStop { position: 1.0; color: "white" }
+                            }
+                        }
+
+                        Rectangle {
+                            width: parent.width
+                            height: Math.max(0, parent.height - appResultsFadeMask.topFadeHeight - appResultsFadeMask.bottomFadeHeight)
+                            color: "white"
+                        }
+
+                        Rectangle {
+                            width: parent.width
+                            height: appResultsFadeMask.bottomFadeHeight
+                            color: "transparent"
+                            gradient: Gradient {
+                                GradientStop { position: 0.0; color: "white" }
+                                GradientStop { position: 1.0; color: appResultsFadeMask.bottomFadeColor }
+                            }
+                        }
+                    }
+                }
+
                 ListView {
                     id: appResults
+                    readonly property bool fadeMaskActive: appResults.count > 0
+                        && appResults.contentHeight + appResults.topMargin + appResults.bottomMargin > root.maxResultsHeight
+                    layer.enabled: appResults.fadeMaskActive
+                    layer.effect: MultiEffect {
+                        maskEnabled: true
+                        maskSource: appResultsFadeMask
+                        maskThresholdMin: 0.5
+                        maskSpreadAtMin: 1.0
+                    }
+                    cacheBuffer: 120
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
@@ -3042,94 +3130,87 @@ Item {
                     // was following.
                 }
 
-                Item {
+                Loader {
                     id: emptySearchState
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
-                    implicitHeight: emptyStateContent.implicitHeight + Appearance.sizes.elevationMargin * 4
-                    visible: opacity > 0.01
-                    opacity: root.showEmptySearchState && !root.showSkeletons ? 1.0 : 0.0
+                    active: root.showEmptySearchState && !root.showSkeletons
+                    visible: active
+                    sourceComponent: Component {
+                        Item {
+                            id: emptyStateItem
+                            width: emptySearchState.width
+                            implicitHeight: emptyStateContent.implicitHeight + Appearance.sizes.elevationMargin * 4
 
-                    transform: Translate {
-                        y: (root.animationsDisabled || emptySearchState.opacity > 0) ? 0 : Appearance.sizes.elevationMargin
-                    }
+                            ColumnLayout {
+                                id: emptyStateContent
+                                anchors.centerIn: parent
+                                width: Math.min(implicitWidth, parent.width - Appearance.sizes.elevationMargin * 4)
+                                spacing: Appearance.sizes.elevationMargin
 
-                    Behavior on opacity {
-                        enabled: !root.animationsDisabled
-                        NumberAnimation {
-                            duration: Appearance.animation.elementMoveFast.duration
-                            easing.type: Appearance.animation.elementMoveFast.type
-                            easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
-                        }
-                    }
+                                MaterialShapeWrappedMaterialSymbol {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    shape: MaterialShape.Shape.SoftBurst
+                                    text: "search_off"
+                                    iconSize: Appearance.font.pixelSize.huge
+                                    color: Appearance.colors.colSecondaryContainer
+                                    colSymbol: Appearance.colors.colOnSecondaryContainer
+                                }
 
-                    ColumnLayout {
-                        id: emptyStateContent
-                        anchors.centerIn: parent
-                        width: Math.min(implicitWidth, parent.width - Appearance.sizes.elevationMargin * 4)
-                        spacing: Appearance.sizes.elevationMargin
+                                StyledText {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    Layout.maximumWidth: emptyStateItem.width - Appearance.sizes.elevationMargin * 4
+                                    text: Translation.tr("Nothing found for %1").arg(String(root.searchingText.trim()))
+                                    color: Appearance.colors.colOnSurface
+                                    font.pixelSize: Appearance.font.pixelSize.large
+                                    font.weight: Font.DemiBold
+                                    elide: Text.ElideMiddle
+                                }
 
-                        MaterialShapeWrappedMaterialSymbol {
-                            Layout.alignment: Qt.AlignHCenter
-                            shape: MaterialShape.Shape.SoftBurst
-                            text: "search_off"
-                            iconSize: Appearance.font.pixelSize.huge
-                            color: Appearance.colors.colSecondaryContainer
-                            colSymbol: Appearance.colors.colOnSecondaryContainer
-                        }
+                                StyledText {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    text: Translation.tr("Try another category or continue with an action")
+                                    color: Appearance.colors.colOnSurfaceVariant
+                                    font.pixelSize: Appearance.font.pixelSize.small
+                                }
 
-                        StyledText {
-                            Layout.alignment: Qt.AlignHCenter
-                            Layout.maximumWidth: emptySearchState.width - Appearance.sizes.elevationMargin * 4
-                            text: Translation.tr("Nothing found for %1").arg(String(root.searchingText.trim()))
-                            color: Appearance.colors.colOnSurface
-                            font.pixelSize: Appearance.font.pixelSize.large
-                            font.weight: Font.DemiBold
-                            elide: Text.ElideMiddle
-                        }
+                                RowLayout {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    spacing: Appearance.sizes.elevationMargin / 2
 
-                        StyledText {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: Translation.tr("Try another category or continue with an action")
-                            color: Appearance.colors.colOnSurfaceVariant
-                            font.pixelSize: Appearance.font.pixelSize.small
-                        }
+                                    Repeater {
+                                        model: root.emptyFallbackActions
 
-                        RowLayout {
-                            Layout.alignment: Qt.AlignHCenter
-                            spacing: Appearance.sizes.elevationMargin / 2
+                                        RippleButton {
+                                            id: fallbackChip
+                                            required property var modelData
+                                            implicitWidth: fallbackChipContent.implicitWidth + Appearance.sizes.elevationMargin * 2
+                                            implicitHeight: Appearance.sizes.elevationMargin * 4
+                                            buttonRadius: Appearance.rounding.full
+                                            colBackground: Appearance.colors.colSurfaceContainerHigh
+                                            colBackgroundHover: Appearance.colors.colSecondaryContainerHover
+                                            colRipple: Appearance.colors.colSecondaryContainerActive
+                                            onClicked: root.executeEmptyFallback(modelData.id)
 
-                            Repeater {
-                                model: root.emptyFallbackActions
+                                            contentItem: RowLayout {
+                                                id: fallbackChipContent
+                                                anchors.centerIn: parent
+                                                spacing: Appearance.sizes.elevationMargin / 2
 
-                                RippleButton {
-                                    id: fallbackChip
-                                    required property var modelData
-                                    implicitWidth: fallbackChipContent.implicitWidth + Appearance.sizes.elevationMargin * 2
-                                    implicitHeight: Appearance.sizes.elevationMargin * 4
-                                    buttonRadius: Appearance.rounding.full
-                                    colBackground: Appearance.colors.colSurfaceContainerHigh
-                                    colBackgroundHover: Appearance.colors.colSecondaryContainerHover
-                                    colRipple: Appearance.colors.colSecondaryContainerActive
-                                    onClicked: root.executeEmptyFallback(modelData.id)
+                                                MaterialSymbol {
+                                                    text: fallbackChip.modelData.icon
+                                                    iconSize: Appearance.font.pixelSize.normal
+                                                    color: Appearance.colors.colOnSurface
+                                                }
 
-                                    contentItem: RowLayout {
-                                        id: fallbackChipContent
-                                        anchors.centerIn: parent
-                                        spacing: Appearance.sizes.elevationMargin / 2
-
-                                        MaterialSymbol {
-                                            text: fallbackChip.modelData.icon
-                                            iconSize: Appearance.font.pixelSize.normal
-                                            color: Appearance.colors.colOnSurface
-                                        }
-
-                                        StyledText {
-                                            text: fallbackChip.modelData.label
-                                            color: Appearance.colors.colOnSurface
-                                            font.pixelSize: Appearance.font.pixelSize.small
-                                            font.weight: Font.Medium
+                                                StyledText {
+                                                    text: fallbackChip.modelData.label
+                                                    color: Appearance.colors.colOnSurface
+                                                    font.pixelSize: Appearance.font.pixelSize.small
+                                                    font.weight: Font.Medium
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -3138,7 +3219,7 @@ Item {
                     }
                 }
 
-                Rectangle {
+                Loader {
                     id: actionFeedbackBar
                     z: 4
                     anchors.left: parent.left
@@ -3147,43 +3228,36 @@ Item {
                     anchors.leftMargin: Appearance.sizes.elevationMargin
                     anchors.rightMargin: Appearance.sizes.elevationMargin
                     anchors.bottomMargin: Appearance.sizes.elevationMargin / 2
-                    implicitHeight: feedbackContent.implicitHeight + Appearance.sizes.elevationMargin
-                    radius: Appearance.rounding.full
-                    color: Appearance.colors.colSecondaryContainer
-                    opacity: root.actionFeedbackText.length > 0 ? 1.0 : 0.0
-                    visible: opacity > 0.01
+                    active: root.actionFeedbackText.length > 0
+                    visible: active
+                    sourceComponent: Component {
+                        Rectangle {
+                            width: actionFeedbackBar.width
+                            implicitHeight: feedbackContent.implicitHeight + Appearance.sizes.elevationMargin
+                            radius: Appearance.rounding.full
+                            color: Appearance.colors.colSecondaryContainer
 
-                    transform: Translate {
-                        y: (root.animationsDisabled || root.actionFeedbackText.length > 0) ? 0 : Appearance.sizes.elevationMargin
-                        Behavior on y {
-                            enabled: !root.animationsDisabled
-                            animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
-                        }
-                    }
-                    Behavior on opacity {
-                        enabled: !root.animationsDisabled
-                        animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
-                    }
-
-                    RowLayout {
-                        id: feedbackContent
-                        anchors.centerIn: parent
-                        spacing: Appearance.sizes.elevationMargin / 2
-                        MaterialSymbol {
-                            text: "check_circle"
-                            iconSize: Appearance.font.pixelSize.normal
-                            color: Appearance.colors.colOnSecondaryContainer
-                        }
-                        StyledText {
-                            text: root.actionFeedbackText
-                            color: Appearance.colors.colOnSecondaryContainer
-                            font.pixelSize: Appearance.font.pixelSize.small
-                            font.weight: Font.Medium
+                            RowLayout {
+                                id: feedbackContent
+                                anchors.centerIn: parent
+                                spacing: Appearance.sizes.elevationMargin / 2
+                                MaterialSymbol {
+                                    text: "check_circle"
+                                    iconSize: Appearance.font.pixelSize.normal
+                                    color: Appearance.colors.colOnSecondaryContainer
+                                }
+                                StyledText {
+                                    text: root.actionFeedbackText
+                                    color: Appearance.colors.colOnSecondaryContainer
+                                    font.pixelSize: Appearance.font.pixelSize.small
+                                    font.weight: Font.Medium
+                                }
+                            }
                         }
                     }
                 }
 
-                ColumnLayout {
+                Loader {
                     id: searchSkeletons
                     anchors.left: parent.left
                     anchors.right: parent.right
@@ -3191,58 +3265,54 @@ Item {
                     anchors.rightMargin: 16
                     anchors.topMargin: 10
                     anchors.bottomMargin: 10
-                    spacing: 8
-                    visible: opacity > 0
-                    opacity: root.showSkeletons ? 1.0 : 0.0
-                    Behavior on opacity {
-                        enabled: !root.inNotchMode && !root.animationsDisabled
-                        NumberAnimation {
-                            duration: Appearance.animation.elementMoveFast.duration
-                            easing.type: Easing.BezierSpline
-                            easing.bezierCurve: Appearance.animationCurves.emphasizedDecel
-                        }
-                    }
-
-                    Repeater {
-                        model: 4
-                        Rectangle {
-                            id: skeletonRow
-                            required property int index
-                            Layout.fillWidth: true
-                            implicitHeight: root.expressiveResults ? 60 : 52
-                            radius: Appearance.rounding.small
-                            color: Appearance.colors.colSurfaceContainerHigh
-                            antialiasing: true
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 12
-                                anchors.rightMargin: 12
-                                spacing: 12
-
+                    active: root.showSkeletons
+                    visible: active
+                    sourceComponent: Component {
+                        ColumnLayout {
+                            width: searchSkeletons.width
+                            spacing: 8
+                            Repeater {
+                                model: 4
                                 Rectangle {
-                                    implicitWidth: 32
-                                    implicitHeight: 32
-                                    radius: Appearance.rounding.full
-                                    color: Appearance.colors.colSurfaceContainerHighest
-                                }
-
-                                ColumnLayout {
+                                    id: skeletonRow
+                                    required property int index
                                     Layout.fillWidth: true
-                                    spacing: 4
+                                    implicitHeight: root.expressiveResults ? 60 : 52
+                                    radius: Appearance.rounding.small
+                                    color: Appearance.colors.colSurfaceContainerHigh
+                                    antialiasing: true
 
-                                    Rectangle {
-                                        Layout.preferredWidth: 120
-                                        implicitHeight: 12
-                                        radius: Appearance.rounding.verysmall
-                                        color: Appearance.colors.colSurfaceContainerHighest
-                                    }
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 12
+                                        anchors.rightMargin: 12
+                                        spacing: 12
 
-                                    Rectangle {
-                                        Layout.preferredWidth: 80
-                                        implicitHeight: 8
-                                        radius: Appearance.rounding.verysmall
-                                        color: Appearance.colors.colSurfaceContainerHighest
+                                        Rectangle {
+                                            implicitWidth: 32
+                                            implicitHeight: 32
+                                            radius: Appearance.rounding.full
+                                            color: Appearance.colors.colSurfaceContainerHighest
+                                        }
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 4
+
+                                            Rectangle {
+                                                Layout.preferredWidth: 120
+                                                implicitHeight: 12
+                                                radius: Appearance.rounding.verysmall
+                                                color: Appearance.colors.colSurfaceContainerHighest
+                                            }
+
+                                            Rectangle {
+                                                Layout.preferredWidth: 80
+                                                implicitHeight: 8
+                                                radius: Appearance.rounding.verysmall
+                                                color: Appearance.colors.colSurfaceContainerHighest
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -3329,14 +3399,6 @@ Item {
                         value: root
                         when: aiPanelLoader.status === Loader.Ready
                     }
-                }
-            }
-
-            // Service lifecycle: activate/deactivate with mode
-            Connections {
-                target: root
-                function onIsMediaDownloaderModeChanged() {
-                    MediaDownloaderService.active = root.isMediaDownloaderMode;
                 }
             }
         }

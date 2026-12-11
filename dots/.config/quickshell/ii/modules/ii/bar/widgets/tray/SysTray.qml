@@ -32,6 +32,8 @@ Item {
     }
 
     readonly property var overflowWindow: overflowPopupLoader.item?.item ?? null
+    // overflowPopup's id lives inside the Loader's component, out of scope here.
+    readonly property bool overflowIpcActive: overflowPopupLoader.item?._ipcActive ?? false
 
     function grabFocus() {
         focusGrab.wanted = true;
@@ -96,12 +98,12 @@ Item {
         // The popup window only exists a moment after trayOverflowOpen flips, so grabbing
         // eagerly would start a grab with no windows in it — Hyprland clears those
         // immediately and the popup would snap shut before it finished opening.
-        active: wanted && !overflowPopup._ipcActive && (sysTrayRoot.overflowWindow !== null || sysTrayRoot.activeMenu !== null)
+        active: wanted && !sysTrayRoot.overflowIpcActive && (sysTrayRoot.overflowWindow !== null || sysTrayRoot.activeMenu !== null)
         // A menu's cascaded submenus are popups of their own; a click in one
         // must not read as a click away from the menu.
         windows: [sysTrayRoot.overflowWindow, sysTrayRoot.activeMenu].concat(sysTrayRoot.activeMenu?.cascadeWindows ?? [])
         onCleared: {
-            if (overflowPopup._ipcActive)
+            if (sysTrayRoot.overflowIpcActive)
                 return;
             // Close the menu before collapsing the overflow popup: the menu window is
             // anchored to an item living inside that popup, so tearing the popup down

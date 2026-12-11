@@ -9,6 +9,7 @@ import QtQuick
 import Quickshell
 
 Singleton {
+    readonly property bool _isSettingsApp: Quickshell.env("II_SETTINGS_APP") === "1"
     // XDG Dirs, with "file://"
     readonly property string home: StandardPaths.standardLocations(StandardPaths.HomeLocation)[0] || ""
     readonly property string config: StandardPaths.standardLocations(StandardPaths.ConfigLocation)[0] || ""
@@ -207,6 +208,8 @@ Singleton {
 
     // Cleanup on init
     Component.onCompleted: {
+        if (_isSettingsApp)
+            return;
         Quickshell.execDetached(["mkdir", "-p", `${desktopPath}`]);
         Quickshell.execDetached(["mkdir", "-p", `${shellConfig}`]);
         Quickshell.execDetached(["mkdir", "-p", `${favicons}`]);
@@ -234,5 +237,9 @@ Singleton {
     // a session it is still the placeholder and every /tmp path above points
     // at a folder for a user who does not exist. The pass above therefore made
     // the wrong folder; this one makes the right one as soon as the name lands.
-    onCliphistDecodeChanged: Quickshell.execDetached(["bash", "-c", `rm -rf '${cliphistDecode}'; mkdir -p '${cliphistDecode}'`])
+    onCliphistDecodeChanged: {
+        if (_isSettingsApp)
+            return;
+        Quickshell.execDetached(["bash", "-c", `rm -rf '${cliphistDecode}'; mkdir -p '${cliphistDecode}'`]);
+    }
 }

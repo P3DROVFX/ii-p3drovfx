@@ -255,6 +255,7 @@ Singleton {
             break;
 
         case "lock":
+            GlobalStates.noteLock(`shell action "lock" on ${screenName || "?"} (gesture, search, desktop shortcut, ii link…)`);
             GlobalStates.screenLocked = true;
             Quickshell.execDetached(["bash", "-c", "loginctl lock-session 2>/dev/null || true"]);
             break;

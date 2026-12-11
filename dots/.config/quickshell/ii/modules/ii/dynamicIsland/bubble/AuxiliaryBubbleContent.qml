@@ -98,19 +98,26 @@ Item {
      * number. This one is placed on the circle instead: its outer end cap rests just
      * inside the rim on the diagonal, and a wider count grows inwards from there.
      */
+    /**
+     * Full paths from this file, never names joined at runtime: the Quickshell scanner
+     * only picks up a `.qml` string it can resolve from here. Joined as "glances/" + name,
+     * no glance was scanned, so the types they share from their folder (BatteryRing,
+     * CountBadge) were never registered: "BatteryRing is not a type" on stock Quickshell,
+     * and the earbuds bubble stayed an empty circle.
+     */
     readonly property var glanceFiles: ({
-        media: "MediaGlance.qml", workspaces: "WorkspaceGlance.qml", ai: "AiGlance.qml",
-        dictation: "DictationGlance.qml", recording: "RecordingGlance.qml", timer: "TimerGlance.qml",
-        mode: "ModeGlance.qml", update: "UpdateGlance.qml", privacy: "PrivacyGlance.qml",
-        discordVoice: "DiscordGlance.qml", phoneMirror: "PhoneMirrorGlance.qml", phoneLink: "PhoneLinkGlance.qml",
-        shelf: "ShelfGlance.qml", systemTray: "SystemTrayGlance.qml", easyEffects: "EasyEffectsGlance.qml",
-        earbuds: "EarbudsGlance.qml", btPhone: "PhoneGlance.qml"
+        media: "glances/MediaGlance.qml", workspaces: "glances/WorkspaceGlance.qml", ai: "glances/AiGlance.qml",
+        dictation: "glances/DictationGlance.qml", recording: "glances/RecordingGlance.qml", timer: "glances/TimerGlance.qml",
+        mode: "glances/ModeGlance.qml", update: "glances/UpdateGlance.qml", privacy: "glances/PrivacyGlance.qml",
+        discordVoice: "glances/DiscordGlance.qml", phoneMirror: "glances/PhoneMirrorGlance.qml", phoneLink: "glances/PhoneLinkGlance.qml",
+        shelf: "glances/ShelfGlance.qml", systemTray: "glances/SystemTrayGlance.qml", easyEffects: "glances/EasyEffectsGlance.qml",
+        earbuds: "glances/EarbudsGlance.qml", btPhone: "glances/PhoneGlance.qml"
     })
 
     function loadGlance() {
         const file = root.glanceFiles[root.activityId];
         if (file)
-            glance.setSource(Qt.resolvedUrl("glances/" + file), { host: root });
+            glance.setSource(Qt.resolvedUrl(file), { host: root });
         else
             glance.source = "";
     }

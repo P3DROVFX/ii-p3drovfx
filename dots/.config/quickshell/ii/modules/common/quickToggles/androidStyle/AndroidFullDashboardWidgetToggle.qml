@@ -115,13 +115,26 @@ AndroidQuickToggleButton {
         tooltipText: Translation.tr("Complete dashboard widget. Hold to open the full tool.")
         icon: root.widgetIcon
         toggled: false
-        hasMenu: true
-        mainAction: () => root.triggerFallback()
+        // Expressive draws its own face: a tap opens the tool, the face's play button
+        // runs the timers.
+        hasMenu: !root.expressive
+        mainAction: () => root.expressive ? root.openFullTool() : root.triggerFallback()
         altAction: () => root.openFullTool()
     }
 
     tall1x2OverrideComponent: widgetHost
     wide2x2OverrideComponent: widgetHost
+    expressiveOverrideComponent: expressiveFace
+
+    Component {
+        id: expressiveFace
+        ExpressiveDashboardWidgetFace {
+            tile: root
+            kind: root.isCalendar ? "calendar" : root.isTasks ? "tasks" : root.isTimer ? "stopwatch"
+                : root.isCountdown ? "countdown" : root.isNotes ? "notes" : root.isReminders ? "reminders" : "pomodoro"
+            openTool: () => root.openFullTool()
+        }
+    }
 
     Component {
         id: widgetHost
@@ -146,7 +159,6 @@ AndroidQuickToggleButton {
     Component {
         id: calendarContent
         CalendarWidget {
-            entranceTrigger: root.entranceTrigger
             sizeW: root.effectiveSizeW
             sizeH: root.effectiveSizeH
         }

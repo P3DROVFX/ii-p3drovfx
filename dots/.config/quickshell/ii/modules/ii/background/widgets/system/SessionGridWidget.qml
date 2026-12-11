@@ -48,6 +48,7 @@ ExpressiveCardWidget {
         disarmTimer.stop();
         switch (id) {
         case "lock":
+            GlobalStates.noteLock("desktop session widget");
             GlobalStates.screenLocked = true;
             break;
         case "poweroff":

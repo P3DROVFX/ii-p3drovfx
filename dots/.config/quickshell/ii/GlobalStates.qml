@@ -50,6 +50,13 @@ Singleton {
     property bool mediaModeImmersiveOptionsOpen: false
     property int widgetReStackTrigger: 0
 
+    /// Every lock says where it came from, with the QML call stack: an unexpected lock is
+    /// then traceable in the log (`qs log -c ii --log-times | grep -A12 "\[Lock\]"`).
+    function noteLock(source: string): void {
+        console.info(`[Lock] locking: ${source}`);
+        console.trace();
+    }
+
     function requestMediaMode(action = "toggle") {
         if (action !== "toggle" && action !== "open" && action !== "close")
             return;
@@ -2204,42 +2211,45 @@ Singleton {
         onPressed: root.toggleRecordingToolbar()
     }
 
-    function toggleSettings() {
-        root.settingsOpen = !root.settingsOpen;
+    function _launchSettingsApp(pageId = "", subPageId = "", sectionId = ""): void {
+        const launcher = Quickshell.shellPath("scripts/apps/launch-settings.sh");
+        const p = String(pageId ?? "").trim();
+        const sp = String(subPageId ?? "").trim();
+        const sec = String(sectionId ?? "").trim();
+        Quickshell.execDetached(["bash", launcher, "open", p, sp, sec]);
     }
 
-    function openSettings() {
-        root.settingsOpen = true;
+    function toggleSettings(): void {
+        const launcher = Quickshell.shellPath("scripts/apps/launch-settings.sh");
+        Quickshell.execDetached(["bash", launcher, "toggle"]);
+    }
+
+    function openSettings(): void {
+        root._launchSettingsApp("", "", "");
+    }
+
+    function closeSettings(): void {
+        const launcher = Quickshell.shellPath("scripts/apps/launch-settings.sh");
+        Quickshell.execDetached(["bash", launcher, "quit"]);
     }
 
     /**
-     * Opens the settings window at a page, and optionally at a sub-page and a
-     * section within it.
-     *
-     * `sectionId` is the section's title, which is what the window already
-     * highlights by when a link inside settings points at one. It used to be
-     * accepted here and dropped on the floor, so every caller outside the
-     * settings window could only reach the top of a page.
+     * Opens the standalone settings app at a page, and optionally at a sub-page
+     * and a section within it.
      */
-    function openSettingsPage(pageId, subPageId, sectionId) {
-        const targetSubPage = subPageId || "";
-        const targetSection = sectionId || "";
-        if (!pageId || pageId === "") {
-            root.settingsPendingPageName = "";
-            root.settingsPendingSubPage = targetSubPage;
-            root.settingsPendingSection = targetSection;
-            root.settingsOpen = true;
+    function openSettingsPage(pageId, subPageId, sectionId): void {
+        const targetPage = String(pageId ?? "").trim();
+        const targetSubPage = String(subPageId ?? "").trim();
+        const targetSection = String(sectionId ?? "").trim();
+        if (targetPage === "") {
+            root._launchSettingsApp("", targetSubPage, targetSection);
             return;
         }
-
-        if (SettingsPageRegistry.pageIndexById(pageId) < 0)
+        if (targetPage !== "clipboard" && targetPage !== "iiTools"
+                && SettingsPageRegistry.pageIndexById(targetPage) < 0)
             return;
 
-        root.settingsPendingPageName = pageId;
-        root.settingsPendingSubPage = targetSubPage;
-        root.settingsPendingSection = targetSection;
-        root.settingsNavigationRequest += 1;
-        root.settingsOpen = true;
+        root._launchSettingsApp(targetPage, targetSubPage, targetSection);
     }
 
     function consumePendingSettingsPage() {
@@ -2402,6 +2412,52 @@ Singleton {
 
         function openSubPage(pageId: string, subPage: string): void {
             root.openSettingsPage(pageId, subPage || "");
+        }
+
+        function close(): void {
+            root.closeSettings();
+        }
+
+        // Lifecycle notifications & shell-side bridges from standalone apps/settingsApp/settings.qml
+        function notifyOpen(): void {
+            root.settingsOpen = true;
+        }
+
+        function notifyClosed(): void {
+            root.settingsOpen = false;
+        }
+
+        function setEditTab(tab: string): void {
+            if (root.editMode)
+                root.editTab = tab;
+        }
+
+        function setHubModePreview(enabled: string): void {
+            root.hubModePreview = (enabled === "true" || enabled === "1");
+        }
+
+        function toggleOledSaver(monitor: string): void {
+            root.toggleOledSaver(monitor || "");
+        }
+
+        function setOskOpen(enabled: string): void {
+            root.oskOpen = (enabled === "true" || enabled === "1");
+        }
+
+        function toggleSearchOnly(): void {
+            root.toggleSearchOnly();
+        }
+
+        function openEasyEffects(tab: string): void {
+            root.openEasyEffectsApp(tab || "");
+        }
+
+        function openUsage(tab: string): void {
+            root.openUsageApp(tab || "");
+        }
+
+        function openModes(tab: string): void {
+            root.openModesApp(tab || "");
         }
 
     }

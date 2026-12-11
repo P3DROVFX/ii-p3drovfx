@@ -75,10 +75,24 @@ Singleton {
                 entry: a
             }))
 
-    readonly property var preppedIcons: list.map(a => ({
+    property var _preppedIconsCache: null
+    function getPreppedIcons() {
+        if (!root._preppedIconsCache) {
+            root._preppedIconsCache = list.map(a => ({
                 name: Fuzzy.prepare(`${a.icon} `),
                 entry: a
-            }))
+            }));
+        }
+        return root._preppedIconsCache;
+    }
+
+    onListChanged: root._preppedIconsCache = null
+
+    function purgeCaches() {
+        root._iconExistsCache = ({});
+        root._iconCache = ({});
+        root._preppedIconsCache = null;
+    }
 
     /**
      * Frecency search: combines fuzzy matching with app launch frequency
@@ -369,7 +383,7 @@ Singleton {
             return "application-x-executable";
 
         // Search in desktop entries
-        const iconSearchResults = Fuzzy.go(str, preppedIcons, {
+        const iconSearchResults = Fuzzy.go(str, root.getPreppedIcons(), {
             limit: 10,
             key: "name"
         }).map(r => {

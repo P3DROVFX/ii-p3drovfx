@@ -22,9 +22,12 @@ Singleton {
     // consumer exists no compute runs, so nothing can read `entries` yet; the
     // revision watch is armed in _scheduleResultsUpdate at the first compute.
     property bool watchQuickToggleRevision: false
+    property bool watchBrowserSites: false
+    property bool watchWebSuggest: false
+    property bool watchKeybinds: false
     readonly property int quickToggleRevision: root.watchQuickToggleRevision ? QuickToggleRegistry.revision : 0
-    readonly property int browserSitesRevision: BrowserSites.revision
-    readonly property int webSuggestRevision: WebSuggest.revision
+    readonly property int browserSitesRevision: root.watchBrowserSites ? BrowserSites.revision : 0
+    readonly property int webSuggestRevision: root.watchWebSuggest ? WebSuggest.revision : 0
     // Persistent owns user-created aliases. Config remains the boot-time
     // fallback and compatibility mirror, but must not be the canonical source
     // once states.json is ready.
@@ -132,7 +135,7 @@ Singleton {
      */
     Timer {
         id: coldPurgeTimer
-        interval: 5 * 60 * 1000
+        interval: 15 * 1000
         repeat: false
         onTriggered: {
             if (root.hasResultConsumer)
@@ -146,11 +149,15 @@ Singleton {
         root._publishedByKey = ({});
         root.watchSettingsIndex = false;
         root.watchQuickToggleRevision = false;
+        root.watchBrowserSites = false;
+        root.watchWebSuggest = false;
+        root.watchKeybinds = false;
+        root._phoneAppsWatched = false;
         AiSettingsIntegration.unload();
         QuickToggleRegistry.purge();
-        // Fuzzy's caches are not purged: they only hold prepared query
-        // strings (a few KB after a long session), and the targets it
-        // matches against stay prepared in AppSearch regardless.
+        if (typeof Fuzzy.cleanup === "function")
+            Fuzzy.cleanup();
+        AppSearch.purgeCaches();
         Qt.callLater(root.collectReleasedResults);
     }
 
@@ -610,6 +617,7 @@ Singleton {
             }
         }
 
+        root.watchKeybinds = true;
         if (Config.options.search.modules.keybinds.includeDefaultBinds)
             collect(HyprlandKeybinds.defaultKeybinds?.children, "default", "");
         if (Config.options.search.modules.keybinds.includeUserBinds)
@@ -682,7 +690,7 @@ Singleton {
     }
 
     function liveSportsResults(queryText: string): var {
-        if (!Config.options.search.modules.sports.enable || !SportsService.apiEnabled)
+        if (!Config.options.search.modules.sports.enable || !(Config.options?.bar?.sports?.apiEnabled ?? true) || !SportsService.apiEnabled)
             return [];
         const query = String(queryText ?? "").trim().toLocaleLowerCase();
         const cutoff = Date.now() + 3 * 60 * 60 * 1000;
@@ -1544,7 +1552,7 @@ Singleton {
     function noteMatches(queryText, limit) {
         const max = limit !== undefined ? limit : 5;
         const query = String(queryText ?? "").trim().toLocaleLowerCase();
-        if (query.length < 2 || !NotesService.ready || !(Config.options.notes?.enable ?? true))
+        if (query.length < 2 || !(Config.options.notes?.enable ?? true) || !NotesService.ready)
             return [];
         const allNotes = Array.from(NotesService.notes ?? []);
         const matches = [];
@@ -1824,7 +1832,13 @@ Singleton {
 
     onQueryChanged: {
         root.selectedResult = null;
-        WebSuggest.request(root._webSuggestText());
+        const suggestText = root._webSuggestText();
+        if (suggestText.length > 0) {
+            root.watchWebSuggest = true;
+            WebSuggest.request(suggestText);
+        } else if (root.watchWebSuggest) {
+            WebSuggest.request("");
+        }
         root.processConfirmKey = "";
         root._fileSearchGeneration++;
         nonAppResultsTimer.stop();
@@ -2642,7 +2656,7 @@ Singleton {
      * (by default) something an installed application already answers.
      */
     function _webSuggestText(): string {
-        if (!Config.options.search.modules.webSearch || !WebSuggest.enabled)
+        if (!Config.options.search.modules.webSearch || !(Config.options.search.webSuggestions?.enable ?? false))
             return "";
         const webPrefix = Config.options.search.prefix.webSearch;
         const explicit = webPrefix.length > 0 && root.query.startsWith(webPrefix);
@@ -2656,7 +2670,7 @@ Singleton {
             return "";
         if (!explicit && (root.engineShortcutMatch(root.query) !== null || root.addressFromQuery(text).length > 0))
             return "";
-        if (!explicit && WebSuggest.onlyWithoutLocalMatch && root.matchApplications(text).length > 0)
+        if (!explicit && (Config.options.search.webSuggestions?.onlyWithoutLocalMatch ?? true) && root.matchApplications(text).length > 0)
             return "";
         return text;
     }
@@ -2665,6 +2679,7 @@ Singleton {
         const text = root._webSuggestText();
         if (text.length === 0)
             return [];
+        root.watchWebSuggest = true;
         return WebSuggest.suggestionsFor(text).map(suggestion => resultComp.createObject(null, {
             key: "websuggest:" + suggestion,
             name: suggestion,
@@ -3047,13 +3062,6 @@ Singleton {
         Qt.callLater(function () {
             root._resultsUpdateQueued = false;
             if (root.hasResultConsumer) {
-                if (Config.options?.search?.modules?.quickToggles?.enable ?? false)
-                    QuickToggleRegistry.ensureLoaded();
-                // Arm the quick-toggle watch before computing: idle suggestions
-                // include toggle rows, so the first compute is the moment the
-                // registry (and its models) must exist.
-                if (!root.watchQuickToggleRevision && (Config.options?.search?.modules?.quickToggles?.enable ?? false))
-                    root.watchQuickToggleRevision = true;
                 root.results = root._reuseUnchangedResults(root._computeResults());
             }
         });
@@ -3190,6 +3198,8 @@ Singleton {
         }
 
         if (cfg.showToggles && Config.options.search.modules.quickToggles.enable) {
+            QuickToggleRegistry.ensureLoaded();
+            root.watchQuickToggleRevision = true;
             for (const entry of QuickToggleRegistry.entries) {
                 const model = entry.model;
                 result.push(resultComp.createObject(null, {
@@ -3574,23 +3584,28 @@ Singleton {
         const phoneAppResultObjects = queryHasPrefix
             ? []
             : root.phoneAppMatches(root.query).map(app => root.createPhoneAppResult(app));
-        const browserSiteSearchActive = !queryHasPrefix;
+        const browserSiteSearchActive = !queryHasPrefix && (Config.options.search.browserSites?.enable ?? true);
+        if (browserSiteSearchActive)
+            root.watchBrowserSites = true;
         const browserSiteResultObjects = browserSiteSearchActive
             ? BrowserSites.matchSites(root.query).map(site => root.createBrowserSiteResult(site))
             : [];
         const settingsSearchActive = settingsQueryEligible
             && Config.options.search.modules.settingsToggles.enable;
+        const maxInlineSettings = Math.max(0, Config.options.search.modules.settingsToggles.maxInlineResults);
+        if (settingsSearchActive && maxInlineSettings > 0) {
+            root.watchSettingsIndex = true;
+            if (!root.settingsIndexReady)
+                AiSettingsIntegration.ensureIndex();
+        }
         const settingsMatches = settingsSearchActive && root.settingsIndexReady
             ? AiSettingsIntegration.search(root.query, 100)
             : [];
-        if (settingsSearchActive && !root.settingsIndexReady)
-            AiSettingsIntegration.ensureIndex();
-        const maxInlineSettings = Math.max(0, Config.options.search.modules.settingsToggles.maxInlineResults);
         const settingsResultObjects = settingsSearchActive && maxInlineSettings > 0
             ? settingsMatches.slice(0, maxInlineSettings).map(setting => root.createSettingsResultObject(setting))
             : [];
         const settingsPanelResultObjects = settingsSearchActive && maxInlineSettings === 0
-            && (!root.settingsIndexReady || settingsMatches.length > 0)
+            && (root.settingsIndexReady ? settingsMatches.length > 0 : appResultObjects.length === 0)
             ? [root.createSettingsPanelResultObject(settingsMatches.length)]
             : [];
         const launcherActionObjects = root.allActions.map(action => {
@@ -3812,7 +3827,9 @@ Singleton {
         }
 
         ////////// Hyprland keybinds //////////
-        if (Config.options.search.modules.keybinds.enable && settingsQueryEligible) {
+        if (Config.options.search.modules.keybinds.enable && settingsQueryEligible
+                && (root.watchKeybinds || appResultObjects.length === 0
+                    || /\b(super|ctrl|alt|shift|keybind|bind|shortcut|atalho|workspace|window|screenshot|volume|brightness|lock|focus|move|close|kill|toggle)\b/i.test(queryTrimmed))) {
             for (const binding of root.keybindMatches(root.query, 3))
                 result.push(root.createKeybindResultObject(binding));
         }
@@ -3822,8 +3839,11 @@ Singleton {
                 result.push(root.createSearchPanelResult(panel));
         }
 
-        for (const game of root.liveSportsResults(root.query))
-            result.push(root.createLiveSportsResult(game));
+        if (appResultObjects.length === 0
+                || /\b(sport|sports|esporte|game|jogo|match|live|score|placar|nba|nfl|nhl|mlb|f1|ufc|soccer|futebol|football|premier|champions|brasileir|libertadores|espn)\b/i.test(queryTrimmed)) {
+            for (const game of root.liveSportsResults(root.query))
+                result.push(root.createLiveSportsResult(game));
+        }
 
         for (const quicklink of root.quicklinkMatches(root.query))
             result.push(root.createQuicklinkResult(quicklink));
@@ -3855,12 +3875,11 @@ Singleton {
         ////////// Quick toggles //////////
         if (Config.options.search.modules.quickToggles.enable && queryTrimmed.length >= 2) {
             const quickToggleQuery = queryTrimmedLower;
-            for (const entry of QuickToggleRegistry.entries) {
+            const matchedToggles = QuickToggleRegistry.matchEntries(quickToggleQuery);
+            if (matchedToggles.length > 0 && !root.watchQuickToggleRevision)
+                root.watchQuickToggleRevision = true;
+            for (const entry of matchedToggles) {
                 const model = entry.model;
-                const matchesKeyword = entry.keywords.some(keyword => String(keyword).toLowerCase().includes(quickToggleQuery));
-                const matchesName = String(model.name).toLowerCase().includes(quickToggleQuery);
-                if (!matchesKeyword && !matchesName)
-                    continue;
                 result.push(resultComp.createObject(null, {
                     key: "qtoggle:" + entry.id,
                     name: model.name,
@@ -4081,7 +4100,7 @@ Singleton {
     }
 
     Connections {
-        target: HyprlandKeybinds
+        target: root.watchKeybinds ? HyprlandKeybinds : null
         function onDefaultKeybindsChanged() {
             root._scheduleResultsUpdate();
         }

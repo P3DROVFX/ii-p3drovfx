@@ -394,12 +394,12 @@ Singleton {
     FileView {
         id: localPreferencesFileView
         path: root.filePath
-        // Written only by this singleton; no external editor or script owns
-        // it, so there is nothing to watch, and skipping the watcher is one
-        // less inotify registration on a file nobody else touches.
-        watchChanges: false
+        // Watched so the main shell picks up changes written by the standalone
+        // Settings app before reconcile() runs on the accompanying config.json reload.
+        watchChanges: true
         atomicWrites: true
         printErrors: false
+        onFileChanged: localPreferencesFileView.reload()
         onLoaded: {
             root.loadSaved();
             root.ready = true;

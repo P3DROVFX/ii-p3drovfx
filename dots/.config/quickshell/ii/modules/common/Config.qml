@@ -33,7 +33,10 @@ Singleton {
     // JsonAdapter hasn't fully merged values into all nested JsonObjects yet.
     // Increased from 3000 to 5000 to prevent config.json resets during
     // shell hot-reload while Phone services are initializing.
-    property int writeGuardDelay: 5000
+    // Standalone Settings app only edits config and exits on close, so keep the
+    // guard short so immediate toggles persist right away.
+    readonly property bool _isSettingsApp: Quickshell.env("II_SETTINGS_APP") === "1"
+    property int writeGuardDelay: _isSettingsApp ? 150 : 5000
 
     /**
      * What kind of thing a config value is, in the vocabulary the checks below
@@ -700,6 +703,17 @@ Singleton {
         interval: 16
         repeat: false
         onTriggered: root._applyIncomingStep()
+    }
+
+    function flushPendingWrites(): void {
+        if (!fileWriteTimer.running)
+            return;
+        fileWriteTimer.stop();
+        if (root.blockWrites || !root.ready)
+            return;
+        configFileView.writeAdapter();
+        root._adapterMatchesDisk();
+        LocalPreferences.syncFromConfig();
     }
 
     Timer {
@@ -3049,6 +3063,11 @@ Singleton {
                 // Tailscale up while the link runs and tells the phone its tailnet address.
                 property JsonObject tailscale: JsonObject {
                     property bool enable: false
+                }
+                // The link over a USB cable, with no network: `adb reverse` of the link's
+                // port when the phone is plugged in with USB debugging allowed.
+                property JsonObject usb: JsonObject {
+                    property bool enable: true
                 }
                 // Other PCs linked to this one, straight from helper to helper (paired once
                 // through the phone): the copied text and images go to them.
@@ -7415,14 +7434,14 @@ Singleton {
             }
 
             /**
-             * Live draw on the desktop (Super+Alt+D). Only whether it exists and what the
-             * mouse does live out here; the pen's own preferences (pressure, smoothing,
-             * width, palette, workspace slide) are shared with the tablet family under
+             * Live draw preferences (Super+Alt+D on the desktop). Pen preferences
+             * (pressure, smoothing, width, palette, workspace slide) are shared under
              * `tablet.liveDraw`, and every one of them is edited from the drawing toolbar's
              * settings popup.
              */
             property JsonObject liveDraw: JsonObject {
                 property bool enable: true
+                property bool hideInkOnClose: false
                 /// How hard a mouse or a finger stroke is steadied, 0–100. The brush trails
                 /// the pointer on a short string, so the tremble of a hand on a mouse never
                 /// reaches the ink. A pen is never steadied this way: it is precise already.

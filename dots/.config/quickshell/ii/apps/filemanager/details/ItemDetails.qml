@@ -44,20 +44,12 @@ ColumnLayout {
     property var asyncMeta: ({})
     property var folderChildren: []
     property bool folderListLoaded: false
-    property real folderSubdirBytes: -1
-    readonly property real folderDirectFileBytes: {
-        let sum = 0;
-        const list = root.folderChildren ?? [];
-        for (let i = 0; i < list.length; i++) {
-            const it = list[i];
-            if (it && !(it.isDir || it.kind === "folder"))
-                sum += Number(it.size ?? 0);
-        }
-        return sum;
-    }
-    readonly property real folderTotalBytes: (root.folderListLoaded || root.folderSubdirBytes >= 0)
-        ? (root.folderDirectFileBytes + Math.max(0, root.folderSubdirBytes))
-        : -1
+    /// Recursive size from `dirsize`; -1 while it runs.
+    property real folderTotalBytes: -1
+    /// False when the walk hit its budget: the size counts only the shallow levels.
+    property bool folderSizeComplete: true
+    readonly property string folderSizeText: root.folderTotalBytes < 0 ? "…"
+        : (root.folderSizeComplete ? "" : "≥ ") + Fmt.fmtSize(root.folderTotalBytes)
     property bool videoPlaying: false
     property bool showIconPicker: false
     property bool showTagPicker: false
@@ -128,7 +120,8 @@ ColumnLayout {
         root.asyncMeta = ({});
         root.folderChildren = [];
         root.folderListLoaded = false;
-        root.folderSubdirBytes = -1;
+        root.folderTotalBytes = -1;
+        root.folderSizeComplete = true;
         root.videoPlaying = false;
         root.checksumLoading = false;
         root.sha256Hash = "";
@@ -147,7 +140,7 @@ ColumnLayout {
             const isUsbMtp = p.indexOf("/gvfs/mtp:") >= 0 || p.indexOf("/gvfs/gphoto2:") >= 0 || p.indexOf("/gvfs/afc:") >= 0;
             if (isUsbMtp) {
                 root.folderListLoaded = true;
-                root.folderSubdirBytes = 0;
+                root.folderTotalBytes = Number(root.item?.size ?? 0);
             } else {
                 FileManagerService.peekDir(p, root.store?.showHidden ?? false, res => {
                     if (tok !== root._metaToken)
@@ -156,17 +149,11 @@ ColumnLayout {
                         root.folderChildren = res.items;
                     root.folderListLoaded = true;
                 });
-                FileManagerService.loadDu(p, 500, res => {
+                FileManagerService.loadDirSize(p, res => {
                     if (tok !== root._metaToken)
                         return;
-                    if (res && res.ok && Array.isArray(res.items)) {
-                        let sum = 0;
-                        for (let i = 0; i < res.items.length; i++)
-                            sum += Number(res.items[i]?.size ?? 0);
-                        root.folderSubdirBytes = sum;
-                    } else {
-                        root.folderSubdirBytes = 0;
-                    }
+                    root.folderSizeComplete = !(res && res.ok) || res.complete !== false;
+                    root.folderTotalBytes = res && res.ok ? Number(res.total ?? 0) : Number(root.item?.size ?? 0);
                 });
             }
         }
@@ -204,7 +191,7 @@ ColumnLayout {
     readonly property var infoRowsModel: {
         const rows = [];
         const sz = root.isDir
-            ? `${root.folderTotalBytes >= 0 ? Fmt.fmtSize(root.folderTotalBytes) : "…"} · ${Number(root.item?.childCount ?? -1) >= 0 ? Number(root.item.childCount) : root.folderChildren.length} ${Translation.tr("items")}`
+            ? `${root.folderSizeText} · ${Number(root.item?.childCount ?? -1) >= 0 ? Number(root.item.childCount) : root.folderChildren.length} ${Translation.tr("items")}`
             : Fmt.fmtSize(root.item?.size ?? 0);
         rows.push({ icon: "straighten", label: Translation.tr("Size"), value: sz });
         rows.push({
@@ -453,7 +440,7 @@ ColumnLayout {
             }
 
             StyledText {
-                text: (root.isDir && root.folderTotalBytes < 0) ? "…" : Fmt.fmtSize(root.displaySize)
+                text: root.isDir ? root.folderSizeText : Fmt.fmtSize(root.displaySize)
                 font.pixelSize: 12
                 font.weight: Font.DemiBold
                 font.variableAxes: FileManagerStyle.axesCondensed
@@ -580,7 +567,7 @@ ColumnLayout {
                 }
             }
 
-            // 28 prototype folder icon presets
+            // Folder icon presets (shared with the sidebar's pin icon popup)
             GridLayout {
                 Layout.fillWidth: true
                 columns: 7

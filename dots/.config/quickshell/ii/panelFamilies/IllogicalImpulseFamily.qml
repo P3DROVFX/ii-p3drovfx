@@ -108,6 +108,10 @@ Scope {
         extraCondition: Config.options.background.enable
         panelUrl: Qt.resolvedUrl("../modules/ii/background/BackgroundExtras.qml")
         priority: 2
+        // The desktop icons live here. Its own build is ~90 ms, but incubated it shared
+        // Qt's 4 ms slices with the ~40 panels granted after it and finished last, ~1.5 s
+        // later: the folders showed ~4 s after launch instead of ~2 s.
+        asyncLoad: false
 
         property QtObject widgetStateManager: null
         onItemChanged: widgetStateManager = active && item ? item.widgetStateManager : null
@@ -161,6 +165,9 @@ Scope {
         extraCondition: Config.options.dock.enable
         panelUrl: Qt.resolvedUrl("../modules/ii/dock/Dock.qml")
         priority: 1
+        // Same reason as the desktop icons above: ~80 ms to build at once, ~750 ms
+        // incubated among the other panels, which left it the last thing to appear.
+        asyncLoad: false
     }
     PanelUrlLoader {
         panelUrl: Qt.resolvedUrl("../modules/ii/lock/Lock.qml")

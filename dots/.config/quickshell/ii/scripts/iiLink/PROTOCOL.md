@@ -28,12 +28,30 @@ happens (`~/Projects/ii-tools/tools/measure.sh` checks this).
 
 - **TCP `port`** (default 47210): TLS 1.3, then a WebSocket on path `/iilink/1`. Text
   frames carry JSON objects; frames up to 1 MiB, messages up to 8 MiB. The phone stays
-  connected in the background (unless the user turns that off) and pings every 60 s; a
-  socket silent for 200 s is dropped.
+  connected in the background (unless the user turns that off) and pings every 60 s. The
+  helper pings the phone every 60 s too: a sleeping phone's timers stop, so its own pings
+  stall, while the PC's wake it to answer. A socket silent for 200 s (pongs count) is
+  dropped.
 - **UDP `port`**: discovery. A datagram starting with `iilink?` gets
   `{"iilink":1,"port":N,"fp":"<sha256>","name":"<host>"}` back. mDNS is not used:
   Fedora's default firewall zone keeps 5353 closed, while high ports are open (as
   KDE Connect relies on).
+- **PC up**: the helper sends `iilink!` + the same JSON to UDP `port` of each paired
+  phone that is not connected (at the address it last connected from) and to the LAN
+  broadcast: at start (0, 3, 10, 30 and 90 s) and again after a resume. The app listens
+  there while it stays connected and retries that PC at once, instead of waiting out a
+  backoff that a sleeping phone stretches to many minutes.
+
+- **USB** (no network needed): while the helper runs, the shell (`IiLinkUsbService`) sets
+  `adb reverse tcp:<port> tcp:<port>` on each phone plugged in with USB debugging allowed
+  and the app installed, then sends it `am broadcast -a dev.ii.tools.USB_LINK -n
+  dev.ii.tools/.link.UsbNudge` (the receiver requires `DUMP`, which only adb's shell and
+  the system hold). On a cable with debugging on, the app tries `127.0.0.1:<port>` before
+  any other address, pairing included (a QR code may then carry no `h` at all); a PC
+  without the reverse refuses it at once. The same TLS and pinned fingerprint apply. The
+  helper sees the phone come from loopback and keeps its LAN address for the PC-up
+  announce. Anything the PC dials on the phone (the SFTP server of *files*) goes through
+  `adb forward tcp:0 tcp:<phone port>`.
 
 ## Pairing
 
