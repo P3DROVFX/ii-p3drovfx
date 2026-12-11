@@ -538,6 +538,7 @@ PanelWindow {
         return CF.ColorUtils.mix(Appearance.colors.colLayer0, Appearance.colors.colPrimary, 0.75);
     }
     Behavior on color {
+        enabled: bgRoot.sizeInitialized
         animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
     }
 
