@@ -287,7 +287,12 @@ PanelWindow {
         onTriggered: bgRoot.deferredFullscreen = bgRoot.isFullscreen
     }
     onIsFullscreenChanged: fullscreenDeferTimer.restart()
-    visible: GlobalStates.screenLocked || !bgRoot.deferredFullscreen || !(Config && Config.options && Config.options.background && Config.options.background.hideWhenFullscreen)
+    readonly property bool _pictureReadyToMap: wallpaperImage.startupPictureReady
+        || bgRoot.videoEffectsDisabled
+        || bgRoot.wallpaperSafetyTriggered
+        || WallpaperLayout.cleanPath(bgRoot.wallpaperPath) === ""
+    visible: bgRoot._pictureReadyToMap
+        && (GlobalStates.screenLocked || !bgRoot.deferredFullscreen || !(Config && Config.options && Config.options.background && Config.options.background.hideWhenFullscreen))
 
     // Workspaces calculations
     property HyprlandMonitor monitor: Hyprland.monitorFor(modelData)
@@ -532,15 +537,10 @@ PanelWindow {
         left: true
         right: true
     }
-    color: {
-        if (!bgRoot.wallpaperSafetyTriggered || (bgRoot.wallpaperIsVideo && !bgRoot.videoInShell))
-            return "transparent";
-        return CF.ColorUtils.mix(Appearance.colors.colLayer0, Appearance.colors.colPrimary, 0.75);
-    }
-    Behavior on color {
-        enabled: bgRoot.sizeInitialized
-        animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
-    }
+    // Keep PanelWindow.color as a literal "transparent" so QQuickWindow never
+    // initializes its Wayland/EGL clear color with Qt's default Qt::white
+    // before JS bindings settle (which caused a brief full-screen white flash).
+    color: "transparent"
 
     function wallpaperGeometryChanged() {
         if (!bgRoot.sizeInitialized)
@@ -798,6 +798,16 @@ PanelWindow {
         anchors.fill: parent
         opacity: bgRoot.mediaModeContentFade
         visible: GlobalStates.screenLocked || !bgRoot.deferredFullscreen || !(Config && Config.options && Config.options.background && Config.options.background.hideWhenFullscreen)
+
+        Rectangle {
+            anchors.fill: parent
+            visible: bgRoot.wallpaperSafetyTriggered && !(bgRoot.wallpaperIsVideo && !bgRoot.videoInShell)
+            color: CF.ColorUtils.mix(Appearance.colors.colLayer0, Appearance.colors.colPrimary, 0.75)
+            Behavior on color {
+                enabled: bgRoot.sizeInitialized
+                animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
+            }
+        }
 
         WallpaperImage {
             id: wallpaperImage
