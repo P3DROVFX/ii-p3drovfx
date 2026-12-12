@@ -360,7 +360,7 @@ Singleton {
         root.oledSaverMonitors = [];
     }
     // The AOD draws one of its own clocks (AodClockFace) instead of the lock's widgets.
-    readonly property bool aodUsesClockFace: ["flip", "dial", "expressive", "dots", "analog", "info"].includes(Config.options?.oledSaver?.clockStyle ?? "widgets")
+    readonly property bool aodUsesClockFace: ["flip", "dial", "expressive", "dots", "analog", "info", "almanac", "petal"].includes(Config.options?.oledSaver?.clockStyle ?? "widgets")
     // Anti burn-in pixel shift for Always On Display (OLED saver).
     // Shifts widgets every minute to a nearby position to prevent OLED burn-in.
     property real aodBurnInShiftX: 0

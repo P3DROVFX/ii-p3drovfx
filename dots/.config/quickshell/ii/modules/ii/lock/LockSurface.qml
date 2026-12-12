@@ -242,6 +242,7 @@ MouseArea {
 
     // Notifications (read-only)
     Loader {
+        id: lockNotificationsLoader
         readonly property bool notifsOnTop: Config.options.lock.notifications.position.startsWith("top")
         readonly property bool notifsOnLeft: Config.options.lock.notifications.position.endsWith("left")
         // Placed by x/y, not by switching anchors: on a change of corner the new anchor
@@ -1677,6 +1678,7 @@ MouseArea {
         z: 55
         active: GlobalStates.aodUsesClockFace && root.aodProgress > 0
         sourceComponent: AodClockFace {
+            notificationCount: lockNotificationsLoader.item?.filtered.length ?? -1
             running: root.aodActive
             opacity: root.aodProgress
         }
