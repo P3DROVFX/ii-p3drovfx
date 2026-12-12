@@ -2486,6 +2486,8 @@ Singleton {
             return;
         }
         root._dndOwed = false;
+        // The phone does not echo changes the PC asked for: record the request as its state.
+        root.phoneDnd = root.wantPhoneDnd;
         root.sendTo(root.dndDev, { t: "dnd", on: root.wantPhoneDnd });
     }
 
