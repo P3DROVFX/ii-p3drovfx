@@ -265,6 +265,44 @@ PanelWindow {
             bgWidgetsWindow._pausedFrames++;
         }
     }
+    // Hold the initial widget entrance until this surface has painted its first
+    // frame and startup panel compilation has settled, so the 400 ms entrance
+    // is not consumed before the surface maps or stalled behind remaining
+    // PanelUrlLoader compilations at login. Latched once.
+    property bool _firstFrameSwapped: false
+    property bool _entryFallbackElapsed: false
+    property bool widgetsEntryReady: false
+    function _syncWidgetsEntryReady() {
+        if (bgWidgetsWindow.widgetsEntryReady)
+            return;
+        if (bgWidgetsWindow._entryFallbackElapsed
+                || (bgWidgetsWindow._firstFrameSwapped && PanelSchedule.idle)) {
+            bgWidgetsWindow.widgetsEntryReady = true;
+        }
+    }
+    Connections {
+        target: !bgWidgetsWindow._firstFrameSwapped && bgWidgetsWindow.visible
+            ? transformContainer.Window.window : null
+        function onFrameSwapped() {
+            bgWidgetsWindow._firstFrameSwapped = true;
+            bgWidgetsWindow._syncWidgetsEntryReady();
+        }
+    }
+    Connections {
+        target: !bgWidgetsWindow.widgetsEntryReady ? PanelSchedule : null
+        function onIdleChanged() {
+            bgWidgetsWindow._syncWidgetsEntryReady();
+        }
+    }
+    Timer {
+        interval: 1500
+        repeat: false
+        running: !bgWidgetsWindow.widgetsEntryReady && bgWidgetsWindow.visible
+        onTriggered: {
+            bgWidgetsWindow._entryFallbackElapsed = true;
+            bgWidgetsWindow._syncWidgetsEntryReady();
+        }
+    }
     property bool deferredFullscreen: false
     Timer {
         id: fullscreenDeferTimer
@@ -800,6 +838,10 @@ PanelWindow {
                 overviewController: bgWidgetsWindow.overviewController
                 containerEditMatrix: bgWidgetsWindow.editMatrix
                 containerScale: transformContainer.scale
+                maskSource: depthCutoutLoader.item?.widgetMaskTexture ?? null
+                holeThreshold: depthCutoutLoader.item?.copyHoleThreshold ?? 0.02
+                holeMaskActive: (depthCutoutLoader.item?.compositorBlurOnWidgets ?? false)
+                    && (depthCutoutLoader.item?.copyActive ?? false)
             }
         }
 
@@ -1100,6 +1142,7 @@ PanelWindow {
                     wallpaperSafetyTriggered: bgWidgetsWindow.wallpaperSafetyTriggered
                     lockAnimationActive: lockAnim.lockAnimationActive
                     widgetsPaused: bgWidgetsWindow.widgetsPaused
+                    surfaceReady: bgWidgetsWindow.widgetsEntryReady
                 }
             }
         }
