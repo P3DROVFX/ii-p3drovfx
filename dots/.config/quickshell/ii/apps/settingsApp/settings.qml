@@ -15,42 +15,19 @@
 //   qs -p ~/.config/quickshell/ii/apps/settingsApp/settings.qml ipc call settings openPage background
 //   qs -p ~/.config/quickshell/ii/apps/settingsApp/settings.qml ipc call settings quit
 //
-// This file is only the window, and imports nothing from the shell: any file
-// importing qs.services makes Qt load every service in it, ~380 files and
-// ~250 ms on the type loader thread before anything can be shown. The window
-// maps first, so Hyprland's open animation runs while they load, and
-// SettingsSession.qml is built into it once they are in.
+// Map the actual settings window as soon as its controls exist. No image
+// of the previous session covers the interactive window during startup.
 
-import QtCore
 import QtQuick
 import Quickshell
-import Quickshell.Io
 
 ShellRoot {
     id: appRoot
 
-    property bool _sessionBuilt: false
-    property bool _windowShown: false
-
     FloatingWindow {
         id: window
-
-        // Set by SettingsWindow once its sidebar and first page are built.
-        property bool contentShown: false
-        readonly property string generatedDir: `${String(StandardPaths.writableLocation(StandardPaths.StateLocation)).replace(/^file:\/\//, "")}/user/generated`
-        readonly property string placeholderStylePath: `${window.generatedDir}/settings_window_style.json`
-        readonly property string snapshotPath: `${window.generatedDir}/settings_window_snapshot.png`
-        readonly property string colorsDigest: Qt.md5(colorsFile.text())
-        readonly property bool deepLinked: ["II_SETTINGS_INITIAL_PAGE", "II_SETTINGS_INITIAL_SUBPAGE", "II_SETTINGS_INITIAL_SECTION"]
-            .some(name => String(Quickshell.env(name) ?? "").trim() !== "")
-        readonly property string placeholderStyle: placeholderStyleFile.loaded ? placeholderStyleFile.text() : ""
-        readonly property var placeholder: {
-            try {
-                return JSON.parse(window.placeholderStyle);
-            } catch (e) {
-                return {};
-            }
-        }
+        visible: false
+        property Item settingsController: null
 
         title: "illogical-impulse Settings"
         // Clamped to the screen: on a 1366x768 laptop the fixed 750 px height (and minimum)
@@ -62,64 +39,6 @@ ShellRoot {
         minimumSize: Qt.size(Math.min(750, Math.round(window.screenWidth * 0.9)),
             Math.min(500, Math.round(window.screenHeight * 0.75)))
         color: "transparent"
-
-        // Closed before there is a session to notice: nothing else would quit.
-        onVisibleChanged: {
-            if (window.visible)
-                appRoot._windowShown = true;
-            else if (appRoot._windowShown && !appRoot._sessionBuilt)
-                Qt.exit(0);
-        }
-
-        // SettingsWindow's background as it was last time. Empty on a first
-        // run: the window then stays clear until its content arrives.
-        Rectangle {
-            anchors.fill: parent
-            visible: !window.contentShown
-            color: window.placeholder.color ?? "transparent"
-            radius: window.placeholder.radius ?? 0
-            border.width: window.placeholder.border ? 1 : 0
-            border.color: window.placeholder.border ?? "transparent"
-        }
-
-        // The first page as SettingsWindow last saw it, shown until the real one
-        // is built (~400 ms). Not when the window would open on something else
-        // or look different: another page, another size, another palette.
-        Image {
-            id: snapshot
-            readonly property var shot: window.placeholder.snapshot
-            readonly property bool matches: !window.deepLinked && !!shot
-                && shot.width === window.width && shot.height === window.height
-                && shot.colors === window.colorsDigest
-            anchors.fill: parent
-            // Above the real page, and kept a moment after it is built: its wallpaper
-            // preview and swatches load asynchronously and were blank for ~125 ms.
-            z: 1
-            visible: opacity > 0 && status === Image.Ready
-            source: matches ? `file://${window.snapshotPath}` : ""
-            asynchronous: true
-            cache: false
-
-            SequentialAnimation {
-                running: window.contentShown
-                PauseAnimation { duration: 200 }
-                NumberAnimation { target: snapshot; property: "opacity"; to: 0; duration: 120 }
-            }
-        }
-    }
-
-    FileView {
-        id: placeholderStyleFile
-        path: window.placeholderStylePath
-        blockLoading: true
-        printErrors: false
-    }
-
-    FileView {
-        id: colorsFile
-        path: `${window.generatedDir}/colors.json`
-        blockLoading: true
-        printErrors: false
     }
 
     Component.onCompleted: {
@@ -127,18 +46,26 @@ ShellRoot {
         // in its own module tree; run from the source tree it sits beside this.
         const url = Quickshell.env("II_SETTINGS_SESSION_URL") || Qt.resolvedUrl("SettingsSession.qml");
         const session = Qt.createComponent(url, Component.Asynchronous);
+        const connected = session.status === Component.Loading;
         const build = () => {
             if (session.status === Component.Loading)
                 return;
             if (session.status !== Component.Ready) {
                 console.error("[Settings] cannot load", url, session.errorString());
-                Qt.exit(1);
+                Qt.callLater(() => Qt.exit(1));
                 return;
             }
-            appRoot._sessionBuilt = true;
-            session.createObject(appRoot, { hostWindow: window });
+            if (connected)
+                session.statusChanged.disconnect(build);
+            const instance = session.createObject(appRoot, { hostWindow: window });
+            if (!instance) {
+                console.error("[Settings] cannot instantiate", url, session.errorString());
+                Qt.callLater(() => Qt.exit(1));
+                return;
+            }
+            window.visible = true;
         };
-        if (session.status === Component.Loading)
+        if (connected)
             session.statusChanged.connect(build);
         else
             build();

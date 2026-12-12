@@ -256,6 +256,7 @@ Rectangle {
                 id: searchBox
                 Layout.fillWidth: true
                 symbol: WorldClockService.catalogLoading ? "progress_activity" : "add_location_alt"
+                Accessible.name: Translation.tr("Search by city or timezone")
                 placeholder: Translation.tr("Add a city · search by city, region or UTC offset")
                 attachedBelow: root.results.length > 0
                 onAccepted: root.addResult(root.results[0])

@@ -15754,6 +15754,7 @@
   "Uses your Claude plan through the claude CLI, no API key": "Usa seu plano Claude pelo claude CLI, sem chave de API",
   "Uses your Gemini API key, billed per token": "Usa sua chave de API do Gemini, cobrada por token",
   "%1 cities · shown in the clock popup and the Clock app": "%1 cidades · aparecem no popup do relógio e no app Relógio",
+  "Search by city or timezone": "Buscar por cidade ou fuso horário",
   "Add a city · search by city, region or UTC offset": "Adicionar cidade · busque por cidade, região ou UTC",
   "Add cities to see their time in the clock popup": "Adicione cidades para ver a hora delas no popup do relógio",
   "Hour Shape Clock (1x1)": "Relógio Forma da Hora (1x1)",

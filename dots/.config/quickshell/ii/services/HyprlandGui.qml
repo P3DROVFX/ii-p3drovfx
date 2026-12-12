@@ -253,7 +253,10 @@ Singleton {
         writeProc.result = null;
         writeProc.payload = "";
         writeProc.stderrText = "";
-        gc();
+        // A full collection here stalls the next Settings page on every
+        // departure. The standalone engine collects its discarded objects.
+        if (Quickshell.env("II_SETTINGS_APP") !== "1")
+            gc();
     }
 
     Timer {

@@ -117,14 +117,16 @@ Singleton {
         property var fallbackLanguages: ["en_US"]
         signal languagesScanned(var languages)
 
-        command: ["find", translationScanner.translationsDir, "-name", "*.json", "-exec", "basename", "{}", ".json", ";"]
+        // The standalone runtime exposes translations through a symlink.
+        // Follow just the starting path and avoid one process per locale.
+        command: ["find", "-H", translationScanner.translationsDir, "-name", "*.json", "-printf", "%f\n"]
         running: true
 
         stdout: StdioCollector {
             id: languagesCollector
             onStreamFinished: {
                 const output = languagesCollector.text;
-                const files = output.trim().split('\n').map(f => f.trim());
+                const files = output.split('\n').filter(f => f.endsWith(".json")).map(f => f.slice(0, -5));
                 translationScanner.languagesScanned(files);
             }
         }

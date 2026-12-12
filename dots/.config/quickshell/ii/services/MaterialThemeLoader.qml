@@ -10,7 +10,7 @@ import Quickshell.Hyprland
 
 /**
  * Automatically reloads generated material colors.
- * It is necessary to run reapplyTheme() on startup because Singletons are lazily loaded.
+ * The initial FileView load applies the palette once the singleton is in use.
  */
 Singleton {
     id: root
@@ -38,6 +38,12 @@ Singleton {
         m3onTertiaryContainer: true
     })
 
+    // The standalone window starts with a fresh singleton. Its initial
+    // onLoadedChanged already applies colors, with no second read or timer.
+    function loadInitialTheme() {
+        themeFileView.preload = true;
+    }
+
     // FileView.reload() only emits loadedChanged on the initial load, so a
     // reapply has to read the file itself instead of waiting for a signal that
     // never arrives once the view is loaded.
@@ -56,8 +62,8 @@ Singleton {
 
     // Which palette should be on screen right now.
     function applyCurrentPalette(animated) {
-        const lockContent = lockFileView.text();
-        if (root.lockThemeActive && lockContent && lockContent.trim() !== "") {
+        const lockContent = root.lockThemeActive ? lockFileView.text() : "";
+        if (lockContent && lockContent.trim() !== "") {
             root.applyColors(lockContent, animated);
             return;
         }

@@ -30,7 +30,7 @@ ColumnLayout {
     function navigateToPage(subPageOverride) {
         if (!root.pageId || root.pageId === "")
             return;
-        const win = root.QsWindow.window;
+        const win = root.QsWindow.window?.settingsController;
         if (!win || win.pageIndexById === undefined)
             return;
         const idx = win.pageIndexById(root.pageId);
@@ -50,7 +50,7 @@ ColumnLayout {
     function navigateToLandmark(text) {
         if (!root.pageId || root.pageId === "")
             return;
-        const win = root.QsWindow.window;
+        const win = root.QsWindow.window?.settingsController;
         if (!win || win.pageIndexById === undefined)
             return;
         const idx = win.pageIndexById(root.pageId);
@@ -59,19 +59,7 @@ ColumnLayout {
     }
 
     function openPage(win, idx, targetSubPage, highlight) {
-        win.pendingSectionHighlight = highlight;
-        win.pendingSubPage = targetSubPage;
-
-        if (win.currentPage === idx) {
-            if (win.pendingSubPage && win.restoreSubPagePath) {
-                win.restoreSubPagePath(win.pendingSubPage);
-                win.pendingSubPage = "";
-            }
-            SearchRegistry.currentSearch = highlight;
-            win.pendingSectionHighlight = "";
-        } else {
-            win.currentPage = idx;
-        }
+        win.openDestination(idx, targetSubPage, highlight);
     }
 
     // NOTE: The `page` id (declared in the consuming ContentPage file, e.g.

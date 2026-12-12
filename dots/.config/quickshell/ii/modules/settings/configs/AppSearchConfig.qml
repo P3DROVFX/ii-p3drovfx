@@ -124,7 +124,7 @@ ContentPage {
             }
 
             ConfigSwitch {
-                indent: true
+                Layout.leftMargin: 24
                 visible: Config.options.search.nowPlaying?.enable ?? Config.options.search.showNowPlayingBubble
                 buttonIcon: "play_circle"
                 text: Translation.tr("Show inline playback controls")
@@ -139,7 +139,7 @@ ContentPage {
             }
 
             ConfigSwitch {
-                indent: true
+                Layout.leftMargin: 24
                 visible: Config.options.search.nowPlaying?.enable ?? Config.options.search.showNowPlayingBubble
                 buttonIcon: "badge"
                 text: Translation.tr("Show player name when multiple players exist")
@@ -154,7 +154,7 @@ ContentPage {
             }
 
             ConfigSwitch {
-                indent: true
+                Layout.leftMargin: 24
                 visible: Config.options.search.nowPlaying?.enable ?? Config.options.search.showNowPlayingBubble
                 buttonIcon: "palette"
                 text: Translation.tr("Tint row from album artwork")

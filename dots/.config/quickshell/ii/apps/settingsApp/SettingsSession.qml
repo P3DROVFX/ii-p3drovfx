@@ -1,5 +1,5 @@
-// Everything in Settings except its window: built by settings.qml into the
-// window it has already mapped, once Qt has loaded the shell's QML types.
+// settings.qml builds this session before showing the window. The sidebar
+// and search are usable independently of the initial page.
 // Closing the window flushes pending Config/Persistent writes and exits the
 // process so 100% of its RAM is reclaimed by the OS and qs -c ii retains 0 MB.
 
@@ -58,6 +58,7 @@ Scope {
     }
 
     Component.onCompleted: {
+        appRoot.hostWindow.settingsController = settings;
         const initPage = String(Quickshell.env("II_SETTINGS_INITIAL_PAGE") ?? "").trim();
         const initSubPage = String(Quickshell.env("II_SETTINGS_INITIAL_SUBPAGE") ?? "").trim();
         const initSection = String(Quickshell.env("II_SETTINGS_INITIAL_SECTION") ?? "").trim();
@@ -108,6 +109,7 @@ Scope {
     }
 
     SettingsWindow {
+        id: settings
         hostWindow: appRoot.hostWindow
         parent: appRoot.hostWindow.contentItem
         anchors.fill: parent

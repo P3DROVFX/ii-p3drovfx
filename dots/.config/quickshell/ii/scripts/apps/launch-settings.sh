@@ -69,7 +69,7 @@ module_index_current() {
 
 STAMP_FILE="$CACHE_DIR/.stamp"
 VERSION_FILE="$CACHE_DIR/.version"
-EXPECTED_CACHE_VERSION="2"
+EXPECTED_CACHE_VERSION="3"
 ENTRY="$FALLBACK_ENTRY"
 if [[ -f "$CACHE_ENTRY" && -f "$STAMP_FILE" && -f "$VERSION_FILE" \
       && "$(<"$VERSION_FILE")" == "$EXPECTED_CACHE_VERSION" \

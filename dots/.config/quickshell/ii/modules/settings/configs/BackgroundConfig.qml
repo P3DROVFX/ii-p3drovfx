@@ -217,15 +217,13 @@ Item {
     }
 
     function openPage(pageId, section) {
-        const window = backgroundRoot.QsWindow.window;
+        const window = backgroundRoot.QsWindow.window?.settingsController;
         if (!window || window.pageIndexById === undefined)
             return;
         const index = window.pageIndexById(pageId);
         if (index < 0)
             return;
-        if (section !== "")
-            window.pendingSectionHighlight = section;
-        window.currentPage = index;
+        window.openDestination(index, "", section);
     }
 
     function columnsFor(width, minimum) {

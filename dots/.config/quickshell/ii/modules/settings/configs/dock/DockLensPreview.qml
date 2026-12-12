@@ -22,7 +22,9 @@ Item {
     readonly property var dock: Config.options.dock
     readonly property var live: GlobalStates.dockContents.length > 0 ? GlobalStates.dockContents[0] : null
     readonly property var apps: {
-        const items = root.live ? (root.live.modelItems ?? []) : [];
+        if (!root.live)
+            return TaskbarApps.apps.slice(0, 9).map(app => ({type: "app", appData: app}));
+        const items = root.live.modelItems ?? [];
         return items.filter(item => item?.type === "app").slice(0, 9);
     }
 

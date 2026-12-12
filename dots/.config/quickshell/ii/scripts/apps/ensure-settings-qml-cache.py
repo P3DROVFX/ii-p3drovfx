@@ -14,7 +14,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-CACHE_VERSION = "2"
+CACHE_VERSION = "3"
 TYPE_FILE = re.compile(r"[A-Z][A-Za-z0-9_]*\.qml\Z")
 MODULE_PART = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 SINGLETON = re.compile(r"^\s*pragma\s+Singleton\b", re.M)
@@ -139,6 +139,11 @@ def build_cache(src: Path, cache_dir: Path) -> Path:
 
         project_modules(src, qml_root / "qs")
         (runtime / "qmldir").write_text("module IiSettingsBoot\n", encoding="utf-8")
+
+        # Previews resolve QML via Quickshell.shellPath(), relative to the
+        # boot file. Use the same generated descriptors as the session.
+        for name in MODULE_TREES:
+            (runtime / name).symlink_to(Path("..") / "qml" / "qs" / name, target_is_directory=True)
 
         for name in RUNTIME_LINKS:
             p = (src / name).resolve()

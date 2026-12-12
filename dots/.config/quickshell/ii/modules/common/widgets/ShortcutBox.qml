@@ -77,14 +77,13 @@ Rectangle {
     implicitHeight: mainRowLayout.implicitHeight + 32
 
     function navigateToTarget() {
-        var win = root.QsWindow.window;
+        var win = root.QsWindow.window?.settingsController;
         if (!win || win.currentPage === undefined)
             return;
         // Prefer the stable page id; targetPageIndex is deprecated
         var idx = (root.targetPageId !== "" && win.pageIndexById !== undefined) ? win.pageIndexById(root.targetPageId) : root.targetPageIndex;
         if (idx >= 0) {
-            win.pendingSectionHighlight = root.targetSectionTitle;
-            win.currentPage = idx;
+            win.openDestination(idx, "", root.targetSectionTitle);
         }
     }
 

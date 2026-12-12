@@ -8,3 +8,4 @@ LockPrivacyPicker 1.0 LockPrivacyPicker.qml
 LockSliderRow 1.0 LockSliderRow.qml
 LockOledCard 1.0 LockOledCard.qml
 LockWidgetLayer 1.0 LockWidgetLayer.qml
+LockLiveSurface 1.0 LockLiveSurface.qml

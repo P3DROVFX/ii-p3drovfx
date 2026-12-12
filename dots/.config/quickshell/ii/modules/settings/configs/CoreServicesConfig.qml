@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
-import qs
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.services
@@ -10,50 +9,17 @@ Item {
     id: root
 
     property alias contentY: page.contentY
-    property url activeSubPage: ""
-    signal navigationChanged()
-    readonly property var navigationPath: activeSubPage.toString() === "" ? [] : [activeSubPage.toString()]
-
-    onActiveSubPageChanged: root.navigationChanged()
+    property alias activeSubPage: subPageOverlay.activeSubPage
 
     function openSubPage(url) {
-        root.activeSubPage = Qt.resolvedUrl(url);
-    }
-
-    function closeSubPage() {
-        const win = root.QsWindow.window;
-        if (win && win.navigateBack !== undefined && win.navigateBack())
-            return;
-        root.activeSubPage = "";
-    }
-
-    function restoreNavigationPath(path) {
-        root.activeSubPage = Array.isArray(path) && path.length > 0 ? path[0] : "";
-    }
-
-    Component.onCompleted: {
-        checkPendingSubPage();
-    }
-
-    function checkPendingSubPage() {
-        if (GlobalStates.settingsPendingSubPage !== "") {
-            root.openSubPage(GlobalStates.settingsPendingSubPage);
-            GlobalStates.settingsPendingSubPage = "";
-        }
-    }
-
-    Connections {
-        target: GlobalStates
-        function onSettingsPendingSubPageChanged() {
-            root.checkPendingSubPage();
-        }
+        subPageOverlay.open(Qt.resolvedUrl(url));
     }
 
     ContentPage {
         id: page
         anchors.fill: parent
         forceWidth: false
-        opacity: subPageOverlay.width > 0 ? (subPageOverlay.x / subPageOverlay.width) : 1
+        opacity: subPageOverlay.slideProgress
         visible: opacity > 0
 
         ContentSection {
@@ -282,62 +248,9 @@ Item {
         }
     }
 
-    // Keep the page underneath from receiving hover/click events while the
-    // sub-page is open or completing its close animation.
-    MouseArea {
-        anchors.fill: parent
-        z: 9
-        enabled: subPageOverlay.enabled
-        visible: subPageOverlay.enabled
-        hoverEnabled: true
-        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-        onPressed: event => event.accepted = true
-    }
-
-    Item {
+    ConfigSubPageHost {
         id: subPageOverlay
-        width: parent.width
-        height: parent.height
-        y: 0
+        anchors.fill: parent
         z: 10
-
-        property bool isOpen: root.activeSubPage.toString() !== ""
-        property bool overlayActive: isOpen
-
-        x: isOpen ? 0 : subPageOverlay.width
-
-        Behavior on x {
-            NumberAnimation {
-                duration: Appearance.animation.elementMove.duration
-                easing.type: Appearance.animation.elementMove.type
-                easing.bezierCurve: Appearance.animation.elementMove.bezierCurve
-            }
-        }
-
-        onXChanged: {
-            if (!isOpen && x >= subPageOverlay.width - 1)
-                overlayActive = false;
-        }
-        onIsOpenChanged: {
-            if (isOpen)
-                overlayActive = true;
-        }
-
-        enabled: isOpen || overlayActive
-
-        Loader {
-            id: subPageLoader
-            anchors.fill: parent
-            source: root.activeSubPage
-            active: subPageOverlay.overlayActive
-
-            onLoaded: {
-                if (item.hasOwnProperty("showBackButton"))
-                    item.showBackButton = true;
-                if (item.hasOwnProperty("goBack")) {
-                    item.goBack.connect(root.closeSubPage);
-                }
-            }
-        }
     }
 }

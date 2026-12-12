@@ -57,6 +57,7 @@ def main():
             'ColorUtils': singleton('function transparentize(c, a) { return c; }'),
         })
         module('qs.services', {
+            'SearchRegistry': singleton('property string currentSearch: ""'),
             'Translation': singleton('function tr(text) { return text; }'),
             'ScreenShader': singleton('property bool active: false\nproperty string statusText: ""'),
             'DisplayCalibration': singleton(
@@ -102,6 +103,7 @@ QtObject {
 }'''
         })
         module('qs.modules.common.widgets', {
+            'LazyBlock': (ROOT / 'modules/common/widgets/LazyBlock.qml').read_text(),
             'ContentPage': 'import QtQuick\nimport QtQuick.Layouts\nItem { property bool forceWidth: false; default property alias pageChildren: col.data; ColumnLayout { id: col; anchors.left: parent.left; anchors.right: parent.right; spacing: 12 } }',
             'ContentSection': 'import QtQuick\nimport QtQuick.Layouts\nColumnLayout { property string icon; property string title; spacing: 8 }',
             'ContentSubsection': 'import QtQuick\nimport QtQuick.Layouts\nColumnLayout { property string icon; property string title; spacing: 4 }',

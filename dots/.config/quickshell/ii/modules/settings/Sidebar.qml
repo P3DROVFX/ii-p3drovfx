@@ -45,15 +45,13 @@ Item {
     property var groups: []
     property int currentPage: 0
     signal pageSelected(int pageIndex)
+    signal pagePressed(int pageIndex)
 
-    // Groups whose page buttons all exist. The window builds asynchronously,
-    // and a group list replaced while a page is still incubating is rebuilt
-    // asynchronously too - in reverse order, each new group landing on top.
-    // Nothing is shown until every group is complete.
-    property int builtGroups: 0
-    readonly property bool built: groupRepeater.count === sidebarRoot.groups.length
-        && sidebarRoot.builtGroups >= sidebarRoot.groups.length
-    readonly property bool atTop: pagesScrollView.atYBeginning
+    // Keep layout independent of the loaded buttons. Only the viewport
+    // and a few rows on either side need icons, labels and animations.
+    readonly property int rowHeight: 52
+    readonly property int rowSpacing: 4
+    readonly property int overscan: 3 * sidebarRoot.rowHeight
 
     // ── Geometry ───────────────────────────────────────────────────────────
     property real sidebarPadding: 10
@@ -100,7 +98,6 @@ Item {
                 ColumnLayout {
                     id: groupsColumn
                     width: pagesScrollView.width - pagesScrollView.leftMargin - pagesScrollView.rightMargin
-                    opacity: sidebarRoot.built ? 1 : 0
                     spacing: 12   // gap between groups
 
                     Repeater {
@@ -142,23 +139,7 @@ Item {
                             Component.onCompleted: {
                                 if (containsCurrentPage)
                                     setCollapsed(false);
-                                syncBuilt();
                             }
-                            Component.onDestruction: {
-                                if (counted)
-                                    sidebarRoot.builtGroups -= 1;
-                            }
-
-                            readonly property bool built: pageRepeater.count === (modelData.pages?.length ?? 0)
-                            // The count can change before onCompleted runs; count each group once.
-                            property bool counted: false
-                            function syncBuilt() {
-                                if (counted === built)
-                                    return;
-                                counted = built;
-                                sidebarRoot.builtGroups += built ? 1 : -1;
-                            }
-                            onBuiltChanged: syncBuilt()
 
                             // Group title — click to collapse/expand
                             Item {
@@ -175,7 +156,7 @@ Item {
                                     spacing: 4
 
                                     StyledText {
-                                        text: groupDelegate.modelData.name
+                                        text: Translation.tr(groupDelegate.modelData.name)
                                         font.pixelSize: Appearance.font.pixelSize.smaller
                                         font.weight: Font.DemiBold
                                         color: Appearance.colors.colOnLayer1
@@ -217,8 +198,11 @@ Item {
                             // Pages in this group, clipped away when collapsed
                             Item {
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: groupDelegate.expanded ? pagesColumn.implicitHeight : 0
-                                clip: !groupDelegate.expanded || height < pagesColumn.implicitHeight
+                                id: pageArea
+                                readonly property real fullHeight: pageRepeater.count * sidebarRoot.rowHeight
+                                    + Math.max(0, pageRepeater.count - 1) * sidebarRoot.rowSpacing
+                                Layout.preferredHeight: groupDelegate.expanded ? fullHeight : 0
+                                clip: !groupDelegate.expanded || height < fullHeight
 
                                 Behavior on Layout.preferredHeight {
                                     NumberAnimation {
@@ -228,47 +212,49 @@ Item {
                                     }
                                 }
 
-                                ColumnLayout {
-                                    id: pagesColumn
-                                    anchors.top: parent.top
-                                    width: parent.width
-                                    spacing: 4
+                                Repeater {
+                                    id: pageRepeater
+                                    model: groupDelegate.modelData.pages
+                                    property int pressedIndex: -1
 
-                            Repeater {
-                                id: pageRepeater
-                                model: groupDelegate.modelData.pages
+                                    delegate: Loader {
+                                        id: row
+                                        required property var modelData
+                                        required property int index
+                                        width: pageArea.width
+                                        height: sidebarRoot.rowHeight
+                                        y: index * (height + sidebarRoot.rowSpacing)
+                                        readonly property real rowTop: groupDelegate.y + pageArea.y + y
+                                        // Before layout every group is at y=0.
+                                        // Keep a pressed button alive through release.
+                                        active: pageRepeater.pressedIndex === index
+                                            || ((groupDelegate.index === 0 || groupDelegate.y > 0)
+                                                && (groupDelegate.expanded || pageArea.height > 0)
+                                                && rowTop + height >= pagesScrollView.contentY - sidebarRoot.overscan
+                                                && rowTop <= pagesScrollView.contentY + pagesScrollView.height + sidebarRoot.overscan)
 
-                                property int pressedIndex: -1
-
-                                SidebarNavButton {
-                                    required property var modelData
-                                    required property int index
-
-                                    Layout.fillWidth: true
-
-                                    // Provide position context for smart radius
-                                    isFirst:      index === 0
-                                    isLast:       index === pageRepeater.count - 1
-                                    isActive:     sidebarRoot.currentPage === modelData.pageIndex
-                                    prevIsActive: index > 0 && sidebarRoot.currentPage === groupDelegate.modelData.pages[index - 1]?.pageIndex
-                                    nextIsActive: index < (groupDelegate.modelData.pages?.length ?? 0) - 1 && sidebarRoot.currentPage === groupDelegate.modelData.pages[index + 1]?.pageIndex
-                                    prevIsPressed: pageRepeater.pressedIndex === index - 1
-                                    nextIsPressed: pageRepeater.pressedIndex === index + 1
-
-                                    onIsPressedChanged: {
-                                        if (isPressed) {
-                                            pageRepeater.pressedIndex = index;
-                                        } else if (pageRepeater.pressedIndex === index) {
-                                            pageRepeater.pressedIndex = -1;
+                                        sourceComponent: SidebarNavButton {
+                                            itemHeight: sidebarRoot.rowHeight
+                                            isFirst: row.index === 0
+                                            isLast: row.index === pageRepeater.count - 1
+                                            isActive: sidebarRoot.currentPage === row.modelData.pageIndex
+                                            prevIsActive: !isFirst && sidebarRoot.currentPage === groupDelegate.modelData.pages[row.index - 1]?.pageIndex
+                                            nextIsActive: !isLast && sidebarRoot.currentPage === groupDelegate.modelData.pages[row.index + 1]?.pageIndex
+                                            prevIsPressed: !isFirst && pageRepeater.pressedIndex === row.index - 1
+                                            nextIsPressed: pageRepeater.pressedIndex === row.index + 1
+                                            onIsPressedChanged: {
+                                                if (isPressed) {
+                                                    pageRepeater.pressedIndex = row.index;
+                                                    sidebarRoot.pagePressed(row.modelData.pageIndex);
+                                                } else if (pageRepeater.pressedIndex === row.index) {
+                                                    pageRepeater.pressedIndex = -1;
+                                                }
+                                            }
+                                            iconName: row.modelData.icon
+                                            pageLabel: Translation.tr(row.modelData.name)
+                                            onClicked: sidebarRoot.pageSelected(row.modelData.pageIndex)
                                         }
                                     }
-
-                                    iconName:  modelData.icon
-                                    pageLabel: modelData.name
-
-                                    onClicked: sidebarRoot.pageSelected(modelData.pageIndex)
-                                }
-                            }
                                 }
                             }
                         }

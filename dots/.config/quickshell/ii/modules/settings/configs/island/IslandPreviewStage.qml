@@ -13,8 +13,6 @@ import qs.modules.ii.bar.shared
 import qs.modules.ii.dynamicIsland.core
 import qs.modules.ii.dynamicIsland.bubble
 import qs.modules.ii.dynamicIsland.styles.notch
-import qs.modules.ii.overview
-import qs.modules.ii.wallpaperSelector
 import qs.modules.settings.configs.colors
 import "IslandCatalog.js" as Catalog
 import "../../../../services/windowSwitcher/WindowSwitcherLogic.js" as SwitcherLogic
@@ -323,7 +321,7 @@ Item {
      * froze the page for the first frames of a hover. Asynchronous loading is only safe
      * because nothing is ever swapped or torn down mid-build: the source never changes,
      * and a slot stays active until its build finishes (a cancelled incubation crashed
-     * the shell in QQmlConnections, see AGENTS.md). Kept for 30 s after the pointer
+     * the shell in QQmlConnections, see AGENTS.md). Kept for 3 s after the pointer
      * leaves, so going back to a tile shows it at once; hidden meanwhile, so nothing
      * of it is drawn.
      */
@@ -352,7 +350,7 @@ Item {
         }
         Timer {
             id: retainTimer
-            interval: 30000
+            interval: 3000
             onTriggered: slot.retained = false
         }
         // Laid out only while on show: a hidden one keeps its last box.
@@ -367,48 +365,6 @@ Item {
             property: "height"
             value: root.hostHeight
             when: slot.wanted
-        }
-    }
-
-    Component {
-        id: wallpaperHost
-        WallpaperSelectorContent {
-            compact: true
-            compactStyle: root.hostProps?.style ?? Config.options.bar.floatingNotch.wallpaperBrowserStyle
-            screenAspect: Screen.height > 0 ? Screen.width / Screen.height : 16 / 10
-            active: wallpaperSlot.wanted
-        }
-    }
-    Component {
-        id: overviewHost
-        Item {
-            id: overviewFace
-            readonly property real searchHeight: 54
-            readonly property real gap: 8
-            readonly property real contentTargetWidth: Math.max(Config.options.search.baseWidth ?? 440, grid.implicitWidth)
-            readonly property real contentTargetHeight: overviewFace.searchHeight + overviewFace.gap + grid.implicitHeight
-
-            SearchBar {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.leftMargin: 10
-                anchors.rightMargin: 10
-                y: 4
-                height: overviewFace.searchHeight - 8
-                searchingText: ""
-            }
-            OverviewWidget {
-                id: grid
-                anchors.horizontalCenter: parent.horizontalCenter
-                y: overviewFace.searchHeight + overviewFace.gap
-                hosted: true
-                panelWindow: root.QsWindow.window
-                monitorIndex: Math.max(0, Quickshell.screens.indexOf(root.QsWindow.window?.screen ?? null))
-                gridRows: 2
-                gridColumns: 3
-                fixedScale: 0.15
-                suppressEntrance: true
-            }
         }
     }
 
@@ -684,12 +640,19 @@ Item {
                             HostSlot {
                                 id: wallpaperSlot
                                 host: "wallpaper"
-                                sourceComponent: wallpaperHost
+                                source: active ? Qt.resolvedUrl("IslandWallpaperPreview.qml") : ""
+                                Binding { target: wallpaperSlot.item; property: "active"; value: wallpaperSlot.wanted; when: wallpaperSlot.item !== null }
+                                Binding {
+                                    target: wallpaperSlot.item
+                                    property: "compactStyle"
+                                    value: root.hostProps?.style ?? Config.options.bar.floatingNotch.wallpaperBrowserStyle
+                                    when: wallpaperSlot.item !== null
+                                }
                             }
                             HostSlot {
                                 id: overviewSlot
                                 host: "overview"
-                                sourceComponent: overviewHost
+                                source: active ? Qt.resolvedUrl("IslandOverviewPreview.qml") : ""
                             }
                         }
 

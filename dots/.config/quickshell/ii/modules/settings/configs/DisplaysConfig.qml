@@ -25,8 +25,6 @@ ContentPage {
         ? monitorConfig.monitors[monitorCanvas.selectedIndex]
         : null
     readonly property string selectedMonitorName: selectedMonitor && selectedMonitor.name ? selectedMonitor.name : ""
-    readonly property var selectedCalibration: DisplayCalibration.monitorForName(selectedMonitorName)
-    readonly property var selectedGpuCalibration: DisplayColorFilter.profileForMonitor(selectedMonitorName)
     readonly property int activeMonitorCount: monitorConfig.activeMonitorCount
 
     component MonitorRect: Rectangle {
@@ -1058,148 +1056,151 @@ ContentPage {
     }
 
     // ── 3. Advanced Settings ─────────────────────────────────────────────────
-    ContentSection {
-        id: advancedSection
-        icon: "tune"
-        title: Translation.tr("Advanced Settings")
-        visible: monitorConfig.monitors && monitorConfig.monitors.length > 0 && monitorCanvas.selectedIndex >= 0 && monitorCanvas.selectedIndex < monitorConfig.monitors.length
+    LazyBlock {
+        placeholderHeight: 420
+        visible: page.selectedMonitor !== null
+        ContentSection {
+            id: advancedSection
+            icon: "tune"
+            title: Translation.tr("Advanced Settings")
 
-        readonly property bool isHdrEnabled: {
-            const mon = (monitorConfig.monitors && monitorCanvas.selectedIndex >= 0 && monitorCanvas.selectedIndex < monitorConfig.monitors.length) ? monitorConfig.monitors[monitorCanvas.selectedIndex] : null;
-            return mon ? (mon.colorManagementPreset === "hdr" || mon.colorManagementPreset === "hdr-edid") : false;
-        }
+            readonly property bool isHdrEnabled: {
+                const mon = (monitorConfig.monitors && monitorCanvas.selectedIndex >= 0 && monitorCanvas.selectedIndex < monitorConfig.monitors.length) ? monitorConfig.monitors[monitorCanvas.selectedIndex] : null;
+                return mon ? (mon.colorManagementPreset === "hdr" || mon.colorManagementPreset === "hdr-edid") : false;
+            }
 
-        ContentSubsection {
-            title: Translation.tr("Bit Depth")
-            icon: "settings_brightness"
-            ConfigSelectionArray {
-                currentValue: (monitorConfig.monitors && monitorConfig.monitors[monitorCanvas.selectedIndex]) ? (monitorConfig.monitors[monitorCanvas.selectedIndex].bitDepth || 8) : 8
-                onSelected: newValue => {
+            ContentSubsection {
+                title: Translation.tr("Bit Depth")
+                icon: "settings_brightness"
+                ConfigSelectionArray {
+                    currentValue: (monitorConfig.monitors && monitorConfig.monitors[monitorCanvas.selectedIndex]) ? (monitorConfig.monitors[monitorCanvas.selectedIndex].bitDepth || 8) : 8
+                    onSelected: newValue => {
+                        if (monitorConfig.monitors && monitorConfig.monitors[monitorCanvas.selectedIndex]) {
+                            let currentVal = monitorConfig.monitors[monitorCanvas.selectedIndex].bitDepth || 8;
+                            if (newValue !== currentVal) {
+                                monitorConfig.updateMonitor(monitorCanvas.selectedIndex, {
+                                    bitDepth: newValue
+                                });
+                                monitorConfig.applyAndSave(monitorCanvas.selectedIndex);
+                            }
+                        }
+                    }
+                    options: [
+                        {
+                            displayName: "8-bit",
+                            icon: "settings_brightness",
+                            value: 8
+                        },
+                        {
+                            displayName: "10-bit",
+                            icon: "hdr_on",
+                            value: 10
+                        }
+                    ]
+                }
+            }
+
+            ContentSubsection {
+                title: Translation.tr("Color Management")
+                icon: "palette"
+                StyledComboBox {
+                    buttonIcon: "palette"
+                    Layout.fillWidth: true
+                    model: [
+                        {
+                            display: Translation.tr("sRGB (Standard)"),
+                            value: "srgb"
+                        },
+                        {
+                            display: Translation.tr("HDR"),
+                            value: "hdr"
+                        },
+                        {
+                            display: Translation.tr("HDR (EDID)"),
+                            value: "hdr-edid"
+                        },
+                        {
+                            display: Translation.tr("Wide Color Gamut"),
+                            value: "wide"
+                        },
+                        {
+                            display: Translation.tr("Auto"),
+                            value: "auto"
+                        }
+                    ]
+                    textRole: "display"
+                    currentIndex: {
+                        const mon = monitorConfig.monitors[monitorCanvas.selectedIndex];
+                        if (!mon || !mon.colorManagementPreset)
+                            return 0;
+                        const val = mon.colorManagementPreset;
+                        if (val === "srgb")
+                            return 0;
+                        if (val === "hdr")
+                            return 1;
+                        if (val === "hdr-edid")
+                            return 2;
+                        if (val === "wide")
+                            return 3;
+                        if (val === "auto")
+                            return 4;
+                        return 0;
+                    }
+                    onActivated: index => {
+                        const vals = ["srgb", "hdr", "hdr-edid", "wide", "auto"];
+                        const cmValue = vals[index];
+                        monitorConfig.updateMonitor(monitorCanvas.selectedIndex, {
+                            colorManagementPreset: cmValue
+                        });
+                        monitorConfig.applyAndSave(monitorCanvas.selectedIndex);
+                    }
+                }
+            }
+
+            ConfigSlider {
+                enabled: advancedSection.isHdrEnabled
+                opacity: enabled ? 1.0 : 0.5
+                buttonIcon: "brightness_6"
+                text: Translation.tr("SDR Brightness") + ` (${(value || 1.0).toFixed(2)})`
+                value: (monitorConfig.monitors && monitorConfig.monitors[monitorCanvas.selectedIndex]) ? (monitorConfig.monitors[monitorCanvas.selectedIndex].sdrBrightness || 1.0) : 1.0
+                from: 0.5
+                to: 2.0
+                stepSize: 0.1
+                usePercentTooltip: false
+                tooltipContent: (value || 1.0).toFixed(2)
+                onValueChanged: {
                     if (monitorConfig.monitors && monitorConfig.monitors[monitorCanvas.selectedIndex]) {
-                        let currentVal = monitorConfig.monitors[monitorCanvas.selectedIndex].bitDepth || 8;
-                        if (newValue !== currentVal) {
+                        let currentVal = monitorConfig.monitors[monitorCanvas.selectedIndex].sdrBrightness || 1.0;
+                        if (Math.abs(value - currentVal) > 0.01) {
                             monitorConfig.updateMonitor(monitorCanvas.selectedIndex, {
-                                bitDepth: newValue
+                                sdrBrightness: value
                             });
                             monitorConfig.applyAndSave(monitorCanvas.selectedIndex);
                         }
                     }
                 }
-                options: [
-                    {
-                        displayName: "8-bit",
-                        icon: "settings_brightness",
-                        value: 8
-                    },
-                    {
-                        displayName: "10-bit",
-                        icon: "hdr_on",
-                        value: 10
-                    }
-                ]
             }
-        }
 
-        ContentSubsection {
-            title: Translation.tr("Color Management")
-            icon: "palette"
-            StyledComboBox {
+            ConfigSlider {
+                enabled: advancedSection.isHdrEnabled
+                opacity: enabled ? 1.0 : 0.5
                 buttonIcon: "palette"
-                Layout.fillWidth: true
-                model: [
-                    {
-                        display: Translation.tr("sRGB (Standard)"),
-                        value: "srgb"
-                    },
-                    {
-                        display: Translation.tr("HDR"),
-                        value: "hdr"
-                    },
-                    {
-                        display: Translation.tr("HDR (EDID)"),
-                        value: "hdr-edid"
-                    },
-                    {
-                        display: Translation.tr("Wide Color Gamut"),
-                        value: "wide"
-                    },
-                    {
-                        display: Translation.tr("Auto"),
-                        value: "auto"
-                    }
-                ]
-                textRole: "display"
-                currentIndex: {
-                    const mon = monitorConfig.monitors[monitorCanvas.selectedIndex];
-                    if (!mon || !mon.colorManagementPreset)
-                        return 0;
-                    const val = mon.colorManagementPreset;
-                    if (val === "srgb")
-                        return 0;
-                    if (val === "hdr")
-                        return 1;
-                    if (val === "hdr-edid")
-                        return 2;
-                    if (val === "wide")
-                        return 3;
-                    if (val === "auto")
-                        return 4;
-                    return 0;
-                }
-                onActivated: index => {
-                    const vals = ["srgb", "hdr", "hdr-edid", "wide", "auto"];
-                    const cmValue = vals[index];
-                    monitorConfig.updateMonitor(monitorCanvas.selectedIndex, {
-                        colorManagementPreset: cmValue
-                    });
-                    monitorConfig.applyAndSave(monitorCanvas.selectedIndex);
-                }
-            }
-        }
-
-        ConfigSlider {
-            enabled: advancedSection.isHdrEnabled
-            opacity: enabled ? 1.0 : 0.5
-            buttonIcon: "brightness_6"
-            text: Translation.tr("SDR Brightness") + ` (${(value || 1.0).toFixed(2)})`
-            value: (monitorConfig.monitors && monitorConfig.monitors[monitorCanvas.selectedIndex]) ? (monitorConfig.monitors[monitorCanvas.selectedIndex].sdrBrightness || 1.0) : 1.0
-            from: 0.5
-            to: 2.0
-            stepSize: 0.1
-            usePercentTooltip: false
-            tooltipContent: (value || 1.0).toFixed(2)
-            onValueChanged: {
-                if (monitorConfig.monitors && monitorConfig.monitors[monitorCanvas.selectedIndex]) {
-                    let currentVal = monitorConfig.monitors[monitorCanvas.selectedIndex].sdrBrightness || 1.0;
-                    if (Math.abs(value - currentVal) > 0.01) {
-                        monitorConfig.updateMonitor(monitorCanvas.selectedIndex, {
-                            sdrBrightness: value
-                        });
-                        monitorConfig.applyAndSave(monitorCanvas.selectedIndex);
-                    }
-                }
-            }
-        }
-
-        ConfigSlider {
-            enabled: advancedSection.isHdrEnabled
-            opacity: enabled ? 1.0 : 0.5
-            buttonIcon: "palette"
-            text: Translation.tr("SDR-in-HDR Saturation") + ` (${(value || 1.0).toFixed(2)})`
-            value: (monitorConfig.monitors && monitorConfig.monitors[monitorCanvas.selectedIndex]) ? (monitorConfig.monitors[monitorCanvas.selectedIndex].sdrSaturation || 1.0) : 1.0
-            from: 0.5
-            to: 1.5
-            stepSize: 0.05
-            usePercentTooltip: false
-            tooltipContent: (value || 1.0).toFixed(2)
-            onValueChanged: {
-                if (monitorConfig.monitors && monitorConfig.monitors[monitorCanvas.selectedIndex]) {
-                    let currentVal = monitorConfig.monitors[monitorCanvas.selectedIndex].sdrSaturation || 1.0;
-                    if (Math.abs(value - currentVal) > 0.01) {
-                        monitorConfig.updateMonitor(monitorCanvas.selectedIndex, {
-                            sdrSaturation: value
-                        });
-                        monitorConfig.applyAndSave(monitorCanvas.selectedIndex);
+                text: Translation.tr("SDR-in-HDR Saturation") + ` (${(value || 1.0).toFixed(2)})`
+                value: (monitorConfig.monitors && monitorConfig.monitors[monitorCanvas.selectedIndex]) ? (monitorConfig.monitors[monitorCanvas.selectedIndex].sdrSaturation || 1.0) : 1.0
+                from: 0.5
+                to: 1.5
+                stepSize: 0.05
+                usePercentTooltip: false
+                tooltipContent: (value || 1.0).toFixed(2)
+                onValueChanged: {
+                    if (monitorConfig.monitors && monitorConfig.monitors[monitorCanvas.selectedIndex]) {
+                        let currentVal = monitorConfig.monitors[monitorCanvas.selectedIndex].sdrSaturation || 1.0;
+                        if (Math.abs(value - currentVal) > 0.01) {
+                            monitorConfig.updateMonitor(monitorCanvas.selectedIndex, {
+                                sdrSaturation: value
+                            });
+                            monitorConfig.applyAndSave(monitorCanvas.selectedIndex);
+                        }
                     }
                 }
             }
@@ -1207,344 +1208,352 @@ ContentPage {
     }
 
     // ── 4. Color & Contrast ──────────────────────────────────────────────────
-    ContentSection {
-        id: colorCalibrationSection
-        icon: "contrast"
-        title: Translation.tr("Color & Contrast")
+    LazyBlock {
+        placeholderHeight: 810
         visible: page.selectedMonitor !== null
+        ContentSection {
+            id: colorCalibrationSection
+            readonly property var selectedGpuCalibration: DisplayColorFilter.profileForMonitor(page.selectedMonitorName)
+            readonly property var selectedCalibration: DisplayCalibration.monitorForName(page.selectedMonitorName)
+            icon: "contrast"
+            title: Translation.tr("Color & Contrast")
 
-        StyledText {
-            Layout.fillWidth: true
-            Layout.bottomMargin: 8
-            text: Translation.tr("Adjusting %1. GPU fallback works on any output; supported hardware controls appear below.").arg(page.selectedMonitor ? (page.selectedMonitor.description || page.selectedMonitorName) : "")
-            color: Appearance.colors.colSubtext
-            font.pixelSize: Appearance.font.pixelSize.small
-            wrapMode: Text.Wrap
-        }
-
-        ContentSubsectionLabel {
-            text: Translation.tr("GPU color filter")
-        }
-
-        NoticeBox {
-            Layout.fillWidth: true
-            visible: DisplayColorFilter.applied
-            materialIcon: "science"
-            text: Translation.tr("Experimental feature: the GPU fallback uses Hyprland's screen shader slot, so other screen shaders are disabled while it is active. Activating another shader temporarily pauses these color adjustments.")
-        }
-
-        NoticeBox {
-            Layout.fillWidth: true
-            visible: page.selectedMonitorName.length > 0
-                && !DisplayColorFilter.isMonitorNeutral(page.selectedMonitorName)
-                && ScreenShader.active
-            materialIcon: "pause_circle"
-            text: Translation.tr("GPU calibration is temporarily paused while the %1 screen filter is active.").arg(ScreenShader.statusText)
-        }
-
-        NoticeBox {
-            Layout.fillWidth: true
-            visible: DisplayColorFilter.errorMessage.length > 0
-            materialIcon: "error"
-            text: Translation.tr("The GPU color filter could not be generated. Your saved calibration was preserved.")
-        }
-
-        ConfigSlider {
-            buttonIcon: "palette"
-            text: Translation.tr("GPU saturation") + ` (${Math.round(value)}%)`
-            value: page.selectedGpuCalibration ? page.selectedGpuCalibration.saturation * 100 : 100
-            from: 0
-            to: 200
-            stepSize: 1
-            stopIndicatorValues: [100]
-            onValueChanged: {
-                if (page.selectedGpuCalibration
-                        && Math.abs(value / 100 - page.selectedGpuCalibration.saturation) > 0.001)
-                    DisplayColorFilter.setSaturation(page.selectedMonitorName, value / 100);
+            StyledText {
+                Layout.fillWidth: true
+                Layout.bottomMargin: 8
+                text: Translation.tr("Adjusting %1. GPU fallback works on any output; supported hardware controls appear below.").arg(page.selectedMonitor ? (page.selectedMonitor.description || page.selectedMonitorName) : "")
+                color: Appearance.colors.colSubtext
+                font.pixelSize: Appearance.font.pixelSize.small
+                wrapMode: Text.Wrap
             }
-        }
 
-        ConfigSlider {
-            buttonIcon: "contrast"
-            text: Translation.tr("GPU contrast") + ` (${Math.round(value)}%)`
-            value: page.selectedGpuCalibration ? page.selectedGpuCalibration.contrast * 100 : 100
-            from: 50
-            to: 150
-            stepSize: 1
-            stopIndicatorValues: [100]
-            onValueChanged: {
-                if (page.selectedGpuCalibration
-                        && Math.abs(value / 100 - page.selectedGpuCalibration.contrast) > 0.001)
-                    DisplayColorFilter.setContrast(page.selectedMonitorName, value / 100);
+            ContentSubsectionLabel {
+                text: Translation.tr("GPU color filter")
             }
-        }
 
-        ContentSubsectionLabel {
-            text: Translation.tr("GPU color balance")
-        }
-
-        ConfigSlider {
-            buttonIcon: "format_color_fill"
-            text: Translation.tr("GPU red channel") + ` (${Math.round(value)}%)`
-            value: page.selectedGpuCalibration ? page.selectedGpuCalibration.red * 100 : 100
-            from: 50
-            to: 150
-            stepSize: 1
-            stopIndicatorValues: [100]
-            onValueChanged: {
-                if (page.selectedGpuCalibration
-                        && Math.abs(value / 100 - page.selectedGpuCalibration.red) > 0.001)
-                    DisplayColorFilter.setRed(page.selectedMonitorName, value / 100);
+            NoticeBox {
+                Layout.fillWidth: true
+                visible: DisplayColorFilter.applied
+                materialIcon: "science"
+                text: Translation.tr("Experimental feature: the GPU fallback uses Hyprland's screen shader slot, so other screen shaders are disabled while it is active. Activating another shader temporarily pauses these color adjustments.")
             }
-        }
 
-        ConfigSlider {
-            buttonIcon: "grass"
-            text: Translation.tr("GPU green channel") + ` (${Math.round(value)}%)`
-            value: page.selectedGpuCalibration ? page.selectedGpuCalibration.green * 100 : 100
-            from: 50
-            to: 150
-            stepSize: 1
-            stopIndicatorValues: [100]
-            onValueChanged: {
-                if (page.selectedGpuCalibration
-                        && Math.abs(value / 100 - page.selectedGpuCalibration.green) > 0.001)
-                    DisplayColorFilter.setGreen(page.selectedMonitorName, value / 100);
+            NoticeBox {
+                Layout.fillWidth: true
+                visible: page.selectedMonitorName.length > 0
+                    && !DisplayColorFilter.isMonitorNeutral(page.selectedMonitorName)
+                    && ScreenShader.active
+                materialIcon: "pause_circle"
+                text: Translation.tr("GPU calibration is temporarily paused while the %1 screen filter is active.").arg(ScreenShader.statusText)
             }
-        }
 
-        ConfigSlider {
-            buttonIcon: "water_drop"
-            text: Translation.tr("GPU blue channel") + ` (${Math.round(value)}%)`
-            value: page.selectedGpuCalibration ? page.selectedGpuCalibration.blue * 100 : 100
-            from: 50
-            to: 150
-            stepSize: 1
-            stopIndicatorValues: [100]
-            onValueChanged: {
-                if (page.selectedGpuCalibration
-                        && Math.abs(value / 100 - page.selectedGpuCalibration.blue) > 0.001)
-                    DisplayColorFilter.setBlue(page.selectedMonitorName, value / 100);
+            NoticeBox {
+                Layout.fillWidth: true
+                visible: DisplayColorFilter.errorMessage.length > 0
+                materialIcon: "error"
+                text: Translation.tr("The GPU color filter could not be generated. Your saved calibration was preserved.")
             }
-        }
 
-        RippleButtonWithIcon {
-            visible: page.selectedMonitorName.length > 0
-                && !DisplayColorFilter.isMonitorNeutral(page.selectedMonitorName)
-            Layout.fillWidth: false
-            materialIcon: "restart_alt"
-            mainText: Translation.tr("Reset GPU calibration")
-            onClicked: DisplayColorFilter.resetMonitor(page.selectedMonitorName)
-        }
-
-        ContentSubsectionLabel {
-            text: Translation.tr("Hardware controls (DDC/CI)")
-        }
-
-        NoticeBox {
-            Layout.fillWidth: true
-            visible: !DisplayCalibration.ddcutilAvailable
-            materialIcon: "error"
-            text: Translation.tr("ddcutil is required for hardware color and contrast controls.")
-        }
-
-        NoticeBox {
-            Layout.fillWidth: true
-            visible: DisplayCalibration.ddcutilAvailable
-                && !DisplayCalibration.detectionFailed
-                && (!DisplayCalibration.detectionComplete
-                    || (page.selectedCalibration && page.selectedCalibration.probing))
-            materialIcon: "hourglass_top"
-            text: Translation.tr("Reading the selected monitor's color controls…")
-        }
-
-        NoticeBox {
-            Layout.fillWidth: true
-            visible: DisplayCalibration.ddcutilAvailable
-                && DisplayCalibration.detectionFailed
-            materialIcon: "error"
-            text: Translation.tr("The display color service could not enumerate DDC/CI monitors. Check I²C permissions and try again.")
-        }
-
-        NoticeBox {
-            Layout.fillWidth: true
-            visible: DisplayCalibration.ddcutilAvailable
-                && !DisplayCalibration.detectionFailed
-                && DisplayCalibration.detectionComplete
-                && (!page.selectedCalibration || !page.selectedCalibration.isDdc)
-            materialIcon: "info"
-            text: Translation.tr("This display does not expose DDC/CI controls. Internal panels and some adapters may not support hardware color adjustment.")
-        }
-
-        NoticeBox {
-            Layout.fillWidth: true
-            visible: page.selectedCalibration
-                && page.selectedCalibration.ready
-                && page.selectedCalibration.isDdc
-                && page.selectedCalibration.error !== "readFailed"
-                && !page.selectedCalibration.hasAnyControl
-            materialIcon: "info"
-            text: Translation.tr("DDC/CI is available, but this monitor does not report contrast or RGB gain controls.")
-        }
-
-        NoticeBox {
-            Layout.fillWidth: true
-            visible: page.selectedCalibration
-                && (page.selectedCalibration.error === "readFailed"
-                    || page.selectedCalibration.error === "writeFailed")
-            materialIcon: "error"
-            text: page.selectedCalibration && page.selectedCalibration.error === "writeFailed"
-                ? Translation.tr("The monitor rejected the last color adjustment. Reload its values and try again.")
-                : Translation.tr("The monitor was detected, but its color controls could not be read.")
-        }
-
-        ConfigSlider {
-            visible: page.selectedCalibration
-                && page.selectedCalibration.ready
-                && page.selectedCalibration.contrastSupported
-            buttonIcon: "contrast"
-            text: Translation.tr("Hardware contrast") + ` (${Math.round(value)}%)`
-            value: page.selectedCalibration ? page.selectedCalibration.contrast : 50
-            from: 0
-            to: 100
-            stepSize: 1
-            stopIndicatorValues: [50]
-            onValueChanged: {
-                if (page.selectedCalibration
-                        && page.selectedCalibration.contrastSupported
-                        && Math.round(value) !== page.selectedCalibration.contrast)
-                    page.selectedCalibration.setContrast(value);
+            ConfigSlider {
+                buttonIcon: "palette"
+                text: Translation.tr("GPU saturation") + ` (${Math.round(value)}%)`
+                value: colorCalibrationSection.selectedGpuCalibration ? colorCalibrationSection.selectedGpuCalibration.saturation * 100 : 100
+                from: 0
+                to: 200
+                stepSize: 1
+                stopIndicatorValues: [100]
+                onValueChanged: {
+                    if (colorCalibrationSection.selectedGpuCalibration
+                            && Math.abs(value / 100 - colorCalibrationSection.selectedGpuCalibration.saturation) > 0.001)
+                        DisplayColorFilter.setSaturation(page.selectedMonitorName, value / 100);
+                }
             }
-        }
 
-        ContentSubsectionLabel {
-            visible: page.selectedCalibration
-                && page.selectedCalibration.ready
-                && page.selectedCalibration.hasColorControls
-            text: Translation.tr("Hardware color balance")
-        }
-
-        ConfigSlider {
-            visible: page.selectedCalibration
-                && page.selectedCalibration.ready
-                && page.selectedCalibration.redSupported
-            buttonIcon: "format_color_fill"
-            text: Translation.tr("Red gain") + ` (${Math.round(value)}%)`
-            value: page.selectedCalibration ? page.selectedCalibration.red : 50
-            from: 0
-            to: 100
-            stepSize: 1
-            stopIndicatorValues: [50]
-            onValueChanged: {
-                if (page.selectedCalibration
-                        && page.selectedCalibration.redSupported
-                        && Math.round(value) !== page.selectedCalibration.red)
-                    page.selectedCalibration.setRed(value);
+            ConfigSlider {
+                buttonIcon: "contrast"
+                text: Translation.tr("GPU contrast") + ` (${Math.round(value)}%)`
+                value: colorCalibrationSection.selectedGpuCalibration ? colorCalibrationSection.selectedGpuCalibration.contrast * 100 : 100
+                from: 50
+                to: 150
+                stepSize: 1
+                stopIndicatorValues: [100]
+                onValueChanged: {
+                    if (colorCalibrationSection.selectedGpuCalibration
+                            && Math.abs(value / 100 - colorCalibrationSection.selectedGpuCalibration.contrast) > 0.001)
+                        DisplayColorFilter.setContrast(page.selectedMonitorName, value / 100);
+                }
             }
-        }
 
-        ConfigSlider {
-            visible: page.selectedCalibration
-                && page.selectedCalibration.ready
-                && page.selectedCalibration.greenSupported
-            buttonIcon: "grass"
-            text: Translation.tr("Green gain") + ` (${Math.round(value)}%)`
-            value: page.selectedCalibration ? page.selectedCalibration.green : 50
-            from: 0
-            to: 100
-            stepSize: 1
-            stopIndicatorValues: [50]
-            onValueChanged: {
-                if (page.selectedCalibration
-                        && page.selectedCalibration.greenSupported
-                        && Math.round(value) !== page.selectedCalibration.green)
-                    page.selectedCalibration.setGreen(value);
+            ContentSubsectionLabel {
+                text: Translation.tr("GPU color balance")
             }
-        }
 
-        ConfigSlider {
-            visible: page.selectedCalibration
-                && page.selectedCalibration.ready
-                && page.selectedCalibration.blueSupported
-            buttonIcon: "water_drop"
-            text: Translation.tr("Blue gain") + ` (${Math.round(value)}%)`
-            value: page.selectedCalibration ? page.selectedCalibration.blue : 50
-            from: 0
-            to: 100
-            stepSize: 1
-            stopIndicatorValues: [50]
-            onValueChanged: {
-                if (page.selectedCalibration
-                        && page.selectedCalibration.blueSupported
-                        && Math.round(value) !== page.selectedCalibration.blue)
-                    page.selectedCalibration.setBlue(value);
+            ConfigSlider {
+                buttonIcon: "format_color_fill"
+                text: Translation.tr("GPU red channel") + ` (${Math.round(value)}%)`
+                value: colorCalibrationSection.selectedGpuCalibration ? colorCalibrationSection.selectedGpuCalibration.red * 100 : 100
+                from: 50
+                to: 150
+                stepSize: 1
+                stopIndicatorValues: [100]
+                onValueChanged: {
+                    if (colorCalibrationSection.selectedGpuCalibration
+                            && Math.abs(value / 100 - colorCalibrationSection.selectedGpuCalibration.red) > 0.001)
+                        DisplayColorFilter.setRed(page.selectedMonitorName, value / 100);
+                }
             }
-        }
 
-        RippleButtonWithIcon {
-            visible: page.selectedCalibration && page.selectedCalibration.isDdc
-            enabled: page.selectedCalibration
-                && !page.selectedCalibration.probing
-                && !DisplayCalibration.detecting
-            Layout.fillWidth: false
-            materialIcon: "refresh"
-            mainText: Translation.tr("Reload hardware values")
-            onClicked: DisplayCalibration.refreshMonitor(page.selectedMonitorName)
-        }
-    }
+            ConfigSlider {
+                buttonIcon: "grass"
+                text: Translation.tr("GPU green channel") + ` (${Math.round(value)}%)`
+                value: colorCalibrationSection.selectedGpuCalibration ? colorCalibrationSection.selectedGpuCalibration.green * 100 : 100
+                from: 50
+                to: 150
+                stepSize: 1
+                stopIndicatorValues: [100]
+                onValueChanged: {
+                    if (colorCalibrationSection.selectedGpuCalibration
+                            && Math.abs(value / 100 - colorCalibrationSection.selectedGpuCalibration.green) > 0.001)
+                        DisplayColorFilter.setGreen(page.selectedMonitorName, value / 100);
+                }
+            }
 
-    // ── 5. Profiles ──────────────────────────────────────────────────────────
-    ContentSection {
-        icon: "display_settings"
-        title: Translation.tr("Profiles")
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 12
-
-            Repeater {
-                model: monitorConfig.profiles
-                delegate: Loader {
-                    id: profileCardLoader
-                    required property var modelData
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 65
-                    source: Qt.resolvedUrl("MonitorProfileCard.qml")
-
-                    Binding {
-                        target: profileCardLoader.item
-                        property: "profileName"
-                        value: profileCardLoader.modelData.name
-                        when: profileCardLoader.item !== null
-                    }
-
-                    Binding {
-                        target: profileCardLoader.item
-                        property: "isActive"
-                        value: profileCardLoader.modelData.isActive
-                        when: profileCardLoader.item !== null
-                    }
-
-                    Connections {
-                        target: profileCardLoader.item
-                        function onApplyClicked() {
-                            monitorConfig.applyProfile(profileCardLoader.modelData.name);
-                            Quickshell.execDetached(["notify-send", "Monitors", Translation.tr(`Profile '${profileCardLoader.modelData.name}' applied!`)]);
-                        }
-                        function onDeleteClicked() {
-                            monitorConfig.deleteProfile(profileCardLoader.modelData.name);
-                            Quickshell.execDetached(["notify-send", "Monitors", Translation.tr(`Profile '${profileCardLoader.modelData.name}' deleted!`)]);
-                        }
-                    }
+            ConfigSlider {
+                buttonIcon: "water_drop"
+                text: Translation.tr("GPU blue channel") + ` (${Math.round(value)}%)`
+                value: colorCalibrationSection.selectedGpuCalibration ? colorCalibrationSection.selectedGpuCalibration.blue * 100 : 100
+                from: 50
+                to: 150
+                stepSize: 1
+                stopIndicatorValues: [100]
+                onValueChanged: {
+                    if (colorCalibrationSection.selectedGpuCalibration
+                            && Math.abs(value / 100 - colorCalibrationSection.selectedGpuCalibration.blue) > 0.001)
+                        DisplayColorFilter.setBlue(page.selectedMonitorName, value / 100);
                 }
             }
 
             RippleButtonWithIcon {
-                buttonRadius: Appearance.rounding.small
-                materialIcon: "add"
-                mainText: Translation.tr("New Profile")
-                onClicked: {
-                    createProfileDialog.show = true;
+                visible: page.selectedMonitorName.length > 0
+                    && !DisplayColorFilter.isMonitorNeutral(page.selectedMonitorName)
+                Layout.fillWidth: false
+                materialIcon: "restart_alt"
+                mainText: Translation.tr("Reset GPU calibration")
+                onClicked: DisplayColorFilter.resetMonitor(page.selectedMonitorName)
+            }
+
+            ContentSubsectionLabel {
+                text: Translation.tr("Hardware controls (DDC/CI)")
+            }
+
+            NoticeBox {
+                Layout.fillWidth: true
+                visible: !DisplayCalibration.ddcutilAvailable
+                materialIcon: "error"
+                text: Translation.tr("ddcutil is required for hardware color and contrast controls.")
+            }
+
+            NoticeBox {
+                Layout.fillWidth: true
+                visible: DisplayCalibration.ddcutilAvailable
+                    && !DisplayCalibration.detectionFailed
+                    && (!DisplayCalibration.detectionComplete
+                        || (colorCalibrationSection.selectedCalibration && colorCalibrationSection.selectedCalibration.probing))
+                materialIcon: "hourglass_top"
+                text: Translation.tr("Reading the selected monitor's color controls…")
+            }
+
+            NoticeBox {
+                Layout.fillWidth: true
+                visible: DisplayCalibration.ddcutilAvailable
+                    && DisplayCalibration.detectionFailed
+                materialIcon: "error"
+                text: Translation.tr("The display color service could not enumerate DDC/CI monitors. Check I²C permissions and try again.")
+            }
+
+            NoticeBox {
+                Layout.fillWidth: true
+                visible: DisplayCalibration.ddcutilAvailable
+                    && !DisplayCalibration.detectionFailed
+                    && DisplayCalibration.detectionComplete
+                    && (!colorCalibrationSection.selectedCalibration || !colorCalibrationSection.selectedCalibration.isDdc)
+                materialIcon: "info"
+                text: Translation.tr("This display does not expose DDC/CI controls. Internal panels and some adapters may not support hardware color adjustment.")
+            }
+
+            NoticeBox {
+                Layout.fillWidth: true
+                visible: colorCalibrationSection.selectedCalibration
+                    && colorCalibrationSection.selectedCalibration.ready
+                    && colorCalibrationSection.selectedCalibration.isDdc
+                    && colorCalibrationSection.selectedCalibration.error !== "readFailed"
+                    && !colorCalibrationSection.selectedCalibration.hasAnyControl
+                materialIcon: "info"
+                text: Translation.tr("DDC/CI is available, but this monitor does not report contrast or RGB gain controls.")
+            }
+
+            NoticeBox {
+                Layout.fillWidth: true
+                visible: colorCalibrationSection.selectedCalibration
+                    && (colorCalibrationSection.selectedCalibration.error === "readFailed"
+                        || colorCalibrationSection.selectedCalibration.error === "writeFailed")
+                materialIcon: "error"
+                text: colorCalibrationSection.selectedCalibration && colorCalibrationSection.selectedCalibration.error === "writeFailed"
+                    ? Translation.tr("The monitor rejected the last color adjustment. Reload its values and try again.")
+                    : Translation.tr("The monitor was detected, but its color controls could not be read.")
+            }
+
+            ConfigSlider {
+                visible: colorCalibrationSection.selectedCalibration
+                    && colorCalibrationSection.selectedCalibration.ready
+                    && colorCalibrationSection.selectedCalibration.contrastSupported
+                buttonIcon: "contrast"
+                text: Translation.tr("Hardware contrast") + ` (${Math.round(value)}%)`
+                value: colorCalibrationSection.selectedCalibration ? colorCalibrationSection.selectedCalibration.contrast : 50
+                from: 0
+                to: 100
+                stepSize: 1
+                stopIndicatorValues: [50]
+                onValueChanged: {
+                    if (colorCalibrationSection.selectedCalibration
+                            && colorCalibrationSection.selectedCalibration.contrastSupported
+                            && Math.round(value) !== colorCalibrationSection.selectedCalibration.contrast)
+                        colorCalibrationSection.selectedCalibration.setContrast(value);
+                }
+            }
+
+            ContentSubsectionLabel {
+                visible: colorCalibrationSection.selectedCalibration
+                    && colorCalibrationSection.selectedCalibration.ready
+                    && colorCalibrationSection.selectedCalibration.hasColorControls
+                text: Translation.tr("Hardware color balance")
+            }
+
+            ConfigSlider {
+                visible: colorCalibrationSection.selectedCalibration
+                    && colorCalibrationSection.selectedCalibration.ready
+                    && colorCalibrationSection.selectedCalibration.redSupported
+                buttonIcon: "format_color_fill"
+                text: Translation.tr("Red gain") + ` (${Math.round(value)}%)`
+                value: colorCalibrationSection.selectedCalibration ? colorCalibrationSection.selectedCalibration.red : 50
+                from: 0
+                to: 100
+                stepSize: 1
+                stopIndicatorValues: [50]
+                onValueChanged: {
+                    if (colorCalibrationSection.selectedCalibration
+                            && colorCalibrationSection.selectedCalibration.redSupported
+                            && Math.round(value) !== colorCalibrationSection.selectedCalibration.red)
+                        colorCalibrationSection.selectedCalibration.setRed(value);
+                }
+            }
+
+            ConfigSlider {
+                visible: colorCalibrationSection.selectedCalibration
+                    && colorCalibrationSection.selectedCalibration.ready
+                    && colorCalibrationSection.selectedCalibration.greenSupported
+                buttonIcon: "grass"
+                text: Translation.tr("Green gain") + ` (${Math.round(value)}%)`
+                value: colorCalibrationSection.selectedCalibration ? colorCalibrationSection.selectedCalibration.green : 50
+                from: 0
+                to: 100
+                stepSize: 1
+                stopIndicatorValues: [50]
+                onValueChanged: {
+                    if (colorCalibrationSection.selectedCalibration
+                            && colorCalibrationSection.selectedCalibration.greenSupported
+                            && Math.round(value) !== colorCalibrationSection.selectedCalibration.green)
+                        colorCalibrationSection.selectedCalibration.setGreen(value);
+                }
+            }
+
+            ConfigSlider {
+                visible: colorCalibrationSection.selectedCalibration
+                    && colorCalibrationSection.selectedCalibration.ready
+                    && colorCalibrationSection.selectedCalibration.blueSupported
+                buttonIcon: "water_drop"
+                text: Translation.tr("Blue gain") + ` (${Math.round(value)}%)`
+                value: colorCalibrationSection.selectedCalibration ? colorCalibrationSection.selectedCalibration.blue : 50
+                from: 0
+                to: 100
+                stepSize: 1
+                stopIndicatorValues: [50]
+                onValueChanged: {
+                    if (colorCalibrationSection.selectedCalibration
+                            && colorCalibrationSection.selectedCalibration.blueSupported
+                            && Math.round(value) !== colorCalibrationSection.selectedCalibration.blue)
+                        colorCalibrationSection.selectedCalibration.setBlue(value);
+                }
+            }
+
+            RippleButtonWithIcon {
+                visible: colorCalibrationSection.selectedCalibration && colorCalibrationSection.selectedCalibration.isDdc
+                enabled: colorCalibrationSection.selectedCalibration
+                    && !colorCalibrationSection.selectedCalibration.probing
+                    && !DisplayCalibration.detecting
+                Layout.fillWidth: false
+                materialIcon: "refresh"
+                mainText: Translation.tr("Reload hardware values")
+                onClicked: DisplayCalibration.refreshMonitor(page.selectedMonitorName)
+            }
+        }
+    }
+
+    // ── 5. Profiles ──────────────────────────────────────────────────────────
+    LazyBlock {
+        placeholderHeight: 64 + 77 * (monitorConfig.profiles?.length ?? 0)
+        ContentSection {
+            icon: "display_settings"
+            title: Translation.tr("Profiles")
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 12
+
+                Repeater {
+                    model: monitorConfig.profiles
+                    delegate: Loader {
+                        id: profileCardLoader
+                        required property var modelData
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 65
+                        source: Qt.resolvedUrl("MonitorProfileCard.qml")
+
+                        Binding {
+                            target: profileCardLoader.item
+                            property: "profileName"
+                            value: profileCardLoader.modelData.name
+                            when: profileCardLoader.item !== null
+                        }
+
+                        Binding {
+                            target: profileCardLoader.item
+                            property: "isActive"
+                            value: profileCardLoader.modelData.isActive
+                            when: profileCardLoader.item !== null
+                        }
+
+                        Connections {
+                            target: profileCardLoader.item
+                            function onApplyClicked() {
+                                monitorConfig.applyProfile(profileCardLoader.modelData.name);
+                                Quickshell.execDetached(["notify-send", "Monitors", Translation.tr(`Profile '${profileCardLoader.modelData.name}' applied!`)]);
+                            }
+                            function onDeleteClicked() {
+                                monitorConfig.deleteProfile(profileCardLoader.modelData.name);
+                                Quickshell.execDetached(["notify-send", "Monitors", Translation.tr(`Profile '${profileCardLoader.modelData.name}' deleted!`)]);
+                            }
+                        }
+                    }
+                }
+
+                RippleButtonWithIcon {
+                    buttonRadius: Appearance.rounding.small
+                    materialIcon: "add"
+                    mainText: Translation.tr("New Profile")
+                    onClicked: {
+                        createProfileDialog.show = true;
+                    }
                 }
             }
         }
@@ -1620,114 +1629,120 @@ ContentPage {
         }
     }
 
-    ContentSection {
-        icon: "brightness_1"
-        title: Translation.tr("Always On Display")
+    LazyBlock {
+        placeholderHeight: 360
+        ContentSection {
+            icon: "brightness_1"
+            title: Translation.tr("Always On Display")
 
-        StyledText {
-            text: Translation.tr("Super + R turns all monitors into an Always On Display: pure black, with the lock screen's widgets in grey, where the lock screen places them. A click, a key or the same shortcut wakes them. On the lock screen it also comes on by itself after the timeout below.")
-            color: Appearance.colors.colOnLayer1
-            opacity: 0.75
-            font.pixelSize: Appearance.font.pixelSize.small
-            Layout.fillWidth: true
-            wrapMode: Text.Wrap
-            Layout.bottomMargin: 8
-        }
-
-        ConfigSwitch {
-            id: aodEnabledSwitch
-            buttonIcon: checked ? "brightness_1" : "brightness_empty"
-            text: Translation.tr("Enable Always On Display")
-            checked: Config.options.oledSaver.enable ?? true
-
-            Binding {
-                target: aodEnabledSwitch
-                property: "checked"
-                value: Config.options.oledSaver.enable ?? true
+            StyledText {
+                text: Translation.tr("Super + R turns all monitors into an Always On Display: pure black, with the lock screen's widgets in grey, where the lock screen places them. A click, a key or the same shortcut wakes them. On the lock screen it also comes on by itself after the timeout below.")
+                color: Appearance.colors.colOnLayer1
+                opacity: 0.75
+                font.pixelSize: Appearance.font.pixelSize.small
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                Layout.bottomMargin: 8
             }
 
-            onCheckedChanged: {
-                if (Config.ready && Config.options.oledSaver) {
-                    Config.options.oledSaver.enable = checked;
-                    if (!checked)
-                        GlobalStates.oledSaverMonitors = [];
+            ConfigSwitch {
+                id: aodEnabledSwitch
+                buttonIcon: checked ? "brightness_1" : "brightness_empty"
+                text: Translation.tr("Enable Always On Display")
+                checked: Config.options.oledSaver.enable ?? true
+
+                Binding {
+                    target: aodEnabledSwitch
+                    property: "checked"
+                    value: Config.options.oledSaver.enable ?? true
                 }
-            }
-        }
 
-        ConfigSwitch {
-            id: aodAntiBurnInSwitch
-            enabled: aodEnabledSwitch.checked
-            opacity: enabled ? 1.0 : 0.5
-            buttonIcon: "motion_photos_on"
-            text: Translation.tr("Anti burn-in pixel shift")
-            checked: Config.options.oledSaver.antiBurnIn ?? true
-
-            Binding {
-                target: aodAntiBurnInSwitch
-                property: "checked"
-                value: Config.options.oledSaver.antiBurnIn ?? true
-            }
-
-            onCheckedChanged: {
-                if (Config.ready && Config.options.oledSaver) {
-                    Config.options.oledSaver.antiBurnIn = checked;
+                onCheckedChanged: {
+                    if (Config.ready && Config.options.oledSaver) {
+                        Config.options.oledSaver.enable = checked;
+                        if (!checked)
+                            GlobalStates.oledSaverMonitors = [];
+                    }
                 }
             }
 
-            StyledToolTip {
-                text: Translation.tr("Periodically shifts widgets every minute to prevent OLED screen burn-in")
-            }
-        }
+            ConfigSwitch {
+                id: aodAntiBurnInSwitch
+                enabled: aodEnabledSwitch.checked
+                opacity: enabled ? 1.0 : 0.5
+                buttonIcon: "motion_photos_on"
+                text: Translation.tr("Anti burn-in pixel shift")
+                checked: Config.options.oledSaver.antiBurnIn ?? true
 
-        ConfigSpinBox {
-            enabled: aodEnabledSwitch.checked
-            opacity: enabled ? 1.0 : 0.5
-            icon: "mouse"
-            text: Translation.tr("Cursor hide delay (seconds)")
-            value: Config.options.oledSaver.cursorHideDelay
-            from: 1
-            to: 60
-            stepSize: 1
-            onValueChanged: {
-                Config.options.oledSaver.cursorHideDelay = value;
-            }
-            StyledToolTip {
-                text: Translation.tr("How long after you stop moving the mouse before the cursor hides again")
-            }
-        }
+                Binding {
+                    target: aodAntiBurnInSwitch
+                    property: "checked"
+                    value: Config.options.oledSaver.antiBurnIn ?? true
+                }
 
-        ConfigSpinBox {
-            enabled: aodEnabledSwitch.checked
-            opacity: enabled ? 1.0 : 0.5
-            icon: "lock_clock"
-            text: Translation.tr("Lock screen timeout (minutes)")
-            value: Config.options.oledSaver.lockTimeout
-            from: 0
-            to: 60
-            stepSize: 1
-            onValueChanged: {
-                Config.options.oledSaver.lockTimeout = value;
+                onCheckedChanged: {
+                    if (Config.ready && Config.options.oledSaver) {
+                        Config.options.oledSaver.antiBurnIn = checked;
+                    }
+                }
+
+                StyledToolTip {
+                    text: Translation.tr("Periodically shifts widgets every minute to prevent OLED screen burn-in")
+                }
             }
-            StyledToolTip {
-                text: Translation.tr("Minutes without input on the lock screen before it turns into the Always On Display. 0 turns the timer off; the shortcut still works")
+
+            ConfigSpinBox {
+                enabled: aodEnabledSwitch.checked
+                opacity: enabled ? 1.0 : 0.5
+                icon: "mouse"
+                text: Translation.tr("Cursor hide delay (seconds)")
+                value: Config.options.oledSaver.cursorHideDelay
+                from: 1
+                to: 60
+                stepSize: 1
+                onValueChanged: {
+                    Config.options.oledSaver.cursorHideDelay = value;
+                }
+                StyledToolTip {
+                    text: Translation.tr("How long after you stop moving the mouse before the cursor hides again")
+                }
+            }
+
+            ConfigSpinBox {
+                enabled: aodEnabledSwitch.checked
+                opacity: enabled ? 1.0 : 0.5
+                icon: "lock_clock"
+                text: Translation.tr("Lock screen timeout (minutes)")
+                value: Config.options.oledSaver.lockTimeout
+                from: 0
+                to: 60
+                stepSize: 1
+                onValueChanged: {
+                    Config.options.oledSaver.lockTimeout = value;
+                }
+                StyledToolTip {
+                    text: Translation.tr("Minutes without input on the lock screen before it turns into the Always On Display. 0 turns the timer off; the shortcut still works")
+                }
             }
         }
     }
 
-    ContentSection {
-        icon: "crop"
-        title: Translation.tr("Edge & Interaction Tweaks")
+    LazyBlock {
+        placeholderHeight: 108
+        ContentSection {
+            icon: "crop"
+            title: Translation.tr("Edge & Interaction Tweaks")
 
-        ConfigSwitch {
-            buttonIcon: "crop"
-            text: Translation.tr("Enable 1-pixel screen edge workaround")
-            checked: Config.options.interactions.deadPixelWorkaround.enable ?? false
-            onCheckedChanged: {
-                Config.options.interactions.deadPixelWorkaround.enable = checked;
-            }
-            StyledToolTip {
-                text: Translation.tr("Compensates for 1-pixel margin discrepancies on the right and bottom screen edges in Hyprland.")
+            ConfigSwitch {
+                buttonIcon: "crop"
+                text: Translation.tr("Enable 1-pixel screen edge workaround")
+                checked: Config.options.interactions.deadPixelWorkaround.enable ?? false
+                onCheckedChanged: {
+                    Config.options.interactions.deadPixelWorkaround.enable = checked;
+                }
+                StyledToolTip {
+                    text: Translation.tr("Compensates for 1-pixel margin discrepancies on the right and bottom screen edges in Hyprland.")
+                }
             }
         }
     }

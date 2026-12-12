@@ -15,12 +15,9 @@ Item {
     // URL of the open sub-page; empty = closed. Resolve relative paths at the
     // call site (Qt.resolvedUrl) so they stay relative to the caller's file.
     property url activeSubPage: ""
-    // Build the sub-page in one go. Async incubation only gets ~2 ms per frame
-    // while the slide (or anything else) animates, so a big page sat empty for
-    // seconds; built synchronously the same page costs one ~60 ms frame.
     property bool asynchronous: true
     readonly property bool isOpen: activeSubPage.toString() !== ""
-    readonly property alias subPageItem: subPageLoader.item
+    readonly property Item subPageItem: subPageLoader.current ? subPageLoader.item : null
     signal subPageLoaded(var item)
     signal navigationChanged()
     // The Settings window uses this path to keep nested configuration pages
@@ -45,7 +42,7 @@ Item {
     property var registeredWith: null
 
     readonly property Item nestedHost: {
-        const page = subPageLoader.item;
+        const page = host.subPageItem;
         if (!page)
             return null;
         if (page.navigationPath !== undefined && page !== host)
@@ -83,7 +80,7 @@ Item {
                 return;
             }
         }
-        const win = host.QsWindow.window;
+        const win = host.QsWindow.window?.settingsController;
         if (win && typeof win.registerSubPageHost === "function") {
             win.registerSubPageHost(host);
             host.registeredWith = win;
@@ -110,25 +107,44 @@ Item {
         activeSubPage = "";
     }
 
+    function dismissFailedPage() {
+        if (!subPageLoader.current || subPageLoader.status !== Loader.Error)
+            return;
+        const controller = host.QsWindow.window?.settingsController;
+        if (controller)
+            controller.finishNavigationRestore();
+        host.close();
+    }
+
     function requestBack() {
-        const win = host.QsWindow.window;
+        const win = host.QsWindow.window?.settingsController;
         if (win && win.navigateBack !== undefined && win.navigateBack())
             return;
         host.close();
     }
 
-    function restoreNavigationPath(path) {
-        const normalizedPath = Array.isArray(path) ? path : [];
-        activeSubPage = normalizedPath.length > 0 ? normalizedPath[0] : "";
+    // Keep the remaining path until the new page and its nested host
+    // exist. A single callLater is too early for an asynchronous Loader.
+    property var pendingPath: null
 
-        // The Loader may need one event-loop turn to create the page before
-        // its own ConfigSubPageHost can receive the remaining path.
-        Qt.callLater(function() {
-            const nested = host.nestedHost;
-            if (nested && nested.restoreNavigationPath)
-                nested.restoreNavigationPath(normalizedPath.slice(1));
-        });
+    function restoreNavigationPath(path) {
+        const entries = Array.isArray(path) ? path : [];
+        const next = entries.length ? entries[0] : "";
+        activeSubPage = next;
+        pendingPath = next ? entries.slice(1) : null;
+        applyPendingPath();
     }
+
+    function applyPendingPath() {
+        if (pendingPath === null || subPageLoader.status !== Loader.Ready || !nestedHost)
+            return;
+        const path = pendingPath;
+        pendingPath = null;
+        if (nestedHost.restoreNavigationPath)
+            nestedHost.restoreNavigationPath(path);
+    }
+
+    onNestedHostChanged: Qt.callLater(host.applyPendingPath)
 
     // Keep the host interactive while the close animation is leaving the
     // screen. Without this, the page underneath becomes hover/clickable for
@@ -137,9 +153,12 @@ Item {
     onIsOpenChanged: {
         if (isOpen)
             slider.overlayActive = true;
-
     }
-    onActiveSubPageChanged: host.navigationChanged()
+    onActiveSubPageChanged: {
+        pendingPath = null;
+        subPageLoader.syncSource();
+        host.navigationChanged();
+    }
 
     // Cover the entire host, including the area left behind while the page
     // slides closed. The loaded page is declared after this shield and stays
@@ -179,10 +198,36 @@ Item {
             id: subPageLoader
 
             anchors.fill: parent
-            source: host.activeSubPage
-            active: slider.overlayActive
+            // Let Qt finish an in-flight incubation before changing its URL.
+            // An obsolete result must never consume the new page's setup.
+            // Loader.source resolves relative URLs. Compare the requested
+            // URLs before resolution so relative callers work as well.
+            property url requestedSource: ""
+            readonly property bool current: requestedSource.toString() === host.activeSubPage.toString()
             asynchronous: host.asynchronous
+            visible: current && status === Loader.Ready
+
+            function syncSource() {
+                if (status === Loader.Loading)
+                    return;
+                requestedSource = host.activeSubPage;
+                source = requestedSource;
+            }
+
+            Component.onCompleted: syncSource()
+            onStatusChanged: {
+                if (!current && (status === Loader.Ready || status === Loader.Error)) {
+                    Qt.callLater(subPageLoader.syncSource);
+                    return;
+                }
+                if (status === Loader.Error) {
+                    console.error("[Settings] cannot load subpage", source);
+                    Qt.callLater(host.dismissFailedPage);
+                }
+            }
             onLoaded: {
+                if (!current)
+                    return;
                 if (item.hasOwnProperty("showBackButton"))
                     item.showBackButton = true;
 
@@ -190,6 +235,7 @@ Item {
                     item.goBack.connect(host.requestBack);
 
                 host.subPageLoaded(item);
+                host.applyPendingPath();
             }
         }
 

@@ -68,107 +68,113 @@ Item {
         }
 
         // ── Dashboard style ───────────────────────────────────────────────
-        ContentSection {
+        LazyBlock {
+            placeholderHeight: 284
             Layout.topMargin: sidebarsRoot.sectionGap
-            title: Translation.tr("Dashboard style")
-            icon: "dashboard"
+            ContentSection {
+                title: Translation.tr("Dashboard style")
+                icon: "dashboard"
 
-            NoticeBox {
-                Layout.fillWidth: true
-                isFirst: true
-                text: ShellModePolicy.effectiveMode === "connect"
-                    ? Translation.tr("The control center is only available in the Default shell mode. Connect mode keeps the sidebar.")
-                    : Translation.tr("Open the dashboard as the full sidebar, or as a control center: a floating card with the header buttons and quick toggles that drops from the bar next to its dashboard button.")
-            }
-
-            ConfigSwitch {
-                buttonIcon: "dashboard"
-                text: Translation.tr("Enable dashboard")
-                checked: Config.options.sidebar.dashboardEnabled
-                onCheckedChanged: {
-                    if (Config.ready && checked !== Config.options.sidebar.dashboardEnabled)
-                        Config.options.sidebar.dashboardEnabled = checked;
+                NoticeBox {
+                    Layout.fillWidth: true
+                    isFirst: true
+                    text: ShellModePolicy.effectiveMode === "connect"
+                        ? Translation.tr("The control center is only available in the Default shell mode. Connect mode keeps the sidebar.")
+                        : Translation.tr("Open the dashboard as the full sidebar, or as a control center: a floating card with the header buttons and quick toggles that drops from the bar next to its dashboard button.")
                 }
 
-                StyledToolTip {
-                    text: Translation.tr("Off, the dashboard (sidebar and control center) is never loaded and its keybind and buttons open nothing, saving all the memory it uses. The policies sidebar unloads the same way when none of its tabs is enabled.")
+                ConfigSwitch {
+                    buttonIcon: "dashboard"
+                    text: Translation.tr("Enable dashboard")
+                    checked: Config.options.sidebar.dashboardEnabled
+                    onCheckedChanged: {
+                        if (Config.ready && checked !== Config.options.sidebar.dashboardEnabled)
+                            Config.options.sidebar.dashboardEnabled = checked;
+                    }
+
+                    StyledToolTip {
+                        text: Translation.tr("Off, the dashboard (sidebar and control center) is never loaded and its keybind and buttons open nothing, saving all the memory it uses. The policies sidebar unloads the same way when none of its tabs is enabled.")
+                    }
                 }
-            }
 
-            ContentSubsection {
-                visible: Config.options.sidebar.dashboardEnabled
-                title: Translation.tr("Open the dashboard as")
-                icon: "space_dashboard"
-                Layout.fillWidth: true
+                ContentSubsection {
+                    visible: Config.options.sidebar.dashboardEnabled
+                    title: Translation.tr("Open the dashboard as")
+                    icon: "space_dashboard"
+                    Layout.fillWidth: true
 
-                ConfigSelectionArray {
-                    currentValue: Config.options.sidebar.dashboardStyle
-                    onSelected: newValue => Config.options.sidebar.dashboardStyle = newValue
-                    options: [{
-                        "displayName": Translation.tr("Sidebar"),
-                        "icon": "right_panel_open",
-                        "value": "sidebar"
-                    }, {
-                        "displayName": Translation.tr("Control center"),
-                        "icon": "toggle_on",
-                        "value": "controlCenter"
-                    }]
+                    ConfigSelectionArray {
+                        currentValue: Config.options.sidebar.dashboardStyle
+                        onSelected: newValue => Config.options.sidebar.dashboardStyle = newValue
+                        options: [{
+                            "displayName": Translation.tr("Sidebar"),
+                            "icon": "right_panel_open",
+                            "value": "sidebar"
+                        }, {
+                            "displayName": Translation.tr("Control center"),
+                            "icon": "toggle_on",
+                            "value": "controlCenter"
+                        }]
+                    }
                 }
             }
         }
 
         // ── Panel cache ───────────────────────────────────────────────────
-        ContentSection {
+        LazyBlock {
+            placeholderHeight: 342
             Layout.topMargin: sidebarsRoot.sectionGap
-            title: Translation.tr("Panel cache")
-            icon: "memory"
+            ContentSection {
+                title: Translation.tr("Panel cache")
+                icon: "memory"
 
-            NoticeBox {
-                Layout.fillWidth: true
-                isFirst: true
-                text: Translation.tr("Keep a sidebar's panel cached in memory so it opens instantly, or rebuild it on every open to save memory.")
-            }
+                NoticeBox {
+                    Layout.fillWidth: true
+                    isFirst: true
+                    text: Translation.tr("Keep a sidebar's panel cached in memory so it opens instantly, or rebuild it on every open to save memory.")
+                }
 
-            Item {
-                id: cache
-                Layout.fillWidth: true
-                Layout.topMargin: sidebarsRoot.cardGap - sidebarsRoot.sectionSpacing
-                implicitHeight: cacheFlow.implicitHeight
+                Item {
+                    id: cache
+                    Layout.fillWidth: true
+                    Layout.topMargin: sidebarsRoot.cardGap - sidebarsRoot.sectionSpacing
+                    implicitHeight: cacheFlow.implicitHeight
 
-                readonly property int columns: Math.floor((width + sidebarsRoot.cardGap) / (sidebarsRoot.cacheMin + sidebarsRoot.cardGap)) >= 2 ? 2 : 1
-                readonly property int cardWidth: Math.floor((width - sidebarsRoot.cardGap * (columns - 1)) / columns)
+                    readonly property int columns: Math.floor((width + sidebarsRoot.cardGap) / (sidebarsRoot.cacheMin + sidebarsRoot.cardGap)) >= 2 ? 2 : 1
+                    readonly property int cardWidth: Math.floor((width - sidebarsRoot.cardGap * (columns - 1)) / columns)
 
-                Flow {
-                    id: cacheFlow
-                    width: parent.width
-                    spacing: sidebarsRoot.cardGap
+                    Flow {
+                        id: cacheFlow
+                        width: parent.width
+                        spacing: sidebarsRoot.cardGap
 
-                    SidebarsCacheCard {
-                        width: cache.cardWidth
-                        symbol: "left_panel_open"
-                        shapeOn: MaterialShape.Shape.Cookie12Sided
-                        title: Translation.tr("Left sidebar")
-                        subtitle: Translation.tr("Policies panel")
-                        wordOn: Translation.tr("Cached")
-                        wordOff: Translation.tr("On demand")
-                        summaryOn: Translation.tr("Kept in memory, so it opens instantly")
-                        summaryOff: Translation.tr("Rebuilt on every open to save memory")
-                        checked: sidebarsRoot.sidebar.keepLeftSidebarLoaded
-                        onToggled: value => sidebarsRoot.sidebar.keepLeftSidebarLoaded = value
-                    }
+                        SidebarsCacheCard {
+                            width: cache.cardWidth
+                            symbol: "left_panel_open"
+                            shapeOn: MaterialShape.Shape.Cookie12Sided
+                            title: Translation.tr("Left sidebar")
+                            subtitle: Translation.tr("Policies panel")
+                            wordOn: Translation.tr("Cached")
+                            wordOff: Translation.tr("On demand")
+                            summaryOn: Translation.tr("Kept in memory, so it opens instantly")
+                            summaryOff: Translation.tr("Rebuilt on every open to save memory")
+                            checked: sidebarsRoot.sidebar.keepLeftSidebarLoaded
+                            onToggled: value => sidebarsRoot.sidebar.keepLeftSidebarLoaded = value
+                        }
 
-                    SidebarsCacheCard {
-                        width: cache.cardWidth
-                        symbol: "right_panel_open"
-                        shapeOn: MaterialShape.Shape.Flower
-                        title: Translation.tr("Right sidebar")
-                        subtitle: Translation.tr("Dashboard panel")
-                        wordOn: Translation.tr("Cached")
-                        wordOff: Translation.tr("On demand")
-                        summaryOn: Translation.tr("Kept in memory, so it opens instantly")
-                        summaryOff: Translation.tr("Rebuilt on every open to save memory")
-                        checked: sidebarsRoot.sidebar.keepRightSidebarLoaded
-                        onToggled: value => sidebarsRoot.sidebar.keepRightSidebarLoaded = value
+                        SidebarsCacheCard {
+                            width: cache.cardWidth
+                            symbol: "right_panel_open"
+                            shapeOn: MaterialShape.Shape.Flower
+                            title: Translation.tr("Right sidebar")
+                            subtitle: Translation.tr("Dashboard panel")
+                            wordOn: Translation.tr("Cached")
+                            wordOff: Translation.tr("On demand")
+                            summaryOn: Translation.tr("Kept in memory, so it opens instantly")
+                            summaryOff: Translation.tr("Rebuilt on every open to save memory")
+                            checked: sidebarsRoot.sidebar.keepRightSidebarLoaded
+                            onToggled: value => sidebarsRoot.sidebar.keepRightSidebarLoaded = value
+                        }
                     }
                 }
             }

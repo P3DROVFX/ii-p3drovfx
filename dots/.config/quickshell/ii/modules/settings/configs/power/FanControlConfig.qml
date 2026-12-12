@@ -32,7 +32,7 @@ ContentPage {
     }
 
     // ── leave guard: SettingsWindow asks before navigating away ──
-    readonly property var hostWindow: root.QsWindow.window
+    readonly property var hostWindow: root.QsWindow.window?.settingsController
     onHostWindowChanged: if (root.hostWindow && root.hostWindow.leaveGuard !== undefined) root.hostWindow.leaveGuard = root
     property bool leaveAllowed: false
     property var pendingLeave: null

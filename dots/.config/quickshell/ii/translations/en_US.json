@@ -15720,6 +15720,7 @@
   "Uses your Claude plan through the claude CLI, no API key": "Uses your Claude plan through the claude CLI, no API key",
   "Uses your Gemini API key, billed per token": "Uses your Gemini API key, billed per token",
   "%1 cities · shown in the clock popup and the Clock app": "%1 cities · shown in the clock popup and the Clock app",
+  "Search by city or timezone": "Search by city or timezone",
   "Add a city · search by city, region or UTC offset": "Add a city · search by city, region or UTC offset",
   "Add cities to see their time in the clock popup": "Add cities to see their time in the clock popup",
   "Back to widgets": "Back to widgets",
