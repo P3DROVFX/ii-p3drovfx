@@ -55,11 +55,15 @@ def compute_fingerprint(src: Path) -> str:
         tree = (src / tree_name).resolve()
         if not tree.is_dir():
             continue
-        for dirpath, dirnames, _ in os.walk(tree):
+        for dirpath, dirnames, filenames in os.walk(tree):
             dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
             try:
                 st = os.stat(dirpath)
                 h.update(f"{dirpath}:{st.st_mtime_ns}\n".encode())
+                # Editing an existing descriptor does not touch its parent.
+                if "qmldir" in filenames:
+                    st = os.stat(os.path.join(dirpath, "qmldir"))
+                    h.update(f"qmldir:{st.st_mtime_ns}:{st.st_size}\n".encode())
             except OSError:
                 pass
     return h.hexdigest()

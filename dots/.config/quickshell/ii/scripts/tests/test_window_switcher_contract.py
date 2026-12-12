@@ -32,6 +32,7 @@ CONFIG = ROOT / "modules/common/Config.qml"
 APPEARANCE = ROOT / "modules/common/Appearance.qml"
 GLOBAL_STATES = ROOT / "GlobalStates.qml"
 WINDOWS_PAGE = ROOT / "modules/settings/configs/WindowsConfig.qml"
+SWITCHER_PAGE = WINDOWS_PAGE.parent / "widgets/WindowsSwitcherConfig.qml"
 ISLAND_PAGE = ROOT / "modules/settings/configs/DynamicIslandConfig.qml"
 PAGE_REGISTRY = ROOT / "modules/common/SettingsPageRegistry.qml"
 FAMILIES = [ROOT / f"panelFamilies/{name}.qml" for name in ("IllogicalImpulseFamily", "WaffleFamily", "TabletFamily")]
@@ -79,9 +80,9 @@ class KeyTests(unittest.TestCase):
         self.assertIn('if (root.snappySwitch)', commit)
         self.assertIn('Hyprland.dispatch(`hl.dsp.focus({ window = "address:${entry.address}" })`)', commit)
         self.assertIn('Quickshell.execDetached(["hyprctl", "eval", root.focusChunk(entry)])', commit)
-        page = read(WINDOWS_PAGE)
-        self.assertIn('buttonIcon: "bolt"', page)
-        self.assertIn('text: Translation.tr("Snappy window switch")', page)
+        page = read(SWITCHER_PAGE)
+        self.assertIn('symbol: "bolt"', page)
+        self.assertIn('title: Translation.tr("Snappy window switch")', page)
         self.assertIn('windowsRoot.switcher.snappySwitch', page)
 
     def test_finishing_leaves_the_submap_inside_the_compositor(self):
@@ -415,13 +416,21 @@ class SettingsTests(unittest.TestCase):
         self.assertIn("property bool disableWindowSwitcher: false", config)
 
     def test_settings_entries(self):
-        page = read(WINDOWS_PAGE)
-        for text in ("Enable Alt+Tab window switcher", "Include windows on other workspaces", "Show window thumbnails",
-                     "Only windows on this monitor", "Peek at the whole workspace", "Show key hints",
-                     "Alt+Tab in the island"):
-            self.assertIn(f'text: Translation.tr("{text}")', page)
-        # Every switcher setting is on the Windows page; the island's own toggle stays on its page too.
-        self.assertIn("Config.options.bar.floatingNotch.disableWindowSwitcher = !checked;", page)
+        page = read(SWITCHER_PAGE)
+        self.assertIn('Qt.resolvedUrl("widgets/WindowsSwitcherConfig.qml")', read(WINDOWS_PAGE))
+        self.assertIn('"widgets/WindowsSwitcherConfig.qml"', read(PAGE_REGISTRY))
+        for key, title in (("enable", "Enable Alt+Tab window switcher"),
+                           ("includeOtherWorkspaces", "Every workspace"),
+                           ("showThumbnails", "Live previews"),
+                           ("currentMonitorOnly", "This monitor only"),
+                           ("peekWholeWorkspace", "Peek at the whole workspace"),
+                           ("showKeyHints", "Key hints"),
+                           ("searchAnywhere", "Search windows with Alt+letter anywhere"),
+                           ("peekDelayMs", "Peek after holding")):
+            self.assertIn(f'title: Translation.tr("{title}")', page)
+            self.assertIn(f"windowsRoot.switcher.{key} = ", page)
+        self.assertIn('title: Translation.tr("Island cover flow")', page)
+        self.assertIn("Config.options.bar.floatingNotch.disableWindowSwitcher = !value", page)
         self.assertIn("disableWindowSwitcher", read(ISLAND_PAGE))
         self.assertIn('"Alt+Tab"', read(PAGE_REGISTRY))
         self.assertNotIn("dimmed screen", page)

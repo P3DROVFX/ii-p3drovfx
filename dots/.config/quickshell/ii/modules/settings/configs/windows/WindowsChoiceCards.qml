@@ -8,7 +8,7 @@ import qs.modules.common.widgets
 
 /**
  * One choice as a row of cards, the Colors page's feature tiles made selectable: the
- * chosen card takes the primary container and its icon's shape morphs from a circle into
+ * chosen card takes the secondary container and its icon's shape morphs from a circle into
  * the card's own; the others stay on the row colour. All in one row, or one column when
  * a card would get narrower than `minCardWidth`.
  *
@@ -41,17 +41,17 @@ Item {
             required property var modelData
             required property int index
             readonly property bool chosen: root.currentValue === card.modelData.value
-            readonly property color colContent: card.chosen ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnLayer2
+            readonly property color colContent: card.chosen ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer2
 
             x: root.row ? card.index * (root.cardWidth + root.gap) : 0
             y: root.row ? 0 : card.index * (root.cardHeight + root.gap)
             width: root.cardWidth
             height: root.cardHeight
             buttonRadius: Appearance.rounding.verylarge
-            colBackground: card.chosen ? Appearance.colors.colPrimaryContainer : Appearance.colors.colLayer2
-            colBackgroundHover: card.chosen ? Appearance.colors.colPrimaryContainerHover : Appearance.colors.colLayer2Hover
-            colBackgroundActive: card.chosen ? Appearance.colors.colPrimaryContainerActive : Appearance.colors.colLayer2Active
-            colRipple: card.chosen ? Appearance.colors.colPrimaryContainerActive : Appearance.colors.colLayer2Active
+            colBackground: card.chosen ? Appearance.colors.colSecondaryContainer : Appearance.colors.colLayer2
+            colBackgroundHover: card.chosen ? Appearance.colors.colSecondaryContainerHover : Appearance.colors.colLayer2Hover
+            colBackgroundActive: card.chosen ? Appearance.colors.colSecondaryContainerActive : Appearance.colors.colLayer2Active
+            colRipple: card.chosen ? Appearance.colors.colSecondaryContainerActive : Appearance.colors.colLayer2Active
             onClicked: root.selected(card.modelData.value)
 
             contentItem: Item {
@@ -76,6 +76,7 @@ Item {
                             color: card.chosen ? Appearance.colors.colPrimary : Appearance.colors.colSecondaryContainer
                             colSymbol: card.chosen ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSecondaryContainer
                             Behavior on color {
+                                enabled: !Appearance.reducedMotion
                                 animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
                             }
                         }

@@ -57,7 +57,16 @@ if [[ "$ACTION" == "open" ]]; then
     fi
 fi
 
-# Refresh cache if missing, schema version changed, or core files are newer than .stamp.
+# QML bodies are symlinks, but the file list and qmldir descriptors are
+# snapshots. Follow the two source roots without descending into nested links.
+module_index_current() {
+    local changed
+    changed="$(find -H "$SRC_APP_DIR/modules" "$SRC_APP_DIR/services" \
+        -name '.*' -prune -o \( -type d -o -name qmldir \) \
+        -newer "$STAMP_FILE" -print -quit)" || return 1
+    [[ -z "$changed" ]]
+}
+
 STAMP_FILE="$CACHE_DIR/.stamp"
 VERSION_FILE="$CACHE_DIR/.version"
 EXPECTED_CACHE_VERSION="2"
@@ -67,7 +76,7 @@ if [[ -f "$CACHE_ENTRY" && -f "$STAMP_FILE" && -f "$VERSION_FILE" \
       && ! "$SRC_APP_DIR/settings.qml" -nt "$STAMP_FILE" \
       && ! "$SRC_APP_DIR/SettingsSession.qml" -nt "$STAMP_FILE" \
       && ! "$SRC_APP_DIR/GlobalStates.qml" -nt "$STAMP_FILE" \
-      && ! "$SCRIPT_DIR/ensure-settings-qml-cache.py" -nt "$STAMP_FILE" ]]; then
+      && ! "$SCRIPT_DIR/ensure-settings-qml-cache.py" -nt "$STAMP_FILE" ]] && module_index_current; then
     ENTRY="$CACHE_ENTRY"
 else
     if BUILT="$(python3 "$SCRIPT_DIR/ensure-settings-qml-cache.py" "$SRC_APP_DIR" "$CACHE_DIR" 2>/dev/null)" && [[ -f "$BUILT" ]]; then

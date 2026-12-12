@@ -5,10 +5,9 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 
-ContentSubsection {
+ColumnLayout {
     id: sectionRoot
-    title: Translation.tr("Liquid Glass")
-    icon: "blur_on"
+    spacing: 12
     Layout.fillWidth: true
 
     readonly property var liquidGlass: Config.options.appearance.liquidGlass
@@ -82,13 +81,7 @@ ContentSubsection {
     Rectangle {
         Layout.fillWidth: true
         radius: Appearance.rounding.normal
-        color: Appearance.colors.colLayer2
-        border.width: 1
-        border.color: setup.loadedIsIi && !setup.iiUpdateAvailable && !setup.needsRebuild
-            ? Appearance.colors.colPrimary
-            : (setup.loadedIsUpstream || setup.needsRebuild || setup.buildFailed
-                ? Appearance.colors.colTertiary
-                : Appearance.colors.colOutlineVariant)
+        color: Appearance.colors.colLayer1
         implicitHeight: statusCol.implicitHeight + 24
 
         ColumnLayout {
@@ -337,85 +330,38 @@ ContentSubsection {
     }
 
     // ── Master Enable Toggle ────────────────────────────────────────────────
-    ConfigSwitch {
-        buttonIcon: "auto_awesome"
-        text: Translation.tr("Enable Liquid Glass")
-        checked: sectionRoot.liquidGlass?.enable ?? false
-        onCheckedChanged: sectionRoot.liquidGlass.enable = checked
-        StyledToolTip {
-            text: Translation.tr("Applies Liquid Glass to shell panels, Connect mode, sidebars, popups and selected windows. Turning this off restores native Hyprland blur.")
-        }
+    AppToggleRow {
+        symbol: "auto_awesome"
+        title: Translation.tr("Enable Liquid Glass")
+        checked: sectionRoot.liquidGlass.enable
+        onToggled: value => sectionRoot.liquidGlass.enable = value
+        description: Translation.tr("Applies Liquid Glass to shell panels, Connect mode, sidebars, popups and selected windows. Turning this off restores native Hyprland blur.")
     }
 
-    // ── Optics Sliders ──────────────────────────────────────────────────────
-    ConfigSlider {
-        buttonIcon: "lens_blur"
-        text: Translation.tr("Frost")
-        enabled: sectionRoot.liquidGlass?.enable ?? false
-        from: 0
-        to: 2
-        stepSize: 0.01
-        stopIndicatorValues: []
-        usePercentTooltip: false
-        badgeText: value.toFixed(2)
-        tooltipContent: Translation.tr("Softens the background behind the glass.")
-        value: sectionRoot.liquidGlass?.frost ?? 0.25
-        onMoved: sectionRoot.liquidGlass.frost = Math.round(value * 100) / 100
-    }
-
-    ConfigSlider {
-        buttonIcon: "gradient"
-        text: Translation.tr("Refraction")
-        enabled: sectionRoot.liquidGlass?.enable ?? false
-        from: 0
-        to: 6
-        stepSize: 0.01
-        snapMode: Slider.NoSnap
-        stopIndicatorValues: []
-        usePercentTooltip: false
-        badgeText: value.toFixed(2)
-        tooltipContent: Translation.tr("Bends the background along the glass edge.")
-        value: sectionRoot.liquidGlass?.refraction ?? 3.20
-        onMoved: sectionRoot.liquidGlass.refraction = Math.round(value * 100) / 100
-    }
-
-    Repeater {
-        model: [
-            { key: "depth", fallback: 0.90, label: Translation.tr("Depth"), icon: "layers",
-              tooltip: Translation.tr("How far the lens reaches inward from the edge.") },
-            { key: "dispersion", fallback: 0.15, label: Translation.tr("Dispersion"), icon: "gradient",
-              tooltip: Translation.tr("How much the glass separates colors near the edge.") },
-            { key: "splay", fallback: 0.35, label: Translation.tr("Splay"), icon: "light_mode",
-              tooltip: Translation.tr("How far the directional light spreads along the edge.") }
+    WindowsTuner {
+        visible: sectionRoot.liquidGlass.enable
+        target: sectionRoot.liquidGlass
+        fields: [
+            { key: "frost", label: Translation.tr("Frost"), max: 200, factor: 100, divisor: 100, decimals: 2,
+              hint: Translation.tr("Softens the background behind the glass.") },
+            { key: "refraction", label: Translation.tr("Refraction"), max: 600, factor: 100, divisor: 100, decimals: 2,
+              hint: Translation.tr("Bends the background along the glass edge.") },
+            { key: "depth", label: Translation.tr("Depth"), max: 100, factor: 100, unit: "%",
+              hint: Translation.tr("How far the lens reaches inward from the edge.") },
+            { key: "dispersion", label: Translation.tr("Dispersion"), max: 100, factor: 100, unit: "%",
+              hint: Translation.tr("How much the glass separates colors near the edge.") },
+            { key: "splay", label: Translation.tr("Splay"), max: 100, factor: 100, unit: "%",
+              hint: Translation.tr("How far the directional light spreads along the edge.") }
         ]
-
-        delegate: ConfigSlider {
-            required property var modelData
-
-            buttonIcon: modelData.icon
-            text: modelData.label
-            enabled: sectionRoot.liquidGlass?.enable ?? false
-            from: 0
-            to: 1
-            stepSize: 0.01
-            stopIndicatorValues: []
-            badgeText: `${Math.round(value * 100)}%`
-            tooltipContent: modelData.tooltip
-            value: sectionRoot.liquidGlass?.[modelData.key] ?? modelData.fallback
-            onMoved: sectionRoot.liquidGlass[modelData.key] = Math.round(value * 100) / 100
-        }
     }
 
-    // ── App Windows Opt-in ──────────────────────────────────────────────────
-    ConfigSwitch {
-        buttonIcon: "apps"
-        text: Translation.tr("Apply to shell apps & Settings")
-        enabled: sectionRoot.liquidGlass?.enable ?? false
-        checked: sectionRoot.liquidGlass?.applyToShellApps ?? true
-        onCheckedChanged: sectionRoot.liquidGlass.applyToShellApps = checked
-        StyledToolTip {
-            text: Translation.tr("Applies Liquid Glass to Settings, Notes, Calendar, Files, Email and other standalone shell windows (excluding tooltips and menus).")
-        }
+    AppToggleRow {
+        symbol: "apps"
+        title: Translation.tr("Apply to shell apps & Settings")
+        visible: sectionRoot.liquidGlass.enable
+        checked: sectionRoot.liquidGlass.applyToShellApps
+        onToggled: value => sectionRoot.liquidGlass.applyToShellApps = value
+        help: Translation.tr("Applies Liquid Glass to Settings, Notes, Calendar, Files, Email and other standalone shell windows (excluding tooltips and menus).")
     }
 
     ColumnLayout {
