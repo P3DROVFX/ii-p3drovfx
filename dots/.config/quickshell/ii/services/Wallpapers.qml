@@ -24,7 +24,14 @@ Singleton {
     // prior session, or from a PID that beat a low seq) permanently outrank every
     // future request and freeze the swatches. A wall-clock seed is always greater
     // than whatever was written before, so it self-heals on the very next switch.
+    // Each request also takes the wall clock: callers without --request-seq
+    // (presets.sh, the CLI) bump the token file by one, and a plain counter
+    // behind them would lose the race and keep a stale terminal palette.
     property real _wallpaperRequestSeq: Date.now()
+    function _nextRequestSeq() {
+        root._wallpaperRequestSeq = Math.max(root._wallpaperRequestSeq + 1, Date.now());
+        return root._wallpaperRequestSeq;
+    }
 
     property string thumbgenScriptPath: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/thumbnails/thumbgen-venv.sh`
     property string extractColorsScriptPath: FileUtils.trimFileProtocol(Directories.extractColorsScriptPath)
@@ -424,7 +431,7 @@ Singleton {
             "--mode", darkMode ? "dark" : "light"
         ];
         if (lockscreen) args.push("--lockscreen");
-        args.push("--request-seq", String(++root._wallpaperRequestSeq));
+        args.push("--request-seq", String(root._nextRequestSeq()));
         Quickshell.execDetached(args);
     }
 
@@ -456,7 +463,7 @@ Singleton {
                 optionsChanged = true;
         }
         if (optionsChanged) Config.saveOptionsNow();
-        const requestSeq = ++root._wallpaperRequestSeq;
+        const requestSeq = root._nextRequestSeq();
         Quickshell.execDetached([
             "env", "-u", "LD_LIBRARY_PATH", "-u", "PYTHONHOME", "-u", "PYTHONPATH",
             `PATH=${root.envBinPath}`, "bash", Directories.wallpaperSwitchScriptPath,
@@ -476,7 +483,7 @@ Singleton {
             }
         }
         if (optionsChanged) Config.saveOptionsNow();
-        const requestSeq = ++root._wallpaperRequestSeq;
+        const requestSeq = root._nextRequestSeq();
         Quickshell.execDetached([
             "env", "-u", "LD_LIBRARY_PATH", "-u", "PYTHONHOME", "-u", "PYTHONPATH",
             `PATH=${root.envBinPath}`, "bash", Directories.wallpaperSwitchScriptPath,
@@ -503,7 +510,7 @@ Singleton {
                 optionsChanged = true;
         }
         if (optionsChanged) Config.saveOptionsNow();
-        const requestSeq = ++root._wallpaperRequestSeq;
+        const requestSeq = root._nextRequestSeq();
         Quickshell.execDetached([
             "env", "-u", "LD_LIBRARY_PATH", "-u", "PYTHONHOME", "-u", "PYTHONPATH",
             `PATH=${root.envBinPath}`, "bash", Directories.wallpaperSwitchScriptPath,
@@ -559,7 +566,7 @@ Singleton {
             root.applyLightModeWallpaper(cleanPath);
         } else {
             Quickshell.execDetached([Directories.wallpaperSwitchScriptPath, "--mode", darkMode ? "dark" : "light", "--image", cleanPath, "--lightmode", "--noswitch",
-                "--request-seq", String(++root._wallpaperRequestSeq)]);
+                "--request-seq", String(root._nextRequestSeq())]);
             root.changed()
         }
     }

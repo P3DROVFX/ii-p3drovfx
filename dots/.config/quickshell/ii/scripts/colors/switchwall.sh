@@ -419,6 +419,7 @@ generate_terminal_palette() {
         echo "[switchwall.sh] Color generation skipped; preserving the previous terminal palette." >&2
         return 1
     fi
+    chmod 644 -- "$staged"
     (
         flock -x 201
         if [[ $(<"$request_token_file") == "$my_request_token" ]]; then
@@ -921,6 +922,13 @@ done"
         rm -f "$STATE_DIR/matugen_error_notified"
         apply_color_overrides_flat "$mode_flag"
         echo "[switchwall.sh] Applied theme: $type_flag"
+        # KDE (Dolphin) seeds kde-material-you-colors from color.txt; without
+        # this it keeps the previous wallpaper's color under a custom palette.
+        local theme_seed
+        theme_seed=$(jq -r '.primary // empty' "$STATE_DIR/user/generated/colors.json" 2>/dev/null)
+        if [[ "$theme_seed" =~ ^#[0-9a-fA-F]{6}$ ]]; then
+            printf '%s' "$theme_seed" > "$STATE_DIR/user/generated/color.txt"
+        fi
         generate_terminal_palette "${terminal_args[@]}" \
             --palette "$STATE_DIR/user/generated/colors.json" --palette-mode "$mode_flag"
         if [[ -z "$colors_only_flag" && $(<"$request_token_file") == "$my_request_token" ]]; then
