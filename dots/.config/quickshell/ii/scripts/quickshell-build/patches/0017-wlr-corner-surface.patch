@@ -1,0 +1,205 @@
+diff --git a/src/wayland/wlr_layershell/exclusive_zone.cpp b/src/wayland/wlr_layershell/exclusive_zone.cpp
+index c378296..ae84763 100644
+--- a/src/wayland/wlr_layershell/exclusive_zone.cpp
++++ b/src/wayland/wlr_layershell/exclusive_zone.cpp
+@@ -6,6 +6,9 @@
+ #include <private/qwaylandscreen_p.h>
+ #include <private/qwaylandshmbackingstore_p.h>
+ #include <qimage.h>
++#include <qpainter.h>
++#include <qpainterpath.h>
++#include <cmath>
+ #include <qlogging.h>
+ #include <qloggingcategory.h>
+ #include <qmetaobject.h>
+@@ -139,10 +142,60 @@ public:
+ 			wl_surface_destroy(this->wlSurface);
+ 			this->wlSurface = nullptr;
+ 		}
++		delete this->cornerBuf;
++		this->cornerBuf = nullptr;
++		delete this->retiredBuf;
++		this->retiredBuf = nullptr;
+ 	}
+ 
+ 	Q_DISABLE_COPY_MOVE(ExclusiveZoneSurface);
+ 
++	// Attaches the 1x1 transparent buffer, or the painted corner when cornerRadius > 0.
++	// Does not commit.
++	void attachContent() {
++		if (!this->wlSurface) return;
++		const auto radius = this->committedRadius;
++		if (radius <= 0) {
++			if (auto* buf = ExclusiveZoneGlobal::transparentPixelBuffer(this->display)) {
++				wl_surface_set_buffer_scale(this->wlSurface, 1);
++				wl_surface_attach(this->wlSurface, buf, 0, 0);
++				wl_surface_damage_buffer(this->wlSurface, 0, 0, 1, 1);
++			}
++			return;
++		}
++
++		const qreal dpr = this->qscreen ? this->qscreen->devicePixelRatio() : 1.0;
++		const int scale = std::max(1, static_cast<int>(std::ceil(dpr)));
++		const int side = radius * scale;
++
++		// The previous buffer may still be the committed one: free it only one swap later.
++		delete this->retiredBuf;
++		this->retiredBuf = this->cornerBuf;
++		this->cornerBuf = new QtWaylandClient::QWaylandShmBuffer(
++		    this->display,
++		    QSize(side, side),
++		    QImage::Format_ARGB32_Premultiplied
++		);
++		auto* image = this->cornerBuf->image();
++		if (image) {
++			image->fill(Qt::transparent);
++			const auto anchors = this->committedAnchors;
++			// The arc's centre is the square's corner opposite the anchored one.
++			const qreal cx = anchors.mLeft ? side : 0;
++			const qreal cy = anchors.mTop ? side : 0;
++			QPainterPath path;
++			path.addRect(0, 0, side, side);
++			QPainterPath circle;
++			circle.addEllipse(QPointF(cx, cy), side, side);
++			QPainter painter(image);
++			painter.setRenderHint(QPainter::Antialiasing);
++			painter.fillPath(path.subtracted(circle), this->committedColor);
++		}
++		wl_surface_set_buffer_scale(this->wlSurface, scale);
++		wl_surface_attach(this->wlSurface, this->cornerBuf->buffer(), 0, 0);
++		wl_surface_damage_buffer(this->wlSurface, 0, 0, side, side);
++	}
++
+ 	void applyState(bool initial = false) {
+ 		if (!this->isInitialized() || !this->wlSurface) return;
+ 
+@@ -151,14 +204,27 @@ public:
+ 		const auto zone = this->owner->exclusiveZone();
+ 		const auto layer = this->owner->layer();
+ 
+-		if (initial || anchors != this->committedAnchors) {
++		const auto radius = this->owner->cornerRadius();
++		const auto color = this->owner->cornerColor();
++		if (initial || anchors != this->committedAnchors || radius != this->committedRadius) {
+ 			this->set_anchor(toWaylandAnchors(anchors));
+-			const quint32 w = anchors.horizontalConstraint() ? 0 : 1;
+-			const quint32 h = anchors.verticalConstraint() ? 0 : 1;
++			const quint32 side = radius > 0 ? static_cast<quint32>(radius) : 1;
++			const quint32 w = anchors.horizontalConstraint() ? 0 : side;
++			const quint32 h = anchors.verticalConstraint() ? 0 : side;
+ 			this->set_size(w, h);
+ 			this->committedAnchors = anchors;
+ 		}
+ 
++		if (!initial && this->configured
++		    && (radius != this->committedRadius || color != this->committedColor))
++		{
++			this->committedRadius = radius;
++			this->committedColor = color;
++			this->attachContent();
++		}
++		this->committedRadius = radius;
++		this->committedColor = color;
++
+ 		if (initial || margins != this->committedMargins) {
+ 			this->set_margin(
+ 			    scaleValue(margins.top, this->qscreen),
+@@ -194,10 +260,7 @@ protected:
+ 
+ 		if (!this->configured && this->wlSurface) {
+ 			this->configured = true;
+-			if (auto* buf = ExclusiveZoneGlobal::transparentPixelBuffer(this->display)) {
+-				wl_surface_attach(this->wlSurface, buf, 0, 0);
+-				wl_surface_damage_buffer(this->wlSurface, 0, 0, 1, 1);
+-			}
++			this->attachContent();
+ 			wl_surface_commit(this->wlSurface);
+ 		} else if (this->wlSurface) {
+ 			wl_surface_commit(this->wlSurface);
+@@ -216,6 +279,10 @@ private:
+ 	QScreen* qscreen = nullptr;
+ 	wl_surface* wlSurface = nullptr;
+ 	bool configured = false;
++	QtWaylandClient::QWaylandShmBuffer* cornerBuf = nullptr;
++	QtWaylandClient::QWaylandShmBuffer* retiredBuf = nullptr;
++	qint32 committedRadius = 0;
++	QColor committedColor = Qt::black;
+ 
+ 	Anchors committedAnchors;
+ 	Margins committedMargins;
+@@ -303,6 +370,21 @@ void WlrExclusiveZone::setVisible(bool visible) {
+ 	}
+ }
+ 
++void WlrExclusiveZone::setCornerRadius(qint32 radius) {
++	radius = std::max(0, radius);
++	if (this->mCornerRadius == radius) return;
++	this->mCornerRadius = radius;
++	emit this->cornerRadiusChanged();
++	this->scheduleCommit();
++}
++
++void WlrExclusiveZone::setCornerColor(const QColor& color) {
++	if (this->mCornerColor == color) return;
++	this->mCornerColor = color;
++	emit this->cornerColorChanged();
++	this->scheduleCommit();
++}
++
+ void WlrExclusiveZone::onSurfaceClosed() { this->destroySurface(); }
+ 
+ void WlrExclusiveZone::scheduleCommit() {
+diff --git a/src/wayland/wlr_layershell/exclusive_zone.hpp b/src/wayland/wlr_layershell/exclusive_zone.hpp
+index 23bc13a..f58e261 100644
+--- a/src/wayland/wlr_layershell/exclusive_zone.hpp
++++ b/src/wayland/wlr_layershell/exclusive_zone.hpp
+@@ -1,5 +1,6 @@
+ #pragma once
+ 
++#include <qcolor.h>
+ #include <qobject.h>
+ #include <qpointer.h>
+ #include <qqmlintegration.h>
+@@ -29,6 +30,11 @@ class WlrExclusiveZone: public Reloadable {
+ 	Q_PROPERTY(qs::wayland::layershell::WlrLayer::Enum layer READ layer WRITE setLayer NOTIFY layerChanged);
+ 	Q_PROPERTY(QString namespace READ ns WRITE setNamespace NOTIFY namespaceChanged);
+ 	Q_PROPERTY(bool visible READ visible WRITE setVisible NOTIFY visibleChanged);
++	/// When above 0, the surface is a `cornerRadius` square drawing a rounded screen corner
++	/// (the area outside a quarter circle) in `cornerColor`, facing the anchored corner.
++	/// Needs exactly one horizontal and one vertical anchor. Input stays empty.
++	Q_PROPERTY(qint32 cornerRadius READ cornerRadius WRITE setCornerRadius NOTIFY cornerRadiusChanged);
++	Q_PROPERTY(QColor cornerColor READ cornerColor WRITE setCornerColor NOTIFY cornerColorChanged);
+ 	QML_ELEMENT;
+ 
+ public:
+@@ -59,6 +65,12 @@ public:
+ 	[[nodiscard]] bool visible() const { return this->mVisible; }
+ 	void setVisible(bool visible);
+ 
++	[[nodiscard]] qint32 cornerRadius() const { return this->mCornerRadius; }
++	void setCornerRadius(qint32 radius);
++
++	[[nodiscard]] QColor cornerColor() const { return this->mCornerColor; }
++	void setCornerColor(const QColor& color);
++
+ 	void onSurfaceClosed();
+ 
+ signals:
+@@ -69,6 +81,8 @@ signals:
+ 	void layerChanged();
+ 	void namespaceChanged();
+ 	void visibleChanged();
++	void cornerRadiusChanged();
++	void cornerColorChanged();
+ 
+ private slots:
+ 	void onScreenDestroyed();
+@@ -86,6 +100,8 @@ private:
+ 	WlrLayer::Enum mLayer = WlrLayer::Top;
+ 	QString mNamespace = QStringLiteral("quickshell:exclusive-zone");
+ 	bool mVisible = true;
++	qint32 mCornerRadius = 0;
++	QColor mCornerColor = Qt::black;
+ 	bool mReady = false;
+ 	bool mCommitPending = false;
+ 	bool mRecreatePending = false;
