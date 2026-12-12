@@ -91,6 +91,25 @@ Singleton {
 
     readonly property bool supportsAsyncPanels: hasWlrExclusiveZone
 
+    /// True when WlrExclusiveZone can draw a rounded screen corner itself (`cornerRadius`,
+    /// quickshell-ii-git patch 0017): screen corners then need no QQuickWindow at all.
+    readonly property bool hasWlrCornerSurface: {
+        if (!hasWlrExclusiveZone)
+            return false;
+        try {
+            const probe = Qt.createQmlObject(
+                'import Quickshell.Wayland; WlrExclusiveZone { visible: false; cornerRadius: 0 }',
+                root,
+                'WlrCornerSurfaceProbe'
+            );
+            if (probe) {
+                probe.destroy();
+                return true;
+            }
+        } catch (e) {}
+        return false;
+    }
+
     /// Nothing queued, nothing held, and no async panel still incubating: every wanted panel exists.
     readonly property bool idle: !root.hold && root.frameOwner === null && root.waiting.length === 0 && root.incubatingCount === 0
 

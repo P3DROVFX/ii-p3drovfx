@@ -209,7 +209,7 @@ hl.layer_rule({ match = { namespace = "quickshell:notes" }, blur = true})
 hl.layer_rule({ match = { namespace = "quickshell:notes" }, ignore_alpha = 0.6})
 hl.layer_rule({ match = { namespace = "quickshell:notes" }, animation = "slide bottom"})
 hl.layer_rule({ match = { namespace = "quickshell:dock" }, animation = "slide bottom"})
-hl.layer_rule({ match = { namespace = "quickshell:screenCorners" }, animation = "popin 120%", order = 10})
+hl.layer_rule({ match = { namespace = "quickshell:screenCorners" }, animation = "fade", order = 10})
 hl.layer_rule({ match = { namespace = "quickshell:lockWindowPusher" }, no_anim = true})
 -- Lower order is drawn on top: keeps the popup over the dock, bar and corner surfaces during its slide.
 hl.layer_rule({ match = { namespace = "quickshell:notificationPopup" }, animation = "fade", order = -2})
