@@ -134,6 +134,12 @@ Singleton {
     function editUndo() {}
     function editRedo() {}
 
+    function requestBarPlacement(bottom: bool, vertical: bool): bool {
+        // The live bar is in the shell process. Let ShellModePolicy save the
+        // placement through Config, which the shell watches for changes.
+        return false;
+    }
+
     function openEditMode(): void {
         root._shellIpc(["editMode", "open"]);
     }
