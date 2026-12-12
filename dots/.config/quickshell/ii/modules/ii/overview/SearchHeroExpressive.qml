@@ -36,6 +36,7 @@ RippleButton {
     property real bottomGap: Appearance.sizes.elevationMargin * 1.4
 
     signal resultExecuted(string feedbackText)
+    signal aliasRequested
 
     readonly property bool isSelected: root.listIndex === root.listCurrentIndex
     readonly property string itemName: entry?.name ?? ""
@@ -45,8 +46,17 @@ RippleButton {
     readonly property var iconType: entry?.iconType
 
     readonly property var actionItems: SearchResultActions.build(root.entry, {
-        onDone: function () {},
-        onExecuted: feedbackText => root.resultExecuted(feedbackText)
+        onDone: () => {
+            if (root.actionMode) {
+                root.actionMode = false;
+                root.actionModeClosed();
+            }
+        },
+        onExecuted: feedbackText => root.resultExecuted(feedbackText),
+        onCaptureAlias: root.actionMode ? () => {
+            root.actionMode = false;
+            root.aliasRequested();
+        } : null
     })
     readonly property var secondaryActions: root.actionItems.slice(1, 1 + Math.max(0, root.secondaryLimit))
     readonly property int hiddenActionCount: Math.max(0, root.actionItems.length - 1 - root.secondaryActions.length)
@@ -496,7 +506,7 @@ RippleButton {
                             }
 
                             StyledText {
-                                visible: Config.options.search.appearance.showKeyHints && chip.index < root.secondaryActions.length
+                                visible: !root.actionMode && Config.options.search.appearance.showKeyHints
                                 text: "Alt " + String(chip.index + 1)
                                 color: chip.colChipContent
                                 opacity: 0.55

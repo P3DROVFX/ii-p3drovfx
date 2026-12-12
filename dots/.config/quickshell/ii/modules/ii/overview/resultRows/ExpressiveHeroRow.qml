@@ -12,26 +12,29 @@ import qs.modules.common.functions
 import ".."
 
 Item {
+    id: root
+
     required property var host
     required property var rowDelegate
     required property var results
     required property var searchField
-    implicitHeight: expressiveHero.implicitHeight
+    implicitHeight: aliasCapture.active ? aliasCapture.implicitHeight : expressiveHero.implicitHeight
 
     function activate(): bool {
-        return expressiveHero.activate();
+        return aliasCapture.active || expressiveHero.activate();
     }
 
     function clicked(): bool {
-        expressiveHero.clicked();
-        return true;
+        return root.activate();
     }
 
     function runSecondary(index: int) {
-        expressiveHero.runSecondary(index);
+        if (!aliasCapture.active)
+            expressiveHero.runSecondary(index);
     }
 
     function resetTransientState(): void {
+        aliasCapture.finish();
         expressiveHero.resetTransientState();
     }
 
@@ -39,7 +42,7 @@ Item {
     Connections {
         target: host
         function onRequestToggleActions() {
-            if (expressiveHero.listIndex !== results.currentIndex)
+            if (!expressiveHero.isSelected || aliasCapture.active)
                 return;
             expressiveHero.actionMode = !expressiveHero.actionMode;
             if (expressiveHero.actionMode)
@@ -49,8 +52,17 @@ Item {
         }
     }
 
+    HeroAliasCapture {
+        id: aliasCapture
+        anchors.fill: parent
+        host: root.host
+        rowDelegate: root.rowDelegate
+        results: root.results
+    }
+
     SearchHeroExpressive {
         id: expressiveHero
+        visible: !aliasCapture.active
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.leftMargin: host.rowSideMargin
@@ -62,5 +74,6 @@ Item {
         secondaryLimit: Config.options.search.bestMatch?.secondaryActions ?? 4
         onResultExecuted: feedbackText => host.showActionFeedback(feedbackText)
         onActionModeClosed: host.focusSearchInput()
+        onAliasRequested: aliasCapture.active = true
     }
 }
