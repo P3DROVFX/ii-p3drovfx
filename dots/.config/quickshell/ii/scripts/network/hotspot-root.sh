@@ -37,6 +37,11 @@ remove_iface() {
 }
 
 remove_nat() {
+    if [[ -s $dir/rule ]]; then
+        read -r -a rule < "$dir/rule"
+        ip -4 rule del "${rule[@]}" 2>/dev/null
+        rm -f "$dir/rule"
+    fi
     if command -v nft >/dev/null; then
         nft delete table inet "$table" 2>/dev/null
     fi
@@ -117,10 +122,11 @@ iw dev "$parent" interface add "$ap" type __ap addr "$mac" 2>"$dir/iw.err" ||
     fail "The Wi-Fi driver refused a second interface: $(tail -n1 "$dir/iw.err")"
 nmcli device set "$ap" managed no >/dev/null 2>&1
 
-# A /24 nobody on this machine already routes.
+# A /24 nobody on this machine already routes, in any table (VPNs and policy
+# routing keep theirs outside main).
 subnet=""
 for third in 12 13 14 15 42 43 44; do
-    if ! ip -4 route show | grep -q "^192\.168\.$third\.0/"; then
+    if ! ip -4 route show table all | grep -qE "(^| )192\.168\.$third\.[0-9]+(/| |$)"; then
         subnet=192.168.$third
         break
     fi
@@ -128,6 +134,19 @@ done
 [[ -n $subnet ]] || fail "No free private subnet is left for the hotspot."
 gateway=$subnet.1
 ip addr add "$gateway/24" dev "$ap" || fail "Could not give the hotspot interface an address."
+
+# Policy routing (a VPN, or a rule like "from 192.168.12.0/24 lookup 100") can
+# send what this machine says to its clients -- DHCP and DNS replies from
+# dnsmasq, ICMP -- to a table whose only route is the upstream default, and
+# the clients lose name resolution. Traffic to the hotspot subnet always looks
+# up main, which holds the interface's connected route, ahead of every other
+# rule but the local table.
+first=$(ip -4 rule show | awk -F: '$1 > 0 {print $1 + 0; exit}')
+priority=$(( ${first:-32766} > 100 ? 100 : ${first:-32766} - 1 ))
+((priority >= 1)) || priority=1
+rule=(to "$subnet.0/24" lookup main priority "$priority")
+ip -4 rule add "${rule[@]}" || fail "Could not add the hotspot's routing rule."
+printf '%s\n' "${rule[*]}" > "$dir/rule"
 
 umask 077
 {
