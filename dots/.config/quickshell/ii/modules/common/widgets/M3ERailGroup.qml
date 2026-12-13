@@ -23,6 +23,9 @@ Item {
     property string currentLoc: ""
     property bool collapsed: false
     property bool editing: false
+    // When true, ↑/↓ only emit rowEditMove and the host writes the new order
+    // (the keyed model then animates to it); otherwise the group moves the row itself.
+    property bool hostHandlesMove: false
     property int dragOverIdx: -1
 
     signal rowTriggered(var row)
@@ -42,7 +45,8 @@ Item {
     readonly property real rowSpacing: 3
     readonly property real totalH: rowCount <= 0 ? 0 : (rowCount * entryH + (rowCount - 1) * rowSpacing)
 
-    implicitHeight: root.totalH
+    // Edit rows are all entryH tall; normal rows can be shorter (nested tree rows).
+    implicitHeight: root.editing ? root.totalH : normalCol.implicitHeight
     implicitWidth: 240
 
     readonly property int activeIdx: {
@@ -94,6 +98,8 @@ Item {
 
                 Layout.fillWidth: true
                 collapsed: root.collapsed
+                indentLevel: Number(modelData.indentLevel ?? 0)
+                trailingSubtle: !!modelData.trailingSubtle
                 symbol: String(modelData.icon ?? "folder")
                 label: String(modelData.label ?? "")
                 badgeText: modelData.badge !== undefined && modelData.badge !== null ? String(modelData.badge) : ""
@@ -229,6 +235,7 @@ Item {
                 anchors.verticalCenter: parent ? parent.verticalCenter : undefined
 
                 collapsed: root.collapsed
+                indentLevel: Number(wrapper.rowData.indentLevel ?? 0)
                 symbol: String(wrapper.rowData.icon ?? "folder")
                 label: String(wrapper.rowData.label ?? "")
                 current: root._rowIsCurrent(wrapper.rowData)
@@ -241,8 +248,9 @@ Item {
                 editing: true
                 hiddenRow: !!wrapper.rowData.hiddenRow
                 isPinRow: !!wrapper.rowData.pin
-                canMoveUp: wrapper.index > 0
-                canMoveDown: wrapper.index < (editRowsModel.count - 1)
+                // A host can scope ↑/↓ (e.g. to siblings in a tree); default is the whole list.
+                canMoveUp: wrapper.rowData.canMoveUp !== undefined ? !!wrapper.rowData.canMoveUp : wrapper.index > 0
+                canMoveDown: wrapper.rowData.canMoveDown !== undefined ? !!wrapper.rowData.canMoveDown : wrapper.index < (editRowsModel.count - 1)
 
                 scale: Appearance.reducedMotion ? 1.0 : (wrapper.rowHeld ? 1.02 : 1.0)
                 opacity: Appearance.reducedMotion ? 1.0 : (wrapper.rowHeld ? 0.88 : (hiddenRow ? 0.45 : 1.0))
@@ -292,6 +300,10 @@ Item {
                 onEditUnpin: root.rowEditUnpin(wrapper.rowData)
                 onEditIconClicked: root.rowEditIcon(wrapper.rowData, editRowContent)
                 onEditMove: delta => {
+                    if (root.hostHandlesMove) {
+                        root.rowEditMove(wrapper.rowData, delta);
+                        return;
+                    }
                     const fromIdx = wrapper.index;
                     const toIdx = fromIdx + delta;
                     if (toIdx < 0 || toIdx >= editRowsModel.count)

@@ -236,6 +236,15 @@ Item {
             root.store.navigate("repos");
             return;
         }
+        if (!row.loc && row.expandKey) {
+            if (root.collapsed) {
+                if (row.fallbackLoc)
+                    root.store.navigate(String(row.fallbackLoc));
+                return;
+            }
+            root.store.toggleSideRowExpanded(String(row.expandKey));
+            return;
+        }
         if (row.loc)
             root.store.navigate(String(row.loc));
     }
@@ -243,6 +252,10 @@ Item {
     function handleTrailingClick(row): void {
         if (!row)
             return;
+        if (row.expandKey) {
+            root.store.toggleSideRowExpanded(String(row.expandKey));
+            return;
+        }
         if (row.unpinPath) {
             root.store.unpinFolder(String(row.unpinPath));
             root.store.showToast(Translation.tr("Unpinned %1").arg(String(row.label ?? "")), "keep_off", "", null);
@@ -355,25 +368,118 @@ Item {
     }
 
     // ── Real Drives, Devices, and Network/Cloud from FileManagerService ─
+    // Physical drive → partition → Btrfs subvolume tree. Rows carry `parentKey`, so
+    // rowsForGroup() orders and hides each level among its own siblings, and a
+    // drive's partitions always stay under it. A drive with a single partition is
+    // shown as that partition alone, like before (also covers an older fs_helper
+    // without `diskDevice`).
     readonly property var driveRows: {
         const list = FileManagerService.roots ?? [];
-        const out = [];
+        const groups = [];
+        const byDisk = {};
         for (let i = 0; i < list.length; i++) {
             const r = list[i];
-            if (r.type !== "disk")
+            if (!r || r.type !== "disk")
                 continue;
+            const dKey = String(r.diskDevice || r.device || r.id || "");
+            if (!byDisk[dKey]) {
+                byDisk[dKey] = {
+                    diskKey: dKey,
+                    model: String(r.diskModel || r.model || dKey),
+                    size: Number(r.diskSize ?? 0),
+                    partitions: []
+                };
+                groups.push(byDisk[dKey]);
+            }
+            byDisk[dKey].partitions.push(r);
+        }
+
+        const collapsedKeys = root.store?.sideCollapsedRows ?? [];
+        const isOpen = key => collapsedKeys.indexOf(key) < 0;
+        const out = [];
+
+        const pushPartition = (r, level, parentKey) => {
             const isMounted = r.mounted !== false && String(r.mount ?? "").length > 0;
             const ratio = isMounted && r.total > 0 ? (r.used / r.total) : -1;
+            const key = isMounted ? String(r.mount) : String(r.id ?? r.device ?? "");
+            const subs = Array.isArray(r.subvolumes) ? r.subvolumes.filter(sv => String(sv?.mount ?? "").length > 0) : [];
+            const hasSubs = subs.length > 1;
+            const open = hasSubs && isOpen(key);
             out.push({
-                key: isMounted ? r.mount : String(r.id ?? r.device ?? ""),
+                key: key,
+                parentKey: parentKey,
+                indentLevel: level,
                 label: String(r.label ?? r.mount ?? r.device),
-                icon: String(r.icon ?? "hard_drive_2"),
+                icon: level > 0 ? "hard_drive" : String(r.icon ?? "hard_drive_2"),
                 loc: isMounted ? String(r.mount) : "",
                 unmountedDevice: isMounted ? "" : String(r.device ?? ""),
                 usageRatio: ratio,
                 usageColor: ratio > 0.8 ? FileManagerStyle.colAmber : FileManagerStyle.colPrimary,
-                trailingText: isMounted ? `${Math.round(ratio * 100)}%` : Translation.tr("Mount")
+                trailingText: isMounted ? `${Math.round(ratio * 100)}%` : Translation.tr("Mount"),
+                trailingIcon: hasSubs ? (open ? "expand_more" : "chevron_right") : "",
+                trailingClickable: hasSubs,
+                trailingTooltip: hasSubs
+                    ? (open ? Translation.tr("Hide subvolumes") : Translation.tr("Show %1 subvolumes").arg(subs.length))
+                    : "",
+                expandKey: hasSubs ? key : "",
+                expanded: open
             });
+            if (!hasSubs)
+                return;
+            for (let j = 0; j < subs.length; j++) {
+                const sv = subs[j];
+                const svMount = String(sv.mount);
+                out.push({
+                    key: `subvol:${key}:${String(sv.subvol || svMount)}`,
+                    parentKey: key,
+                    indentLevel: level + 1,
+                    label: String(sv.label || sv.subvol || svMount),
+                    icon: "subdirectory_arrow_right",
+                    loc: svMount,
+                    usageRatio: -1,
+                    trailingText: svMount,
+                    trailingSubtle: true
+                });
+            }
+        };
+
+        for (let gi = 0; gi < groups.length; gi++) {
+            const grp = groups[gi];
+            if (grp.partitions.length === 1) {
+                pushPartition(grp.partitions[0], 0, "");
+                continue;
+            }
+            const drvKey = "drive:" + grp.diskKey;
+            const open = isOpen(drvKey);
+            let firstMount = "";
+            let size = grp.size;
+            for (let pi = 0; pi < grp.partitions.length; pi++) {
+                const pr = grp.partitions[pi];
+                if (!firstMount && pr.mounted !== false && String(pr.mount ?? "").length > 0)
+                    firstMount = String(pr.mount);
+                if (grp.size <= 0)
+                    size += Number(pr.total ?? 0);
+            }
+            out.push({
+                key: drvKey,
+                parentKey: "",
+                indentLevel: 0,
+                label: grp.model,
+                icon: "hard_drive_2",
+                fallbackLoc: firstMount,
+                usageRatio: -1,
+                trailingText: size > 0 ? Fmt.fmtSize(size, 0) : "",
+                trailingSubtle: true,
+                trailingIcon: open ? "expand_more" : "chevron_right",
+                trailingClickable: true,
+                trailingTooltip: open
+                    ? Translation.tr("Hide partitions")
+                    : Translation.tr("Show %1 partitions").arg(grp.partitions.length),
+                expandKey: drvKey,
+                expanded: open
+            });
+            for (let pi = 0; pi < grp.partitions.length; pi++)
+                pushPartition(grp.partitions[pi], 1, drvKey);
         }
         return out;
     }
@@ -597,28 +703,49 @@ Item {
             });
         }
 
+        // Order and hide among siblings: a row with `parentKey` stays under its parent,
+        // follows the saved order relative to its siblings only, and disappears with a
+        // hidden or folded parent. Flat groups are the single-level case of this.
         const order = Array.isArray(group.order) ? group.order : [];
-        const indexed = [];
+        const hiddenRows = Array.isArray(group.hiddenRows) ? group.hiddenRows : [];
+        const present = {};
+        for (let i = 0; i < base.length; i++)
+            present[String(base[i].key ?? "")] = true;
+        const children = {};
         for (let i = 0; i < base.length; i++) {
             const r = base[i];
             const k = String(r.key ?? "");
+            const pk = String(r.parentKey ?? "");
+            const parent = present[pk] ? pk : "";
             const pos = order.indexOf(k);
-            indexed.push({ r: r, w: pos >= 0 ? pos : (1000 + i) });
+            (children[parent] = children[parent] ?? []).push({ r: r, w: pos >= 0 ? pos : (1000 + i) });
         }
-        indexed.sort((a, b) => a.w - b.w);
+        for (const pk in children)
+            children[pk].sort((a, b) => a.w - b.w);
 
-        const hiddenRows = Array.isArray(group.hiddenRows) ? group.hiddenRows : [];
         const out = [];
-        for (let i = 0; i < indexed.length; i++) {
-            const r = indexed[i].r;
-            const k = String(r.key ?? "");
-            const isHidden = hiddenRows.indexOf(k) >= 0;
-            if (root.editing) {
-                out.push(Object.assign({}, r, { hiddenRow: isHidden }));
-            } else if (!isHidden) {
-                out.push(r);
+        const emit = parentKey => {
+            const sibs = children[parentKey] ?? [];
+            for (let i = 0; i < sibs.length; i++) {
+                const r = sibs[i].r;
+                const k = String(r.key ?? "");
+                const isHidden = hiddenRows.indexOf(k) >= 0;
+                if (root.editing) {
+                    out.push(Object.assign({}, r, {
+                        hiddenRow: isHidden,
+                        canMoveUp: i > 0,
+                        canMoveDown: i < sibs.length - 1
+                    }));
+                    if (!isHidden)
+                        emit(k);
+                } else if (!isHidden) {
+                    out.push(r);
+                    if (!r.expandKey || r.expanded)
+                        emit(k);
+                }
             }
-        }
+        };
+        emit("");
         return out;
     }
 
@@ -1441,14 +1568,28 @@ Item {
                                         Layout.fillWidth: true
                                         collapsed: false
                                         editing: true
+                                        hostHandlesMove: true
                                         currentLoc: root.currentLoc
                                         rows: groupWrapper.computedRows
                                         onRowEditToggleHide: row => root.store.toggleSideRow(groupWrapper.groupId, String(row.key ?? ""))
                                         onRowEditUnpin: row => root.store.unpinFolderFromGroup(String(row.pin || row.unpinPath || row.loc || ""), groupWrapper.groupId)
                                         onRowEditIcon: (row, src) => root.openPinIconPicker(row, src)
                                         onRowEditMove: (row, delta) => {
-                                            const keys = groupWrapper.computedRows.map(r => String(r.key ?? ""));
-                                            root.store.nudgeSideRow(groupWrapper.groupId, String(row.key ?? ""), keys, delta);
+                                            // Swap with the neighbouring sibling (same parent), so tree rows
+                                            // move within their drive and flat groups behave as before.
+                                            const rows = groupWrapper.computedRows;
+                                            const keys = rows.map(r => String(r.key ?? ""));
+                                            const pk = String(row.parentKey ?? "");
+                                            const sibs = rows.filter(r => String(r.parentKey ?? "") === pk).map(r => String(r.key ?? ""));
+                                            const si = sibs.indexOf(String(row.key ?? ""));
+                                            const other = sibs[si + delta];
+                                            if (si < 0 || other === undefined)
+                                                return;
+                                            const a = keys.indexOf(String(row.key ?? ""));
+                                            const b = keys.indexOf(other);
+                                            keys[a] = other;
+                                            keys[b] = String(row.key ?? "");
+                                            root.store.patchSideGroup(groupWrapper.groupId, { order: keys });
                                         }
                                         onRowOrderCommitted: orderedKeys => {
                                             root.store.patchSideGroup(groupWrapper.groupId, { order: orderedKeys });

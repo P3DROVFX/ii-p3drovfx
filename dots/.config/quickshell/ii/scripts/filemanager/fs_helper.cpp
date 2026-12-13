@@ -1637,7 +1637,8 @@ static std::string fmt_storage_label(unsigned long long bytes) {
 static int cmd_roots() {
     struct BlkInfo {
         std::string name, pkname, path, type, fstype, label, partlabel, parttype, partflags, mountpoint, tran, model;
-        unsigned long long size = 0;
+        std::string disk_dev, disk_model;
+        unsigned long long size = 0, disk_size = 0;
         bool rm = false, hotplug = false, has_children = false;
     };
     std::vector<BlkInfo> blks;
@@ -1677,8 +1678,9 @@ static int cmd_roots() {
                 if (!ec && !canon.empty()) blk_by_path[canon.string()] = idx;
             }
         }
-        // Propagate parent disk attributes (model, tran, rm, hotplug) to partitions
-        for (auto &b : blks) {
+        // Propagate parent disk attributes (model, tran, rm, hotplug) and root physical disk identity
+        for (size_t idx = 0; idx < blks.size(); ++idx) {
+            auto &b = blks[idx];
             if (!b.pkname.empty()) {
                 auto it = blk_by_name.find(b.pkname);
                 if (it != blk_by_name.end()) {
@@ -1690,17 +1692,35 @@ static int cmd_roots() {
                     if (parent.hotplug) b.hotplug = true;
                 }
             }
+            size_t cur = idx;
+            for (int hop = 0; hop < 4 && !blks[cur].pkname.empty(); ++hop) {
+                auto it = blk_by_name.find(blks[cur].pkname);
+                if (it == blk_by_name.end() || it->second == cur) break;
+                cur = it->second;
+            }
+            if (blks[cur].type == "disk") {
+                b.disk_dev = blks[cur].path;
+                b.disk_model = !blks[cur].model.empty() ? blks[cur].model : (!b.model.empty() ? b.model : blks[cur].path);
+                b.disk_size = blks[cur].size;
+            }
         }
     }
 
+    struct Subvol {
+        std::string id, subvol, label, mount, fs;
+    };
     struct Mount {
-        std::string id, dev, mount, fs, type, label, model, icon, uri;
+        std::string id, dev, mount, fs, type, label, model, icon, uri, subvol;
         unsigned long long total = 0, used = 0, free = 0;
         bool removable = false, mounted = true, ejectable = false;
+        std::vector<Subvol> subvolumes;
+        std::string disk_dev, disk_model;
+        unsigned long long disk_size = 0;
     };
     std::vector<Mount> mounts;
     std::unordered_set<std::string> seen_mounts;
     std::unordered_set<std::string> seen_devs;
+    std::unordered_map<std::string, size_t> dev_to_mount_idx;
 
     static const std::unordered_set<std::string> real_fs = {
         "ext4","ext3","ext2","btrfs","bcachefs","xfs","zfs","jfs","reiserfs","nilfs2","ufs",
@@ -1713,9 +1733,9 @@ static int cmd_roots() {
         "fuse.davfs","fuse.curlftpfs","fuse.mtpfs","fuse.simple-mtpfs","fuse.jmtpfs","fuse.ifuse"
     };
 
-    auto is_excluded_mount = [](const std::string &m) -> bool {
+    auto is_excluded_mount = [](const std::string &m, const std::string &fs_low) -> bool {
         if (m == "/") return false;
-        if (m == "/home") return true;
+        if (m == "/home" && fs_low != "btrfs") return true;
         auto is_dir_or_sub = [&](const char *prefix) {
             size_t len = std::strlen(prefix);
             return m.rfind(prefix, 0) == 0 && (m.size() == len || m[len] == '/');
@@ -1729,13 +1749,33 @@ static int cmd_roots() {
         return false;
     };
 
+    auto extract_subvol = [](const std::string &opts) -> std::string {
+        std::stringstream ss(opts);
+        std::string tok;
+        while (std::getline(ss, tok, ',')) {
+            if (tok.rfind("subvol=", 0) == 0)
+                return tok.substr(7);
+        }
+        return "";
+    };
+
+    auto subvol_label = [](const std::string &subvol, const std::string &mnt) -> std::string {
+        std::string s = subvol;
+        while (!s.empty() && s[0] == '/') s.erase(0, 1);
+        if (!s.empty()) return s;
+        if (mnt == "/") return "@";
+        std::string base = fs::path(mnt).filename().string();
+        return base.empty() ? mnt : base;
+    };
+
     // 1. Parse /proc/mounts for all mounted local/network/fuse filesystems
     std::ifstream in("/proc/mounts");
     std::string line;
     while (std::getline(in, line)) {
         std::istringstream iss(line);
-        std::string dev, mnt, fstype;
+        std::string dev, mnt, fstype, opts;
         if (!(iss >> dev >> mnt >> fstype)) continue;
+        iss >> opts;
         for (size_t pos = 0; (pos = mnt.find("\\040", pos)) != std::string::npos; )
             mnt.replace(pos, 4, " ");
         for (size_t pos = 0; (pos = mnt.find("\\011", pos)) != std::string::npos; )
@@ -1743,7 +1783,7 @@ static int cmd_roots() {
         std::string fs_low = to_lower(fstype);
         if (fs_low == "fuse.gvfsd-fuse") continue;
         if (!real_fs.count(fs_low)) continue;
-        if (is_excluded_mount(mnt)) continue;
+        if (is_excluded_mount(mnt, fs_low)) continue;
         if (!seen_mounts.insert(mnt).second) continue;
 
         bool is_net_or_fuse = (fs_low == "cifs" || fs_low == "smb3" || fs_low == "smb" || fs_low == "smbfs" ||
@@ -1763,16 +1803,40 @@ static int cmd_roots() {
         const BlkInfo *blk = nullptr;
         auto bit = blk_by_path.find(dev);
         if (bit != blk_by_path.end()) blk = &blks[bit->second];
+        std::string canon_dev = dev;
         if (!dev.empty() && dev[0] == '/') {
             seen_devs.insert(dev);
             std::error_code ec;
             auto canon = fs::canonical(dev, ec);
             if (!ec && !canon.empty()) {
-                seen_devs.insert(canon.string());
+                canon_dev = canon.string();
+                seen_devs.insert(canon_dev);
                 if (!blk) {
-                    auto bit2 = blk_by_path.find(canon.string());
+                    auto bit2 = blk_by_path.find(canon_dev);
                     if (bit2 != blk_by_path.end()) blk = &blks[bit2->second];
                 }
+            }
+        }
+
+        std::string subvol = (fs_low == "btrfs") ? extract_subvol(opts) : "";
+
+        // Group Btrfs subvolumes mounted from the same block device under one partition.
+        // Other filesystems keep one entry per mountpoint (bind mounts stay visible).
+        if (fs_low == "btrfs" && dev.rfind("/dev/", 0) == 0) {
+            auto dit = dev_to_mount_idx.find(canon_dev);
+            if (dit != dev_to_mount_idx.end()) {
+                Mount &existing = mounts[dit->second];
+                if (fs_low == "btrfs") {
+                    existing.subvolumes.push_back({mnt, subvol, subvol_label(subvol, mnt), mnt, fstype});
+                }
+                if (mnt == "/" && existing.mount != "/") {
+                    existing.id = "/";
+                    existing.mount = "/";
+                    existing.label = "System";
+                    existing.icon = "hard_drive_2";
+                    existing.subvol = subvol;
+                }
+                continue;
             }
         }
 
@@ -1824,7 +1888,15 @@ static int cmd_roots() {
                 }
             }
         }
-        mounts.push_back({mnt, dev, open_mnt, fs_disp, type, label, model, icon, "", total, used, free_b, removable, true, ejectable});
+        Mount m_entry{mnt, dev, open_mnt, fs_disp, type, label, model, icon, "", subvol, total, used, free_b, removable, true, ejectable, {},
+                      blk ? blk->disk_dev : "", blk ? blk->disk_model : "", blk ? blk->disk_size : 0};
+        if (fs_low == "btrfs") {
+            m_entry.subvolumes.push_back({mnt, subvol, subvol_label(subvol, mnt), mnt, fstype});
+        }
+        if (fs_low == "btrfs" && dev.rfind("/dev/", 0) == 0) {
+            dev_to_mount_idx[canon_dev] = mounts.size();
+        }
+        mounts.push_back(std::move(m_entry));
     }
 
     // 2. Add unmounted real partitions & removable drives from lsblk (excluding recovery/EFI/hidden)
@@ -1856,7 +1928,8 @@ static int cmd_roots() {
         std::string label = !b.label.empty() ? b.label
             : ((!b.partlabel.empty() && pl_low != "basic data partition") ? b.partlabel : fmt_storage_label(b.size));
         std::string model = !b.model.empty() ? b.model : b.path;
-        mounts.push_back({"dev:" + b.path, b.path, "", b.fstype, type, label, model, icon, "", b.size, 0, 0, removable, false, false});
+        mounts.push_back({"dev:" + b.path, b.path, "", b.fstype, type, label, model, icon, "", "", b.size, 0, 0, removable, false, false, {},
+                          b.disk_dev, b.disk_model, b.disk_size});
     }
 
     // 3. Inspect GVFS mounts (/run/user/$UID/gvfs) for MTP/AFC phones / PTP cameras / SMB / SFTP / Google Drive
@@ -1953,7 +2026,7 @@ static int cmd_roots() {
                     mnt = android_root;
                 }
             }
-            mounts.push_back({mnt, nm, mnt, fs_label, type, label, nm, icon, uri, total, used, free_b, rem, true, true});
+            mounts.push_back({mnt, nm, mnt, fs_label, type, label, nm, icon, uri, "", total, used, free_b, rem, true, true, {}});
         }
         closedir(gd);
     }
@@ -1967,12 +2040,24 @@ static int cmd_roots() {
         std::string icon = (v.scheme == "gphoto2") ? "photo_camera" : "smartphone";
         std::string fs_label = (v.scheme == "mtp") ? "MTP" : (v.scheme == "afc" ? "AFC" : "PTP");
         std::string label = !v.label.empty() ? v.label : norm;
-        mounts.push_back({v.uri, v.uri, "", fs_label, type, label, label, icon, v.uri, 0, 0, 0, true, false, false});
+        mounts.push_back({v.uri, v.uri, "", fs_label, type, label, label, icon, v.uri, "", 0, 0, 0, true, false, false, {}});
     }
 
     std::cout << "{\"ok\":true,\"backend\":\"cpp\",\"roots\":[";
     for (size_t i = 0; i < mounts.size(); ++i) {
-        const auto &m = mounts[i];
+        auto m = mounts[i];
+        if (m.subvolumes.size() > 1) {
+            std::sort(m.subvolumes.begin(), m.subvolumes.end(), [](const Subvol &a, const Subvol &b) {
+                auto rank = [](const std::string &p) -> int {
+                    if (p == "/") return 0;
+                    if (p == "/home") return 1;
+                    return 2;
+                };
+                int ra = rank(a.mount), rb = rank(b.mount);
+                if (ra != rb) return ra < rb;
+                return a.mount < b.mount;
+            });
+        }
         if (i) std::cout << ",";
         std::cout << "{"
                   << "\"id\":" << jstr(m.id)
@@ -1987,10 +2072,26 @@ static int cmd_roots() {
                   << ",\"fs\":" << jstr(m.fs)
                   << ",\"mount\":" << jstr(m.mount)
                   << ",\"uri\":" << jstr(m.uri)
+                  << ",\"subvol\":" << jstr(m.subvol)
                   << ",\"mounted\":" << (m.mounted ? "true" : "false")
                   << ",\"removable\":" << (m.removable ? "true" : "false")
                   << ",\"ejectable\":" << (m.ejectable ? "true" : "false")
-                  << "}";
+                  << ",\"diskDevice\":" << jstr(m.disk_dev)
+                  << ",\"diskModel\":" << jstr(m.disk_model)
+                  << ",\"diskSize\":" << m.disk_size
+                  << ",\"subvolumes\":[";
+        for (size_t j = 0; j < m.subvolumes.size(); ++j) {
+            const auto &sv = m.subvolumes[j];
+            if (j) std::cout << ",";
+            std::cout << "{"
+                      << "\"id\":" << jstr(sv.id)
+                      << ",\"subvol\":" << jstr(sv.subvol)
+                      << ",\"label\":" << jstr(sv.label)
+                      << ",\"mount\":" << jstr(sv.mount)
+                      << ",\"fs\":" << jstr(sv.fs)
+                      << "}";
+        }
+        std::cout << "]}";
     }
     std::cout << "]}\n";
     return 0;
