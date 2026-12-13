@@ -117,7 +117,10 @@ Singleton {
         HyprlandData.monitorHasFullscreenWindow(Hyprland.focusedMonitor?.name ?? "")
 
     readonly property bool autoSilent: (Config?.options.notifications.autoDndFullscreen ?? true) && focusedWindowFullscreen
-    readonly property bool effectiveSilent: silent || autoSilent
+    // Session overrides are transient. Keep the user's current settings intact.
+    readonly property var spaceSession: Persistent.states.timer.spaceSession
+    readonly property bool inSession: !!root.spaceSession && !root.spaceSession.end
+    readonly property bool effectiveSilent: silent || autoSilent || (root.inSession && !!root.spaceSession.dnd)
     property int unread: 0
     property var filePath: Directories.notificationsPath
     // Keep the list typed to the stable Qt base class. A list<Notif> retains the
@@ -126,7 +129,7 @@ Singleton {
     // null entries ("Cannot append Notif(...) to a QML list").
     property list<QtObject> list: []
     property var popupList: list.filter((notif) => notif && notif.popup);
-    property bool popupInhibited: (GlobalStates?.sidebarRightOpen ?? false) || effectiveSilent
+    property bool popupInhibited: (GlobalStates?.sidebarRightOpen ?? false) || effectiveSilent || (root.inSession && root.spaceSession.profile === "noPopups")
     property var latestTimeForApp: ({})
     // Notification history is useful context, but retaining every wrapper and
     // image reference for the lifetime of the shell is not. Keep the newest
@@ -398,7 +401,7 @@ Singleton {
     // Follows the fdo notification spec: apps can suppress the sound or request
     // a specific one via hints. Do-not-disturb (silent) mutes everything.
     function playNotificationSound(notification) {
-        if (root.effectiveSilent) return;
+        if (root.effectiveSilent || (root.inSession && root.spaceSession.profile === "quiet")) return;
         const hints = notification.hints ?? {};
         if (hints["suppress-sound"] || notification.expireTimeout === 0) return;
         if (root.soundPolicyFor(notification.appName) === "mute") return;

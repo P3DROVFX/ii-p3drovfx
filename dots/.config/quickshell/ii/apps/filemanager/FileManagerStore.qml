@@ -2513,6 +2513,11 @@ QtObject {
             const firstTab = store._makeTab(parentDir);
             store.tabs = [firstTab];
             store.activeTabId = firstTab.id;
+        } else if (/^ii-workspace:\/\/[a-zA-Z0-9_-]+$/.test(initialEnv)) {
+            store.wsSel = initialEnv.slice("ii-workspace://".length);
+            const firstTab = store._makeTab("workspaces");
+            store.tabs = [firstTab];
+            store.activeTabId = firstTab.id;
         } else if (initialEnv.length > 0) {
             if (openDetailsEnv)
                 store.detailsMode = "pinned";

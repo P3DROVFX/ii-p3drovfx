@@ -27,6 +27,18 @@ Item {
     readonly property string mode: page.host.width >= DashboardStyle.wideMin && page.height >= 640 && !page.host.sheetOpen ? "wide"
         : page.layoutWidth >= DashboardStyle.mediumMin - DashboardStyle.pagePadding * 2 ? "medium" : "narrow"
 
+    readonly property string pendingSummary: SpacesService.session?.end && SpacesService.session.spaceId === page.spaceId
+        ? SpacesService.session.id : ""
+    property string shownSummary: ""
+    Timer {
+        running: page.visible && !!page.pendingSummary && page.shownSummary !== page.pendingSummary && (!page.host.sheetOpen || page.host.sheetKind === "session")
+        interval: 160
+        onTriggered: {
+            page.shownSummary = page.pendingSummary;
+            if (!page.host.sheetOpen) page.host.openSheet("session", { spaceId: page.spaceId });
+        }
+    }
+
     readonly property string pageTitle: page.space?.name ?? Translation.tr("Space")
     readonly property string pageSubtitle: {
         const space = page.space;

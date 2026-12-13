@@ -182,6 +182,7 @@ FocusScope {
     // One sheet at a time; another one crossfades in. The link picker stacks on
     // top of the sheet that called it and hands control back on close.
     readonly property var sheetUrls: ({
+        session: Qt.resolvedUrl("spaces/SessionSheet.qml"),
         task: Qt.resolvedUrl("tasks/TaskSheet.qml"),
         board: Qt.resolvedUrl("tasks/BoardSheet.qml"),
         habit: Qt.resolvedUrl("habits/HabitSheet.qml"),

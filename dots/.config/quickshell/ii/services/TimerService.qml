@@ -371,12 +371,13 @@ Singleton {
      * until it ends or the pomodoro is reset. `link` ({type, id} or its JSON)
      * is written with each finished phase to study.json › focusSessions.
      */
-    function startFocusSession(label, focusSec, breakSec, cycles, link) {
+    function startFocusSession(label, focusSec, breakSec, cycles, link, spaceSessionId = "") {
         let ref = link ?? null;
         if (typeof ref === "string") {
             try { ref = ref.length > 0 ? JSON.parse(ref) : null; } catch (e) { ref = null; }
         }
         Persistent.states.timer.pomodoro.session = {
+            spaceSessionId,
             label: String(label || Translation.tr("Focus")),
             focus: Math.max(60, Math.round(Number(focusSec) || root.focusTime)),
             break: Math.max(60, Math.round(Number(breakSec) || root.breakTime)),

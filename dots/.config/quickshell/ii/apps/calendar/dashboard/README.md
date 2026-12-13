@@ -61,6 +61,20 @@ stores the occurrence start time. Cancelling focus keeps the calendar event.
 History records minutes for completed phases and zero for skipped or
 interrupted phases.
 
+## Focus sessions by space
+
+Start a session from the space header. Its local `sessionPreferences` store
+a Files workspace ID, note IDs, a Code folder, browser URLs, the Hyprland
+workspace and temporary notification and Pomodoro settings. Starting is
+explicit. Reopening Calendar or reloading the shell never relaunches tools.
+Notes opens the first available selection and groups the rest in its rail.
+
+The shell owns one session in `timer.spaceSession`. End it from Calendar
+or Clock. An optional Pomodoro ends the session when completed, reset or
+replaced. The summary records elapsed time and newly completed tasks.
+Saving the recap writes `sessionHistory` on the space before clearing
+the pending summary. Open Start session to review previous entries.
+
 ## Automations (shell side)
 
 `services/StudyAutomations.qml`, loaded by `DeferredServices`, watches the store when

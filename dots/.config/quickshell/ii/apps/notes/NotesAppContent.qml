@@ -39,7 +39,9 @@ Item {
 
     readonly property string query: rail.query
 
-    readonly property var activeSpace: root.state.scope.startsWith("space:")
+    readonly property var sessionNotes: SpacesService.session && !SpacesService.session.end ? SpacesService.session.notes ?? [] : []
+    readonly property var activeSpace: root.state.scope === "focus" && root.sessionNotes.length
+        ? StudyService.spaceById(SpacesService.session.spaceId) : root.state.scope.startsWith("space:")
         ? SpacesService.spaces.find(s => s.id === root.state.scope.slice(6)) ?? null : null
     Connections {
         target: Todo
@@ -54,6 +56,9 @@ Item {
         const scope = root.state.scope;
         if (scope === "trash")
             return all.filter(note => note.trashedAt > 0);
+        if (scope === "focus" && root.sessionNotes.length)
+            return root.sessionNotes.map(id => NotesService.notes.find(n => n.id === id)).filter(Boolean);
+        if (scope === "focus") return NotesService.notes;
         if (root.activeSpace) return SpacesService.notesFor(root.activeSpace);
         const live = all.filter(note => note.trashedAt === 0);
         if (scope === "favorites")
@@ -94,6 +99,7 @@ Item {
     /// there in the pane beside it, and printing it twice tells the reader nothing and
     /// costs them the one thing the bar could have said.
     readonly property string scopeName: {
+        if (root.state.scope === "focus" && root.sessionNotes.length) return SpacesService.session.name;
         if (root.activeSpace) return root.activeSpace.name;
         const scope = root.state.scope;
         if (scope === "trash")
@@ -168,6 +174,7 @@ Item {
 
     function createNote(): void {
         const noteId = SpacesService.createNote(root.activeSpace, { title: "" });
+        if (root.state.scope === "focus" && root.activeSpace) Persistent.setNotesState("scope", "space:" + root.activeSpace.id);
         Persistent.setNotesState("noteId", noteId);
         root.showingDetail = true;
         // On a timer rather than the next turn of the loop. The window's own focus chain
@@ -180,6 +187,7 @@ Item {
     /// A note from a template: made, filled, opened, and the page steps out of the way.
     function createFromTemplate(title, tags, blocks): void {
         const noteId = SpacesService.createNote(root.activeSpace, { title: title, tags: tags });
+        if (root.state.scope === "focus" && root.activeSpace) Persistent.setNotesState("scope", "space:" + root.activeSpace.id);
         if (noteId && blocks && blocks.length > 0) {
             NotesService.writeDocument(noteId, {
                 id: noteId,
@@ -230,6 +238,10 @@ Item {
         const wanted = GlobalStates.notesAppPendingNote;
         if (wanted.length === 0)
             return;
+        if (wanted.startsWith("focus_session_")) {
+            focusRequest.restart();
+            return;
+        }
         GlobalStates.notesAppPendingNote = "";
         if (NotesService.notes.some(note => note.id === wanted)) {
             Persistent.setNotesState("scope", "all");
@@ -237,6 +249,29 @@ Item {
             // Asked for by name, from a widget, the overlay or a script: whoever sent that
             // wants to work on this note, not to look at a list with it highlighted.
             editorFocusTimer.restart();
+        }
+    }
+
+    Timer {
+        id: focusRequest
+        property int attempts: 0
+        interval: 150
+        onTriggered: {
+            const wanted = GlobalStates.notesAppPendingNote;
+            if (!wanted.startsWith("focus_session_")) return;
+            const first = root.sessionNotes.find(id => NotesService.notes.some(n => n.id === id));
+            if (wanted === "focus_" + SpacesService.session?.id && first) {
+                root.page = "";
+                rail.clearSearch();
+                Persistent.setNotesState("scope", "focus");
+                root.select(first);
+                editorFocusTimer.restart();
+            } else if (++attempts < 20) {
+                restart();
+                return;
+            }
+            attempts = 0;
+            GlobalStates.notesAppPendingNote = "";
         }
     }
 

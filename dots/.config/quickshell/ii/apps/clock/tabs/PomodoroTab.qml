@@ -321,6 +321,15 @@ Item {
         property int pane: 0
         spacing: ClockStyle.gapSmall
 
+        Dash.DButton {
+            Layout.fillWidth: true
+            constrainLabel: true
+            visible: !!SpacesService.session && !SpacesService.session.end
+            symbol: "stop_circle"
+            label: Translation.tr("End session") + " · " + (SpacesService.session?.name ?? "")
+            enabled: !SpacesService.sessionBusy
+            onClicked: SpacesService.sessionCommand("finish", SpacesService.session.id)
+        }
         Dash.DText {
             Layout.fillWidth: true
             visible: TimerService.focusSessionActive

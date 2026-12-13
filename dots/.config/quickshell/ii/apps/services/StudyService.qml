@@ -38,6 +38,7 @@ Singleton {
     readonly property var activeHabits: root.habits.filter(habit => !habit.archived)
 
     property var _pending: []
+    signal writeFinished(bool success)
 
     function activate(): void {
         if (root.active)
@@ -111,6 +112,8 @@ Singleton {
         blockAllReads: false
         __printErrors: false
         onFileChanged: reload()
+        onSaved: if (!root._pending.length) root.writeFinished(true)
+        onSaveFailed: error => root.writeFinished(false)
         onLoaded: root._load(studyFile.text())
         onLoadFailed: error => {
             // A missing file is a first run, not an error.

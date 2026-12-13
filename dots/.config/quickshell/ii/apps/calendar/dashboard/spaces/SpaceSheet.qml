@@ -264,6 +264,10 @@ SheetFrame {
     }
 
     function archive(): void {
+        if (SpacesService.session?.spaceId === sheet.spaceId) {
+            sheet.host.openSheet("session", { spaceId: sheet.spaceId });
+            return;
+        }
         StudyService.updateSpace(sheet.spaceId, { archived: true });
         sheet.host.closeSheet();
         sheet.host.nav.reset("overview", {});

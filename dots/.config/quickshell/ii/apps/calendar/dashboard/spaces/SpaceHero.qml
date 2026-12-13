@@ -16,6 +16,7 @@ ClippingRectangle {
     required property var space
     required property var host
     readonly property var dash: root.host.dash
+    readonly property var session: SpacesService.session
     readonly property var milestone: root.space.milestone
     readonly property bool hasMilestone: root.milestone.kind !== "none" && root.at !== null
     readonly property var at: root.dash.milestoneDate(root.space)
@@ -200,15 +201,43 @@ ClippingRectangle {
             }
         }
 
-        DButton {
+        RowLayout {
             Layout.fillWidth: true
-            variant: "custom"
-            bg: DashboardStyle.tint(DashboardStyle.onpc, 18)
-            fg: DashboardStyle.onpc
             Layout.bottomMargin: 10
-            label: Translation.tr("Link item")
-            symbol: "add_link"
-            onClicked: root.host.openLinkPicker({ source: { type: "space", id: root.space.id }, sourceTitle: root.space.name })
+            spacing: 8
+
+            DButton {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 180
+                leftPad: 10
+                rightPad: 10
+                constrainLabel: true
+                variant: "custom"
+                bg: DashboardStyle.tint(DashboardStyle.onpc, 18)
+                fg: DashboardStyle.onpc
+                label: !root.session ? Translation.tr("Start session")
+                    : root.session.spaceId !== root.space.id ? root.session.name
+                    : root.session.end ? Translation.tr("Session summary") : Translation.tr("End session")
+                symbol: !root.session ? "play_arrow" : root.session.end ? "summarize" : "stop_circle"
+                onClicked: {
+                    const id = root.session?.spaceId ?? root.space.id;
+                    if (id !== root.space.id) root.host.openPage("space", { spaceId: id });
+                    root.host.openSheet("session", { spaceId: id });
+                }
+            }
+            DButton {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 130
+                leftPad: 8
+                rightPad: 8
+                constrainLabel: true
+                variant: "custom"
+                bg: DashboardStyle.tint(DashboardStyle.onpc, 18)
+                fg: DashboardStyle.onpc
+                label: Translation.tr("Link item")
+                symbol: "add_link"
+                onClicked: root.host.openLinkPicker({ source: { type: "space", id: root.space.id }, sourceTitle: root.space.name })
+            }
         }
 
         RowLayout {

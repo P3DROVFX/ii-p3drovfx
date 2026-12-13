@@ -782,6 +782,7 @@ Singleton {
             }
 
             property JsonObject timer: JsonObject {
+                property var spaceSession: null
                 property JsonObject pomodoro: JsonObject {
                     property bool running: false
                     property int start: 0

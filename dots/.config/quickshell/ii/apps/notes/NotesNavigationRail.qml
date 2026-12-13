@@ -55,16 +55,20 @@ Item {
         searchBox.clearFocus();
     }
 
-    readonly property var places: [
+    readonly property var focusNotes: SpacesService.session && !SpacesService.session.end ? SpacesService.session.notes ?? [] : []
+    readonly property var places: (root.focusNotes.length ? [
+        { id: "focus", icon: "center_focus_strong", name: SpacesService.session.name }
+    ] : []).concat([
         { id: "all", icon: "description", name: Translation.tr("All notes") },
         { id: "recent", icon: "history", name: Translation.tr("Recent") },
         { id: "favorites", icon: "star", name: Translation.tr("Favourites") },
         { id: "trash", icon: "delete", name: Translation.tr("Trash") }
-    ]
+    ])
 
     readonly property var notebooks: Array.from(NotesService.notebooks ?? [])
 
     function countFor(scopeId) {
+        if (scopeId === "focus") return root.focusNotes.length;
         const live = Array.from(NotesService.index.notes ?? []).filter(note => note.trashedAt === 0);
         if (scopeId === "all")
             return live.length;

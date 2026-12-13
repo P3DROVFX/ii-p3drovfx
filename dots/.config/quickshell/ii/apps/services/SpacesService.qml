@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import qs.services
 import qs.modules.common
 import "../modules/common/functions/SpaceLogic.js" as Logic
@@ -15,6 +16,60 @@ Singleton {
     readonly property var modes: (Config.options?.modes?.modes ?? []).map(m => ({ id: m.id, name: m.name, icon: m.icon || "tune" }))
     readonly property bool modesEnabled: !!Config.options?.modes?.enable && (Config.options?.calendar?.dashboard?.automations ?? true)
     Component.onCompleted: StudyService.activate()
+
+    readonly property var session: Persistent.states?.timer?.spaceSession ?? null
+    property string pendingSummary: ""
+    readonly property bool sessionBusy: request.running || !!root.pendingSummary
+    property string sessionError: ""
+    signal sessionAccepted(string action)
+
+    // Keep the finished session recoverable until its log has reached disk.
+    function saveSummary(spaceId, entry): void {
+        if (root.sessionBusy || root.session?.id !== entry.id || !root.session?.end) return;
+        root.sessionError = "";
+        root.pendingSummary = entry.id;
+        StudyService.update(next => {
+            const space = next.spaces.find(s => s.id === spaceId);
+            if (space)
+                space.sessionHistory = [entry].concat((space.sessionHistory ?? []).filter(h => h.id !== entry.id));
+        });
+    }
+
+    Connections {
+        target: StudyService
+        function onWriteFinished(success) {
+            const id = root.pendingSummary;
+            if (!id) return;
+            root.pendingSummary = "";
+            if (success && StudyService.spaceById(root.session?.spaceId ?? "")?.sessionHistory?.some(h => h.id === id))
+                root.sessionCommand("acknowledge", id);
+            else
+                root.sessionError = Translation.tr("Could not save the session summary.");
+        }
+    }
+
+    function sessionCommand(action, payload): void {
+        if (request.running) return;
+        root.sessionError = "";
+        request.action = action;
+        request.command = ["qs", "-c", "ii", "ipc", "call", "spaceSession", action, payload];
+        request.running = true;
+    }
+
+    Process {
+        id: request
+        property string action
+        stdout: StdioCollector {}
+        onExited: code => {
+            const reply = stdout.text.trim();
+            if (code === 0 && reply === "ok")
+                root.sessionAccepted(action);
+            else
+                root.sessionError = reply === "timer" ? Translation.tr("A Pomodoro is already active.")
+                    : Translation.tr("Could not update the session. Check the shell and try again.");
+            Persistent.scheduleReload();
+        }
+    }
 
     function inheritedModes(uid): var {
         const ids = new Set();
