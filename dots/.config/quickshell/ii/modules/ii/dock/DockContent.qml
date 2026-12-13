@@ -1128,7 +1128,12 @@ Item {
             band = origin.y;
             break;
         }
-        const t = band > 1 ? Math.max(0, Math.min(1, 1 - distance / band)) : 1;
+        // Magnified icons rise into the band: hold the full lens over the
+        // room they can take and fade only above it, or hovering the top of
+        // a magnified icon shrank it away from the pointer.
+        const hold = Math.min(band, root.maximumMagnificationCrossExtra);
+        const fade = band - hold;
+        const t = fade > 1 ? Math.max(0, Math.min(1, 1 - (distance - hold) / fade)) : 1;
         root.magnificationCrossReach = t * t * (3 - 2 * t);
     }
 
