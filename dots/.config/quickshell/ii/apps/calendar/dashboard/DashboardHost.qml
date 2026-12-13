@@ -91,6 +91,7 @@ FocusScope {
         overview: Qt.resolvedUrl("pages/OverviewPage.qml"),
         tasks: Qt.resolvedUrl("pages/TasksPage.qml"),
         habits: Qt.resolvedUrl("pages/HabitsPage.qml"),
+        schedule: Qt.resolvedUrl("spaces/ScheduleSheet.qml"),
         space: Qt.resolvedUrl("pages/SpacePage.qml")
     })
     property string shownPage: "overview"
@@ -184,6 +185,7 @@ FocusScope {
         task: Qt.resolvedUrl("tasks/TaskSheet.qml"),
         board: Qt.resolvedUrl("tasks/BoardSheet.qml"),
         habit: Qt.resolvedUrl("habits/HabitSheet.qml"),
+        schedule: Qt.resolvedUrl("spaces/ScheduleSheet.qml"),
         space: Qt.resolvedUrl("spaces/SpaceSheet.qml"),
         linkPicker: Qt.resolvedUrl("links/LinkPickerSheet.qml")
     })
@@ -195,6 +197,41 @@ FocusScope {
     readonly property Item pickerItem: pickerLoader.item
     property string _pendingKind: ""
     property var _pendingProps: ({})
+
+    function scheduleEvent(fields, origin): void {
+        const existing = origin.existing;
+        const modeIds = origin.draftModes;
+        const finish = reply => {
+            if (reply?.ok) {
+                if (modeIds.length || existing)
+                    StudyService.updateEvent("uid:" + fields.uid, { modeIds });
+                if (!existing) {
+                    StudyService.mergeEventLinks("uid:" + fields.uid, fields.links);
+                } else if (!fields.links.some(ref => ref.type === "focus")) {
+                    const event = { type: "event", id: "uid:" + fields.uid };
+                    for (const ref of StudyService.linksOfType(event, "focus"))
+                        StudyService.unlink(event, ref);
+                }
+                CalendarService.notifyShellReload();
+                if (origin && host.sheetItem === origin)
+                    host.closeSheet();
+                host.toast(existing ? Translation.tr("Event updated") : Translation.tr("Event created"), null, "event");
+            } else {
+                const error = reply?.error || Translation.tr("Could not create the event");
+                if (origin && host.sheetItem === origin) {
+                    origin.saving = false;
+                    origin.error = error;
+                } else {
+                    host.toast(error, null, "error");
+                }
+            }
+        };
+        if (existing) {
+            CalendarService.saveEventFields(existing, { summary: fields.summary, start: fields.start, end: fields.end }, "all", finish);
+        } else {
+            CalendarService.createEventFields(CalendarService.defaultCalendar, fields, finish);
+        }
+    }
 
     function openSheet(kind: string, props): void {
         if (!host.sheetUrls[kind])
@@ -222,7 +259,7 @@ FocusScope {
     Connections {
         target: Todo
         function onIdRemapped(oldId, newId) {
-            if (host.sheetKind === "task" && String(host.sheetProps.taskId ?? "") === oldId) {
+            if (["task", "schedule"].includes(host.sheetKind) && String(host.sheetProps.taskId ?? "") === oldId) {
                 host.sheetProps = Object.assign({}, host.sheetProps, { taskId: newId });
                 if (host.sheetItem)
                     host.sheetItem.taskId = newId;

@@ -39,6 +39,13 @@ Item {
 
     readonly property string query: rail.query
 
+    readonly property var activeSpace: root.state.scope.startsWith("space:")
+        ? SpacesService.spaces.find(s => s.id === root.state.scope.slice(6)) ?? null : null
+    Connections {
+        target: Todo
+        function onIdRemapped(oldId, newId) { StudyService.remapTask(oldId, newId); }
+    }
+
     readonly property bool trashScope: root.state.scope === "trash"
 
     /// Every note the current place contains, before the search box narrows it.
@@ -47,6 +54,7 @@ Item {
         const scope = root.state.scope;
         if (scope === "trash")
             return all.filter(note => note.trashedAt > 0);
+        if (root.activeSpace) return SpacesService.notesFor(root.activeSpace);
         const live = all.filter(note => note.trashedAt === 0);
         if (scope === "favorites")
             return live.filter(note => note.favorite);
@@ -86,6 +94,7 @@ Item {
     /// there in the pane beside it, and printing it twice tells the reader nothing and
     /// costs them the one thing the bar could have said.
     readonly property string scopeName: {
+        if (root.activeSpace) return root.activeSpace.name;
         const scope = root.state.scope;
         if (scope === "trash")
             return Translation.tr("Trash");
@@ -148,6 +157,8 @@ Item {
             return Translation.tr("Start a note with structure in it");
         if (root.query.trim().length > 0)
             return Translation.tr("%1 of %2 notes").arg(root.visibleNotes.length).arg(root.scopedNotes.length);
+        if (root.activeSpace)
+            return Translation.tr("%1 notes · %2 tasks").arg(root.visibleNotes.length).arg(SpacesService.tasksFor(root.activeSpace).filter(t => !t.done).length);
         if (root.visibleNotes.length === 1)
             return Translation.tr("One note");
         return Translation.tr("%1 notes").arg(root.visibleNotes.length);
@@ -156,7 +167,7 @@ Item {
     // ── Actions ───────────────────────────────────────────────────────────
 
     function createNote(): void {
-        const noteId = NotesService.createNote({ title: "" });
+        const noteId = SpacesService.createNote(root.activeSpace, { title: "" });
         Persistent.setNotesState("noteId", noteId);
         root.showingDetail = true;
         // On a timer rather than the next turn of the loop. The window's own focus chain
@@ -168,7 +179,7 @@ Item {
 
     /// A note from a template: made, filled, opened, and the page steps out of the way.
     function createFromTemplate(title, tags, blocks): void {
-        const noteId = NotesService.createNote({ title: title, tags: tags });
+        const noteId = SpacesService.createNote(root.activeSpace, { title: title, tags: tags });
         if (noteId && blocks && blocks.length > 0) {
             NotesService.writeDocument(noteId, {
                 id: noteId,

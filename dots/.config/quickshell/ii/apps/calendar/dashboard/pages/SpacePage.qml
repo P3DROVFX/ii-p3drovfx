@@ -24,7 +24,7 @@ Item {
     readonly property string spaceId: String(page.params.spaceId ?? page.params.id ?? "")
     readonly property var space: StudyService.spaceById(page.spaceId)
     readonly property real layoutWidth: page.host.sheetOpen ? page.host.settledWidth : page.width
-    readonly property string mode: page.host.width >= DashboardStyle.wideMin && !page.host.sheetOpen ? "wide"
+    readonly property string mode: page.host.width >= DashboardStyle.wideMin && page.height >= 640 && !page.host.sheetOpen ? "wide"
         : page.layoutWidth >= DashboardStyle.mediumMin - DashboardStyle.pagePadding * 2 ? "medium" : "narrow"
 
     readonly property string pageTitle: page.space?.name ?? Translation.tr("Space")
@@ -32,7 +32,7 @@ Item {
         const space = page.space;
         if (!space)
             return "";
-        const parts = [Translation.tr("Study space")];
+        const parts = [Translation.tr("Space")];
         const days = page.dash.spaceDaysLeft(space);
         if (space.milestone.kind !== "none" && days !== null && days >= 0)
             parts.push(Translation.tr("%1 in %2").arg(space.milestone.title || DashboardFormat.milestoneKind(space.milestone.kind)).arg(days === 0 ? Translation.tr("today") : DashboardFormat.daysText(days)));
@@ -49,7 +49,9 @@ Item {
         if (!page.space)
             return false;
         page.host.menu.openAtItem(page.host.topBar.addButton, [[
-            { icon: "route", label: Translation.tr("New step"), onClick: () => page.host.openSheet("space", { mode: "edit", spaceId: page.spaceId, addStep: true }) },
+            { icon: "route", label: Translation.tr("New step"), onClick: () => page.host.openSheet("task", { mode: "new", spaceId: page.spaceId, planStep: true }) },
+            { icon: "event", label: Translation.tr("Create event"), onClick: () => page.host.openSheet("schedule", { spaceId: page.spaceId }) },
+            { icon: "timer", label: Translation.tr("Schedule Pomodoro"), onClick: () => page.host.openSheet("schedule", { spaceId: page.spaceId, pomodoro: true }) },
             { icon: "add_task", label: Translation.tr("New task in the space"), onClick: () => page.host.openSheet("task", { mode: "new", spaceId: page.spaceId }) },
             { icon: "add_link", label: Translation.tr("Link item"), onClick: () => page.host.openLinkPicker({ source: { type: "space", id: page.spaceId }, sourceTitle: page.space.name }) }
         ]], { align: "right", width: 240 });
@@ -181,28 +183,28 @@ Item {
 
                     SpaceEventsCard {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: implicitHeight
+                        Layout.preferredHeight: 340
                         space: page.space
                         host: page.host
                     }
 
                     SpaceNotesCard {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: implicitHeight
+                        Layout.preferredHeight: 360
                         space: page.space
                         host: page.host
                     }
 
                     SpaceFilesCard {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: implicitHeight
+                        Layout.preferredHeight: 340
                         space: page.space
                         host: page.host
                     }
 
                     SpaceInboxCard {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: implicitHeight
+                        Layout.preferredHeight: 360
                         space: page.space
                         host: page.host
                     }

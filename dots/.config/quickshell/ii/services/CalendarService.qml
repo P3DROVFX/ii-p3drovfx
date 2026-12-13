@@ -278,7 +278,7 @@ Singleton {
             root.eventsReloadQueued = true;
             return;
         }
-        getEventsProcess.command = ["khal", "list", "--json", "title", "--json", "start-date", "--json", "start-time", "--json", "end-time", "--json", "description", "--json", "calendar", "--json", "uid", "--json", "url", "--json", "location", "--json", "categories", "--json", "repeat-symbol", "--json", "status", "--json", "organizer", "--json", "all-day", "--json", "calendar-color", Qt.formatDate(root.rangeStart, "dd/MM/yyyy"), Qt.formatDate(root.rangeEnd, "dd/MM/yyyy")];
+        getEventsProcess.command = ["khal", "list", "--json", "title", "--json", "start-date", "--json", "start-time", "--json", "end-date", "--json", "end-time", "--json", "description", "--json", "calendar", "--json", "uid", "--json", "url", "--json", "location", "--json", "categories", "--json", "repeat-symbol", "--json", "status", "--json", "organizer", "--json", "all-day", "--json", "calendar-color", Qt.formatDate(root.rangeStart, "dd/MM/yyyy"), Qt.formatDate(root.rangeEnd, "dd/MM/yyyy")];
         getEventsProcess.running = true;
     }
 
@@ -399,7 +399,8 @@ Singleton {
 
                         let startDate = new Date(parseInt(startDateParts[2]), parseInt(startDateParts[1]) - 1, parseInt(startDateParts[0]), parseInt(startTimeParts[0]), parseInt(startTimeParts[1]));
 
-                        let endDate = new Date(parseInt(startDateParts[2]), parseInt(startDateParts[1]) - 1, parseInt(startDateParts[0]), parseInt(endTimeParts[0]), parseInt(endTimeParts[1]));
+                        const endParts = event['end-date'] ? event['end-date'].split('/') : startDateParts;
+                        const endDate = new Date(Number(endParts[2]), Number(endParts[1]) - 1, Number(endParts[0]), endTimeParts[0], endTimeParts[1]);
 
                         const rawCategories = event['categories'];
                         const categoryValues = Array.isArray(rawCategories)

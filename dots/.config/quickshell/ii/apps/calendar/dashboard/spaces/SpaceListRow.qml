@@ -16,6 +16,7 @@ RippleButton {
     property int count: 1
     property string title: ""
     property string subtitle: ""
+    property Component artwork: null
     property string symbol: ""
     property var shape: MaterialShape.Shape.Circle
     property real shapeSize: 36
@@ -80,8 +81,15 @@ RippleButton {
             }
         }
 
+        Loader {
+            visible: !!row.artwork
+            Layout.preferredWidth: row.shapeSize
+            Layout.preferredHeight: row.shapeSize
+            sourceComponent: row.artwork
+        }
+
         ShapeIcon {
-            visible: row.date === null
+            visible: row.date === null && !row.artwork
             size: row.shapeSize
             shape: row.shape
             color: row.shapeColor

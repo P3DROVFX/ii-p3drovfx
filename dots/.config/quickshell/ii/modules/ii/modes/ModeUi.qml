@@ -472,7 +472,7 @@ Singleton {
     function modeStatus(m) {
         if (!m)
             return "";
-        if (Modes.activeModeId === m.id) {
+        if (Modes.activeIds.includes(m.id)) {
             if (Modes.activeEndsAt > 0)
                 return Translation.tr("On · ends %1").arg(root.clock(Modes.activeEndsAt));
             return Translation.tr("On · since %1").arg(root.clock(Modes.activeSince));
@@ -489,7 +489,7 @@ Singleton {
     function modeHeaderStatus(m) {
         if (!m)
             return "";
-        if (Modes.activeModeId === m.id) {
+        if (Modes.activeIds.includes(m.id)) {
             const since = root.clock(Modes.activeSince);
             const by = Modes.sourceText(Modes.activeSource);
             const base = Translation.tr("Started %1 · %2").arg(by).arg(since);

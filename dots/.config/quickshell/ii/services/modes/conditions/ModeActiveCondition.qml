@@ -9,6 +9,6 @@ import ".."
 ModeCondition {
     id: root
     readonly property string modeId: String(root.params?.id ?? "")
-    satisfied: root.modeId.length ? Modes.activeModeId === root.modeId : Modes.active
+    satisfied: root.modeId.length ? Modes.activeIds.includes(root.modeId) : Modes.active
     reason: Modes.activeMode?.name ?? ""
 }

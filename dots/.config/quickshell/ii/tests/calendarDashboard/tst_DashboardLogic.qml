@@ -200,9 +200,10 @@ TestCase {
 
     // ── focus ───────────────────────────────────────────────────────────
     function test_focusPlan() {
-        compare(Logic.focusPlan(50, 1500, 300), { cycles: 2, focusMin: 25, breakMin: 5 });
+        compare(Logic.focusPlan(55, 1500, 300), { cycles: 2, focusMin: 25, breakMin: 5 });
         compare(Logic.focusPlan(60, 1500, 300).cycles, 2);
-        compare(Logic.focusPlan(15, 1500, 300).cycles, 1);
+        compare(Logic.focusPlan(15, 1500, 300).focusMin, 15);
+        compare(Logic.focusPlan(50, 1500, 300).cycles, 1);
         compare(Logic.focusPlan(90, 3000, 600), { cycles: 1, focusMin: 50, breakMin: 10 });
     }
 }

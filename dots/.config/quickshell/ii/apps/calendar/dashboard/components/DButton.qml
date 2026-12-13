@@ -17,6 +17,7 @@ RippleButton {
     property real iconFill: 0
     property real fontSize: DashboardStyle.bodySize
     property real iconSize: 20
+    property bool constrainLabel: false
     property color bg: "transparent"
     property color fg: DashboardStyle.tx
     property bool destructive: false
@@ -75,7 +76,8 @@ RippleButton {
                 size: root.fontSize
                 weight: DashboardStyle.weightSemi
                 color: root.contentColor
-                elide: Text.ElideNone
+                width: root.constrainLabel ? Math.max(0, Math.min(implicitWidth, root.width - root.leftPad - root.rightPad - (root.symbol ? root.iconSize + row.spacing : 0))) : implicitWidth
+                elide: root.constrainLabel ? Text.ElideRight : Text.ElideNone
             }
         }
     }

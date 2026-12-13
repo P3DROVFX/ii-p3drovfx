@@ -21,7 +21,7 @@ Item {
     readonly property string view: page.views.indexOf(page.params.view) >= 0 && !page.viewChosen ? page.params.view
         : (page.views.indexOf(StudyService.ui.tasksView) >= 0 ? StudyService.ui.tasksView : "board")
     property bool viewChosen: false
-    property string spaceFilter: ""
+    property string spaceFilter: page.params.spaceId ?? ""
 
     function setView(view: string): void {
         page.viewChosen = true;
@@ -169,6 +169,7 @@ Item {
         id: dateView
 
         TaskByDateView {
+            spaceFilter: page.spaceFilter
             host: page.host
         }
     }

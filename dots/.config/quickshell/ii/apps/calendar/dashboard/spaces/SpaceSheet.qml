@@ -10,15 +10,7 @@ import qs.calendar.dashboard.components
 import qs.calendar.dashboard.links
 import "../DashboardLogic.js" as Logic
 
-/**
- * New or edit space: NAME + icon and shape, GOAL chips, the milestone date
- * and place, editable STUDY STEPS, REVIEWS IN THE CALENDAR and, under
- * "More", the folder, email rule and hours goal.
- *
- * Creating writes the space, the milestone event, one task per step (dues
- * spread from today to the day before the milestone) and, with reviews on,
- * a 50-min review event per step; the toast's Undo removes all of it.
- */
+/** Space draft. A step owns a Todo task. Links and dates are staged until Save. */
 SheetFrame {
     id: sheet
 
@@ -35,13 +27,17 @@ SheetFrame {
 
     // Draft.
     property string name: sheet.existing?.name ?? ""
-    property string icon: sheet.existing?.icon ?? "school"
+    property string icon: sheet.existing?.icon ?? "work"
     property string shapeName: sheet.existing?.shape ?? "Cookie7Sided"
-    property string kind: sheet.existing?.milestone.kind ?? "exam"
+    property string kind: sheet.existing?.milestone.kind ?? "none"
+    property string notebookId: sheet.existing?.notebookId ?? ""
+    property string goalTitle: sheet.existing?.milestone.title ?? ""
     property var at: sheet.existing?.milestone.at ? new Date(sheet.existing.milestone.at) : null
     property string location: sheet.existing?.milestone.location ?? ""
     property var steps: (sheet.existing?.steps ?? []).map(step => Object.assign({}, step))
-    property bool reviews: sheet.existing?.reviewsInCalendar ?? true
+    property int goalMinutes: sheet.existing?.milestone.durationMin ?? 60
+    property bool calendarGoal: !!sheet.existing?.milestone.eventKey
+    property bool reviews: sheet.existing?.reviewsInCalendar ?? false
     property string folder: sheet.existing?.folder ?? ""
     property string senders: (sheet.existing?.emailRule.senders ?? []).join(", ")
     property string subjects: (sheet.existing?.emailRule.subjectContains ?? []).join(", ")
@@ -50,7 +46,7 @@ SheetFrame {
     property bool showMore: false
     property string error: ""
 
-    readonly property string dateCaption: sheet.kind === "deadline" ? Translation.tr("Deadline date")
+    readonly property string dateCaption: sheet.kind === "custom" ? Translation.tr("Milestone date") : sheet.kind === "deadline" ? Translation.tr("Deadline date")
         : sheet.kind === "seminar" ? Translation.tr("Seminar date") : Translation.tr("Exam date")
     readonly property var lastReviewDay: sheet.at ? Logic.addDays(Logic.startOfDay(sheet.at), -1) : null
 
@@ -85,6 +81,20 @@ SheetFrame {
         sheet.steps = sheet.steps.concat([{ id: "st_" + Date.now().toString(36) + sheet.steps.length, title: title, taskId: "", eventKey: null, due: "" }]);
     }
 
+    function linkStep(step): void {
+        const task = sheet.dash.task(step.taskId);
+        const ref = task ? { type: "task", id: task.id } : null;
+        sheet.host.openLinkPicker({
+            source: ref, sourceTitle: task?.content || step.title,
+            draftSpace: sheet.spaceId, draftLinks: step.pendingLinks ?? [],
+            draftDue: step.due ? Logic.parseDateKey(step.due) : null,
+            acceptDraft: refs => {
+                sheet.steps = sheet.steps.map(item => item.id === step.id
+                    ? Object.assign({}, item, { pendingLinks: (item.pendingLinks ?? []).concat(refs) }) : item);
+            }
+        });
+    }
+
     function moveStep(index: int, step: int): void {
         const list = sheet.steps.slice();
         const target = index + step;
@@ -104,10 +114,10 @@ SheetFrame {
     function milestone(eventKey): var {
         return {
             kind: sheet.kind,
-            title: sheet.existing?.milestone.title || (sheet.kind === "none" ? "" : DashboardFormat.milestoneKind(sheet.kind)),
+            title: sheet.kind === "none" ? "" : sheet.goalTitle.trim() || DashboardFormat.milestoneKind(sheet.kind),
             at: sheet.kind !== "none" && sheet.at ? sheet.at.toISOString() : "",
             location: sheet.location.trim(),
-            durationMin: sheet.existing?.milestone.durationMin ?? 120,
+            durationMin: sheet.goalMinutes,
             eventKey: eventKey
         };
     }
@@ -136,18 +146,27 @@ SheetFrame {
         const end = sheet.lastReviewDay && Logic.dayDiff(sheet.dash.today, sheet.lastReviewDay) >= 0 ? sheet.lastReviewDay : Logic.addDays(sheet.dash.today, Math.max(0, fresh.length - 1));
         const dues = Logic.distributeDue(fresh.length, sheet.dash.today, end);
         fresh.forEach((step, i) => {
-            step.due = dues[i];
-            step.taskId = sheet.dash.createTask({ content: step.title, due: dues[i], spaceId: space.id, status: "todo" });
+            step.due = step.due || (sheet.reviews ? dues[i] : "");
+            step.taskId = sheet.dash.createTask({ content: step.title, due: step.due || null, spaceId: space.id, status: "todo" });
             if (step.taskId)
                 made.tasks.push(step.taskId);
             if (sheet.reviews && CalendarService.canCreate) {
-                const key = sheet.dash.scheduleReview(space, Translation.tr("Review · %1").arg(step.title), step.taskId, Logic.parseDateKey(dues[i]), null);
+                const key = sheet.dash.scheduleReview(space, Translation.tr("Review · %1").arg(step.title), step.taskId, Logic.parseDateKey(step.due), null);
                 if (key) {
                     step.eventKey = key;
                     made.events.push(StudyService.parseEventId(key).uid);
                 }
             }
         });
+        for (const step of steps) {
+            if (!step.taskId)
+                continue;
+            for (const ref of step.pendingLinks ?? []) {
+                if (ref.label)
+                    StudyService.setLinkLabel(ref, ref.label);
+                StudyService.link({ type: "task", id: step.taskId }, ref);
+            }
+        }
         return made;
     }
 
@@ -161,12 +180,19 @@ SheetFrame {
             sheet.error = Translation.tr("Pick the %1").arg(sheet.dateCaption.toLowerCase());
             return;
         }
+        if (sheet.calendarGoal && sheet.kind !== "none" && (sheet.goalMinutes < 1 || sheet.goalMinutes > 1440)) {
+            sheet.error = Translation.tr("Duration (minutes)") + " · 1–1440";
+            return;
+        }
         sheet.error = "";
+        sheet.addStepNamed(stepInput.text);
+        stepInput.clear();
         const common = {
             name: name,
             icon: sheet.icon,
             shape: sheet.shapeName,
             folder: sheet.folder.trim(),
+            notebookId: sheet.notebookId,
             emailRule: { senders: sheet.split(sheet.senders), subjectContains: sheet.split(sheet.subjects) },
             hoursGoal: Math.max(0, sheet.hoursGoal),
             reviewsInCalendar: sheet.reviews
@@ -182,10 +208,10 @@ SheetFrame {
         const space = StudyService.spaceById(id) ?? { id: id, name: common.name, steps: [] };
         const made = { tasks: [], events: [] };
         let milestoneKey = null;
-        if (sheet.kind !== "none" && sheet.at && CalendarService.canCreate) {
+        if (sheet.calendarGoal && sheet.kind !== "none" && sheet.at && CalendarService.canCreate) {
             const uid = CalendarService.newEventUid();
             const title = sheet.milestone(null).title + " · " + common.name;
-            if (CalendarService.createEventFields(CalendarService.defaultCalendar, sheet.eventFields(uid, title, sheet.at, sheet.existing?.milestone.durationMin ?? 120, [{ type: "space", id: id }]), reply => {
+            if (CalendarService.createEventFields(CalendarService.defaultCalendar, sheet.eventFields(uid, title, sheet.at, sheet.goalMinutes, [{ type: "space", id: id }]), reply => {
                 if (!reply?.ok)
                     sheet.host.toast(reply?.error || Translation.tr("Could not create the event"), null, "error");
             })) {
@@ -217,8 +243,8 @@ SheetFrame {
         let key = space.milestone.eventKey;
         const parsed = key ? StudyService.parseEventId(key) : null;
         const event = parsed ? LinkResolver.eventFor(key) : null;
-        if (sheet.kind !== "none" && sheet.at) {
-            const fields = sheet.eventFields(parsed?.uid ?? CalendarService.newEventUid(), sheet.milestone(null).title + " · " + common.name, sheet.at, space.milestone.durationMin, [{ type: "space", id: space.id }]);
+        if (sheet.calendarGoal && sheet.kind !== "none" && sheet.at) {
+            const fields = sheet.eventFields(parsed?.uid ?? CalendarService.newEventUid(), sheet.milestone(null).title + " · " + common.name, sheet.at, sheet.goalMinutes, [{ type: "space", id: space.id }]);
             if (event) {
                 delete fields.uid;
                 CalendarService.saveEventFields(event, fields, "all", () => CalendarService.notifyShellReload());
@@ -228,6 +254,9 @@ SheetFrame {
             }
         }
         const steps = sheet.steps.map(step => Object.assign({}, step));
+        for (const step of steps)
+            if (step.taskId && step.dueChanged)
+                sheet.dash.updateTask(step.taskId, { due: step.due });
         sheet.materializeSteps(space, steps);
         StudyService.updateSpace(space.id, Object.assign({}, common, { milestone: sheet.milestone(key), steps: steps }));
         sheet.host.toast(Translation.tr("Space saved"), null, "check");
@@ -307,7 +336,7 @@ SheetFrame {
                     DText {
                         anchors.fill: parent
                         visible: nameInput.text.length === 0
-                        text: Translation.tr("Calculus II, Anatomy…")
+                        text: Translation.tr("Product launch, home, travel…")
                         size: 16
                         weight: DashboardStyle.weightMedium
                         color: DashboardStyle.sub
@@ -405,6 +434,7 @@ SheetFrame {
 
         Repeater {
             model: [
+                { id: "custom", label: Translation.tr("Custom") },
                 { id: "exam", label: Translation.tr("Exam") },
                 { id: "seminar", label: Translation.tr("Seminar") },
                 { id: "deadline", label: Translation.tr("Deadline") },
@@ -418,9 +448,18 @@ SheetFrame {
                 selected: sheet.kind === modelData.id
                 chipHeight: 36
                 fontSize: 13
-                onClicked: sheet.kind = modelData.id
+                onClicked: { sheet.kind = modelData.id; sheet.goalTitle = "" }
             }
         }
+    }
+
+    SheetTextField {
+        Layout.fillWidth: true
+        visible: sheet.kind !== "none"
+        caption: Translation.tr("Goal title")
+        placeholder: DashboardFormat.milestoneKind(sheet.kind)
+        text: sheet.goalTitle
+        onEdited: text => sheet.goalTitle = text
     }
 
     RowLayout {
@@ -455,9 +494,28 @@ SheetFrame {
         color: DashboardStyle.er
     }
 
-    // STUDY STEPS.
+    AutomationRow {
+        Layout.fillWidth: true
+        visible: sheet.kind !== "none" && !sheet.existing?.milestone.eventKey
+        caption: Translation.tr("Create milestone event")
+        value: Translation.tr("Show this goal in Calendar")
+        symbol: "event"
+        active: sheet.calendarGoal
+        onSwitched: on => sheet.calendarGoal = on
+    }
+
+    SheetTextField {
+        Layout.fillWidth: true
+        visible: sheet.calendarGoal && sheet.kind !== "none"
+        caption: Translation.tr("Duration (minutes)")
+        input.validator: IntValidator { bottom: 1; top: 1440 }
+        text: String(sheet.goalMinutes)
+        onEdited: text => sheet.goalMinutes = Number(text)
+    }
+
+    // Steps.
     SectionCaption {
-        caption: Translation.tr("Study steps")
+        caption: Translation.tr("Steps")
         count: String(sheet.steps.length)
     }
 
@@ -475,7 +533,7 @@ SheetFrame {
                 readonly property real topR: stepRow.index === 0 ? 12 : 4
                 readonly property real bottomR: stepRow.index === sheet.steps.length - 1 ? 12 : 4
                 Layout.fillWidth: true
-                implicitHeight: 44
+                implicitHeight: 86
                 topLeftRadius: stepRow.topR
                 topRightRadius: stepRow.topR
                 bottomLeftRadius: stepRow.bottomR
@@ -487,10 +545,12 @@ SheetFrame {
                 }
 
                 RowLayout {
-                    anchors.fill: parent
+                    anchors.top: parent.top
+                    anchors.left: parent.left
+                    anchors.right: parent.right
                     anchors.leftMargin: 10
                     anchors.rightMargin: 4
-                    spacing: 8
+                    spacing: 4
 
                     MaterialSymbol {
                         text: "drag_indicator"
@@ -500,7 +560,7 @@ SheetFrame {
 
                     DText {
                         Layout.fillWidth: true
-                        text: stepRow.modelData.title
+                        text: sheet.dash.task(stepRow.modelData.taskId)?.content ?? stepRow.modelData.title
                         size: 15
                         weight: DashboardStyle.weightSemi
                     }
@@ -530,6 +590,38 @@ SheetFrame {
                         fg: DashboardStyle.sub
                         tooltip: Translation.tr("Remove %1").arg(stepRow.modelData.title)
                         onClicked: sheet.removeStep(stepRow.index)
+                    }
+                }
+
+                RowLayout {
+                    anchors.bottom: parent.bottom
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.margins: 6
+                    spacing: 6
+
+                    DButton {
+                        implicitHeight: 34
+                        fontSize: 13
+                        variant: "tonal"
+                        symbol: "event"
+                        readonly property string due: stepRow.modelData.taskId && !stepRow.modelData.dueChanged
+                            ? sheet.dash.task(stepRow.modelData.taskId)?.dueKey ?? "" : stepRow.modelData.due
+                        label: due ? DashboardFormat.dayMonth(Logic.parseDateKey(due)) : Translation.tr("Due")
+                        onClicked: sheet.host.pickDate(due ? Logic.parseDateKey(due) : sheet.dash.today, Translation.tr("Due date"), day => {
+                            const key = Logic.dateKey(day);
+                            const step = stepRow.modelData;
+                            sheet.steps = sheet.steps.map(item => item.id === step.id ? Object.assign({}, item, { due: key, dueChanged: true }) : item);
+                        })
+                    }
+
+                    DButton {
+                        implicitHeight: 34
+                        fontSize: 13
+                        symbol: "add_link"
+                        label: Translation.tr("Links") + " · " + ((stepRow.modelData.pendingLinks?.length ?? 0)
+                            + (stepRow.modelData.taskId ? StudyService.linksOf({ type: "task", id: stepRow.modelData.taskId }).filter(ref => ref.type !== "space").length : 0))
+                        onClicked: sheet.linkStep(stepRow.modelData)
                     }
                 }
             }
@@ -579,6 +671,10 @@ SheetFrame {
                     clip: true
                     Accessible.role: Accessible.EditableText
                     Accessible.name: Translation.tr("Add step")
+                    onEditingFinished: {
+                        sheet.addStepNamed(stepInput.text);
+                        stepInput.clear();
+                    }
                     Keys.onReturnPressed: {
                         sheet.addStepNamed(stepInput.text);
                         stepInput.text = "";
@@ -608,6 +704,18 @@ SheetFrame {
         onSwitched: on => sheet.reviews = on
     }
 
+    SheetField {
+        id: notebookField
+        Layout.fillWidth: true
+        caption: Translation.tr("Notes notebook")
+        value: NotesService.notebooks.find(b => b.id === sheet.notebookId)?.title || Translation.tr("Linked notes only")
+        Component.onCompleted: NotesService.activate()
+        onClicked: sheet.host.menu.openAtItem(notebookField, [
+            [{ icon: "link", label: Translation.tr("Linked notes only"), onClick: () => sheet.notebookId = "" }],
+            NotesService.notebooks.map(b => ({ icon: "book", label: b.title, onClick: () => sheet.notebookId = b.id }))
+        ], { width: 240 })
+    }
+
     // More: folder, email rule, hours goal.
     DButton {
         Layout.fillWidth: true
@@ -632,7 +740,7 @@ SheetFrame {
         Layout.fillWidth: true
         visible: sheet.showMore
         caption: Translation.tr("Emails from")
-        placeholder: Translation.tr("professor@uni.edu, monitor@…")
+        placeholder: "team@example.com"
         text: sheet.senders
         onEdited: text => sheet.senders = text
     }
@@ -641,7 +749,7 @@ SheetFrame {
         Layout.fillWidth: true
         visible: sheet.showMore
         caption: Translation.tr("Subject contains")
-        placeholder: Translation.tr("Calculus, MAT201…")
+        placeholder: Translation.tr("Project, team…")
         text: sheet.subjects
         onEdited: text => sheet.subjects = text
     }
@@ -649,7 +757,7 @@ SheetFrame {
     SheetTextField {
         Layout.fillWidth: true
         visible: sheet.showMore
-        caption: Translation.tr("Study hours goal")
+        caption: Translation.tr("Planned hours goal")
         placeholder: "15"
         text: sheet.hoursGoal > 0 ? String(sheet.hoursGoal) : ""
         input.inputMethodHints: Qt.ImhDigitsOnly

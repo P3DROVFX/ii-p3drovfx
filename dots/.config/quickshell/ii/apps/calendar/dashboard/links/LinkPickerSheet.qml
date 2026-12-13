@@ -17,9 +17,7 @@ import "../DashboardLogic.js" as Logic
  * folders and link the chosen ones to `source`. With `mode: "search"` (the
  * top bar) there is no source: rows open their item instead.
  *
- * Reads only local data. Email results are the messages the dashboard
- * already knows (linked before, with their stored label): the app keeps no
- * mail cache and the picker never goes to the network.
+ * Local results are available immediately. Gmail suggestions arrive asynchronously.
  */
 SheetFrame {
     id: sheet
@@ -27,6 +25,10 @@ SheetFrame {
     property var host: null
     property string mode: "link"
     property var source: null
+    property var acceptDraft: null
+    property var draftLinks: []
+    property string draftSpace: ""
+    property var draftDue: null
     property string sourceTitle: ""
     property string typeFilter: "all"
     property string query: ""
@@ -39,24 +41,28 @@ SheetFrame {
     // The task's (or space's) space and due date drive the suggestions.
     readonly property string spaceId: {
         if (!sheet.source)
-            return "";
+            return sheet.draftSpace;
         if (sheet.source.type === "space")
             return sheet.source.id;
         if (sheet.source.type === "task")
-            return String(StudyService.taskMetaOf(sheet.source.id, false).spaceId ?? "");
+            return sheet.host.dash.task(sheet.source.id)?.spaceId ?? sheet.draftSpace;
         const space = StudyService.linksOfType(sheet.source, "space")[0];
         return space?.id ?? "";
     }
     readonly property var space: sheet.spaceId ? StudyService.spaceById(sheet.spaceId) : null
     readonly property var anchorDate: {
         if (sheet.source?.type !== "task")
-            return null;
+            return sheet.draftDue;
         const item = Todo.itemById(sheet.source.id);
-        return item?.dueDate ? Logic.parseDateKey(String(item.dueDate).slice(0, 10)) : null;
+        return item ? Todo.dueOf(item) : null;
     }
     readonly property var linked: {
         void StudyService.revision;
         const out = {};
+        for (const ref of sheet.draftLinks) out[StudyService.keyOf(ref)] = true;
+        if (sheet.source?.type === "space")
+            for (const task of sheet.host.dash.spaceTasks(sheet.source.id))
+                out["task:" + task.id] = true;
         if (sheet.source)
             for (const ref of StudyService.linksOf(sheet.source))
                 out[StudyService.keyOf(ref)] = true;
@@ -65,13 +71,13 @@ SheetFrame {
 
     property string debounced: ""
     onQueryChanged: debounce.restart()
-    onTypeFilterChanged: mailSearch.restartSearch()
+    onTypeFilterChanged: debounce.restart()
     Component.onCompleted: {
         NotesService.activate();
         sheet.debounced = sheet.query.trim();
         if (sheet.typeFilter.length === 0)
             sheet.typeFilter = "all";
-        mailSearch.restartSearch();
+        debounce.restart();
         Qt.callLater(() => searchInput.forceActiveFocus());
     }
 
@@ -94,8 +100,8 @@ SheetFrame {
     }
 
     function matches(text: string): bool {
-        const needle = sheet.debounced.toLowerCase();
-        return needle.length === 0 || String(text ?? "").toLowerCase().indexOf(needle) >= 0;
+        const fold = value => String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+        return !sheet.debounced || fold(text).includes(fold(sheet.debounced));
     }
 
     function wants(type: string): bool {
@@ -117,6 +123,11 @@ SheetFrame {
     }
 
     function confirm(): void {
+        if (sheet.acceptDraft) {
+            sheet.acceptDraft(Object.values(sheet.selected));
+            sheet.host.closeLinkPicker();
+            return;
+        }
         if (!sheet.source)
             return;
         let count = 0;
@@ -124,8 +135,11 @@ SheetFrame {
             const ref = sheet.selected[key];
             if (ref.label)
                 StudyService.setLinkLabel(ref, ref.label);
-            if (StudyService.link(sheet.source, { type: ref.type, id: ref.id }))
+            if (StudyService.link(sheet.source, { type: ref.type, id: ref.id })) {
+                if (sheet.source.type === "space" && ref.type === "task" && !StudyService.taskMeta[ref.id]?.spaceId)
+                    StudyService.setTaskMeta(ref.id, { spaceId: sheet.source.id });
                 count++;
+            }
         }
         if (count > 0)
             sheet.host.toast(DashboardFormat.plural(count, "%1 item linked", "%1 items linked"), null, "add_link");
@@ -136,13 +150,21 @@ SheetFrame {
     readonly property var eventCandidates: {
         void CalendarService.snapshotRevision;
         const dash = sheet.host.dash;
-        const seen = {};
+        const seen = new Set();
         const out = [];
-        for (const event of dash.eventsBetween(Logic.addDays(dash.today, -14), Logic.addDays(dash.today, 60))) {
-            if (!event.uid || seen[event.uid])
+        const now = dash.now.getTime();
+        const ordered = (CalendarService.visibleEvents ?? []).filter(e => e?.uid && e.startDate && e.endDate)
+            .sort((a, b) => {
+                const pastA = a.endDate.getTime() < now;
+                const pastB = b.endDate.getTime() < now;
+                return pastA !== pastB ? (pastA ? 1 : -1) : pastA ? b.startDate - a.startDate : a.startDate - b.startDate;
+            });
+        for (const event of ordered) {
+            if (seen.has(event.uid))
                 continue;
-            seen[event.uid] = true;
-            out.push({ type: "event", id: "uid:" + event.uid, title: event.content || event.summary || "", date: event.startDate });
+            seen.add(event.uid);
+            out.push({ type: "event", id: "uid:" + event.uid, title: dash.eventTitle(event),
+                date: event.startDate, keywords: [event.summary, event.location, event.calendar, Logic.dateKey(event.startDate)].join(" ") });
         }
         return out;
     }
@@ -150,13 +172,13 @@ SheetFrame {
     readonly property var otherCandidates: {
         void LinkResolver.revision;
         const out = [];
-        for (const note of NotesService.notes ?? [])
-            out.push({ type: "note", id: String(note.id), title: String(note.title ?? ""), modified: note.modified });
-        for (const item of Todo.list ?? [])
-            if (item?.id && !item.done)
+        for (const note of (NotesService.notes ?? []).slice().sort((a,b) => (b.updatedAt ?? b.modified ?? 0) - (a.updatedAt ?? a.modified ?? 0)))
+            out.push({ type: "note", id: String(note.id), title: String(note.title || Translation.tr("Untitled note")), modified: note.modified });
+        for (const item of (Todo.list ?? []).slice().reverse())
+            if (item?.id && (!item.done || sheet.debounced))
                 out.push({ type: "task", id: String(item.id), title: String(item.content ?? "") });
         for (const reminder of RemindersService.liveReminders ?? [])
-            out.push({ type: "reminder", id: String(reminder.id), title: String(reminder.title ?? "") });
+            out.push({ type: "reminder", id: String(reminder.id), title: String(reminder.title ?? reminder.content ?? "") });
         const labels = StudyService.data?.labels ?? {};
         for (const key in labels) {
             if (!key.startsWith("email:"))
@@ -171,49 +193,36 @@ SheetFrame {
         return key !== sheet.sourceKey && (sheet.searching || !sheet.linked[key]);
     }
 
-    readonly property var suggestions: {
-        if (sheet.searching || !sheet.source)
-            return [];
-        const out = [];
-        const inSpace = {};
-        if (sheet.space)
-            for (const ref of StudyService.linksOf({ type: "space", id: sheet.space.id }))
-                inSpace[StudyService.keyOf(ref)] = true;
-        const near = sheet.anchorDate;
-        for (const item of sheet.eventCandidates) {
-            const sameSpace = inSpace["event:" + item.id] === true;
-            const close = near && Math.abs(Logic.dayDiff(near, item.date)) <= 1;
-            if ((sameSpace || close) && sheet.usable(item) && sheet.wants("event"))
-                out.push(Object.assign({ extra: sameSpace ? Translation.tr("same space") : "" }, item));
-        }
-        for (const item of sheet.otherCandidates)
-            if (inSpace[item.type + ":" + item.id] && sheet.usable(item) && sheet.wants(item.type))
-                out.push(Object.assign({ extra: Translation.tr("same space") }, item));
-        return out.slice(0, 6);
-    }
-
     readonly property var results: {
-        if (sheet.debounced.length === 0)
-            return [];
-        const perType = {};
+        const groups = {};
+        const seen = new Set();
+        const limit = sheet.typeFilter !== "all" ? 60 : sheet.debounced ? 12 : 3;
+        const source = sheet.space ? { type: "space", id: sheet.space.id } : null;
+        const candidates = sheet.eventCandidates.concat(mailSearch.found, sheet.otherCandidates, fileSearch.found);
+        for (const item of candidates) {
+            if (!sheet.wants(item.type) || !sheet.usable(item))
+                continue;
+            if (item.type !== "email" && item.type !== "file" && item.type !== "folder"
+                    && !sheet.matches(item.title + " " + (item.keywords ?? "")))
+                continue;
+            if (item.type === "email" && !sheet.matches(item.title) && !mailSearch.found.some(mail => mail.id === item.id))
+                continue;
+            const key = StudyService.keyOf(item);
+            if (seen.has(key))
+                continue;
+            seen.add(key);
+            const same = source && (StudyService.hasLink(source, item) || (item.type === "task" && sheet.host.dash.task(item.id)?.spaceId === source.id));
+            const near = item.date && sheet.anchorDate && Math.abs(Logic.dayDiff(sheet.anchorDate, item.date)) <= 1;
+            if (!groups[item.type])
+                groups[item.type] = [];
+            groups[item.type].push(Object.assign({}, item, {
+                rank: same ? 2 : near ? 1 : 0, extra: same ? Translation.tr("same space") : item.extra ?? ""
+            }));
+        }
         const out = [];
-        const push = item => {
-            perType[item.type] = (perType[item.type] ?? 0) + 1;
-            if (perType[item.type] <= 8)
-                out.push(item);
-        };
-        for (const item of sheet.eventCandidates)
-            if (sheet.wants("event") && sheet.matches(item.title) && sheet.usable(item))
-                push(item);
-        for (const item of sheet.otherCandidates)
-            if (sheet.wants(item.type) && sheet.matches(item.title) && sheet.usable(item))
-                push(item);
-        for (const item of fileSearch.found)
-            if (sheet.wants(item.type) && sheet.usable(item))
-                push(item);
-        for (const item of mailSearch.found)
-            if (sheet.wants("email") && sheet.usable(item) && !out.some(other => other.type === "email" && other.id === item.id))
-                push(item);
+        for (const type of ["event", "task", "note", "email", "reminder", "folder", "file"])
+            if (groups[type])
+                out.push(...groups[type].sort((a,b) => b.rank - a.rank).slice(0, limit));
         return out;
     }
 
@@ -248,9 +257,16 @@ SheetFrame {
     // Emails from every Gmail account of the Email app, through its own
     // scripts (Gmail search syntax). With the Emails chip and no query: the
     // latest inbox messages.
-    readonly property var mailAccounts: (KeyringStorage.keyringData?.gmail_accounts ?? [])
-        .filter(account => account?.refreshToken).map(account => ({ email: String(account.email ?? ""), refreshToken: String(account.refreshToken) }))
-    readonly property bool mailRecent: sheet.typeFilter === "email" && sheet.debounced.length === 0
+    readonly property var mailAccounts: {
+        const data = KeyringStorage.keyringData;
+        const accounts = (data?.gmail_accounts ?? []).filter(account => account?.refreshToken);
+        if (!accounts.length && data?.gmail_refresh_token && data?.gmail_user_email)
+            accounts.push({ email: data.gmail_user_email, refreshToken: data.gmail_refresh_token });
+        return accounts.map(account => ({ email: String(account.email ?? ""), refreshToken: String(account.refreshToken) }));
+    }
+    readonly property bool mailRecent: sheet.wants("email") && sheet.debounced.length === 0
+
+    onMailAccountsChanged: debounce.restart()
 
     Process {
         id: mailSearch
@@ -365,7 +381,7 @@ SheetFrame {
         }
     }
 
-    // Type chips; the rest live in "More".
+    // Keep every type visible when the row wraps.
     Flow {
         Layout.fillWidth: true
         spacing: 6
@@ -376,7 +392,10 @@ SheetFrame {
                 { id: "event", label: Translation.tr("Events"), icon: "event" },
                 { id: "note", label: Translation.tr("Notes"), icon: "description" },
                 { id: "file", label: Translation.tr("Files"), icon: "folder" },
-                { id: "email", label: Translation.tr("Emails"), icon: "mail" }
+                { id: "email", label: Translation.tr("Emails"), icon: "mail" },
+                { id: "task", label: Translation.tr("Tasks"), icon: "task_alt" },
+                { id: "reminder", label: Translation.tr("Reminders"), icon: "alarm" },
+                { id: "folder", label: Translation.tr("Folders"), icon: "folder_open" }
             ]
 
             FilterChip {
@@ -388,42 +407,29 @@ SheetFrame {
                 fontSize: 13
                 onClicked: {
                     sheet.typeFilter = modelData.id;
-                    fileSearch.restartSearch();
                 }
             }
         }
 
-        FilterChip {
-            id: moreChip
-            readonly property var extra: [
-                { id: "reminder", label: Translation.tr("Reminders"), icon: "alarm" },
-                { id: "task", label: Translation.tr("Tasks"), icon: "task_alt" },
-                { id: "folder", label: Translation.tr("Folders"), icon: "folder_open" }
-            ]
-            readonly property var current: moreChip.extra.find(item => item.id === sheet.typeFilter) ?? null
-            label: moreChip.current?.label ?? Translation.tr("More")
-            symbol: moreChip.current ? "check" : "expand_more"
-            selected: moreChip.current !== null
-            chipHeight: 36
-            fontSize: 13
-            onClicked: sheet.host.menu.openAtItem(moreChip, [moreChip.extra.map(item => ({
-                icon: item.icon, label: item.label, checked: item.id === sheet.typeFilter,
-                onClick: () => {
-                    sheet.typeFilter = item.id;
-                    fileSearch.restartSearch();
-                }
-            }))], { width: 200 })
-        }
     }
 
-    // Suggestions.
     SectionCaption {
-        visible: sheet.suggestions.length > 0
-        caption: Translation.tr("Suggested · same space and time")
+        visible: !sheet.debounced && sheet.results.length > 0
+        caption: Translation.tr("Suggested items")
     }
 
-    ResultGroup {
-        items: sheet.suggestions
+    DButton {
+        id: chooseButton
+        Layout.fillWidth: true
+        visible: !sheet.searching && (sheet.wants("file") || sheet.wants("folder"))
+        variant: "dashed"
+        dashedColor: DashboardStyle.p
+        symbol: "attach_file"
+        label: Translation.tr("Choose file or folder…")
+        onClicked: sheet.host.menu.openAtItem(chooseButton, [[
+            { icon: "draft", label: Translation.tr("File…"), onClick: () => sheet.host.filePicker.pickFile(Translation.tr("Choose a file to link"), sheet.space?.folder ?? "", path => sheet.toggle({ type: "file", id: path })) },
+            { icon: "folder", label: Translation.tr("Folder…"), onClick: () => sheet.host.filePicker.pickFolder(Translation.tr("Choose a folder to link"), sheet.space?.folder ?? "", path => sheet.toggle({ type: "folder", id: path })) }
+        ]], { width: 200 })
     }
 
     // Results.
@@ -433,16 +439,7 @@ SheetFrame {
     }
 
     ResultGroup {
-        items: sheet.results.concat(sheet.picked)
-    }
-
-    SectionCaption {
-        visible: sheet.mailRecent && mailSearch.found.length > 0
-        caption: Translation.tr("Latest emails")
-    }
-
-    ResultGroup {
-        items: sheet.mailRecent ? mailSearch.found.filter(item => sheet.usable(item)) : []
+        items: sheet.picked.concat(sheet.results)
     }
 
     DText {
@@ -480,25 +477,11 @@ SheetFrame {
     DText {
         Layout.fillWidth: true
         Layout.leftMargin: 6
-        visible: sheet.debounced.length > 0 && sheet.results.length === 0 && !fileSearch.running && !mailSearch.running
-        text: sheet.mailAccounts.length > 0 ? Translation.tr("Nothing found.") : Translation.tr("Nothing found. Sign in to the Email app to search your email.")
+        visible: (sheet.debounced || !sheet.wants("file") && !sheet.wants("folder")) && sheet.results.length === 0 && !fileSearch.running && !mailSearch.running
+        text: !sheet.wants("email") || sheet.mailAccounts.length > 0 ? Translation.tr("Nothing found.") : Translation.tr("Nothing found. Sign in to the Email app to search your email.")
         size: 13
         color: DashboardStyle.sub
         wrapMode: Text.Wrap
-    }
-
-    DButton {
-        id: chooseButton
-        Layout.fillWidth: true
-        visible: !sheet.searching
-        variant: "dashed"
-        dashedColor: DashboardStyle.p
-        symbol: "attach_file"
-        label: Translation.tr("Choose file or folder…")
-        onClicked: sheet.host.menu.openAtItem(chooseButton, [[
-            { icon: "draft", label: Translation.tr("File…"), onClick: () => sheet.host.filePicker.pickFile(Translation.tr("Choose a file to link"), sheet.space?.folder ?? "", path => sheet.toggle({ type: "file", id: path })) },
-            { icon: "folder", label: Translation.tr("Folder…"), onClick: () => sheet.host.filePicker.pickFolder(Translation.tr("Choose a folder to link"), sheet.space?.folder ?? "", path => sheet.toggle({ type: "folder", id: path })) }
-        ]], { width: 200 })
     }
 
     footer: [

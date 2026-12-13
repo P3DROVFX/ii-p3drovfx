@@ -54,7 +54,7 @@ SheetFrame {
         id: nameField
         Layout.fillWidth: true
         caption: Translation.tr("Name")
-        placeholder: Translation.tr("Thesis, Calculus II…")
+        placeholder: Translation.tr("Team, personal projects…")
         text: sheet.name
         onEdited: text => sheet.name = text
         onSubmitted: sheet.save()

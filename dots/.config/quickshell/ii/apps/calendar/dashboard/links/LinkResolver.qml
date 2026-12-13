@@ -106,7 +106,7 @@ Singleton {
             const reminder = (RemindersService.liveReminders ?? []).find(item => String(item.id) === id);
             if (!reminder)
                 return Object.assign(base, { title: Translation.tr("Reminder"), exists: false });
-            return Object.assign(base, { title: reminder.title || Translation.tr("Reminder") });
+            return Object.assign(base, { title: reminder.title || reminder.content || Translation.tr("Reminder") });
         }
         case "habit": {
             const habit = StudyService.habitById(id);

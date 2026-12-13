@@ -25,6 +25,21 @@ SheetFrame {
     property string status: "todo"
     property string boardId: ""
     property string spaceId: ""
+    property bool planStep: false
+    property var draftLinks: []
+    readonly property string currentBoard: sheet.creating ? sheet.boardId : (sheet.task?.boardId ?? "")
+    readonly property var board: sheet.dash.boards.find(item => item.id === sheet.currentBoard) ?? null
+
+    function setBoard(id: string): void {
+        if (sheet.creating)
+            sheet.boardId = id;
+        else {
+            StudyService.setTaskMeta(sheet.taskId, { boardId: id || null });
+            StudyService.placeTask(sheet.taskId, id, sheet.currentStatus, -1);
+        }
+        if (!sheet.currentSpace && sheet.board?.spaceId)
+            sheet.setSpace(sheet.board.spaceId);
+    }
 
     readonly property var dash: sheet.host.dash
     readonly property bool creating: sheet.mode === "new" && sheet.taskId.length === 0
@@ -35,7 +50,7 @@ SheetFrame {
     property string draftContent: ""
     property string draftStatus: sheet.status
     property var draftDue: null
-    property string draftSpace: sheet.spaceId
+    property string draftSpace: sheet.spaceId || sheet.board?.spaceId || ""
 
     readonly property string currentStatus: sheet.creating ? sheet.draftStatus : (sheet.task?.status ?? "todo")
     readonly property var currentDue: sheet.creating ? sheet.draftDue : (sheet.task?.due ?? null)
@@ -44,7 +59,7 @@ SheetFrame {
     readonly property var subtasks: sheet.task?.subtasks ?? []
     readonly property var links: {
         void StudyService.revision;
-        return sheet.creating ? [] : StudyService.linksOf(sheet.ref).filter(link => link.type !== "space");
+        return sheet.creating ? sheet.draftLinks : StudyService.linksOf(sheet.ref).filter(link => link.type !== "space");
     }
     readonly property var eventLink: sheet.links.find(link => link.type === "event") ?? null
     readonly property var eventInfo: sheet.eventLink ? LinkResolver.resolve(sheet.eventLink) : null
@@ -74,6 +89,10 @@ SheetFrame {
             return;
         }
         const previous = sheet.task?.spaceId;
+        if (previous === spaceId)
+            return;
+        if (previous && sheet.space?.steps.some(step => step.taskId === sheet.taskId))
+            StudyService.updateSpace(previous, { steps: sheet.space.steps.filter(step => step.taskId !== sheet.taskId) });
         if (previous)
             StudyService.unlink(sheet.ref, { type: "space", id: previous });
         sheet.dash.updateTask(sheet.taskId, { spaceId: spaceId || null });
@@ -95,6 +114,16 @@ SheetFrame {
             spaceId: sheet.draftSpace || null
         });
         if (id) {
+            const ref = { type: "task", id: id };
+            for (const link of sheet.draftLinks) {
+                if (link.label)
+                    StudyService.setLinkLabel(link, link.label);
+                StudyService.link(ref, link);
+            }
+            if (sheet.planStep && sheet.space) {
+                const step = { id: StudyService.newId("st"), title: content, taskId: id, due: sheet.draftDue ? Logic.dateKey(sheet.draftDue) : "" };
+                StudyService.updateSpace(sheet.space.id, { steps: sheet.space.steps.concat([step]) });
+            }
             sheet.host.toast(Translation.tr("Task created"), null, "add_task");
             sheet.host.openSheet("task", { taskId: id });
         }
@@ -131,7 +160,7 @@ SheetFrame {
 
     shape: MaterialShape.Shape.Cookie12Sided
     symbol: "task_alt"
-    title: sheet.creating ? Translation.tr("New task") : (sheet.task?.content ?? Translation.tr("Task not found"))
+    title: sheet.creating ? (sheet.planStep ? Translation.tr("New step") : Translation.tr("New task")) : (sheet.task?.content ?? Translation.tr("Task not found"))
     subtitle: sheet.creating ? Translation.tr("In %1").arg(DashboardFormat.statusName(sheet.draftStatus))
         : [sheet.space?.name ?? "", DashboardFormat.statusName(sheet.currentStatus),
            sheet.subtasks.length > 0 ? Translation.tr("%1 of %2 subtasks").arg(sheet.subtasks.filter(step => step.done).length).arg(sheet.subtasks.length) : ""].filter(part => part).join(" · ")
@@ -200,7 +229,7 @@ SheetFrame {
             caption: Translation.tr("Status")
             value: DashboardFormat.statusName(sheet.currentStatus)
             onClicked: sheet.host.menu.openAtItem(statusField, [sheet.dash.statuses.map(status => ({
-                label: sheet.dash.columnName(sheet.dash.board, status), checked: status === sheet.currentStatus,
+                label: sheet.dash.columnName(sheet.board, status), checked: status === sheet.currentStatus,
                 onClick: () => sheet.setStatus(status)
             }))], { width: 200 })
         }
@@ -223,6 +252,7 @@ SheetFrame {
 
         SheetField {
             id: spaceField
+            enabled: !sheet.planStep
             Layout.fillWidth: true
             Layout.preferredWidth: 1
             caption: Translation.tr("Space")
@@ -231,6 +261,41 @@ SheetFrame {
                 StudyService.activeSpaces.map(space => ({ icon: space.icon, label: space.name, checked: space.id === sheet.currentSpace, onClick: () => sheet.setSpace(space.id) })),
                 [{ icon: "block", label: Translation.tr("None"), checked: !sheet.currentSpace, onClick: () => sheet.setSpace("") }]
             ], { align: "right", width: 220 })
+        }
+    }
+
+    SheetField {
+        id: boardField
+        Layout.fillWidth: true
+        caption: Translation.tr("Board")
+        value: sheet.board?.name ?? Translation.tr("No board")
+        onClicked: sheet.host.menu.openAtItem(boardField, [
+            sheet.dash.boards.map(board => ({ label: board.name, checked: board.id === sheet.currentBoard, onClick: () => sheet.setBoard(board.id) })),
+            [{ label: Translation.tr("No board"), checked: !sheet.currentBoard, onClick: () => sheet.setBoard("") }]
+        ], { width: 230 })
+    }
+
+    DButton {
+        Layout.fillWidth: true
+        visible: !sheet.creating && !!sheet.task
+        symbol: "event"
+        variant: "tonal"
+        label: Translation.tr("Schedule event or Pomodoro")
+        onClicked: sheet.host.openSheet("schedule", { spaceId: sheet.currentSpace, taskId: sheet.taskId })
+    }
+
+    AutomationRow {
+        Layout.fillWidth: true
+        visible: !sheet.creating && !!sheet.space && !!sheet.task
+        caption: Translation.tr("Plan step")
+        value: Translation.tr("Count this task toward space progress")
+        symbol: "route"
+        active: sheet.space?.steps.some(step => step.taskId === sheet.taskId) ?? false
+        onSwitched: on => {
+            const steps = sheet.space.steps.filter(step => step.taskId !== sheet.taskId);
+            if (on)
+                steps.push({ id: StudyService.newId("st"), taskId: sheet.taskId, title: sheet.task.content, due: sheet.task.dueKey });
+            StudyService.updateSpace(sheet.space.id, { steps: steps });
         }
     }
 
@@ -406,7 +471,6 @@ SheetFrame {
 
     // Links.
     SectionCaption {
-        visible: !sheet.creating
         caption: Translation.tr("Links")
         count: String(sheet.links.length)
     }
@@ -427,30 +491,41 @@ SheetFrame {
                 position: index
                 count: sheet.links.length
                 menu: sheet.host.menu
-                onRemoveRequested: StudyService.unlink(sheet.ref, modelData)
+                onRemoveRequested: {
+                    if (sheet.creating)
+                        sheet.draftLinks = sheet.draftLinks.filter((link, i) => i !== index);
+                    else {
+                        if (modelData.type === "event" && sheet.task?.focus?.eventKey === modelData.id)
+                            sheet.dash.updateTask(sheet.taskId, { focus: null });
+                        StudyService.unlink(sheet.ref, modelData);
+                    }
+                }
             }
         }
     }
 
     DButton {
         Layout.fillWidth: true
-        visible: !sheet.creating
         variant: "dashed"
         dashedColor: DashboardStyle.p
         symbol: "add_link"
         label: Translation.tr("Link event, note, file…")
-        onClicked: sheet.host.openLinkPicker({ source: sheet.ref, sourceTitle: sheet.task?.content ?? "" })
+        onClicked: sheet.host.openLinkPicker(sheet.creating ? {
+            sourceTitle: sheet.draftContent || Translation.tr("New task"), draftSpace: sheet.draftSpace,
+            draftDue: sheet.draftDue, draftLinks: sheet.draftLinks,
+            acceptDraft: refs => sheet.draftLinks = sheet.draftLinks.concat(refs)
+        } : { source: sheet.ref, sourceTitle: sheet.task?.content ?? "" })
     }
 
     // Automation: only with a linked event.
     SectionCaption {
-        visible: sheet.eventInfo !== null && sheet.eventInfo.event !== undefined
+        visible: !sheet.creating && sheet.eventInfo !== null && sheet.eventInfo.event !== undefined
         caption: Translation.tr("Automation")
     }
 
     AutomationRow {
         Layout.fillWidth: true
-        visible: sheet.eventInfo !== null && sheet.eventInfo.event !== undefined
+        visible: !sheet.creating && sheet.eventInfo !== null && sheet.eventInfo.event !== undefined
         readonly property int minutes: sheet.eventInfo?.event ? Math.round((sheet.eventInfo.event.endDate - sheet.eventInfo.event.startDate) / 60000) : 50
         readonly property var plan: Logic.focusPlan(minutes, TimerService.focusTime, TimerService.breakTime)
         caption: Translation.tr("Focus on the event")
@@ -466,7 +541,7 @@ SheetFrame {
             destructive: !sheet.creating
             secondaryText: sheet.creating ? Translation.tr("Cancel") : Translation.tr("Delete")
             secondarySymbol: sheet.creating ? "" : "delete"
-            primaryText: sheet.creating ? Translation.tr("Create task") : (sheet.task?.done ? Translation.tr("Reopen") : Translation.tr("Complete task"))
+            primaryText: sheet.creating ? (sheet.planStep ? Translation.tr("Add step") : Translation.tr("Create task")) : (sheet.task?.done ? Translation.tr("Reopen") : Translation.tr("Complete task"))
             primarySymbol: sheet.creating ? "add" : (sheet.task?.done ? "undo" : "check")
             primaryEnabled: sheet.creating ? sheet.draftContent.trim().length > 0 : sheet.task !== null
             onSecondaryClicked: sheet.creating ? sheet.host.closeSheet() : sheet.host.deleteTask(sheet.taskId)

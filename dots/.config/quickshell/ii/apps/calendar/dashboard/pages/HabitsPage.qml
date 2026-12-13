@@ -24,6 +24,11 @@ Item {
     property string selectedId: String(page.params.habitId ?? "")
     property string category: ""
     readonly property var selected: (page.selectedId ? StudyService.habitById(page.selectedId) : null) ?? page.dash.featuredHabit
+    onChipsChanged: {
+        if (page.category && !page.chips.some(chip => chip.id === page.category))
+            page.category = "";
+    }
+
     readonly property var shown: page.category ? page.dash.habits.filter(habit => page.dash.habitCategory(habit) === page.category) : page.dash.habits
     readonly property real layoutWidth: page.host.sheetOpen ? page.host.settledWidth : page.width
     readonly property bool sideBySide: page.layoutWidth >= DashboardStyle.mediumMin - DashboardStyle.pagePadding * 2
@@ -54,12 +59,9 @@ Item {
     readonly property var chips: {
         const count = id => page.dash.habits.filter(habit => page.dash.habitCategory(habit) === id).length;
         const out = [{ id: "", label: Translation.tr("All"), count: page.dash.habits.length }];
-        if (count("study") > 0)
-            out.push({ id: "study", label: Translation.tr("Studies"), icon: "school", count: count("study") });
-        if (count("health") > 0)
-            out.push({ id: "health", label: Translation.tr("Health"), icon: "favorite", count: count("health") });
-        if (count("other") > 0 && out.length > 1)
-            out.push({ id: "other", label: Translation.tr("Other"), icon: "category", count: count("other") });
+        for (const category of page.dash.categories)
+            if (count(category.id))
+                out.push(Object.assign({}, category, { count: count(category.id) }));
         return out;
     }
 

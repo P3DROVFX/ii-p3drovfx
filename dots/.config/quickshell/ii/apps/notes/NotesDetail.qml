@@ -319,7 +319,20 @@ Item {
     /// Typing the PIN opens this note until the shell restarts, not for ever.
     property bool unlockedThisSession: false
 
+    property bool showSpaces: false
+    Loader {
+        z: 100
+        anchors.fill: parent
+        active: root.showSpaces && !root.trash && (!root.isLocked || root.unlockedThisSession)
+        sourceComponent: NotesSpacePanel {
+            note: root.note
+            selectedText: editor.selectedText
+            blocks: root.editorBlocks
+            onDismissed: root.showSpaces = false
+        }
+    }
     onNoteIdChanged: {
+        root.showSpaces = false;
         if (root.aiTaskRunning)
             root.aiCreateTask.cancel();
         root.aiGenerationActive = false;
@@ -727,6 +740,13 @@ Item {
              * are in the menu, which is also where the one that destroys something lives:
              * a note should not be one stray click from the trash.
              */
+            NotesIconButton {
+                symbol: "workspaces"
+                tooltipText: Translation.tr("Spaces")
+                visible: !root.trash && !root.aiPromptOpen && (!root.isLocked || root.unlockedThisSession)
+                onTriggered: root.showSpaces = true
+            }
+
             NotesIconButton {
                 symbol: "star"
                 tooltipText: root.note && root.note.favorite

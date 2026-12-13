@@ -20,6 +20,8 @@ Item {
     required property var host
     readonly property var dash: view.host.dash
     readonly property bool three: view.host.width < DashboardStyle.mediumMin
+    property string spaceFilter: ""
+    readonly property var filtered: view.spaceFilter ? view.dash.spaceTasks(view.spaceFilter) : view.dash.tasks
     property int offset: 0   // weeks (or 3-day pages) from the current one
 
     readonly property var days: {
@@ -42,7 +44,7 @@ Item {
 
     function tasksOn(day): var {
         const key = Logic.dateKey(day);
-        return view.dash.tasks.filter(task => task.dueKey === key && (!task.done || task.dueKey === view.dash.todayKey));
+        return view.filtered.filter(task => task.dueKey === key && (!task.done || task.dueKey === view.dash.todayKey));
     }
 
     function dayAt(scenePos): string {
@@ -190,7 +192,7 @@ Item {
         // "No date" band.
         Rectangle {
             id: undated
-            readonly property var tasks: view.dash.taskGroups.undated
+            readonly property var tasks: view.filtered.filter(task => !task.done && !task.dueKey)
             Layout.fillWidth: true
             implicitHeight: 64
             radius: DashboardStyle.radiusColumn
@@ -211,13 +213,11 @@ Item {
                     elide: Text.ElideNone
                 }
 
-                Flickable {
+                HorizontalStrip {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    contentWidth: undatedRow.implicitWidth
-                    contentHeight: height
-                    flickableDirection: Flickable.HorizontalFlick
-                    clip: true
+                    rowWidth: undatedRow.implicitWidth
+                    increment: 226
 
                     Row {
                         id: undatedRow

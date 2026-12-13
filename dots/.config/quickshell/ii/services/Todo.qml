@@ -319,7 +319,13 @@ Singleton {
         return next;
     }
 
-    function addItem(item) {
+    function assignDashboard(id, choices) {
+        if (id && choices)
+            Quickshell.execDetached(["python3", Directories.scriptPath + "/calendar/link_task.py",
+                Directories.studyPath, String(id), JSON.stringify(choices)]);
+    }
+
+    function addItem(item, choices = null) {
         if (!item)
             return;
         const dueDate = root.serializedDueDate(item);
@@ -332,14 +338,17 @@ Singleton {
                 extra.content = item.notes;
             if (item.priority)
                 extra.priority = item.priority;
-            TickTickService.createTask(item.content, Object.keys(extra).length > 0 ? extra : null);
+            TickTickService.createTask(item.content, Object.keys(extra).length > 0 ? extra : null,
+                choices ? id => root.assignDashboard(id, choices) : null);
             return;
         }
         case "googleTasks":
-            GoogleTasksService.createTask(item.content, dueDate, item.notes ?? "");
+            GoogleTasksService.createTask(item.content, dueDate, item.notes ?? "",
+                choices ? id => root.assignDashboard(id, choices) : null);
             return;
         default:
             root.addLocalItem(item);
+            root.assignDashboard(item.id, choices);
             return;
         }
     }

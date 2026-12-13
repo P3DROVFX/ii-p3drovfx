@@ -26,6 +26,8 @@ import qs.calendar.dashboard.overview
 import qs.calendar.dashboard.tasks
 import qs.calendar.dashboard.habits
 import qs.calendar.dashboard.spaces
+import qs.filemanager
+import qs.filemanager.views as FileViews
 import qs.calendar.dashboard.links
 import "./calendar"
 import "./calendar/settings"

@@ -10,7 +10,7 @@ import qs.calendar.dashboard.components
 
 /**
  * A space on the overview: the featured one on primary container with its
- * shape, the others on l2 with a circle. Countdown to the milestone, study
+ * shape, the others on l2 with a circle. Countdown to the milestone,
  * plan progress and counters.
  */
 RippleButton {
@@ -107,7 +107,7 @@ RippleButton {
 
             DText {
                 Layout.fillWidth: true
-                text: Translation.tr("%1% of the study plan").arg(Math.round(tile.progress * 100))
+                text: Translation.tr("%1% of the plan").arg(Math.round(tile.progress * 100))
                 size: DashboardStyle.smallSize
                 weight: DashboardStyle.weightBold
                 color: tile.fg

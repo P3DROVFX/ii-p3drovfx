@@ -97,7 +97,7 @@ QtObject {
 
     function eventSpace(event): var {
         const ref = root.eventRefs(event).find(item => item.type === "space");
-        return ref ? StudyService.spaceById(ref.id) : null;
+        return ref ? StudyService.spaceById(ref.id) : SpacesService.spacesFor({ type: "event", id: StudyService.eventIdOf(event) })[0] ?? null;
     }
 
     function eventHabit(event): var {
@@ -112,10 +112,12 @@ QtObject {
     // Focus automation of an event: a focus link, a linked task with focus on,
     // or a linked habit with its pomodoro automation.
     function eventHasFocus(event): bool {
+        const local = StudyService.data.eventSettings["uid:" + event.uid]?.focus;
+        if (local?.disabled || local?.skipAt === event.startDate?.getTime()) return false;
         const refs = root.eventRefs(event);
         if (refs.some(ref => ref.type === "focus"))
             return true;
-        if (refs.some(ref => ref.type === "task" && StudyService.taskMeta[ref.id]?.focus?.enabled === true))
+        if (refs.some(ref => ref.type === "task" && StudyService.taskMeta[ref.id]?.focus?.enabled === true && StudyService.parseEventId(StudyService.taskMeta[ref.id].focus.eventKey)?.uid === event.uid))
             return true;
         const habit = root.eventHabit(event);
         return habit?.automations?.pomodoro === true;
@@ -155,6 +157,15 @@ QtObject {
     }
 
     // ── Tasks ───────────────────────────────────────────────────────────
+    readonly property var stepSpaces: {
+        const byTask = {};
+        for (const space of StudyService.activeSpaces)
+            for (const step of space.steps)
+                if (step.taskId)
+                    byTask[step.taskId] = space.id;
+        return byTask;
+    }
+
     function normalize(item): var {
         const id = String(item?.id ?? "");
         const done = item?.done === true;
@@ -172,7 +183,7 @@ QtObject {
             completedAt: item?.completedAt ?? "",
             status: meta.status,
             boardId: meta.boardId ?? null,
-            spaceId: meta.spaceId ?? null,
+            spaceId: meta.spaceId || root.stepSpaces[id] || StudyService.linksOfType({ type: "task", id: id }, "space")[0]?.id || null,
             label: meta.label ?? "",
             subtasks: meta.subtasks ?? [],
             focus: meta.focus ?? null,
@@ -383,7 +394,7 @@ QtObject {
         const wanted = String(StudyService.ui.boardId ?? "");
         if (wanted === "none")
             return "none";
-        return root.boards.some(board => board.id === wanted) ? wanted : (root.boards[0]?.id ?? "");
+        return root.boards.some(board => board.id === wanted) ? wanted : (root.boards[0]?.id ?? (root.tasks.length ? "none" : ""));
     }
     readonly property var board: root.boards.find(item => item.id === root.boardId) ?? null
     readonly property var statuses: ["todo", "doing", "review", "done"]
@@ -436,7 +447,8 @@ QtObject {
         for (const step of StudyService.spaceById(spaceId)?.steps ?? [])
             if (step.taskId)
                 linked.add(step.taskId);
-        return root.tasks.filter(task => task.spaceId === spaceId || linked.has(task.id));
+        const boards = new Set(root.boards.filter(board => board.spaceId === spaceId).map(board => board.id));
+        return root.tasks.filter(task => task.spaceId === spaceId || linked.has(task.id) || (!task.spaceId && boards.has(task.boardId)));
     }
 
     function spaceProgress(space): real {
@@ -469,34 +481,28 @@ QtObject {
     // Event uids that belong to a space: linked events, step events and the
     // milestone event.
     function spaceEventUids(space): var {
-        void StudyService.revision;
+        const events = SpacesService.graph.events;
         const uids = {};
-        const add = key => {
-            const parsed = StudyService.parseEventId(String(key ?? ""));
-            if (parsed)
-                uids[parsed.uid] = true;
-        };
-        StudyService.linksOfType(root.spaceRef(space.id), "event").forEach(ref => add(ref.id));
-        (space.steps ?? []).forEach(step => add(step.eventKey));
-        add(space.milestone?.eventKey);
+        for (const uid in events)
+            if (events[uid].has(space.id)) uids[uid] = true;
         return uids;
     }
 
     function spaceEvents(space, from, to): var {
         const uids = root.spaceEventUids(space);
-        return root.eventsBetween(from, to).filter(event => event.uid && uids[event.uid])
+        return CalendarService.visibleEvents.filter(event => event?.uid && uids[event.uid] && event.startDate >= from && event.startDate < Logic.addDays(to, 1))
             .sort((a, b) => a.startDate.getTime() - b.startDate.getTime());
     }
 
-    // Upcoming (not yet ended) events of the next two weeks.
+    // Upcoming events in the loaded calendar snapshot.
     function spaceUpcoming(space): var {
         void CalendarService.snapshotRevision;
         const now = root.now.getTime();
-        return root.spaceEvents(space, root.today, Logic.addDays(root.today, 14)).filter(event => event.endDate.getTime() > now);
+        return root.spaceEvents(space, root.today, Logic.addDays(root.today, 365)).filter(event => event.endDate.getTime() > now);
     }
 
-    // Minutes of the space's events that already ended (study hours).
-    function spaceStudyMinutes(space): int {
+    // Minutes of the space's events that already ended (event hours).
+    function spaceEventMinutes(space): int {
         void CalendarService.snapshotRevision;
         const created = space.createdAt ? new Date(space.createdAt) : null;
         let from = Logic.addDays(root.today, -120);
@@ -504,7 +510,7 @@ QtObject {
             from = Logic.startOfDay(created);
         const now = root.now.getTime();
         return root.spaceEvents(space, from, root.today)
-            .filter(event => event.endDate.getTime() <= now && event.uid !== StudyService.parseEventId(String(space.milestone?.eventKey ?? ""))?.uid)
+            .filter(event => !event.allDay && event.endDate.getTime() <= now && event.uid !== StudyService.parseEventId(String(space.milestone?.eventKey ?? ""))?.uid)
             .reduce((sum, event) => sum + Math.round((event.endDate - event.startDate) / 60000), 0);
     }
 
@@ -522,10 +528,10 @@ QtObject {
                 state = "current";
                 current = true;
             }
-            const dueText = step.due || task?.dueKey || "";
+            const dueText = task ? task.dueKey : step.due || "";
             const due = dueText ? Logic.parseDateKey(String(dueText).slice(0, 10)) : null;
-            const parsed = StudyService.parseEventId(String(step.eventKey ?? ""));
-            const event = parsed ? LinkResolver.eventFor(step.eventKey) : null;
+            const eventKey = task ? StudyService.linksOfType({ type: "task", id: task.id }, "event")[0]?.id : null;
+            const event = LinkResolver.eventFor(eventKey || step.eventKey || "");
             return { step: step, task: task, state: state, due: due, event: event };
         });
     }
@@ -533,31 +539,13 @@ QtObject {
     function spaceNotes(space): var {
         void StudyService.revision;
         void LinkResolver.revision;
-        const ref = root.spaceRef(space.id);
-        const ids = {};
+        const notes = SpacesService.notesFor(space);
         const cites = {};
-        StudyService.linksOfType(ref, "note").forEach(item => ids[item.id] = true);
-        for (const other of StudyService.linksOf(ref).filter(item => item.type === "event" || item.type === "task")) {
-            for (const note of StudyService.linksOfType(other, "note")) {
-                ids[note.id] = true;
-                if (other.type === "event")
-                    cites[note.id] = other;
-            }
+        for (const note of notes) {
+            const event = StudyService.linksOfType({ type: "note", id: note.id }, "event")[0];
+            if (event) cites[note.id] = event;
         }
-        const notebook = (NotesService.notebooks ?? []).find(book => String(book.title ?? book.name ?? "").toLowerCase() === space.name.toLowerCase());
-        const notes = (NotesService.notes ?? []).filter(note => ids[note.id] || (notebook && note.notebookId === notebook.id));
-        for (const note of notes)
-            if (!cites[note.id]) {
-                const event = StudyService.linksOfType({ type: "note", id: note.id }, "event")[0];
-                if (event)
-                    cites[note.id] = event;
-            }
-        notes.sort((a, b) => Number(b.modified ?? 0) - Number(a.modified ?? 0));
-        // Notes known only by link (Notes not loaded yet) still show by title.
-        const known = {};
-        notes.forEach(note => known[note.id] = true);
-        const missing = Object.keys(ids).filter(id => !known[id]).map(id => ({ id: id, title: LinkResolver.resolve({ type: "note", id: id }).title, preview: "", missing: true }));
-        return { notes: notes.concat(missing), cites: cites };
+        return { notes, cites };
     }
 
     function spaceReminders(space): var {
@@ -695,12 +683,23 @@ QtObject {
     }
 
     function habitCategory(habit): string {
-        if (habit?.category === "study" || habit?.category === "health")
-            return habit.category;
-        return habit?.spaceId ? "study" : "other";
+        return habit?.category || "other";
     }
 
-    // The highlighted habit: the longest current streak.
+    readonly property var categories: {
+        const list = [
+            { id: "study", label: Translation.tr("Studies"), icon: "school" },
+            { id: "health", label: Translation.tr("Health"), icon: "favorite" },
+            { id: "other", label: Translation.tr("Other"), icon: "category" }
+        ];
+        for (const habit of root.habits) {
+            const id = root.habitCategory(habit);
+            if (!list.some(item => item.id === id))
+                list.push({ id: id, label: id, icon: "label" });
+        }
+        return list;
+    }
+
     readonly property var featuredHabit: root.habits.slice().sort((a, b) => Logic.streak(b, root.today) - Logic.streak(a, root.today))[0] ?? null
 
     function toggleCheckIn(habitId: string, day): void {

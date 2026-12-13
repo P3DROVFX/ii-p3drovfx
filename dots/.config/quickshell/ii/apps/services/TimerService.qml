@@ -22,11 +22,13 @@ Singleton {
     readonly property var _pomo: _timerState?.pomodoro ?? ({})
     readonly property var _sw: _timerState?.stopwatch ?? ({})
 
+    readonly property var focusSession: _pomo.session ?? null
+    readonly property bool focusSessionActive: (focusSession?.cycles ?? 0) > 0
     readonly property bool pomodoroRunning: Boolean(_pomo.running)
     readonly property bool pomodoroBreak: Boolean(_pomo.isBreak)
     readonly property int pomodoroCycle: Number(_pomo.cycle ?? 0)
-    readonly property bool pomodoroLongBreak: pomodoroBreak && (pomodoroCycle + 1 === cyclesBeforeLongBreak)
-    readonly property int pomodoroLapDuration: pomodoroLongBreak ? longBreakTime : (pomodoroBreak ? breakTime : focusTime)
+    readonly property bool pomodoroLongBreak: !focusSessionActive && pomodoroBreak && (pomodoroCycle + 1 === cyclesBeforeLongBreak)
+    readonly property int pomodoroLapDuration: focusSessionActive ? (pomodoroBreak ? focusSession.break : focusSession.focus) : pomodoroLongBreak ? longBreakTime : (pomodoroBreak ? breakTime : focusTime)
     property int pomodoroSecondsLeft: pomodoroLapDuration
     readonly property real pomodoroProgress: pomodoroLapDuration > 0
         ? Math.max(0, Math.min(1, 1 - (pomodoroSecondsLeft / pomodoroLapDuration)))

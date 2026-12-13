@@ -609,7 +609,11 @@ Item {
             CalendarService.saveEventFields(payload.event, fields, payload.scope ?? "all");
             return;
         }
-        CalendarService.createEventFields(payload.calendar, fields);
+        fields.uid = CalendarService.newEventUid();
+        CalendarService.createEventFields(payload.calendar, fields, reply => {
+            if (reply?.ok && payload.modeIds?.length)
+                StudyService.updateEvent("uid:" + fields.uid, { modeIds: payload.modeIds });
+        });
     }
 
     function deleteEvent(eventData, scope = "all") {

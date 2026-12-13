@@ -176,7 +176,7 @@ Singleton {
         MaterialShape.Shape.Cookie7Sided, MaterialShape.Shape.Clover4Leaf]
 
     // Curated space icons (SpaceSheet).
-    readonly property var spaceIcons: ["functions", "science", "school", "menu_book", "translate", "biotech", "code",
+    readonly property var spaceIcons: ["work", "home", "folder", "groups", "travel", "event", "functions", "science", "school", "menu_book", "translate", "biotech", "code",
         "calculate", "history_edu", "psychology", "palette", "music_note", "fitness_center", "public", "gavel",
         "account_balance", "architecture", "medical_services", "language", "edit_note", "terminal", "draw",
         "savings", "rocket_launch"]

@@ -45,7 +45,6 @@ Rectangle {
     property bool moreExpanded: false
     property bool searchOpen: false
     property bool breadcrumbEditing: false
-    property bool newMenuOpen: false
     property bool viewMenuOpen: false
 
     function focusSearch(): void {
@@ -837,102 +836,24 @@ Rectangle {
         }
 
         // ── 6. SplitButton: New (Primary) ───────────────────────────────
-        Row {
-            id: newSplit
-            spacing: 3
-            opacity: root.isFolder ? 1.0 : 0.4
+        M3EActionSplitButton {
             enabled: root.isFolder
-
-            RippleButton {
-                implicitHeight: 44
-                implicitWidth: newMainRow.implicitWidth + 30
-                padding: 0
-                topLeftRadius: 22
-                bottomLeftRadius: 22
-                topRightRadius: 6
-                bottomRightRadius: 6
-                colBackground: FileManagerStyle.colPrimary
-                colBackgroundHover: FileManagerStyle.colPrimaryHover
-                onClicked: root.createFolderRequested()
-
-                contentItem: Item {
-                    anchors.fill: parent
-
-                    Row {
-                        id: newMainRow
-                        anchors.centerIn: parent
-                        spacing: 6
-
-                        MaterialSymbol {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "add"
-                            iconSize: 20
-                            color: FileManagerStyle.colOnPrimary
-                        }
-                        StyledText {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: Translation.tr("New")
-                            font.pixelSize: 14
-                            font.weight: Font.Bold
-                            font.variableAxes: FileManagerStyle.axesRound
-                            color: FileManagerStyle.colOnPrimary
-                        }
-                    }
-                }
-            }
-
-            RippleButton {
-                id: newChevBtn
-                implicitHeight: 44
-                implicitWidth: root.newMenuOpen ? 44 : 36
-                padding: 0
-                topLeftRadius: root.newMenuOpen ? 22 : 6
-                bottomLeftRadius: topLeftRadius
-                topRightRadius: 22
-                bottomRightRadius: 22
-                colBackground: FileManagerStyle.colPrimary
-                colBackgroundHover: FileManagerStyle.colPrimaryHover
-
-                Behavior on implicitWidth {
-                    enabled: !FileManagerStyle.reducedMotion
-                    animation: FileManagerStyle.motionSmall.numberAnimation.createObject(this)
-                }
-                Behavior on topLeftRadius {
-                    enabled: !FileManagerStyle.reducedMotion
-                    animation: FileManagerStyle.motionSmall.numberAnimation.createObject(this)
-                }
-
-                onClicked: {
-                    root.newMenuOpen = true;
-                    root.menuHost.openAtItem(newChevBtn, [
-                        [
-                            { icon: "create_new_folder", label: Translation.tr("Folder"), shortcut: "Ctrl+Shift+N", onClick: () => root.createFolderRequested() },
-                            { icon: "note_add", label: Translation.tr("Text document"), onClick: () => root.createFileRequested("New document.txt") }
-                        ],
-                        [
-                            { icon: "description", label: Translation.tr("Document (.docx)"), onClick: () => root.createFileRequested("Untitled document.docx") },
-                            { icon: "table_chart", label: Translation.tr("Spreadsheet (.xlsx)"), onClick: () => root.createFileRequested("Untitled spreadsheet.xlsx") },
-                            { icon: "slideshow", label: Translation.tr("Presentation (.pptx)"), onClick: () => root.createFileRequested("Untitled presentation.pptx") }
-                        ]
-                    ], { align: "right", width: 250, onClose: () => { root.newMenuOpen = false; } });
-                }
-
-                contentItem: MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: "keyboard_arrow_down"
-                    iconSize: 20
-                    rotation: root.newMenuOpen ? 180 : 0
-                    color: FileManagerStyle.colOnPrimary
-                    Behavior on rotation {
-                        enabled: !FileManagerStyle.reducedMotion
-                        animation: FileManagerStyle.motionFast.numberAnimation.createObject(this)
-                    }
-                }
-
-                StyledToolTip {
-                    text: Translation.tr("More creation options")
-                }
-            }
+            opacity: enabled ? 1 : 0.4
+            label: Translation.tr("New")
+            menuHost: root.menuHost
+            menuTooltip: Translation.tr("More creation options")
+            onClicked: root.createFolderRequested()
+            groups: [
+                [
+                    { icon: "create_new_folder", label: Translation.tr("Folder"), shortcut: "Ctrl+Shift+N", onClick: () => root.createFolderRequested() },
+                    { icon: "note_add", label: Translation.tr("Text document"), onClick: () => root.createFileRequested("New document.txt") }
+                ],
+                [
+                    { icon: "description", label: Translation.tr("Document (.docx)"), onClick: () => root.createFileRequested("Untitled document.docx") },
+                    { icon: "table_chart", label: Translation.tr("Spreadsheet (.xlsx)"), onClick: () => root.createFileRequested("Untitled spreadsheet.xlsx") },
+                    { icon: "slideshow", label: Translation.tr("Presentation (.pptx)"), onClick: () => root.createFileRequested("Untitled presentation.pptx") }
+                ]
+            ]
         }
 
         // ── 7. SplitButton: View & Sort (Tonal) ─────────────────────────

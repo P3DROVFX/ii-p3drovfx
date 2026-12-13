@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import Quickshell.Io
 import QtQuick.Layouts
 import qs.modules.common
 import qs.modules.common.widgets
@@ -125,6 +126,37 @@ Item {
     // -- form state --
     property var editTask: null
     readonly property bool editing: root.editTask !== null
+    property var dashboard: ({})
+    readonly property var spaces: (root.dashboard.spaces ?? []).filter(space => !space.archived)
+    readonly property var boards: root.dashboard.boards ?? []
+    readonly property var previous: root.dashboard.taskMeta?.[root.editTask?.id] ?? {}
+    property string spaceId: root.previous.spaceId ?? ""
+    property string boardId: root.previous.boardId ?? ""
+
+    FileView {
+        id: studyFile
+        path: Directories.studyPath
+        printErrors: false
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                root.dashboard = JSON.parse(studyFile.text());
+            } catch (e) {
+                root.dashboard = {};
+            }
+        }
+    }
+
+    function dashboardChanges() {
+        const patch = {};
+        if (root.spaceId !== (root.previous.spaceId ?? ""))
+            patch.spaceId = root.spaceId;
+        if (root.boardId !== (root.previous.boardId ?? ""))
+            patch.boardId = root.boardId;
+        return Object.keys(patch).length ? patch : null;
+    }
+
     property string openedProvider: ""
     property bool formHasDate: false
     property date formDate: new Date()
@@ -184,6 +216,7 @@ Item {
             const hadAlarm = AlarmService.alarmIndexForTask(root.editTask) >= 0;
             if (!Todo.updateItem(root.editTask, changes))
                 return;
+            Todo.assignDashboard(root.editTask.id, root.dashboardChanges());
             const updated = Object.assign({}, root.editTask, changes);
             if (root.formAlarmTime.length > 0)
                 AlarmService.setAlarmForTask(updated, root.formAlarmTime, alarmDay);
@@ -194,7 +227,7 @@ Item {
                 "done": false,
                 "id": "local-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8)
             }, changes);
-            Todo.addItem(task);
+            Todo.addItem(task, root.dashboardChanges());
             if (root.formAlarmTime.length > 0)
                 AlarmService.setAlarmForTask(task, root.formAlarmTime, alarmDay);
         }
@@ -509,6 +542,44 @@ Item {
                                 verticalAlignment: Text.AlignVCenter
                                 text: Translation.tr("What needs doing?")
                                 color: Appearance.colors.colOnLayer1Inactive
+                            }
+                        }
+                    }
+                }
+            }
+
+            Repeater {
+                model: [
+                    { title: Translation.tr("Space"), items: root.spaces, board: false },
+                    { title: Translation.tr("Board"), items: root.boards, board: true }
+                ]
+
+                ColumnLayout {
+                    id: group
+                    required property var modelData
+                    Layout.fillWidth: true
+                    visible: group.modelData.items.length > 0
+                    spacing: 6
+
+                    FormCaption { text: group.modelData.title }
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        Repeater {
+                            model: [{ id: "", name: Translation.tr("None") }].concat(group.modelData.items)
+                            OptionChip {
+                                required property var modelData
+                                label: modelData.name
+                                selected: modelData.id === (group.modelData.board ? root.boardId : root.spaceId)
+                                onTriggered: {
+                                    if (group.modelData.board) {
+                                        root.boardId = modelData.id;
+                                        if (modelData.spaceId && !root.spaceId)
+                                            root.spaceId = modelData.spaceId;
+                                    } else {
+                                        root.spaceId = modelData.id;
+                                    }
+                                }
                             }
                         }
                     }

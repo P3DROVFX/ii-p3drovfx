@@ -138,6 +138,8 @@ Singleton {
     // Milestone kind → label.
     function milestoneKind(kind) {
         switch (kind) {
+        case "custom":
+            return Translation.tr("Milestone");
         case "exam":
             return Translation.tr("Exam");
         case "seminar":

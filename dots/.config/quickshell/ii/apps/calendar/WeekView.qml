@@ -644,7 +644,10 @@ Item {
             return;
         }
         root.mutationError = "";
+        fields.uid = CalendarService.newEventUid();
         CalendarService.createEventFields(payload.calendar, fields, reply => {
+            if (reply?.ok && payload.modeIds?.length)
+                StudyService.updateEvent("uid:" + fields.uid, { modeIds: payload.modeIds });
             if (!reply?.ok)
                 root.mutationError = reply?.error || Translation.tr("Could not save the calendar change.");
         });

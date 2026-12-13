@@ -32,7 +32,7 @@ SheetFrame {
 
     property string name: sheet.existing?.name ?? ""
     property string icon: sheet.existing?.icon ?? "local_fire_department"
-    property string category: sheet.existing ? sheet.dash.habitCategory(sheet.existing) : "study"
+    property string category: sheet.existing ? sheet.dash.habitCategory(sheet.existing) : "other"
     property var byDay: (sheet.existing?.schedule.byDay ?? ["MO", "WE", "FR"]).slice()
     property int everyHours: sheet.existing?.schedule.everyHours ?? 0
     property string time: sheet.existing?.schedule.time ?? ""
@@ -148,7 +148,7 @@ SheetFrame {
     shape: MaterialShape.Shape.Cookie12Sided
     symbol: sheet.creating ? "add" : sheet.icon
     title: sheet.creating ? Translation.tr("New habit") : Translation.tr("Edit habit")
-    subtitle: [sheet.category === "study" ? Translation.tr("Studies") : sheet.category === "health" ? Translation.tr("Health") : Translation.tr("Other"),
+    subtitle: [sheet.dash.categories.find(item => item.id === sheet.category)?.label ?? sheet.category,
         sheet.makesEvents ? Translation.tr("becomes events and automatic focus") : Translation.tr("a check-in a day")].join(" · ")
     onCloseRequested: sheet.host.closeSheet()
 
@@ -167,11 +167,7 @@ SheetFrame {
         spacing: 6
 
         Repeater {
-            model: [
-                { id: "study", label: Translation.tr("Studies"), icon: "school" },
-                { id: "health", label: Translation.tr("Health"), icon: "favorite" },
-                { id: "other", label: Translation.tr("Other"), icon: "category" }
-            ]
+            model: sheet.dash.categories
 
             FilterChip {
                 required property var modelData
@@ -180,9 +176,17 @@ SheetFrame {
                 selected: sheet.category === modelData.id
                 chipHeight: 36
                 fontSize: 13
-                onClicked: sheet.category = modelData.id
+                onClicked: { customCategory.text = ""; sheet.category = modelData.id }
             }
         }
+    }
+
+    SheetTextField {
+        id: customCategory
+        Layout.fillWidth: true
+        caption: Translation.tr("Custom category")
+        placeholder: Translation.tr("Work, family, creativity…")
+        onEdited: text => sheet.category = text.trim() || "other"
     }
 
     // FREQUENCY.

@@ -7,6 +7,7 @@ import Quickshell.Io
 import qs.modules.common
 import qs.modules.common.functions
 import qs.services
+import "../modules/common/functions/SpaceLogic.js" as Logic
 
 /**
  * The calendar dashboard's automations while the Calendar app is closed:
@@ -25,18 +26,31 @@ Singleton {
     property var study: ({})
 
     readonly property var habits: (root.study.habits ?? []).filter(habit => habit && !habit.archived)
-    readonly property var focusTasks: {
-        const meta = root.study.taskMeta ?? {};
-        return Object.keys(meta).filter(id => meta[id]?.focus?.enabled && meta[id].focus.eventKey)
-            .map(id => ({ id: id, focus: meta[id].focus, label: meta[id].label ?? "" }));
+    readonly property var graph: Logic.index(root.study)
+    readonly property bool hasFocus: Object.keys(root.graph.focus).length > 0
+    readonly property bool hasModes: (root.study.spaces ?? []).some(s => !s.archived && s.modeIds?.length)
+        || Object.values(root.study.eventSettings ?? {}).some(e => e?.modeIds?.length)
+    readonly property bool modesEnabled: root.enabled && Config.options.modes.enable
+    readonly property var events: root.active ? CalendarService.events : []
+    onEventsChanged: refresh.restart()
+    onStudyChanged: refresh.restart()
+    onModesEnabledChanged: refresh.restart()
+    readonly property string modeSource: Persistent.ready ? Persistent.states.modes.activeSource : ""
+    onModeSourceChanged: if (root.hasModes || root.modeSource === "calendar-space") refresh.restart()
+    onHasModesChanged: refresh.restart()
+    Connections {
+        target: Config.options.modes
+        function onModesChanged() { if (root.hasModes) refresh.restart(); }
     }
-    readonly property var focusEventKeys: (root.study.links ?? []).filter(link => link?.a?.type === "event" && link?.b?.type === "focus"
-            || link?.b?.type === "event" && link?.a?.type === "focus")
-        .map(link => link.a.type === "event" ? link.a.id : link.b.id)
-    readonly property bool hasFocus: root.focusTasks.length > 0 || root.focusEventKeys.length > 0
-        || root.habits.some(habit => habit.automations?.pomodoro && habit.eventKey)
+
+    Timer {
+        id: refresh
+        interval: 500
+        onTriggered: root.tick()
+    }
+
     readonly property bool hasReminders: root.habits.some(habit => Number(habit.automations?.reminderMin) > 0 && habit.schedule?.time)
-    readonly property bool active: root.enabled && (root.hasFocus || root.hasReminders)
+    readonly property bool active: root.enabled && (root.hasFocus || root.hasReminders || (root.hasModes && root.modesEnabled))
 
     FileView {
         id: studyFile
@@ -54,65 +68,29 @@ Singleton {
         onLoadFailed: root.study = ({})
     }
 
-    function _uidOf(eventKey) {
-        const text = String(eventKey ?? "");
-        if (!text.startsWith("uid:"))
-            return "";
-        const at = text.indexOf("@");
-        return at >= 0 ? text.slice(4, at) : text.slice(4);
-    }
-
-    // uid → {label, minutes, link} for every event with a focus automation.
-    function _focusByUid() {
-        const out = {};
-        const focusMin = Math.round((Config.options.time.pomodoro.focus ?? 1500) / 60);
-        for (const key of root.focusEventKeys)
-            out[root._uidOf(key)] = { minutes: 0, link: { type: "event", id: key } };
-        for (const task of root.focusTasks)
-            out[root._uidOf(task.focus.eventKey)] = { minutes: Number(task.focus.durationMin) || focusMin, link: { type: "task", id: task.id } };
-        for (const habit of root.habits) {
-            if (habit.automations?.pomodoro && habit.eventKey)
-                out[root._uidOf(habit.eventKey)] = { label: habit.name, minutes: Number(habit.schedule?.durationMin) || focusMin, link: { type: "habit", id: habit.id } };
-        }
-        delete out[""];
-        return out;
-    }
-
-    // The focus plan of DashboardLogic.focusPlan: whole focus blocks of the
-    // configured length (or the duration itself when shorter).
-    function _plan(minutes) {
-        const focusMin = Math.max(1, Math.round((Config.options.time.pomodoro.focus ?? 1500) / 60));
-        const breakMin = Math.max(1, Math.round((Config.options.time.pomodoro.breakTime ?? 300) / 60));
-        if (minutes <= 0)
-            return { focusMin: focusMin, breakMin: breakMin, cycles: 1 };
-        if (minutes <= focusMin)
-            return { focusMin: minutes, breakMin: breakMin, cycles: 1 };
-        return { focusMin: focusMin, breakMin: breakMin, cycles: Math.max(1, Math.floor((minutes + breakMin) / (focusMin + breakMin))) };
-    }
-
     function checkFocus(now) {
         if (!root.hasFocus || !CalendarService.eventsAvailable)
             return;
-        const byUid = root._focusByUid();
         const minute = Math.floor(now.getTime() / 60000);
         const key = Qt.formatDate(now, "yyyy-MM-dd");
         const fired = Array.from(Persistent.states.cheatsheet.studyFocusFired ?? []);
         for (const event of (CalendarService.eventsByDay[key] ?? [])) {
-            const auto = byUid[event.uid ?? ""];
-            if (!auto || event.allDay || !event.startDate || Math.floor(event.startDate.getTime() / 60000) !== minute)
+            if (!event.startDate || Math.floor(event.startDate.getTime() / 60000) !== minute)
                 continue;
+            const plan = Logic.focusPlan(root.graph, event, Math.round(TimerService.focusTime / 60), Math.round(TimerService.breakTime / 60));
+            if (!plan || plan.skipped) continue;
             const firedKey = event.uid + "|" + event.startDate.getTime();
             if (fired.includes(firedKey))
                 continue;
             fired.push(firedKey);
-            const label = auto.label || String(event.content ?? "") || Translation.tr("Focus");
-            const length = auto.minutes || Math.round((event.endDate - event.startDate) / 60000) || 0;
-            const plan = root._plan(length);
-            TimerService.startFocusSession(label, plan.focusMin * 60, plan.breakMin * 60, plan.cycles, auto.link);
+            const label = String(event.content || event.summary || Translation.tr("Focus"));
+            const notify = plan.notifyOnly || TimerService.pomodoroRunning || TimerService.focusSessionActive;
+            if (!notify)
+                TimerService.startFocusSession(label, plan.focusMin * 60, plan.breakMin * 60, plan.cycles, plan.owner);
             Notifications.publishInternalNotification({
                 appName: "Timetable",
                 appIcon: "x-office-calendar",
-                summary: Translation.tr("Focus started · %1").arg(label),
+                summary: (notify ? Translation.tr("Focus ready · %1") : Translation.tr("Focus started · %1")).arg(label),
                 body: Translation.tr("%1 × %2 min").arg(plan.cycles).arg(plan.focusMin),
                 actions: [{ identifier: "__qs_study_open_clock", text: Translation.tr("Open Clock") }],
                 actionPayload: {}
@@ -162,8 +140,22 @@ Singleton {
 
     property string _renewedOn: ""
 
+    property bool trackingModes: false
+
     function tick() {
         const now = new Date();
+        if ((root.modesEnabled && root.hasModes) || root.modeSource === "calendar-space" || root.trackingModes) {
+            root.trackingModes = root.modesEnabled && root.hasModes;
+            if (root.modesEnabled && root.modeSource === "calendar-space" && CalendarService.loading && !root.events.length) {
+                refresh.restart();
+                return;
+            }
+            if (Modes.ready)
+                Modes.syncCalendarModes(root.modesEnabled ? Logic.runningModes(root.graph, root.events, now) : []);
+            else if (root.modesEnabled)
+                refresh.restart();
+        }
+        if (!root.enabled) return;
         root.checkFocus(now);
         const day = Qt.formatDate(now, "yyyy-MM-dd");
         if (root._renewedOn !== day) {
@@ -174,19 +166,9 @@ Singleton {
 
     onHasRemindersChanged: root._renewedOn = ""
 
-    // Aligned to the start of each minute, so a 08:00 event starts at 08:00:0x.
-    Timer {
-        id: minuteTimer
-        running: root.active
-        repeat: false
-        interval: 1000
-        onTriggered: {
-            root.tick();
-            minuteTimer.interval = 60000 - (Date.now() % 60000) + 500;
-            minuteTimer.restart();
-        }
-        onRunningChanged: if (running) minuteTimer.interval = 60000 - (Date.now() % 60000) + 500
-    }
+    // Re-arm on wall-clock minute changes, including the first tick after resume.
+    readonly property int minute: root.active ? Math.floor(DateTime.clock.date.getTime() / 60000) : -1
+    onMinuteChanged: refresh.restart()
 
     Connections {
         target: Notifications

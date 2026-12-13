@@ -264,6 +264,13 @@ Singleton {
                     link.a.id = newId;
                 if (link.b.type === "task" && link.b.id === oldId)
                     link.b.id = newId;
+                for (const ref of [link.a, link.b])
+                    if (ref.type === "focus" && ref.id === "task:" + oldId)
+                        ref.id = "task:" + newId;
+            }
+            for (const session of next.focusSessions) {
+                if (session.link?.type === "task" && session.link.id === oldId)
+                    session.link.id = newId;
             }
             for (const space of next.spaces) {
                 for (const step of space.steps) {
@@ -271,6 +278,14 @@ Singleton {
                         step.taskId = newId;
                 }
             }
+        });
+    }
+
+    function updateEvent(key: string, patch): void {
+        if (!key.startsWith("uid:") || key.length <= 4)
+            return;
+        root.update(next => {
+            next.eventSettings[key] = Object.assign({}, next.eventSettings[key] ?? {}, patch);
         });
     }
 
@@ -450,12 +465,7 @@ Singleton {
 
     // "uid:<uid>" or "uid:<uid>@<recurrenceId>" → { uid, recurrenceId }.
     function parseEventId(id: string): var {
-        const text = String(id ?? "");
-        if (!text.startsWith("uid:"))
-            return null;
-        const body = text.slice(4);
-        const at = body.indexOf("@");
-        return at >= 0 ? { uid: body.slice(0, at), recurrenceId: body.slice(at + 1) } : { uid: body, recurrenceId: "" };
+        return Store.parseEventId(id);
     }
 
     function eventIdOf(event): string {

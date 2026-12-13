@@ -20,8 +20,10 @@ Rectangle {
     readonly property var dash: view.host.dash
     readonly property string selectedId: view.host.sheetKind === "task" ? String(view.host.sheetProps.taskId ?? "") : ""
 
+    readonly property var members: view.spaceFilter ? new Set(view.dash.spaceTasks(view.spaceFilter).map(item => item.id)) : null
+
     function keep(task): bool {
-        return view.spaceFilter.length === 0 || task.spaceId === view.spaceFilter;
+        return !view.members || view.members.has(task.id);
     }
 
     readonly property var groups: {

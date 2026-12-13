@@ -88,11 +88,14 @@ Singleton {
             root.syncing = false;
     }
 
-    function createTask(title, extra = null) {
-        return root.send(createTaskProcess, Object.assign({
+    function createTask(title, extra = null, created = null) {
+        const started = root.send(createTaskProcess, Object.assign({
             op: "create",
             title: String(title ?? "")
         }, extra ?? ({})));
+        if (started)
+            createTaskProcess.createdCallback = created;
+        return started;
     }
 
     function setTaskDone(task, done) {
@@ -418,10 +421,13 @@ Singleton {
     // Create task
     Process {
         id: createTaskProcess
+        property var createdCallback: null
         command: ["python3", root.helperPath]
         stdinEnabled: true
         stdout: StdioCollector {
             onStreamFinished: {
+                const callback = createTaskProcess.createdCallback;
+                createTaskProcess.createdCallback = null;
                 const reply = root.readReply(text, "create");
                 if (!reply) {
                     root.requestFailed("create", root.lastError);
@@ -430,6 +436,8 @@ Singleton {
                 // The id TickTick assigned, rather than the assumption that
                 // something was created because the process exited.
                 const created = reply.data ?? ({});
+                if (callback && created.id)
+                    callback(String(created.id));
                 root.taskCreated(String(created.id ?? ""), String(created.title ?? ""));
                 console.log("[TickTick] Task created:", created.id ?? "(no id)");
                 root.refresh();

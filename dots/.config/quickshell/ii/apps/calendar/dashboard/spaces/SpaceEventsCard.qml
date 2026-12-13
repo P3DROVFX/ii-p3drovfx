@@ -16,7 +16,6 @@ DashboardCard {
 
     required property var space
     required property var host
-    property int limit: 4
     readonly property var dash: card.host.dash
     readonly property var events: card.dash.spaceUpcoming(card.space)
     readonly property int thisWeek: {
@@ -31,7 +30,7 @@ DashboardCard {
         const minutes = Math.round((event.endDate - event.startDate) / 60000);
         const place = String(event.location ?? "");
         if (card.dash.eventHasFocus(event))
-            return { text: [place, Translation.tr("automatic focus")].filter(part => part).join(" · "), icon: "timer" };
+            return { text: [place, Translation.tr("Pomodoro · %1").arg(DashboardFormat.hours(minutes))].filter(part => part).join(" · "), icon: "timer" };
         if (step)
             return { text: Translation.tr("Plan step · %1").arg(DashboardFormat.hours(minutes)), icon: "route" };
         const note = StudyService.linksOfType({ type: "event", id: key }, "note")[0];
@@ -48,43 +47,70 @@ DashboardCard {
     shape: DashboardStyle.shapeEvents
     icon: "event"
     title: Translation.tr("Upcoming events")
-    subtitle: card.events.length === 0 ? Translation.tr("Nothing in the next two weeks") : DashboardFormat.plural(card.thisWeek, "%1 this week", "%1 this week")
+    subtitle: card.events.length === 0 ? Translation.tr("No upcoming events") : DashboardFormat.plural(card.thisWeek, "%1 this week", "%1 this week")
     openTooltip: Translation.tr("See in Calendar")
     onOpenRequested: card.host.calendarRequested("openDate", { date: card.events[0]?.startDate ?? card.dash.now })
 
     ColumnLayout {
-        width: parent.width
-        spacing: 4
+        anchors.fill: parent
+        spacing: 6
+        StyledFlickable {
+            id: eventsView
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            contentWidth: width
+            contentHeight: rows.implicitHeight
+            clip: true
+            ColumnLayout {
+                id: rows
+                width: eventsView.width
+                spacing: 4
 
-        Repeater {
-            model: card.events.slice(0, card.limit)
+                Repeater {
+                    model: card.events
 
-            SpaceListRow {
-                id: eventRow
-                required property var modelData
-                required property int index
-                readonly property var meta: card.info(modelData)
-                position: eventRow.index
-                count: Math.min(card.events.length, card.limit)
-                date: modelData.startDate
-                highlight: eventRow.index === 0
-                title: card.dash.eventTitle(modelData) + " · " + DashboardFormat.time(modelData.startDate)
-                subtitle: eventRow.meta.text
-                trailing: eventRow.meta.icon
-                onClicked: card.host.calendarRequested("openEvent", { event: modelData })
+                    SpaceListRow {
+                        id: eventRow
+                        required property var modelData
+                        required property int index
+                        readonly property var meta: card.info(modelData)
+                        position: eventRow.index
+                        count: card.events.length
+                        date: modelData.startDate
+                        highlight: eventRow.index === 0
+                        title: card.dash.eventTitle(modelData) + " · " + (modelData.allDay ? Translation.tr("All day") : DashboardFormat.time(modelData.startDate))
+                        readonly property var modeIds: SpacesService.eventModes(modelData.uid)
+                        subtitle: [eventRow.meta.text, SpacesService.modes.filter(m => eventRow.modeIds.includes(m.id)).map(m => m.name).join(", ")].filter(Boolean).join(" · ")
+                        trailing: eventRow.meta.icon
+                        onClicked: {
+                            const focus = card.dash.eventRefs(modelData).find(ref => ref.type === "focus" && /^(space|task):/.test(ref.id));
+                            if (focus && !modelData.readOnly && !modelData.recurrenceId && !modelData.recurring && !modelData.rrule)
+                                card.host.openSheet("schedule", { existing: modelData, spaceId: card.space.id,
+                                    taskId: focus.id.startsWith("task:") ? focus.id.slice(5) : "" });
+                            else
+                                card.host.calendarRequested("openEvent", { event: modelData });
+                        }
+                    }
+                }
+
+                CardEmpty {
+                    Layout.fillWidth: true
+                    visible: card.events.length === 0
+                    shape: DashboardStyle.shapeEvents
+                    symbol: "event"
+                    title: Translation.tr("No events")
+                    body: Translation.tr("Create an event or link one from Calendar.")
+                    actionLabel: Translation.tr("Link event")
+                    actionSymbol: "add_link"
+                    onActionTriggered: card.host.openLinkPicker({ source: { type: "space", id: card.space.id }, sourceTitle: card.space.name, typeFilter: "event" })
+                }
             }
         }
-
-        CardEmpty {
+        DButton {
             Layout.fillWidth: true
-            visible: card.events.length === 0
-            shape: DashboardStyle.shapeEvents
-            symbol: "event"
-            title: Translation.tr("No events")
-            body: Translation.tr("Link events to this space, or schedule a review.")
-            actionLabel: Translation.tr("Link event")
-            actionSymbol: "add_link"
-            onActionTriggered: card.host.openLinkPicker({ source: { type: "space", id: card.space.id }, sourceTitle: card.space.name, typeFilter: "event" })
+            label: Translation.tr("Create event")
+            symbol: "add"
+            onClicked: card.host.openSheet("schedule", { spaceId: card.space.id })
         }
     }
 }

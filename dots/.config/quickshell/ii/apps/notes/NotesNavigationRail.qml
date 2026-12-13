@@ -231,6 +231,32 @@ Item {
                     }
                 }
 
+                StyledText {
+                    Layout.topMargin: 12
+                    Layout.leftMargin: 12
+                    visible: root.expanded && SpacesService.spaces.length > 0
+                    text: Translation.tr("Spaces")
+                    color: Appearance.colors.colOnSurfaceVariant
+                }
+                Repeater {
+                    model: SpacesService.spaces
+                    delegate: NotesRailItem {
+                        required property var modelData
+                        required property int index
+                        Layout.fillWidth: true
+                        isFirst: index === 0
+                        isLast: index === SpacesService.spaces.length - 1
+                        prevIsCurrent: root.scope === "space:" + SpacesService.spaces[index - 1]?.id
+                        nextIsCurrent: root.scope === "space:" + SpacesService.spaces[index + 1]?.id
+                        expanded: root.expanded
+                        symbol: modelData.icon || "workspaces"
+                        label: modelData.name
+                        count: SpacesService.notesFor(modelData).length
+                        current: root.scope === "space:" + modelData.id
+                        onTriggered: root.scopePicked("space:" + modelData.id)
+                    }
+                }
+
                 // The gap that says "these are a different kind of place", without the
                 // word: the notebooks carry their own icons and names, and a caption over
                 // them was one label more than the rail needed.

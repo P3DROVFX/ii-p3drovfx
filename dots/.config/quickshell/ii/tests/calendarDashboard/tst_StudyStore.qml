@@ -72,6 +72,23 @@ TestCase {
         compare(Store.linksOf(index, { type: "note", id: "none" }).length, 0);
     }
 
+    function test_event_uid_domain_and_occurrence() {
+        compare(Store.parseEventId("uid:ii-123@local"), { uid: "ii-123@local", recurrenceId: "" });
+        compare(Store.parseEventId("uid:a@google.com@2026-12-12T14:00:00"),
+            { uid: "a@google.com", recurrenceId: "2026-12-12T14:00:00" });
+    }
+
+    function test_custom_categories_and_date_view() {
+        for (const view of ["date", "byDate"]) {
+            const data = Store.migrate({ ui: { tasksView: view }, habits: [{ id: "h", category: "Team" }],
+                spaces: [{ id: "s", milestone: { kind: "custom", title: "Launch" } }] });
+            compare(data.ui.tasksView, "date");
+            compare(data.habits[0].category, "Team");
+            compare(data.spaces[0].milestone.title, "Launch");
+            compare(data.spaces[0].milestone.kind, "custom");
+        }
+    }
+
     function test_keys_round_trip() {
         compare(Store.refFromKey("event:uid:abc@2026-12-12T14:00:00"), { type: "event", id: "uid:abc@2026-12-12T14:00:00" });
         compare(Store.edgeKey({ type: "task", id: "a" }, { type: "note", id: "b" }),

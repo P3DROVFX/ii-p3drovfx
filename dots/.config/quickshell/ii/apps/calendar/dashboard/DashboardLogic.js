@@ -332,10 +332,11 @@ function groupTasks(tasks, today, firstDay) {
 
 // ── Focus ───────────────────────────────────────────────────────────────
 
-// Pomodoro cycles for a session: 50 min with 25 + 5 gives 2 × 25. Floor, minimum 1.
+// Reserve breaks between blocks. A shorter slot gets one shortened focus phase.
 function focusPlan(durationMin, focusSec, breakSec) {
     const focusMin = Math.max(1, Math.round(Number(focusSec || 1500) / 60));
     const breakMin = Math.max(0, Math.round(Number(breakSec || 300) / 60));
     const duration = Math.max(0, Number(durationMin) || 0);
-    return { cycles: Math.max(1, Math.floor(duration / focusMin)), focusMin: focusMin, breakMin: breakMin };
+    return { cycles: Math.max(1, Math.floor((duration + breakMin) / (focusMin + breakMin))),
+        focusMin: duration ? Math.min(duration, focusMin) : focusMin, breakMin: breakMin };
 }

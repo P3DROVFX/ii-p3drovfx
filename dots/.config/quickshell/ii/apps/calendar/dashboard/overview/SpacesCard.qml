@@ -9,7 +9,7 @@ import qs.calendar.dashboard
 import qs.calendar.dashboard.components
 import qs.calendar.dashboard.spaces
 
-/** Study spaces side by side, nearest milestone first; scrolls past three. */
+/** Spaces side by side, nearest milestone first; scrolls past three. */
 DashboardCard {
     id: card
 
@@ -17,32 +17,18 @@ DashboardCard {
     readonly property var dash: card.host.dash
     readonly property var spaces: card.dash.spacesByMilestone
 
-    // "2 exams and 1 delivery this month"
     readonly property string monthText: {
         const now = card.dash.now;
-        let exams = 0;
-        let deliveries = 0;
-        for (const space of card.spaces) {
+        const count = card.spaces.filter(space => {
             const at = card.dash.milestoneDate(space);
-            if (!at || at.getMonth() !== now.getMonth() || at.getFullYear() !== now.getFullYear() || at < card.dash.today)
-                continue;
-            if (space.milestone?.kind === "exam")
-                exams++;
-            else if (space.milestone?.kind === "deadline")
-                deliveries++;
-        }
-        if (exams > 0 && deliveries > 0)
-            return Translation.tr("%1 and %2 this month").arg(DashboardFormat.plural(exams, "%1 exam", "%1 exams")).arg(DashboardFormat.plural(deliveries, "%1 delivery", "%1 deliveries"));
-        if (exams > 0)
-            return Translation.tr("%1 this month").arg(DashboardFormat.plural(exams, "%1 exam", "%1 exams"));
-        if (deliveries > 0)
-            return Translation.tr("%1 this month").arg(DashboardFormat.plural(deliveries, "%1 delivery", "%1 deliveries"));
-        return "";
+            return at && at >= card.dash.today && at.getMonth() === now.getMonth() && at.getFullYear() === now.getFullYear();
+        }).length;
+        return count ? DashboardFormat.plural(count, "%1 milestone this month", "%1 milestones this month") : "";
     }
 
     shape: DashboardStyle.shapeSpaces
     icon: "auto_stories"
-    title: Translation.tr("Study spaces")
+    title: Translation.tr("Spaces")
     subtitle: card.spaces.length === 0 ? Translation.tr("No spaces")
         : [DashboardFormat.plural(card.spaces.length, "%1 space", "%1 spaces"), card.monthText].filter(part => part).join(" · ")
     openTooltip: Translation.tr("Open spaces")
@@ -98,8 +84,8 @@ DashboardCard {
         visible: card.spaces.length === 0
         shape: DashboardStyle.shapeSpaces
         symbol: "auto_stories"
-        title: Translation.tr("Create a space for each subject or project")
-        body: Translation.tr("A space gathers the events, tasks, notes, files and emails of one subject, with a countdown to its next milestone.")
+        title: Translation.tr("Create a space for work or personal projects")
+        body: Translation.tr("A space gathers the events, tasks, notes, files and emails of a project, with a countdown to its next milestone.")
         actionLabel: Translation.tr("New space")
         onActionTriggered: card.host.openSheet("space", { mode: "new" })
     }

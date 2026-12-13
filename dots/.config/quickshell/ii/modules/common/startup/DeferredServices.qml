@@ -47,8 +47,7 @@ Scope {
             WaterReminderService.enabled;
         if (Config.options?.calendar?.timetable?.notifications?.enable)
             CalendarNotifier.enabled;
-        if (Config.options?.calendar?.dashboard?.automations ?? true)
-            StudyAutomations.enabled; // Dashboard focus-at-event-start and habit reminders; idles without automations in study.json
+        StudyAutomations.enabled; // Dashboard focus-at-event-start and habit reminders; idles without automations in study.json
         Todo.list; // Touch singleton: monitors due task notifications and done history
         AlarmService.alarms; // Touch singleton: alarms ring, catch up after a suspend and schedule the wake timer
         BedtimeService.enabled; // Bedtime reminders and tracking; idles when off but keeps its IPC

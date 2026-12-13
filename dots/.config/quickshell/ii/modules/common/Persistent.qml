@@ -620,6 +620,7 @@ Singleton {
             // to put back when it ends. Definitions are in Config.
             property JsonObject modes: JsonObject {
                 property string activeId: ""
+                property list<string> calendarModeIds: []
                 property string activeSource: "" // manual | schedule | app | game | …
                 property real activeSince: 0 // Epoch ms; must be real
                 property real activeEndsAt: 0 // Epoch ms, 0 = open-ended

@@ -288,7 +288,7 @@ Singleton {
     }
 
     // Pomodoro
-    function refreshPomodoro() {
+    function refreshPomodoro(skipped = false) {
         // Work <-> break ?
         if (getCurrentTimeInSeconds() >= Persistent.states.timer.pomodoro.start + pomodoroLapDuration) {
             // Reset counts
@@ -300,13 +300,15 @@ Singleton {
             if (root.focusSessionActive && Persistent.states.timer.pomodoro.isBreak) {
                 const session = Object.assign({}, root.focusSession);
                 session.done = (session.done ?? 0) + 1;
-                root.appendFocusSession(session);
+                root.appendFocusSession(session, skipped ? "skipped" : "completed");
                 if (session.done >= session.cycles) {
-                    if (Config.options.time.pomodoro.notify ?? true)
+                    if (!skipped && (Config.options.time.pomodoro.notify ?? true))
                         Quickshell.execDetached(["notify-send", "Pomodoro", Translation.tr("%1 · focus done").arg(session.label), "-a", "Shell", "--hint=boolean:suppress-sound:true"]);
-                    SoundService.playEvent("pomodoro", "alarm-clock-elapsed");
-                    root.recordPomodoroFocusDone();
-                    root.resetPomodoro();
+                    if (!skipped) {
+                        SoundService.playEvent("pomodoro", "alarm-clock-elapsed");
+                        root.recordPomodoroFocusDone();
+                    }
+                    root.resetPomodoro(true);
                     return;
                 }
                 Persistent.states.timer.pomodoro.session = session;
@@ -338,9 +340,9 @@ Singleton {
             };
 
             if (!pomodoroBreak) {
-                Persistent.states.timer.pomodoro.cycle = (Persistent.states.timer.pomodoro.cycle + 1) % root.cyclesBeforeLongBreak;
+                Persistent.states.timer.pomodoro.cycle = (Persistent.states.timer.pomodoro.cycle + 1) % (root.focusSessionActive ? root.focusSession.cycles : root.cyclesBeforeLongBreak);
             }
-            if (Persistent.states.timer.pomodoro.isBreak)
+            if (!skipped && Persistent.states.timer.pomodoro.isBreak)
                 root.recordPomodoroFocusDone();
         }
 
@@ -395,10 +397,12 @@ Singleton {
     // One finished focus phase → study.json › focusSessions. Read-modify-write
     // in a separate process with an atomic rename, so the calendar app's own
     // writes are never clobbered by a stale copy held here.
-    function appendFocusSession(session) {
+    function appendFocusSession(session, status) {
         const entry = {
             at: new Date().toISOString(),
-            minutes: Math.round(session.focus / 60),
+            minutes: status === "completed" ? Math.round(session.focus / 60) : 0,
+            status,
+            planned: Math.round(session.focus / 60),
             label: session.label,
             link: session.link ?? null
         };
@@ -412,7 +416,9 @@ Singleton {
             Directories.studyPath, JSON.stringify(entry)]);
     }
 
-    function resetPomodoro() {
+    function resetPomodoro(finished = false) {
+        if (!finished && root.focusSessionActive && !root.pomodoroBreak)
+            root.appendFocusSession(root.focusSession, "interrupted");
         Persistent.states.timer.pomodoro.session = null;
         Persistent.states.timer.pomodoro.running = false;
         Persistent.states.timer.pomodoro.isBreak = false;
@@ -424,7 +430,7 @@ Singleton {
     /** Ends the current phase now: focus goes to its break, a break back to focus. */
     function skipPomodoroPhase() {
         Persistent.states.timer.pomodoro.start = getCurrentTimeInSeconds() - pomodoroLapDuration;
-        refreshPomodoro();
+        refreshPomodoro(true);
         if (!pomodoroRunning)
             pomodoroSecondsLeft = pomodoroLapDuration;
     }

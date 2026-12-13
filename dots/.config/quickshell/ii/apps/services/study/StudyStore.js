@@ -36,6 +36,7 @@ function defaults() {
         // Display names for items the app cannot resolve offline (emails):
         // "type:id" → label.
         labels: {},
+        eventSettings: {},
         focusSessions: []
     };
 }
@@ -160,7 +161,7 @@ function normalizeSpace(space) {
     if (!isObject(space) || !space.id)
         return null;
     const milestone = isObject(space.milestone) ? space.milestone : {};
-    const kinds = ["exam", "seminar", "deadline", "none"];
+    const kinds = ["exam", "seminar", "deadline", "custom", "none"];
     return Object.assign({}, space, {
         id: String(space.id),
         name: String(space.name ?? ""),
@@ -210,7 +211,7 @@ function normalizeHabit(habit) {
         id: String(habit.id),
         name: String(habit.name ?? ""),
         icon: String(habit.icon || "local_fire_department"),
-        category: ["study", "health", "other"].indexOf(habit.category) >= 0 ? habit.category : "other",
+        category: String(habit.category ?? "").trim() || "other",
         schedule: {
             byDay: asList(schedule.byDay).filter(code => codes.indexOf(code) >= 0),
             time: /^\d{2}:\d{2}$/.test(String(schedule.time ?? "")) ? String(schedule.time) : null,
@@ -239,7 +240,9 @@ function migrate(input) {
     const out = base;
     if (isObject(input.ui))
         out.ui = Object.assign({}, base.ui, input.ui);
-    if (["list", "board", "byDate"].indexOf(out.ui.tasksView) < 0)
+    if (out.ui.tasksView === "byDate")
+        out.ui.tasksView = "date";
+    if (["list", "board", "date"].indexOf(out.ui.tasksView) < 0)
         out.ui.tasksView = "board";
     out.boards = asList(input.boards).map(normalizeBoard).filter(Boolean);
     if (isObject(input.taskMeta)) {
@@ -251,6 +254,11 @@ function migrate(input) {
     }
     out.spaces = asList(input.spaces).map(normalizeSpace).filter(Boolean);
     out.habits = asList(input.habits).map(normalizeHabit).filter(Boolean);
+    if (isObject(input.eventSettings)) {
+        for (const key in input.eventSettings)
+            if (key.startsWith("uid:") && isObject(input.eventSettings[key]))
+                out.eventSettings[key] = input.eventSettings[key];
+    }
     out.links = dedupeLinks(input.links);
     out.labels = {};
     if (isObject(input.labels)) {
@@ -260,10 +268,12 @@ function migrate(input) {
         }
     }
     out.focusSessions = asList(input.focusSessions)
-        .filter(session => isObject(session) && session.at && Number(session.minutes) > 0)
+        .filter(session => isObject(session) && session.at && (Number(session.minutes) > 0 || ["skipped", "interrupted"].includes(session.status)))
         .map(session => ({
             at: String(session.at),
-            minutes: Number(session.minutes),
+            minutes: Number(session.minutes) || 0,
+            status: session.status || "completed",
+            planned: Number(session.planned ?? session.minutes) || 0,
             label: String(session.label ?? ""),
             link: normalizeRef(session.link)
         }));
@@ -281,4 +291,14 @@ function parse(text) {
     } catch (error) {
         return { data: defaults(), corrupt: true };
     }
+}
+
+// An iCalendar UID often contains @domain. Only a date suffix denotes an occurrence.
+function parseEventId(id) {
+    const text = String(id ?? "");
+    if (!text.startsWith("uid:"))
+        return null;
+    const body = text.slice(4);
+    const at = body.search(/@\d{4}-?\d{2}-?\d{2}(?:T.*)?$/);
+    return at < 0 ? { uid: body, recurrenceId: "" } : { uid: body.slice(0, at), recurrenceId: body.slice(at + 1) };
 }
