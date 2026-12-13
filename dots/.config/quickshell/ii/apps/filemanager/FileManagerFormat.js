@@ -313,3 +313,21 @@ function groupStorageDrives(roots, includeDevices) {
     }
     return out;
 }
+
+// A plain JS array from any list value. Lists of strings kept in a `var` (a group's
+// order/hiddenRows/pins, a root's subvolumes) can reach QML as a QStringList-style
+// sequence wrapper depending on the Qt version: `Array.isArray` is false for it, so
+// checking with it silently drops the data (hidden rows never hid, issue #203).
+function asList(v) {
+    if (v === undefined || v === null || typeof v === "string")
+        return [];
+    if (Array.isArray(v))
+        return v;
+    var n = Number(v.length);
+    if (!(n >= 0))
+        return [];
+    var out = [];
+    for (var i = 0; i < n; i++)
+        out.push(v[i]);
+    return out;
+}

@@ -36,7 +36,8 @@ Item {
     readonly property bool dragHasFolders: !!(root.store?.dragActive && (root.store?.dragFolderPaths?.length ?? 0) > 0)
 
     function indexOfKey(rows, key: string): int {
-        if (!key || !Array.isArray(rows))
+        rows = Fmt.asList(rows);
+        if (!key)
             return -1;
         for (let i = 0; i < rows.length; i++) {
             if (String(rows[i]?.key ?? "") === key)
@@ -402,7 +403,7 @@ Item {
             const isMounted = r.mounted !== false && String(r.mount ?? "").length > 0;
             const ratio = isMounted && r.total > 0 ? (r.used / r.total) : -1;
             const key = isMounted ? String(r.mount) : String(r.id ?? r.device ?? "");
-            const subs = Array.isArray(r.subvolumes) ? r.subvolumes.filter(sv => String(sv?.mount ?? "").length > 0) : [];
+            const subs = Fmt.asList(r.subvolumes).filter(sv => String(sv?.mount ?? "").length > 0);
             const hasSubs = subs.length > 1;
             const open = hasSubs && isOpen(key);
             out.push({
@@ -679,7 +680,7 @@ Item {
         for (let i = 0; i < base.length; i++)
             existingKeys[String(base[i].key ?? "")] = true;
 
-        const pins = Array.isArray(group.pins) ? group.pins : [];
+        const pins = Fmt.asList(group.pins);
         const iconsMap = root.store?.folderIcons ?? {};
         for (let i = 0; i < pins.length; i++) {
             const p = String(pins[i] ?? "");
@@ -706,9 +707,9 @@ Item {
         // Order and hide among siblings: a row with `parentKey` stays under its parent,
         // follows the saved order relative to its siblings only, and disappears with a
         // hidden or folded parent. Flat groups are the single-level case of this.
-        // Not Array.isArray: in a delegate this is a QML list, which fails that test.
-        const order = group.order ?? [];
-        const hiddenRows = Array.isArray(group.hiddenRows) ? group.hiddenRows : [];
+        // Fmt.asList, not Array.isArray: these can be QML sequence wrappers (see asList).
+        const order = Fmt.asList(group.order).map(k => String(k));
+        const hiddenRows = Fmt.asList(group.hiddenRows).map(k => String(k));
         const present = {};
         for (let i = 0; i < base.length; i++)
             present[String(base[i].key ?? "")] = true;

@@ -6,6 +6,7 @@ import Quickshell.Io
 import qs.services
 import qs.modules.common
 import qs.modules.common.functions
+import "FileManagerFormat.js" as Fmt
 
 /**
  * Central state & persistence for the standalone File Manager app.
@@ -1765,9 +1766,9 @@ QtObject {
                 title: String(g.title || (defMap[id] ? defMap[id].title : "Group")),
                 hidden: !!g.hidden,
                 custom: !!g.custom,
-                order: Array.isArray(g.order) ? g.order.slice() : [],
-                hiddenRows: Array.isArray(g.hiddenRows) ? g.hiddenRows.slice() : [],
-                pins: Array.isArray(g.pins) ? g.pins.slice() : []
+                order: Fmt.asList(g.order).map(k => String(k)),
+                hiddenRows: Fmt.asList(g.hiddenRows).map(k => String(k)),
+                pins: Fmt.asList(g.pins).map(p => String(p))
             });
         }
         // Ensure any newly introduced built-in groups exist
@@ -1858,7 +1859,8 @@ QtObject {
     }
 
     function setSideGroupOrder(orderedIds): void {
-        if (!Array.isArray(orderedIds) || orderedIds.length === 0)
+        orderedIds = Fmt.asList(orderedIds);
+        if (orderedIds.length === 0)
             return;
         const cur = (store.sidebarGroups ?? []).slice();
         const byId = {};
@@ -1909,7 +1911,7 @@ QtObject {
             const g = list[i];
             if (g.id !== groupId)
                 continue;
-            const hr = (g.hiddenRows ?? []).slice();
+            const hr = Fmt.asList(g.hiddenRows).map(k => String(k));
             const idx = hr.indexOf(rowKey);
             if (idx >= 0)
                 hr.splice(idx, 1);
@@ -1952,7 +1954,7 @@ QtObject {
             const g = list[i];
             if (g.id !== targetId)
                 continue;
-            const pins = (g.pins ?? []).slice();
+            const pins = Fmt.asList(g.pins).map(p => String(p));
             if (pins.indexOf(clean) < 0) {
                 pins.push(clean);
                 store.patchSideGroup(targetId, { pins: pins });
@@ -1972,7 +1974,7 @@ QtObject {
             const g = list[i];
             if (g.id !== targetId)
                 continue;
-            const pins = (g.pins ?? []).filter(p => store.normalizePath(p) !== clean);
+            const pins = Fmt.asList(g.pins).filter(p => store.normalizePath(p) !== clean);
             store.patchSideGroup(targetId, { pins: pins });
             break;
         }
