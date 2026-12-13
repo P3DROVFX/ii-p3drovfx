@@ -54,6 +54,13 @@ Singleton {
 
     property string calendarView: ""
     property int calendarSlotHeight: 96
+    // Keep shell defaults until the standalone app overrides each option.
+    property var calendarMonth: ({})
+    function updateCalendarMonth(changes): void {
+        root.calendarMonth = Object.assign({}, root.calendarMonth, changes);
+        root.saveCalendarPreferences();
+    }
+
     // "calendar" | "dashboard": the calendar app's section (Calendar or Dashboard).
     property string calendarSection: ""
     property bool calendarPreferencesActive: false
@@ -63,6 +70,7 @@ Singleton {
         try {
             const preferences = JSON.parse(calendarPreferences.text());
             root.calendarView = String(preferences.view ?? "");
+            root.calendarMonth = preferences.month ?? {};
             const height = Number(preferences.slotHeight);
             if ([64, 80, 96, 120, 144, 168, 192].includes(height))
                 root.calendarSlotHeight = height;
@@ -77,6 +85,7 @@ Singleton {
         calendarPreferences.setText(JSON.stringify({
             view: root.calendarView,
             slotHeight: root.calendarSlotHeight,
+            month: root.calendarMonth,
             section: root.calendarSection || "calendar"
         }));
     }

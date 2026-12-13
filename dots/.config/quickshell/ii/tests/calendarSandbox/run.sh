@@ -121,6 +121,8 @@ PY
 import json
 import sys
 from pathlib import Path
-assert json.loads(Path(sys.argv[1]).read_text())["view"] == "month"
+preferences = json.loads(Path(sys.argv[1]).read_text())
+assert preferences["view"] == "month"
+assert preferences["month"]["density"] == "comfortable"
 PYTEST
 done

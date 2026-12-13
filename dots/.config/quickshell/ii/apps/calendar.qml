@@ -523,14 +523,6 @@ ApplicationWindow {
         }
         Keys.onReleased: event => root.releaseKey(event)
 
-        Rectangle {
-            anchors.fill: parent
-            color: "transparent"
-            radius: Appearance.rounding.windowRounding
-            border.width: 1
-            border.color: Appearance.colors.colOutlineVariant
-        }
-
         Item {
             id: calendarSection
             anchors.fill: parent
@@ -763,7 +755,6 @@ ApplicationWindow {
                         onLoaded: root.handleViewLoaded()
                         sourceComponent: MonthView {
                             incubateAsync: false
-                            showUpcoming: Persistent.states.cheatsheet.timetableShowUpcoming
                             sportsEnabled: root.sportsReady
                             showShortcutHints: root.hintsVisible
                         }

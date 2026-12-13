@@ -2,16 +2,9 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import qs.services
-import qs.modules.common
 import qs.modules.common.widgets
-import qs.calendar.dashboard
 
-/**
- * Calendar | Dashboard: two connected buttons in the centre of the top bar.
- * Outer corners full, inner 6; the selected one is primary. The ButtonGroup
- * gives the M3 press bounce. Only colours move when the section changes.
- */
-ButtonGroup {
+Toolbar {
     id: root
 
     property string section: "calendar"
@@ -19,97 +12,37 @@ ButtonGroup {
     property bool showShortcutHints: false
     signal sectionRequested(string section)
 
-    readonly property var tabs: [
-        { id: "calendar", icon: "calendar_month", label: Translation.tr("Calendar"), shortcut: "Ctrl 1" },
-        { id: "dashboard", icon: "space_dashboard", label: Translation.tr("Dashboard"), shortcut: "Ctrl 2" }
-    ]
-
-    spacing: 3
+    enableShadow: false
     Accessible.role: Accessible.PageTabList
 
-    Repeater {
-        model: root.tabs
-
-        GroupButton {
-            id: tab
-            required property var modelData
+    ToolbarTabBar {
+        id: tabs
+        requestOnly: true
+        showShortcutHints: root.showShortcutHints
+        currentIndex: root.section === "dashboard" ? 1 : 0
+        tabButtonList: [
+            { icon: "calendar_month", name: Translation.tr("Calendar") },
+            { icon: "space_dashboard", name: Translation.tr("Dashboard") }
+        ]
+        delegate: ToolbarTabButton {
             required property int index
-            readonly property bool selected: root.section === tab.modelData.id
-            readonly property real outer: DashboardStyle.controlHeight / 2
-
-            toggled: tab.selected
-            implicitHeight: DashboardStyle.controlHeight
-            baseHeight: DashboardStyle.controlHeight
-            baseWidth: root.compact ? DashboardStyle.controlHeight + 12 : content.implicitWidth + 40
-            enableImplicitHeightAnimation: false
-            leftRadius: tab.index === 0 ? tab.outer : DashboardStyle.radiusGroupInner
-            rightRadius: tab.index === 0 ? DashboardStyle.radiusGroupInner : tab.outer
-            colBackground: DashboardStyle.sc
-            colBackgroundHover: DashboardStyle.scHover
-            colBackgroundActive: DashboardStyle.scActive
-            colBackgroundToggled: DashboardStyle.p
-            colBackgroundToggledHover: DashboardStyle.pHover
-            colBackgroundToggledActive: DashboardStyle.pActive
+            required property var modelData
+            current: index === tabs.currentIndex
+            materialSymbol: modelData.icon
+            text: root.compact ? "" : modelData.name
+            shortcutIndex: index + 1
+            showShortcut: tabs.showShortcutHints
             Accessible.role: Accessible.PageTab
-            Accessible.name: tab.modelData.label
+            Accessible.name: modelData.name
             Accessible.checkable: true
-            Accessible.checked: tab.selected
-            onClicked: root.sectionRequested(tab.modelData.id)
-
-            // The content lays itself out over the whole control (Button pads 8 px by default).
-            padding: 0
-            contentItem: Item {
-                implicitWidth: content.implicitWidth
-                implicitHeight: 20
-
-                Row {
-                    id: content
-                    anchors.centerIn: parent
-                    anchors.horizontalCenterOffset: root.compact ? 0 : -2
-                    spacing: 8
-                    opacity: hint.visible ? 0 : 1
-
-                    MaterialSymbol {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: tab.modelData.icon
-                        iconSize: 20
-                        fill: tab.selected ? 1 : 0
-                        color: tab.selected ? DashboardStyle.onp : DashboardStyle.onsc
-                        Behavior on color {
-                            animation: DashboardStyle.motionFast.colorAnimation.createObject(this)
-                        }
-                    }
-
-                    DText {
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: !root.compact
-                        text: tab.modelData.label
-                        size: DashboardStyle.bodySize
-                        weight: DashboardStyle.weightSemi
-                        elide: Text.ElideNone
-                        color: tab.selected ? DashboardStyle.onp : DashboardStyle.onsc
-                        Behavior on color {
-                            animation: DashboardStyle.motionFast.colorAnimation.createObject(this)
-                        }
-                    }
-                }
-
-                DText {
-                    id: hint
-                    anchors.centerIn: parent
-                    visible: root.showShortcutHints
-                    text: tab.modelData.shortcut
-                    size: DashboardStyle.metaSize
-                    weight: DashboardStyle.weightBold
-                    elide: Text.ElideNone
-                    color: tab.selected ? DashboardStyle.onp : DashboardStyle.onsc
-                }
-            }
+            Accessible.checked: current
+            onClicked: tabs.setCurrentIndex(index)
 
             StyledToolTip {
-                extraVisibleCondition: tab.hovered && root.compact
-                text: tab.modelData.label + " (" + tab.modelData.shortcut + ")"
+                extraVisibleCondition: parent.hovered && root.compact
+                text: parent.modelData.name + " (Ctrl+" + parent.shortcutIndex + ")"
             }
         }
+        onIndexSelected: index => root.sectionRequested(index === 1 ? "dashboard" : "calendar")
     }
 }

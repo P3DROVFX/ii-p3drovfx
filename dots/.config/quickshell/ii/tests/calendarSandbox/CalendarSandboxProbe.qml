@@ -264,13 +264,55 @@ Item {
                         && Math.abs(week.width - month.width) < 1
                         && Math.abs(week.y + week.height - origin.y - month.height) < 1,
                         "The weekly table and month page insets do not match");
-                    console.info("CALENDAR SANDBOX PASS · banner, matching header corners and week/month insets, rail alignment, card spacing and contrast, compact and all-day headers, tonal draft, move, both resize edges, grouped menu deletion, three-day and month");
+                    probe.go(13);
+                    break;
+                }
+                case 13:
+                case 14:
+                case 15: {
+                    const month = probe.calendarWindow.activeViewItem;
+                    const cell = probe.find(month, item => item.compactChips !== undefined);
+                    probe.expect(cell, "No month cell to verify density");
+                    const icon = ["density_large", "density_medium", "scatter_plot"][probe.phase - 13];
+                    const mode = ["comfortable", "compact", "dots"][probe.phase - 13];
+                    const tab = probe.find(month, item => item.materialSymbol === icon);
+                    probe.expect(tab && tab.visible, "Missing density tab " + mode);
+                    pointer.mouseClick(tab, tab.width / 2, tab.height / 2, Qt.LeftButton, Qt.NoModifier, 0);
+                    probe.expect(month.densityMode === mode && cell.densityMode === mode, "Density click failed for " + mode);
+                    probe.go(probe.phase + 1);
+                    break;
+                }
+                case 16: {
+                    const month = probe.calendarWindow.activeViewItem;
+                    const recurring = month.collapseRecurring;
+                    const upcoming = month.showUpcoming;
+                    for (const key of [Qt.Key_C, Qt.Key_R, Qt.Key_U])
+                        probe.calendarWindow.handleKey({ key, modifiers: Qt.ControlModifier, isAutoRepeat: false });
+                    probe.calendarWindow.releaseKey({ key: Qt.Key_Control, modifiers: Qt.NoModifier });
+                    probe.expect(month.densityMode === "comfortable" && month.collapseRecurring !== recurring
+                        && month.showUpcoming !== upcoming, "Month shortcuts did not update the view");
+                    probe.go(17);
+                    break;
+                }
+                case 17:
+                case 18: {
+                    const target = probe.phase === 17 ? "dashboard" : "calendar";
+                    const icon = target === "dashboard" ? "space_dashboard" : "calendar_month";
+                    const tabs = probe.find(probe.calendarWindow.contentItem, item => typeof item.sectionRequested === "function");
+                    const tab = probe.find(tabs, item => item.materialSymbol === icon);
+                    pointer.mouseClick(tab, tab.width / 2, tab.height / 2, Qt.LeftButton, Qt.NoModifier, 0);
+                    probe.expect(probe.calendarWindow.section === target && tab.current, "Section switch failed for " + target);
+                    probe.go(probe.phase + 1);
+                    break;
+                }
+                case 19: {
+                    console.info("CALENDAR SANDBOX PASS · banner, matching header corners and week/month insets, rail alignment, card spacing and contrast, compact and all-day headers, tonal draft, move, both resize edges, grouped menu deletion, three-day, month density, shortcuts and section tabs");
                     Qt.quit();
                     break;
                 }
                 }
             } catch (error) {
-                console.error("CALENDAR SANDBOX FAIL · " + error.message);
+                console.error("CALENDAR SANDBOX FAIL · " + error.message + " at phase " + probe.phase + " " + error.stack);
                 Qt.quit();
             }
         }

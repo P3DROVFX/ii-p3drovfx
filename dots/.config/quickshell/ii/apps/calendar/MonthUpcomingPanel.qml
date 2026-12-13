@@ -51,15 +51,19 @@ Item {
         }
     }
 
+    readonly property var collapsedGroups: Persistent.calendarMonth.collapsedGroups
+        ?? Persistent.states.cheatsheet.timetableCollapsedUpcomingGroups ?? []
+
     function isGroupCollapsed(key) {
-        return (Persistent.states.cheatsheet.timetableCollapsedUpcomingGroups ?? []).includes(key);
+        return root.collapsedGroups.includes(key);
     }
 
     function toggleGroup(key) {
-        const collapsed = Array.from(Persistent.states.cheatsheet.timetableCollapsedUpcomingGroups ?? []);
-        Persistent.states.cheatsheet.timetableCollapsedUpcomingGroups = collapsed.includes(key)
-            ? collapsed.filter(item => item !== key)
-            : collapsed.concat([key]);
+        Persistent.updateCalendarMonth({
+            collapsedGroups: root.isGroupCollapsed(key)
+                ? root.collapsedGroups.filter(item => item !== key)
+                : root.collapsedGroups.concat([key])
+        });
     }
 
     readonly property var groups: {
@@ -155,7 +159,6 @@ Item {
 
     readonly property var rows: {
         const out = [];
-        const collapsedGroups = Persistent.states.cheatsheet.timetableCollapsedUpcomingGroups ?? [];
         for (const group of root.groups) {
             out.push({
                 rowType: "group",
@@ -163,9 +166,9 @@ Item {
                 groupKey: group.key,
                 label: group.label,
                 count: group.items.length,
-                collapsed: collapsedGroups.includes(group.key)
+                collapsed: root.isGroupCollapsed(group.key)
             });
-            if (!collapsedGroups.includes(group.key))
+            if (!root.isGroupCollapsed(group.key))
                 out.push(...group.items);
         }
         return out;
