@@ -4,6 +4,7 @@ import qs.modules.common
 import qs.modules.common.functions
 import QtQuick
 import Quickshell
+import Quickshell.Io
 
 /**
  * - Eases fuzzy searching for applications by name
@@ -15,6 +16,35 @@ Singleton {
     property bool sloppySearch: Config.options?.search.sloppy ?? false
     property bool frecencySearch: Config.options?.search.frecency ?? false
     property real scoreThreshold: 0.2
+
+    /**
+     * Search diagnostics. One-shot warnings (list ready, list still empty on a
+     * query, first paint never arriving) are always on; the per-query trace is
+     * enabled with II_SEARCH_DEBUG=1 or `qs -c ii ipc call appSearch debug true`.
+     * console.warn because the qs log drops debug-level lines.
+     */
+    property bool debugSearch: Quickshell.env("II_SEARCH_DEBUG") === "1"
+
+    function _panelState(): string {
+        return `afterFirstPaint=${PanelSchedule.afterFirstPaint} firstBarPainted=${PanelSchedule.firstBarPainted}`
+            + ` bootSettled=${PanelSchedule.bootSettled} idle=${PanelSchedule.idle} hold=${PanelSchedule.hold}`
+            + ` waiting=${PanelSchedule.waiting.length} incubating=${PanelSchedule.incubatingCount}`
+            + ` frameOwner=${PanelSchedule.frameOwner?.startupSurface ?? "none"} configReady=${Config.ready}`;
+    }
+
+    function _trace(message) {
+        if (root.debugSearch)
+            console.warn("[AppSearch]", message);
+    }
+
+    /**
+     * Set the first time anything searches before the first paint. The list is
+     * held back until then only to keep boot cheap; a search that arrives
+     * earlier — or a session where the first paint never registers — must not
+     * find an empty application list.
+     */
+    property bool _loadRequested: false
+    property bool _warnedEmptyList: false
     property var substitutions: ({
             "code-url-handler": "visual-studio-code",
             "Code": "visual-studio-code",
@@ -49,7 +79,7 @@ Singleton {
     // Deduped through a Set rather than findIndex per entry: this rebuilds on every
     // desktop entry rescan, and the quadratic version made each rescan a visible hitch.
     readonly property list<DesktopEntry> list: {
-        if (!PanelSchedule.afterFirstPaint)
+        if (!PanelSchedule.afterFirstPaint && !root._loadRequested)
             return [];
         const seen = new Set();
         const arr = [];
@@ -70,6 +100,52 @@ Singleton {
         return arr;
     }
 
+    onListChanged: {
+        root._preppedIconsCache = null;
+        if (list.length > 0) {
+            if (root._warnedEmptyList || !root._listReadyLogged)
+                console.warn("[AppSearch] application list ready:", list.length, "entries;",
+                    root._loadRequested && !PanelSchedule.afterFirstPaint ? "loaded early by a search;" : "", root._panelState());
+            root._listReadyLogged = true;
+            root._warnedEmptyList = false;
+        }
+    }
+    property bool _listReadyLogged: false
+
+    /// Makes sure the application list exists before a query reads it.
+    function _ensureList() {
+        if (root.list.length > 0 || root._loadRequested)
+            return;
+        if (!PanelSchedule.afterFirstPaint) {
+            console.warn("[AppSearch] search used before first paint; loading the application list now.", root._panelState());
+            root._loadRequested = true;
+        }
+    }
+
+    Timer {
+        // Watchdog: the list waits for the first paint, so report a boot that never gets there.
+        interval: 15000
+        running: Config.ready && !PanelSchedule.afterFirstPaint
+        onTriggered: console.warn("[AppSearch] first paint still not registered 15 s after config load;",
+            "application list loads on first search.", root._panelState())
+    }
+
+    IpcHandler {
+        target: "appSearch"
+        function debug(enable: bool): void {
+            root.debugSearch = enable;
+            console.warn("[AppSearch] per-query trace", enable ? "enabled" : "disabled");
+        }
+        function status(): string {
+            return `list=${root.list.length} desktopEntries=${DesktopEntries.applications.values.length}`
+                + ` loadRequested=${root._loadRequested} frecency=${root.frecencySearch} sloppy=${root.sloppySearch}`
+                + ` fuzzyThreshold=${root.fuzzyThreshold} relativeCutoff=${root.fuzzyRelativeCutoff} ${root._panelState()}`;
+        }
+        function query(q: string): string {
+            return JSON.stringify(root.fuzzyQuery(q).slice(0, 10).map(e => `${e.name} (${e.id})`));
+        }
+    }
+
     readonly property var preppedNames: list.map(a => ({
                 name: Fuzzy.prepare(`${a.name} `),
                 entry: a
@@ -85,8 +161,6 @@ Singleton {
         }
         return root._preppedIconsCache;
     }
-
-    onListChanged: root._preppedIconsCache = null
 
     function purgeCaches() {
         root._iconExistsCache = ({});
@@ -111,11 +185,15 @@ Singleton {
         }
 
         // Use Fuzzy.go to get matches with scores
-        const fuzzyResults = root.trimFuzzyResults(Fuzzy.go(search, preppedNames, {
+        const rawFuzzy = Fuzzy.go(search, preppedNames, {
             all: false,
             threshold: root.fuzzyThreshold,
             key: "name"
-        }));
+        });
+        const fuzzyResults = root.trimFuzzyResults(rawFuzzy);
+        if (root.debugSearch)
+            root._trace(`frecency query=${JSON.stringify(search)} raw=${rawFuzzy.length} kept=${fuzzyResults.length}`
+                + ` best=${rawFuzzy.length > 0 ? rawFuzzy[0].score.toFixed(3) : "-"}`);
 
         if (fuzzyResults.length === 0)
             return [];
@@ -190,6 +268,20 @@ Singleton {
     }
 
     function fuzzyQuery(search) { // Idk why list<DesktopEntry> doesn't work
+        root._ensureList();
+        if (search !== "" && root.list.length === 0 && !root._warnedEmptyList) {
+            root._warnedEmptyList = true;
+            console.warn("[AppSearch] query", JSON.stringify(search), "ran against an EMPTY application list;",
+                "desktopEntries=" + DesktopEntries.applications.values.length, root._panelState());
+        }
+        const results = root._fuzzyQueryImpl(search);
+        if (root.debugSearch && search !== "")
+            root._trace(`query=${JSON.stringify(search)} mode=${root.frecencySearch ? "frecency" : root.sloppySearch ? "sloppy" : "fuzzy"}`
+                + ` list=${root.list.length} hits=${results.length} top=${JSON.stringify(results.slice(0, 5).map(e => e.name))}`);
+        return results;
+    }
+
+    function _fuzzyQueryImpl(search) {
         if (search === "") {
             if (root.frecencySearch) {
                 return frecencyQuery(search);
