@@ -302,17 +302,9 @@ def _detect_ii_plate_shape() -> str:
 
 
 def _build_ii_icon_pack_svg(recolor, palette, mono_svg_recolored: str, plate_d: str) -> str:
-    plate_hex = _hex(_rgb(palette, recolor.ToneMap.PLATE_TONE, 0.85))
-    dyn_sample_dir = Path.home() / ".local" / "share" / "icons" / "DynamicTheme" / "apps" / "scalable"
-    if dyn_sample_dir.exists():
-        for cand in ("firefox.svg", "kitty.svg", "code.svg", "org.gnome.Nautilus.svg", "dolphin.svg"):
-            p = dyn_sample_dir / cand
-            if p.exists():
-                txt = p.read_text(encoding="utf-8", errors="ignore")
-                m = re.search(r'<path[^>]*class="ii-plate"[^>]*fill="(#[0-9a-fA-F]{6})"', txt)
-                if m:
-                    plate_hex = m.group(1)
-                    break
+    # Compute directly from the live palette with ToneMap's exact plate mix (weight 0.8)
+    # so we never sample a stale DynamicTheme while recolor_icons.py is still staging.
+    plate_hex = _hex(_rgb(palette, recolor.ToneMap.PLATE_TONE, 0.8))
     inner = mono_svg_recolored
     s = inner.find(">", inner.find("<svg"))
     e = inner.rfind("</svg>")
@@ -345,7 +337,8 @@ def _sync_system_icons(recolor, app_id: str, tonal_svg: str, combined_svg: str):
     icon_theme = str(cfg.get("appearance", {}).get("iconTheme", ""))
     if icon_theme != "ii-icon-pack":
         return
-    dyn_root = Path.home() / ".local" / "share" / "icons" / "DynamicTheme"
+    dyn_override = os.environ.get("II_DYNAMIC_THEME_DIR", "").strip()
+    dyn_root = Path(dyn_override) if dyn_override else (Path.home() / ".local" / "share" / "icons" / "DynamicTheme")
     for rel in ("apps/scalable", "scalable/apps"):
         dyn_apps = dyn_root / rel
         if dyn_apps.exists():
@@ -371,7 +364,7 @@ def generate(apps: list[str], use_default: bool, force: bool = False, update_ass
         return
 
     fp_data = {
-        "v": 1,
+        "v": 2,
         "default": use_default,
         "keys": palette.fingerprint(),
         "t": shades["t_mid"],
@@ -396,6 +389,7 @@ def generate(apps: list[str], use_default: bool, force: bool = False, update_ass
             pass
 
     glyph_hex = _hex(_rgb(palette, recolor.ToneMap.GLYPH_TONE, 1.0))
+    plate_glyph_hex = _hex(_rgb(palette, min(94.0, recolor.ToneMap.PLATE_TONE + 62.0), 1.0))
     GENERATED_DIR.mkdir(parents=True, exist_ok=True)
     results = {}
 
@@ -416,13 +410,15 @@ def generate(apps: list[str], use_default: bool, force: bool = False, update_ass
         source_mono = ASSETS_ICONS_DIR / f"ii-{app_id}-symbolic.svg"
         iipack_svg = tonal_svg
         if source_mono.exists():
-            mono_recolored = _recolor_mono_svg(source_mono.read_text(encoding="utf-8"), glyph_hex)
+            mono_src = source_mono.read_text(encoding="utf-8")
+            mono_recolored = _recolor_mono_svg(mono_src, glyph_hex)
             _atomic_write(out_mono_svg, mono_recolored)
             tmp_mpng = out_mono_png.with_suffix(".tmp.png")
             rasterize_svg(out_mono_svg, tmp_mpng, size=256)
             os.replace(tmp_mpng, out_mono_png)
 
-            iipack_svg = _build_ii_icon_pack_svg(recolor, palette, mono_recolored, plate_d)
+            plate_mono_recolored = _recolor_mono_svg(mono_src, plate_glyph_hex)
+            iipack_svg = _build_ii_icon_pack_svg(recolor, palette, plate_mono_recolored, plate_d)
             _atomic_write(out_iipack_svg, iipack_svg)
             tmp_ippng = out_iipack_png.with_suffix(".tmp.png")
             rasterize_svg(out_iipack_svg, tmp_ippng, size=256)

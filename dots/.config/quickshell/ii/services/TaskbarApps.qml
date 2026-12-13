@@ -260,6 +260,25 @@ Singleton {
         }
     }
 
+    // Shell app branding PNGs (File Manager, Gallery, Notes, Email, Calendar) can also be
+    // regenerated independently of DynamicTheme (e.g. switchwall.sh or Settings). Watch their
+    // metadata files so DockIcon reloads them without waiting for a shell restart.
+    FileView {
+        path: FileUtils.trimFileProtocol(Directories.state) + "/user/generated/apps/filemanager-branding.json"
+        watchChanges: true
+        onFileChanged: iconRedrawTimer.restart()
+    }
+    FileView {
+        path: FileUtils.trimFileProtocol(Directories.state) + "/user/generated/apps/shell-apps-branding.json"
+        watchChanges: true
+        onFileChanged: iconRedrawTimer.restart()
+    }
+    FileView {
+        path: FileUtils.trimFileProtocol(Directories.state) + "/user/generated/apps/gallery-branding.json"
+        watchChanges: true
+        onFileChanged: iconRedrawTimer.restart()
+    }
+
     // Any other tool that rewrites an icon theme in place - a wallpaper-driven folder tint for
     // a theme that is not DynamicTheme, say - keeps the theme's name, so nothing above fires.
     // KIconLoader's iconChanged signal is the desktop-wide "icons changed" announcement: the

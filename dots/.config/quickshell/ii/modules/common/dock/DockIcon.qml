@@ -167,7 +167,10 @@ Item {
         source: root.hasShellCustomLogo
             ? (root.shellCustomLogo.length > 0 ? root.shellCustomLogo : root.shellCustomLogoFallback)
             : ""
-        sourceSize: Qt.size(Math.max(64, Math.ceil(width * root.renderScale)), Math.max(64, Math.ceil(height * root.renderScale)))
+        sourceSize: Qt.size(
+            Math.max(64, Math.ceil(width * root.renderScale)) + TaskbarApps.iconThemeRevision,
+            Math.max(64, Math.ceil(height * root.renderScale)) + TaskbarApps.iconThemeRevision
+        )
         fillMode: Image.PreserveAspectFit
         asynchronous: true
         cache: false
