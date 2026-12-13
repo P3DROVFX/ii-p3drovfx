@@ -49,8 +49,12 @@ hl.on("hyprland.start", function()
     -- Clipboard: history
     -- Kill existing instances
     hl.exec_cmd("killall wl-paste wl-clip-persist 2>/dev/null")
-    -- Start wl-clip-persist to retain clipboard contents after apps exit (with delay for Wayland display readiness)
-    hl.exec_cmd("sleep 1.5 && wl-clip-persist --clipboard both")
+    -- Start wl-clip-persist to retain clipboard contents after apps exit (with delay for Wayland display readiness).
+    -- Ignore selections carrying x-kde-passwordManagerHint so password managers can auto-clear copied secrets.
+    hl.exec_cmd(
+        "sleep 1.5 && if wl-clip-persist --help 2>&1 | grep -q -- '--all-mime-type-regex'; then "
+        .. "wl-clip-persist --clipboard both --all-mime-type-regex '^(?!x-kde-passwordManagerHint).+'; "
+        .. "else wl-clip-persist --clipboard both; fi")
     -- Start cliphist watchers with quickshell integration
     hl.exec_cmd(
         "sleep 1.5 && wl-paste --type text --watch bash -c 'cliphist store && qs -c $qsConfig ipc call cliphistService update'")

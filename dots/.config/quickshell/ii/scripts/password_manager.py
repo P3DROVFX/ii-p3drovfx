@@ -299,20 +299,167 @@ def has_control_chars(text: str) -> bool:
     return any(ord(ch) < 32 or ord(ch) == 127 for ch in text)
 
 
-def copy_to_clipboard(secret: str, clear_after: int) -> None:
-    """Serve `secret` from a detached wl-copy.
+def _clip_token_file() -> Path:
+    return runtime_dir() / "clip-token"
 
-    `--foreground` under `timeout` is the auto-clear: when the deadline kills
-    wl-copy its offer goes away and the clipboard empties. A newer copy from
-    anyone makes wl-copy exit early, so the deadline never touches it.
-    `--sensitive` lets clipboard history (cliphist) skip the entry.
+
+def _read_clip_token() -> str:
+    try:
+        return _read_private_file(_clip_token_file()).strip()
+    except BridgeError:
+        return ""
+
+
+def _write_clip_token(token: str) -> None:
+    try:
+        _write_private_file(_clip_token_file(), token)
+    except BridgeError:
+        pass
+
+
+def _clipboard_matches_hash(expected_hash: bytes) -> bool:
+    if not shutil.which("wl-paste"):
+        return False
+    try:
+        result = subprocess.run(
+            ["wl-paste", "--no-newline", "--type", "text/plain"],
+            capture_output=True,
+            timeout=2,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+    if result.returncode != 0:
+        return False
+    actual = hashlib.sha256(result.stdout).digest()
+    return hmac.compare_digest(actual, expected_hash)
+
+
+def _clear_clipboard(wl_proc: subprocess.Popen | None = None) -> None:
+    """Clear the clipboard, including clipboard persistence daemons like wl-clip-persist.
+
+    Merely killing `wl-copy` (or calling `wl-copy --clear` directly) sends a
+    NULL Wayland selection, which causes `wl-clip-persist` to immediately
+    re-offer the cached password. Overwriting first with an empty `--sensitive`
+    selection flushes any persistence daemon's buffer without landing in
+    cliphist, and `wl-copy --clear` then drops the selection cleanly.
+    """
+    if shutil.which("wl-copy"):
+        try:
+            subprocess.run(
+                ["wl-copy", "--sensitive", "--type", "text/plain"],
+                input=b"",
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+            )
+        except (subprocess.TimeoutExpired, OSError):
+            pass
+    if wl_proc is not None and wl_proc.poll() is None:
+        try:
+            wl_proc.wait(timeout=0.5)
+        except subprocess.TimeoutExpired:
+            wl_proc.terminate()
+            try:
+                wl_proc.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                wl_proc.kill()
+                wl_proc.wait()
+    if shutil.which("wl-copy"):
+        time.sleep(0.15)
+        try:
+            subprocess.run(
+                ["wl-copy", "--clear"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+            )
+        except (subprocess.TimeoutExpired, OSError):
+            pass
+
+
+def _clip_hold(clear_after: int, token: str) -> int:
+    """Serve stdin via wl-copy and explicitly clear the clipboard after `clear_after` s."""
+    secret = sys.stdin.read()
+    if not secret:
+        return 0
+    secret_bytes = secret.encode("utf-8")
+    secret_hash = hashlib.sha256(secret_bytes).digest()
+    secret = ""
+
+    wl_proc = subprocess.Popen(
+        ["wl-copy", "--foreground", "--sensitive", "--type", "text/plain"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    assert wl_proc.stdin is not None
+    try:
+        wl_proc.stdin.write(secret_bytes)
+        wl_proc.stdin.close()
+    except BrokenPipeError:
+        pass
+    secret_bytes = b""
+
+    if clear_after <= 0:
+        return 0
+
+    deadline = time.monotonic() + clear_after
+    try:
+        wl_proc.wait(timeout=clear_after)
+    except subprocess.TimeoutExpired:
+        # Still owning the clipboard when the timer expired.
+        if not token or _read_clip_token() == token:
+            _clear_clipboard(wl_proc)
+        else:
+            wl_proc.terminate()
+            try:
+                wl_proc.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                wl_proc.kill()
+                wl_proc.wait()
+        return 0
+
+    # wl-copy exited before the deadline: either the user copied something else,
+    # or a clipboard persistence daemon took ownership of the selection.
+    if token and _read_clip_token() != token:
+        return 0
+    time.sleep(0.1)
+    if not _clipboard_matches_hash(secret_hash):
+        return 0
+    remaining = deadline - time.monotonic()
+    if remaining > 0:
+        time.sleep(remaining)
+    if (not token or _read_clip_token() == token) and _clipboard_matches_hash(secret_hash):
+        _clear_clipboard(None)
+    return 0
+
+
+def copy_to_clipboard(secret: str, clear_after: int) -> None:
+    """Serve `secret` from a detached wl-copy and clear it after `clear_after` s.
+
+    `--sensitive` lets clipboard history (cliphist) skip the entry. When
+    `clear_after > 0`, a detached `_clip-hold` watcher manages `wl-copy` and
+    explicitly overwrites + clears the clipboard on expiry so persistence
+    daemons such as `wl-clip-persist` cannot keep the secret alive.
     """
     if not secret:
         raise BridgeError("Nothing to copy", "empty")
     if not shutil.which("wl-copy"):
         raise BridgeError("wl-copy is not installed", "missing")
-    base = ["wl-copy", "--foreground", "--sensitive", "--type", "text/plain"]
-    cmd = (["timeout", str(int(clear_after))] + base) if clear_after > 0 else base
+    token = secrets.token_hex(16)
+    _write_clip_token(token)
+    if clear_after > 0:
+        cmd = [
+            sys.executable,
+            str(Path(__file__).resolve()),
+            "_clip-hold",
+            "--clear",
+            str(int(clear_after)),
+            "--token",
+            token,
+        ]
+    else:
+        cmd = ["wl-copy", "--foreground", "--sensitive", "--type", "text/plain"]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL, start_new_session=True,
                             text=True)
@@ -761,14 +908,18 @@ def resolve(provider: str) -> str:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", choices=["detect", "status", "unlock", "lock", "list",
-                                            "sync", "copy", "type", "login",
+                                            "sync", "copy", "type", "login", "_clip-hold",
                                             "pin-status", "pin-set", "pin-clear", "pin-verify"])
     parser.add_argument("--provider", default="auto")
     parser.add_argument("--id", default="")
     parser.add_argument("--field", default="password", choices=["password", "username", "totp"])
     parser.add_argument("--mode", default="password", choices=["password", "username", "login"])
     parser.add_argument("--clear", type=int, default=30)
+    parser.add_argument("--token", default="")
     args = parser.parse_args(argv)
+
+    if args.command == "_clip-hold":
+        return _clip_hold(max(0, args.clear), args.token)
 
     if args.command == "detect":
         emit({
