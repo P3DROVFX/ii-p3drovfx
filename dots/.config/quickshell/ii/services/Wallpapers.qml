@@ -596,7 +596,7 @@ Singleton {
             if (/^\/*$/.test(validateDirProc.nicePath)) validateDirProc.nicePath = "/";
             root.directoryError = "";
             validateDirProc.exec([
-                "stat", "-c", "%f", "--", validateDirProc.nicePath
+                "stat", "-L", "-c", "%f", "--", validateDirProc.nicePath
             ])
         }
         stdout: StdioCollector {
