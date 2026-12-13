@@ -65,10 +65,12 @@ ColumnLayout {
 
     readonly property bool isPhone: root.diskRoot?.type === "phone"
     readonly property bool hasStorage: Number(root.diskRoot?.total ?? 0) > 0
+    readonly property bool isMounted: root.diskRoot?.mounted !== false
+    readonly property bool hasKnownUsage: root.hasStorage && root.isMounted
     readonly property real totalBytes: Math.max(1, Number(root.diskRoot?.total ?? 1))
-    readonly property real usedBytes: root.hasStorage ? Math.max(0, Number(root.diskRoot?.used ?? 0)) : 0
-    readonly property real freeBytes: root.hasStorage ? Math.max(0, totalBytes - usedBytes) : 0
-    readonly property real pct: root.hasStorage ? Math.max(0, Math.min(1, usedBytes / totalBytes)) : 0
+    readonly property real usedBytes: root.hasKnownUsage ? Math.max(0, Number(root.diskRoot?.used ?? 0)) : 0
+    readonly property real freeBytes: root.hasKnownUsage ? Math.max(0, totalBytes - usedBytes) : 0
+    readonly property real pct: root.hasKnownUsage ? Math.max(0, Math.min(1, usedBytes / totalBytes)) : 0
     readonly property string mountPath: String(root.diskRoot?.mount ?? "")
     readonly property bool ejectable: root.diskRoot?.type === "external" || root.isPhone || !!root.diskRoot?.removable
 
@@ -265,7 +267,7 @@ ColumnLayout {
                     color: FileManagerStyle.colOnPrimaryContainer
                 }
                 StyledText {
-                    text: root.hasStorage ? Fmt.fmtSize(root.usedBytes, 0) : "—"
+                    text: root.hasKnownUsage ? Fmt.fmtSize(root.usedBytes, 0) : "—"
                     font.family: FileManagerStyle.fontDigits
                     font.pixelSize: 30
                     font.weight: Font.Bold
@@ -295,7 +297,7 @@ ColumnLayout {
                     color: FileManagerStyle.colOnSurfaceVariant
                 }
                 StyledText {
-                    text: root.hasStorage ? Fmt.fmtSize(root.freeBytes, 0) : "—"
+                    text: root.hasKnownUsage ? Fmt.fmtSize(root.freeBytes, 0) : "—"
                     font.family: FileManagerStyle.fontDigits
                     font.pixelSize: 30
                     font.weight: Font.Bold
@@ -312,7 +314,7 @@ ColumnLayout {
         title: Translation.tr("Folders by usage")
         trailing: root.duLoading
             ? Translation.tr("Scanning…")
-            : (root.hasStorage ? Translation.tr("of %1").arg(Fmt.fmtSize(root.usedBytes, 0)) : "")
+            : (root.hasKnownUsage ? Translation.tr("of %1").arg(Fmt.fmtSize(root.usedBytes, 0)) : "")
     }
 
     M3EWavyProgressBar {
