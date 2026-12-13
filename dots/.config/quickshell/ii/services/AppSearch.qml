@@ -102,15 +102,28 @@ Singleton {
 
     onListChanged: {
         root._preppedIconsCache = null;
-        if (list.length > 0) {
-            if (root._warnedEmptyList || !root._listReadyLogged)
-                console.warn("[AppSearch] application list ready:", list.length, "entries;",
-                    root._loadRequested && !PanelSchedule.afterFirstPaint ? "loaded early by a search;" : "", root._panelState());
-            root._listReadyLogged = true;
+        if (list.length === root._loggedListLength)
+            return;
+        // Every size change, not only the first: rescans are rare, and a list
+        // that never grows past a handful of entries is itself the symptom.
+        const early = root._loadRequested && !PanelSchedule.afterFirstPaint ? " loaded early by a search;" : "";
+        console.warn(`[AppSearch] application list: ${root._loggedListLength < 0 ? 0 : root._loggedListLength} -> ${list.length} entries;${early}`,
+            root._entriesState(), root._panelState());
+        root._loggedListLength = list.length;
+        if (list.length > 0)
             root._warnedEmptyList = false;
-        }
     }
-    property bool _listReadyLogged: false
+    property int _loggedListLength: -1
+
+    /// What Quickshell's desktop entry scan saw, and where it looked.
+    function _entriesState(): string {
+        const all = DesktopEntries.applications.values;
+        let state = `desktopEntries=${all.length} XDG_DATA_HOME=${JSON.stringify(Quickshell.env("XDG_DATA_HOME") ?? "")}`
+            + ` XDG_DATA_DIRS=${JSON.stringify(Quickshell.env("XDG_DATA_DIRS") ?? "")} HOME=${JSON.stringify(Quickshell.env("HOME") ?? "")}`;
+        if (all.length <= 10)
+            state += ` ids=${JSON.stringify(Array.from(all).map(e => e?.id))}`;
+        return state;
+    }
 
     /// Makes sure the application list exists before a query reads it.
     function _ensureList() {
@@ -137,7 +150,7 @@ Singleton {
             console.warn("[AppSearch] per-query trace", enable ? "enabled" : "disabled");
         }
         function status(): string {
-            return `list=${root.list.length} desktopEntries=${DesktopEntries.applications.values.length}`
+            return `list=${root.list.length} ${root._entriesState()}`
                 + ` loadRequested=${root._loadRequested} frecency=${root.frecencySearch} sloppy=${root.sloppySearch}`
                 + ` fuzzyThreshold=${root.fuzzyThreshold} relativeCutoff=${root.fuzzyRelativeCutoff} ${root._panelState()}`;
         }
@@ -272,7 +285,7 @@ Singleton {
         if (search !== "" && root.list.length === 0 && !root._warnedEmptyList) {
             root._warnedEmptyList = true;
             console.warn("[AppSearch] query", JSON.stringify(search), "ran against an EMPTY application list;",
-                "desktopEntries=" + DesktopEntries.applications.values.length, root._panelState());
+                root._entriesState(), root._panelState());
         }
         const results = root._fuzzyQueryImpl(search);
         if (root.debugSearch && search !== "")
