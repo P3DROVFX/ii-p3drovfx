@@ -17477,5 +17477,9 @@
   "Install adb (android-tools) on this PC": "Install adb (android-tools) on this PC",
   "Plug the phone in with USB debugging on": "Plug the phone in with USB debugging on",
   "Could not reach the phone's storage over the USB cable": "Could not reach the phone's storage over the USB cable",
-  "Remote input, media transport, shared storage, stream deck, Wake-on-LAN, access away from home, and the USB cable.": "Remote input, media transport, shared storage, stream deck, Wake-on-LAN, access away from home, and the USB cable."
+  "Remote input, media transport, shared storage, stream deck, Wake-on-LAN, access away from home, and the USB cable.": "Remote input, media transport, shared storage, stream deck, Wake-on-LAN, access away from home, and the USB cable.",
+  "%1 of %2 across %3 mounted · %4 unmounted (%5)": "%1 of %2 across %3 mounted · %4 unmounted (%5)",
+  "Nothing mounted · %1 unmounted (%2)": "Nothing mounted · %1 unmounted (%2)",
+  "No storage found": "No storage found",
+  "Unmounted · %1": "Unmounted · %1"
 }

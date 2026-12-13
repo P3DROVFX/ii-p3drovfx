@@ -58,7 +58,7 @@ ColumnLayout {
         let s = 0;
         for (let i = 0; i < mountedRoots.length; i++)
             s += Number(mountedRoots[i]?.total ?? 0);
-        return Math.max(1, s);
+        return s;
     }
     readonly property real usedBytes: {
         let s = 0;
@@ -165,7 +165,13 @@ ColumnLayout {
             StyledText {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                text: root.unmountedCount > 0
+                text: root.mountedRoots.length === 0
+                    ? (root.unmountedCount > 0
+                        ? Translation.tr("Nothing mounted · %1 unmounted (%2)")
+                            .arg(root.unmountedCount)
+                            .arg(Fmt.fmtSize(root.unmountedBytes, 0))
+                        : Translation.tr("No storage found"))
+                    : root.unmountedCount > 0
                     ? Translation.tr("%1 of %2 across %3 mounted · %4 unmounted (%5)")
                         .arg(Fmt.fmtSize(root.usedBytes, 1))
                         .arg(Fmt.fmtSize(root.totalBytes, 0))
@@ -254,23 +260,7 @@ ColumnLayout {
                                 padding: 0
                                 colBackground: "transparent"
                                 colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.06)
-                                onClicked: {
-                                    if (ovPart.pMounted) {
-                                        root.store.navigate(String(ovPart.modelData.mount));
-                                    } else if (ovPart.modelData.device) {
-                                        const dev = String(ovPart.modelData.device);
-                                        const lbl = String(ovPart.modelData.label ?? dev);
-                                        root.store.showToast(Translation.tr("Mounting %1…").arg(lbl), "hard_drive", "", null);
-                                        FileManagerService.mountDevice(dev, res => {
-                                            if (res && res.ok && res.mount) {
-                                                root.store.navigate(String(res.mount));
-                                                root.store.showToast(Translation.tr("Mounted %1").arg(lbl), "check_circle", "", null);
-                                            } else {
-                                                root.store.showToast(String(res?.error ?? Translation.tr("Failed to mount %1").arg(lbl)), "error", "", null);
-                                            }
-                                        });
-                                    }
-                                }
+                                onClicked: root.store.openOrMountRoot(ovPart.modelData, undefined)
 
                                 contentItem: RowLayout {
                                     anchors.fill: parent

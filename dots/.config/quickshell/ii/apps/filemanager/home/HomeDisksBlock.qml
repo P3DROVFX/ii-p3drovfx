@@ -33,36 +33,7 @@ Rectangle {
     readonly property bool singleRow: root.driveGroups.length <= root.cols
 
     function openOrMountRoot(entry): void {
-        if (!entry)
-            return;
-        const isMounted = entry.mounted !== false && String(entry.mount ?? "").length > 0;
-        if (isMounted) {
-            root.store.navigate(String(entry.mount ?? "/"), root.paneIndex);
-        } else if (entry.iiLinkDev) {
-            const dev = String(entry.iiLinkDev);
-            const lbl = String(entry.label ?? dev);
-            root.store.showToast(Translation.tr("Connecting to %1…").arg(lbl), "smartphone", "", null);
-            FileManagerService.mountIiLinkPhone(dev, res => {
-                if (res && res.ok && res.mount) {
-                    root.store.navigate(String(res.mount), root.paneIndex);
-                    root.store.showToast(Translation.tr("Connected to %1").arg(lbl), "smartphone", "", null);
-                } else {
-                    root.store.showToast(String(res?.error ?? Translation.tr("Could not connect to %1").arg(lbl)), "error", "", null);
-                }
-            });
-        } else if (entry.device) {
-            const dev = String(entry.device);
-            const lbl = String(entry.label ?? dev);
-            root.store.showToast(Translation.tr("Mounting %1…").arg(lbl), "hard_drive", "", null);
-            FileManagerService.mountDevice(dev, res => {
-                if (res && res.ok && res.mount) {
-                    root.store.navigate(String(res.mount), root.paneIndex);
-                    root.store.showToast(Translation.tr("Mounted %1").arg(lbl), "check_circle", "", null);
-                } else {
-                    root.store.showToast(String(res?.error ?? Translation.tr("Failed to mount %1").arg(lbl)), "error", "", null);
-                }
-            });
-        }
+        root.store.openOrMountRoot(entry, root.paneIndex);
     }
 
     radius: 28

@@ -1362,6 +1362,40 @@ QtObject {
         store.clip = null;
     }
 
+    // Open a storage root, mounting it first when needed (block device or ii-link phone).
+    function openOrMountRoot(entry, paneIndex): void {
+        if (!entry)
+            return;
+        const isMounted = entry.mounted !== false && String(entry.mount ?? "").length > 0;
+        if (isMounted) {
+            store.navigate(String(entry.mount ?? "/"), paneIndex);
+        } else if (entry.iiLinkDev) {
+            const dev = String(entry.iiLinkDev);
+            const lbl = String(entry.label ?? dev);
+            store.showToast(Translation.tr("Connecting to %1…").arg(lbl), "smartphone", "", null);
+            FileManagerService.mountIiLinkPhone(dev, res => {
+                if (res && res.ok && res.mount) {
+                    store.navigate(String(res.mount), paneIndex);
+                    store.showToast(Translation.tr("Connected to %1").arg(lbl), "smartphone", "", null);
+                } else {
+                    store.showToast(String(res?.error ?? Translation.tr("Could not connect to %1").arg(lbl)), "error", "", null);
+                }
+            });
+        } else if (entry.device) {
+            const dev = String(entry.device);
+            const lbl = String(entry.label ?? dev);
+            store.showToast(Translation.tr("Mounting %1…").arg(lbl), "hard_drive", "", null);
+            FileManagerService.mountDevice(dev, res => {
+                if (res && res.ok && res.mount) {
+                    store.navigate(String(res.mount), paneIndex);
+                    store.showToast(Translation.tr("Mounted %1").arg(lbl), "check_circle", "", null);
+                } else {
+                    store.showToast(String(res?.error ?? Translation.tr("Failed to mount %1").arg(lbl)), "error", "", null);
+                }
+            });
+        }
+    }
+
     function showToast(text: string, icon: string, undoLabel: string, undoFn): void {
         store.toast = {
             id: store._newId("toast"),

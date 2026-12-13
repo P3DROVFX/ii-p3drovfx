@@ -16806,5 +16806,9 @@
   "Install adb (android-tools) on this PC": "Instale o adb (android-tools) neste PC",
   "Plug the phone in with USB debugging on": "Conecte o celular com a depuração USB ligada",
   "Could not reach the phone's storage over the USB cable": "Não foi possível acessar o armazenamento do celular pelo cabo USB",
-  "Remote input, media transport, shared storage, stream deck, Wake-on-LAN, access away from home, and the USB cable.": "Controle remoto, reprodução de mídia, arquivos, stream deck, Wake-on-LAN, acesso fora de casa e cabo USB."
+  "Remote input, media transport, shared storage, stream deck, Wake-on-LAN, access away from home, and the USB cable.": "Controle remoto, reprodução de mídia, arquivos, stream deck, Wake-on-LAN, acesso fora de casa e cabo USB.",
+  "%1 of %2 across %3 mounted · %4 unmounted (%5)": "%1 de %2 em %3 montados · %4 desmontados (%5)",
+  "Nothing mounted · %1 unmounted (%2)": "Nada montado · %1 desmontados (%2)",
+  "No storage found": "Nenhum armazenamento encontrado",
+  "Unmounted · %1": "Desmontado · %1"
 }
