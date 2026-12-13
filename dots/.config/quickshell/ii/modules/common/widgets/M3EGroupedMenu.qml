@@ -22,6 +22,9 @@ Item {
     property real anchorY: 0
     property string align: "left"     // "left" | "right"
     property real menuWidth: 240
+    // The group surface. Hosts that open the menu over a surface of the same
+    // colour (a side sheet on surfaceContainerHigh) raise it one step.
+    property color surfaceColor: Appearance.m3colors.m3surfaceContainerHigh
     property var groups: []           // array of arrays: [[{ icon, label, shortcut, checked, danger, disabled, onClick }]]
     property var _onCloseCallback: null
 
@@ -156,7 +159,7 @@ Item {
 
                         width: menuCol.width
                         height: groupCol.implicitHeight + 12
-                        color: Appearance.m3colors.m3surfaceContainerHigh
+                        color: root.surfaceColor
                         topLeftRadius: isFirst ? rOuter : rInner
                         topRightRadius: isFirst ? rOuter : rInner
                         bottomLeftRadius: isLast ? rOuter : rInner

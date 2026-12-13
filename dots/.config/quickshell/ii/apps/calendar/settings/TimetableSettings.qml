@@ -83,6 +83,13 @@ AppSettingsPage {
             onToggled: value => Config.setShellOption("calendar.timetable.proximityColorGradient", value)
         }
         AppToggleRow {
+            symbol: "auto_mode"
+            title: Translation.tr("Dashboard automations")
+            description: Translation.tr("Starts the focus timer when a linked event begins and keeps habit reminders, even with the app closed.")
+            checked: Config.options.calendar?.dashboard?.automations ?? true
+            onToggled: value => Config.setShellOption("calendar.dashboard.automations", value)
+        }
+        AppToggleRow {
             symbol: "sports_score"
             title: Translation.tr("Show sports events")
             description: Translation.tr("Shows read-only ESPN games in the Timetable alongside calendar events.")

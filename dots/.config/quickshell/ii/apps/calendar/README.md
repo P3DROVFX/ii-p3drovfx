@@ -53,6 +53,12 @@ The shell keeps its own `services/CalendarService.qml` active **only** for shell
 - **UI state:** stored in `~/.local/state/quickshell/user/apps/calendar.json`.
 - **Live theme & shell config:** `apps/modules/common/Appearance.qml` watches `colors.json` (matugen) and `apps/modules/common/Config.qml` reads a minimal read-only slice of `config.json`.
 
+## Painel (Dashboard)
+
+The top bar's section tabs (Ctrl+1 / Ctrl+2) switch between the calendar and
+the Painel: today's overview, tasks, study spaces and habits, all linked to
+events. See [`dashboard/README.md`](dashboard/README.md).
+
 ## Shell integration (no `.desktop` file)
 
 Calendar is registered as a first-class shell app without generating any `.desktop` entry:

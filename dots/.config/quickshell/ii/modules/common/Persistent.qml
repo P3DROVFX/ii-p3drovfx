@@ -479,6 +479,11 @@ Singleton {
                 // `occurrence-ms|uid|offset` and daily-summary keys. Pruned by
                 // CalendarNotifier so notifications do not repeat after reload.
                 property list<string> timetableNotified: []
+                // `uid|startMs` of events whose dashboard focus already started,
+                // and `habitId|yyyy-MM-dd` of habit reminders already created.
+                // Pruned by StudyAutomations.
+                property list<string> studyFocusFired: []
+                property list<string> studyHabitReminders: []
                 // Pending calendar reminder snoozes. Each DTO is reconstructed
                 // by CalendarNotifier; no CalendarService object crosses disk.
                 property list<var> timetableSnoozes: []
@@ -784,6 +789,11 @@ Singleton {
                     // Focus sessions finished today (the dock tile marks them).
                     property string todayDate: ""
                     property int todayCount: 0
+                    // A focus session started by the calendar dashboard or its
+                    // automations: {label, focus, break, cycles, done, link,
+                    // startedAt}; overrides the configured durations until
+                    // its cycles are done or the pomodoro is reset.
+                    property var session: null
                 }
                 property JsonObject stopwatch: JsonObject {
                     property bool running: false

@@ -142,6 +142,14 @@ Singleton {
         _call("addCountdownSeconds", [Math.max(1, Math.round(Number(seconds) || 0)), String(label ?? "")]);
     }
 
+    // A focus session with its own label, lengths and cycles (shell override of
+    // the pomodoro, cleared after `cycles` focus phases or on reset).
+    function startFocusSession(label, focusSec, breakSec, cycles, link) {
+        _call("startFocusSession", [String(label ?? ""), Math.max(60, Math.round(Number(focusSec) || 1500)),
+            Math.max(0, Math.round(Number(breakSec) || 300)), Math.max(1, Math.round(Number(cycles) || 1)),
+            link ? JSON.stringify(link) : ""]);
+    }
+
     function toggleCountdown(id) { _call("toggleCountdown", [id]); }
     function pauseCountdown(id) { _call("pauseCountdown", [id]); }
     function resumeCountdown(id) { _call("resumeCountdown", [id]); }

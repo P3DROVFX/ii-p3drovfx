@@ -76,6 +76,10 @@ Singleton {
     property string welcomeRequestPath: FileUtils.trimFileProtocol(`${Directories.state}/user/welcome_pending`)
     property string todoPath: FileUtils.trimFileProtocol(`${Directories.state}/user/todo.json`)
     property string todoDoneHistoryPath: FileUtils.trimFileProtocol(`${Directories.state}/user/todo_done.json`)
+    // Calendar dashboard store (spaces, habits, boards, links); read by StudyAutomations.
+    property string studyPath: FileUtils.trimFileProtocol(`${Directories.state}/user/study.json`)
+    // Snapshot of a remote task provider's list, for standalone apps that cannot reach it.
+    property string todoRemoteCachePath: FileUtils.trimFileProtocol(`${Directories.state}/user/generated/todo_remote.json`)
     property string remindersPath: FileUtils.trimFileProtocol(`${Directories.state}/user/reminders.json`)
     // Images attached to reminders are copied here, so a moved or deleted original
     // doesn't leave a broken thumbnail behind.

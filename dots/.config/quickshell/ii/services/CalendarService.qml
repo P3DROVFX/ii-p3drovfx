@@ -616,6 +616,19 @@ Singleton {
         function openDate(date: string): void {
             GlobalStates.openCalendarApp(date, "month");
         }
+        // The Dashboard section of the calendar app (apps/calendar/dashboard).
+        function openDashboard(page: string): void {
+            GlobalStates.openCalendarDashboard("openDashboard", page);
+        }
+        function openSpace(id: string): void {
+            GlobalStates.openCalendarDashboard("openSpace", id);
+        }
+        function openTask(id: string): void {
+            GlobalStates.openCalendarDashboard("openTask", id);
+        }
+        function openHabit(id: string): void {
+            GlobalStates.openCalendarDashboard("openHabit", id);
+        }
         function quit(): void {
             Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/calendar.qml"), "ipc", "call", "calendar", "quit"]);
         }

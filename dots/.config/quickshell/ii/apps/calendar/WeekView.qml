@@ -293,6 +293,15 @@ Item {
         eventSidebar.showDay(date);
     }
 
+    // The Dashboard's "Open event": show its week and its details.
+    function openEvent(event) {
+        if (!event?.startDate)
+            return;
+        root.goToWeek(event.startDate, 0);
+        eventSidebar.sportsListOnly = false;
+        eventSidebar.showEvent(event);
+    }
+
     function startCreate(date) {
         if (!CalendarService.canCreate)
             return;
