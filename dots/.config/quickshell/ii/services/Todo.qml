@@ -319,7 +319,13 @@ Singleton {
         return next;
     }
 
-    function addItem(item) {
+    function assignDashboard(id, choices) {
+        if (id && choices)
+            Quickshell.execDetached(["python3", Directories.scriptPath + "/calendar/link_task.py",
+                Directories.studyPath, String(id), JSON.stringify(choices)]);
+    }
+
+    function addItem(item, choices = null) {
         if (!item)
             return;
         const dueDate = root.serializedDueDate(item);
@@ -332,14 +338,17 @@ Singleton {
                 extra.content = item.notes;
             if (item.priority)
                 extra.priority = item.priority;
-            TickTickService.createTask(item.content, Object.keys(extra).length > 0 ? extra : null);
+            TickTickService.createTask(item.content, Object.keys(extra).length > 0 ? extra : null,
+                choices ? id => root.assignDashboard(id, choices) : null);
             return;
         }
         case "googleTasks":
-            GoogleTasksService.createTask(item.content, dueDate, item.notes ?? "");
+            GoogleTasksService.createTask(item.content, dueDate, item.notes ?? "",
+                choices ? id => root.assignDashboard(id, choices) : null);
             return;
         default:
             root.addLocalItem(item);
+            root.assignDashboard(item.id, choices);
             return;
         }
     }
@@ -966,5 +975,130 @@ Singleton {
         interval: root.missingFileRetryInterval
         repeat: false
         onTriggered: todoDoneHistoryFileView.reload()
+    }
+
+    // ── Calendar dashboard bridge ──────────────────────────────────────
+    // The standalone calendar app cannot reach TickTick or Google Tasks: it
+    // reads a snapshot of the remote list from Directories.todoRemoteCachePath
+    // and forwards its writes here through `qs -c ii ipc call todo callJson`.
+
+    function _findById(id) {
+        const key = String(id ?? "");
+        return Array.from(root.list ?? []).find(task => task && String(task.id) === key) ?? null;
+    }
+
+    function _cacheTask(task) {
+        const due = task?.hasDate === true && task?.date ? (task.date instanceof Date ? task.date : root.parseLocalDate(task.date)) : null;
+        const dueKey = due && !isNaN(due.getTime()) ? Qt.formatDate(due, "yyyy-MM-dd") : "";
+        return {
+            id: String(task.id),
+            content: String(task.content ?? task.title ?? ""),
+            done: task.done === true,
+            hasDate: dueKey.length > 0,
+            date: dueKey,
+            dueDate: dueKey,
+            notes: String(task.notes ?? ""),
+            priority: Number(task.priority) || 0,
+            completedAt: task.completedAt ?? ""
+        };
+    }
+
+    function writeRemoteCache() {
+        if (!root.remoteEnabled)
+            return;
+        const tasks = Array.from(root.list ?? []).filter(task => task && task.id).map(task => root._cacheTask(task));
+        const text = JSON.stringify({ provider: root.provider, tasks: tasks });
+        if (text === root._remoteCacheText)
+            return;
+        root._remoteCacheText = text;
+        remoteCacheFile.setText(text);
+    }
+
+    property string _remoteCacheText: ""
+
+    onRemoteEnabledChanged: if (root.remoteEnabled) remoteCacheTimer.restart()
+
+    Connections {
+        target: root
+        enabled: root.remoteEnabled
+        function onListChanged() {
+            remoteCacheTimer.restart();
+        }
+    }
+
+    Timer {
+        id: remoteCacheTimer
+        interval: 800
+        onTriggered: root.writeRemoteCache()
+    }
+
+    FileView {
+        id: remoteCacheFile
+        path: root.remoteEnabled ? Directories.todoRemoteCachePath : ""
+        blockLoading: false
+        atomicWrites: true
+        printErrors: false
+    }
+
+    IpcHandler {
+        target: "todo"
+
+        // payload: {"m": "<method>", "a": [args]}. Methods: addItem({content,
+        // dueDate, notes, priority}), updateItem(id, {content, notes,
+        // priority, dueDate}), markDone(id), markUnfinished(id), deleteItem(id),
+        // writeCache().
+        function callJson(payload: string): string {
+            let parsed;
+            try {
+                parsed = JSON.parse(payload);
+            } catch (e) {
+                return "error: invalid json";
+            }
+            const args = Array.isArray(parsed?.a) ? parsed.a : [];
+            switch (String(parsed?.m ?? "")) {
+            case "addItem": {
+                const item = args[0] ?? {};
+                const content = String(item.content ?? "").trim();
+                if (!content)
+                    return "error: empty";
+                const due = item.dueDate ? String(item.dueDate).slice(0, 10) : "";
+                root.addItem(root.normalizeTask({ content: content, date: due || null, hasDate: due.length > 0, notes: item.notes ?? "", priority: Number(item.priority) || 0 }));
+                return "ok";
+            }
+            case "updateItem": {
+                const task = root._findById(args[0]);
+                if (!task)
+                    return "error: not found";
+                const changes = args[1] ?? {};
+                const patch = {};
+                if (changes.content !== undefined)
+                    patch.content = changes.content;
+                if (changes.notes !== undefined)
+                    patch.notes = changes.notes;
+                if (changes.priority !== undefined)
+                    patch.priority = changes.priority;
+                if (changes.dueDate !== undefined)
+                    patch.date = changes.dueDate ? String(changes.dueDate).slice(0, 10) : null;
+                return root.updateItem(task, patch) ? "ok" : "error: rejected";
+            }
+            case "markDone":
+            case "markUnfinished":
+            case "deleteItem": {
+                // A completed remote task has left the open list; reopening
+                // finds it in the done history.
+                const task = root._findById(args[0]) ?? (parsed.m === "markUnfinished"
+                    ? (Array.from(root.doneHistoryList ?? []).find(item => item && String(item.id) === String(args[0] ?? "")) ?? null) : null);
+                if (!task)
+                    return "error: not found";
+                root[parsed.m](task);
+                return "ok";
+            }
+            case "writeCache":
+                root._remoteCacheText = "";
+                root.writeRemoteCache();
+                return "ok";
+            }
+            return "error: unknown method";
+        }
     }
 }

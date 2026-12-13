@@ -55,16 +55,20 @@ Item {
         searchBox.clearFocus();
     }
 
-    readonly property var places: [
+    readonly property var focusNotes: SpacesService.session && !SpacesService.session.end ? SpacesService.session.notes ?? [] : []
+    readonly property var places: (root.focusNotes.length ? [
+        { id: "focus", icon: "center_focus_strong", name: SpacesService.session.name }
+    ] : []).concat([
         { id: "all", icon: "description", name: Translation.tr("All notes") },
         { id: "recent", icon: "history", name: Translation.tr("Recent") },
         { id: "favorites", icon: "star", name: Translation.tr("Favourites") },
         { id: "trash", icon: "delete", name: Translation.tr("Trash") }
-    ]
+    ])
 
     readonly property var notebooks: Array.from(NotesService.notebooks ?? [])
 
     function countFor(scopeId) {
+        if (scopeId === "focus") return root.focusNotes.length;
         const live = Array.from(NotesService.index.notes ?? []).filter(note => note.trashedAt === 0);
         if (scopeId === "all")
             return live.length;
@@ -228,6 +232,32 @@ Item {
                         count: root.countFor(modelData.id)
                         current: root.scope === modelData.id
                         onTriggered: root.scopePicked(modelData.id)
+                    }
+                }
+
+                StyledText {
+                    Layout.topMargin: 12
+                    Layout.leftMargin: 12
+                    visible: root.expanded && SpacesService.spaces.length > 0
+                    text: Translation.tr("Spaces")
+                    color: Appearance.colors.colOnSurfaceVariant
+                }
+                Repeater {
+                    model: SpacesService.spaces
+                    delegate: NotesRailItem {
+                        required property var modelData
+                        required property int index
+                        Layout.fillWidth: true
+                        isFirst: index === 0
+                        isLast: index === SpacesService.spaces.length - 1
+                        prevIsCurrent: root.scope === "space:" + SpacesService.spaces[index - 1]?.id
+                        nextIsCurrent: root.scope === "space:" + SpacesService.spaces[index + 1]?.id
+                        expanded: root.expanded
+                        symbol: modelData.icon || "workspaces"
+                        label: modelData.name
+                        count: SpacesService.notesFor(modelData).length
+                        current: root.scope === "space:" + modelData.id
+                        onTriggered: root.scopePicked("space:" + modelData.id)
                     }
                 }
 

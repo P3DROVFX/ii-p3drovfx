@@ -22,11 +22,13 @@ Singleton {
     readonly property var _pomo: _timerState?.pomodoro ?? ({})
     readonly property var _sw: _timerState?.stopwatch ?? ({})
 
+    readonly property var focusSession: _pomo.session ?? null
+    readonly property bool focusSessionActive: (focusSession?.cycles ?? 0) > 0
     readonly property bool pomodoroRunning: Boolean(_pomo.running)
     readonly property bool pomodoroBreak: Boolean(_pomo.isBreak)
     readonly property int pomodoroCycle: Number(_pomo.cycle ?? 0)
-    readonly property bool pomodoroLongBreak: pomodoroBreak && (pomodoroCycle + 1 === cyclesBeforeLongBreak)
-    readonly property int pomodoroLapDuration: pomodoroLongBreak ? longBreakTime : (pomodoroBreak ? breakTime : focusTime)
+    readonly property bool pomodoroLongBreak: !focusSessionActive && pomodoroBreak && (pomodoroCycle + 1 === cyclesBeforeLongBreak)
+    readonly property int pomodoroLapDuration: focusSessionActive ? (pomodoroBreak ? focusSession.break : focusSession.focus) : pomodoroLongBreak ? longBreakTime : (pomodoroBreak ? breakTime : focusTime)
     property int pomodoroSecondsLeft: pomodoroLapDuration
     readonly property real pomodoroProgress: pomodoroLapDuration > 0
         ? Math.max(0, Math.min(1, 1 - (pomodoroSecondsLeft / pomodoroLapDuration)))
@@ -140,6 +142,14 @@ Singleton {
 
     function addCountdownSeconds(seconds, label) {
         _call("addCountdownSeconds", [Math.max(1, Math.round(Number(seconds) || 0)), String(label ?? "")]);
+    }
+
+    // A focus session with its own label, lengths and cycles (shell override of
+    // the pomodoro, cleared after `cycles` focus phases or on reset).
+    function startFocusSession(label, focusSec, breakSec, cycles, link) {
+        _call("startFocusSession", [String(label ?? ""), Math.max(60, Math.round(Number(focusSec) || 1500)),
+            Math.max(0, Math.round(Number(breakSec) || 300)), Math.max(1, Math.round(Number(cycles) || 1)),
+            link ? JSON.stringify(link) : ""]);
     }
 
     function toggleCountdown(id) { _call("toggleCountdown", [id]); }

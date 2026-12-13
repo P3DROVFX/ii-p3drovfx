@@ -445,6 +445,15 @@ Singleton {
      * it did. Each tier is also behind its own switch.
      */
     function matchApplications(query: string): var {
+        const matched = root._matchApplicationsImpl(query);
+        if (AppSearch.debugSearch && query.length > 0)
+            console.warn("[LauncherSearch] apps for", JSON.stringify(query), "->", matched.length,
+                JSON.stringify(matched.slice(0, 5).map(e => e.name)),
+                "shellApps=" + root.matchingShellApps(query).map(a => a.id).join(","));
+        return matched;
+    }
+
+    function _matchApplicationsImpl(query: string): var {
         const primary = AppSearch.fuzzyQuery(query);
         const settings = Config.options.search.typoTolerance;
         const layoutsEnabled = settings?.keyboardLayouts !== false;

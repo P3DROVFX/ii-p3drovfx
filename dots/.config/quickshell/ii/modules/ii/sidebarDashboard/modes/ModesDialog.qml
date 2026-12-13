@@ -58,7 +58,7 @@ WindowDialog {
             delegate: RippleButton {
                 id: tile
                 required property var modelData
-                readonly property bool isActive: Modes.activeModeId === tile.modelData.id
+                readonly property bool isActive: Modes.activeIds.includes(tile.modelData.id)
                 readonly property string colorKey: tile.modelData.color ?? ""
                 readonly property color fg: tile.isActive ? ModeUi.onAccent(tile.colorKey) : Appearance.colors.colOnLayer2
 

@@ -10,9 +10,10 @@ import qs.modules.common.widgets
  * Vertical 3px-spaced group of M3ERailItem rows that coordinates dynamic notch
  * corner rounding across active, pressed, and drag-over neighbors.
  *
- * In `editing: true` mode, uses the exact ConfigListView / Bar Layout Widget Arrangement
- * pattern (`DelegateModel` + `StyledListView { animateMovement: true }` + `Drag` + `DropArea`)
- * so users can drag any page/row smoothly with animated reflow, OR click ↑/↓ buttons.
+ * In `editing: true` mode, rows live in a keyed ListModel shown by
+ * `StyledListView { animateMovement: true }` + `Drag` + `DropArea`, so users can drag
+ * any row with animated reflow, OR click ↑/↓ buttons, and a new `rows` array is diffed
+ * into the model instead of rebuilding every delegate.
  * Zero shell-service dependencies (safe for standalone apps/ processes).
  */
 Item {
@@ -22,6 +23,9 @@ Item {
     property string currentLoc: ""
     property bool collapsed: false
     property bool editing: false
+    // When true, ↑/↓ only emit rowEditMove and the host writes the new order
+    // (the keyed model then animates to it); otherwise the group moves the row itself.
+    property bool hostHandlesMove: false
     property int dragOverIdx: -1
 
     signal rowTriggered(var row)
@@ -41,7 +45,8 @@ Item {
     readonly property real rowSpacing: 3
     readonly property real totalH: rowCount <= 0 ? 0 : (rowCount * entryH + (rowCount - 1) * rowSpacing)
 
-    implicitHeight: root.totalH
+    // Edit rows are all entryH tall; normal rows can be shorter (nested tree rows).
+    implicitHeight: root.editing ? root.totalH : normalCol.implicitHeight
     implicitWidth: 240
 
     readonly property int activeIdx: {
@@ -93,6 +98,8 @@ Item {
 
                 Layout.fillWidth: true
                 collapsed: root.collapsed
+                indentLevel: Number(modelData.indentLevel ?? 0)
+                trailingSubtle: !!modelData.trailingSubtle
                 symbol: String(modelData.icon ?? "folder")
                 label: String(modelData.label ?? "")
                 badgeText: modelData.badge !== undefined && modelData.badge !== null ? String(modelData.badge) : ""
@@ -129,32 +136,95 @@ Item {
         }
     }
 
-    // ── Edit Mode: ConfigListView / Bar Widget Arrangement animated drag ─
-    DelegateModel {
-        id: editVisualModel
-        model: root.editing ? (root.rows ?? []) : []
+    // ── Edit Mode: keyed ListModel + StyledListView animated drag ──────
+    // The view owns a ListModel of row keys. Row data is looked up by key, so a
+    // new `rows` array (a hide toggle, a committed order, a roots refresh) only
+    // diffs the keys — delegates under the pointer survive and the dropped row
+    // stays where it landed instead of the whole list being rebuilt.
+    readonly property var rowByKey: {
+        const map = {};
+        const list = root.rows ?? [];
+        for (let i = 0; i < list.length; i++)
+            map[String(list[i]?.key ?? "")] = list[i];
+        return map;
+    }
 
-        delegate: Item {
+    function _rowIsCurrent(row): bool {
+        if (!row)
+            return false;
+        if (row.active !== undefined)
+            return !!row.active;
+        return String(row.loc ?? "") === root.currentLoc && root.currentLoc.length > 0;
+    }
+
+    function editOrderedKeys(): var {
+        const keys = [];
+        for (let i = 0; i < editRowsModel.count; i++)
+            keys.push(editRowsModel.get(i).key);
+        return keys;
+    }
+
+    function _syncEditRows(): void {
+        if (root.dragging)
+            return; // resynced on release
+        if (!root.editing) {
+            if (editRowsModel.count > 0)
+                editRowsModel.clear();
+            return;
+        }
+        const target = (root.rows ?? []).map(r => String(r?.key ?? ""));
+        const want = {};
+        for (let i = 0; i < target.length; i++)
+            want[target[i]] = true;
+        for (let i = editRowsModel.count - 1; i >= 0; i--) {
+            if (!want[editRowsModel.get(i).key])
+                editRowsModel.remove(i, 1);
+        }
+        for (let i = 0; i < target.length; i++) {
+            let at = -1;
+            for (let j = i; j < editRowsModel.count; j++) {
+                if (editRowsModel.get(j).key === target[i]) {
+                    at = j;
+                    break;
+                }
+            }
+            if (at < 0)
+                editRowsModel.insert(i, { key: target[i] });
+            else if (at !== i)
+                editRowsModel.move(at, i, 1);
+        }
+    }
+
+    onRowsChanged: root._syncEditRows()
+    onEditingChanged: root._syncEditRows()
+    Component.onCompleted: root._syncEditRows()
+
+    ListModel {
+        id: editRowsModel
+    }
+
+    Component {
+        id: editRowDelegate
+
+        Item {
             id: wrapper
-            required property var modelData
-            property int visualIndex: DelegateModel.itemsIndex
+            required property string key
+            required property int index
+            readonly property var rowData: root.rowByKey[wrapper.key] ?? ({})
             readonly property Item railGroupOwner: root
 
             width: editListView.width
             height: root.entryH
             implicitHeight: root.entryH
 
-            function orderedKeys(): var {
-                const keys = [];
-                for (let i = 0; i < editVisualModel.items.count; i++) {
-                    const entry = editVisualModel.items.get(i).model;
-                    const row = entry.modelData ?? entry;
-                    keys.push(String(row?.key ?? ""));
-                }
-                return keys;
-            }
-
             property bool rowHeld: rightDragArea.held || leftDragArea.held
+
+            function commitDrop(): void {
+                const keys = root.editOrderedKeys();
+                root.dragging = false;
+                root.rowOrderCommitted(keys);
+                root._syncEditRows();
+            }
 
             M3ERailItem {
                 id: editRowContent
@@ -165,20 +235,22 @@ Item {
                 anchors.verticalCenter: parent ? parent.verticalCenter : undefined
 
                 collapsed: root.collapsed
-                symbol: String(wrapper.modelData.icon ?? "folder")
-                label: String(wrapper.modelData.label ?? "")
-                current: wrapper.visualIndex === root.activeIdx
+                indentLevel: Number(wrapper.rowData.indentLevel ?? 0)
+                symbol: String(wrapper.rowData.icon ?? "folder")
+                label: String(wrapper.rowData.label ?? "")
+                current: root._rowIsCurrent(wrapper.rowData)
                 dragOver: wrapper.rowHeld
-                isFirst: wrapper.visualIndex === 0
-                isLast: wrapper.visualIndex === (root.rowCount - 1)
+                isFirst: wrapper.index === 0
+                isLast: wrapper.index === (editRowsModel.count - 1)
                 prevHot: false
                 nextHot: false
 
                 editing: true
-                hiddenRow: !!wrapper.modelData.hiddenRow
-                isPinRow: !!wrapper.modelData.pin
-                canMoveUp: wrapper.visualIndex > 0
-                canMoveDown: wrapper.visualIndex < (root.rowCount - 1)
+                hiddenRow: !!wrapper.rowData.hiddenRow
+                isPinRow: !!wrapper.rowData.pin
+                // A host can scope ↑/↓ (e.g. to siblings in a tree); default is the whole list.
+                canMoveUp: wrapper.rowData.canMoveUp !== undefined ? !!wrapper.rowData.canMoveUp : wrapper.index > 0
+                canMoveDown: wrapper.rowData.canMoveDown !== undefined ? !!wrapper.rowData.canMoveDown : wrapper.index < (editRowsModel.count - 1)
 
                 scale: Appearance.reducedMotion ? 1.0 : (wrapper.rowHeld ? 1.02 : 1.0)
                 opacity: Appearance.reducedMotion ? 1.0 : (wrapper.rowHeld ? 0.88 : (hiddenRow ? 0.45 : 1.0))
@@ -210,16 +282,34 @@ Item {
                     }
                 }
 
-                onEditToggleHide: root.rowEditToggleHide(wrapper.modelData)
-                onEditUnpin: root.rowEditUnpin(wrapper.modelData)
-                onEditIconClicked: root.rowEditIcon(wrapper.modelData, editRowContent)
+                // On drop, glide from where the pointer let go into the row's slot
+                // instead of snapping there.
+                transitions: Transition {
+                    to: ""
+                    enabled: !Appearance.reducedMotion
+                    ParentAnimation {
+                        AnchorAnimation {
+                            duration: Appearance.animation.elementMoveFast.duration
+                            easing.type: Appearance.animation.elementMoveFast.type
+                            easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
+                        }
+                    }
+                }
+
+                onEditToggleHide: root.rowEditToggleHide(wrapper.rowData)
+                onEditUnpin: root.rowEditUnpin(wrapper.rowData)
+                onEditIconClicked: root.rowEditIcon(wrapper.rowData, editRowContent)
                 onEditMove: delta => {
-                    const fromIdx = wrapper.visualIndex;
-                    const toIdx = fromIdx + delta;
-                    if (toIdx < 0 || toIdx >= editVisualModel.items.count)
+                    if (root.hostHandlesMove) {
+                        root.rowEditMove(wrapper.rowData, delta);
                         return;
-                    editVisualModel.items.move(fromIdx, toIdx);
-                    root.rowOrderCommitted(wrapper.orderedKeys());
+                    }
+                    const fromIdx = wrapper.index;
+                    const toIdx = fromIdx + delta;
+                    if (toIdx < 0 || toIdx >= editRowsModel.count)
+                        return;
+                    editRowsModel.move(fromIdx, toIdx, 1);
+                    root.rowOrderCommitted(root.editOrderedKeys());
                 }
             }
 
@@ -227,16 +317,17 @@ Item {
                 anchors.fill: parent
                 keys: ["m3e-rail-row"]
                 onEntered: drag => {
-                    if (!drag.source || drag.source.railGroupOwner !== root || drag.source.visualIndex === undefined)
+                    if (!drag.source || drag.source.railGroupOwner !== root || drag.source.index === undefined)
                         return;
-                    const fromIdx = drag.source.visualIndex;
-                    const toIdx = wrapper.visualIndex;
+                    const fromIdx = drag.source.index;
+                    const toIdx = wrapper.index;
                     if (fromIdx !== toIdx && fromIdx >= 0 && toIdx >= 0)
-                        editVisualModel.items.move(fromIdx, toIdx);
+                        editRowsModel.move(fromIdx, toIdx, 1);
                 }
             }
 
-            // Primary drag handle directly over the right-side drag_indicator (⋮⋮) button
+            // Drag handle over the ⋮⋮ glyph. Sized from the row's own controls so it
+            // never covers the eye/unpin button, whatever the icon font's metrics.
             MouseArea {
                 id: rightDragArea
                 property bool held: false
@@ -244,7 +335,7 @@ Item {
                 anchors.right: parent.right
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
-                width: 30
+                width: editRowContent.editHandleWidth
                 z: 15
                 preventStealing: true
                 cursorShape: held ? Qt.ClosedHandCursor : Qt.OpenHandCursor
@@ -260,29 +351,29 @@ Item {
                 }
                 onReleased: {
                     if (held) {
-                        const keys = wrapper.orderedKeys();
                         held = false;
-                        root.dragging = false;
-                        root.rowOrderCommitted(keys);
+                        wrapper.commitDrop();
                     }
                 }
                 onCanceled: {
                     held = false;
                     root.dragging = false;
+                    root._syncEditRows();
                 }
             }
 
-            // Secondary drag handle on left icon + label area (leaves icon-edit on pins & ↑/↓/eye buttons clickable)
+            // Secondary drag handle on the icon + label area; stops short of the
+            // ↑/↓/eye controls and leaves the pin icon picker clickable.
             MouseArea {
                 id: leftDragArea
                 property bool held: false
 
                 anchors.left: parent.left
-                anchors.leftMargin: wrapper.modelData.pin ? 44 : 0
+                anchors.leftMargin: wrapper.rowData.pin ? 44 : 0
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
                 anchors.right: parent.right
-                anchors.rightMargin: 108
+                anchors.rightMargin: editRowContent.editControlsWidth + 2
                 z: 9
                 preventStealing: true
                 cursorShape: held ? Qt.ClosedHandCursor : Qt.OpenHandCursor
@@ -298,15 +389,14 @@ Item {
                 }
                 onReleased: {
                     if (held) {
-                        const keys = wrapper.orderedKeys();
                         held = false;
-                        root.dragging = false;
-                        root.rowOrderCommitted(keys);
+                        wrapper.commitDrop();
                     }
                 }
                 onCanceled: {
                     held = false;
                     root.dragging = false;
+                    root._syncEditRows();
                 }
             }
         }
@@ -321,7 +411,8 @@ Item {
         interactive: false
         spacing: root.rowSpacing
         cacheBuffer: 0
-        model: editVisualModel
+        model: editRowsModel
+        delegate: editRowDelegate
         animatePopulate: false
         animateAppearance: !Appearance.reducedMotion
         animateMovement: !Appearance.reducedMotion

@@ -54,6 +54,7 @@ QtObject {
     property var recentSearches: []           // up to 10 recent search strings
     property var savedTabHistory: []          // [{ history: [...], idx: n }] per saved tab (session restore)
     property var sidebarGroups: defaultSidebarGroups() // [{ id, title, hidden, custom, order:[], hiddenRows:[], pins:[] }]
+    property var sideCollapsedRows: [] // keys of sidebar tree rows (drives, partitions) folded shut
     property var smartFolders: defaultSmartFolders()   // [{ id: "smart:...", name, icon, hue, scope, recursive, includeFolders, conds: [{ id, field, op, value }] }]
     property var workspaces: defaultWorkspaces()       // [{ id, name, desc, icon, hue, items:[], columns:[], notes }]
     property var rules: defaultRules()                 // [{ id, name, enabled, event, schedule, folder, recursive, conds:[], actions:[], runsToday, total, last, history:[], hue }]
@@ -1491,6 +1492,8 @@ QtObject {
             store.savedTabHistory = parsed.savedTabHistory;
         if (Array.isArray(parsed.sidebarGroups) && parsed.sidebarGroups.length > 0)
             store.sidebarGroups = store._mergeSidebarGroups(parsed.sidebarGroups);
+        if (Array.isArray(parsed.sideCollapsedRows))
+            store.sideCollapsedRows = parsed.sideCollapsedRows.map(k => String(k));
         if (Array.isArray(parsed.smartFolders) && parsed.smartFolders.length > 0) {
             const dl = FileUtils.trimFileProtocol(Directories.downloads) || ((FileUtils.trimFileProtocol(Directories.home) || "/home") + "/Downloads");
             store.smartFolders = parsed.smartFolders.map(sf => {
@@ -1606,6 +1609,7 @@ QtObject {
             recentSearches: store.recentSearches,
             savedTabHistory: store.savedTabHistory,
             sidebarGroups: store.sidebarGroups,
+            sideCollapsedRows: store.sideCollapsedRows,
             smartFolders: store.smartFolders,
             workspaces: store.workspaces,
             rules: store.rules,
@@ -1914,6 +1918,17 @@ QtObject {
             store.patchSideGroup(groupId, { hiddenRows: hr });
             return;
         }
+    }
+
+    function toggleSideRowExpanded(rowKey: string): void {
+        const next = (store.sideCollapsedRows ?? []).slice();
+        const idx = next.indexOf(rowKey);
+        if (idx >= 0)
+            next.splice(idx, 1);
+        else
+            next.push(rowKey);
+        store.sideCollapsedRows = next;
+        store.scheduleSave();
     }
 
     function nudgeSideRow(groupId: string, rowKey: string, currentKeys, delta: int): void {
@@ -2545,6 +2560,11 @@ QtObject {
             if (openDetailsEnv)
                 store.detailsMode = "pinned";
             const firstTab = store._makeTab(parentDir);
+            store.tabs = [firstTab];
+            store.activeTabId = firstTab.id;
+        } else if (/^ii-workspace:\/\/[a-zA-Z0-9_-]+$/.test(initialEnv)) {
+            store.wsSel = initialEnv.slice("ii-workspace://".length);
+            const firstTab = store._makeTab("workspaces");
             store.tabs = [firstTab];
             store.activeTabId = firstTab.id;
         } else if (initialEnv.length > 0) {

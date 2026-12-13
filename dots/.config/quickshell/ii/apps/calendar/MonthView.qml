@@ -21,7 +21,7 @@ Item {
 
     property int viewYear: DateTime.clock.date.getFullYear()
     property int viewMonth: DateTime.clock.date.getMonth()
-    property bool showUpcoming: true
+    readonly property bool showUpcoming: Persistent.calendarMonth.showUpcoming ?? Persistent.states.cheatsheet.timetableShowUpcoming
     property string categoryFilter: ""
     property bool sportsEnabled: false
     property int loadedCellCount: 0
@@ -38,7 +38,7 @@ Item {
     function cycleDensity() {
         const currentIdx = Math.max(0, root.densityModes.indexOf(root.densityMode));
         const nextIdx = (currentIdx + 1) % root.densityModes.length;
-        Persistent.states.cheatsheet.timetableMonthDensity = root.densityModes[nextIdx];
+        Persistent.updateCalendarMonth({ density: root.densityModes[nextIdx] });
     }
 
     function cycleCategoryFilter() {
@@ -51,9 +51,10 @@ Item {
     readonly property int firstDayOfWeek: Config.options.time.firstDayOfWeek
     readonly property real gridGap: 6
     readonly property var densityModes: ["comfortable", "compact", "dots"]
-    readonly property string densityMode: root.densityModes.includes(Persistent.states.cheatsheet.timetableMonthDensity)
-        ? Persistent.states.cheatsheet.timetableMonthDensity
-        : "compact"
+    readonly property string densityMode: {
+        const mode = Persistent.calendarMonth.density ?? Persistent.states.cheatsheet.timetableMonthDensity;
+        return root.densityModes.includes(mode) ? mode : "compact";
+    }
 
     readonly property var cells: H.buildMonthCells(root.viewYear, root.viewMonth, root.firstDayOfWeek, DateTime.clock.date)
     readonly property int cellCount: root.cells?.length ?? 0
@@ -81,7 +82,7 @@ Item {
     readonly property real sidebarWidth: Math.max(260, Math.min(330, root.width * 0.23))
     readonly property bool compactNav: root.usableWidth < 830
     readonly property bool viewingCurrentMonth: root.viewYear === DateTime.clock.date.getFullYear() && root.viewMonth === DateTime.clock.date.getMonth()
-    readonly property bool collapseRecurring: Persistent.states.cheatsheet.timetableCollapseRecurring
+    readonly property bool collapseRecurring: Persistent.calendarMonth.collapseRecurring ?? Persistent.states.cheatsheet.timetableCollapseRecurring
 
     readonly property date viewAnchorDate: new Date(root.viewYear, root.viewMonth, 1)
 
@@ -308,12 +309,11 @@ Item {
         // 3. Ctrl-specific commands
         if (ctrl) {
             if (event.key === Qt.Key_U && !event.isAutoRepeat) {
-                root.showUpcoming = !root.showUpcoming;
-                Persistent.states.cheatsheet.timetableShowUpcoming = root.showUpcoming;
+                Persistent.updateCalendarMonth({ showUpcoming: !root.showUpcoming });
                 return true;
             }
             if (event.key === Qt.Key_R && !event.isAutoRepeat) {
-                Persistent.states.cheatsheet.timetableCollapseRecurring = !root.collapseRecurring;
+                Persistent.updateCalendarMonth({ collapseRecurring: !root.collapseRecurring });
                 return true;
             }
             if (event.key === Qt.Key_S && !event.isAutoRepeat) {
@@ -609,7 +609,11 @@ Item {
             CalendarService.saveEventFields(payload.event, fields, payload.scope ?? "all");
             return;
         }
-        CalendarService.createEventFields(payload.calendar, fields);
+        fields.uid = CalendarService.newEventUid();
+        CalendarService.createEventFields(payload.calendar, fields, reply => {
+            if (reply?.ok && payload.modeIds?.length)
+                StudyService.updateEvent("uid:" + fields.uid, { modeIds: payload.modeIds });
+        });
     }
 
     function deleteEvent(eventData, scope = "all") {
@@ -698,10 +702,7 @@ Item {
                     colBackgroundHover: Appearance.colors.colLayer2Hover
                     colBackgroundToggled: Appearance.colors.colSecondaryContainer
                     colBackgroundToggledHover: Appearance.colors.colSecondaryContainerHover
-                    onClicked: {
-                        root.showUpcoming = !root.showUpcoming;
-                        Persistent.states.cheatsheet.timetableShowUpcoming = root.showUpcoming;
-                    }
+                    onClicked: Persistent.updateCalendarMonth({ showUpcoming: !root.showUpcoming })
 
                     contentItem: TaskShortcutContent {
                         anchors.centerIn: parent
@@ -753,7 +754,7 @@ Item {
                                 "shortcut": root.densityMode === "dots" ? "C" : ""
                             }
                         ]
-                        onIndexSelected: index => Persistent.states.cheatsheet.timetableMonthDensity = root.densityModes[index]
+                        onIndexSelected: index => Persistent.updateCalendarMonth({ density: root.densityModes[index] })
 
                         HoverHandler {
                             id: densityHover
@@ -778,7 +779,7 @@ Item {
                     colBackgroundHover: Appearance.colors.colLayer2Hover
                     colBackgroundToggled: Appearance.colors.colSecondaryContainer
                     colBackgroundToggledHover: Appearance.colors.colSecondaryContainerHover
-                    onClicked: Persistent.states.cheatsheet.timetableCollapseRecurring = !root.collapseRecurring
+                    onClicked: Persistent.updateCalendarMonth({ collapseRecurring: !root.collapseRecurring })
 
                     contentItem: TaskShortcutContent {
                         anchors.centerIn: parent

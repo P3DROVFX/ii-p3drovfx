@@ -293,6 +293,15 @@ Item {
         eventSidebar.showDay(date);
     }
 
+    // The Dashboard's "Open event": show its week and its details.
+    function openEvent(event) {
+        if (!event?.startDate)
+            return;
+        root.goToWeek(event.startDate, 0);
+        eventSidebar.sportsListOnly = false;
+        eventSidebar.showEvent(event);
+    }
+
     function startCreate(date) {
         if (!CalendarService.canCreate)
             return;
@@ -635,7 +644,10 @@ Item {
             return;
         }
         root.mutationError = "";
+        fields.uid = CalendarService.newEventUid();
         CalendarService.createEventFields(payload.calendar, fields, reply => {
+            if (reply?.ok && payload.modeIds?.length)
+                StudyService.updateEvent("uid:" + fields.uid, { modeIds: payload.modeIds });
             if (!reply?.ok)
                 root.mutationError = reply?.error || Translation.tr("Could not save the calendar change.");
         });

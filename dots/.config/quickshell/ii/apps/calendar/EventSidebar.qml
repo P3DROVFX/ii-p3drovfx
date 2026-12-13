@@ -2,6 +2,7 @@ import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions
 import qs.services
+import qs.calendar.dashboard.components as Dash
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
@@ -139,6 +140,7 @@ Item {
 
     // ─── Editor state ───
     property date formDate: new Date()
+    property var draftModes: []
     property string formTitle: ""
     property string formDescription: ""
     property int formStartMinutes: 9 * 60
@@ -419,6 +421,7 @@ Item {
     }
 
     function startCreateAt(date, startMinutes, endMinutes) {
+        root.draftModes = [];
         if (root.sportsEvent)
             SportsService.clearFocusedGame(root.event?.id);
         const now = DateTime.clock.date;
@@ -629,6 +632,7 @@ Item {
         }
         const payload = {
             editMode: root.mode === "edit",
+            modeIds: root.draftModes,
             event: root.event,
             date: root.formDate,
             title: root.formTitle.trim(),
@@ -1658,6 +1662,15 @@ Item {
                             width: parent.width
                             spacing: 12
 
+                            Dash.ModePicker {
+                                Layout.fillWidth: true
+                                visible: !!root.event?.uid && !root.sportsEvent
+                                series: !!root.event?.repeatSymbol || !!root.eventDetails?.recurrence
+                                selectedIds: StudyService.data.eventSettings?.["uid:" + root.event?.uid]?.modeIds ?? []
+                                inheritedIds: SpacesService.inheritedModes(root.event?.uid)
+                                onEdited: ids => StudyService.updateEvent("uid:" + root.event.uid, { modeIds: ids })
+                            }
+
                             // Built only when an actual sports event is shown.
                             // SportsEventDetails is ~900 lines; with sports off
                             // (or any non-sport event) it used to sit here fully
@@ -2279,6 +2292,14 @@ Item {
                                 font.pixelSize: Appearance.font.pixelSize.smallest
                                 font.weight: Font.Bold
                                 color: Appearance.colors.colOnSurfaceVariant
+                            }
+
+                            Dash.ModePicker {
+                                Layout.fillWidth: true
+                                visible: root.mode === "create" && root.createKind === "event"
+                                series: !!root.formRepeat
+                                selectedIds: root.draftModes
+                                onEdited: ids => root.draftModes = ids
                             }
 
                             ColorPickerRow {

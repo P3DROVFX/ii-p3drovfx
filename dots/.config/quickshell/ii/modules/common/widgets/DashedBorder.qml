@@ -7,7 +7,7 @@ Shape {
     property color color: "#ffffff"
     property int dashLength: 6
     property int gapLength: 4
-    property int borderWidth: 1
+    property real borderWidth: 1
     property real radius: 0
 
     // A Canvas.Image allocates and uploads a full rectangular texture even

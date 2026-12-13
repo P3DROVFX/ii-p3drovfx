@@ -18,6 +18,17 @@ import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.calendar.dashboard.components
+// The dashboard loads its pages and sheets by URL; these imports are what make
+// Quickshell's scanner register their modules (a URL is never scanned).
+import qs.calendar.dashboard.pages
+import qs.calendar.dashboard.overview
+import qs.calendar.dashboard.tasks
+import qs.calendar.dashboard.habits
+import qs.calendar.dashboard.spaces
+import qs.filemanager
+import qs.filemanager.views as FileViews
+import qs.calendar.dashboard.links
 import "./calendar"
 import "./calendar/settings"
 
@@ -66,6 +77,123 @@ ApplicationWindow {
     readonly property bool activeViewReady: root.activeViewItem?.initialLoadComplete ?? false
     readonly property bool sportsRequested: Config.options?.calendar?.timetable?.sportsEvents ?? false
     property bool sportsSubscriberAcquired: false
+
+    // ── Sections: Calendar | Dashboard ──────────────────────────────────
+    // `section` is the one asked for; `shownSection` the one on screen while the
+    // outgoing one fades out (same depth motion as the view switch).
+    property string section: "calendar"
+    property string shownSection: "calendar"
+    property bool dashboardVisited: false
+    property real sectionProgress: 1
+    // A dashboard request that arrived before the dashboard was built.
+    property var pendingDashboardRequest: null
+    readonly property Item dashboardHost: dashboardLoader.item
+    // The tabs sit on the calendar top bar's centre line in both sections.
+    readonly property real tabsCenterY: 16 + topBar.height / 2
+
+    function setSection(next: string, persist = true): void {
+        const target = next === "dashboard" ? "dashboard" : "calendar";
+        if (target === "dashboard")
+            root.dashboardVisited = true;
+        if (persist && Persistent.calendarSection !== target)
+            Persistent.setCalendarSection(target);
+        if (target === root.section)
+            return;
+        root.section = target;
+        if (target === "dashboard")
+            root.settingsOpen = false;
+        sectionEnter.stop();
+        if (Appearance.reducedMotion || !root.visible) {
+            root.commitSection();
+            return;
+        }
+        sectionExit.restart();
+    }
+
+    function commitSection(): void {
+        root.shownSection = root.section;
+        sectionEnter.restart();
+        if (root.shownSection === "dashboard" && root.dashboardHost)
+            root.dashboardHost.forceActiveFocus();
+        else
+            rootHost.forceActiveFocus();
+    }
+
+    // IPC and notifications: open a dashboard page (with an item) from outside.
+    function openDashboardTarget(page: string, params): void {
+        root.setSection("dashboard");
+        if (!root.dashboardHost) {
+            root.pendingDashboardRequest = { page: page, params: params ?? {} };
+            return;
+        }
+        root.applyDashboardRequest({ page: page, params: params ?? {} });
+    }
+
+    function applyDashboardRequest(request): void {
+        const host = root.dashboardHost;
+        if (!host || !request)
+            return;
+        host.closeSheet();
+        host.nav.reset(request.page, request.params);
+        if (request.params?.taskId)
+            Qt.callLater(() => host.openSheet("task", { taskId: request.params.taskId }));
+    }
+
+    // The dashboard asks the calendar for things it owns.
+    function handleDashboardRequest(action: string, payload): void {
+        if (action === "createEvent") {
+            root.setSection("calendar");
+            const date = payload?.date instanceof Date ? payload.date : new Date();
+            Qt.callLater(() => {
+                const view = root.activeViewItem;
+                if (!view)
+                    return;
+                if (typeof view.startCreate === "function")
+                    view.startCreate(date);
+                else if (typeof view.requestCreate === "function")
+                    view.requestCreate(date);
+            });
+        } else if (action === "openEvent") {
+            root.setSection("calendar");
+            const event = payload?.event;
+            if (!event)
+                return;
+            Qt.callLater(() => {
+                const view = root.activeViewItem;
+                if (view && typeof view.openEvent === "function")
+                    view.openEvent(event);
+                else if (view && typeof view.requestOpen === "function")
+                    view.requestOpen(event);
+            });
+        } else if (action === "openDate") {
+            root.setSection("calendar");
+            root.navigateToDate(String(payload?.date ?? ""));
+        } else if (action === "openSettings") {
+            root.setSection("calendar");
+            root.settingsOpen = true;
+        }
+    }
+
+    NumberAnimation {
+        id: sectionExit
+        target: root
+        property: "sectionProgress"
+        to: 0
+        duration: Appearance.animation.elementMoveExit.duration
+        easing.type: Easing.BezierSpline
+        easing.bezierCurve: Appearance.animationCurves.emphasizedAccel
+        onFinished: root.commitSection()
+    }
+
+    NumberAnimation {
+        id: sectionEnter
+        target: root
+        property: "sectionProgress"
+        to: 1
+        duration: Appearance.reducedMotion ? Appearance.animation.elementMoveFast.duration : Appearance.animation.elementMoveEnter.duration
+        easing.type: Easing.BezierSpline
+        easing.bezierCurve: Appearance.animationCurves.emphasizedDecel
+    }
     property bool sportsReady: false
 
     onActiveChanged: {
@@ -123,9 +251,13 @@ ApplicationWindow {
     IpcHandler {
         target: "calendar"
         function open(mode: string): void {
-            const requested = root.compatibleMode(String(mode ?? "").trim());
-            if (requested.length > 0 && root.supportedModes.includes(requested)) {
+            const clean = String(mode ?? "").trim();
+            const requested = root.compatibleMode(clean);
+            if (clean === "dashboard") {
+                root.openDashboardTarget("overview", {});
+            } else if (requested.length > 0 && root.supportedModes.includes(requested)) {
                 root.settingsOpen = false;
+                root.setSection("calendar");
                 root.setMode(requested);
             }
             root.raise();
@@ -133,7 +265,29 @@ ApplicationWindow {
         }
         function openDate(date: string): void {
             root.settingsOpen = false;
+            root.setSection("calendar");
             root.navigateToDate(date);
+            root.raise();
+            root.requestActivate();
+        }
+        function openDashboard(page: string): void {
+            const clean = String(page ?? "").trim();
+            root.openDashboardTarget(["tasks", "habits"].includes(clean) ? clean : "overview", {});
+            root.raise();
+            root.requestActivate();
+        }
+        function openSpace(id: string): void {
+            root.openDashboardTarget("space", { spaceId: String(id ?? "") });
+            root.raise();
+            root.requestActivate();
+        }
+        function openTask(id: string): void {
+            root.openDashboardTarget("tasks", { view: "board", taskId: String(id ?? "") });
+            root.raise();
+            root.requestActivate();
+        }
+        function openHabit(id: string): void {
+            root.openDashboardTarget("habits", { habitId: String(id ?? "") });
             root.raise();
             root.requestActivate();
         }
@@ -152,7 +306,10 @@ ApplicationWindow {
         Persistent.activateCalendarPreferences();
         CalendarService.activate();
         const initialDate = String(Quickshell.env("II_CALENDAR_INITIAL_DATE") ?? "").trim();
-        const initialMode = root.compatibleMode(String(Quickshell.env("II_CALENDAR_INITIAL_MODE") ?? "").trim());
+        const rawInitialMode = String(Quickshell.env("II_CALENDAR_INITIAL_MODE") ?? "").trim();
+        const initialMode = root.compatibleMode(rawInitialMode);
+        // II_CALENDAR_DASHBOARD="space:<id>" | "task:<id>" | "habit:<id>" | "<page>"
+        const dashboardTarget = String(Quickshell.env("II_CALENDAR_DASHBOARD") ?? "").trim();
         if (/^\d{4}-\d{2}-\d{2}$/.test(initialDate)) {
             GlobalStates.timetableRequestedDate = initialDate;
             GlobalStates.timetableNavigationRequest++;
@@ -167,6 +324,25 @@ ApplicationWindow {
             root.adoptPersistedMode();
             root.activeMode = root.requestedMode;
         }
+        if (dashboardTarget.length > 0) {
+            const colon = dashboardTarget.indexOf(":");
+            const kind = colon > 0 ? dashboardTarget.slice(0, colon) : dashboardTarget;
+            const id = colon > 0 ? dashboardTarget.slice(colon + 1) : "";
+            if (kind === "space")
+                root.openDashboardTarget("space", { spaceId: id });
+            else if (kind === "task")
+                root.openDashboardTarget("tasks", { view: "board", taskId: id });
+            else if (kind === "habit")
+                root.openDashboardTarget("habits", { habitId: id });
+            else
+                root.openDashboardTarget(kind, {});
+        } else if (rawInitialMode === "dashboard"
+                || (!/^\d{4}-\d{2}-\d{2}$/.test(initialDate) && !root.supportedModes.includes(initialMode)
+                    && Persistent.calendarSection === "dashboard")) {
+            root.setSection("dashboard", false);
+        }
+        root.shownSection = root.section;
+        root.sectionProgress = 1;
     }
 
     Connections {
@@ -257,6 +433,27 @@ ApplicationWindow {
     function handleKey(event): bool {
         root.ctrlPressed = event.key === Qt.Key_Control || !!(event.modifiers & Qt.ControlModifier);
 
+        if (event.modifiers === Qt.ControlModifier && !event.isAutoRepeat) {
+            if (event.key === Qt.Key_1) {
+                root.setSection("calendar");
+                return true;
+            }
+            if (event.key === Qt.Key_2) {
+                root.setSection("dashboard");
+                return true;
+            }
+        }
+
+        if (root.section === "dashboard") {
+            if (root.dashboardHost && root.dashboardHost.handleKey(event))
+                return true;
+            if (event.key === Qt.Key_Escape && root.dashboardHost?.nav.page === "overview") {
+                root.requestQuit();
+                return true;
+            }
+            return false;
+        }
+
         if (event.key === Qt.Key_Escape) {
             if (root.settingsOpen) {
                 root.settingsOpen = false;
@@ -328,13 +525,16 @@ ApplicationWindow {
         }
         Keys.onReleased: event => root.releaseKey(event)
 
-        Rectangle {
+        Item {
+            id: calendarSection
             anchors.fill: parent
-            color: "transparent"
-            radius: Appearance.rounding.windowRounding
-            border.width: 1
-            border.color: Appearance.colors.colOutlineVariant
-        }
+            readonly property real progress: root.shownSection === "calendar" ? root.sectionProgress : 0
+            visible: calendarSection.progress > 0
+            enabled: root.section === "calendar"
+            opacity: calendarSection.progress
+            transform: Translate {
+                y: Appearance.reducedMotion ? 0 : (1 - calendarSection.progress) * 18
+            }
 
         ColumnLayout {
             id: mainColumn
@@ -557,7 +757,6 @@ ApplicationWindow {
                         onLoaded: root.handleViewLoaded()
                         sourceComponent: MonthView {
                             incubateAsync: false
-                            showUpcoming: Persistent.states.cheatsheet.timetableShowUpcoming
                             sportsEnabled: root.sportsReady
                             showShortcutHints: root.hintsVisible
                         }
@@ -576,6 +775,56 @@ ApplicationWindow {
                     }
                 }
             }
+        }
+        }
+
+        // The Dashboard: built on the first visit and kept, like a RetainedLoader.
+        Item {
+            id: dashboardSection
+            anchors.fill: parent
+            readonly property real progress: root.shownSection === "dashboard" ? root.sectionProgress : 0
+            visible: dashboardSection.progress > 0
+            enabled: root.section === "dashboard"
+            opacity: dashboardSection.progress
+            transform: Translate {
+                y: Appearance.reducedMotion ? 0 : (1 - dashboardSection.progress) * 18
+            }
+
+            Loader {
+                id: dashboardLoader
+                anchors.fill: parent
+                active: root.dashboardVisited
+                asynchronous: false
+                source: Qt.resolvedUrl("calendar/dashboard/DashboardHost.qml")
+                onLoaded: {
+                    const host = dashboardLoader.item;
+                    host.active = Qt.binding(() => root.shownSection === "dashboard");
+                    host.centerWidth = Qt.binding(() => sectionTabs.width);
+                    host.topInset = Qt.binding(() => Math.max(0, root.tabsCenterY - 32));
+                    host.showShortcutHints = Qt.binding(() => root.hintsVisible);
+                    host.closeRequested.connect(root.requestQuit);
+                    host.calendarRequested.connect(root.handleDashboardRequest);
+                    if (root.pendingDashboardRequest) {
+                        const request = root.pendingDashboardRequest;
+                        root.pendingDashboardRequest = null;
+                        root.applyDashboardRequest(request);
+                    }
+                    if (root.shownSection === "dashboard")
+                        host.forceActiveFocus();
+                }
+            }
+        }
+
+        // Calendar | Dashboard, fixed in the centre of both top bars.
+        SectionTabs {
+            id: sectionTabs
+            z: 30
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: root.tabsCenterY - height / 2
+            section: root.section
+            compact: root.width < 760
+            showShortcutHints: root.hintsVisible
+            onSectionRequested: next => root.setSection(next)
         }
     }
 }

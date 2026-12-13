@@ -259,6 +259,19 @@ Singleton {
         ]);
     }
 
+    function openEmailMessage(account = "", messageId = ""): void {
+        if (!(Config.options?.emailApp?.enable ?? true))
+            return;
+        // Reuse a running window; otherwise launch it, then deliver the
+        // message once its IPC answers (up to ~6 s).
+        root.openEmailApp("");
+        Quickshell.execDetached([
+            "bash", "-c",
+            "for i in $(seq 1 24); do qs -p \"$1\" ipc call email openMessage \"$2\" \"$3\" >/dev/null 2>&1 && exit 0; sleep 0.25; done",
+            "--", Quickshell.shellPath("apps/email.qml"), String(account ?? ""), String(messageId ?? "")
+        ]);
+    }
+
     /// Standalone Calendar app (apps/calendar.qml). Runs in its own qs -p process so closing it
     /// returns 100% of its memory to the OS; reuses the running instance via IPC when open.
     function openCalendarApp(dateStr = "", mode = ""): void {
@@ -283,6 +296,28 @@ Singleton {
             "bash", "-c",
             "ENTRY=\"$1\"; DATE=\"\"; MODE=\"$2\"; qs -p \"$ENTRY\" ipc call calendar open \"$MODE\" >/dev/null 2>&1 || { " + launchScript + "; }",
             "--", entry, cleanMode
+        ]);
+    }
+
+    /// The calendar app's Dashboard section. `fn` is the app's IPC function
+    /// (openDashboard | openSpace | openTask | openHabit) and `arg` its argument;
+    /// a cold start carries the same target in II_CALENDAR_DASHBOARD.
+    function openCalendarDashboard(fn = "openDashboard", arg = ""): void {
+        if (!(Config.options?.calendarApp?.enable ?? true))
+            return;
+        const functions = { openDashboard: "", openSpace: "space:", openTask: "task:", openHabit: "habit:" };
+        const cleanFn = Object.prototype.hasOwnProperty.call(functions, fn) ? fn : "openDashboard";
+        const cleanArg = String(arg ?? "").trim();
+        const target = cleanFn === "openDashboard" ? (cleanArg || "overview") : functions[cleanFn] + cleanArg;
+        const entry = Quickshell.shellPath("apps/calendar.qml");
+        const floating = Config.options?.calendarApp?.openFloating ?? true;
+        const launchScript = floating
+            ? "hyprctl dispatch \"hl.dsp.exec_cmd(\\\"[float; center] env II_CALENDAR_INITIAL_MODE=dashboard II_CALENDAR_DASHBOARD=$TARGET qs -p $ENTRY\\\")\" 2>/dev/null | grep -qi '^ok' || hyprctl dispatch exec \"[float; center] env II_CALENDAR_INITIAL_MODE=dashboard II_CALENDAR_DASHBOARD=$TARGET qs -p $ENTRY\" 2>/dev/null | grep -qi '^ok' || II_CALENDAR_INITIAL_MODE=dashboard II_CALENDAR_DASHBOARD=\"$TARGET\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null"
+            : "II_CALENDAR_INITIAL_MODE=dashboard II_CALENDAR_DASHBOARD=\"$TARGET\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; FN=\"$2\"; ARG=\"$3\"; TARGET=\"$4\"; qs -p \"$ENTRY\" ipc call calendar \"$FN\" \"$ARG\" >/dev/null 2>&1 || { " + launchScript + "; }",
+            "--", entry, cleanFn, cleanArg, target
         ]);
     }
 
@@ -2510,6 +2545,11 @@ Singleton {
 
         function compose(to: string, subject: string): void {
             root.openEmailApp("compose", to, subject);
+        }
+
+        // One message by id; used by the calendar dashboard's email links.
+        function openMessage(account: string, messageId: string): void {
+            root.openEmailMessage(account, messageId);
         }
 
         function quit(): void {

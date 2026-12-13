@@ -6467,6 +6467,11 @@ Singleton {
 
             property JsonObject calendar: JsonObject {
                 property string locale: "en-GB"
+                property JsonObject dashboard: JsonObject {
+                    // Focus sessions at the start of linked events and habit
+                    // reminders, run by the shell's StudyAutomations.
+                    property bool automations: true
+                }
                 property JsonObject holidays: JsonObject {
                     property bool enable: true
                     // ISO 3166-1 alpha-2, or "auto" to derive it from the system locale

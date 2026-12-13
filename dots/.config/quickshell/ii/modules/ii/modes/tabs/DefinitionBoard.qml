@@ -566,7 +566,7 @@ Item {
         const def = root.lookup(id);
         if (!def)
             return;
-        const running = root.routines ? Modes.isRoutineRunning(id) : Modes.activeModeId === id;
+        const running = root.routines ? Modes.isRoutineRunning(id) : Modes.activeIds.includes(id);
         const sheet = sidePanel.show(confirmSheet, {
             title: root.routines
                 ? (running ? Translation.tr("Stop and delete this routine?") : Translation.tr("Delete this routine?"))

@@ -792,8 +792,6 @@ Item {
         anchors.fill: parent
         color: Appearance.colors.colLayer0
         radius: Appearance.windowRounding
-        border.width: 1
-        border.color: Appearance.colors.colLayer0Border
     }
 
     ColumnLayout {

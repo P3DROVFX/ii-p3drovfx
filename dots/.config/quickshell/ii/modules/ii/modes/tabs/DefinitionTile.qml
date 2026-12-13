@@ -51,7 +51,7 @@ Rectangle {
     // ── State ───────────────────────────────────────────────────────────
     readonly property string defId: root.def?.id ?? ""
     readonly property string colorKey: root.def?.color ?? ""
-    readonly property bool active: root.routine ? Modes.isRoutineRunning(root.defId) : Modes.activeModeId === root.defId
+    readonly property bool active: root.routine ? Modes.isRoutineRunning(root.defId) : Modes.activeIds.includes(root.defId)
     readonly property var watcher: {
         Modes.watchersRevision;
         return root.routine ? Modes.routineWatcherFor(root.defId) : Modes.watcherFor(root.defId);

@@ -877,7 +877,8 @@ Singleton {
             return false;
         }
         const payload = Object.assign({}, fields);
-        payload.uid = root.newEventUid();
+        // A caller that links the new event elsewhere names its uid first.
+        payload.uid = String(fields?.uid ?? "").length > 0 ? String(fields.uid) : root.newEventUid();
         root.setDefaultCalendar(target);
         const phoneCalendar = root.phoneCalendars.find(item => item.name === target);
         if (phoneCalendar) {

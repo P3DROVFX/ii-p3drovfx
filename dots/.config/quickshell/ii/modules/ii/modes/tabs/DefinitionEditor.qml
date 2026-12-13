@@ -47,7 +47,7 @@ Rectangle {
     // ── State ───────────────────────────────────────────────────────────
     readonly property var def: root.routine ? Modes.routineById(root.defId) : Modes.modeById(root.defId)
     readonly property bool hasDef: root.def !== null && root.def !== undefined
-    readonly property bool isActive: root.routine ? Modes.isRoutineRunning(root.defId) : Modes.activeModeId === root.defId
+    readonly property bool isActive: root.routine ? Modes.isRoutineRunning(root.defId) : Modes.activeIds.includes(root.defId)
     readonly property bool isOnce: root.routine && root.def?.kind === "once"
     readonly property string colorKey: root.def?.color ?? ""
     readonly property int triggerCount: root.def?.triggers?.length ?? 0
