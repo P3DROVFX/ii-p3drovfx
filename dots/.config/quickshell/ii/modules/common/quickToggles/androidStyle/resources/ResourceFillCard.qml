@@ -66,7 +66,7 @@ Item {
         case "cpu": return Appearance.colors.colPrimary;
         case "ram": return Appearance.colors.colSecondary;
         case "disk": return Appearance.colors.colTertiary;
-        case "gpu": return Appearance.m3colors.m3success;
+        case "gpu": return Appearance.colors.colOnPrimaryContainer;
         case "swap": return Appearance.colors.colOnSurfaceVariant;
         }
         return Appearance.colors.colPrimary;
@@ -76,7 +76,7 @@ Item {
         case "cpu": return Appearance.colors.colPrimaryContainer;
         case "ram": return Appearance.colors.colSecondaryContainer;
         case "disk": return Appearance.colors.colTertiaryContainer;
-        case "gpu": return Appearance.m3colors.m3successContainer;
+        case "gpu": return Appearance.m3colors.m3inversePrimary;
         case "swap": return Appearance.colors.colSurfaceContainerHighest;
         }
         return Appearance.colors.colPrimaryContainer;
