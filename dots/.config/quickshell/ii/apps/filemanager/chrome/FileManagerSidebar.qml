@@ -706,7 +706,8 @@ Item {
         // Order and hide among siblings: a row with `parentKey` stays under its parent,
         // follows the saved order relative to its siblings only, and disappears with a
         // hidden or folded parent. Flat groups are the single-level case of this.
-        const order = Array.isArray(group.order) ? group.order : [];
+        // Not Array.isArray: in a delegate this is a QML list, which fails that test.
+        const order = group.order ?? [];
         const hiddenRows = Array.isArray(group.hiddenRows) ? group.hiddenRows : [];
         const present = {};
         for (let i = 0; i < base.length; i++)
