@@ -17,6 +17,7 @@ RippleButton {
     id: root
 
     property bool collapsed: false
+    property int indentLevel: 0
     property string symbol: "folder"
     property string label: ""
     property string badgeText: ""
@@ -58,7 +59,7 @@ RippleButton {
     readonly property real rBig: Math.round(23 * Appearance.rounding.scale)
     readonly property real rSmall: Math.round(6 * Appearance.rounding.scale)
 
-    implicitHeight: 46
+    implicitHeight: root.indentLevel > 0 ? 36 : 46
     padding: 0
     toggled: root.current
     opacity: (root.editing && root.hiddenRow) ? 0.45 : 1.0
@@ -120,22 +121,22 @@ RippleButton {
 
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: root.collapsed ? 0 : 7
+            anchors.leftMargin: root.collapsed ? 0 : (7 + Math.max(0, root.indentLevel) * 12)
             anchors.rightMargin: root.collapsed ? 0 : (root.editing ? 114 : 12)
-            spacing: root.editing ? 8 : 12
+            spacing: root.editing ? 8 : (root.indentLevel > 0 ? 9 : 12)
 
-            // Leading 32x32 circular icon badge
+            // Leading 32x32 (24x24 / 20x20 when nested) circular icon badge
             Item {
                 Layout.alignment: root.collapsed ? Qt.AlignHCenter : Qt.AlignVCenter
                 Layout.fillWidth: root.collapsed
-                implicitWidth: 32
-                implicitHeight: 32
+                implicitWidth: root.indentLevel >= 2 ? 20 : (root.indentLevel === 1 ? 24 : 32)
+                implicitHeight: implicitWidth
 
                 Rectangle {
                     anchors.centerIn: parent
-                    width: 32
-                    height: 32
-                    radius: 16
+                    width: root.indentLevel >= 2 ? 20 : (root.indentLevel === 1 ? 24 : 32)
+                    height: width
+                    radius: width / 2
                     color: root.current
                         ? Qt.alpha(Appearance.colors.colOnPrimary, 0.14)
                         : (root.dragOver
@@ -147,7 +148,7 @@ RippleButton {
                     MaterialSymbol {
                         anchors.centerIn: parent
                         text: root.dragOver ? "download" : root.symbol
-                        iconSize: 18
+                        iconSize: root.indentLevel >= 2 ? 13 : (root.indentLevel === 1 ? 15 : 18)
                         fill: 1
                         color: (!root.current && !root.dragOver && root.editing && root.isPinRow)
                             ? Appearance.colors.colOnSecondaryContainer
@@ -179,7 +180,7 @@ RippleButton {
                     Layout.fillWidth: true
                     text: root.label
                     elide: Text.ElideRight
-                    font.pixelSize: 14
+                    font.pixelSize: root.indentLevel >= 2 ? 12 : (root.indentLevel === 1 ? 13 : 14)
                     font.weight: root.current ? Font.Bold : Font.Medium
                     font.strikeout: root.editing && root.hiddenRow
                     color: root.fgColor
@@ -233,9 +234,9 @@ RippleButton {
                 visible: !root.collapsed && !root.editing && root.trailingText.length > 0
                 Layout.alignment: Qt.AlignVCenter
                 text: root.trailingText
-                font.pixelSize: 14
-                font.weight: Font.Bold
-                opacity: 0.85
+                font.pixelSize: root.indentLevel >= 2 ? 11 : (root.indentLevel === 1 ? 12 : (root.usageRatio >= 0 ? 14 : 11))
+                font.weight: (root.indentLevel === 1 || (root.indentLevel === 0 && root.usageRatio >= 0)) ? Font.Bold : Font.Medium
+                opacity: (root.indentLevel >= 2 || (root.indentLevel === 0 && root.usageRatio < 0)) ? 0.68 : 0.85
                 color: root.fgColor
             }
 

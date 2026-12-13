@@ -41,7 +41,7 @@ Item {
     readonly property real rowSpacing: 3
     readonly property real totalH: rowCount <= 0 ? 0 : (rowCount * entryH + (rowCount - 1) * rowSpacing)
 
-    implicitHeight: root.totalH
+    implicitHeight: root.editing ? root.totalH : normalCol.implicitHeight
     implicitWidth: 240
 
     readonly property int activeIdx: {
@@ -93,6 +93,7 @@ Item {
 
                 Layout.fillWidth: true
                 collapsed: root.collapsed
+                indentLevel: modelData.indentLevel !== undefined ? Number(modelData.indentLevel) : 0
                 symbol: String(modelData.icon ?? "folder")
                 label: String(modelData.label ?? "")
                 badgeText: modelData.badge !== undefined && modelData.badge !== null ? String(modelData.badge) : ""

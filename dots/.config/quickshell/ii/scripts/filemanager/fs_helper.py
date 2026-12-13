@@ -366,7 +366,7 @@ def _parse_lsblk() -> list[dict]:
 
     flat: list[dict] = []
 
-    def walk(nodes: list[dict], parent: dict | None) -> None:
+    def walk(nodes: list[dict], parent: dict | None, disk: dict | None) -> None:
         for n in nodes or []:
             kids = n.get("children") or []
             item = {
@@ -387,18 +387,22 @@ def _parse_lsblk() -> list[dict]:
                 "hotplug": bool(n.get("hotplug")) or (bool(parent["hotplug"]) if parent else False),
                 "has_children": len(kids) > 0,
             }
+            root_disk = item if item["type"] == "disk" else disk
+            item["disk_dev"] = root_disk["path"] if root_disk else ""
+            item["disk_model"] = (root_disk["model"] or root_disk["path"]) if root_disk else ""
+            item["disk_size"] = root_disk["size"] if root_disk else 0
             flat.append(item)
             if kids:
-                walk(kids, item)
+                walk(kids, item, root_disk)
 
-    walk(data.get("blockdevices") or [], None)
+    walk(data.get("blockdevices") or [], None, None)
     return flat
 
 
-def _is_excluded_mount(m: str) -> bool:
+def _is_excluded_mount(m: str, fs_low: str = "") -> bool:
     if m == "/":
         return False
-    if m == "/home":
+    if m == "/home" and fs_low != "btrfs":
         return True
     for prefix in ("/boot", "/snap", "/nix", "/tmp"):
         if m == prefix or m.startswith(prefix + "/"):
@@ -408,6 +412,20 @@ def _is_excluded_mount(m: str) -> bool:
             return False
         return True
     return False
+
+
+def _extract_subvol(opts: str) -> str:
+    for tok in opts.split(","):
+        if tok.startswith("subvol="):
+            return tok[7:]
+    return ""
+
+
+def _subvol_label(subvol: str, mnt: str) -> str:
+    s = subvol.lstrip("/")
+    if s:
+        return s
+    return "@" if mnt == "/" else (os.path.basename(mnt) or mnt)
 
 
 def cmd_roots(_args: argparse.Namespace) -> int:
@@ -423,6 +441,7 @@ def cmd_roots(_args: argparse.Namespace) -> int:
     roots = []
     seen: set[str] = set()
     seen_devs: set[str] = set()
+    dev_to_root_idx: dict[str, int] = {}
     try:
         with open("/proc/mounts", "r", encoding="utf-8", errors="replace") as f:
             for line in f:
@@ -430,10 +449,11 @@ def cmd_roots(_args: argparse.Namespace) -> int:
                 if len(parts) < 3:
                     continue
                 dev, mnt, fstype = parts[0], _unescape_mount(parts[1]), parts[2]
+                opts = parts[3] if len(parts) >= 4 else ""
                 fs_low = fstype.lower()
                 if fs_low == "fuse.gvfsd-fuse" or fs_low not in REAL_FS:
                     continue
-                if _is_excluded_mount(mnt):
+                if _is_excluded_mount(mnt, fs_low):
                     continue
                 if mnt in seen:
                     continue
@@ -454,15 +474,34 @@ def cmd_roots(_args: argparse.Namespace) -> int:
                 if total == 0 and not is_net_or_fuse:
                     continue
                 blk = blk_by_path.get(dev)
+                canon_dev = dev
                 if dev.startswith("/"):
                     seen_devs.add(dev)
                     try:
-                        rdev = os.path.realpath(dev)
-                        seen_devs.add(rdev)
+                        canon_dev = os.path.realpath(dev)
+                        seen_devs.add(canon_dev)
                         if blk is None:
-                            blk = blk_by_path.get(rdev)
+                            blk = blk_by_path.get(canon_dev)
                     except OSError:
                         pass
+                subvol = _extract_subvol(opts) if fs_low == "btrfs" else ""
+                if not is_net_or_fuse and dev.startswith("/dev/") and canon_dev in dev_to_root_idx:
+                    existing = roots[dev_to_root_idx[canon_dev]]
+                    if fs_low == "btrfs":
+                        existing.setdefault("subvolumes", []).append({
+                            "id": mnt,
+                            "subvol": subvol,
+                            "label": _subvol_label(subvol, mnt),
+                            "mount": mnt,
+                            "fs": fstype,
+                        })
+                    if mnt == "/" and existing["mount"] != "/":
+                        existing["id"] = "/"
+                        existing["mount"] = "/"
+                        existing["label"] = "System"
+                        existing["icon"] = "hard_drive_2"
+                        existing["subvol"] = subvol
+                    continue
                 rem = mnt.startswith(("/run/media/", "/media/", "/var/media/"))
                 if blk and (blk["rm"] or blk["hotplug"] or blk["tran"] in ("usb", "mmc")):
                     rem = True
@@ -496,10 +535,25 @@ def cmd_roots(_args: argparse.Namespace) -> int:
                 else:
                     label = os.path.basename(mnt)
                 model = blk["model"] if (blk and blk["model"]) else dev
+                subvolumes = []
+                if fs_low == "btrfs":
+                    subvolumes.append({
+                        "id": mnt,
+                        "subvol": subvol,
+                        "label": _subvol_label(subvol, mnt),
+                        "mount": mnt,
+                        "fs": fstype,
+                    })
+                if not is_net_or_fuse and dev.startswith("/dev/"):
+                    dev_to_root_idx[canon_dev] = len(roots)
                 roots.append({
                     "id": mnt, "type": rtype, "label": label, "model": model, "device": dev, "icon": icon,
                     "total": total, "used": used, "free": free_b, "fs": fs_disp, "mount": open_mnt,
-                    "uri": "", "mounted": True, "removable": rem, "ejectable": ejectable,
+                    "uri": "", "subvol": subvol, "mounted": True, "removable": rem, "ejectable": ejectable,
+                    "diskDevice": blk["disk_dev"] if blk else "",
+                    "diskModel": blk["disk_model"] if blk else "",
+                    "diskSize": blk["disk_size"] if blk else 0,
+                    "subvolumes": subvolumes,
                 })
     except OSError:
         pass
@@ -538,7 +592,9 @@ def cmd_roots(_args: argparse.Namespace) -> int:
             "id": "dev:" + b["path"], "type": rtype, "label": label,
             "model": b["model"] or b["path"], "device": b["path"], "icon": icon,
             "total": b["size"], "used": 0, "free": 0, "fs": b["fstype"], "mount": "",
-            "uri": "", "mounted": False, "removable": rem, "ejectable": False,
+            "uri": "", "subvol": "", "mounted": False, "removable": rem, "ejectable": False,
+            "diskDevice": b["disk_dev"], "diskModel": b["disk_model"], "diskSize": b["disk_size"],
+            "subvolumes": [],
         })
 
     # Parse `gio mount -li` to get friendly names for mounted GVFS volumes and discover unmounted MTP/PTP/AFC devices.
@@ -630,7 +686,9 @@ def cmd_roots(_args: argparse.Namespace) -> int:
                 roots.append({
                     "id": mnt, "type": rtype, "label": label, "model": nm, "device": nm, "icon": icon,
                     "total": total, "used": used, "free": free_b, "fs": fs_label, "mount": mnt,
-                    "uri": uri, "mounted": True, "removable": rem, "ejectable": True,
+                    "uri": uri, "subvol": "", "mounted": True, "removable": rem, "ejectable": True,
+                    "diskDevice": "", "diskModel": "", "diskSize": 0,
+                    "subvolumes": [],
                 })
         except OSError:
             pass
@@ -649,8 +707,14 @@ def cmd_roots(_args: argparse.Namespace) -> int:
         roots.append({
             "id": v["uri"], "type": rtype, "label": lbl, "model": lbl, "device": v["uri"], "icon": icon,
             "total": 0, "used": 0, "free": 0, "fs": fs_label, "mount": "",
-            "uri": v["uri"], "mounted": False, "removable": True, "ejectable": False,
+            "uri": v["uri"], "subvol": "", "mounted": False, "removable": True, "ejectable": False,
+            "diskDevice": "", "diskModel": "", "diskSize": 0,
+            "subvolumes": [],
         })
+    for r in roots:
+        subs = r.get("subvolumes") or []
+        if len(subs) > 1:
+            subs.sort(key=lambda s: (0 if s["mount"] == "/" else (1 if s["mount"] == "/home" else 2), s["mount"]))
     return emit({"ok": True, "backend": "python", "roots": roots})
 
 

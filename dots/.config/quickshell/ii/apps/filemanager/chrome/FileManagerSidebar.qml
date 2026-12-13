@@ -236,6 +236,19 @@ Item {
             root.store.navigate("repos");
             return;
         }
+        if (!row.loc && !row.unmountedDevice && row.toggleDriveKey) {
+            if (root.collapsed) {
+                if (row.fallbackLoc)
+                    root.store.navigate(String(row.fallbackLoc));
+                return;
+            }
+            const k = String(row.toggleDriveKey);
+            const cur = root.expandedDriveKeys[k] !== false;
+            const next = Object.assign({}, root.expandedDriveKeys);
+            next[k] = !cur;
+            root.expandedDriveKeys = next;
+            return;
+        }
         if (row.loc)
             root.store.navigate(String(row.loc));
     }
@@ -243,6 +256,14 @@ Item {
     function handleTrailingClick(row): void {
         if (!row)
             return;
+        if (row.toggleDriveKey) {
+            const k = String(row.toggleDriveKey);
+            const cur = root.expandedDriveKeys[k] !== false;
+            const next = Object.assign({}, root.expandedDriveKeys);
+            next[k] = !cur;
+            root.expandedDriveKeys = next;
+            return;
+        }
         if (row.unpinPath) {
             root.store.unpinFolder(String(row.unpinPath));
             root.store.showToast(Translation.tr("Unpinned %1").arg(String(row.label ?? "")), "keep_off", "", null);
@@ -355,25 +376,117 @@ Item {
     }
 
     // ── Real Drives, Devices, and Network/Cloud from FileManagerService ─
+    property var expandedDriveKeys: ({})
+
     readonly property var driveRows: {
         const list = FileManagerService.roots ?? [];
-        const out = [];
+        const groups = [];
+        const groupMap = {};
         for (let i = 0; i < list.length; i++) {
             const r = list[i];
-            if (r.type !== "disk")
+            if (!r || r.type !== "disk")
                 continue;
-            const isMounted = r.mounted !== false && String(r.mount ?? "").length > 0;
-            const ratio = isMounted && r.total > 0 ? (r.used / r.total) : -1;
+            const dKey = String(r.diskDevice || r.device || r.id || "");
+            if (!groupMap[dKey]) {
+                const g = {
+                    diskKey: dKey,
+                    diskModel: String(r.diskModel || r.model || dKey),
+                    diskSize: Number(r.diskSize ?? 0),
+                    partitions: [],
+                    fallbackLoc: ""
+                };
+                groupMap[dKey] = g;
+                groups.push(g);
+            }
+            const grp = groupMap[dKey];
+            grp.partitions.push(r);
+            const mnt = String(r.mount ?? "");
+            if (!grp.fallbackLoc && r.mounted !== false && mnt.length > 0)
+                grp.fallbackLoc = mnt;
+            if (grp.diskSize <= 0 && Number(r.total ?? 0) > 0)
+                grp.diskSize += Number(r.total ?? 0);
+        }
+
+        const out = [];
+        for (let gi = 0; gi < groups.length; gi++) {
+            const grp = groups[gi];
+            const drvRowKey = "drive:" + grp.diskKey;
+            const drvExpanded = !root.editing && !root.collapsed && (root.expandedDriveKeys[drvRowKey] !== false);
+            let containsCurrent = false;
+            for (let pi = 0; pi < grp.partitions.length; pi++) {
+                const pr = grp.partitions[pi];
+                if (pr.mounted !== false && String(pr.mount ?? "") === root.currentLoc) {
+                    containsCurrent = true;
+                    break;
+                }
+            }
             out.push({
-                key: isMounted ? r.mount : String(r.id ?? r.device ?? ""),
-                label: String(r.label ?? r.mount ?? r.device),
-                icon: String(r.icon ?? "hard_drive_2"),
-                loc: isMounted ? String(r.mount) : "",
-                unmountedDevice: isMounted ? "" : String(r.device ?? ""),
-                usageRatio: ratio,
-                usageColor: ratio > 0.8 ? FileManagerStyle.colAmber : FileManagerStyle.colPrimary,
-                trailingText: isMounted ? `${Math.round(ratio * 100)}%` : Translation.tr("Mount")
+                key: drvRowKey,
+                label: grp.diskModel,
+                icon: "hard_drive_2",
+                indentLevel: 0,
+                fallbackLoc: grp.fallbackLoc,
+                active: !drvExpanded && containsCurrent,
+                usageRatio: -1,
+                trailingText: grp.diskSize > 0 ? Fmt.fmtSize(grp.diskSize, 0) : "",
+                trailingIcon: (!root.editing && !root.collapsed)
+                    ? (drvExpanded ? "expand_more" : "chevron_right")
+                    : "",
+                trailingClickable: true,
+                trailingTooltip: drvExpanded
+                    ? Translation.tr("Hide partitions")
+                    : Translation.tr("Show %1 partitions").arg(grp.partitions.length),
+                toggleDriveKey: drvRowKey
             });
+            if (!drvExpanded)
+                continue;
+
+            for (let i = 0; i < grp.partitions.length; i++) {
+                const r = grp.partitions[i];
+                const isMounted = r.mounted !== false && String(r.mount ?? "").length > 0;
+                const ratio = isMounted && r.total > 0 ? (r.used / r.total) : -1;
+                const key = isMounted ? String(r.mount) : String(r.id ?? r.device ?? "");
+                const subs = Array.isArray(r.subvolumes) ? r.subvolumes : [];
+                const hasSubvols = subs.length > 1;
+                const subExpanded = hasSubvols && !root.editing && !root.collapsed && (root.expandedDriveKeys[key] !== false);
+                out.push({
+                    key: key,
+                    label: String(r.label ?? r.mount ?? r.device),
+                    icon: "hard_drive",
+                    indentLevel: 1,
+                    loc: isMounted ? String(r.mount) : "",
+                    active: isMounted && root.currentLoc === String(r.mount) && !subExpanded,
+                    unmountedDevice: isMounted ? "" : String(r.device ?? ""),
+                    usageRatio: ratio,
+                    usageColor: ratio > 0.8 ? FileManagerStyle.colAmber : FileManagerStyle.colPrimary,
+                    trailingText: isMounted ? `${Math.round(ratio * 100)}%` : Translation.tr("Mount"),
+                    trailingIcon: (hasSubvols && !root.editing && !root.collapsed)
+                        ? (subExpanded ? "expand_more" : "chevron_right")
+                        : "",
+                    trailingClickable: hasSubvols,
+                    trailingTooltip: hasSubvols
+                        ? (subExpanded ? Translation.tr("Hide subvolumes") : Translation.tr("Show %1 subvolumes").arg(subs.length))
+                        : "",
+                    toggleDriveKey: hasSubvols ? key : ""
+                });
+                if (subExpanded) {
+                    for (let j = 0; j < subs.length; j++) {
+                        const sv = subs[j];
+                        const svMount = String(sv.mount ?? "");
+                        if (!svMount)
+                            continue;
+                        out.push({
+                            key: `subvol:${key}:${String(sv.subvol || svMount)}`,
+                            label: String(sv.label || sv.subvol || svMount),
+                            icon: "subdirectory_arrow_right",
+                            loc: svMount,
+                            indentLevel: 2,
+                            usageRatio: -1,
+                            trailingText: svMount
+                        });
+                    }
+                }
+            }
         }
         return out;
     }
