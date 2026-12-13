@@ -306,6 +306,11 @@ RippleButton {
         }
     }
 
+    // Measured width of the edit controls (↑/↓/eye + ⋮⋮) and of the ⋮⋮ glyph, so
+    // drag areas laid over the row can stop exactly where the buttons begin.
+    readonly property real editControlsWidth: editControlsOverlay.visible ? editControlsOverlay.width + editControlsOverlay.anchors.rightMargin : 0
+    readonly property real editHandleWidth: editDragGlyph.width + editControlsOverlay.anchors.rightMargin + editControlsOverlay.spacing
+
     // Edit-mode clickable controls placed ABOVE RippleButton's inner MouseArea (z: 10)
     Row {
         id: editControlsOverlay
@@ -379,6 +384,7 @@ RippleButton {
         }
 
         MaterialSymbol {
+            id: editDragGlyph
             anchors.verticalCenter: parent.verticalCenter
             text: "drag_indicator"
             iconSize: 18

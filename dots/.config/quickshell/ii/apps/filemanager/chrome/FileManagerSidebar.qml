@@ -1121,24 +1121,90 @@ Item {
                         }
                     }
 
-                    // ── Edit Mode: DelegateModel + StyledListView animated group drag-to-reorder ─
+                    // ── Edit Mode: keyed ListModel + StyledListView animated group drag-to-reorder ─
+                    // Groups are keyed by id and read from the store by id, so a store write
+                    // (hide, rename, row order) updates delegates in place instead of
+                    // resetting the whole list, and a dropped group stays where it landed.
                     Item {
                         id: editGroupsHost
                         visible: root.editing
                         Layout.fillWidth: true
                         implicitHeight: editGroupsListView.contentHeight
 
-                        DelegateModel {
-                            id: editGroupsModel
-                            model: root.editing ? (root.store?.sidebarGroups ?? []) : []
+                        property bool groupDragging: false
 
-                            delegate: Item {
+                        readonly property var groupById: {
+                            const map = {};
+                            const list = root.store?.sidebarGroups ?? [];
+                            for (let i = 0; i < list.length; i++)
+                                map[String(list[i]?.id ?? "")] = list[i];
+                            return map;
+                        }
+
+                        function syncGroups(): void {
+                            if (editGroupsHost.groupDragging)
+                                return; // resynced on release
+                            if (!root.editing) {
+                                if (editGroupsModel.count > 0)
+                                    editGroupsModel.clear();
+                                return;
+                            }
+                            const target = (root.store?.sidebarGroups ?? []).map(g => String(g?.id ?? ""));
+                            const want = {};
+                            for (let i = 0; i < target.length; i++)
+                                want[target[i]] = true;
+                            for (let i = editGroupsModel.count - 1; i >= 0; i--) {
+                                if (!want[editGroupsModel.get(i).gid])
+                                    editGroupsModel.remove(i, 1);
+                            }
+                            for (let i = 0; i < target.length; i++) {
+                                let at = -1;
+                                for (let j = i; j < editGroupsModel.count; j++) {
+                                    if (editGroupsModel.get(j).gid === target[i]) {
+                                        at = j;
+                                        break;
+                                    }
+                                }
+                                if (at < 0)
+                                    editGroupsModel.insert(i, { gid: target[i] });
+                                else if (at !== i)
+                                    editGroupsModel.move(at, i, 1);
+                            }
+                        }
+
+                        function orderedGroupIds(): var {
+                            const ids = [];
+                            for (let i = 0; i < editGroupsModel.count; i++)
+                                ids.push(editGroupsModel.get(i).gid);
+                            return ids;
+                        }
+
+                        Connections {
+                            target: root
+                            function onEditingChanged() { editGroupsHost.syncGroups(); }
+                        }
+                        Connections {
+                            target: root.store
+                            ignoreUnknownSignals: true
+                            function onSidebarGroupsChanged() { editGroupsHost.syncGroups(); }
+                        }
+                        Component.onCompleted: editGroupsHost.syncGroups()
+
+                        ListModel {
+                            id: editGroupsModel
+                        }
+
+                        Component {
+                            id: editGroupDelegate
+
+                            Item {
                                 id: groupWrapper
-                                required property var modelData
-                                property int visualIndex: DelegateModel.itemsIndex
+                                required property string gid
+                                required property int index
+                                readonly property int visualIndex: index
                                 readonly property bool isGroupDragWrapper: true
 
-                                readonly property var groupObj: modelData
+                                readonly property var groupObj: editGroupsHost.groupById[gid] ?? null
                                 readonly property string groupId: String(groupObj?.id ?? "")
                                 readonly property bool groupHidden: !!groupObj?.hidden
                                 readonly property bool groupCustom: !!groupObj?.custom
@@ -1151,13 +1217,7 @@ Item {
                                 implicitHeight: groupContent.implicitHeight
 
                                 function orderedGroupIds(): var {
-                                    const ids = [];
-                                    for (let i = 0; i < editGroupsModel.items.count; i++) {
-                                        const entry = editGroupsModel.items.get(i).model;
-                                        const g = entry.modelData ?? entry;
-                                        ids.push(String(g?.id ?? ""));
-                                    }
-                                    return ids;
+                                    return editGroupsHost.orderedGroupIds();
                                 }
 
                                 ColumnLayout {
@@ -1255,17 +1315,22 @@ Item {
                                                     drag.maximumY: Math.max(0, editGroupsListView.contentHeight - 36)
 
                                                     onPressed: {
+                                                        editGroupsHost.groupDragging = true;
                                                         held = true;
                                                     }
                                                     onReleased: {
                                                         if (held) {
                                                             const ids = groupWrapper.orderedGroupIds();
                                                             held = false;
+                                                            editGroupsHost.groupDragging = false;
                                                             root.store.setSideGroupOrder(ids);
+                                                            editGroupsHost.syncGroups();
                                                         }
                                                     }
                                                     onCanceled: {
                                                         held = false;
+                                                        editGroupsHost.groupDragging = false;
+                                                        editGroupsHost.syncGroups();
                                                     }
                                                 }
                                             }
@@ -1297,7 +1362,7 @@ Item {
                                                 onClicked: {
                                                     const fi = groupWrapper.visualIndex;
                                                     if (fi > 0) {
-                                                        editGroupsModel.items.move(fi, fi - 1);
+                                                        editGroupsModel.move(fi, fi - 1, 1);
                                                         root.store.setSideGroupOrder(groupWrapper.orderedGroupIds());
                                                     }
                                                 }
@@ -1311,7 +1376,7 @@ Item {
                                             }
 
                                             RippleButton {
-                                                visible: groupWrapper.visualIndex < (editGroupsModel.items.count - 1)
+                                                visible: groupWrapper.visualIndex < (editGroupsModel.count - 1)
                                                 implicitWidth: 26
                                                 implicitHeight: 26
                                                 buttonRadius: 13
@@ -1320,8 +1385,8 @@ Item {
                                                 colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.10)
                                                 onClicked: {
                                                     const fi = groupWrapper.visualIndex;
-                                                    if (fi >= 0 && fi < editGroupsModel.items.count - 1) {
-                                                        editGroupsModel.items.move(fi, fi + 1);
+                                                    if (fi >= 0 && fi < editGroupsModel.count - 1) {
+                                                        editGroupsModel.move(fi, fi + 1, 1);
                                                         root.store.setSideGroupOrder(groupWrapper.orderedGroupIds());
                                                     }
                                                 }
@@ -1512,7 +1577,7 @@ Item {
                                         const fromIdx = drag.source.visualIndex;
                                         const toIdx = groupWrapper.visualIndex;
                                         if (fromIdx !== toIdx && fromIdx >= 0 && toIdx >= 0)
-                                            editGroupsModel.items.move(fromIdx, toIdx);
+                                            editGroupsModel.move(fromIdx, toIdx, 1);
                                     }
                                 }
                             }
@@ -1527,6 +1592,7 @@ Item {
                             spacing: 0
                             cacheBuffer: 0
                             model: editGroupsModel
+                            delegate: editGroupDelegate
                             animatePopulate: false
                             animateAppearance: !Appearance.reducedMotion
                             animateMovement: !Appearance.reducedMotion
