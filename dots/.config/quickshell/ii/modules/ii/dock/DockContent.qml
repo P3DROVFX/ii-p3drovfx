@@ -146,6 +146,11 @@ Item {
     readonly property string magnificationCurve: (Config.options && Config.options.dock && Config.options.dock.magnificationCurve !== undefined) ? Config.options.dock.magnificationCurve : "cosine"
     readonly property string magnificationMotion: (Config.options && Config.options.dock && Config.options.dock.magnificationMotion !== undefined) ? Config.options.dock.magnificationMotion : "balanced"
     readonly property bool magnificationDynamicSpacing: (Config.options && Config.options.dock && Config.options.dock.magnificationDynamicSpacing !== undefined) ? Config.options.dock.magnificationDynamicSpacing : true
+    // What an icon's cell averages to centred under the pointer. Every weight
+    // is divided by this one constant, so the icon under the pointer still
+    // reaches the full lens and the dock's total width stays the integral.
+    readonly property real magnificationCellPeak: DockMagnification.cellAverage(0,
+        Math.max(1, buttonSlotSize + effectiveIconSpacing) / 2, 0, magnificationInfluenceRadiusPx, magnificationCurve)
     readonly property var magnificationMotionProfile: {
         switch (magnificationMotion) {
         case "fast":
@@ -223,7 +228,7 @@ Item {
                 || magnificationOverflowing)
             return 0;
         const items = baseMetrics.items;
-        const p = magnificationPointerContentMain;
+        const p = magnificationSlotPointer;
         let before = 0;
         let after = 0;
         for (let i = 0; i < items.length; i++) {
@@ -231,7 +236,8 @@ Item {
             if (extra <= 0)
                 continue;
             const m = items[i];
-            const f = Math.max(0, Math.min(1, (p - m.bodyStart) / Math.max(1, m.bodyExtent)));
+            const f = DockMagnification.fieldShareBefore(m.slotStart, m.slotStart + m.slotCell, p,
+                magnificationInfluenceRadiusPx, magnificationCurve);
             before += extra * f;
             after += extra * (1 - f);
         }
@@ -454,7 +460,7 @@ Item {
             for (const metric of baseMetrics.items) {
                 if (!metric.magnifiable)
                     continue;
-                total += root._magnificationLayoutExtraFor(metric, root.magnificationFactorForDistance(Math.abs(candidate.slotCenter - metric.slotCenter)), true);
+                total += root._magnificationLayoutExtraFor(metric, root._magnificationCellWeight(metric, candidate.slotCenter, 1), true);
             }
             maximum = Math.max(maximum, total);
         }
@@ -973,10 +979,6 @@ Item {
             + root._separatorAfterSpaceFor(index);
     }
 
-    function magnificationFactorForDistance(distancePx) {
-        return DockMagnification.factorForDistance(distancePx, magnificationInfluenceRadiusPx, magnificationCurve);
-    }
-
     // The main-axis room one item needs at `factor` of the lens. The slot grows
     // by exactly the amount the item's content grows, so magnifying an item
     // slides its neighbours instead of drawing over them.
@@ -995,19 +997,20 @@ Item {
     }
 
 
-    // 0..1 lens weight of one item: distance falloff times enter/exit strength,
-    // measured in slot space. An icon samples the field at its centre; a card
-    // spans several slot units and averages the field over them, so it grows
-    // and shrinks with the lens as one smooth piece.
+    // 0..1 lens weight of one item, measured in slot space: the field averaged
+    // over the item's cell, times enter/exit strength. Icons average too:
+    // sampled at their centres, a row of icons summed to a width that rippled
+    // by about half a pixel as the pointer glided along it.
+    function _magnificationCellWeight(metric, slotPointer, strength) {
+        return DockMagnification.cellWeight(metric.slotCenter, metric.slotCell / 2, slotPointer,
+            magnificationInfluenceRadiusPx, magnificationCurve, strength, magnificationCellPeak);
+    }
+
     function _magnificationWeightForIndex(index) {
         const metric = baseMetrics.items[index];
         if (!enableMagnification || !metric || metric.magFactor <= 0 || magnificationStrength <= 0)
             return 0;
-        if (metric.fromBody)
-            return DockMagnification.cellWeight(metric.slotCenter, Math.max(1, metric.slotCell / 2),
-                magnificationSlotPointer, magnificationInfluenceRadiusPx, magnificationCurve, magnificationStrength, 1);
-        const distance = Math.abs(magnificationSlotPointer - metric.slotCenter);
-        return DockMagnification.weightForDistance(distance, magnificationInfluenceRadiusPx, magnificationCurve, magnificationStrength);
+        return root._magnificationCellWeight(metric, magnificationSlotPointer, magnificationStrength);
     }
 
     // The main-axis room an item takes at `weight`: exactly what its content
@@ -3545,9 +3548,13 @@ Item {
 
             Loader {
                 id: contentLoader
-                anchors.centerIn: parent
-                anchors.horizontalCenterOffset: root.isVertical ? 0 : delegateWrapper.leadingIslandGap / 2 + (delegateWrapper._separatorBeforeSpace - delegateWrapper._separatorAfterSpace) / 2
-                anchors.verticalCenterOffset: root.isVertical ? delegateWrapper.leadingIslandGap / 2 + (delegateWrapper._separatorBeforeSpace - delegateWrapper._separatorAfterSpace) / 2 : 0
+                // Centred by hand, not by anchors: a centre anchor rounds the
+                // slot's centre to a whole pixel (alignWhenCentered only covers
+                // the item's own half), and the lens resizes the slot every
+                // frame, so a magnified icon moved in one-pixel steps.
+                readonly property real _mainOffset: delegateWrapper.leadingIslandGap / 2 + (delegateWrapper._separatorBeforeSpace - delegateWrapper._separatorAfterSpace) / 2
+                x: (parent.width - width) / 2 + (root.isVertical ? 0 : _mainOffset)
+                y: (parent.height - height) / 2 + (root.isVertical ? _mainOffset : 0)
                 // The slot collapses to nothing; the content has to come with
                 // it or it would spill over the neighbours on the way out.
                 opacity: Math.max(0, Math.min(1, delegateWrapper.revealProgress))

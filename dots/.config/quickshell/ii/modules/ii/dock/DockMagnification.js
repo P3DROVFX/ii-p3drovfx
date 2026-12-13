@@ -91,6 +91,26 @@ function _cosineIntegral(x, r) {
     return 0.5 * (t + (r / Math.PI) * Math.sin(Math.PI * t / r));
 }
 
+// Integral of factorForDistance(|x|) over [a, b], x measured from the pointer.
+function _fieldIntegral(a, b, reach, curve) {
+    if (!(b > a) || a >= reach || b <= -reach)
+        return 0;
+    if (curve !== "gaussian")
+        return _cosineIntegral(b, reach) - _cosineIntegral(a, reach);
+    // Simpson's rule; the gaussian bump is smooth, 12 panels are plenty.
+    const lo = Math.max(a, -reach);
+    const hi = Math.min(b, reach);
+    const n = 12;
+    const step = (hi - lo) / n;
+    let sum = 0;
+    for (let i = 0; i <= n; i++) {
+        const x = lo + i * step;
+        const w = (i === 0 || i === n) ? 1 : (i % 2 === 1 ? 4 : 2);
+        sum += w * factorForDistance(Math.abs(x), reach, curve);
+    }
+    return sum * step / 3;
+}
+
 // Mean of factorForDistance over [center - halfWidth, center + halfWidth]
 // with the pointer at `pointer`.
 function cellAverage(center, halfWidth, pointer, radius, curve) {
@@ -98,20 +118,23 @@ function cellAverage(center, halfWidth, pointer, radius, curve) {
     const h = Math.max(0.5, halfWidth);
     const a = center - h - pointer;
     const b = center + h - pointer;
-    if (a >= reach || b <= -reach)
+    return _fieldIntegral(a, b, reach, curve) / (b - a);
+}
+
+// The share of an item's growth that lies before the pointer: the field's
+// mass over [start, end] left of `pointer`, 0..1. Splitting the growth
+// linearly by where the pointer sits in the item instead made the dock slide
+// sideways by about a third of a pixel and back once per icon, because the
+// growth is not spread evenly across the item - the field is.
+function fieldShareBefore(start, end, pointer, radius, curve) {
+    if (pointer <= start)
         return 0;
-    if (curve !== "gaussian")
-        return (_cosineIntegral(b, reach) - _cosineIntegral(a, reach)) / (b - a);
-    // Simpson's rule; the gaussian bump is smooth, 12 panels are plenty.
-    const n = 12;
-    const step = (b - a) / n;
-    let sum = 0;
-    for (let i = 0; i <= n; i++) {
-        const x = a + i * step;
-        const w = (i === 0 || i === n) ? 1 : (i % 2 === 1 ? 4 : 2);
-        sum += w * factorForDistance(Math.abs(x), reach, curve);
-    }
-    return (sum * step / 3) / (b - a);
+    if (pointer >= end)
+        return 1;
+    // The field is 1 at the pointer, so an item holding it has mass.
+    const reach = Math.max(1, radius);
+    return clamp(_fieldIntegral(start - pointer, 0, reach, curve)
+        / _fieldIntegral(start - pointer, end - pointer, reach, curve), 0, 1);
 }
 
 // An item's lens weight from its cell. `peak` is the average a cell of the

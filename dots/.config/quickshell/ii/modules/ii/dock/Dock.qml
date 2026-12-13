@@ -735,6 +735,10 @@ Scope {
                         }
                         anchors.horizontalCenterOffset: dock.isVertical ? 0 : lensShift
                         anchors.verticalCenterOffset: dock.isVertical ? lensShift : 0
+                        // Centred items snap to whole pixels by default; with a
+                        // width that changes every lens frame the whole tray
+                        // stepped a pixel sideways and its edge flickered.
+                        anchors.alignWhenCentered: false
 
                         // Clear old anchors before installing the new edge. Conditional
                         // anchors can overlap during a preset change, stretch the tray
