@@ -39,7 +39,7 @@ ClippingRectangle {
         const list = FileManagerService.roots ?? [];
         for (let i = 0; i < list.length; i++) {
             const r = list[i];
-            if (r.type === "disk")
+            if (r.type === "disk" && r.mounted !== false && Number(r.total ?? 0) > 0)
                 sum += Math.max(0, Number(r.total ?? 0) - Number(r.used ?? 0));
         }
         return sum;

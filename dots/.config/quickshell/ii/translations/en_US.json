@@ -17481,5 +17481,9 @@
   "Hide partitions": "Hide partitions",
   "Show %1 partitions": "Show %1 partitions",
   "Hide subvolumes": "Hide subvolumes",
-  "Show %1 subvolumes": "Show %1 subvolumes"
+  "Show %1 subvolumes": "Show %1 subvolumes",
+  "%1 of %2 across %3 mounted · %4 unmounted (%5)": "%1 of %2 across %3 mounted · %4 unmounted (%5)",
+  "Nothing mounted · %1 unmounted (%2)": "Nothing mounted · %1 unmounted (%2)",
+  "No storage found": "No storage found",
+  "Unmounted · %1": "Unmounted · %1"
 }

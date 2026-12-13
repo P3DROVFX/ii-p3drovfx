@@ -17222,5 +17222,9 @@
   "Hide partitions": "Ocultar partições",
   "Show %1 partitions": "Mostrar %1 partições",
   "Hide subvolumes": "Ocultar subvolumes",
-  "Show %1 subvolumes": "Mostrar %1 subvolumes"
+  "Show %1 subvolumes": "Mostrar %1 subvolumes",
+  "%1 of %2 across %3 mounted · %4 unmounted (%5)": "%1 de %2 em %3 montados · %4 desmontados (%5)",
+  "Nothing mounted · %1 unmounted (%2)": "Nada montado · %1 desmontados (%2)",
+  "No storage found": "Nenhum armazenamento encontrado",
+  "Unmounted · %1": "Desmontado · %1"
 }

@@ -256,3 +256,60 @@ function quantizedThumbSize(tilePx) {
         return 256;
     return 320;
 }
+
+// Group partition/device roots by physical drive so callers render Drive -> Partitions consistently.
+function groupStorageDrives(roots, includeDevices) {
+    var list = Array.isArray(roots) ? roots : [];
+    var out = [];
+    var byKey = {};
+    for (var i = 0; i < list.length; i++) {
+        var r = list[i];
+        if (!r || r.type === "cloud" || r.type === "network")
+            continue;
+        if (!includeDevices && r.type !== "disk")
+            continue;
+        var hasDisk = String(r.diskDevice || "").length > 0;
+        var key = hasDisk ? String(r.diskDevice) : String(r.device || r.id || r.mount || i);
+        if (!byKey[key]) {
+            var grp = {
+                key: key,
+                type: String(r.type || "disk"),
+                model: String(hasDisk ? (r.diskModel || r.model || key) : (r.label || r.model || key)),
+                device: hasDisk ? String(r.diskDevice) : String(r.device || ""),
+                diskSize: Number(r.diskSize || 0),
+                mountedTotal: 0,
+                mountedUsed: 0,
+                mountedFree: 0,
+                unmountedTotal: 0,
+                mountedCount: 0,
+                unmountedCount: 0,
+                primaryMount: "",
+                partitions: []
+            };
+            byKey[key] = grp;
+            out.push(grp);
+        }
+        var g = byKey[key];
+        g.partitions.push(r);
+        var isMounted = r.mounted !== false && String(r.mount || "").length > 0;
+        var tot = Number(r.total || 0);
+        if (isMounted && tot > 0) {
+            var used = Math.max(0, Number(r.used || 0));
+            var freeB = Number(r.free || 0);
+            if (freeB <= 0 && tot > used)
+                freeB = tot - used;
+            g.mountedTotal += tot;
+            g.mountedUsed += used;
+            g.mountedFree += freeB;
+            g.mountedCount += 1;
+            if (!g.primaryMount)
+                g.primaryMount = String(r.mount);
+        } else if (!isMounted) {
+            g.unmountedCount += 1;
+            g.unmountedTotal += tot;
+        } else if (!g.primaryMount) {
+            g.primaryMount = String(r.mount);
+        }
+    }
+    return out;
+}
