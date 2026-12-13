@@ -38,6 +38,9 @@
 #                                         prebuilt (or it fails) and cargo is here,
 #                                         or when it was built here
 #   rust-helpers.sh install-outdated      install whatever `outdated` lists
+#   rust-helpers.sh remove <name...>      delete the binary and its stamp, so the
+#                                         helper reads `missing` and no update
+#                                         offers it back
 #
 # Every helper is published prebuilt (PREBUILT below), compiled by
 # .github/workflows/helpers.yml into one GitHub release per source hash: tag
@@ -358,6 +361,21 @@ install_one() {
     build_one "$name"
 }
 
+# remove_one <name> — the stamp goes too: a stamp without its binary reads as
+# `stale`, which every update offers back. Anything left under a former name
+# counts as built (was_built), so it goes as well.
+remove_one() {
+    local name="$1" dir installer old
+    dir="$(helper_dir "$name")" || return 1
+    if installer="$(installer_field "$name" 2)"; then
+        bash "$dir/$installer" uninstall || return 1
+    fi
+    rm -f "$dir/$name" "$dir/.$name.stamp" || return 1
+    if old="$(former_name "$name")"; then
+        rm -f "$dir/$old" "$dir/.$old.stamp" || return 1
+    fi
+}
+
 names_from_args() {
     if (($# > 0)); then
         printf '%s\n' "$@"
@@ -453,6 +471,16 @@ install-outdated)
         esac
         install_one "$name" || rc=1
     done < <(names_from_args "$@")
+    ;;
+remove)
+    # Never every helper by default, unlike the commands above.
+    (($# > 0)) || {
+        printf 'rust-helpers: remove needs helper names\n' >&2
+        exit 2
+    }
+    for name in "$@"; do
+        remove_one "$name" || rc=1
+    done
     ;;
 *)
     # The usage block itself, rather than a second copy of it kept in sync.

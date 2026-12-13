@@ -1669,6 +1669,8 @@ HELPERS_TO_BUILD=()
 # (rust-helpers.sh built-here) is rebuilt here like the rest instead: compiling
 # what could be downloaded was a choice, and an update must not undo it.
 HELPERS_TO_FETCH=()
+# Installed, but their feature is off in config.json (feature_off).
+HELPERS_TO_REMOVE=()
 # What run_helper_rebuild did, for callers that report it.
 HELPERS_BUILT=0
 HELPERS_FETCHED=0
@@ -1702,12 +1704,41 @@ needs_root() {
     return 1
 }
 
+# name|jq filter over config.json, true while the feature that runs the helper is
+# on. A key the file lacks reads as the shell's own default (Config.qml). A helper
+# whose feature is off is removed by an update rather than refreshed, and never
+# fetched back; the feature's page downloads it again when it is turned on.
+# Helpers not listed run whatever the config says (keybinds, the tray fix) and
+# are always kept.
+HELPER_FEATURE_GATES=(
+    'osk_autoshow|.osk.autoShow.enable != false or .tablet.pen.enable == true'
+    'touch_gestures|.interactions.touchGestures.enable != false'
+    'app_stats|.appStats.enable == true'
+    'app_stats_net|.appStats.enable == true'
+    'health_watch|.health.enable != false'
+    'ii_link|.iiTools.enable != false and .policies.phone != 0'
+)
+
+# feature_off <name> — config.json turns off what the helper is for. Without jq or
+# a readable config nothing is known, so nothing is off.
+feature_off() {
+    local entry
+    for entry in "${HELPER_FEATURE_GATES[@]}"; do
+        [[ "${entry%%|*}" == "$1" ]] || continue
+        have jq && [[ -r "$BASE_CONFIG_FILE" ]] || return 1
+        [[ "$(jq -r "${entry#*|}" "$BASE_CONFIG_FILE" 2>/dev/null)" == false ]]
+        return
+    done
+    return 1
+}
+
 # plan_helper_rebuild <stage_dir> — fills HELPERS_TO_FETCH, and HELPERS_TO_BUILD
 # after asking.
 plan_helper_rebuild() {
     local stage="$1" script="$1/scripts/rust-helpers.sh"
     HELPERS_TO_BUILD=()
     HELPERS_TO_FETCH=()
+    HELPERS_TO_REMOVE=()
     # A fork without the script, or an older one. Nothing to say about it.
     [[ -f "$script" ]] || return 0
 
@@ -1719,6 +1750,11 @@ plan_helper_rebuild() {
     mapfile -t built_here < <(bash "$script" built-here 2>>"$LOG_FILE" || true)
     local reason built present=0 kept=0
     while read -r name state; do
+        # Off in config.json: removed if it is there, never fetched if it is not.
+        if feature_off "$name"; then
+            [[ "$state" == missing ]] || HELPERS_TO_REMOVE+=("$name")
+            continue
+        fi
         built=false
         printf '%s\n' "${built_here[@]}" | grep -qx "$name" && built=true
         case "$state" in
@@ -1773,11 +1809,14 @@ plan_helper_rebuild() {
     done < <(bash "$script" status 2>>"$LOG_FILE")
     local pending=$((${#names[@]} + ${#HELPERS_TO_FETCH[@]}))
     # Like the C++ helpers: nobody who never installed one hears a word.
-    ((present + pending > 0)) || return 0
+    ((present + pending + ${#HELPERS_TO_REMOVE[@]} > 0)) || return 0
 
     ui_frame_open "Rust helpers"
     ui_kv "installed" "$present ($kept kept, $pending to update)"
     local i
+    for i in "${!HELPERS_TO_REMOVE[@]}"; do
+        ui_kv "${HELPERS_TO_REMOVE[$i]}" "off in config.json, removed after the swap"
+    done
     for i in "${!names[@]}"; do ui_kv "${names[$i]}" "${reasons[$i]}"; done
     for i in "${!HELPERS_TO_FETCH[@]}"; do
         ui_kv "${HELPERS_TO_FETCH[$i]}" "${fetch_reasons[$i]}, downloaded after the swap"
@@ -1900,8 +1939,18 @@ run_helper_rebuild() {
     HELPERS_FETCHED=0
     HELPERS_FAILED=0
     [[ -f "$script" ]] || return 0
-    ((${#HELPERS_TO_FETCH[@]} + ${#HELPERS_TO_BUILD[@]} > 0)) || return 0
+    ((${#HELPERS_TO_FETCH[@]} + ${#HELPERS_TO_BUILD[@]} + ${#HELPERS_TO_REMOVE[@]} > 0)) || return 0
     ui_section "Rebuild"
+    local removed
+    for removed in "${HELPERS_TO_REMOVE[@]}"; do
+        # app_stats_net's root-owned copy goes through its installer, with sudo.
+        needs_root "$removed" && sudo_prime
+        if bash "$script" remove "$removed" >>"$LOG_FILE" 2>&1; then
+            ui_ok "$removed" "removed (off in config.json)"
+        else
+            ui_warn "$removed not removed — see $(tilde "$LOG_FILE")"
+        fi
+    done
     # Prebuilt first: a download of the CI's build of these exact sources. One that
     # cannot be had (offline, a fork, no release yet) is built here when cargo can.
     local fetched
