@@ -235,6 +235,10 @@ Singleton {
                 ? Translation.tr("%1 focused").arg(what)
                 : Translation.tr("%1 running").arg(what);
         }
+        case "process": {
+            const names = root.listText(t.names);
+            return names.length ? Translation.tr("%1 running").arg(names) : Translation.tr("Program (none chosen)");
+        }
         case "game":
             return t.when === "focused" ? Translation.tr("A game is focused") : Translation.tr("A game is running");
         case "battery": {

@@ -16,6 +16,7 @@ var HISTORY_MAX = 200;
 var CONDITION_SOURCES = {
     schedule: "conditions/ScheduleCondition.qml",
     app: "conditions/AppCondition.qml",
+    process: "conditions/ProcessCondition.qml",
     game: "conditions/GameCondition.qml",
     battery: "conditions/BatteryCondition.qml",
     wifi: "conditions/WifiCondition.qml",
@@ -90,6 +91,7 @@ function settleMs(type) {
 // delay (`offSec`, gameOffSec()).
 var GRACE_TYPES = {
     app: true,
+    process: true,
     fullscreen: true,
     workspace: true,
     media: true,
@@ -125,6 +127,7 @@ var TRIGGER_TYPES = {
     alarmSoon: { label: "Alarm coming up", icon: "alarm", editor: "alarmSoon", group: "time" },
     bedtime: { label: "Bedtime", icon: "bedtime", editor: "bedtime", group: "time" },
     app: { label: "App", icon: "apps", editor: "app", group: "windows" },
+    process: { label: "Program running", icon: "terminal", editor: "process", group: "windows" },
     game: { label: "Game", icon: "sports_esports", editor: "game", group: "windows" },
     fullscreen: { label: "Fullscreen window", icon: "fullscreen", editor: "none", group: "windows" },
     workspace: { label: "Workspace", icon: "grid_view", editor: "workspace", group: "windows" },
@@ -354,6 +357,9 @@ function normalizeTrigger(raw) {
         t.classes = stringList(t.classes);
         t.title = typeof t.title === "string" ? t.title.trim() : "";
         t.when = t.when === "focused" ? "focused" : "running";
+        break;
+    case "process":
+        t.names = stringList(t.names);
         break;
     case "game":
         t.when = t.when === "focused" ? "focused" : "running";
