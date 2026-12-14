@@ -12,6 +12,11 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions
+// The rows below are loaded by URL, which Quickshell's scanner does not follow:
+// without this import resultRows/ never gets a synthesized qmldir, and a row that
+// uses a sibling type (ExpressiveHeroRow -> HeroAliasCapture) fails to load on an
+// unpatched Quickshell, taking the top result with it.
+import "resultRows"
 
 Item {
     id: root
