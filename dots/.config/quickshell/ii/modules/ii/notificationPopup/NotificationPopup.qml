@@ -12,7 +12,7 @@ import Quickshell.Hyprland
 Scope {
     id: notificationPopup
 
-    readonly property bool ownedByIsland: Config.options.panelFamily === "ii" && IslandPolicy.ownsNotifications
+    readonly property bool ownedByIsland: PanelFamily.isIi && IslandPolicy.ownsNotifications
     readonly property bool active: !notificationPopup.ownedByIsland && (Notifications.popupList.length > 0) && !Notifications.effectiveSilent
     property bool keepVisible: false
 

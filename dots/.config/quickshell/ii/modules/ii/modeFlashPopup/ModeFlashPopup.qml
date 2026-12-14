@@ -16,7 +16,7 @@ import Quickshell.Hyprland
 Scope {
     id: root
 
-    readonly property bool ownedByIsland: Config.options.panelFamily === "ii" && IslandPolicy.ownsModeFlash
+    readonly property bool ownedByIsland: PanelFamily.isIi && IslandPolicy.ownsModeFlash
     readonly property bool isOpen: !root.ownedByIsland && GlobalStates.modeFlashActive && GlobalStates.modeFlashPayload !== null
 
     LazyLoader {

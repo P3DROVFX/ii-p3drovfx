@@ -12,7 +12,7 @@ import Quickshell.Hyprland
 Scope {
     id: root
 
-    readonly property bool ownedByIsland: Config.options.panelFamily === "ii" && IslandPolicy.ownsKeyboardPopup
+    readonly property bool ownedByIsland: PanelFamily.isIi && IslandPolicy.ownsKeyboardPopup
     property bool isOpen: false
     property string _prevLayout: ""
 

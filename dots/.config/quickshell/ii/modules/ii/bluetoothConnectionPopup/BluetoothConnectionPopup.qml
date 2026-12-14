@@ -12,7 +12,7 @@ import Quickshell.Hyprland
 Scope {
     id: root
 
-    readonly property bool ownedByIsland: Config.options.panelFamily === "ii" && IslandPolicy.ownsBluetoothPopup
+    readonly property bool ownedByIsland: PanelFamily.isIi && IslandPolicy.ownsBluetoothPopup
 
     // Listen for new connections
     Connections {

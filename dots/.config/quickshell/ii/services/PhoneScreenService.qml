@@ -75,6 +75,22 @@ Singleton {
     property string _switchedFamily: ""
     property string _sentToolsKey: ""
     property bool _rulesPending: false
+    // Temporary floating-window arrangement on the mirrored output.
+    property bool _floatWindowsActive: false
+    property string _floatOutput: ""
+    property var _floatedWindows: ({})
+    property int _floatCascadeIndex: 0
+    // Active 4-finger floating-window drag state.
+    property string _dragAddr: ""
+    property real _dragOriginX: 0
+    property real _dragOriginY: 0
+    property real _dragAreaMinX: 0
+    property real _dragAreaMinY: 0
+    property real _dragAreaMaxX: 0
+    property real _dragAreaMaxY: 0
+    property real _dragMonW: 1920
+    property real _dragMonH: 1080
+    property int _dragLastSeq: -1
 
     onEnabledChanged: {
         if (!root.enabled)
@@ -286,11 +302,27 @@ Singleton {
             return;
         case "family":
             if (dev === root.dev && root.state !== "idle")
-                root._selectFamily(String(m.to ?? ""));
+                root._selectFamily(String(m.to ?? ""), m.float === true);
+            return;
+        case "floatWindows":
+            if (dev === root.dev && root.output !== "" && !GlobalStates.screenLocked) {
+                if (m.on === true)
+                    root._enableFloatWindows(root.output);
+                else
+                    root._restoreFloatedWindows();
+            }
             return;
         case "launcher":
             if (dev === root.dev && root.output !== "")
                 root._openLauncher();
+            return;
+        case "swipe":
+            if (dev === root.dev && root.output !== "" && !GlobalStates.screenLocked)
+                root._swipeVertical(String(m.dir ?? ""));
+            return;
+        case "winDrag":
+            if (dev === root.dev && root.output !== "" && !GlobalStates.screenLocked)
+                root._handleWinDrag(m);
             return;
         case "audio":
             if (dev === root.dev)
@@ -336,13 +368,41 @@ Singleton {
         Hyprland.dispatch(`hl.dsp.focus({ workspace = ${n} })`);
     }
 
-    function _selectFamily(to): void {
-        if (!PanelFamily.entry(to) || to === PanelFamily.current)
+    function _selectFamily(to, floatOn): void {
+        if (to === "restore") {
+            if (root._floatWindowsActive)
+                root._restoreFloatedWindows();
+            if (root._switchedFamily !== "" && PanelFamily.sessionOverride === root._switchedFamily)
+                PanelFamily.clearSessionOverride();
+            else if (root._savedFamily !== "" && PanelFamily.current === root._switchedFamily)
+                PanelFamily.select(root._savedFamily);
+            root._savedFamily = "";
+            root._switchedFamily = "";
             return;
+        }
+        if (!PanelFamily.entry(to))
+            return;
+        if (to === PanelFamily.current) {
+            if (to === "tablet" && floatOn && root.output !== "" && !root._floatWindowsActive)
+                root._enableFloatWindows(root.output);
+            return;
+        }
+        // Restoring back to the persisted family clears the temporary override.
+        if (to === PanelFamily.persisted) {
+            if (root._floatWindowsActive)
+                root._restoreFloatedWindows();
+            if (root._switchedFamily !== "" && PanelFamily.sessionOverride === root._switchedFamily)
+                PanelFamily.clearSessionOverride();
+            root._savedFamily = "";
+            root._switchedFamily = "";
+            return;
+        }
         if (root._savedFamily === "")
-            root._savedFamily = PanelFamily.current;
+            root._savedFamily = PanelFamily.persisted;
         root._switchedFamily = to;
-        PanelFamily.select(to);
+        PanelFamily.setSessionOverride(to);
+        if (to === "tablet" && floatOn && root.output !== "")
+            root._enableFloatWindows(root.output);
     }
 
     function _openLauncher(): void {
@@ -353,6 +413,347 @@ Singleton {
             GlobalStates.searchOpen = !GlobalStates.searchOpen;
         else
             GlobalStates.toggleOverview(root.output);
+    }
+
+    function _swipeVertical(dir): void {
+        Hyprland.dispatch(`hl.dsp.focus({ monitor = ${JSON.stringify(root.output)} })`);
+        const drawerOpen = PanelFamily.isTablet
+            ? GlobalStates.appDrawerOpen
+            : (PanelFamily.isWaffle ? GlobalStates.searchOpen : GlobalStates.overviewOpen);
+        const dashOpen = GlobalStates.dashboardPanelOpen;
+
+        if (dir === "up") {
+            if (dashOpen) {
+                GlobalStates.dashboardPanelOpen = false;
+            } else if (!drawerOpen) {
+                if (PanelFamily.isTablet)
+                    GlobalStates.toggleAppDrawer(root.output);
+                else if (PanelFamily.isWaffle)
+                    GlobalStates.searchOpen = true;
+                else
+                    GlobalStates.toggleOverview(root.output);
+            }
+        } else if (dir === "down") {
+            if (drawerOpen) {
+                if (PanelFamily.isTablet)
+                    GlobalStates.appDrawerOpen = false;
+                else if (PanelFamily.isWaffle)
+                    GlobalStates.searchOpen = false;
+                else
+                    GlobalStates.overviewOpen = false;
+            } else if (!dashOpen && GlobalStates.dashboardEnabled) {
+                GlobalStates.dashboardPanelOpen = true;
+            }
+        }
+    }
+
+    function _normAddr(address): string {
+        const raw = String(address ?? "").trim();
+        if (raw.length === 0)
+            return "";
+        return raw.startsWith("0x") ? raw : `0x${raw}`;
+    }
+
+    function _monitorInfo(name): var {
+        for (const m of (HyprlandData.monitors ?? [])) {
+            if (String(m?.name ?? "") === name)
+                return m;
+        }
+        const mon = Hyprland.monitors.values.find(m => m.name === name);
+        return mon?.lastIpcObject ?? null;
+    }
+
+    function _usableArea(info): var {
+        if (!info)
+            return null;
+        const scale = Number(info.scale ?? 1) || 1;
+        const turned = Number(info.transform ?? 0) % 2 === 1;
+        const lw = Math.round(Number(turned ? info.height : info.width) / scale);
+        const lh = Math.round(Number(turned ? info.width : info.height) / scale);
+        const res = info.reserved ?? [0, 0, 0, 0];
+        const left = Number(res[0] ?? 0);
+        const top = Number(res[1] ?? 0);
+        const right = Number(res[2] ?? 0);
+        const bottom = Number(res[3] ?? 0);
+        return {
+            x: Number(info.x ?? 0) + left,
+            y: Number(info.y ?? 0) + top,
+            width: Math.max(240, lw - left - right),
+            height: Math.max(160, lh - top - bottom),
+            monW: lw,
+            monH: lh
+        };
+    }
+
+    function _isWindowExcluded(windowClass): bool {
+        const name = String(windowClass ?? "").trim().toLowerCase();
+        if (name.length === 0)
+            return true;
+        const list = Config.options?.tablet?.windows?.exclusions ?? [];
+        for (const entry of list) {
+            const ex = String(entry ?? "").trim().toLowerCase();
+            if (ex.length > 0 && name.indexOf(ex) !== -1)
+                return true;
+        }
+        return false;
+    }
+
+    function _centeredPlacement(area, stepIndex): var {
+        const settings = Config.options?.tablet?.windows;
+        const widthShare = Math.max(20, Math.min(100, Number(settings?.floatWidthPercent ?? 62))) / 100;
+        const heightShare = Math.max(20, Math.min(100, Number(settings?.floatHeightPercent ?? 68))) / 100;
+        const w = Math.max(240, Math.round(area.width * widthShare));
+        const h = Math.max(160, Math.round(area.height * heightShare));
+        const cascade = (settings?.cascade ?? true) ? ((stepIndex % 5) * 28) : 0;
+        const cx = Math.round(area.x + (area.width - w) / 2) + cascade;
+        const cy = Math.round(area.y + (area.height - h) / 2) + cascade;
+        return {
+            x: Math.max(area.x, Math.min(area.x + area.width - w, cx)),
+            y: Math.max(area.y, Math.min(area.y + area.height - h, cy)),
+            w: w,
+            h: h
+        };
+    }
+
+    function _enableFloatWindows(outputName): void {
+        if (outputName === "")
+            return;
+        if (root._floatWindowsActive && root._floatOutput !== "" && root._floatOutput !== outputName)
+            root._restoreFloatedWindows();
+        root._floatWindowsActive = true;
+        root._floatOutput = outputName;
+        root._floatCascadeIndex = 0;
+        HyprlandData.updateMonitors();
+        HyprlandData.updateWindowList();
+        floatApplyTimer.restart();
+    }
+
+    Timer {
+        id: floatApplyTimer
+        interval: 120
+        repeat: false
+        onTriggered: root._applyFloatToCurrentOutput()
+    }
+
+    function _applyFloatToCurrentOutput(): void {
+        if (!root._floatWindowsActive || root._floatOutput === "")
+            return;
+        const info = root._monitorInfo(root._floatOutput);
+        const area = root._usableArea(info);
+        if (!info || !area)
+            return;
+        const monId = Number(info.id ?? -1);
+        const activeWsId = Number(info.activeWorkspace?.id ?? -1);
+        const list = (HyprlandData.windowList ?? []).filter(c => {
+            if (!c || Number(c.monitor ?? -2) !== monId)
+                return false;
+            if (Number(c.workspace?.id ?? 0) <= 0)
+                return false;
+            if (c.floating || c.fullscreen || c.pinned)
+                return false;
+            if (root._isWindowExcluded(c.class))
+                return false;
+            return true;
+        });
+        // Process active workspace first and keep focus order.
+        list.sort((a, b) => {
+            const aAct = Number(a.workspace?.id ?? -1) === activeWsId ? 0 : 1;
+            const bAct = Number(b.workspace?.id ?? -1) === activeWsId ? 0 : 1;
+            if (aAct !== bAct)
+                return aAct - bAct;
+            return Number(a.focusHistoryID ?? 999) - Number(b.focusHistoryID ?? 999);
+        });
+        const focusedAddr = list.length > 0 && Number(list[0].focusHistoryID ?? -1) === 0
+            ? root._normAddr(list[0].address) : "";
+        const wsCount = {};
+        const nextMap = Object.assign({}, root._floatedWindows);
+        const geoQueue = [];
+        for (const c of list) {
+            const addr = root._normAddr(c.address);
+            if (addr === "" || nextMap[addr])
+                continue;
+            const wsId = Number(c.workspace?.id ?? 0);
+            const idx = wsCount[wsId] ?? 0;
+            wsCount[wsId] = idx + 1;
+            nextMap[addr] = { addr: addr, winClass: String(c.class ?? ""), monitorId: monId };
+            Hyprland.dispatch(`hl.dsp.window.float({ action = 'set', window = "address:${addr}" })`);
+            Hyprland.dispatch(`setfloating address:${addr}`);
+            const p = root._centeredPlacement(area, idx);
+            geoQueue.push({ addr: addr, x: p.x, y: p.y, w: p.w, h: p.h });
+        }
+        root._floatedWindows = nextMap;
+        if (geoQueue.length > 0) {
+            floatGeoTimer.queued = floatGeoTimer.queued.concat(geoQueue);
+            floatGeoTimer.refocusAddr = focusedAddr;
+            floatGeoTimer.restart();
+        }
+    }
+
+    Timer {
+        id: floatGeoTimer
+        property var queued: []
+        property string refocusAddr: ""
+        interval: 90
+        repeat: false
+        onTriggered: {
+            const items = floatGeoTimer.queued;
+            const refocus = floatGeoTimer.refocusAddr;
+            floatGeoTimer.queued = [];
+            floatGeoTimer.refocusAddr = "";
+            for (const it of items) {
+                Hyprland.dispatch(`hl.dsp.window.resize({ x = ${it.w}, y = ${it.h}, window = "address:${it.addr}" })`);
+                Hyprland.dispatch(`hl.dsp.window.move({ x = ${it.x}, y = ${it.y}, window = "address:${it.addr}" })`);
+            }
+            if (refocus !== "")
+                Hyprland.dispatch(`focuswindow address:${refocus}`);
+            HyprlandData.updateWindowList();
+        }
+    }
+
+    Timer {
+        id: floatNewWindowTimer
+        property var addrs: []
+        interval: 110
+        repeat: false
+        onTriggered: {
+            const pending = floatNewWindowTimer.addrs;
+            floatNewWindowTimer.addrs = [];
+            if (!root._floatWindowsActive || root._floatOutput === "")
+                return;
+            const info = root._monitorInfo(root._floatOutput);
+            const area = root._usableArea(info);
+            if (!info || !area)
+                return;
+            const monId = Number(info.id ?? -1);
+            const nextMap = Object.assign({}, root._floatedWindows);
+            const geoQueue = [];
+            for (const addr of pending) {
+                if (nextMap[addr])
+                    continue;
+                const c = (HyprlandData.windowList ?? []).find(w => root._normAddr(w?.address) === addr);
+                if (!c || Number(c.monitor ?? -2) !== monId)
+                    continue;
+                if (Number(c.workspace?.id ?? 0) <= 0 || c.floating || c.fullscreen || c.pinned)
+                    continue;
+                if (root._isWindowExcluded(c.class))
+                    continue;
+                nextMap[addr] = { addr: addr, winClass: String(c.class ?? ""), monitorId: monId };
+                Hyprland.dispatch(`hl.dsp.window.float({ action = 'set', window = "address:${addr}" })`);
+                Hyprland.dispatch(`setfloating address:${addr}`);
+                const p = root._centeredPlacement(area, root._floatCascadeIndex);
+                root._floatCascadeIndex = (root._floatCascadeIndex + 1) % 5;
+                geoQueue.push({ addr: addr, x: p.x, y: p.y, w: p.w, h: p.h });
+            }
+            root._floatedWindows = nextMap;
+            if (geoQueue.length > 0) {
+                floatGeoTimer.queued = floatGeoTimer.queued.concat(geoQueue);
+                floatGeoTimer.restart();
+            }
+        }
+    }
+
+    function _restoreFloatedWindows(): void {
+        floatApplyTimer.stop();
+        floatGeoTimer.stop();
+        floatGeoTimer.queued = [];
+        floatNewWindowTimer.stop();
+        floatNewWindowTimer.addrs = [];
+        const tracked = root._floatedWindows;
+        const keys = Object.keys(tracked);
+        if (keys.length > 0) {
+            const byAddr = {};
+            for (const c of (HyprlandData.windowList ?? [])) {
+                const a = root._normAddr(c?.address);
+                if (a !== "")
+                    byAddr[a] = c;
+            }
+            for (const addr of keys) {
+                const entry = tracked[addr];
+                const cur = byAddr[addr];
+                if (!cur)
+                    continue;
+                if (!cur.floating || String(cur.class ?? "") !== entry.winClass)
+                    continue;
+                if (Number(cur.monitor ?? -2) !== entry.monitorId)
+                    continue;
+                Hyprland.dispatch(`hl.dsp.window.float({ action = 'disable', window = "address:${addr}" })`);
+                Hyprland.dispatch(`settiled address:${addr}`);
+            }
+            HyprlandData.updateWindowList();
+        }
+        root._floatedWindows = {};
+        root._floatWindowsActive = false;
+        root._floatOutput = "";
+        root._floatCascadeIndex = 0;
+    }
+
+    function _handleWinDrag(m): void {
+        const phase = String(m.phase ?? "");
+        const seq = Number(m.seq ?? 0);
+        if (phase === "start") {
+            const info = root._monitorInfo(root.output);
+            const area = root._usableArea(info);
+            if (!info || !area) {
+                root._dragAddr = "";
+                return;
+            }
+            const monId = Number(info.id ?? -1);
+            const activeWsId = Number(info.activeWorkspace?.id ?? -1);
+            let target = null;
+            let bestHistory = 999999;
+            for (const c of (HyprlandData.windowList ?? [])) {
+                if (!c || Number(c.monitor ?? -2) !== monId)
+                    continue;
+                if (activeWsId > 0 && Number(c.workspace?.id ?? -2) !== activeWsId)
+                    continue;
+                const hist = Number(c.focusHistoryID ?? 999999);
+                if (hist < bestHistory) {
+                    bestHistory = hist;
+                    target = c;
+                }
+            }
+            if (!target) {
+                root._dragAddr = "";
+                return;
+            }
+            if (!target.floating || target.fullscreen) {
+                root._dragAddr = "";
+                root._reply({ winDragErr: "tiled" });
+                return;
+            }
+            const addr = root._normAddr(target.address);
+            const w = Number(target.size?.[0] ?? 240);
+            const h = Number(target.size?.[1] ?? 160);
+            root._dragAddr = addr;
+            root._dragOriginX = Number(target.at?.[0] ?? area.x);
+            root._dragOriginY = Number(target.at?.[1] ?? area.y);
+            root._dragAreaMinX = area.x - Math.round(w * 0.6);
+            root._dragAreaMaxX = area.x + area.width - Math.round(w * 0.4);
+            root._dragAreaMinY = area.y;
+            root._dragAreaMaxY = area.y + area.height - 48;
+            root._dragMonW = area.monW;
+            root._dragMonH = area.monH;
+            root._dragLastSeq = seq;
+            return;
+        }
+        if (phase === "move") {
+            if (root._dragAddr === "" || seq <= root._dragLastSeq)
+                return;
+            root._dragLastSeq = seq;
+            const dx = Number(m.dx ?? 0);
+            const dy = Number(m.dy ?? 0);
+            const nx = Math.max(root._dragAreaMinX, Math.min(root._dragAreaMaxX, root._dragOriginX + dx * root._dragMonW));
+            const ny = Math.max(root._dragAreaMinY, Math.min(root._dragAreaMaxY, root._dragOriginY + dy * root._dragMonH));
+            Hyprland.dispatch(`hl.dsp.window.move({ x = ${Math.round(nx)}, y = ${Math.round(ny)}, window = "address:${root._dragAddr}" })`);
+            return;
+        }
+        if (phase === "end") {
+            const hadDrag = root._dragAddr !== "";
+            root._dragAddr = "";
+            root._dragLastSeq = -1;
+            if (hadDrag)
+                HyprlandData.updateWindowList();
+        }
     }
 
     function _toolsMsg(): var {
@@ -368,9 +769,12 @@ Singleton {
                 windows: Number(byId[w.id]?.windows ?? w.lastIpcObject?.windows ?? w.toplevels?.values?.length ?? 0)
             }))
             .sort((a, b) => a.id - b.id);
+        const activeOverride = root._savedFamily !== "" && PanelFamily.sessionOverride === root._switchedFamily;
         return {
             workspaces: workspaces,
-            family: PanelFamily.current
+            family: PanelFamily.current,
+            savedFamily: activeOverride ? root._savedFamily : "",
+            floatWindows: root._floatWindowsActive
         };
     }
 
@@ -483,12 +887,19 @@ Singleton {
         const pick = name === "next" || name === "" ? list[(at + 1) % list.length] : list.find(x => x.name === name);
         if (!pick || pick.name === root.output)
             return;
+        const hadFloat = root._floatWindowsActive;
+        if (hadFloat)
+            root._restoreFloatedWindows();
+        root._dragAddr = "";
+        root._dragLastSeq = -1;
         root.output = pick.name;
         root.w = pick.w;
         root.h = pick.h;
         root._applyRules();
         IiLinkService.send({ op: "screen", a: "output", output: root.output });
         root._reply({ state: "size", w: root.w, h: root.h, output: root.output, label: pick.label });
+        if (hadFloat)
+            root._enableFloatWindows(root.output);
     }
 
     /// Swap the extended output between landscape and portrait while live, re-applying
@@ -820,7 +1231,13 @@ Singleton {
         if (root._audioWanted || root.audioOn)
             root._audioDown();
         root._sentToolsKey = "";
-        if (root._savedFamily !== "" && PanelFamily.current === root._switchedFamily)
+        if (root._floatWindowsActive)
+            root._restoreFloatedWindows();
+        root._dragAddr = "";
+        root._dragLastSeq = -1;
+        if (root._switchedFamily !== "" && PanelFamily.sessionOverride === root._switchedFamily)
+            PanelFamily.clearSessionOverride();
+        else if (root._savedFamily !== "" && PanelFamily.current === root._switchedFamily)
             PanelFamily.select(root._savedFamily);
         root._savedFamily = "";
         root._switchedFamily = "";
@@ -850,6 +1267,32 @@ Singleton {
         function onRawEvent(event): void {
             if (event.name === "configreloaded" && root.state !== "idle" && root.output !== "")
                 root._applyRules();
+            if (!root._floatWindowsActive)
+                return;
+            if (event.name === "openwindow") {
+                const addr = root._normAddr(String(event.data ?? "").split(",")[0]);
+                if (addr !== "" && !floatNewWindowTimer.addrs.includes(addr)) {
+                    floatNewWindowTimer.addrs = floatNewWindowTimer.addrs.concat([addr]);
+                    HyprlandData.updateWindowList();
+                    floatNewWindowTimer.restart();
+                }
+            } else if (event.name === "closewindow") {
+                const addr = root._normAddr(String(event.data ?? "").split(",")[0]);
+                if (addr !== "" && root._floatedWindows[addr]) {
+                    const nextMap = Object.assign({}, root._floatedWindows);
+                    delete nextMap[addr];
+                    root._floatedWindows = nextMap;
+                }
+            } else if (event.name === "changefloatingmode") {
+                const parts = String(event.data ?? "").split(",");
+                const addr = root._normAddr(parts[0]);
+                const isFloat = parts[1] === "1";
+                if (!isFloat && addr !== "" && root._floatedWindows[addr]) {
+                    const nextMap = Object.assign({}, root._floatedWindows);
+                    delete nextMap[addr];
+                    root._floatedWindows = nextMap;
+                }
+            }
         }
     }
 

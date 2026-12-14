@@ -37,7 +37,7 @@ Scope {
     readonly property bool popupOnLeftSide: BarPlacement.vertical && !BarPlacement.bottom
     readonly property bool popupOnRightSide: !BarPlacement.vertical || BarPlacement.bottom
 
-    readonly property bool ownedByIsland: Config.options.panelFamily === "ii" && IslandPolicy.ownsPhoneCall
+    readonly property bool ownedByIsland: PanelFamily.isIi && IslandPolicy.ownsPhoneCall
 
     LazyLoader {
         id: popupLoader

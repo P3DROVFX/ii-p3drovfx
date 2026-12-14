@@ -151,7 +151,7 @@ ShellRoot {
         required property string identifier
         required property string familyUrl
         property bool extraCondition: true
-        readonly property bool wanted: Config.ready && Config.options.panelFamily === identifier && extraCondition
+        readonly property bool wanted: Config.ready && PanelFamily.current === identifier && extraCondition
         source: wanted ? familyUrl : ""
         active: wanted && source !== ""
         onItemChanged: if (wanted && active && PanelSchedule.traceStartup) console.info("II_BOOT family loaded", identifier)
