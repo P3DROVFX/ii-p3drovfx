@@ -96,9 +96,16 @@ Rectangle {
         if (root.isVirtual)
             return [];
         const mr = root.matchedRoot();
-        const mount = mr ? String(mr.mount ?? "/") : "/";
-        const rootLabel = mr ? String(mr.label ?? "System") : "System";
-        const rootIcon = mr ? String(mr.icon ?? "hard_drive_2") : "hard_drive_2";
+        let mount = mr ? String(mr.mount ?? "/") : "/";
+        let rootLabel = mr ? String(mr.label ?? "System") : "System";
+        let rootIcon = mr ? String(mr.icon ?? "hard_drive_2") : "hard_drive_2";
+        // "~" for the home folder, unless a drive mounted inside it is the closer root.
+        const home = String(Quickshell.env("HOME"));
+        if (mount.length <= home.length && (root.loc === home || root.loc.startsWith(home + "/"))) {
+            mount = home;
+            rootLabel = "~";
+            rootIcon = "home";
+        }
         const out = [{ path: mount, name: rootLabel, icon: rootIcon, isRoot: true }];
         let rel = mount === "/" ? root.loc.replace(/^\/+/, "") : root.loc.slice(mount.length).replace(/^\/+/, "");
         if (rel.length === 0)
@@ -227,11 +234,45 @@ Rectangle {
             }
 
             readonly property var allSegs: root.breadcrumbSegments()
-            readonly property bool hasOverflow: allSegs.length > 4
-            readonly property var shownSegs: hasOverflow
-                ? [allSegs[0], { overflow: true }, allSegs[allSegs.length - 2], allSegs[allSegs.length - 1]]
+            // Room for the path once the copy button and the click-to-edit gap are out.
+            readonly property real pathWidth: Math.max(80, width - 64)
+            // "…" button plus its chevron.
+            readonly property int overflowWidth: 46
+            function segWidth(seg): real {
+                const text = Math.ceil(crumbFont.advanceWidth(String(seg?.name ?? "")));
+                // Root: icon, gap, padding. Others: padding and the chevron before them.
+                return seg?.isRoot ? text + 50 : text + 32;
+            }
+            // Folders collapse into "…" only when the whole path does not fit,
+            // the ones nearest the root first.
+            readonly property int hiddenCount: {
+                const segs = allSegs;
+                const n = segs.length;
+                if (n <= 2 || segs.reduce((sum, seg) => sum + segWidth(seg), 0) <= pathWidth)
+                    return 0;
+                let used = segWidth(segs[0]) + overflowWidth + segWidth(segs[n - 1]);
+                let first = n - 1;
+                while (first > 2 && used + segWidth(segs[first - 1]) <= pathWidth)
+                    used += segWidth(segs[--first]);
+                return first - 1;
+            }
+            readonly property var hiddenSegs: allSegs.slice(1, 1 + hiddenCount)
+            readonly property var shownSegs: hiddenCount > 0
+                ? [allSegs[0], { overflow: true }].concat(allSegs.slice(1 + hiddenCount))
                 : allSegs
-            readonly property var hiddenSegs: hasOverflow ? allSegs.slice(1, -2) : []
+            // Only the current folder is ever elided, and only if it alone is too long.
+            readonly property real lastTextWidth: {
+                const others = shownSegs.slice(0, -1).reduce((sum, seg) => sum + (seg.overflow ? overflowWidth : segWidth(seg)), 0);
+                return Math.max(40, pathWidth - others - 32);
+            }
+
+            FontMetrics {
+                id: crumbFont
+                font.family: Appearance.font.family.main
+                font.pixelSize: 14
+                font.weight: Font.Bold
+            }
+
             readonly property var activeRoot: root.matchedRoot()
 
             RowLayout {
@@ -441,7 +482,7 @@ Rectangle {
                 // Real filesystem path segments
                 Row {
                     visible: !root.breadcrumbEditing && !root.isVirtual
-                    width: Math.min(implicitWidth, Math.max(80, breadcrumbBox.width - 52))
+                    width: Math.min(implicitWidth, breadcrumbBox.pathWidth)
                     Layout.fillWidth: false
                     spacing: 0
                     clip: true
@@ -493,7 +534,7 @@ Rectangle {
                                 visible: !segDelegate.modelData.overflow
                                 anchors.verticalCenter: parent.verticalCenter
                                 implicitHeight: 36
-                                implicitWidth: Math.min(180, segRow.implicitWidth + (segDelegate.modelData.isRoot ? 12 : 16))
+                                implicitWidth: segRow.implicitWidth + (segDelegate.modelData.isRoot ? 12 : 16)
                                 buttonRadius: 18
                                 padding: 0
                                 colBackground: "transparent"
@@ -521,7 +562,8 @@ Rectangle {
 
                                         StyledText {
                                             anchors.verticalCenter: parent.verticalCenter
-                                            width: Math.min(implicitWidth, 136)
+                                            width: segDelegate.isLast && !segDelegate.modelData.isRoot
+                                                ? Math.min(implicitWidth, breadcrumbBox.lastTextWidth) : implicitWidth
                                             text: String(segDelegate.modelData.name ?? "")
                                             elide: Text.ElideRight
                                             font.pixelSize: 14
