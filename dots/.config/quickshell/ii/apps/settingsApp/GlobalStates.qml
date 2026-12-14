@@ -171,18 +171,20 @@ Singleton {
     }
 
     function openNotes(noteId = ""): void {
-        root._shellIpc(["notes", "open", String(noteId ?? "")]);
+        const id = String(noteId ?? "");
+        root._shellIpc(id ? ["notes", "openNote", id] : ["notes", "open"]);
     }
 
     function openClockApp(tab = ""): void {
-        root._shellIpc(["clock", "open", String(tab ?? "")]);
+        const t = String(tab ?? "");
+        root._shellIpc(t ? ["clock", "openTab", t] : ["clock", "open"]);
     }
 
     function openCalendarApp(dateStr = "", mode = ""): void {
-        const entry = Quickshell.shellPath("apps/calendar.qml");
-        Quickshell.execDetached(["bash", "-c",
-            "ENTRY=\"$1\"; qs -p \"$ENTRY\" ipc call calendar open \"$2\" \"$3\" >/dev/null 2>&1 || setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null",
-            "--", entry, String(dateStr ?? ""), String(mode ?? "")]);
+        const date = String(dateStr ?? "");
+        const view = String(mode ?? "");
+        root._shellIpc(date ? ["calendar", "openDate", date]
+            : view ? ["calendar", "openMode", view] : ["calendar", "open"]);
     }
 
     function openEmailApp(account = ""): void {
@@ -190,11 +192,18 @@ Singleton {
     }
 
     function openFileManagerApp(path = ""): void {
-        root._shellIpc(["filemanager", "open", String(path ?? "")]);
+        const target = String(path ?? "");
+        root._shellIpc(target ? ["filemanager", "openPath", target] : ["filemanager", "open"]);
     }
 
     function openGalleryApp(path = ""): void {
-        root._shellIpc(["gallery", "open", String(path ?? "")]);
+        const target = String(path ?? "");
+        root._shellIpc(target ? ["gallery", "openPath", target] : ["gallery", "open"]);
+    }
+
+    function openWeatherApp(page = ""): void {
+        const p = String(page ?? "");
+        root._shellIpc(p ? ["weatherApp", "openPage", p] : ["weatherApp", "open"]);
     }
 
     function openEasyEffectsApp(tab = ""): void {
