@@ -38,10 +38,10 @@ WeatherPage {
     readonly property real centerLat: root.selectedPlace ? Number(root.selectedPlace.lat || 0) : 0
     readonly property real centerLon: root.selectedPlace ? Number(root.selectedPlace.lon || 0) : 0
 
-    // Reset pan when selected place or zoom changes
-    onCenterLatChanged: { root.panX = 0; root.panY = 0; root.tileErrors = 0; }
-    onCenterLonChanged: { root.panX = 0; root.panY = 0; root.tileErrors = 0; }
-    onZoomChanged: { root.panX = 0; root.panY = 0; root.tileErrors = 0; }
+    // Reset pan and tile cache when selected place or zoom changes
+    onCenterLatChanged: { root.panX = 0; root.panY = 0; root.tileErrors = 0; root._resetTiles(); }
+    onCenterLonChanged: { root.panX = 0; root.panY = 0; root.tileErrors = 0; root._resetTiles(); }
+    onZoomChanged: { root.panX = 0; root.panY = 0; root.tileErrors = 0; root._resetTiles(); }
     onLayerIdChanged: { root.tileErrors = 0; }
 
     readonly property var centerTile: WL.tileXY(root.centerLat, root.centerLon, root.zoom)
@@ -51,28 +51,72 @@ WeatherPage {
     readonly property int baseTileX: Math.floor(root.worldCenterX / 256)
     readonly property int baseTileY: Math.floor(root.worldCenterY / 256)
 
-    // Tile grid covering viewport cleanly (5x3 in wide = 15 tiles, 256x256, cache: false)
-    readonly property var tileModel: {
-        const out = [];
-        const maxN = Math.pow(2, root.zoom);
+    // Incremental tile store: tiles already loaded stay alive while panning so moving
+    // over previously loaded areas triggers zero network requests and zero flicker.
+    // Bounded to maxCachedTiles and destroyed automatically when leaving MapPage.
+    readonly property int maxCachedTiles: 42
+    property var _loadedKeys: ({})
+
+    ListModel {
+        id: tileListModel
+    }
+
+    function _resetTiles() {
+        tileListModel.clear();
+        root._loadedKeys = {};
+        root._syncTiles();
+    }
+
+    function _syncTiles() {
+        if (viewport.width <= 0 || viewport.height <= 0) return;
+        const z = root.zoom;
+        const maxN = Math.pow(2, z);
         const halfCols = Math.min(3, Math.ceil((viewport.width / 2) / 256) + 1);
         const halfRows = Math.min(2, Math.ceil((viewport.height / 2) / 256) + 1);
+
+        // Append only missing tiles in the current viewport
         for (let dy = -halfRows; dy <= halfRows; dy++) {
             const ty = root.baseTileY + dy;
             if (ty < 0 || ty >= maxN) continue;
             for (let dx = -halfCols; dx <= halfCols; dx++) {
                 const rawTx = root.baseTileX + dx;
-                const tx = WL.wrapTileX(rawTx, root.zoom);
-                out.push({
-                    key: root.zoom + "/" + tx + "/" + ty,
-                    rawTx: rawTx,
-                    tx: tx,
-                    ty: ty
-                });
+                const tx = WL.wrapTileX(rawTx, z);
+                const key = z + "/" + rawTx + "/" + ty;
+                if (!root._loadedKeys[key]) {
+                    root._loadedKeys[key] = true;
+                    tileListModel.append({
+                        tileKey: key,
+                        tileZ: z,
+                        rawTx: rawTx,
+                        tx: tx,
+                        ty: ty
+                    });
+                }
             }
         }
-        return out;
+
+        // Evict only the farthest tiles if we exceed the bounded cap
+        while (tileListModel.count > root.maxCachedTiles) {
+            let farIdx = -1;
+            let farDist = -1;
+            for (let i = 0; i < tileListModel.count; i++) {
+                const item = tileListModel.get(i);
+                const d = Math.abs(item.rawTx - root.baseTileX) + Math.abs(item.ty - root.baseTileY);
+                if (d > farDist) {
+                    farDist = d;
+                    farIdx = i;
+                }
+            }
+            if (farIdx < 0) break;
+            const removed = tileListModel.get(farIdx);
+            delete root._loadedKeys[removed.tileKey];
+            tileListModel.remove(farIdx);
+        }
     }
+
+    onBaseTileXChanged: root._syncTiles()
+    onBaseTileYChanged: root._syncTiles()
+    Component.onCompleted: Qt.callLater(root._syncTiles)
 
     readonly property bool isDarkTheme: Appearance.m3colors.darkmode ?? false
     readonly property string baseTileService: root.isDarkTheme
@@ -151,6 +195,9 @@ WeatherPage {
             color: WeatherStyle.colLayer2
             clip: true
 
+            onWidthChanged: root._syncTiles()
+            onHeightChanged: root._syncTiles()
+
             // Drag to pan
             MouseArea {
                 id: panArea
@@ -171,23 +218,26 @@ WeatherPage {
                 }
             }
 
-            // Tile canvas (max 4x3 = 12 tiles, 256x256 each)
+            // Incremental tile canvas (existing tiles never reload while panning)
             Repeater {
-                model: root.tileModel
+                model: tileListModel
 
                 delegate: Item {
                     id: tileBox
-                    required property var modelData
+                    required property int tileZ
+                    required property int rawTx
+                    required property int tx
+                    required property int ty
 
                     width: 256
                     height: 256
-                    x: Math.round(viewport.width / 2 + (modelData.rawTx * 256 - root.worldCenterX))
-                    y: Math.round(viewport.height / 2 + (modelData.ty * 256 - root.worldCenterY))
+                    x: Math.round(viewport.width / 2 + (tileBox.rawTx * 256 - root.worldCenterX))
+                    y: Math.round(viewport.height / 2 + (tileBox.ty * 256 - root.worldCenterY))
 
                     // Esri Canvas base tile (clean light/dark map, keyless, {z}/{y}/{x})
                     Image {
                         anchors.fill: parent
-                        source: "https://server.arcgisonline.com/ArcGIS/rest/services/" + root.baseTileService + "/MapServer/tile/" + root.zoom + "/" + tileBox.modelData.ty + "/" + tileBox.modelData.tx
+                        source: "https://server.arcgisonline.com/ArcGIS/rest/services/" + root.baseTileService + "/MapServer/tile/" + tileBox.tileZ + "/" + tileBox.ty + "/" + tileBox.tx
                         sourceSize: Qt.size(256, 256)
                         asynchronous: true
                         cache: false
@@ -203,7 +253,7 @@ WeatherPage {
                         visible: root.overlayEnabled
                         opacity: root.layerOpacity
                         source: root.overlayEnabled
-                            ? ("https://tile.openweathermap.org/map/" + root.layerId + "/" + root.zoom + "/" + tileBox.modelData.tx + "/" + tileBox.modelData.ty + ".png?appid=" + encodeURIComponent(WeatherAppService.apiKey))
+                            ? ("https://tile.openweathermap.org/map/" + root.layerId + "/" + tileBox.tileZ + "/" + tileBox.tx + "/" + tileBox.ty + ".png?appid=" + encodeURIComponent(WeatherAppService.apiKey))
                             : ""
                         sourceSize: Qt.size(256, 256)
                         asynchronous: true
@@ -287,10 +337,12 @@ WeatherPage {
                     id: mapLayersSeg
                     anchors.centerIn: parent
                     segmentHeight: 40
+                    pillItems: true
                     currentId: root.layerId
                     iconOnly: viewport.width < 680
-                    colUnselected: "transparent"
-                    colUnselectedHover: WeatherStyle.colField
+                    colUnselected: WeatherStyle.tint(WeatherStyle.colSecondaryContainer, 0)
+                    colUnselectedHover: WeatherStyle.colSecondaryContainer
+                    colUnselectedActive: WeatherStyle.colSecondaryContainerActive
                     colOnUnselected: WeatherStyle.colOnSurface
                     items: [
                         { id: "precipitation_new", label: Translation.tr("Rain"),        icon: "rainy" },

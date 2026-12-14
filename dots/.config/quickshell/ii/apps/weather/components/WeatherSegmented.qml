@@ -22,6 +22,7 @@ Item {
     property real segmentHeight: 44
     property bool fillWidth: false
     property bool showCheck: false
+    property bool pillItems: false
     property color colUnselected: WeatherStyle.colSecondaryContainer
     property color colUnselectedHover: WeatherStyle.colSecondaryContainerHover
     property color colUnselectedActive: WeatherStyle.colSecondaryContainerActive
@@ -65,8 +66,8 @@ Item {
                 verticalPadding: 0
                 baseWidth: root.iconOnly ? root.segmentHeight : (segRow.implicitWidth + 32)
 
-                leftRadius: (isCurrent || isFirst || seg.isPressed) ? (seg.isPressed ? WeatherStyle.radiusSmall : pillR) : joinR
-                rightRadius: (isCurrent || isLast || seg.isPressed) ? (seg.isPressed ? WeatherStyle.radiusSmall : pillR) : joinR
+                leftRadius: (root.pillItems || isCurrent || isFirst || seg.isPressed) ? (seg.isPressed ? WeatherStyle.radiusSmall : pillR) : joinR
+                rightRadius: (root.pillItems || isCurrent || isLast || seg.isPressed) ? (seg.isPressed ? WeatherStyle.radiusSmall : pillR) : joinR
 
                 colBackground: root.colUnselected
                 colBackgroundHover: root.colUnselectedHover
