@@ -324,6 +324,13 @@ Singleton {
             if (dev === root.dev && root.output !== "" && !GlobalStates.screenLocked)
                 root._handleWinDrag(m);
             return;
+        case "focusWindow":
+            if (dev === root.dev && root.output !== "" && !GlobalStates.screenLocked) {
+                const addr = root._normAddr(m.addr);
+                if (addr !== "")
+                    Hyprland.dispatch(`focuswindow address:${addr}`);
+            }
+            return;
         case "audio":
             if (dev === root.dev)
                 root.setAudio(m.on === true);
@@ -770,8 +777,28 @@ Singleton {
             }))
             .sort((a, b) => a.id - b.id);
         const activeOverride = root._savedFamily !== "" && PanelFamily.sessionOverride === root._switchedFamily;
+        const monId = Number(root._monitorInfo(root.output)?.id ?? -1);
+        const windows = (HyprlandData.windowList ?? [])
+            .filter(c => c && Number(c.workspace?.id ?? 0) > 0 && !String(c.workspace?.name ?? "").startsWith("special:"))
+            .sort((a, b) => {
+                const aMon = Number(a.monitor ?? -2) === monId ? 0 : 1;
+                const bMon = Number(b.monitor ?? -2) === monId ? 0 : 1;
+                if (aMon !== bMon)
+                    return aMon - bMon;
+                return Number(a.focusHistoryID ?? 999) - Number(b.focusHistoryID ?? 999);
+            })
+            .slice(0, 16)
+            .map(c => ({
+                addr: root._normAddr(c.address),
+                cls: String(c.class ?? ""),
+                icon: String(AppSearch.guessIcon(c.class ?? "") ?? ""),
+                title: String(c.title ?? c.class ?? "").slice(0, 40),
+                active: Number(c.focusHistoryID ?? -1) === 0,
+                ws: Number(c.workspace?.id ?? 0)
+            }));
         return {
             workspaces: workspaces,
+            windows: windows,
             family: PanelFamily.current,
             savedFamily: activeOverride ? root._savedFamily : "",
             floatWindows: root._floatWindowsActive
