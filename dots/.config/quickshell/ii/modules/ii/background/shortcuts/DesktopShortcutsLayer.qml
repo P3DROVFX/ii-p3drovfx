@@ -13,7 +13,6 @@ import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.dock
 import qs.modules.common.widgets
-import qs.apps.filemanager.views as Files
 
 Item {
     id: root
@@ -70,10 +69,6 @@ Item {
     readonly property var groups: root.options.groups ?? []
     readonly property bool shelf: root.options.shelf ?? false
     readonly property bool iconShadow: root.options.iconShadow ?? false
-    // Folders as the icon theme draws them, as a Material shape wearing a
-    // symbol, or as the file manager's folder (DesktopShortcuts.folderSymbolOf,
-    // folderShapeOf). A folder with a picture of its own keeps the picture.
-    readonly property string folderArt: root.options.folderArt ?? "fileManager"
 
     // ── Launch pad: sections, captions, cards ──────────────────────────────
     // A section (config `groups`: {title, items, x, y, width, height}) names
@@ -163,6 +158,11 @@ Item {
         if (family === "neutral")
             return { "card": m.m3surfaceContainerHighest, "onCard": m.m3onSurface, "accent": m.m3inverseSurface, "onAccent": m.m3inverseOnSurface };
         return { "card": c.colPrimaryContainer, "onCard": c.colOnPrimaryContainer, "accent": c.colPrimary, "onAccent": c.colOnPrimary };
+    }
+    // An icon's family: its card's, or the primary off the cards.
+    function familyOfEntry(entry) {
+        const i = root.shelf && entry ? root.sectionIndexOf(entry) : -1;
+        return root.familyTokens(i >= 0 ? root.sectionFamilyOf(i) : "primary");
     }
     // The card's ornament, by its place in the stack, and the shape it
     // morphs into while a dragged tile would land on the card.
@@ -1697,10 +1697,7 @@ Item {
             readonly property int card: root.shelf ? root.sectionIndexOf(tile.entry) : -1
             readonly property bool inCard: tile.card >= 0
             readonly property var family: root.familyTokens(tile.inCard ? root.sectionFamilyOf(tile.card) : "primary")
-            // A picture someone chose (an image path) stays; a theme icon
-            // name chosen for a folder only lends it its symbol.
-            readonly property bool art: tile.entry.type === "directory" && root.folderArt !== "theme"
-                && !DesktopShortcuts.isIconPath(tile.entry.icon)
+            readonly property bool art: DesktopShortcuts.hasFolderArt(tile.entry)
             // Folder art shows hover and selection itself.
             readonly property bool pointed: tile.hovered && !tile.dragging
             readonly property bool lit: tile.pointed || tile.selected
@@ -2148,7 +2145,7 @@ Item {
                             }
                             sourceComponent: tile.span > 1 ? largeGroupIcon
                                 : tile.entry.type === "group" ? groupIcon
-                                : tile.art ? (root.folderArt === "shapes" ? shapeFolder : fileManagerFolder) : singleIcon
+                                : tile.art ? folderArt : singleIcon
                         }
                         // Running: the dock's own indicator, under the icon.
                         Item {
@@ -2254,62 +2251,13 @@ Item {
                         }
                     }
                 }
-                // A folder as a Material shape in its family's accent. Hover
-                // morphs it to the rounded square (shape = state), steps its
-                // fill toward the on-accent and lifts it to 1.02. Hover and
-                // selection fill the symbol, and give it weight and grade on
-                // the same frame, so a symbol drawn in lines only (code, tune,
-                // usb), which has no filled form, still answers.
                 Component {
-                    id: shapeFolder
-                    Item {
-                        scale: tile.pointed ? 1.02 : 1
-                        Behavior on scale {
-                            animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
-                        }
-                        MaterialShape {
-                            anchors.fill: parent
-                            shapeString: tile.pointed ? "Square" : DesktopShortcuts.folderShapeOf(tile.entry)
-                            color: tile.pointed ? ColorUtils.mix(tile.family.accent, tile.family.onAccent, 0.9) : tile.family.accent
-                            Behavior on color {
-                                animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
-                            }
-                        }
-                        MaterialSymbol {
-                            id: folderSymbol
-                            anchors.centerIn: parent
-                            text: DesktopShortcuts.folderSymbolOf(tile.entry)
-                            iconSize: Math.round(parent.width * 0.47)
-                            fill: tile.lit ? 1 : 0
-                            weight: folderSymbol.truncatedFill ? 700 : 500
-                            grade: folderSymbol.truncatedFill ? 200 : 0
-                            color: tile.family.onAccent
-                        }
-                    }
-                }
-                // A folder as the file manager draws it, in its family's accent:
-                // papers for what it holds (its pictures on them), which rise on
-                // hover and selection.
-                Component {
-                    id: fileManagerFolder
-                    Item {
-                        Files.FolderArt {
-                            anchors.centerIn: parent
-                            width: Math.round(parent.width * 1.15)
-                            height: Math.round(width / 1.25)
-                            item: ({
-                                "previews": DesktopShortcuts.folderPreviews[tile.entry.path] ?? [],
-                                "childCount": DesktopShortcuts.folderChildren[tile.entry.path] ?? 0
-                            })
-                            customIcon: DesktopShortcuts.folderSymbolOf(tile.entry)
-                            hovered: tile.lit
-                            tokens: ({
-                                "container": tile.family.accent,
-                                "onContainer": tile.family.onAccent,
-                                "paper": tile.family.onCard
-                            })
-                            liftScale: 2
-                        }
+                    id: folderArt
+                    DesktopFolderArt {
+                        entry: tile.entry
+                        family: tile.family
+                        pointed: tile.pointed
+                        lit: tile.lit
                     }
                 }
                 Component {
@@ -2438,7 +2386,7 @@ Item {
                         // a picture of its own keeps its face: the previews
                         // would sit on what the person chose.
                         readonly property var previews: tile.entry.type === "directory" && !tile.entry.customIcon
-                            ? (DesktopShortcuts.folderPreviews[tile.entry.path] ?? []) : []
+                            && (root.options.folderPreviews ?? false) ? (DesktopShortcuts.folderPreviews[tile.entry.path] ?? []) : []
                         Grid {
                             visible: glyphIcon.previews.length > 0
                             x: glyphIcon.width * 0.2
@@ -2599,6 +2547,7 @@ Item {
                 const i = entry ? root.sectionIndexOf(entry) : -1;
                 return i >= 0 ? String(root.groups[i]?.title ?? "") : "";
             }
+            folderFamily: root.familyOfEntry(root.contextEntry)
             currentSectionColor: {
                 const entry = root.contextEntry;
                 const i = entry ? root.sectionIndexOf(entry) : -1;

@@ -5314,6 +5314,8 @@ Singleton {
                     // How folders are drawn: the icon theme's folder, a Material shape
                     // with a symbol, or the file manager's folder with its papers.
                     property string folderArt: "fileManager" // theme | shapes | fileManager
+                    // Pictures inside a folder drawn on its icon (Dolphin's folder thumbnails).
+                    property bool folderPreviews: false
                     // The launch pad: sections of icons named by their entry name or
                     // path, each on a card at its own rectangle (x, y, width, height,
                     // set by dragging and resizing the card; a section without one

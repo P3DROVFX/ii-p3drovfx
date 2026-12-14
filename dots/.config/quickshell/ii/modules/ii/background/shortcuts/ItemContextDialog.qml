@@ -32,6 +32,9 @@ FocusScope {
     property string title: ""
     property string subtitle: ""
     property url iconSource: ""
+    // Drawn in place of `iconSource` when set: an item whose icon is not a
+    // picture (a desktop folder's art).
+    property Component iconComponent: null
     property point anchorPoint: Qt.point(0, 0)
     property var actions: []
     property string menuId: ""
@@ -376,9 +379,16 @@ FocusScope {
                                 anchors.centerIn: parent
                                 width: root.dense ? 28 : 48
                                 height: width
+                                visible: root.iconComponent === null
                                 sourceSize: Qt.size(48, 48)
-                                source: root.iconSource
+                                source: root.iconComponent === null ? root.iconSource : ""
                                 fillMode: Image.PreserveAspectFit
+                            }
+                            Loader {
+                                anchors.centerIn: parent
+                                width: root.dense ? 28 : 44
+                                height: width
+                                sourceComponent: root.iconComponent
                             }
                         }
                         ColumnLayout {
@@ -447,9 +457,16 @@ FocusScope {
                             Image {
                                 Layout.preferredWidth: 28
                                 Layout.preferredHeight: 28
+                                visible: root.iconComponent === null
                                 sourceSize: Qt.size(56, 56)
-                                source: root.iconSource
+                                source: root.iconComponent === null ? root.iconSource : ""
                                 fillMode: Image.PreserveAspectFit
+                            }
+                            Loader {
+                                Layout.preferredWidth: 26
+                                Layout.preferredHeight: 26
+                                visible: root.iconComponent !== null
+                                sourceComponent: root.iconComponent
                             }
                             ColumnLayout {
                                 Layout.fillWidth: true

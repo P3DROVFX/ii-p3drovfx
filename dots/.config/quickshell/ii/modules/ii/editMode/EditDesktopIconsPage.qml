@@ -158,6 +158,17 @@ StyledFlickable {
             ]
             onSelected: value => Config.options.background.desktopIcons.folderArt = value
         }
+        EditPanelRow {
+            Layout.fillWidth: true
+            first: true
+            last: true
+            symbol: "photo_library"
+            title: Translation.tr("Folder previews")
+            subtitle: Translation.tr("Pictures inside a folder show on its icon")
+            trailingKind: "switch"
+            switchChecked: root.options.folderPreviews ?? false
+            onActivated: Config.options.background.desktopIcons.folderPreviews = !(root.options.folderPreviews ?? false)
+        }
 
         EditPanelSectionLabel {
             text: Translation.tr("App groups")

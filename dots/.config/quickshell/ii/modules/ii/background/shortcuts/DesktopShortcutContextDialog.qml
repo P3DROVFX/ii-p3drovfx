@@ -36,6 +36,18 @@ ItemContextDialog {
     // How folders are drawn (desktopIcons.folderArt): a symbol and, as a
     // shape, a shape of their own are worth picking only off the theme.
     readonly property string folderArt: Config.options.background.desktopIcons.folderArt ?? "fileManager"
+    // A folder that wears the art shows it here too, in the family of the
+    // card it sits on ({ accent, onAccent, onCard }, from the layer).
+    property var folderFamily: null
+    readonly property bool hasFolderArt: DesktopShortcuts.hasFolderArt(root.entry) && root.folderFamily !== null
+    Component {
+        id: folderArtIcon
+        DesktopFolderArt {
+            entry: root.entry
+            family: root.folderFamily
+        }
+    }
+    iconComponent: root.hasFolderArt ? folderArtIcon : null
     // Other outputs the icons can be sent to.
     readonly property var otherScreens: Quickshell.screens.filter(s => s.name !== root.screenName)
     readonly property bool writable: Persistent.ready && !Persistent.blockWrites
@@ -162,8 +174,7 @@ ItemContextDialog {
             visible: isUserGroup, enabled: root.writable },
         { id: "look", text: root.folderArt === "shapes" ? Translation.tr("Symbol & shape") : Translation.tr("Symbol"),
             icon: "interests", submenu: true,
-            visible: entry.type === "directory" && !DesktopShortcuts.isIconPath(entry.icon) && root.folderArt !== "theme",
-            enabled: root.writable },
+            visible: DesktopShortcuts.hasFolderArt(entry), enabled: root.writable },
         { id: "icon", text: Translation.tr("Change icon"), icon: "image", submenu: true,
             visible: entry.type === "directory", enabled: root.writable },
         { id: "details", text: Translation.tr("Details"), icon: "info", submenu: true },
@@ -973,13 +984,19 @@ esac`
                             width: 26
                             height: 26
                             sourceSize: Qt.size(26, 26)
-                            source: root.iconSource
+                            source: root.hasFolderArt ? "" : root.iconSource
                             visible: source.toString().length > 0
                             fillMode: Image.PreserveAspectFit
                         }
+                        Loader {
+                            anchors.centerIn: parent
+                            width: 26
+                            height: 26
+                            sourceComponent: root.hasFolderArt ? folderArtIcon : null
+                        }
                         MaterialSymbol {
                             anchors.centerIn: parent
-                            visible: root.iconSource.toString().length === 0
+                            visible: root.iconSource.toString().length === 0 && !root.hasFolderArt
                             text: root.entry.type === "directory" ? "folder"
                                 : root.entry.type === "file" ? "description" : "apps"
                             iconSize: 22

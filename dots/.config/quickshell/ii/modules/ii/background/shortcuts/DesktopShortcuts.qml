@@ -1565,6 +1565,13 @@ Singleton {
         "folder-publicshare": "public", "folder-recent": "history", "folder-script": "terminal",
         "folder-templates": "note_stack", "folder-text": "description", "folder-videos": "movie"
     })
+    // Whether a folder wears the art (DesktopFolderArt) rather than the icon
+    // theme's folder. A picture someone chose (an image path) stays; a theme
+    // icon name chosen for a folder only lends it its symbol.
+    function hasFolderArt(item) {
+        return item?.type === "directory" && (root.options.folderArt ?? "fileManager") !== "theme"
+            && !root.isIconPath(item?.icon);
+    }
     function folderSymbolOf(item) {
         return item?.folderSymbol || root.themeFolderSymbols[String(item?.icon ?? "")]
             || Fmt.iconForItem({ "isDir": true, "name": item?.fileName || item?.name || "" });
