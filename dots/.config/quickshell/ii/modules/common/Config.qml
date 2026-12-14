@@ -7663,6 +7663,7 @@ Singleton {
              */
             property JsonObject vitals: JsonObject {
                 property bool enable: true
+                property bool openFloating: true
                 // Where steps come from: "auto" (Samsung, else Health Connect's top app),
                 // "health" (Health Connect's top app) or "phone" (the phone's own counter).
                 property string stepsFrom: "auto"

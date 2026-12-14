@@ -25,6 +25,7 @@ Singleton {
         alarmState: { missed: [], lastCheck: 0 },
         bedtime: { nights: [], intrusiveMark: "", snoozeCount: 0, snoozedUntil: 0 },
         clockApp: { width: 1040, height: 760, tab: "alarms", railExpanded: true },
+        vitalsApp: { page: "today", railExpanded: true },
         notes: {
             width: 1500,
             height: 940,
@@ -177,6 +178,21 @@ Singleton {
         onTriggered: root.flushNotesState()
     }
 
+    function setVitalsState(key: string, value): void {
+        const clean = String(key ?? "").trim();
+        if (!clean)
+            return;
+        const nextStates = Object.assign({}, root.states);
+        const nextVitals = Object.assign({ page: "today", railExpanded: true }, nextStates.vitalsApp || {});
+        nextVitals[clean] = value;
+        nextStates.vitalsApp = nextVitals;
+        root.states = nextStates;
+        Quickshell.execDetached([
+            "qs", "-c", "ii", "ipc", "call", "vitals", "setState",
+            clean, JSON.stringify(value)
+        ]);
+    }
+
     function load(content: string): void {
         if (!content || !content.trim())
             return;
@@ -193,6 +209,7 @@ Singleton {
                 if (!next.alarmState) next.alarmState = { missed: [], lastCheck: 0 };
                 if (!next.bedtime) next.bedtime = { nights: [], intrusiveMark: "", snoozeCount: 0, snoozedUntil: 0 };
                 if (!next.clockApp) next.clockApp = { width: 1040, height: 760, tab: "alarms", railExpanded: true };
+                next.vitalsApp = Object.assign({ page: "today", railExpanded: true }, next.vitalsApp || {});
                 next.notes = Object.assign({}, root._defaultNotesState(), next.notes || {});
                 root.states = next;
                 root.ready = true;

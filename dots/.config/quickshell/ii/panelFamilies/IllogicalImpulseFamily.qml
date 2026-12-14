@@ -17,7 +17,6 @@ import qs.modules.ii.cheatsheet
 import qs.modules.ii.notes
 import qs.modules.ii.clock
 import qs.modules.ii.health
-import qs.modules.ii.vitals
 import qs.modules.ii.dock
 import qs.modules.ii.lock
 import qs.modules.ii.mediaControls
@@ -149,12 +148,6 @@ Scope {
         // Same shape as the clock app; the helper runs in HealthService either way.
         extraCondition: Config.options.health?.enable ?? true
         panelUrl: Qt.resolvedUrl("../modules/ii/health/HealthApp.qml")
-    }
-    PanelUrlLoader {
-        // Same shape as System Health; gated on `vitals.enable` so turning the app off
-        // in Apps & Overlays frees its scope, shortcuts and IPC.
-        extraCondition: Config.options.vitals?.enable ?? true
-        panelUrl: Qt.resolvedUrl("../modules/ii/vitals/VitalsApp.qml")
     }
     // The mode start/end banner; the dynamic island draws it when a notch is on.
     // Kept loaded (inner LazyLoader gates on !IslandPolicy.ownsModeFlash) so

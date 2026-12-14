@@ -106,7 +106,7 @@ Singleton {
             searchable: true,
             enabled: () => Config.options.fileManagerApp?.enable ?? true
         },
-        { id: "vitals", name: "Vitals", icon: "ecg_heart", category: "shell", searchable: true, enabled: () => true }
+        { id: "vitals", name: "Vitals", icon: "ecg_heart", category: "shell", searchable: true, enabled: () => Config.options.vitals?.enable ?? true }
     ]
 
     /// The shell's own windowed apps. Search lists them as apps rather than as actions.

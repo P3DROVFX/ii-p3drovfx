@@ -17493,5 +17493,8 @@
   "Show a strip on the Dynamic Island when a new critical problem appears.": "Show a strip on the Dynamic Island when a new critical problem appears.",
   "Steps, sleep, heart rate and workouts synced from your phone via ii tools.": "Steps, sleep, heart rate and workouts synced from your phone via ii tools.",
   "Phone sync is off. History already kept on this PC stays.": "Phone sync is off. History already kept on this PC stays.",
+  "Steps, sleep, heart rate and workouts from your phone. Runs in its own process and frees all RAM on close.": "Steps, sleep, heart rate and workouts from your phone. Runs in its own process and frees all RAM on close.",
+  "Phone sync is off. Runs in its own process and frees all RAM on close.": "Phone sync is off. Runs in its own process and frees all RAM on close.",
+  "Toggle whether ii Vitals opens as a centered floating window or tiled.": "Toggle whether ii Vitals opens as a centered floating window or tiled.",
   "Sync steps, sleep, heart rate and workouts from your phone over the ii link.": "Sync steps, sleep, heart rate and workouts from your phone over the ii link."
 }

@@ -749,7 +749,6 @@ Item {
 
             AppCard {
                 id: vitalsCard
-                visible: overlaysConfigRoot.iiFamilyAvailable
                 width: shelf.cardWidth
                 height: shelf.cardHeight
                 accent: "tertiary"
@@ -757,8 +756,8 @@ Item {
                 shape: MaterialShape.Shape.Flower
                 title: Translation.tr("ii Vitals")
                 summary: (Config.options.iiTools?.vitals?.enable ?? false)
-                    ? Translation.tr("Steps, sleep, heart rate and workouts synced from your phone via ii tools.")
-                    : Translation.tr("Phone sync is off. History already kept on this PC stays.")
+                    ? Translation.tr("Steps, sleep, heart rate and workouts from your phone. Runs in its own process and frees all RAM on close.")
+                    : Translation.tr("Phone sync is off. Runs in its own process and frees all RAM on close.")
                 keys: {
                     const binds = HyprlandBinds.effective ?? [];
                     if (binds.length === 0)
@@ -777,6 +776,23 @@ Item {
                         Config.options.vitals.enable = value;
                 }
                 onOpenRequested: GlobalStates.openVitalsApp("")
+
+                ColorsChip {
+                    readonly property bool isFloating: Config.options.vitals?.openFloating ?? true
+                    symbol: isFloating ? "picture_in_picture_alt" : "grid_view"
+                    label: isFloating ? Translation.tr("Floating") : Translation.tr("Tiling")
+                    chosen: isFloating
+                    colContent: vitalsCard.colOnPlate
+                    colChosen: vitalsCard.colStrong
+                    colOnChosen: vitalsCard.colOnStrong
+                    onClicked: {
+                        if (Config.ready && Config.options.vitals)
+                            Config.options.vitals.openFloating = !isFloating;
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Toggle whether ii Vitals opens as a centered floating window or tiled.")
+                    }
+                }
 
                 ColorsChip {
                     readonly property bool syncOn: Config.options.iiTools?.vitals?.enable ?? false
