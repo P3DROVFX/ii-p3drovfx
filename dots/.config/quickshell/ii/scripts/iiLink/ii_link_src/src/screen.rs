@@ -1866,6 +1866,11 @@ mod tests {
             Cmd::ScreenText { text } => assert_eq!(text, "hi"),
             _ => panic!("expected ScreenText"),
         }
+        let dictated = "\0Testando 123, alô! 你好";
+        let mut packet = vec![2, 0, dictated.len() as u8];
+        packet.extend_from_slice(dictated.as_bytes());
+        parse_input_msg(&packet, &tx).unwrap();
+        assert!(matches!(rx.recv().unwrap(), Cmd::ScreenText { text } if text == dictated));
         // Key frame: "Return" with shift+ctrl (1 | 2 = 3)
         parse_input_msg(&[3, 6, b'R', b'e', b't', b'u', b'r', b'n', 3], &tx).unwrap();
         match rx.recv().unwrap() {

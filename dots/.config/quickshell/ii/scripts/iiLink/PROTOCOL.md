@@ -488,6 +488,8 @@ Helper ops: `{"op":"screen","a":"start","transport"?:"usb"|"ws","dev","sid","out
 `{"ev":"screenRate","dev","sid","bitrate"}` (bps, when adaptive bitrate or live quality changes the target) and
 `{"ev":"screenEnd","dev","sid","reason"}` (`stopped`, `closed`, `timeout`, `bad_arg`, `bind`, `encoder`, `encoder_exit`).
 
+Offline dictation in mirror and extend reuses the typed text frame (kind 2) on both transports. The phone recognizes speech locally and replaces line breaks and tabs with spaces before sending incremental text. A leading NUL in kind 2 marks a dictation fragment. Each fragment is an append, including any separating spaces. The phone retains the unfinished word and only sends the remaining suffix at the end. Legacy keyboards skip NUL as a control character. Current helpers paste the UTF-8 payload with a physical Ctrl+V instead of assigning sequential keycodes which XWayland clients may misinterpret. Ordinary keyboard frames remain unmarked. Audio stays on the phone. Cancelling stops future fragments without deleting text.
+
 On the USB socket (screen.rs): the phone sends the token and `\n`, then touch frames `[1][n]`
 and n × `[u8 id][u16 x][u16 y]` (every finger down, 0–65535 of the picture), typed text
 `[2][u16 n][utf-8]` and named keys `[3][u8 n][name][u8 mods]` (1 shift, 2 ctrl, 4 alt,
@@ -614,7 +616,7 @@ the shell never sees them.
 | phone → helper | `{"t":"pad","a":"start","w":mm,"h":mm}` | The touchpad screen opened: a uinput multitouch touchpad of that size (40 units/mm, 5 slots, BTN_LEFT/RIGHT/MIDDLE) and a Wayland virtual keyboard. libinput then gives it the user's touchpad settings and gestures. Again on a resize. |
 | phone → helper | `{"t":"pad","f":[[id,x,y],…],"ts"?:ms}` | Every finger down, x and y in 0–1; `[]` when all are lifted. Moves go at most every 8 ms (the newest wins, and only the newest while the socket still has a backlog); a change of fingers and `[]` go at once. `ts` is the phone's uptime in ms: the helper replays frames at that cadence with a small adaptive delay (≤ 40 ms) instead of all at once when the network bunches them, drops stale moves when far behind (never a change of fingers), and splits a jump over 8 mm into steps so libinput does not discard it. Without `ts` (older apps) frames are written as they come. |
 | phone → helper | `{"t":"pad","btn":"left"\|"right"\|"middle","down":bool}` | The on-screen buttons. |
-| phone → helper | `{"t":"kbd","text":"…"}` | Typed as is, any character: each gets a keycode in the virtual keyboard's own keymap (as wtype does), so the PC's layout does not matter. |
+| phone → helper | `{"t":"kbd","text":"…"}` | Uses standard evdev codes and a US XKB map for printable ASCII, named keys and shortcuts. Unicode text uses temporary clipboard paste. A single worker orders text and edits per keyboard. |
 | phone → helper | `{"t":"kbd","key":"Return"\|"BackSpace"\|"Left"\|…\|"a","mods":["ctrl","alt","super","shift"]}` | A named key (XKB names from a fixed list) or one character, with modifiers. |
 | phone → helper | `{"t":"pad","a":"stop"}` | The screen closed; both devices go. Also when the phone disconnects. |
 | helper → phone | `{"t":"pad","err":"uinput"\|"keyboard"\|"disabled","msg"?}` | `uinput`: no write access to /dev/uinput (the `input` group); the keyboard still works. |

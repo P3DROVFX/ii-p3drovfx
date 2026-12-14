@@ -6,12 +6,13 @@
 //! the user's acceleration and natural-scroll settings. It needs write access to
 //! /dev/uinput (the `input` group); without it the phone is told so.
 //!
-//! The keyboard is Wayland's virtual keyboard: each character gets a keycode in a keymap
-//! of our own (re-sent when a new one appears), so any text types right whatever the
-//! layout, as wtype does.
+//! Use standard evdev codes even for clients that ignore our Wayland keymap.
+//! Unicode paste and physical keys share a queue to preserve the IME's edit order.
 //!
 //! Both live on one thread of their own, fed by a channel, and exist only while a phone
 //! has its touchpad open (the keyboard alone while it is a slide clicker).
+
+mod typing;
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{Seek, Write};
@@ -75,11 +76,11 @@ pub fn spawn() -> mpsc::Sender<Cmd> {
 struct InputState {
     owner: String,
     pad: Option<Pad>,
-    kbd: Option<Keyboard>,
+    kbd: Option<typing::Worker>,
     // Apart from the touchpad: one phone can be a screen while another is a touchpad.
     screen: Option<Pad>,
     // Its own keyboard, made on the first key: most screens never type.
-    screen_kbd: Option<Keyboard>,
+    screen_kbd: Option<typing::Worker>,
     pacer: Pacer,
 }
 
@@ -127,7 +128,10 @@ fn run(rx: mpsc::Receiver<Cmd>) {
 
 fn handle_cmd(cmd: Cmd, st: &mut InputState) {
     match cmd {
-        Cmd::ScreenStart { w, h } => st.screen = Pad::screen(w, h).ok(),
+        Cmd::ScreenStart { w, h } => {
+            st.screen_kbd = None;
+            st.screen = Pad::screen(w, h).ok();
+        }
         Cmd::ScreenFrame { fingers } => {
             if let Some(p) = st.screen.as_mut() {
                 let _ = p.frame(&fingers);
@@ -135,18 +139,18 @@ fn handle_cmd(cmd: Cmd, st: &mut InputState) {
         }
         Cmd::ScreenText { text } if st.screen.is_some() => {
             if st.screen_kbd.is_none() {
-                st.screen_kbd = Keyboard::new().ok();
+                st.screen_kbd = typing::Worker::start().ok();
             }
             if let Some(k) = st.screen_kbd.as_mut() {
-                let _ = k.text(&text);
+                k.text(text);
             }
         }
         Cmd::ScreenKey { key, mods } if st.screen.is_some() => {
             if st.screen_kbd.is_none() {
-                st.screen_kbd = Keyboard::new().ok();
+                st.screen_kbd = typing::Worker::start().ok();
             }
             if let Some(k) = st.screen_kbd.as_mut() {
-                let _ = k.key(&key, &mods);
+                k.key(key, mods);
             }
         }
         Cmd::ScreenStop => {
@@ -162,7 +166,7 @@ fn handle_cmd(cmd: Cmd, st: &mut InputState) {
                 Err(e) => reply(serde_json::json!({"t": "pad", "err": "uinput", "msg": e.to_string()})),
             }
             if st.kbd.is_none() {
-                st.kbd = Keyboard::new().ok();
+                st.kbd = typing::Worker::start().ok();
                 if st.kbd.is_none() {
                     reply(serde_json::json!({"t": "pad", "err": "keyboard"}));
                 }
@@ -173,7 +177,7 @@ fn handle_cmd(cmd: Cmd, st: &mut InputState) {
             st.pad = None;
             st.pacer.reset(true);
             if st.kbd.is_none() {
-                st.kbd = Keyboard::new().ok();
+                st.kbd = typing::Worker::start().ok();
                 if st.kbd.is_none() {
                     reply(serde_json::json!({"t": "present", "err": "keyboard"}));
                 }
@@ -197,12 +201,12 @@ fn handle_cmd(cmd: Cmd, st: &mut InputState) {
         }
         Cmd::Text { dev, text } if dev == st.owner => {
             if let Some(k) = st.kbd.as_mut() {
-                let _ = k.text(&text);
+                k.text(text);
             }
         }
         Cmd::Key { dev, key, mods } if dev == st.owner => {
             if let Some(k) = st.kbd.as_mut() {
-                let _ = k.key(&key, &mods);
+                k.key(key, mods);
             }
         }
         Cmd::Stop { dev } if dev == st.owner => {
@@ -570,8 +574,6 @@ struct Keyboard {
     conn: Connection,
     _queue: EventQueue<Wl>,
     kb: ZwpVirtualKeyboardV1,
-    /// Keysym names, in keycode order (keycode = index + 9).
-    syms: Vec<String>,
     start: Instant,
 }
 
@@ -588,29 +590,24 @@ impl Keyboard {
         let seat: WlSeat = globals.bind(&qh, 1..=7, ())?;
         let manager: ZwpVirtualKeyboardManagerV1 = globals.bind(&qh, 1..=1, ())?;
         let kb = manager.create_virtual_keyboard(&seat, &qh, ());
-        let mut k = Keyboard { conn, _queue: queue, kb, syms: Vec::new(), start: Instant::now() };
+        let mut k = Keyboard { conn, _queue: queue, kb, start: Instant::now() };
         k.upload()?;
         k._queue.roundtrip(&mut Wl)?;
         Ok(k)
     }
 
-    /// The keymap: one keycode per keysym asked for so far.
     fn upload(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let mut map = String::from("xkb_keymap {\nxkb_keycodes \"(unnamed)\" {\nminimum = 8;\n");
-        map += &format!("maximum = {};\n", self.syms.len() + 9 + 1);
-        for i in 0..self.syms.len() {
-            map += &format!("<K{i}> = {};\n", i + 9);
-        }
-        map += "};\nxkb_types \"(unnamed)\" { include \"complete\" };\nxkb_compatibility \"(unnamed)\" { include \"complete\" };\nxkb_symbols \"(unnamed)\" {\n";
-        for (i, s) in self.syms.iter().enumerate() {
-            map += &format!("key <K{i}> {{[{s}]}};\n");
-        }
-        map += "};\n};\n";
-        let bytes = map.into_bytes();
-        let path = std::env::temp_dir().join(format!("ii_link_keymap_{}", std::process::id()));
-        let mut f = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&path)?;
-        let _ = std::fs::remove_file(&path);
-        f.write_all(&bytes)?;
+        let bytes = br#"xkb_keymap {
+            xkb_keycodes { include "evdev+aliases(qwerty)" };
+            xkb_types { include "complete" };
+            xkb_compatibility { include "complete" };
+            xkb_symbols { include "pc+us+inet(evdev)" };
+        };"#;
+        use std::os::fd::FromRawFd;
+        let fd = unsafe { libc::memfd_create(c"ii-link-keymap".as_ptr(), libc::MFD_CLOEXEC) };
+        if fd < 0 { return Err(std::io::Error::last_os_error().into()); }
+        let mut f = unsafe { std::fs::File::from_raw_fd(fd) };
+        f.write_all(bytes)?;
         f.write_all(&[0])?;
         f.rewind()?;
         // 1: XKB_V1.
@@ -619,22 +616,11 @@ impl Keyboard {
         Ok(())
     }
 
-    fn code(&mut self, sym: &str) -> Result<u32, Box<dyn std::error::Error>> {
-        if let Some(i) = self.syms.iter().position(|s| s == sym) {
-            return Ok(i as u32 + 1);
-        }
-        self.syms.push(sym.to_string());
-        self.upload()?;
-        // wl keycodes are evdev ones: the XKB keycode minus 8.
-        Ok(self.syms.len() as u32)
-    }
-
     fn time(&self) -> u32 {
         self.start.elapsed().as_millis() as u32
     }
 
-    fn press(&mut self, sym: &str, mods: u32) -> Result<(), Box<dyn std::error::Error>> {
-        let code = self.code(sym)?;
+    fn press(&mut self, code: u32, mods: u32) -> Result<(), Box<dyn std::error::Error>> {
         if mods != 0 {
             self.kb.modifiers(mods, 0, 0, 0);
         }
@@ -648,46 +634,4 @@ impl Keyboard {
         Ok(())
     }
 
-    fn text(&mut self, text: &str) -> Result<(), Box<dyn std::error::Error>> {
-        for c in text.chars() {
-            let sym = match c {
-                '\n' => "Return".to_string(),
-                '\t' => "Tab".to_string(),
-                c if c.is_control() => continue,
-                c => format!("U{:04X}", c as u32),
-            };
-            self.press(&sym, 0)?;
-        }
-        Ok(())
-    }
-
-    fn key(&mut self, key: &str, mods: &[String]) -> Result<(), Box<dyn std::error::Error>> {
-        // Only names XKB knows, so the keymap can never fail to compile.
-        const NAMED: &[&str] = &[
-            "Return", "BackSpace", "Tab", "Escape", "Delete", "Insert", "Home", "End", "Page_Up", "Page_Down",
-            "Left", "Right", "Up", "Down", "space", "Print", "Menu", "Super_L",
-            "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
-            "XF86AudioPlay", "XF86AudioNext", "XF86AudioPrev", "XF86AudioMute", "XF86AudioRaiseVolume", "XF86AudioLowerVolume",
-        ];
-        let sym = if NAMED.contains(&key) {
-            key.to_string()
-        } else {
-            let mut chars = key.chars();
-            match (chars.next(), chars.next()) {
-                (Some(c), None) if !c.is_control() => format!("U{:04X}", c.to_lowercase().next().unwrap_or(c) as u32),
-                _ => return Ok(()),
-            }
-        };
-        let mut mask = 0;
-        for m in mods {
-            mask |= match m.as_str() {
-                "shift" => SHIFT,
-                "ctrl" => CTRL,
-                "alt" => ALT,
-                "super" => SUPER,
-                _ => 0,
-            };
-        }
-        self.press(&sym, mask)
-    }
 }

@@ -30,6 +30,7 @@ libc = "0.2"
 # keyboard (Wayland's virtual keyboard, any character whatever the layout).
 evdev = "0.13"
 wayland-client = "0.31"
+wl-clipboard-rs = "0.9.5"
 wayland-protocols-misc = { version = "0.3", features = ["client"] }
 ttf-parser = { version = "0.25", default-features = false, features = ["std", "opentype-layout", "glyph-names"] }
 reed-solomon-erasure = { version = "6.0.0", default-features = false, features = ["std"] }
