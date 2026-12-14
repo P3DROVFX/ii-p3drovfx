@@ -248,6 +248,40 @@ ContentPage {
         }
 
         HyprToggle {
+            readonly property string weatherBindId: HyprlandBinds.bindId(["SUPER", "ALT"], "W")
+            readonly property var weatherBindRow: HyprlandBinds.effective.find(row => row.kind === "bind"
+                && (String(row.action ?? "").includes("quickshell:weatherAppToggle")
+                    || String(row.action ?? "").includes("quickshell:weatherAppOpen"))) ?? null
+            readonly property string activeKeyLabel: {
+                if (!weatherBindRow)
+                    return "Super + Alt + W";
+                const mods = Array.from(weatherBindRow.mods ?? []).map(m => m.charAt(0) + m.slice(1).toLowerCase());
+                return mods.concat([String(weatherBindRow.key ?? "").toUpperCase()]).filter(Boolean).join(" + ");
+            }
+
+            icon: "partly_cloudy_day"
+            title: Translation.tr("Weather app shortcut")
+            textOn: Translation.tr("Bound to %1 in custom/keybinds.lua. Click Apply in the corner to save.").arg(activeKeyLabel)
+            textOff: Translation.tr("Not bound. Enable to bind Super + Alt + W to toggle the standalone Weather app.")
+            checked: weatherBindRow !== null
+            onRequested: wanted => {
+                if (wanted) {
+                    HyprlandBinds.saveBind(
+                        weatherBindId,
+                        "SUPER + ALT + W",
+                        HyprlandBinds.buildAction("global", "quickshell:weatherAppToggle"),
+                        { description: "Shell: Toggle Weather" }
+                    );
+                } else {
+                    const existing = weatherBindRow;
+                    if (!existing)
+                        return;
+                    HyprlandBinds.removeBind(existing.id);
+                }
+            }
+        }
+
+        HyprToggle {
             readonly property string clockBindId: HyprlandBinds.bindId(["SUPER", "ALT"], "T")
             readonly property var clockBindRow: HyprlandBinds.effective.find(row => row.kind === "bind"
                 && (String(row.action ?? "").includes("quickshell:clockOpen")

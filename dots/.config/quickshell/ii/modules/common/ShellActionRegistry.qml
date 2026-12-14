@@ -33,7 +33,8 @@ Singleton {
             email: ["email", "e-mail", "gmail", "mail", "inbox", "correio"],
             calendar: ["calendar", "calendario", "calendário", "timetable", "agenda", "schedule", "events", "eventos", "horario", "horário"],
             gallery: ["gallery", "galeria", "photos", "fotos", "images", "imagens", "videos", "vídeos", "albums", "álbuns", "media", "midia", "mídia"],
-            filemanager: ["file manager", "files", "arquivos", "gerenciador de arquivos", "explorer", "explorador", "folders", "pastas", "directories", "diretorios"]
+            filemanager: ["file manager", "files", "arquivos", "gerenciador de arquivos", "explorer", "explorador", "folders", "pastas", "directories", "diretorios"],
+            weather: ["weather", "clima", "tempo", "previsao", "previsão", "forecast", "chuva", "rain", "air quality", "qualidade do ar"]
         };
         return base.concat(extras[action.id] ?? []);
     }
@@ -106,11 +107,12 @@ Singleton {
             searchable: true,
             enabled: () => Config.options.fileManagerApp?.enable ?? true
         },
-        { id: "vitals", name: "Vitals", icon: "ecg_heart", category: "shell", searchable: true, enabled: () => Config.options.vitals?.enable ?? true }
+        { id: "vitals", name: "Vitals", icon: "ecg_heart", category: "shell", searchable: true, enabled: () => Config.options.vitals?.enable ?? true },
+        { id: "weather", name: "Weather", icon: "partly_cloudy_day", category: "shell", searchable: true, enabled: () => Config.options.weatherApp?.enable ?? true }
     ]
 
     /// The shell's own windowed apps. Search lists them as apps rather than as actions.
-    readonly property var appIds: ["notes", "clock", "easyEffects", "usage", "modes", "email", "calendar", "gallery", "filemanager", "vitals"]
+    readonly property var appIds: ["notes", "clock", "easyEffects", "usage", "modes", "email", "calendar", "gallery", "filemanager", "vitals", "weather"]
 
     readonly property var actions: TouchGestureActionRegistry.actions.concat(root.extraActions).map(action => Object.assign({}, action, {
         keywords: action.keywords ?? root.keywordsFor(action),
@@ -156,6 +158,10 @@ Singleton {
         }
         if (actionId === "vitals") {
             GlobalStates.openVitalsApp("");
+            return;
+        }
+        if (actionId === "weather") {
+            GlobalStates.openWeatherApp("");
             return;
         }
         // Opening from search must not close an app that is already open behind it; the

@@ -7467,6 +7467,14 @@ Singleton {
             }
 
             /**
+             * Standalone ii Weather app (apps/weather.qml).
+             */
+            property JsonObject weatherApp: JsonObject {
+                property bool enable: true
+                property bool openFloating: true
+            }
+
+            /**
              * The clock app. Only whether it exists lives out here; every clock option is
              * edited from the app's own settings page.
              */

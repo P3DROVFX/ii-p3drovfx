@@ -145,7 +145,7 @@ Item {
             readonly property var allCards: [
                 shelf.notes, shelf.clock, shelf.easyEffects, shelf.liveDraw,
                 shelf.usage, shelf.modes, shelf.email, shelf.calendar,
-                shelf.gallery, shelf.fileManager, shelf.health, shelf.vitals
+                shelf.gallery, shelf.fileManager, shelf.health, shelf.vitals, shelf.weather
             ]
             readonly property int loaded: allCards.filter(card => card && card.visible && card.checked).length
             readonly property int total: allCards.filter(card => card && card.visible).length
@@ -189,6 +189,7 @@ Item {
             property alias fileManager: fileManagerCard
             property alias health: healthCard
             property alias vitals: vitalsCard
+            property alias weather: weatherCard
 
             AppCard {
                 id: notesCard
@@ -808,6 +809,50 @@ Item {
                     }
                     StyledToolTip {
                         text: Translation.tr("Sync steps, sleep, heart rate and workouts from your phone over the ii link.")
+                    }
+                }
+            }
+
+            AppCard {
+                id: weatherCard
+                width: shelf.cardWidth
+                height: shelf.cardHeight
+                accent: "primary"
+                symbol: "partly_cloudy_day"
+                shape: MaterialShape.Shape.Cookie12Sided
+                title: Translation.tr("Weather")
+                summary: Translation.tr("Live conditions, 5-day 3-hour forecast, air quality and weather maps. Runs in its own process and frees all RAM on close.")
+                keys: {
+                    const binds = HyprlandBinds.effective ?? [];
+                    const bind = binds.find(row => row.kind === "bind"
+                        && (String(row.action ?? "").includes("quickshell:weatherAppToggle")
+                            || String(row.action ?? "").includes("quickshell:weatherAppOpen")));
+                    if (!bind)
+                        return [];
+                    const mods = Array.from(bind.mods ?? []).map(m => m.charAt(0) + m.slice(1).toLowerCase());
+                    return mods.concat([String(bind.key ?? "").toUpperCase()]).filter(Boolean);
+                }
+                checked: Config.options.weatherApp?.enable ?? true
+                onToggled: value => {
+                    if (Config.ready && Config.options.weatherApp)
+                        Config.options.weatherApp.enable = value;
+                }
+                onOpenRequested: GlobalStates.openWeatherApp("overview")
+
+                ColorsChip {
+                    readonly property bool isFloating: Config.options.weatherApp?.openFloating ?? true
+                    symbol: isFloating ? "picture_in_picture_alt" : "grid_view"
+                    label: isFloating ? Translation.tr("Floating") : Translation.tr("Tiling")
+                    chosen: isFloating
+                    colContent: weatherCard.colOnPlate
+                    colChosen: weatherCard.colStrong
+                    colOnChosen: weatherCard.colOnStrong
+                    onClicked: {
+                        if (Config.ready && Config.options.weatherApp)
+                            Config.options.weatherApp.openFloating = !isFloating;
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Toggle whether Weather opens as a centered floating window or tiled.")
                     }
                 }
             }
