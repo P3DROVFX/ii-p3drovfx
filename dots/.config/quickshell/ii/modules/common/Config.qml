@@ -5311,13 +5311,17 @@ Singleton {
                     property bool runningBadges: true // the dock's "open" dot under running apps
                     property bool notificationBadges: true // unread count from the app's notifications
                     property bool linkBadges: true // the shortcut arrow on linked (dropped) files and folders
+                    // How folders are drawn: the icon theme's folder, a Material shape
+                    // with a symbol, or the file manager's folder with its papers.
+                    property string folderArt: "fileManager" // theme | shapes | fileManager
                     // The launch pad: sections of icons named by their entry name or
                     // path, each on a card at its own rectangle (x, y, width, height,
                     // set by dragging and resizing the card; a section without one
                     // gets one `groupColumns` cells wide under the lowest card), with
-                    // a caption over it; `shelf` draws the cards (the widgets' card
-                    // surface). Icons in no section - the arrivals strip - stay bare.
-                    property list<var> groups: [] // [{ "title": "Study", "items": ["M1 MCB", "Scrims"], "x": 8, "y": 110, "width": 264, "height": 191 }]
+                    // a caption over it; `shelf` draws the cards, tonal, each in a colour
+                    // family (`color`: primary | secondary | tertiary | neutral; none
+                    // = by position). Icons in no section - the arrivals strip - stay bare.
+                    property list<var> groups: [] // [{ "title": "Study", "items": ["M1 MCB", "Scrims"], "x": 8, "y": 110, "width": 264, "height": 191, "color": "tertiary" }]
                     property int groupColumns: 3
                     property bool shelf: false
                     // A soft shadow under every icon; hovering lifts the icon and

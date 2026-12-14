@@ -9,6 +9,7 @@ import Qt.labs.folderlistmodel
 import qs
 import qs.services
 import qs.modules.common
+import "../../../../apps/filemanager/FileManagerFormat.js" as Fmt
 
 Singleton {
     id: root
@@ -49,6 +50,9 @@ Singleton {
     // Folder path → up to four images drawn on its icon (Dolphin's folder
     // thumbnails), from the last scan. Not persisted.
     property var folderPreviews: ({})
+    // Folder path → how many entries it holds, counted to two: the file
+    // manager's folder art shows no sheet, one, or two. Not persisted.
+    property var folderChildren: ({})
     // Desktop paths that are links (what a drop makes), from the last scan:
     // their icons wear a shortcut arrow. Not persisted.
     property var linkedPaths: ({})
@@ -780,6 +784,13 @@ Singleton {
         }
         if (JSON.stringify(previews) !== JSON.stringify(root.folderPreviews))
             root.folderPreviews = previews;
+        const children = {};
+        for (const d of diskItems) {
+            if (d.type === "directory" && d.children > 0)
+                children[d.path] = d.children;
+        }
+        if (JSON.stringify(children) !== JSON.stringify(root.folderChildren))
+            root.folderChildren = children;
         const linked = {};
         for (const d of diskItems) {
             if (d.link && d.path)
@@ -927,6 +938,9 @@ Singleton {
                     addedAt: Date.now(),
                     launchCount: 0
                 });
+                // Read from folderChildren, which follows the disk; a copy
+                // here would only go stale.
+                delete placed.children;
                 nextScreens[targetScreen].push(placed);
                 if (foundPending && root.renameOnCreate) {
                     created = { screen: targetScreen, id: placed.id };
@@ -1534,6 +1548,53 @@ Singleton {
         return root.save(screenName, items.map(item => item.id === groupId
             ? Object.assign({}, item, { large: large, x: spot.x, y: spot.y }) : item));
     }
+    // ── Folder art ─────────────────────────────────────────────────────────
+    // A folder drawn as a shape or as the file manager's folder wears a
+    // Material symbol, and as a shape one of these. Each folder can keep its
+    // own (`folderSymbol`, `folderShape`); without one the symbol follows the
+    // theme icon the folder was given (folder-code: code), else the file
+    // manager's for its name, and the shape is picked from the id, so
+    // neighbours differ and a folder keeps its shape across restarts.
+    readonly property var folderShapes: ["Cookie4Sided", "Cookie6Sided", "Cookie7Sided", "Cookie9Sided",
+        "Cookie12Sided", "Clover4Leaf", "Sunny", "Flower", "SoftBurst"]
+    readonly property var themeFolderSymbols: ({
+        "folder-book": "menu_book", "folder-cloud": "cloud", "folder-code": "code", "folder-desktop": "desktop_windows",
+        "folder-development": "code", "folder-documents": "description", "folder-download": "download",
+        "folder-favorites": "star", "folder-games": "sports_esports", "folder-images": "image", "folder-locked": "lock",
+        "folder-mail": "mail", "folder-music": "music_note", "folder-pictures": "image", "folder-projects": "work",
+        "folder-publicshare": "public", "folder-recent": "history", "folder-script": "terminal",
+        "folder-templates": "note_stack", "folder-text": "description", "folder-videos": "movie"
+    })
+    function folderSymbolOf(item) {
+        return item?.folderSymbol || root.themeFolderSymbols[String(item?.icon ?? "")]
+            || Fmt.iconForItem({ "isDir": true, "name": item?.fileName || item?.name || "" });
+    }
+    function folderShapeOf(item) {
+        if (item?.folderShape && root.folderShapes.includes(item.folderShape))
+            return item.folderShape;
+        let hash = 0;
+        for (const c of String(item?.id ?? ""))
+            hash = (hash * 31 + c.charCodeAt(0)) | 0;
+        return root.folderShapes[Math.abs(hash) % root.folderShapes.length];
+    }
+    // `patch` holds folderSymbol and/or folderShape; "" goes back to the default.
+    function setFolderLook(screenName, itemId, patch) {
+        return root.save(screenName, root.itemsFor(screenName).map(item => {
+            if (item.id !== itemId || item.type !== "directory")
+                return item;
+            const next = Object.assign({}, item);
+            for (const k of ["folderSymbol", "folderShape"]) {
+                if (patch[k] === undefined)
+                    continue;
+                if (patch[k] === "")
+                    delete next[k];
+                else
+                    next[k] = String(patch[k]);
+            }
+            return next;
+        }));
+    }
+
     // A group's own look over the Edit Mode default: `shape` and `color`
     // ("" keeps the default). Anything else in `patch` is ignored.
     function setGroupStyle(screenName, groupId, patch) {

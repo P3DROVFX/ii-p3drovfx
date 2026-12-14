@@ -147,6 +147,17 @@ StyledFlickable {
             ]
             onSelected: value => Config.options.background.desktopIcons.iconBackground = value
         }
+        EditOptionChips {
+            Layout.fillWidth: true
+            label: Translation.tr("Folder icons")
+            currentValue: root.options.folderArt ?? "fileManager"
+            options: [
+                { "displayName": Translation.tr("Icon theme"), "value": "theme", "icon": "folder" },
+                { "displayName": Translation.tr("Shapes"), "value": "shapes", "icon": "interests" },
+                { "displayName": Translation.tr("File manager"), "value": "fileManager", "icon": "folder_open" },
+            ]
+            onSelected: value => Config.options.background.desktopIcons.folderArt = value
+        }
 
         EditPanelSectionLabel {
             text: Translation.tr("App groups")

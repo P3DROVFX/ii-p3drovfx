@@ -29,8 +29,13 @@ ItemContextDialog {
     // layer moves the tiles and writes the config.
     property var sections: []
     property string currentSection: ""
+    property string currentSectionColor: ""
     signal sectionRequested(var ids, string title)
     signal sectionRenameRequested(string from, string to)
+    signal sectionColorRequested(string title, string color)
+    // How folders are drawn (desktopIcons.folderArt): a symbol and, as a
+    // shape, a shape of their own are worth picking only off the theme.
+    readonly property string folderArt: Config.options.background.desktopIcons.folderArt ?? "fileManager"
     // Other outputs the icons can be sent to.
     readonly property var otherScreens: Quickshell.screens.filter(s => s.name !== root.screenName)
     readonly property bool writable: Persistent.ready && !Persistent.blockWrites
@@ -155,6 +160,10 @@ ItemContextDialog {
             visible: isUserGroup && root.selectionCount === 1, enabled: root.writable },
         { id: "style", text: Translation.tr("Group style"), icon: "palette", submenu: true,
             visible: isUserGroup, enabled: root.writable },
+        { id: "look", text: root.folderArt === "shapes" ? Translation.tr("Symbol & shape") : Translation.tr("Symbol"),
+            icon: "interests", submenu: true,
+            visible: entry.type === "directory" && !DesktopShortcuts.isIconPath(entry.icon) && root.folderArt !== "theme",
+            enabled: root.writable },
         { id: "icon", text: Translation.tr("Change icon"), icon: "image", submenu: true,
             visible: entry.type === "directory", enabled: root.writable },
         { id: "details", text: Translation.tr("Details"), icon: "info", submenu: true },
@@ -181,7 +190,7 @@ ItemContextDialog {
     ].filter(action => action.visible !== false)
     pageComponent: page === "rename" ? renamePage : page === "members" ? membersPage
         : page === "add" ? addPage : page === "member" ? memberPage : page === "details" ? detailsPage
-        : page === "icon" ? iconPage : page === "copy" ? copyPage
+        : page === "icon" ? iconPage : page === "look" ? lookPage : page === "copy" ? copyPage
         : page === "arrange" ? arrangePage : page === "screen" ? screenPage
         : page === "style" ? stylePage : page === "section" ? sectionPage : page === "sectionRename" ? sectionRenamePage : null
     pageDepth: page === "" ? 0 : (page === "add" || page === "member" || page === "sectionRename" ? 2 : 1)
@@ -396,6 +405,144 @@ ItemContextDialog {
                     DesktopShortcuts.rename(root.screenName, root.entry.id, renameField.text);
                     root.page = "";
                 }
+            }
+        }
+    }
+    // A folder's symbol and, drawn as shapes, its shape: picked in place, the
+    // folder on the desktop answering at once. The search reads the whole
+    // symbol catalogue only once something is typed.
+    Component {
+        id: lookPage
+        ColumnLayout {
+            id: lookColumn
+            spacing: 3
+            readonly property string symbol: DesktopShortcuts.folderSymbolOf(root.entry)
+            readonly property string shape: DesktopShortcuts.folderShapeOf(root.entry)
+            readonly property var shelf: [
+                "folder", "code", "code_blocks", "terminal", "download", "description", "image", "movie",
+                "music_note", "videocam", "screenshot_monitor", "school", "auto_stories", "menu_book", "biotech", "science",
+                "work", "handyman", "build", "tune", "sports_esports", "swords", "smartphone", "android",
+                "adb", "usb", "lock", "shield_lock", "history", "cloud", "favorite", "star"
+            ]
+            property string query: ""
+            property var allIcons: []
+            property bool loaded: false
+            readonly property var results: {
+                const q = lookColumn.query.trim().toLowerCase();
+                if (!q.length)
+                    return lookColumn.shelf;
+                if (!lookColumn.loaded)
+                    return lookColumn.shelf.filter(n => n.indexOf(q) !== -1);
+                return SymbolSearch.rank(lookColumn.allIcons, q, 120);
+            }
+            function set(patch) {
+                DesktopShortcuts.setFolderLook(root.screenName, root.entry.id, patch);
+            }
+            FileView {
+                id: symbolsFile
+                path: lookColumn.query.length > 0 || lookColumn.loaded ? Directories.assetsPath + SymbolSearch.catalogue : ""
+                onLoaded: {
+                    try {
+                        const data = JSON.parse(symbolsFile.text());
+                        lookColumn.allIcons = Array.isArray(data) ? data : [];
+                        lookColumn.loaded = true;
+                    } catch (e) {
+                        console.warn(`[DesktopShortcutContextDialog] could not parse symbol catalogue: ${e}`);
+                    }
+                }
+            }
+            PageHeader { title: root.folderArt === "shapes" ? Translation.tr("Symbol & shape") : Translation.tr("Symbol") }
+            EditPanelSectionLabel {
+                visible: root.folderArt === "shapes"
+                text: Translation.tr("Shape")
+            }
+            Flow {
+                visible: root.folderArt === "shapes"
+                Layout.fillWidth: true
+                Layout.bottomMargin: 4
+                spacing: 4
+                Repeater {
+                    model: DesktopShortcuts.folderShapes
+                    delegate: RippleButton {
+                        id: shapeButton
+                        required property string modelData
+                        readonly property bool current: shapeButton.modelData === lookColumn.shape
+                        implicitWidth: 40
+                        implicitHeight: 40
+                        buttonRadius: shapeButton.current ? Appearance.rounding.small : 20
+                        toggled: shapeButton.current
+                        onClicked: lookColumn.set({ "folderShape": shapeButton.modelData })
+                        contentItem: MaterialShape {
+                            anchors.centerIn: parent
+                            implicitSize: 26
+                            shapeString: shapeButton.modelData
+                            color: shapeButton.current ? Appearance.colors.colOnPrimary : Appearance.colors.colPrimary
+                        }
+                    }
+                }
+            }
+            EditPanelSectionLabel { text: Translation.tr("Symbol") }
+            MenuField {
+                id: symbolSearch
+                placeholder: Translation.tr("Search symbols")
+                onTextChanged: lookColumn.query = symbolSearch.text
+                onAccepted: {
+                    if (lookColumn.results.length > 0)
+                        lookColumn.set({ "folderSymbol": lookColumn.results[0] });
+                }
+                Component.onCompleted: symbolSearch.focusField(false)
+            }
+            GridView {
+                id: symbolGrid
+                Layout.fillWidth: true
+                Layout.preferredHeight: 4 * 44
+                clip: true
+                readonly property int columns: Math.max(4, Math.floor(width / 44))
+                cellWidth: Math.floor(width / symbolGrid.columns)
+                cellHeight: 44
+                model: lookColumn.results
+                delegate: Item {
+                    id: symbolCell
+                    required property string modelData
+                    readonly property bool current: symbolCell.modelData === lookColumn.symbol
+                    width: symbolGrid.cellWidth
+                    height: symbolGrid.cellHeight
+                    RippleButton {
+                        anchors.centerIn: parent
+                        implicitWidth: 40
+                        implicitHeight: 40
+                        buttonRadius: symbolCell.current ? Appearance.rounding.small : 20
+                        toggled: symbolCell.current
+                        onClicked: lookColumn.set({ "folderSymbol": symbolCell.modelData })
+                        StyledToolTip {
+                            text: symbolCell.modelData
+                        }
+                        contentItem: MaterialSymbol {
+                            anchors.centerIn: parent
+                            text: symbolCell.modelData
+                            iconSize: 22
+                            fill: symbolCell.current ? 1 : 0
+                            color: symbolCell.current ? Appearance.colors.colOnPrimary : Appearance.m3colors.m3onSurface
+                        }
+                    }
+                }
+                StyledText {
+                    anchors.centerIn: parent
+                    visible: symbolGrid.count === 0
+                    text: Translation.tr("No symbol matches")
+                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    color: Appearance.colors.colSubtext
+                }
+                TouchpadScrollHandler {
+                    flickable: symbolGrid
+                }
+            }
+            MenuRow {
+                visible: !!(root.entry.folderSymbol || root.entry.folderShape)
+                symbol: "restart_alt"
+                title: Translation.tr("Reset to default")
+                rowEnabled: root.writable
+                onActivated: lookColumn.set({ "folderSymbol": "", "folderShape": "" })
             }
         }
     }
@@ -1080,6 +1227,22 @@ esac`
                 title: Translation.tr("Rename “%1”").arg(root.currentSection)
                 trailingKind: "chevron"
                 onActivated: root.page = "sectionRename"
+            }
+            // The card's colour family; Auto takes it from the card's place.
+            EditOptionChips {
+                visible: root.currentSection !== "" && (Config.options.background.desktopIcons.shelf ?? false)
+                Layout.fillWidth: true
+                Layout.topMargin: 4
+                label: Translation.tr("Card colour")
+                currentValue: root.currentSectionColor
+                options: [
+                    { "displayName": Translation.tr("Auto"), "value": "" },
+                    { "displayName": Translation.tr("Primary"), "value": "primary" },
+                    { "displayName": Translation.tr("Secondary"), "value": "secondary" },
+                    { "displayName": Translation.tr("Tertiary"), "value": "tertiary" },
+                    { "displayName": Translation.tr("Neutral"), "value": "neutral" },
+                ]
+                onSelected: value => root.sectionColorRequested(root.currentSection, value)
             }
             StyledText {
                 Layout.fillWidth: true
