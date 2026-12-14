@@ -39,7 +39,7 @@ ApplicationWindow {
     minimumWidth: Math.min(880, Math.round(root.screenWidth * 0.65))
     minimumHeight: Math.min(560, Math.round(root.screenHeight * 0.65))
     title: "File Manager"
-    color: FileManagerStyle.colSurface
+    color: Appearance.windowColor(FileManagerStyle.colSurface)
 
     property bool _initialGeomApplied: false
     readonly property bool _isMaximizedOrFullscreen:

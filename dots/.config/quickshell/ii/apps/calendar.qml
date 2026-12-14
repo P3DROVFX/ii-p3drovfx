@@ -41,7 +41,7 @@ ApplicationWindow {
     minimumWidth: 960
     minimumHeight: 620
     title: "Calendar"
-    color: Config.options?.appearance?.transparency?.enable ? Appearance.colors.colLayer0 : Appearance.m3colors.m3background
+    color: Appearance.windowColor(Config.options?.appearance?.transparency?.enable ? Appearance.colors.colLayer0 : Appearance.m3colors.m3background)
 
     property bool quitAfterSave: false
 

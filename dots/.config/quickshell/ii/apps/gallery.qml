@@ -32,9 +32,9 @@ ApplicationWindow {
     minimumWidth: Math.min(820, Math.round(root.screenWidth * 0.65))
     minimumHeight: Math.min(560, Math.round(root.screenHeight * 0.65))
     title: "Gallery"
-    color: Config.options?.appearance?.transparency?.enable
+    color: Appearance.windowColor(Config.options?.appearance?.transparency?.enable
         ? Appearance.colors.colLayer0
-        : Appearance.m3colors.m3background
+        : Appearance.m3colors.m3background)
 
     onClosing: Qt.quit()
 

@@ -35,7 +35,7 @@ ApplicationWindow {
     height: Math.round(Math.min(root.screenHeight * 0.85, root.rememberedHeight * root.screenHeight / 1080))
     minimumWidth: Math.min(720, Math.round(root.screenWidth * 0.6))
     minimumHeight: Math.min(480, Math.round(root.screenHeight * 0.6))
-    color: Appearance.colors.colLayer0
+    color: Appearance.windowColor(Appearance.colors.colLayer0)
 
     property bool _quitting: false
     property int _quitWaitTicks: 0

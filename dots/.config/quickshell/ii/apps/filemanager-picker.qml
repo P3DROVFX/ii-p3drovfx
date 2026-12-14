@@ -33,7 +33,7 @@ ApplicationWindow {
     minimumHeight: 480
     // Stable window title so Hyprland floating/center rules always match cleanly.
     title: "File Chooser — Files"
-    color: FileManagerStyle.colSurface
+    color: Appearance.windowColor(FileManagerStyle.colSurface)
 
     readonly property string requestFilePath: String(Quickshell.env("II_FM_PICKER_REQUEST") ?? "").trim()
     readonly property string responseFilePath: String(Quickshell.env("II_FM_PICKER_RESPONSE") ?? "").trim()

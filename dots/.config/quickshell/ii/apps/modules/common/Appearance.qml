@@ -53,6 +53,14 @@ Singleton {
         else if (json.background ?? json.surface)
             root.m3colors.darkmode = Qt.color(json.background ?? json.surface).hslLightness < 0.5;
     }
+
+    // ApplicationWindow.color goes to the clear pass as-is, but the compositor reads the
+    // buffer as premultiplied: out = color + (1 - a) * backdrop. A translucent light colour
+    // then saturates to white and hides the blur (dark ones barely show it). Quickshell's
+    // FloatingWindow premultiplies for us; app roots must pass their colour through here.
+    function windowColor(c: color): color {
+        return Qt.rgba(c.r * c.a, c.g * c.a, c.b * c.a, c.a);
+    }
     readonly property int windowRounding: {
         let rv = Config.options.appearance.roundingValue;
         if (rv <= 0)

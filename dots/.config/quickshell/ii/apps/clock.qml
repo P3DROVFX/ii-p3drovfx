@@ -35,7 +35,7 @@ ApplicationWindow {
     height: Math.round(Math.min(root.familyHeight, root.screenHeight * 0.85))
     minimumWidth: ClockStyle.windowMinWidth
     minimumHeight: ClockStyle.windowMinHeight
-    color: ClockStyle.colBackground
+    color: Appearance.windowColor(ClockStyle.colBackground)
 
     onClosing: Qt.quit()
 

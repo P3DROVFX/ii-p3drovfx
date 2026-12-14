@@ -32,7 +32,7 @@ ApplicationWindow {
     minimumWidth: 900
     minimumHeight: 600
     title: "Email"
-    color: Config.options?.appearance?.transparency?.enable ? Appearance.colors.colLayer0 : Appearance.m3colors.m3background
+    color: Appearance.windowColor(Config.options?.appearance?.transparency?.enable ? Appearance.colors.colLayer0 : Appearance.m3colors.m3background)
 
     onClosing: Qt.quit()
 
