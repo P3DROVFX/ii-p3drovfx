@@ -191,7 +191,8 @@ Singleton {
             "aliases": ["Overlays & OSD", "System Overlays", "Media overlay", "Game overlay", "Performance HUD", "FPS counter", "MangoHud", "RivaTuner",
                 "OSD", "On-screen display", "On-screen keyboard", "Notes app", "Clock app", "EasyEffects app", "Live draw",
                 "App Usage", "Usage stats", "Screen time", "Digital wellbeing", "Sampler",
-                "Modes & Routines", "Modes", "Routines", "Automation", "Focus mode"]
+                "Modes & Routines", "Modes", "Routines", "Automation", "Focus mode",
+                "System Health", "Health", "ii Vitals", "Vitals"]
         },
         {
             "id": "modes",

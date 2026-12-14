@@ -220,12 +220,18 @@ Singleton {
 
     /// The System Health window (Ctrl+Super+H), built on demand like the clock app.
     property bool healthAppOpen: false
+    onHealthAppOpenChanged: {
+        if (healthAppOpen && !(Config.options?.health?.enable ?? true))
+            healthAppOpen = false;
+    }
     /// A tab the health app should land on when it opens, consumed on arrival.
     property string healthAppPendingTab: ""
     /// A finding the health app should open in its sheet on arrival ("unit:user:x.service").
     property string healthAppPendingFinding: ""
 
     function openHealthApp(tab = "", findingId = ""): void {
+        if (!(Config.options?.health?.enable ?? true))
+            return;
         root.healthAppPendingTab = String(tab ?? "");
         root.healthAppPendingFinding = String(findingId ?? "");
         root.healthAppOpen = true;
@@ -369,10 +375,16 @@ Singleton {
 
     /// The ii Vitals window (Super+H), built on demand like the clock app.
     property bool vitalsAppOpen: false
+    onVitalsAppOpenChanged: {
+        if (vitalsAppOpen && !(Config.options?.vitals?.enable ?? true))
+            vitalsAppOpen = false;
+    }
     /// A page the vitals app should land on when it opens, consumed on arrival.
     property string vitalsAppPendingPage: ""
 
     function openVitalsApp(page = ""): void {
+        if (!(Config.options?.vitals?.enable ?? true))
+            return;
         root.vitalsAppPendingPage = String(page ?? "");
         root.vitalsAppOpen = true;
     }
@@ -2493,6 +2505,14 @@ Singleton {
 
         function openModes(tab: string): void {
             root.openModesApp(tab || "");
+        }
+
+        function openHealth(tab: string): void {
+            root.openHealthApp(tab || "");
+        }
+
+        function openVitals(page: string): void {
+            root.openVitalsApp(page || "");
         }
 
     }

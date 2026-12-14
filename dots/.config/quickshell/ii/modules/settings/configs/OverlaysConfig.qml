@@ -27,6 +27,7 @@ Item {
     }
 
     readonly property bool modesAvailable: ["ii", "waffle"].includes(PanelFamily.current)
+    readonly property bool iiFamilyAvailable: PanelFamily.current === "ii"
 
     // Super + Y is bound in the Hyprland config, which the shell's update never touches
     property bool modesKeybindFound: true
@@ -141,9 +142,13 @@ Item {
             Layout.leftMargin: 4
             spacing: 0
 
-            readonly property int loaded: [shelf.notes, shelf.clock, shelf.easyEffects, shelf.liveDraw, shelf.usage, shelf.modes, shelf.email, shelf.calendar, shelf.gallery, shelf.fileManager]
-                .filter(card => card.visible && card.checked).length
-            readonly property int total: overlaysConfigRoot.modesAvailable ? 10 : 9
+            readonly property var allCards: [
+                shelf.notes, shelf.clock, shelf.easyEffects, shelf.liveDraw,
+                shelf.usage, shelf.modes, shelf.email, shelf.calendar,
+                shelf.gallery, shelf.fileManager, shelf.health, shelf.vitals
+            ]
+            readonly property int loaded: allCards.filter(card => card && card.visible && card.checked).length
+            readonly property int total: allCards.filter(card => card && card.visible).length
 
             StyledText {
                 text: Translation.tr("Apps")
@@ -182,6 +187,8 @@ Item {
             property alias calendar: calendarCard
             property alias gallery: galleryCard
             property alias fileManager: fileManagerCard
+            property alias health: healthCard
+            property alias vitals: vitalsCard
 
             AppCard {
                 id: notesCard
@@ -687,6 +694,104 @@ Item {
                     }
                     StyledToolTip {
                         text: Translation.tr("Open Hyprland Shortcuts to enable or edit the File Manager keybind.")
+                    }
+                }
+            }
+
+            AppCard {
+                id: healthCard
+                visible: overlaysConfigRoot.iiFamilyAvailable
+                width: shelf.cardWidth
+                height: shelf.cardHeight
+                accent: "secondary"
+                symbol: "monitor_heart"
+                shape: MaterialShape.Shape.Cookie7Sided
+                title: Translation.tr("System Health")
+                summary: (Config.options.health?.enable ?? true)
+                    ? Translation.tr("Monitors failed services, crashes, journal errors, drives, firmware and updates.")
+                    : Translation.tr("Monitoring is off. The background watcher is stopped.")
+                keys: {
+                    const binds = HyprlandBinds.effective ?? [];
+                    if (binds.length === 0)
+                        return ["Super", "Ctrl", "H"];
+                    const bind = binds.find(row => row.kind === "bind"
+                        && (String(row.action ?? "").includes("quickshell:healthToggle")
+                            || String(row.action ?? "").includes("quickshell:healthOpen")));
+                    if (!bind)
+                        return [];
+                    const mods = Array.from(bind.mods ?? []).map(m => m.charAt(0) + m.slice(1).toLowerCase());
+                    return mods.concat([String(bind.key ?? "").toUpperCase()]).filter(Boolean);
+                }
+                checked: Config.options.health?.enable ?? true
+                onToggled: value => {
+                    if (Config.ready && Config.options.health)
+                        Config.options.health.enable = value;
+                }
+                onOpenRequested: GlobalStates.openHealthApp("")
+
+                ColorsChip {
+                    readonly property bool alertsOn: Config.options.health?.alerts?.island ?? true
+                    symbol: "notifications_active"
+                    label: Translation.tr("Island alerts")
+                    chosen: alertsOn
+                    colContent: healthCard.colOnPlate
+                    colChosen: healthCard.colStrong
+                    colOnChosen: healthCard.colOnStrong
+                    onClicked: {
+                        if (Config.ready && Config.options.health?.alerts)
+                            Config.options.health.alerts.island = !alertsOn;
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Show a strip on the Dynamic Island when a new critical problem appears.")
+                    }
+                }
+            }
+
+            AppCard {
+                id: vitalsCard
+                visible: overlaysConfigRoot.iiFamilyAvailable
+                width: shelf.cardWidth
+                height: shelf.cardHeight
+                accent: "tertiary"
+                symbol: "ecg_heart"
+                shape: MaterialShape.Shape.Flower
+                title: Translation.tr("ii Vitals")
+                summary: (Config.options.iiTools?.vitals?.enable ?? false)
+                    ? Translation.tr("Steps, sleep, heart rate and workouts synced from your phone via ii tools.")
+                    : Translation.tr("Phone sync is off. History already kept on this PC stays.")
+                keys: {
+                    const binds = HyprlandBinds.effective ?? [];
+                    if (binds.length === 0)
+                        return ["Super", "H"];
+                    const bind = binds.find(row => row.kind === "bind"
+                        && (String(row.action ?? "").includes("quickshell:vitalsToggle")
+                            || String(row.action ?? "").includes("quickshell:vitalsOpen")));
+                    if (!bind)
+                        return [];
+                    const mods = Array.from(bind.mods ?? []).map(m => m.charAt(0) + m.slice(1).toLowerCase());
+                    return mods.concat([String(bind.key ?? "").toUpperCase()]).filter(Boolean);
+                }
+                checked: Config.options.vitals?.enable ?? true
+                onToggled: value => {
+                    if (Config.ready && Config.options.vitals)
+                        Config.options.vitals.enable = value;
+                }
+                onOpenRequested: GlobalStates.openVitalsApp("")
+
+                ColorsChip {
+                    readonly property bool syncOn: Config.options.iiTools?.vitals?.enable ?? false
+                    symbol: "sync"
+                    label: Translation.tr("Phone sync")
+                    chosen: syncOn
+                    colContent: vitalsCard.colOnPlate
+                    colChosen: vitalsCard.colStrong
+                    colOnChosen: vitalsCard.colOnStrong
+                    onClicked: {
+                        if (Config.ready && Config.options.iiTools?.vitals)
+                            Config.options.iiTools.vitals.enable = !syncOn;
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Sync steps, sleep, heart rate and workouts from your phone over the ii link.")
                     }
                 }
             }

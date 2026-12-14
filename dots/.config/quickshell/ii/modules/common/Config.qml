@@ -7662,6 +7662,7 @@ Singleton {
              * `iiTools.vitals.enable` is on and kept in ~/.local/state/quickshell/user/vitals.
              */
             property JsonObject vitals: JsonObject {
+                property bool enable: true
                 // Where steps come from: "auto" (Samsung, else Health Connect's top app),
                 // "health" (Health Connect's top app) or "phone" (the phone's own counter).
                 property string stepsFrom: "auto"

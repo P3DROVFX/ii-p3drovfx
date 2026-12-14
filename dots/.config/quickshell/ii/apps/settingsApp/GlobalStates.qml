@@ -208,4 +208,12 @@ Singleton {
     function openModesApp(tab = ""): void {
         root._shellIpc(["settings", "openModes", String(tab ?? "")]);
     }
+
+    function openHealthApp(tab = "", findingId = ""): void {
+        root._shellIpc(["settings", "openHealth", String(tab ?? "")]);
+    }
+
+    function openVitalsApp(page = ""): void {
+        root._shellIpc(["settings", "openVitals", String(page ?? "")]);
+    }
 }

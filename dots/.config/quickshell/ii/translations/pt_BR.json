@@ -17226,5 +17226,13 @@
   "%1 of %2 across %3 mounted · %4 unmounted (%5)": "%1 de %2 em %3 montados · %4 desmontados (%5)",
   "Nothing mounted · %1 unmounted (%2)": "Nada montado · %1 desmontados (%2)",
   "No storage found": "Nenhum armazenamento encontrado",
-  "Unmounted · %1": "Desmontado · %1"
+  "Unmounted · %1": "Desmontado · %1",
+  "System Health": "Saúde do Sistema",
+  "Monitors failed services, crashes, journal errors, drives, firmware and updates.": "Monitora serviços com falha, travamentos, erros de log, discos, firmware e atualizações.",
+  "Monitoring is off. The background watcher is stopped.": "Monitoramento desligado. O monitor em segundo plano está parado.",
+  "Island alerts": "Alertas na Island",
+  "Show a strip on the Dynamic Island when a new critical problem appears.": "Mostra uma faixa na Dynamic Island quando surgir um problema crítico.",
+  "Steps, sleep, heart rate and workouts synced from your phone via ii tools.": "Passos, sono, frequência cardíaca e treinos sincronizados do celular via ii tools.",
+  "Phone sync is off. History already kept on this PC stays.": "Sincronização com o celular desligada. O histórico já salvo neste PC continua.",
+  "Sync steps, sleep, heart rate and workouts from your phone over the ii link.": "Sincroniza passos, sono, frequência cardíaca e treinos do celular pelo ii link."
 }
