@@ -138,6 +138,8 @@ def build_cache(src: Path, cache_dir: Path) -> Path:
         runtime.mkdir(parents=True)
 
         project_modules(src, qml_root / "qs")
+        # Shared modules import scripts from the shell's apps/ by relative path.
+        (qml_root / "qs" / "apps").symlink_to(src.parent, target_is_directory=True)
         (runtime / "qmldir").write_text("module IiSettingsBoot\n", encoding="utf-8")
 
         # Previews resolve QML via Quickshell.shellPath(), relative to the
