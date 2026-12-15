@@ -489,12 +489,15 @@ Singleton {
         }
     }
 
-    // Called from MediaMode to sync shell theme colors with the album artwork
+    // Called from MediaMode to sync shell theme colors with the album artwork.
+    // Pass --colors-only so song changes only recolor the shell palette and do not
+    // rebuild DynamicTheme or spam org.kde.KIconLoader.iconChanged (which triggers
+    // a KIconTheme::_theme use-after-free in libKF6IconThemes under qt6ct).
     function changeShellColor(color, force = false) {
         if (mediaModeOpenCount <= 0) return;
         const colorStr = String(color ?? "").trim();
         if (!colorStr || (colorStr === lastAppliedShellColor && !force)) return;
-        Quickshell.execDetached([`${Directories.wallpaperSwitchScriptPath}`, "--noswitch", "--color", colorStr]);
+        Quickshell.execDetached([`${Directories.wallpaperSwitchScriptPath}`, "--noswitch", "--colors-only", "--color", colorStr]);
         lastAppliedShellColor = colorStr;
         shellColorChanged = true;
     }

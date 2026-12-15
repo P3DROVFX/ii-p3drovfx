@@ -54,13 +54,28 @@ Item {
     }
 
     onClampedValueChanged: {
-        glide.stop();
+        const delta = Math.abs(root.clampedValue - root.animatedValue);
+        const arcDeltaPx = delta * 2 * Math.PI * root.ringRadius;
+        const tick = root.tickDuration > 0 && delta < 0.05;
         if (ClockStyle.reducedMotion || !root.visible) {
+            glide.stop();
             root.animatedValue = root.clampedValue;
             return;
         }
-        const delta = Math.abs(root.clampedValue - root.animatedValue);
-        const tick = root.tickDuration > 0 && delta < 0.05;
+        // On long countdowns (e.g. a 25-min pomodoro on a small dock tile), each
+        // 1-second tick moves the arc by a fraction of a pixel. Running a 60 FPS
+        // NumberAnimation to glide < 1.5 px rebuilds the CurveRenderer polyline
+        // 60 times/s for zero visible change (~38% CPU + ~400 QObjects/s churn).
+        if (tick && arcDeltaPx < 1.5) {
+            if (glide.running)
+                glide.stop();
+            // Only snap once the accumulated sub-pixel movement is visible (>= 0.25 px)
+            // or at the endpoints (0 / 1), avoiding pointless CurveRenderer retessellations.
+            if (arcDeltaPx >= 0.25 || root.clampedValue <= 0 || root.clampedValue >= 1)
+                root.animatedValue = root.clampedValue;
+            return;
+        }
+        glide.stop();
         glide.from = root.animatedValue;
         glide.to = root.clampedValue;
         glide.duration = tick ? root.tickDuration : ClockStyle.motionDefault.duration;
