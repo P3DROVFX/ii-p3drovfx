@@ -265,6 +265,21 @@ Singleton {
 
     // ── Standalone File Manager live transfer bridge (Dynamic Island + Live Notification) ──
     property var _fmLiveNotifs: ({})
+    property var _fmFinishedIds: ({})
+    property var _fmLastSeq: ({})
+
+    function _pruneFmFinishedIds(now) {
+        const src = root._fmFinishedIds;
+        let pruned = null;
+        for (const key in src) {
+            if (now - src[key] > 60000) {
+                if (!pruned) pruned = Object.assign({}, src);
+                delete pruned[key];
+            }
+        }
+        if (pruned)
+            root._fmFinishedIds = pruned;
+    }
 
     function _syncFmLiveNotification(id, data) {
         const nid = root._fmLiveNotifs[id];
@@ -330,6 +345,19 @@ Singleton {
             try { data = JSON.parse(payloadJson); } catch (e) { return; }
             const id = String(data.id ?? "").trim();
             if (!id) return;
+            if (root._fmFinishedIds[id] !== undefined)
+                return;
+            if (data.seq !== undefined && data.seq !== null) {
+                const seq = Number(data.seq);
+                const prevSeq = root._fmLastSeq[id];
+                if (isFinite(seq) && prevSeq !== undefined && seq <= prevSeq)
+                    return;
+                if (isFinite(seq)) {
+                    const nextSeq = Object.assign({}, root._fmLastSeq);
+                    nextSeq[id] = seq;
+                    root._fmLastSeq = nextSeq;
+                }
+            }
             const pct = Math.max(0, Math.min(100, Math.round(Number(data.percent ?? 0))));
             const opIcon = String(data.icon ?? (data.op === "move" ? "drive_file_move"
                 : (data.op === "extract" || data.op === "compress" ? "folder_zip" : "content_copy")));
@@ -354,6 +382,16 @@ Singleton {
             try { data = JSON.parse(payloadJson); } catch (e) { return; }
             const id = String(data.id ?? "").trim();
             if (!id) return;
+            const now = Date.now();
+            root._pruneFmFinishedIds(now);
+            const nextFin = Object.assign({}, root._fmFinishedIds);
+            nextFin[id] = now;
+            root._fmFinishedIds = nextFin;
+            if (root._fmLastSeq[id] !== undefined) {
+                const nextSeq = Object.assign({}, root._fmLastSeq);
+                delete nextSeq[id];
+                root._fmLastSeq = nextSeq;
+            }
             const state = String(data.state ?? "completed");
             const doneText = String(data.doneText ?? "");
             root.finishShellJob("fm_" + id, state, doneText);

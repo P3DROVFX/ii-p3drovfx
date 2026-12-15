@@ -28,6 +28,9 @@ Singleton {
     // Active file conflict waiting for user resolution: { jobId, name, src, dst, srcSize, dstSize, srcMtime, dstMtime, isDir } or null
     property var pendingConflict: null
     property double _lastShellPushMs: 0
+    property int _ipcSeq: 0
+    property var _ipcQueue: []
+    property var _shellActiveJobs: ({})
 
     signal transferFinished(var job)
     signal transferFailed(var job)
@@ -47,6 +50,51 @@ Singleton {
         return m < 60 ? `${m}m ${s}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
     }
 
+    function _enqueueShellIpc(item): void {
+        const queue = (root._ipcQueue ?? []).slice();
+        if (item.kind === "update") {
+            const active = Object.assign({}, root._shellActiveJobs);
+            active[item.jobId] = true;
+            root._shellActiveJobs = active;
+            let replaced = false;
+            for (let i = 0; i < queue.length; i++) {
+                if (queue[i].kind === "update" && queue[i].jobId === item.jobId) {
+                    queue[i] = item;
+                    replaced = true;
+                    break;
+                }
+            }
+            if (!replaced)
+                queue.push(item);
+        } else {
+            if (root._shellActiveJobs[item.jobId]) {
+                const active = Object.assign({}, root._shellActiveJobs);
+                delete active[item.jobId];
+                root._shellActiveJobs = active;
+            }
+            // Drop unstarted progress updates for a job that has already finished.
+            const filtered = queue.filter(e => !(e.kind === "update" && e.jobId === item.jobId));
+            filtered.push(item);
+            root._ipcQueue = filtered;
+            root._pumpShellIpc();
+            return;
+        }
+        root._ipcQueue = queue;
+        root._pumpShellIpc();
+    }
+
+    function _pumpShellIpc(): void {
+        if (shellIpcProc.running)
+            return;
+        const queue = root._ipcQueue ?? [];
+        if (queue.length === 0)
+            return;
+        const next = queue[0];
+        root._ipcQueue = queue.slice(1);
+        shellIpcProc.command = next.command;
+        shellIpcProc.running = true;
+    }
+
     function _pushShellProgress(job, force: bool): void {
         if (!job) return;
         const now = Date.now();
@@ -61,6 +109,7 @@ Singleton {
             : ((job.op === "extract" || job.op === "compress") ? "folder_zip" : "content_copy");
         const payload = JSON.stringify({
             id: job.id,
+            seq: ++root._ipcSeq,
             op: job.op,
             icon: icon,
             status: job.status,
@@ -75,14 +124,20 @@ Singleton {
             etaText: root._fmtEta(job.eta),
             indeterminate: (job.op === "extract" || job.op === "compress") && job.speed <= 0
         });
-        Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "fileTransfer", "update", payload]);
+        root._enqueueShellIpc({
+            kind: "update",
+            jobId: job.id,
+            command: ["qs", "-c", "ii", "ipc", "call", "fileTransfer", "update", payload]
+        });
     }
 
     function _pushShellFinish(job, state: string, summary: string, body: string): void {
         if (!job) return;
+        root._lastShellPushMs = 0;
         const unfocused = !root.windowFocused;
         const payload = JSON.stringify({
             id: job.id,
+            seq: ++root._ipcSeq,
             state: state,
             doneText: summary,
             summary: summary,
@@ -91,16 +146,18 @@ Singleton {
         });
         // Try shell IPC first (updates Dynamic Island + clears Live Notification + posts shell notification if unfocused).
         // If shell is stopped AND window is unfocused, fall back to notify-send so desktop notifications still work.
-        if (unfocused && state !== "cleared") {
-            const urg = state === "failed" ? "critical" : "normal";
-            Quickshell.execDetached([
+        const cmd = (unfocused && state !== "cleared")
+            ? [
                 "sh", "-c",
                 "qs -c ii ipc call fileTransfer finish \"$1\" >/dev/null 2>&1 || notify-send -a 'File Manager' -i system-file-manager -u \"$2\" \"$3\" \"$4\"",
-                "sh", payload, urg, summary, body
-            ]);
-        } else {
-            Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "fileTransfer", "finish", payload]);
-        }
+                "sh", payload, state === "failed" ? "critical" : "normal", summary, body
+            ]
+            : ["qs", "-c", "ii", "ipc", "call", "fileTransfer", "finish", payload];
+        root._enqueueShellIpc({
+            kind: "finish",
+            jobId: job.id,
+            command: cmd
+        });
     }
 
     function _baseName(p: string): string {
@@ -250,6 +307,30 @@ Singleton {
     }
 
     function shutdown(): void {
+        const pendingQueue = root._ipcQueue ?? [];
+        const activeIds = Object.assign({}, root._shellActiveJobs);
+        if (root.activeJobId)
+            activeIds[root.activeJobId] = true;
+        root._ipcQueue = [];
+        root._shellActiveJobs = ({});
+        for (let i = 0; i < pendingQueue.length; i++) {
+            if (pendingQueue[i].kind === "finish") {
+                delete activeIds[pendingQueue[i].jobId];
+                Quickshell.execDetached(pendingQueue[i].command);
+            }
+        }
+        for (const jobId in activeIds) {
+            const payload = JSON.stringify({
+                id: jobId,
+                seq: ++root._ipcSeq,
+                state: "cleared",
+                doneText: "",
+                summary: "",
+                body: "",
+                notifyUnfocused: false
+            });
+            Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "fileTransfer", "finish", payload]);
+        }
         if (workerProc.running) {
             try { workerProc.write("cancel\n"); } catch (e) {}
             workerProc.running = false;
@@ -279,6 +360,9 @@ Singleton {
                 root._pushShellProgress(cur, msg.status === "paused");
         } else if (ev === "conflict") {
             root._patchJob(id, { status: "paused", speed: 0 });
+            const pausedJob = root._findJob(id);
+            if (pausedJob)
+                root._pushShellProgress(pausedJob, true);
             root.pendingConflict = {
                 jobId: id,
                 name: String(msg.name ?? ""),
@@ -384,10 +468,18 @@ Singleton {
             root.activeJobId = "";
             if (id) {
                 const j = root._findJob(id);
-                if (j && j.status !== "done" && j.status !== "error")
+                if (j && j.status !== "done" && j.status !== "error") {
+                    if (root._shellActiveJobs[id])
+                        root._pushShellFinish(j, "cleared", "", "");
                     root._removeJob(id);
+                }
             }
             root._pump();
         }
+    }
+
+    Process {
+        id: shellIpcProc
+        onExited: root._pumpShellIpc()
     }
 }
