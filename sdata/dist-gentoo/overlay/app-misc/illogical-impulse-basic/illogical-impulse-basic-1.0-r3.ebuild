@@ -24,4 +24,5 @@ RDEPEND="
 	x11-misc/xdg-user-dirs
 	net-misc/rsync
 	app-misc/yq-go
+	net-fs/sshfs
 "
