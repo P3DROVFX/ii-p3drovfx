@@ -32,9 +32,8 @@ Item {
 
     // The shape in its family's accent. Hover morphs it to the rounded
     // square (shape = state), steps its fill toward the on-accent and lifts
-    // it to 1.02. With outlined symbols, hover and selection fill the symbol,
-    // and give it weight and grade on the same frame, so a symbol drawn in
-    // lines only (code, tune, usb), which has no filled form, still answers.
+    // it to 1.02. With outlined symbols, hover and selection fill the symbol
+    // (SmoothFillSymbol).
     Component {
         id: shapeArt
         Item {
@@ -50,14 +49,12 @@ Item {
                     animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
                 }
             }
-            MaterialSymbol {
-                id: folderSymbol
+            SmoothFillSymbol {
                 anchors.centerIn: parent
                 text: DesktopShortcuts.folderSymbolOf(root.entry)
                 iconSize: Math.round(parent.width * 0.47)
-                fill: !root.outline || root.lit ? 1 : 0
-                weight: root.outline ? (folderSymbol.truncatedFill ? 700 : 500) : 400
-                grade: root.outline && folderSymbol.truncatedFill ? 200 : 0
+                outlined: root.outline
+                solid: root.lit
                 color: root.family.onAccent
             }
         }
