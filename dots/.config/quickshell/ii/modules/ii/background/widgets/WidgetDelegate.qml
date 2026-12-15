@@ -51,10 +51,9 @@ Item {
     // vanishing on frame 0 when `configEntry` turns null.
     property bool _wasOnThisMonitor: false
     property var _lastPlacement: ({ "x": delegateRoot.widgetX, "y": delegateRoot.widgetY, "scale": 1.0 })
-    readonly property var _livePlacement: {
-        const list = Config.options.background.activeWidgets;
-        return WidgetPlacement.resolveIn(list, delegateRoot.instanceId, delegateRoot.monitorName, delegateRoot.lockLookHere, delegateRoot.screenWidth, delegateRoot.screenHeight);
-    }
+    readonly property var _livePlacement: WidgetPlacement.resolve(delegateRoot.configEntry,
+        delegateRoot.monitorName, delegateRoot.lockLookHere, delegateRoot.screenWidth,
+        delegateRoot.screenHeight, widgetLoader.item)
     readonly property var placement: delegateRoot.configEntry !== null ? delegateRoot._livePlacement : delegateRoot._lastPlacement
     on_LivePlacementChanged: {
         if (delegateRoot.configEntry !== null)

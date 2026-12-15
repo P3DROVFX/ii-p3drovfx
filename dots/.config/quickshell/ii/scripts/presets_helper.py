@@ -1278,7 +1278,7 @@ def stamp_widget_forks(data, monitor_sizes):
     A fork is keyed by connector name, and connector names repeat across
     machines: an author's eDP-1 fork lands on every importer's eDP-1, whatever
     its resolution, and a 1920x1080 layout on a 1536x864 laptop piles up. The
-    stamp is what lets merge() (and WidgetPlacement.resolve) map it over.
+    stamp lets WidgetPlacement.resolve map it over once the widget loads.
     """
     background = data.get('background')
     if not isinstance(background, dict) or not monitor_sizes:
@@ -1297,55 +1297,35 @@ def stamp_widget_forks(data, monitor_sizes):
                     forked['refHeight'] = size['height']
 
 
-def localize_widget_placements(merged, preset, monitor_sizes):
-    """Map a preset's per-monitor widget placements onto the importer's screens.
+def preserve_widget_references(preset):
+    """Keep source coordinates until QML can measure the actual widget.
 
-    Positions follow each axis; sizes follow the smaller factor, so the layout
-    keeps its proportions. A fork without a stamp (presets published before
-    stamp_widget_forks) is taken to be in the preset's referenceResolution.
-    Forks for screens the importer does not have keep their stamp: the shell
-    adapts them at runtime when it falls back to one.
+    Stamp older presets too, even for matching connectors. Otherwise a local
+    fork bypasses adaptation, or a later export labels it with the wrong size.
     """
-    preset_background = preset.get('background') if isinstance(preset, dict) else None
-    background = merged.get('background')
-    if (not monitor_sizes or not isinstance(preset_background, dict)
-            or not isinstance(preset_background.get('activeWidgets'), list)
-            or not isinstance(background, dict)):
+    background = preset.get('background')
+    if not isinstance(background, dict) or not isinstance(background.get('activeWidgets'), list):
         return
-    ref = preset_background.get('referenceResolution')
-    ref = ref if isinstance(ref, dict) else {}
-    default_w = ref.get('width') or 1920
-    default_h = ref.get('height') or 1080
-    for entry in background.get('activeWidgets') or []:
+    ref = background.get('referenceResolution')
+
+    def stamp(placement, fallback):
+        for key, axis, default in (('refWidth', 'width', 1920), ('refHeight', 'height', 1080)):
+            value = fallback.get(axis) if isinstance(fallback, dict) else None
+            current = placement.get(key)
+            if isinstance(current, (int, float)) and current > 0:
+                continue
+            placement[key] = value if isinstance(value, (int, float)) and value > 0 else default
+
+    for entry in background['activeWidgets']:
         if not isinstance(entry, dict):
             continue
-        entry_scale = entry.get('scale', 1.0)
-        desktop_forks = entry.get('positions') if isinstance(entry.get('positions'), dict) else {}
+        stamp(entry, ref)
         for key in ('positions', 'lockPositions'):
             forks = entry.get(key)
-            if not isinstance(forks, dict):
-                continue
-            for name, forked in forks.items():
-                size = monitor_sizes.get(name)
-                if not isinstance(forked, dict) or not size:
-                    continue
-                ref_w = forked.pop('refWidth', None) or default_w
-                ref_h = forked.pop('refHeight', None) or default_h
-                if not all(isinstance(v, (int, float)) and v > 0 for v in (ref_w, ref_h)):
-                    continue
-                if (ref_w, ref_h) == (size['width'], size['height']):
-                    continue
-                fx, fy = size['width'] / ref_w, size['height'] / ref_h
-                for axis, factor in (('x', fx), ('y', fy)):
-                    if isinstance(forked.get(axis), (int, float)):
-                        forked[axis] = int(round(forked[axis] * factor))
-                if isinstance(forked.get('scale'), (int, float)):
-                    forked['scale'] = round(forked['scale'] * min(fx, fy), 4)
-                elif key == 'positions' or name not in desktop_forks:
-                    # Without one of its own the fork shows entry.scale (or, on
-                    # the lock screen, this monitor's desktop fork, mapped above).
-                    if isinstance(entry_scale, (int, float)):
-                        forked['scale'] = round(entry_scale * min(fx, fy), 4)
+            if isinstance(forks, dict):
+                for fork in forks.values():
+                    if isinstance(fork, dict):
+                        stamp(fork, ref or {'width': entry['refWidth'], 'height': entry['refHeight']})
 
 
 def normalize_active_widgets(data):
@@ -1509,13 +1489,13 @@ def merge(preset_path, config_path, out_path, presets_dir=None, preset_name=None
     # them; it is the hand-edited and pre-blacklist files that need it, and
     # an apply is the last moment anything can still be dropped silently.
     preset = remove_secrets_and_userdata(preset)
+    preserve_widget_references(preset)
     merged = deep_merge(current, preset)
     restore_local_only(merged, current)
     restore_local_preferences(merged, load_local_preferences(config_path))
     resolve_asset_paths(merged, current, presets_dir, preset_name)
     apply_monitor_wallpapers(merged, preset, current, presets_dir, preset_name)
     resolve_photo_assets(merged, preset, current, presets_dir, preset_name)
-    localize_widget_placements(merged, preset, detect_monitor_sizes())
     carry_video_frame_time(merged, preset, current)
     # A screen-sized copy of the importer's previous video, not of this one;
     # switchwall publishes the right one when it switches.

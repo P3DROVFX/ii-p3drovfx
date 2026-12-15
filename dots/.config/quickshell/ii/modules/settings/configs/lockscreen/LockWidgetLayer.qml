@@ -94,7 +94,7 @@ Item {
             required property var modelData
             readonly property var meta: root.registry[slot.modelData.widgetId]
             readonly property bool centered: root.atLock && slot.modelData.lockBehavior === "center"
-            readonly property var placement: WidgetPlacement.resolve(slot.modelData, root.monitorName, root.atLock, root.width, root.height)
+            readonly property var placement: WidgetPlacement.resolve(slot.modelData, root.monitorName, root.atLock, root.width, root.height, slot)
             readonly property real naturalWidth: widgetLoader.item ? (widgetLoader.item.implicitWidth || widgetLoader.item.width) : 0
             readonly property real naturalHeight: widgetLoader.item ? (widgetLoader.item.implicitHeight || widgetLoader.item.height) : 0
             readonly property var centeredPlace: {

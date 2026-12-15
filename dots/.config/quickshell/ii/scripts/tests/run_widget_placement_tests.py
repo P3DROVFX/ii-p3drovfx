@@ -22,10 +22,10 @@ def main():
         # Quickshell's plugin is executable-only. Substitute its object base,
         # as in run_widget_tint_smoke.py; all placement functions stay unchanged.
         source = (ROOT / 'modules/common/functions/WidgetPlacement.qml').read_text()
-        # No Config and no screens here either: resolve() falls back to the
-        # 1920x1080 reference and to the screen size each test passes in.
+        # Simulate a screen for writers that only receive a connector name.
         source = (source.replace('import qs.modules.common\n', '')
-                  .replace('Quickshell.screens', '[]')
+                  .replace('Quickshell.screens', '[{name: "test", width: 1920, height: 1080}]')
+                  .replace('Config.options', '({background: {widgets: {}}})')
                   .replace('import Quickshell\n', 'import QtQuick\n')
                   .replace('Singleton {', 'QtObject {'))
         (module / 'WidgetPlacement.qml').write_text(source)

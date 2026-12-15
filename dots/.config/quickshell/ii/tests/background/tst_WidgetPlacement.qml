@@ -7,7 +7,7 @@ TestCase {
 
     function entry() {
         return {
-            id: "cookie", x: 1210, y: 690, scale: 1.25,
+            id: "cookie", lockBehavior: "custom", x: 1210, y: 690, scale: 1.25,
             refWidth: 1920, refHeight: 1080,
             positions: { "eDP-1": { x: 1210, y: 690, scale: 1.25 } }
         };
@@ -51,8 +51,8 @@ TestCase {
         const widget = entry();
         const desktop = WidgetPlacement.resolve(widget, "DP-2", false, 2560, 1600);
         const locked = WidgetPlacement.resolve(widget, "DP-2", true, 2560, 1600);
-        compare(desktop.x, 1613);
-        compare(desktop.y, 1022);
+        fuzzyCompare(desktop.x, 1613, 0.5);
+        fuzzyCompare(desktop.y, 1022, 0.5);
         compare(locked.x, desktop.x);
         compare(locked.y, desktop.y);
     }
@@ -65,14 +65,12 @@ TestCase {
         compare(locked.y, 800);
     }
 
-    // Size follows the resolution with the position, by the smaller factor, so a
-    // layout drawn on 1920x1080 keeps its proportions instead of piling up.
-    function test_foreignDesktopAdaptsSize() {
+    function test_foreignDesktopPreservesSize() {
         const widget = entry();
         const desktop = WidgetPlacement.resolve(widget, "DP-2", false, 1536, 864);
         compare(desktop.x, 968);
         compare(desktop.y, 552);
-        fuzzyCompare(desktop.scale, 1.0, 0.0001);
+        fuzzyCompare(desktop.scale, 1.25, 0.0001);
     }
 
     // A local fork is this screen's own layout and is never adapted...
@@ -91,6 +89,52 @@ TestCase {
         const desktop = WidgetPlacement.resolve(widget, "eDP-1", false, 1536, 864);
         compare(desktop.x, 968);
         compare(desktop.y, 552);
-        fuzzyCompare(desktop.scale, 1.0, 0.0001);
+        fuzzyCompare(desktop.scale, 1.25, 0.0001);
+    }
+
+    function test_visualEdgesAndCenter() {
+        const size = {width: 240, height: 240};
+        for (const scale of [0.5, 1, 1.25, 2]) {
+            for (const fraction of [0, 0.5, 1]) {
+                const offset = 120 * (1 - scale);
+                const position = length => fraction * (length - 240 * scale) - offset;
+                const fork = {refWidth: 3440, refHeight: 1440, scale: scale,
+                              x: position(3440), y: position(1440)};
+                const widget = {positions: {"DP-1": fork}};
+                for (const monitor of ["DP-1", "HDMI-A-1"]) {
+                    for (const screen of [[1920, 1080], [1080, 1920], [5120, 1440], [1366, 768]]) {
+                        const placed = WidgetPlacement.resolve(widget, monitor, false, screen[0], screen[1], size);
+                        compare(placed.scale, scale);
+                        fuzzyCompare(placed.x, position(screen[0]), 0.51);
+                        fuzzyCompare(placed.y, position(screen[1]), 0.51);
+                    }
+                }
+            }
+        }
+    }
+
+    function test_outsideLegacyCoordinates() {
+        const widget = {x: 4900, y: -400, scale: 1.5, refWidth: 1920, refHeight: 1080};
+        const placed = WidgetPlacement.resolve(widget, "DP-1", false, 1536, 864, {width: 492, height: 240});
+        compare(placed.x, 1536 - 492 * 1.25);
+        compare(placed.y, 60);
+        compare(placed.scale, 1.5);
+    }
+
+    function test_firstResizeKeepsMappedOrigin() {
+        const widget = {id: "wide", x: 3200, y: 1200, refWidth: 3440, refHeight: 1440};
+        WidgetPlacement.widgetSizes.wide = {width: 240, height: 240};
+        for (const matching of [false, true]) {
+            const copy = JSON.parse(JSON.stringify(widget));
+            if (matching)
+                copy.positions = {test: JSON.parse(JSON.stringify(widget))};
+            WidgetPlacement.setScale(copy, "test", 0.75);
+            const placed = WidgetPlacement.resolve(copy, "test");
+            compare(placed.x, 1680);
+            compare(placed.y, 840);
+            compare(placed.scale, 0.75);
+            compare(copy.positions.test.refWidth, undefined);
+        }
+        delete WidgetPlacement.widgetSizes.wide;
     }
 }

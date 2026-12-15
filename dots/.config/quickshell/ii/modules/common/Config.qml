@@ -1005,11 +1005,10 @@ Singleton {
         const entry = {
             "id": instanceId,
             "widgetId": widgetId,
-            "x": startX,
-            "y": startY,
             "placementStrategy": "free",
             "lockBehavior": lockBehavior
         };
+        WidgetPlacement.setDesktopOrigin(entry, monitorName, startX, startY);
         // Added from a screen (Edit Mode): it lives on that screen only. Without
         // one (Settings) it follows the primary monitor; see WidgetPlacement.showsOn.
         if (monitorName)
@@ -1040,8 +1039,7 @@ Singleton {
         delete copy.positions;
         delete copy.lockPositions;
         copy.id = root._freeWidgetInstanceId(cloned, source.widgetId);
-        copy.x = placed.x + 40;
-        copy.y = placed.y + 40;
+        WidgetPlacement.setDesktopOrigin(copy, monitorName, placed.x + 40, placed.y + 40);
         if (placed.scale !== undefined && placed.scale !== null)
             copy.scale = placed.scale;
         cloned.splice(at + 1, 0, copy);
