@@ -23,6 +23,7 @@ Item {
     property bool lit: false
     readonly property string art: Config.options.background.desktopIcons.folderArt ?? "fileManager"
     readonly property bool previews: Config.options.background.desktopIcons.folderPreviews ?? false
+    readonly property bool outline: Config.options.background.desktopIcons.outlineFolderSymbols ?? false
 
     Loader {
         anchors.fill: parent
@@ -31,9 +32,9 @@ Item {
 
     // The shape in its family's accent. Hover morphs it to the rounded
     // square (shape = state), steps its fill toward the on-accent and lifts
-    // it to 1.02. Hover and selection fill the symbol, and give it weight and
-    // grade on the same frame, so a symbol drawn in lines only (code, tune,
-    // usb), which has no filled form, still answers.
+    // it to 1.02. With outlined symbols, hover and selection fill the symbol,
+    // and give it weight and grade on the same frame, so a symbol drawn in
+    // lines only (code, tune, usb), which has no filled form, still answers.
     Component {
         id: shapeArt
         Item {
@@ -54,9 +55,9 @@ Item {
                 anchors.centerIn: parent
                 text: DesktopShortcuts.folderSymbolOf(root.entry)
                 iconSize: Math.round(parent.width * 0.47)
-                fill: root.lit ? 1 : 0
-                weight: folderSymbol.truncatedFill ? 700 : 500
-                grade: folderSymbol.truncatedFill ? 200 : 0
+                fill: !root.outline || root.lit ? 1 : 0
+                weight: root.outline ? (folderSymbol.truncatedFill ? 700 : 500) : 400
+                grade: root.outline && folderSymbol.truncatedFill ? 200 : 0
                 color: root.family.onAccent
             }
         }
@@ -84,6 +85,7 @@ Item {
                     "paper": root.family.onCard
                 })
                 liftScale: 2
+                outlineSymbol: root.outline
             }
         }
     }

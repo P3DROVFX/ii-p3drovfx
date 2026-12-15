@@ -169,6 +169,18 @@ StyledFlickable {
             switchChecked: root.options.folderPreviews ?? false
             onActivated: Config.options.background.desktopIcons.folderPreviews = !(root.options.folderPreviews ?? false)
         }
+        EditPanelRow {
+            Layout.fillWidth: true
+            first: true
+            last: true
+            visible: (root.options.folderArt ?? "fileManager") !== "theme"
+            symbol: "format_paint"
+            title: Translation.tr("Outlined folder symbols")
+            subtitle: Translation.tr("Symbols fill when you point at a folder or select it")
+            trailingKind: "switch"
+            switchChecked: root.options.outlineFolderSymbols ?? false
+            onActivated: Config.options.background.desktopIcons.outlineFolderSymbols = !(root.options.outlineFolderSymbols ?? false)
+        }
 
         EditPanelSectionLabel {
             text: Translation.tr("App groups")

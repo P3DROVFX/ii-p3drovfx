@@ -35,6 +35,11 @@ Item {
     // The papers' rise as a multiple of the file manager's: a small folder
     // needs more of its sheet to show the lift at all.
     property real liftScale: 1
+    // The symbol outlined at rest, filled on hover (the desktop's choice).
+    // Fill turns it solid; weight and grade step with it, so a symbol drawn
+    // in lines only (code, tune, usb), which has no filled form, still answers.
+    property bool outlineSymbol: false
+    readonly property bool symbolSolid: !root.outlineSymbol || root.hovered || root.dropOver
 
     readonly property var hue: root.tokens ?? FileManagerStyle.hueTokens(root.customHue.length > 0 ? root.customHue : Fmt.hueForItem(root.item))
     readonly property color paperInk: root.hue.paper ?? root.hue.onContainer
@@ -75,7 +80,9 @@ Item {
             anchors.centerIn: parent
             text: root.dropOver ? "download" : (root.customIcon.length > 0 ? root.customIcon : Fmt.iconForItem(root.item))
             iconSize: Math.max(14, Math.round(Math.min(parent.width, parent.height) * 0.52))
-            fill: 1
+            fill: root.symbolSolid ? 1 : 0
+            weight: root.outlineSymbol ? (root.symbolSolid ? 700 : 500) : 400
+            grade: root.outlineSymbol && root.symbolSolid ? 200 : 0
             color: root.colIcon
         }
     }
@@ -198,7 +205,9 @@ Item {
             anchors.centerIn: parent
             text: root.dropOver ? "download" : (root.customIcon.length > 0 ? root.customIcon : Fmt.iconForItem(root.item))
             iconSize: Math.max(10, Math.min(Math.round(frontFlap.height * 0.62), Math.round(root.width * 0.24)))
-            fill: 1
+            fill: root.symbolSolid ? 1 : 0
+            weight: root.outlineSymbol ? (root.symbolSolid ? 700 : 500) : 400
+            grade: root.outlineSymbol && root.symbolSolid ? 200 : 0
             opacity: 0.9
             color: root.colIcon
         }

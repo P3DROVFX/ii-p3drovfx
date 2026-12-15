@@ -5316,6 +5316,8 @@ Singleton {
                     property string folderArt: "fileManager" // theme | shapes | fileManager
                     // Pictures inside a folder drawn on its icon (Dolphin's folder thumbnails).
                     property bool folderPreviews: false
+                    // Folder symbols outlined at rest, filled on hover and selection.
+                    property bool outlineFolderSymbols: false
                     // The launch pad: sections of icons named by their entry name or
                     // path, each on a card at its own rectangle (x, y, width, height,
                     // set by dragging and resizing the card; a section without one
