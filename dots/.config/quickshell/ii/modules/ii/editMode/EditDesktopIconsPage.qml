@@ -176,7 +176,7 @@ StyledFlickable {
             visible: (root.options.folderArt ?? "fileManager") !== "theme"
             symbol: "format_paint"
             title: Translation.tr("Outlined folder symbols")
-            subtitle: Translation.tr("Symbols fill when you point at a folder or select it")
+            subtitle: Translation.tr("Symbols fill and grow when you point at a folder or select it")
             trailingKind: "switch"
             switchChecked: root.options.outlineFolderSymbols ?? false
             onActivated: Config.options.background.desktopIcons.outlineFolderSymbols = !(root.options.outlineFolderSymbols ?? false)

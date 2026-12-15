@@ -2,16 +2,16 @@ import qs.modules.common
 import QtQuick
 
 /**
- * A symbol that goes from outlined to filled smoothly. The font can't: FILL
- * holds at 0 or 1 and weight and grade are steps (MaterialSymbol), so the
- * outlined glyph (weight 500) and the filled one (weight 700, grade 200, which
- * thickens a symbol with no filled form) sit on top of each other and
- * cross-fade. One value drives both: the filled glyph fades in over the whole
+ * A symbol that goes from outlined to filled smoothly, and grows as it does.
+ * The font can't move between the two (FILL holds at 0 or 1, MaterialSymbol),
+ * so the outlined glyph and the filled one sit on top of each other and
+ * cross-fade; the growth is what a symbol with no filled form (code, tune,
+ * usb) shows. One value drives it all: the filled glyph fades in over the whole
  * of it, the outlined one stays whole until halfway and then goes, so the
  * symbol never thins mid-way, and is gone where the filled glyph has cut-outs.
  * The slow effects timing matches the folder's papers rising beside it; the
  * fast one was spent before the eye saw a fade.
- * With `outlined` off it is just the filled symbol at the regular weight.
+ * With `outlined` off it is just the filled symbol.
  */
 Item {
     id: root
@@ -26,6 +26,10 @@ Item {
         animation: Appearance.animation.elementMoveSlow.numberAnimation.createObject(this)
     }
 
+    // The user's choice over the guide's 1.02 hover scale, which a symbol
+    // this small doesn't show.
+    scale: root.outlined ? 1 + 0.15 * root.progress : 1
+
     implicitWidth: solidGlyph.implicitWidth
     implicitHeight: solidGlyph.implicitHeight
 
@@ -36,7 +40,6 @@ Item {
         text: root.text
         iconSize: root.iconSize
         fill: 0
-        weight: 500
         color: root.color
     }
     MaterialSymbol {
@@ -46,8 +49,6 @@ Item {
         text: root.text
         iconSize: root.iconSize
         fill: 1
-        weight: root.outlined ? 700 : 400
-        grade: root.outlined ? 200 : 0
         color: root.color
     }
 }
