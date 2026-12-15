@@ -3505,6 +3505,14 @@ Singleton {
             iconType: LauncherSearchResult.IconType.Material,
             isMath: Config.options.search.enableMathPreview,
             comment: root.mathExpression,
+            actions: (Config.options.calculatorApp?.enable ?? true)
+                && /^(?:sin|cos|tan|ln|log|[0-9.,+*/×÷−^!%()πe√x\s-])+$/.test(root.mathExpression)
+                ? [resultComp.createObject(null, {
+                    name: Translation.tr("Open in Calculator"),
+                    iconName: "calculate",
+                    iconType: LauncherSearchResult.IconType.Material,
+                    execute: (expression => () => GlobalStates.openCalculatorApp("calc", expression))(root.mathExpression)
+                })] : [],
             // Captured now: running the row closes Search first, and the
             // query reset that follows clears `mathResult` before this runs.
             execute: ((result, expression) => () => {

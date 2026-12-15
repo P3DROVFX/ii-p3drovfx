@@ -7483,6 +7483,12 @@ Singleton {
                 property string boardDark: "#1f2124"
             }
 
+            // Standalone ii Calculator (apps/calculator.qml).
+            property JsonObject calculatorApp: JsonObject {
+                property bool enable: true
+                property bool openFloating: true
+            }
+
             /**
              * Standalone ii Weather app (apps/weather.qml).
              */

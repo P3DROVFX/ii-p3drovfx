@@ -248,6 +248,40 @@ ContentPage {
         }
 
         HyprToggle {
+            readonly property string calculatorBindId: HyprlandBinds.bindId(["SUPER", "ALT"], "K")
+            readonly property var calculatorBindRow: HyprlandBinds.effective.find(row => row.kind === "bind"
+                && (String(row.action ?? "").includes("quickshell:calculatorAppToggle")
+                    || String(row.action ?? "").includes("quickshell:calculatorAppOpen"))) ?? null
+            readonly property string activeKeyLabel: {
+                if (!calculatorBindRow)
+                    return "Super + Alt + K";
+                const mods = Array.from(calculatorBindRow.mods ?? []).map(m => m.charAt(0) + m.slice(1).toLowerCase());
+                return mods.concat([String(calculatorBindRow.key ?? "").toUpperCase()]).filter(Boolean).join(" + ");
+            }
+
+            icon: "calculate"
+            title: Translation.tr("Calculator app shortcut")
+            textOn: Translation.tr("Bound to %1 in custom/keybinds.lua. Click Apply in the corner to save.").arg(activeKeyLabel)
+            textOff: Translation.tr("Not bound. Enable to bind Super + Alt + K to toggle the standalone Calculator app.")
+            checked: calculatorBindRow !== null
+            onRequested: wanted => {
+                if (wanted) {
+                    HyprlandBinds.saveBind(
+                        calculatorBindId,
+                        "SUPER + ALT + K",
+                        HyprlandBinds.buildAction("global", "quickshell:calculatorAppToggle"),
+                        { description: "Shell: Toggle Calculator" }
+                    );
+                } else {
+                    const existing = calculatorBindRow;
+                    if (!existing)
+                        return;
+                    HyprlandBinds.removeBind(existing.id);
+                }
+            }
+        }
+
+        HyprToggle {
             readonly property string weatherBindId: HyprlandBinds.bindId(["SUPER", "ALT"], "W")
             readonly property var weatherBindRow: HyprlandBinds.effective.find(row => row.kind === "bind"
                 && (String(row.action ?? "").includes("quickshell:weatherAppToggle")

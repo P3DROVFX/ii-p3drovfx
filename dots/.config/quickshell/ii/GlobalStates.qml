@@ -424,6 +424,44 @@ Singleton {
         ]);
     }
 
+    /// Standalone ii Calculator app (apps/calculator.qml). Runs in its own qs -p process so closing it
+    /// returns 100% of its memory to the OS.
+    property bool calculatorAppOpen: false
+    property string calculatorAppPendingPage: ""
+
+    function openCalculatorApp(page = "", expression = ""): void {
+        if (!(Config.options?.calculatorApp?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/calculator.qml");
+        const cleanPage = ["calc", "history", "convert", "settings"].includes(page) ? page : "";
+        // Pass only encoded data through the compositor's command string.
+        const encoded = encodeURIComponent(expression).replace(/[!'()*]/g, c => "%" + c.charCodeAt(0).toString(16));
+        const floating = Config.options?.calculatorApp?.openFloating ?? true;
+        const launchScript = floating
+            ? "hyprctl dispatch \"hl.dsp.exec_cmd(\\\"[float; center; size 420 820] env II_CALCULATOR_EXPR=$3 II_CALCULATOR_INITIAL_PAGE=$PAGE qs -p $ENTRY\\\")\" 2>/dev/null | grep -qi '^ok' || hyprctl dispatch exec \"[float; center; size 420 820] env II_CALCULATOR_EXPR=$3 II_CALCULATOR_INITIAL_PAGE=$PAGE qs -p $ENTRY\" 2>/dev/null | grep -qi '^ok' || II_CALCULATOR_EXPR=$3 II_CALCULATOR_INITIAL_PAGE=\"$PAGE\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null"
+            : "II_CALCULATOR_EXPR=$3 II_CALCULATOR_INITIAL_PAGE=\"$PAGE\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; PAGE=\"$2\"; qs -p \"$ENTRY\" ipc call calculator \"$4\" \"$5\" >/dev/null 2>&1 || { " + launchScript + "; }",
+            "--", entry, cleanPage, encoded, expression ? "openExpr" : "open", expression || cleanPage
+        ]);
+    }
+
+    function closeCalculatorApp(): void {
+        Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/calculator.qml"), "ipc", "call", "calculator", "quit"]);
+    }
+
+    function toggleCalculatorApp(): void {
+        if (!(Config.options?.calculatorApp?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/calculator.qml");
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; qs -p \"$ENTRY\" ipc call calculator quit >/dev/null 2>&1 || qs -c ii ipc call calculatorApp open >/dev/null 2>&1",
+            "--", entry
+        ]);
+    }
+
     /// Standalone ii Weather app (apps/weather.qml). Runs in its own qs -p process so closing it
     /// returns 100% of its memory to the OS.
     property bool weatherAppOpen: false
@@ -2821,6 +2859,42 @@ Singleton {
         name: "vitalsToggle"
         description: "Toggles the standalone ii Vitals app"
         onPressed: root.toggleVitalsApp()
+    }
+
+    IpcHandler {
+        target: "calculatorApp"
+
+        function open(): void {
+            root.openCalculatorApp("");
+        }
+
+        function openPage(page: string): void {
+            root.openCalculatorApp(String(page ?? ""));
+        }
+
+        function close(): void {
+            root.closeCalculatorApp();
+        }
+
+        function quit(): void {
+            root.closeCalculatorApp();
+        }
+
+        function toggle(): void {
+            root.toggleCalculatorApp();
+        }
+    }
+
+    GlobalShortcut {
+        name: "calculatorAppOpen"
+        description: "Opens the standalone ii Calculator app"
+        onPressed: root.openCalculatorApp("")
+    }
+
+    GlobalShortcut {
+        name: "calculatorAppToggle"
+        description: "Toggles the standalone ii Calculator app"
+        onPressed: root.toggleCalculatorApp()
     }
 
     IpcHandler {

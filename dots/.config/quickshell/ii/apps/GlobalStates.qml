@@ -37,6 +37,8 @@ Singleton {
     property bool usageOpen: false
     property bool vitalsAppOpen: false
     property string vitalsAppPendingPage: ""
+    property bool calculatorAppOpen: false
+    property string calculatorAppPendingPage: ""
     property bool weatherAppOpen: false
     property string weatherAppPendingPage: ""
     property bool wallpaperSelectorOpen: false

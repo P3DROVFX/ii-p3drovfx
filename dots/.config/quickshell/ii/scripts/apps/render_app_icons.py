@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generates adaptive Material 3 Expressive icons for dedicated shell apps
-(Calendar, Email, Notes).
+(Calculator, Calendar, Email, Notes, Text Editor).
 
 Mirrors `scripts/gallery/render_icon.py` and uses the shell's own Material You
 icon recolor engine (`scripts/colors/recolor_icons.py`) to render each app into:
@@ -42,7 +42,7 @@ ASSETS_ICONS_DIR = REPO_ROOT / "assets" / "icons"
 GENERATED_DIR = Path.home() / ".local" / "state" / "quickshell" / "user" / "generated" / "apps"
 OUT_META_JSON = GENERATED_DIR / "shell-apps-branding.json"
 
-APPS = ("calendar", "email", "notes", "texteditor")
+APPS = ("calculator", "calendar", "email", "notes", "texteditor")
 
 DEFAULT_PURPLE_COLORS = {
     "primary": "#ccbdff",
@@ -136,6 +136,28 @@ def _shades(palette, tertiary: TertiaryRamp) -> dict[str, str]:
         "t_mid":   tertiary.tone(58),              # rich tertiary accent pill/bar
         "t_pale":  tertiary.tone(92),              # crisp light-on-tertiary accent
     }
+
+
+def _build_calculator_svg(s: dict[str, str]) -> str:
+    """Rounded calculator with a pill display and four operator keys."""
+    return f'''<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <rect x="38" y="20" width="180" height="216" rx="48" fill="{s["dark"]}"/>
+  <rect x="60" y="42" width="136" height="44" rx="22" fill="{s["paper1"]}"/>
+  <rect x="151" y="51" width="25" height="26" rx="11" fill="{s["mid"]}"/>
+  <rect x="159" y="57" width="9" height="14" rx="4.5" fill="{s["paper1"]}"/>
+  <g fill="{s["main"]}">
+    <circle cx="94" cy="125" r="28"/>
+    <circle cx="162" cy="125" r="28"/>
+    <circle cx="94" cy="191" r="28"/>
+  </g>
+  <rect x="134" y="163" width="56" height="56" rx="18" fill="{s["t_pale"]}"/>
+  <g fill="none" stroke-width="9" stroke-linecap="round">
+    <path stroke="{s["dark"]}" d="M81 125h26 M94 112v26 M149 125h26 M84 181l20 20 M84 201l20-20"/>
+    <path stroke="{s["t_mid"]}" d="M149 183h26 M149 199h26"/>
+  </g>
+</svg>
+'''
 
 
 def _build_calendar_svg(s: dict[str, str]) -> str:
@@ -268,6 +290,7 @@ def _build_texteditor_svg(s: dict[str, str]) -> str:
 
 
 BUILDERS = {
+    "calculator": _build_calculator_svg,
     "calendar": _build_calendar_svg,
     "email": _build_email_svg,
     "notes": _build_notes_svg,
