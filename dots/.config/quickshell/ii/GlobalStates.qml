@@ -373,6 +373,21 @@ Singleton {
         Quickshell.execDetached(args);
     }
 
+    /// Standalone ii Text Editor app (apps/texteditor.qml). Runs in its own qs -p process so closing
+    /// it returns 100% of its memory to the OS; single-instance via IPC and respects
+    /// `textEditorApp.openFloating` from Settings -> Apps & overlays.
+    function openTextEditorApp(path = ""): void {
+        if (!(Config.options?.textEditorApp?.enable ?? true))
+            return;
+        const launcher = Quickshell.shellPath("scripts/texteditor/launch.sh");
+        const cleanPath = String(path ?? "").trim();
+        const floating = Config.options?.textEditorApp?.openFloating ?? true;
+        const args = [launcher, floating ? "--floating" : "--tiling"];
+        if (cleanPath.length > 0)
+            args.push(cleanPath);
+        Quickshell.execDetached(args);
+    }
+
     /// Standalone ii Vitals app (apps/vitals.qml). Runs in its own qs -p process so closing it
     /// returns 100% of its memory to the OS while VitalsService keeps syncing in the shell.
     property bool vitalsAppOpen: false
@@ -3007,6 +3022,24 @@ Singleton {
         name: "fileManagerOpen"
         description: "Opens the standalone File Manager app"
         onPressed: root.openFileManagerApp("")
+    }
+
+    IpcHandler {
+        target: "texteditor"
+
+        function open(path: string): void {
+            root.openTextEditorApp(String(path ?? ""));
+        }
+
+        function quit(): void {
+            Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/texteditor.qml"), "ipc", "call", "texteditor", "quit"]);
+        }
+    }
+
+    GlobalShortcut {
+        name: "textEditorOpen"
+        description: "Opens the standalone Text Editor"
+        onPressed: root.openTextEditorApp("")
     }
 
     IpcHandler {

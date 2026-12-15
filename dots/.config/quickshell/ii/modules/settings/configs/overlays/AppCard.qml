@@ -69,6 +69,7 @@ Rectangle {
         }
         radius: Appearance.rounding.verylarge - 6
         color: root.colPlate
+        clip: true
         Behavior on color { animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this) }
 
         ColumnLayout {
@@ -187,9 +188,10 @@ Rectangle {
             }
         }
 
-        RowLayout {
+        Flow {
             id: chipRow
             anchors.left: parent.left
+            anchors.right: parent.right
             anchors.bottom: parent.bottom
             anchors.margins: 12
             spacing: 6

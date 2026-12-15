@@ -33,6 +33,11 @@ Singleton {
             "mimes": ["text/plain"]
         },
         {
+            "id": "markdown", "icon": "markdown", "label": Translation.tr("Markdown"),
+            "description": Translation.tr("Markdown documents"),
+            "mimes": ["text/markdown", "text/x-markdown"]
+        },
+        {
             "id": "pdf", "icon": "picture_as_pdf", "label": Translation.tr("PDF viewer"),
             "description": Translation.tr("PDF documents"),
             "mimes": ["application/pdf"]

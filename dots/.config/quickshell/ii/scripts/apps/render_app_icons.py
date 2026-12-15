@@ -42,7 +42,7 @@ ASSETS_ICONS_DIR = REPO_ROOT / "assets" / "icons"
 GENERATED_DIR = Path.home() / ".local" / "state" / "quickshell" / "user" / "generated" / "apps"
 OUT_META_JSON = GENERATED_DIR / "shell-apps-branding.json"
 
-APPS = ("calendar", "email", "notes")
+APPS = ("calendar", "email", "notes", "texteditor")
 
 DEFAULT_PURPLE_COLORS = {
     "primary": "#ccbdff",
@@ -251,10 +251,27 @@ def _build_notes_svg(s: dict[str, str]) -> str:
     )
 
 
+def _build_texteditor_svg(s: dict[str, str]) -> str:
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">\n'
+        f'  <rect x="24" y="24" width="208" height="208" rx="56" fill="{s["dark"]}"/>\n'
+        f'  <rect x="52" y="48" width="152" height="160" rx="28" fill="{s["paper1"]}"/>\n'
+        f'  <rect x="74" y="82" width="76" height="14" rx="7" fill="{s["t_mid"]}"/>\n'
+        f'  <rect x="74" y="112" width="108" height="10" rx="5" fill="{s["mid"]}"/>\n'
+        f'  <rect x="74" y="136" width="96" height="10" rx="5" fill="{s["muted"]}"/>\n'
+        f'  <rect x="74" y="160" width="64" height="10" rx="5" fill="{s["muted"]}"/>\n'
+        f'  <circle cx="176" cy="176" r="32" fill="{s["main"]}"/>\n'
+        f'  <path d="M164 188 L170 172 L185 157 L193 165 L178 180 Z" fill="{s["paper1"]}"/>\n'
+        '</svg>\n'
+    )
+
+
 BUILDERS = {
     "calendar": _build_calendar_svg,
     "email": _build_email_svg,
     "notes": _build_notes_svg,
+    "texteditor": _build_texteditor_svg,
 }
 
 

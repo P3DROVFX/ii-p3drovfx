@@ -88,8 +88,12 @@ Singleton {
         // so File Manager never appears twice.
         const hideFileManagerDesktop = (Config.options.search?.modules?.shellActions ?? true)
             && (Config.options.fileManagerApp?.enable ?? true);
+        const hideTextEditorDesktop = (Config.options.search?.modules?.shellActions ?? true)
+            && (Config.options.textEditorApp?.enable ?? true);
         for (const app of DesktopEntries.applications.values) {
             if (hideFileManagerDesktop && (app.id === "ii-filemanager" || app.id === "ii-filemanager.desktop"))
+                continue;
+            if (hideTextEditorDesktop && (app.id === "ii-texteditor" || app.id === "ii-texteditor.desktop"))
                 continue;
             if (seen.has(app.id))
                 continue;

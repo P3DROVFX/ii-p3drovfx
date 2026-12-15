@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <mask id="te-cutouts">
+      <rect width="256" height="256" fill="#ffffff"/>
+      <rect x="74" y="76" width="84" height="16" rx="8" fill="#000000"/>
+      <rect x="74" y="110" width="108" height="12" rx="6" fill="#000000"/>
+      <rect x="74" y="138" width="92" height="12" rx="6" fill="#000000"/>
+      <rect x="74" y="166" width="60" height="12" rx="6" fill="#000000"/>
+      <circle cx="182" cy="182" r="44" fill="#000000"/>
+    </mask>
+  </defs>
+  <rect x="44" y="36" width="168" height="184" rx="32" fill="#ffffff" mask="url(#te-cutouts)"/>
+  <circle cx="182" cy="182" r="34" fill="#ffffff"/>
+  <path d="M167 197 L173 179 L191 161 L201 171 L183 189 Z" fill="#000000" opacity="0.25"/>
+</svg>

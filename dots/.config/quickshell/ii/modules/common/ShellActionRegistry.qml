@@ -107,12 +107,26 @@ Singleton {
             searchable: true,
             enabled: () => Config.options.fileManagerApp?.enable ?? true
         },
+        {
+            id: "texteditor",
+            name: "Text Editor",
+            icon: "edit_note",
+            customLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-texteditor.png`,
+            customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-texteditor.svg")}`,
+            customMonoLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-texteditor-mono.png`,
+            customMonoLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-texteditor-symbolic.svg")}`,
+            customIiPackLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-texteditor-iipack.png`,
+            keywords: ["text", "editor", "markdown", "md", "notes", "write", "texto"],
+            category: "shell",
+            searchable: true,
+            enabled: () => Config.options.textEditorApp?.enable ?? true
+        },
         { id: "vitals", name: "Vitals", icon: "ecg_heart", category: "shell", searchable: true, enabled: () => Config.options.vitals?.enable ?? true },
         { id: "weather", name: "Weather", icon: "partly_cloudy_day", category: "shell", searchable: true, enabled: () => Config.options.weatherApp?.enable ?? true }
     ]
 
     /// The shell's own windowed apps. Search lists them as apps rather than as actions.
-    readonly property var appIds: ["notes", "clock", "easyEffects", "usage", "modes", "email", "calendar", "gallery", "filemanager", "vitals", "weather"]
+    readonly property var appIds: ["notes", "clock", "easyEffects", "usage", "modes", "email", "calendar", "gallery", "filemanager", "texteditor", "vitals", "weather"]
 
     readonly property var actions: TouchGestureActionRegistry.actions.concat(root.extraActions).map(action => Object.assign({}, action, {
         keywords: action.keywords ?? root.keywordsFor(action),
@@ -154,6 +168,10 @@ Singleton {
         }
         if (actionId === "filemanager") {
             GlobalStates.openFileManagerApp("");
+            return;
+        }
+        if (actionId === "texteditor") {
+            GlobalStates.openTextEditorApp("");
             return;
         }
         if (actionId === "vitals") {
