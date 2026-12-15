@@ -63,7 +63,7 @@ RippleButton {
     readonly property real rBig: Math.round(23 * Appearance.rounding.scale)
     readonly property real rSmall: Math.round(6 * Appearance.rounding.scale)
 
-    implicitHeight: root.indentLevel > 0 ? 36 : 46
+    implicitHeight: 46
     padding: 0
     toggled: root.current
     opacity: (root.editing && root.hiddenRow) ? 0.45 : 1.0

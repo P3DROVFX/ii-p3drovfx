@@ -177,6 +177,30 @@ Item {
             root.store.navigate("settings");
             return;
         }
+        if (row.savedServer) {
+            const srv = row.savedServer;
+            const lbl = String(row.label ?? srv.uri ?? "");
+            const proto = String(srv.protocol || "smb");
+            const icon = proto === "sftp" ? "terminal" : (proto === "ftps" ? "lock" : (proto === "ftp" ? "dns" : "lan"));
+            root.store.showToast(Translation.tr("Connecting to %1…").arg(lbl), icon, "", null);
+            FileManagerService.mountNetwork(
+                String(srv.uri || ""),
+                String(srv.username || ""),
+                String(srv.domain || ""),
+                "",
+                Boolean(srv.anonymous),
+                res => {
+                    if (res && res.ok && res.mount) {
+                        root.store.navigate(String(res.mount));
+                        root.store.showToast(Translation.tr("Connected to %1").arg(lbl), icon, "", null);
+                    } else {
+                        root.store.showToast(String(res?.error ?? Translation.tr("Connection failed")), "error", "", null);
+                        root.store.connectServerOpen = true;
+                    }
+                }
+            );
+            return;
+        }
         if (row.rcloneRemote) {
             const rem = String(row.rcloneRemote);
             const lbl = String(row.label ?? rem);
@@ -547,12 +571,30 @@ Item {
         const list = FileManagerService.roots ?? [];
         const out = [];
         const seenMounts = {};
+        const seenUris = {};
+        const serverKey = u => {
+            const clean = String(u ?? "").trim().replace(/\/+$/, "").toLowerCase();
+            const m = clean.match(/^(smb|sftp|ftps|ftpis|ftp):\/\/([^\/]+)(\/.*)?$/);
+            if (!m)
+                return clean;
+            const scheme = m[1] === "ftpis" ? "ftps" : m[1];
+            const hostPort = m[2].replace(/^[^@]*@/, "");
+            const path = m[3] || "";
+            if (scheme === "smb")
+                return `${scheme}://${hostPort}${path}`;
+            const strippedPort = hostPort
+                .replace(/:21$/, scheme === "ftp" || scheme === "ftps" ? "" : ":21")
+                .replace(/:22$/, scheme === "sftp" ? "" : ":22");
+            return `${scheme}://${strippedPort}`;
+        };
         for (let i = 0; i < list.length; i++) {
             const r = list[i];
             if (r.type !== "network" && r.type !== "cloud")
                 continue;
             const lbl = String(r.label ?? r.mount);
             seenMounts[String(r.mount)] = true;
+            if (r.uri)
+                seenUris[serverKey(r.uri)] = true;
             out.push({
                 key: r.mount,
                 label: lbl,
@@ -562,6 +604,27 @@ Item {
                 trailingClickable: true,
                 trailingTooltip: Translation.tr("Unmount"),
                 ejectMount: String(r.mount)
+            });
+        }
+        // Pinned saved network servers (SMB / SFTP / FTP / FTPS)
+        const saved = root.store?.savedServers ?? [];
+        for (let s = 0; s < saved.length; s++) {
+            const srv = saved[s];
+            if (!srv || !srv.uri || !srv.pinnedToSidebar)
+                continue;
+            if (seenUris[serverKey(srv.uri)])
+                continue;
+            const proto = String(srv.protocol || "smb");
+            out.push({
+                key: "saved-srv:" + srv.uri,
+                label: String(srv.label || srv.uri),
+                icon: proto === "sftp" ? "terminal" : (proto === "ftps" ? "lock" : (proto === "ftp" ? "dns" : "lan")),
+                loc: "",
+                savedServer: srv,
+                trailingIcon: "",
+                trailingText: Translation.tr("Connect"),
+                trailingClickable: false,
+                trailingTooltip: ""
             });
         }
         // Auto-discovered rclone cloud accounts (including shell's ii-gdrive)

@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import Quickshell.Widgets
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -14,7 +15,7 @@ import "../FileManagerFormat.js" as Fmt
  * Displays real connected internal/external drives from FileManagerService.roots
  * with 84x84 M3EWavyProgressRings (amber >65%, primary otherwise) and free space.
  */
-Rectangle {
+ClippingRectangle {
     id: root
 
     required property var store
@@ -38,11 +39,13 @@ Rectangle {
 
     radius: 28
     color: FileManagerStyle.colSurfaceContainer
-    clip: true
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 18
+        anchors.leftMargin: 18
+        anchors.rightMargin: 18
+        anchors.topMargin: 18
+        anchors.bottomMargin: 0
         spacing: 10
 
         RowLayout {
@@ -66,22 +69,27 @@ Rectangle {
             }
         }
 
-        Flickable {
-            id: cardsFlick
+        ClippingRectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            clip: true
-            contentWidth: width
-            contentHeight: cardsGrid.implicitHeight
-            boundsBehavior: Flickable.StopAtBounds
+            radius: 20
+            color: "transparent"
 
-            GridLayout {
-                id: cardsGrid
-                width: cardsFlick.width
-                height: root.singleRow ? Math.max(cardsGrid.implicitHeight, cardsFlick.height) : cardsGrid.implicitHeight
-                columns: root.cols
-                columnSpacing: 10
-                rowSpacing: 10
+            Flickable {
+                id: cardsFlick
+                anchors.fill: parent
+                clip: true
+                contentWidth: width
+                contentHeight: cardsGrid.implicitHeight + (root.singleRow ? 0 : 18)
+                boundsBehavior: Flickable.StopAtBounds
+
+                GridLayout {
+                    id: cardsGrid
+                    width: cardsFlick.width
+                    height: root.singleRow ? Math.max(cardsGrid.implicitHeight, cardsFlick.height - 18) : cardsGrid.implicitHeight
+                    columns: root.cols
+                    columnSpacing: 10
+                    rowSpacing: 10
 
                 Repeater {
                     model: root.driveGroups
@@ -303,6 +311,7 @@ Rectangle {
                                 }
                             }
                         }
+                    }
                     }
                 }
             }

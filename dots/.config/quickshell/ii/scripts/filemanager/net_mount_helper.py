@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-shot GVFS network mount/unmount helper for Samba (smb://) and SFTP (sftp://).
+"""One-shot GVFS network mount/unmount helper for Samba (smb://), SFTP (sftp://), and FTP/FTPS (ftp://, ftps://, ftpis://).
 
 Exits immediately after completing (0 idle processes).
 Outputs single-line JSON: {"ok": bool, "mount": str, "uri": str, "error": str}
@@ -11,6 +11,25 @@ import pty
 import select
 import subprocess
 import time
+from urllib.parse import quote
+
+
+SUPPORTED_SCHEMES = ("smb://", "sftp://", "ftp://", "ftps://", "ftpis://")
+
+
+def _inject_username(uri: str, username: str, anonymous: bool) -> str:
+    """Embed username into FTP/SFTP URI authority when not already present."""
+    if anonymous or not username or "://" not in uri:
+        return uri
+    scheme, rest = uri.split("://", 1)
+    scheme_low = scheme.lower()
+    if scheme_low not in ("ftp", "ftps", "ftpis", "sftp"):
+        return uri
+    authority, sep, tail = rest.partition("/")
+    if "@" in authority or not authority:
+        return uri
+    encoded_user = quote(username, safe="")
+    return f"{scheme}://{encoded_user}@{authority}{sep}{tail}"
 
 
 def find_gvfs_mount(uri: str) -> str:
@@ -36,29 +55,46 @@ def find_gvfs_mount(uri: str) -> str:
         return ""
     scheme = uri.split("://", 1)[0].lower()
     rest = uri.split("://", 1)[1] if "://" in uri else ""
-    host = rest.split("/", 1)[0].split("@")[-1].split(":")[0].lower()
+    authority = rest.split("/", 1)[0]
+    hostport = authority.split("@")[-1]
+    host = hostport.split(":")[0].lower()
+    port = hostport.split(":")[1] if ":" in hostport else ""
+    fallback = ""
     for name in os.listdir(gvfs_dir):
         low = name.lower()
+        matched = False
         if scheme == "smb" and low.startswith("smb-share:") and host and host in low:
-            return os.path.join(gvfs_dir, name)
-        if scheme == "sftp" and low.startswith("sftp:") and host and host in low:
-            return os.path.join(gvfs_dir, name)
-    return ""
+            matched = True
+        elif scheme == "sftp" and low.startswith("sftp:") and host and host in low:
+            matched = True
+        elif scheme in ("ftp", "ftps", "ftpis") and host and host in low:
+            if low.startswith(f"{scheme}:") or (scheme == "ftps" and low.startswith("ftpis:")):
+                matched = True
+        if matched:
+            candidate = os.path.join(gvfs_dir, name)
+            if port and f"port={port}" in low:
+                return candidate
+            if not fallback:
+                fallback = candidate
+    return fallback
 
 
 def mount_uri(uri: str, username: str, domain: str, password: str, anonymous: bool, timeout: float = 20.0):
-    if not (uri.startswith("smb://") or uri.startswith("sftp://")):
-        return {"ok": False, "error": "Only smb:// and sftp:// URIs are supported"}
+    low_uri = uri.lower()
+    if not any(low_uri.startswith(s) for s in SUPPORTED_SCHEMES):
+        return {"ok": False, "error": "Only smb://, sftp://, ftp://, and ftps:// URIs are supported"}
+
+    target_uri = _inject_username(uri, username, anonymous)
 
     # Already mounted?
-    existing = find_gvfs_mount(uri)
+    existing = find_gvfs_mount(target_uri) or (find_gvfs_mount(uri) if target_uri != uri else "")
     if existing:
         return {"ok": True, "mount": existing, "uri": uri, "alreadyMounted": True}
 
     args = ["gio", "mount"]
     if anonymous:
         args.append("-a")
-    args.append(uri)
+    args.append(target_uri)
 
     master_fd, slave_fd = pty.openpty()
     try:
@@ -110,6 +146,9 @@ def mount_uri(uri: str, username: str, domain: str, password: str, anonymous: bo
                 elif "(yes/no" in low or "continue connecting" in low:
                     os.write(master_fd, b"yes\n")
                     buf = ""
+                elif "continue anyway" in low or "(y/n" in low or "[y/n]" in low:
+                    os.write(master_fd, b"y\n")
+                    buf = ""
             if proc.poll() is not None:
                 break
 
@@ -124,8 +163,8 @@ def mount_uri(uri: str, username: str, domain: str, password: str, anonymous: bo
             pass
 
     rc = proc.returncode
-    mnt = find_gvfs_mount(uri)
-    if mnt and uri.startswith("sftp://"):
+    mnt = find_gvfs_mount(target_uri) or (find_gvfs_mount(uri) if target_uri != uri else "")
+    if mnt and low_uri.startswith("sftp://"):
         android_storage = os.path.join(mnt, "storage", "emulated", "0")
         if os.path.isdir(android_storage):
             mnt = android_storage

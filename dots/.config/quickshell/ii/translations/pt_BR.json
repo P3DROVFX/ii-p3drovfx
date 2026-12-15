@@ -17364,5 +17364,10 @@
   "Toggle whether Weather opens as a centered floating window or tiled.": "Alterna se o Clima abre como janela flutuante centralizada ou em mosaico.",
   "Weather app shortcut": "Atalho do app Clima",
   "Not bound. Enable to bind Super + Alt + W to toggle the standalone Weather app.": "Não vinculado. Ative para vincular Super + Alt + W ao app Clima.",
-  "OpenWeather returned 401. Newly created keys require email confirmation and can take 10 minutes to 2 hours to activate.": "O OpenWeather retornou 401. Chaves recém-criadas exigem confirmação de e-mail e podem levar de 10 minutos a 2 horas para ativar."
+  "OpenWeather returned 401. Newly created keys require email confirmation and can take 10 minutes to 2 hours to activate.": "O OpenWeather retornou 401. Chaves recém-criadas exigem confirmação de e-mail e podem levar de 10 minutos a 2 horas para ativar.",
+  "Only smb://, sftp://, ftp://, and ftps:// addresses are supported.": "Apenas endereços smb://, sftp://, ftp:// e ftps:// são suportados.",
+  "Add to sidebar": "Adicionar à barra lateral",
+  "Remove from sidebar": "Remover da barra lateral",
+  "Added %1 to sidebar": "%1 adicionado à barra lateral",
+  "Removed %1 from sidebar": "%1 removido da barra lateral"
 }

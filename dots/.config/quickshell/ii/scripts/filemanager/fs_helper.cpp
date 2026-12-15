@@ -1022,12 +1022,97 @@ static int cmd_trash_empty() {
     return 0;
 }
 
+static bool is_recent_skip_dir(const std::string &name) {
+    static const std::unordered_set<std::string> skip = {
+        "node_modules", "__pycache__", "venv", ".venv", "target", "build", "dist",
+        "vendor", "cache", "Cache", "Caches", "Trash", ".git", ".hg", ".svn"
+    };
+    return skip.count(name) > 0;
+}
+
+static bool is_recent_temp_file(const std::string &name) {
+    if (name.empty() || name[0] == '.' || name.back() == '~') return true;
+    auto ends_with = [&](const char *suf) {
+        size_t sl = std::strlen(suf);
+        return name.size() >= sl && name.compare(name.size() - sl, sl, suf) == 0;
+    };
+    return ends_with(".part") || ends_with(".crdownload") || ends_with(".tmp") ||
+           ends_with(".download") || ends_with(".swp") || ends_with(".swo");
+}
+
+static std::vector<std::string> discover_recent_user_dirs() {
+    std::string home = home_dir();
+    std::vector<std::string> dirs;
+    std::unordered_set<std::string> seen;
+    auto add_dir = [&](std::string p) {
+        while (p.size() > 1 && p.back() == '/') p.pop_back();
+        if (p.empty() || p == home || p == "/") return;
+        struct stat st {};
+        if (stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+            if (seen.insert(p).second) dirs.push_back(std::move(p));
+        }
+    };
+
+    const char *xdg_cfg = std::getenv("XDG_CONFIG_HOME");
+    std::string ud_path = ((xdg_cfg && *xdg_cfg) ? std::string(xdg_cfg) : (home + "/.config")) + "/user-dirs.dirs";
+    std::ifstream udf(ud_path);
+    if (udf) {
+        static const std::unordered_set<std::string> want_keys = {
+            "XDG_DOWNLOAD_DIR", "XDG_DOCUMENTS_DIR", "XDG_PICTURES_DIR",
+            "XDG_VIDEOS_DIR", "XDG_MUSIC_DIR", "XDG_DESKTOP_DIR"
+        };
+        std::string line;
+        while (std::getline(udf, line)) {
+            size_t i = 0;
+            while (i < line.size() && (line[i] == ' ' || line[i] == '\t')) ++i;
+            if (i >= line.size() || line[i] == '#') continue;
+            auto eq = line.find('=', i);
+            if (eq == std::string::npos) continue;
+            std::string key = line.substr(i, eq - i);
+            if (!want_keys.count(key)) continue;
+            std::string val = line.substr(eq + 1);
+            while (!val.empty() && (val.back() == '\r' || val.back() == ' ' || val.back() == '\t')) val.pop_back();
+            if (val.size() >= 2 && val.front() == '"' && val.back() == '"')
+                val = val.substr(1, val.size() - 2);
+            if (val.rfind("$HOME/", 0) == 0) val = home + val.substr(5);
+            else if (val == "$HOME") val = home;
+            add_dir(val);
+        }
+    }
+    for (const char *sub : {"Downloads", "Documents", "Pictures", "Videos", "Music", "Desktop"}) {
+        add_dir(home + "/" + sub);
+    }
+    return dirs;
+}
+
 static int cmd_recent(int limit) {
+    struct RecItem {
+        std::string path;
+        std::string name;
+        struct stat st;
+        long long mtime_ms;
+    };
+    std::vector<RecItem> candidates;
+    std::unordered_set<std::string> seen;
+
+    auto add_candidate = [&](const std::string &path) {
+        if (path.empty()) return;
+        if (path.find("/.local/share/Trash/") != std::string::npos ||
+            path.find("/.cache/") != std::string::npos) return;
+        std::string name = fs::path(path).filename().string();
+        if (is_recent_temp_file(name)) return;
+        if (!seen.insert(path).second) return;
+        struct stat st {};
+        if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return;
+        long long ms = static_cast<long long>(st.st_mtim.tv_sec) * 1000LL +
+                       static_cast<long long>(st.st_mtim.tv_nsec) / 1000000LL;
+        candidates.push_back({path, std::move(name), st, ms});
+    };
+
+    // 1. XDG recently-used.xbel (files opened/saved by GTK/Qt/portal apps anywhere on disk)
     const char *xdg = std::getenv("XDG_DATA_HOME");
     std::string xbel = ((xdg && *xdg) ? std::string(xdg) : (home_dir() + "/.local/share")) + "/recently-used.xbel";
     std::ifstream in(xbel);
-    struct Rec { std::string path; std::string mod; };
-    std::vector<Rec> recs;
     if (in) {
         std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         size_t pos = 0;
@@ -1041,32 +1126,69 @@ static int cmd_recent(int limit) {
             href_p += 13;
             auto href_e = tag.find('"', href_p);
             if (href_e == std::string::npos) continue;
-            std::string path = url_decode(tag.substr(href_p, href_e - href_p));
-            std::string mod;
-            auto mod_p = tag.find("modified=\"");
-            if (mod_p != std::string::npos) {
-                mod_p += 10;
-                auto mod_e = tag.find('"', mod_p);
-                if (mod_e != std::string::npos) mod = tag.substr(mod_p, mod_e - mod_p);
-            }
-            recs.push_back({std::move(path), std::move(mod)});
+            add_candidate(url_decode(tag.substr(href_p, href_e - href_p)));
         }
     }
-    std::sort(recs.begin(), recs.end(), [](const Rec &a, const Rec &b) { return a.mod > b.mod; });
+
+    // 2. Bounded scan of XDG user directories (Downloads, Documents, Pictures, Videos, Music, Desktop)
+    //    and top-level non-hidden files in $HOME so newly downloaded/created files always appear.
+    int budget = 20000;
+    auto scan_dir = [&](const std::string &root_dir, int max_depth) {
+        std::vector<std::pair<std::string, int>> stack;
+        stack.push_back({root_dir, 0});
+        while (!stack.empty() && budget > 0) {
+            auto [cur, depth] = stack.back();
+            stack.pop_back();
+            DIR *d = opendir(cur.c_str());
+            if (!d) continue;
+            struct dirent *ent;
+            while ((ent = readdir(d)) != nullptr && budget > 0) {
+                --budget;
+                const char *nm = ent->d_name;
+                if (nm[0] == '.') continue;
+                std::string name(nm);
+                std::string full = cur + "/" + name;
+                struct stat st {};
+                if (lstat(full.c_str(), &st) != 0) continue;
+                if (S_ISLNK(st.st_mode)) continue;
+                if (S_ISDIR(st.st_mode)) {
+                    if (depth < max_depth && !is_recent_skip_dir(name)) {
+                        // Skip git repositories cloned into Downloads/Documents so repo source files don't flood Recents.
+                        struct stat git_st {};
+                        std::string git_marker = full + "/.git";
+                        if (lstat(git_marker.c_str(), &git_st) != 0) {
+                            stack.push_back({std::move(full), depth + 1});
+                        }
+                    }
+                } else if (S_ISREG(st.st_mode) && !is_recent_temp_file(name)) {
+                    if (seen.insert(full).second) {
+                        long long ms = static_cast<long long>(st.st_mtim.tv_sec) * 1000LL +
+                                       static_cast<long long>(st.st_mtim.tv_nsec) / 1000000LL;
+                        candidates.push_back({std::move(full), std::move(name), st, ms});
+                    }
+                }
+            }
+            closedir(d);
+        }
+    };
+
+    for (const auto &ud : discover_recent_user_dirs()) {
+        scan_dir(ud, 3);
+    }
+    scan_dir(home_dir(), 0);
+
+    std::sort(candidates.begin(), candidates.end(), [](const RecItem &a, const RecItem &b) {
+        return a.mtime_ms > b.mtime_ms;
+    });
 
     std::cout << "{\"ok\":true,\"backend\":\"cpp\",\"items\":[";
     bool first = true;
     int count = 0;
-    std::unordered_set<std::string> seen;
-    for (const auto &r : recs) {
+    for (const auto &r : candidates) {
         if (count >= limit) break;
-        if (!seen.insert(r.path).second) continue;
-        struct stat st {};
-        if (stat(r.path.c_str(), &st) != 0 || S_ISDIR(st.st_mode)) continue;
-        std::string name = fs::path(r.path).filename().string();
         if (!first) std::cout << ",";
         first = false;
-        std::cout << serialize_item(r.path, name, st, st, false, false, true, false);
+        std::cout << serialize_item(r.path, r.name, r.st, r.st, false, false, true, false);
         ++count;
     }
     std::cout << "]}\n";
@@ -1568,6 +1690,14 @@ static std::string parse_gvfs_label_and_uri(const std::string &nm, std::string &
         uri_out = "sftp://" + (user.empty() ? "" : (user + "@")) + host + (port.empty() ? "" : (":" + port));
         return user.empty() ? host : (user + "@" + host);
     }
+    if (scheme == "ftp" || scheme == "ftps" || scheme == "ftpis") {
+        std::string host = params["host"];
+        std::string user = params["user"];
+        std::string port = params["port"];
+        uri_out = scheme + "://" + (user.empty() ? "" : (user + "@")) + host + (port.empty() ? "" : (":" + port));
+        std::string base = user.empty() ? host : (user + "@" + host);
+        return port.empty() ? base : (base + ":" + port);
+    }
     if (scheme == "mtp" || scheme == "gphoto2" || scheme == "afc") {
         std::string host = params["host"];
         if (!host.empty()) {
@@ -2017,6 +2147,8 @@ static int cmd_roots() {
             else if (nm.rfind("gphoto2:", 0) == 0) { type = "external"; icon = "photo_camera"; fs_label = "PTP"; rem = true; }
             else if (nm.rfind("google-drive:", 0) == 0) { type = "cloud"; icon = "cloud"; fs_label = "Cloud"; }
             else if (nm.rfind("smb-share:", 0) == 0) { fs_label = "SMB"; icon = "lan"; }
+            else if (nm.rfind("ftp:", 0) == 0) { fs_label = "FTP"; icon = "dns"; }
+            else if (nm.rfind("ftps:", 0) == 0 || nm.rfind("ftpis:", 0) == 0) { fs_label = "FTPS"; icon = "lock"; }
             else if (nm.rfind("sftp:", 0) == 0) {
                 fs_label = "SFTP"; icon = "terminal";
                 // Android SFTP devices (e.g. KDE Connect / SSHDroid): open internal storage directly

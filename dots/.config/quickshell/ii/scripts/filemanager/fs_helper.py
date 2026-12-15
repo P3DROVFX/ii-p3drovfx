@@ -671,6 +671,28 @@ def cmd_roots(_args: argparse.Namespace) -> int:
                         norm = uri.rstrip("/")
                         seen_gvfs_uris.add(norm)
                         label = uri_to_label.get(norm) or params["host"].replace("_", " ")
+                    elif scheme in ("ftp", "ftps", "ftpis") and params.get("host"):
+                        host = params["host"]
+                        user = params.get("user", "")
+                        port = params.get("port", "")
+                        uri = f"{scheme}://{f'{user}@' if user else ''}{host}{f':{port}' if port else ''}"
+                        seen_gvfs_uris.add(uri.rstrip("/"))
+                        base = f"{user}@{host}" if user else host
+                        label = f"{base}:{port}" if port else base
+                    elif scheme == "smb-share" and params.get("server"):
+                        srv = params["server"]
+                        share = params.get("share", "")
+                        user = params.get("user", "")
+                        uri = f"smb://{f'{user}@' if user else ''}{srv}/{share}"
+                        seen_gvfs_uris.add(uri.rstrip("/"))
+                        label = f"{share} ({srv})" if share else srv
+                    elif scheme == "sftp" and params.get("host"):
+                        host = params["host"]
+                        user = params.get("user", "")
+                        port = params.get("port", "")
+                        uri = f"sftp://{f'{user}@' if user else ''}{host}{f':{port}' if port else ''}"
+                        seen_gvfs_uris.add(uri.rstrip("/"))
+                        label = f"{user}@{host}" if user else host
                 if nm.startswith("mtp:"):
                     rtype, icon, fs_label, rem = "phone", "smartphone", "MTP", True
                 elif nm.startswith("afc:"):
@@ -681,8 +703,12 @@ def cmd_roots(_args: argparse.Namespace) -> int:
                     rtype, icon, fs_label = "cloud", "cloud", "Cloud"
                 elif nm.startswith("smb-share:"):
                     fs_label = "SMB"
+                elif nm.startswith("ftp:"):
+                    icon, fs_label = "dns", "FTP"
+                elif nm.startswith("ftps:") or nm.startswith("ftpis:"):
+                    icon, fs_label = "lock", "FTPS"
                 elif nm.startswith("sftp:"):
-                    fs_label = "SFTP"
+                    icon, fs_label = "terminal", "SFTP"
                 roots.append({
                     "id": mnt, "type": rtype, "label": label, "model": nm, "device": nm, "icon": icon,
                     "total": total, "used": used, "free": free_b, "fs": fs_label, "mount": mnt,
@@ -1097,37 +1123,135 @@ def cmd_trash_empty(_args: argparse.Namespace) -> int:
     return emit({"ok": True, "backend": "python"})
 
 
+_RECENT_SKIP_DIRS = {
+    "node_modules", "__pycache__", "venv", ".venv", "target", "build", "dist",
+    "vendor", "cache", "Cache", "Caches", "Trash", ".git", ".hg", ".svn",
+}
+_RECENT_TEMP_SUFFIXES = (".part", ".crdownload", ".tmp", ".download", ".swp", ".swo")
+
+
+def _is_recent_temp_file(name: str) -> bool:
+    return (not name) or name.startswith(".") or name.endswith("~") or name.endswith(_RECENT_TEMP_SUFFIXES)
+
+
+def _discover_recent_user_dirs() -> list[str]:
+    home = str(Path.home())
+    dirs: list[str] = []
+    seen: set[str] = set()
+
+    def add_dir(p: str) -> None:
+        p = p.rstrip("/")
+        if not p or p == home or p == "/":
+            return
+        if os.path.isdir(p) and p not in seen:
+            seen.add(p)
+            dirs.append(p)
+
+    xdg_cfg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
+    ud_path = os.path.join(xdg_cfg, "user-dirs.dirs")
+    want_keys = {
+        "XDG_DOWNLOAD_DIR", "XDG_DOCUMENTS_DIR", "XDG_PICTURES_DIR",
+        "XDG_VIDEOS_DIR", "XDG_MUSIC_DIR", "XDG_DESKTOP_DIR",
+    }
+    if os.path.isfile(ud_path):
+        try:
+            with open(ud_path, "r", encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    s = line.strip()
+                    if not s or s.startswith("#") or "=" not in s:
+                        continue
+                    k, v = s.split("=", 1)
+                    if k.strip() not in want_keys:
+                        continue
+                    v = v.strip().strip('"')
+                    if v.startswith("$HOME/"):
+                        v = home + v[5:]
+                    elif v == "$HOME":
+                        v = home
+                    add_dir(v)
+        except OSError:
+            pass
+    for sub in ("Downloads", "Documents", "Pictures", "Videos", "Music", "Desktop"):
+        add_dir(os.path.join(home, sub))
+    return dirs
+
+
 def cmd_recent(args: argparse.Namespace) -> int:
     limit = max(1, int(args.limit))
+    candidates: list[tuple[int, str, str, os.stat_result]] = []
+    seen: set[str] = set()
+
+    def add_candidate(p: str) -> None:
+        if not p or "/.local/share/Trash/" in p or "/.cache/" in p:
+            return
+        name = os.path.basename(p)
+        if _is_recent_temp_file(name) or p in seen:
+            return
+        try:
+            st = os.stat(p)
+            if not stat.S_ISREG(st.st_mode):
+                return
+        except OSError:
+            return
+        seen.add(p)
+        candidates.append((int(st.st_mtime_ns // 1_000_000), p, name, st))
+
+    # 1. XDG recently-used.xbel
     xdg = os.environ.get("XDG_DATA_HOME") or os.path.join(str(Path.home()), ".local", "share")
     xbel = Path(xdg) / "recently-used.xbel"
-    recs: list[tuple[str, str]] = []
     if xbel.is_file():
         try:
             tree = ET.parse(xbel)
             for bm in tree.getroot().findall("bookmark"):
                 href = bm.attrib.get("href", "")
-                if not href.startswith("file://"):
-                    continue
-                recs.append((bm.attrib.get("modified", ""), urllib.parse.unquote(href[7:])))
+                if href.startswith("file://"):
+                    add_candidate(urllib.parse.unquote(href[7:]))
         except (ET.ParseError, OSError):
             pass
-    recs.sort(key=lambda x: x[0], reverse=True)
-    items = []
-    seen: set[str] = set()
-    for _mod, p in recs:
-        if len(items) >= limit:
-            break
-        if p in seen:
-            continue
-        seen.add(p)
-        try:
-            st = os.stat(p)
-            if stat.S_ISDIR(st.st_mode):
+
+    # 2. Bounded scan of XDG user directories + top-level $HOME files
+    budget = 20000
+
+    def scan_dir(root_dir: str, max_depth: int) -> None:
+        nonlocal budget
+        stack: list[tuple[str, int]] = [(root_dir, 0)]
+        while stack and budget > 0:
+            cur, depth = stack.pop()
+            try:
+                with os.scandir(cur) as it:
+                    for entry in it:
+                        if budget <= 0:
+                            break
+                        budget -= 1
+                        name = entry.name
+                        if name.startswith("."):
+                            continue
+                        try:
+                            st = entry.stat(follow_symlinks=False)
+                        except OSError:
+                            continue
+                        if stat.S_ISLNK(st.st_mode):
+                            continue
+                        if stat.S_ISDIR(st.st_mode):
+                            if depth < max_depth and name not in _RECENT_SKIP_DIRS:
+                                if not os.path.exists(os.path.join(entry.path, ".git")):
+                                    stack.append((entry.path, depth + 1))
+                        elif stat.S_ISREG(st.st_mode) and not _is_recent_temp_file(name):
+                            if entry.path not in seen:
+                                seen.add(entry.path)
+                                candidates.append((int(st.st_mtime_ns // 1_000_000), entry.path, name, st))
+            except OSError:
                 continue
-        except OSError:
-            continue
-        items.append(serialize_item(p, os.path.basename(p), st, st, False, False, True, False))
+
+    for ud in _discover_recent_user_dirs():
+        scan_dir(ud, 3)
+    scan_dir(str(Path.home()), 0)
+
+    candidates.sort(key=lambda x: x[0], reverse=True)
+    items = [
+        serialize_item(p, name, st, st, False, False, True, False)
+        for _ms, p, name, st in candidates[:limit]
+    ]
     return emit({"ok": True, "backend": "python", "items": items})
 
 
