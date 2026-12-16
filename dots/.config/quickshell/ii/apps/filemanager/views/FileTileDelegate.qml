@@ -55,13 +55,54 @@ Item {
     property bool _animateEntry: false
     property bool _pooled: false
 
+    // Set by the view while its columns re-deal (a side sheet pushing the pane). The
+    // view places delegates directly, so Behaviors on x/y never run: the tile is held
+    // at its old slot by a Translate and eased into the new one instead.
+    property bool glide: false
+    // Centres a tile drawn narrower or wider than its cell (the view holds its size during a re-deal).
+    property real slotShift: 0
+    property real _slotX: NaN
+    property real _slotY: NaN
+    transform: [
+        Translate { id: glideShift },
+        Translate { x: root.slotShift }
+    ]
+
+    function _followSlot(): void {
+        // NaN: a new or reused tile is being placed, not moved.
+        if (root.glide && !isNaN(root._slotX)) {
+            glideShift.x += root._slotX - root.x;
+            glideShift.y += root._slotY - root.y;
+        }
+        root._slotX = root.x;
+        root._slotY = root.y;
+    }
+    onXChanged: _followSlot()
+    onYChanged: _followSlot()
+
+    // The slot moves on every frame of a push. A NumberAnimation restarted that often never
+    // advances (the offset piled up and drained only once the pane stopped), so the offset
+    // decays by each frame's real time instead and new moves just add to it.
+    FrameAnimation {
+        running: glideShift.x !== 0 || glideShift.y !== 0
+        onTriggered: {
+            // 1% of the offset is left after elementMoveSmall's duration (ln 100 ≈ 4.6).
+            const k = Math.exp(-frameTime * 4600 / Appearance.animation.elementMoveSmall.duration);
+            glideShift.x = Math.abs(glideShift.x) < 0.5 ? 0 : glideShift.x * k;
+            glideShift.y = Math.abs(glideShift.y) < 0.5 ? 0 : glideShift.y * k;
+        }
+    }
+
     GridView.onPooled: {
         riseTimer.stop();
+        glideShift.x = 0;
+        glideShift.y = 0;
         root._pooled = true;
     }
     GridView.onReused: {
         root._pooled = false;
         root._entered = true;
+        root._slotX = NaN;
     }
 
     Component.onCompleted: {

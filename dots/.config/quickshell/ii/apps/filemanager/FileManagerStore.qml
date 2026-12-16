@@ -24,6 +24,8 @@ QtObject {
     // ── Persisted preferences ───────────────────────────────────────────
     property bool railCollapsed: false
     property string detailsMode: "pinned"     // "pinned" | "auto" | "off"
+    // Width the panes row still gains (+) or loses (-) while the details sheet slides.
+    property real panesPushRemaining: 0
     property bool showHidden: false
     property string defaultView: "grid"       // "grid" | "list"
     property string spaceChart: "rings"       // "rings" | "tiles" on the space:<path> page

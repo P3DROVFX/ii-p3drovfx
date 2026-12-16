@@ -569,6 +569,31 @@ FocusScope {
         target: root.store
         function onShowHiddenChanged() { root.reload(); }
         function onRevealRequested(path) { root.applyPendingReveal(); }
+        function onDetailsVisibleChanged() {
+            if (FileManagerStyle.reducedMotion)
+                return;
+            fileGrid.reflowing = true;
+            fileGrid.relatchPush = true;
+            reflowTimer.restart();
+        }
+        // The pane's laid-out width trails panesPushRemaining by a frame, so their live sum
+        // drifts across column boundaries mid-slide: the final width is taken once, as the
+        // slide starts (or turns back), while the pane has not moved yet.
+        function onPanesPushRemainingChanged() {
+            const p = root.store.panesPushRemaining;
+            if (p === 0) {
+                fileGrid.pushWidth = NaN;
+            } else if (isNaN(fileGrid.pushWidth) || fileGrid.relatchPush) {
+                fileGrid.pushWidth = Math.max(0, fileGrid.parent.width - 2 * fileGrid.anchors.leftMargin + p / (root.split ? 2 : 1));
+                fileGrid.relatchPush = false;
+            }
+        }
+    }
+    // Spans the details sheet's push (elementMove), while tiles glide to their final slots.
+    Timer {
+        id: reflowTimer
+        interval: Appearance.animation.elementMove.duration + 100
+        onTriggered: fileGrid.reflowing = false
     }
     Connections {
         target: FileManagerService
@@ -1644,18 +1669,33 @@ FocusScope {
             GridView {
                 id: fileGrid
                 visible: root.viewMode === "grid" && root.visibleItems.length > 0
-                anchors.fill: parent
+                anchors.left: parent.left
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
                 anchors.leftMargin: root.split ? 12 : 20
-                anchors.rightMargin: root.split ? 12 : 20
+                // Sized for where the details sheet's slide ends (panes share the row equally),
+                // so columns re-deal once instead of on every frame; the pane clips any overhang.
+                property real pushWidth: NaN
+                property bool relatchPush: false
+                width: isNaN(pushWidth) ? Math.max(0, parent.width - 2 * anchors.leftMargin) : pushWidth
                 bottomMargin: 96
                 clip: true
                 cacheBuffer: 180
                 reuseItems: true
                 interactive: false
+                property bool reflowing: false
 
                 readonly property int cols: Math.max(1, Math.floor(width / (root.tileSize + 14)))
+                readonly property int labelHeight: root.tileSize < 110 ? 38 : 54
                 cellWidth: Math.floor(width / cols)
-                cellHeight: Math.round(cellWidth + (root.tileSize < 110 ? 38 : 54))
+                cellHeight: Math.round(cellWidth + labelHeight)
+
+                // Eased to the new cell size during a re-deal, centred in its cell meanwhile.
+                property real tileWidth: cellWidth
+                Behavior on tileWidth {
+                    enabled: fileGrid.reflowing
+                    NumberAnimation { duration: Appearance.animation.elementMoveSmall.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: Appearance.animationCurves.expressiveEffects }
+                }
                 model: root.viewMode === "grid" ? root.visibleItems : []
 
                 // Same smooth wheel/touchpad engine as apps/gallery: animated
@@ -1674,11 +1714,13 @@ FocusScope {
                 delegate: FileTileDelegate {
                     required property var modelData
                     required property int index
-                    width: fileGrid.cellWidth
-                    height: fileGrid.cellHeight
+                    width: fileGrid.tileWidth
+                    height: Math.round(fileGrid.tileWidth + fileGrid.labelHeight)
+                    slotShift: (fileGrid.cellWidth - fileGrid.tileWidth) / 2
                     item: modelData
                     itemIndex: index
                     tileSize: root.tileSize
+                    glide: fileGrid.reflowing
                     selected: !!root.selMap[modelData.path]
                     cut: !!root.cutMap[modelData.path]
                     dropOver: root.overFolderPath === modelData.path
