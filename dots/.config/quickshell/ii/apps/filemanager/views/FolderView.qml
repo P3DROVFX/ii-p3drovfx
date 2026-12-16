@@ -2181,20 +2181,35 @@ FocusScope {
     }
 
     // ── Bottom-left status corner pill (when nothing selected) ──────────
-    Rectangle {
+    // Opens the folder's space page. Remote and phone folders are left out: `du`
+    // walks the whole tree whatever the depth, which is slow over the network.
+    RippleButton {
+        id: statusPill
+        readonly property bool canMeasure: root.canWrite && !root.loc.startsWith("/run/user/")
+            && root.loc.indexOf("/gvfs/") < 0 && root.loc.indexOf("/ii-tools/") < 0
         visible: root.selList.length === 0
         anchors.left: parent.left
         anchors.bottom: parent.bottom
         anchors.margins: 16
         implicitHeight: 32
-        implicitWidth: statusRow.implicitWidth + 24
-        radius: 16
-        color: Qt.alpha(FileManagerStyle.colSurfaceHigh, 0.92)
+        buttonRadius: 16
+        // A Control stretches its contentItem, so the padding, not anchors, centres the row.
+        horizontalPadding: 12
+        verticalPadding: 0
+        colBackground: Qt.alpha(FileManagerStyle.colSurfaceHigh, 0.92)
+        colBackgroundHover: canMeasure ? Qt.alpha(FileManagerStyle.colSurfaceHighest, 0.92) : colBackground
+        rippleEnabled: canMeasure
+        pointingHandCursor: canMeasure
         z: 20
+        onClicked: if (canMeasure) root.store.navigate("space:" + root.loc, root.paneIndex)
 
-        Row {
+        StyledToolTip {
+            extraVisibleCondition: statusPill.canMeasure
+            text: Translation.tr("See what takes space here")
+        }
+
+        contentItem: Row {
             id: statusRow
-            anchors.centerIn: parent
             spacing: 8
 
             MaterialSymbol {

@@ -52,6 +52,18 @@ M3ESideSheetSlot {
         if (root.selectedObjects.length > 0)
             return null;
         const list = FileManagerService.roots ?? [];
+        // A folder's space page shows the drive that holds the folder.
+        if (root.loc.startsWith("space:")) {
+            const path = root.loc.slice(6);
+            let best = null;
+            for (let i = 0; i < list.length; i++) {
+                const m = String(list[i]?.mount ?? "");
+                const under = m === "/" || path === m || path.startsWith(m + "/");
+                if (m.length > 0 && under && (!best || m.length > String(best.mount).length))
+                    best = list[i];
+            }
+            return best;
+        }
         const target = root.loc === "spacelens"
             ? (String(root.store?.lensRoot ?? "") || "/")
             : root.loc;

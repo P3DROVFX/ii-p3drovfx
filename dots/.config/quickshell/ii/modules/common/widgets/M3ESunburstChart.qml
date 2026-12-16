@@ -22,6 +22,9 @@ Item {
     property bool atRoot: true
     property string rootTotalText: ""
     property var externalHoverId: ""
+    // Also offer folders whose children were not scanned (the outer ring);
+    // the host rescans them on drillDown instead of drilling in place.
+    property bool drillAnyFolder: false
 
     signal nodeHovered(var node)
     signal drillDown(var node)
@@ -124,14 +127,22 @@ Item {
         return out;
     }
 
+    function _canDrill(node): bool {
+        return !!node && node.isDir && (root.drillAnyFolder || (Array.isArray(node.children) && node.children.length > 0));
+    }
+
     function _hitTestPolar(px: real, py: real): var {
         const dx = (px - root.cx) / Math.max(0.01, root.scaleF);
         const dy = (py - root.cy) / Math.max(0.01, root.scaleF);
         const dist = Math.sqrt(dx * dx + dy * dy);
+        // The 4 px gaps between rings and the hairlines between arcs count as the nearest
+        // slice: otherwise crossing them clears the hover and the readout flickers back
+        // to the focused folder on every move from one slice to the next.
+        const radialSlack = 2.5;
         let depth = -1;
         for (let d = 0; d < root.rings.length; d++) {
-            const r0 = root.rings[d].r;
-            const r1 = r0 + root.rings[d].t;
+            const r0 = root.rings[d].r - radialSlack;
+            const r1 = root.rings[d].r + root.rings[d].t + radialSlack;
             if (dist >= r0 && dist <= r1) {
                 depth = d;
                 break;
@@ -142,10 +153,11 @@ Item {
         let ang = Math.atan2(dy, dx) + Math.PI / 2;
         if (ang < 0)
             ang += Math.PI * 2;
+        const angSlack = 2.2 / root.rings[depth].r;
         const list = root.arcs;
         for (let i = 0; i < list.length; i++) {
             const a = list[i];
-            if (a.depth === depth && ang >= a.a0 && ang <= a.a1)
+            if (a.depth === depth && ang >= a.a0 - angSlack && ang <= a.a1 + angSlack)
                 return a.node;
         }
         return null;
@@ -221,7 +233,7 @@ Item {
     MouseArea {
         anchors.fill: parent
         hoverEnabled: true
-        cursorShape: root.hoveredNode && root.hoveredNode.isDir && (root.hoveredNode.children?.length ?? 0) > 0
+        cursorShape: root._canDrill(root.hoveredNode)
             ? Qt.PointingHandCursor
             : Qt.ArrowCursor
 
@@ -238,7 +250,7 @@ Item {
         }
         onClicked: mouse => {
             const hit = root._hitTestPolar(mouse.x, mouse.y);
-            if (hit && hit.isDir && Array.isArray(hit.children) && hit.children.length > 0)
+            if (root._canDrill(hit))
                 root.drillDown(hit);
         }
     }

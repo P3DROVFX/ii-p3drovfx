@@ -26,6 +26,7 @@ QtObject {
     property string detailsMode: "pinned"     // "pinned" | "auto" | "off"
     property bool showHidden: false
     property string defaultView: "grid"       // "grid" | "list"
+    property string spaceChart: "rings"       // "rings" | "tiles" on the space:<path> page
     property int defaultTileSize: 146
     property var homeBlocks: defaultHomeBlocks()
     property var trackedRepos: []             // array of absolute folder paths
@@ -495,7 +496,7 @@ QtObject {
 
     function isVirtual(loc: string): bool {
         const key = String(loc ?? "");
-        return key.startsWith("tag:") || key.startsWith("smart:") || !!store.virtualLocations[key];
+        return key.startsWith("tag:") || key.startsWith("smart:") || key.startsWith("space:") || !!store.virtualLocations[key];
     }
 
     function findSmartFolder(id: string): var {
@@ -516,6 +517,8 @@ QtObject {
             const sf = store.findSmartFolder(key);
             return sf ? String(sf.name || "Smart folder") : "Smart folder";
         }
+        if (key.startsWith("space:"))
+            return Translation.tr("Space in %1").arg(store.locationLabel(key.slice(6)));
         if (store.virtualLocations[key])
             return store.virtualLocations[key].name;
         if (key === "/" || key.length === 0)
@@ -533,6 +536,8 @@ QtObject {
             const sf = store.findSmartFolder(key);
             return sf ? String(sf.icon || "folder_special") : "folder_special";
         }
+        if (key.startsWith("space:"))
+            return "donut_large";
         if (store.virtualLocations[key])
             return store.virtualLocations[key].icon;
         if (key === store.homePath)
@@ -1439,6 +1444,8 @@ QtObject {
             store.showHidden = parsed.showHidden;
         if (parsed.defaultView === "grid" || parsed.defaultView === "list")
             store.defaultView = parsed.defaultView;
+        if (parsed.spaceChart === "rings" || parsed.spaceChart === "tiles")
+            store.spaceChart = parsed.spaceChart;
         if (typeof parsed.defaultTileSize === "number" && parsed.defaultTileSize >= 88 && parsed.defaultTileSize <= 240)
             store.defaultTileSize = Math.round(parsed.defaultTileSize);
         if (Array.isArray(parsed.homeBlocks) && parsed.homeBlocks.length > 0)
@@ -1583,6 +1590,7 @@ QtObject {
             detailsMode: store.detailsMode,
             showHidden: store.showHidden,
             defaultView: store.defaultView,
+            spaceChart: store.spaceChart,
             defaultTileSize: store.defaultTileSize,
             homeBlocks: store.homeBlocks,
             trackedRepos: store.trackedRepos,

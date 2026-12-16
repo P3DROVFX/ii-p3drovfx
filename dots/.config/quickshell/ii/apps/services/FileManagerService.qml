@@ -2613,6 +2613,64 @@ Singleton {
         }
     }
 
+    // ── Space in one folder (status pill → space page) ──────────────────
+    // Its own process so opening a folder's space page never kills a drive
+    // scan running in Space Lens. Latest request wins.
+    property var _folderSpaceCb: null
+    property var _pendingFolderSpace: null
+
+    function scanFolderSpace(path: string, force: bool, cb): void {
+        const req = { path: String(path), force: !!force, cb: cb };
+        if (folderSpaceProc.running) {
+            root._pendingFolderSpace = req;
+            folderSpaceProc.running = false;
+            return;
+        }
+        root._startFolderSpace(req);
+    }
+
+    function cancelFolderSpace(): void {
+        root._pendingFolderSpace = null;
+        root._folderSpaceCb = null;
+        folderSpaceProc.running = false;
+    }
+
+    function _startFolderSpace(req): void {
+        root._folderSpaceCb = req.cb;
+        folderSpaceProc._buf = "";
+        const cmd = ["python3", root.spaceLensScriptPath, req.path, "--tree-only"];
+        if (req.force)
+            cmd.push("--force");
+        folderSpaceProc.command = cmd;
+        folderSpaceProc.running = true;
+    }
+
+    Process {
+        id: folderSpaceProc
+        property string _buf: ""
+        stdout: SplitParser {
+            splitMarker: ""
+            onRead: chunk => { folderSpaceProc._buf += chunk; }
+        }
+        onExited: (code, status) => {
+            const cb = root._folderSpaceCb;
+            const raw = folderSpaceProc._buf;
+            root._folderSpaceCb = null;
+            folderSpaceProc._buf = "";
+            if (root._pendingFolderSpace) {
+                const next = root._pendingFolderSpace;
+                root._pendingFolderSpace = null;
+                root._startFolderSpace(next);
+                return;
+            }
+            if (!cb)
+                return;
+            let parsed = { ok: false, error: `Space scan failed (exit ${code})` };
+            try { parsed = JSON.parse(raw); } catch (e) {}
+            cb(parsed);
+        }
+    }
+
     Timer {
         id: deferredStartupTimer
         interval: 250

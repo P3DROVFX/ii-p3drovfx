@@ -385,10 +385,81 @@ def scan_mount(mount: str) -> dict:
     }
 
 
+def scan_folder(folder: str) -> dict:
+    """Size breakdown of one folder for the "space in this folder" page: no waste scan."""
+    root_abs = os.path.normpath(os.path.abspath(folder))
+    if not os.path.isdir(root_abs):
+        return {"ok": False, "error": f"Not a folder: {root_abs}"}
+    is_remote_or_phone = (
+        root_abs.startswith("/run/user/")
+        or "/gvfs/" in root_abs
+        or "/ii-tools/" in root_abs
+    )
+    sizes = du_tree(root_abs, max_depth=1 if is_remote_or_phone else 3)
+    tree = build_tree_from_du(root_abs, sizes)
+    total = int(sizes.get(root_abs, 0))
+
+    # du without -a lists folders only; the folder's own big files are what
+    # people usually look for, so they get slices of their own.
+    try:
+        root_dev = os.stat(root_abs).st_dev
+        with os.scandir(root_abs) as it:
+            for entry in it:
+                try:
+                    st = entry.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                if not entry.is_file(follow_symlinks=False) or st.st_dev != root_dev:
+                    continue
+                if total > 0 and st.st_size >= total * 0.01:
+                    tree["children"].append({
+                        "id": os.path.normpath(entry.path),
+                        "name": entry.name,
+                        "size": int(st.st_size),
+                        "isDir": False,
+                        "children": [],
+                    })
+    except OSError:
+        pass
+
+    # Colours are assigned by the page, which also re-roots on cached subtrees.
+    kids = sorted(tree["children"], key=lambda c: c["size"], reverse=True)[:12]
+    # One neutral slice for everything not shown, so the rings and tiles add
+    # up to the folder's real size instead of leaving an unexplained gap.
+    rest = total - sum(c["size"] for c in kids)
+    if total > 0 and rest >= total * 0.005:
+        kids.append({
+            "id": "__rest",
+            "name": "Smaller items",
+            "size": rest,
+            "isDir": False,
+            "children": [],
+        })
+    tree["children"] = kids
+    tree["size"] = total
+
+    try:
+        stv = os.statvfs(root_abs)
+        free_bytes = int(stv.f_frsize * stv.f_bavail)
+    except OSError:
+        free_bytes = 0
+
+    return {
+        "ok": True,
+        "path": root_abs,
+        "total": total,
+        "free": free_bytes,
+        "shallow": is_remote_or_phone,
+        "tree": tree,
+        "ts": int(time.time()),
+    }
+
+
 def main() -> int:
     mount = sys.argv[1] if len(sys.argv) > 1 else "/"
     force = "--force" in sys.argv[2:]
-    cpath = cache_path_for(os.path.abspath(mount))
+    tree_only = "--tree-only" in sys.argv[2:]
+    cpath = cache_path_for(("tree:" if tree_only else "") + os.path.abspath(mount))
 
     if not force and cpath.is_file():
         try:
@@ -399,7 +470,10 @@ def main() -> int:
         except Exception:
             pass
 
-    data = scan_mount(mount)
+    data = scan_folder(mount) if tree_only else scan_mount(mount)
+    if not data.get("ok"):
+        print(json.dumps(data))
+        return 1
     try:
         CACHE_DIR.mkdir(parents=True, exist_ok=True)
         tmp = cpath.with_suffix(".tmp")
