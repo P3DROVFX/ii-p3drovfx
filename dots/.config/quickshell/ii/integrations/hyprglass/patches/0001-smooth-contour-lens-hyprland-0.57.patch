@@ -258,6 +258,77 @@ index 0c20cad..416520a 100644
  
      // Transformed blur region computed by sampleAndRedirect() this frame
      // (PROTOCOL_REGION only, empty otherwise), reused by compositeAndRestore()'s
+diff --git a/src/GlassRenderer.cpp b/src/GlassRenderer.cpp
+index 0a3a19e..33c19a8 100644
+--- a/src/GlassRenderer.cpp
++++ b/src/GlassRenderer.cpp
+@@ -185,14 +185,16 @@ void sampleBackground(Render::CRenderContext& ctx, SP<Render::IFramebuffer>& sam
+         Diagnostics::recordStateDesync("scissor on before the background blit");
+     }
+ 
+-    // Clear the sample FBO before blitting only when the blit destination
+-    // doesn't cover the whole FBO. Clamped regions (near monitor edges)
+-    // would otherwise leave uninitialized GPU memory (pink artifacts) outside
+-    // the blit; a full-rect blit overwrites every texel, so the clear is redundant.
+-    if (destinationClamped) {
++    dstX0 = std::clamp(dstX0, 0, sampleWidth);
++    dstY0 = std::clamp(dstY0, 0, sampleHeight);
++    dstX1 = std::clamp(dstX1, 0, sampleWidth);
++    dstY1 = std::clamp(dstY1, 0, sampleHeight);
++
++    if (srcX1 <= srcX0 || srcY1 <= srcY0 || dstX1 <= dstX0 || dstY1 <= dstY0) {
+         g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, fbId(sampleFramebuffer));
+         glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+         glClear(GL_COLOR_BUFFER_BIT);
++        return;
+     }
+ 
+     g_pHyprOpenGL->bindFramebuffer(GL_READ_FRAMEBUFFER, fbId(sourceFramebuffer));
+@@ -200,6 +202,44 @@ void sampleBackground(Render::CRenderContext& ctx, SP<Render::IFramebuffer>& sam
+     glBlitFramebuffer(srcX0, srcY0, srcX1, srcY1,
+                       dstX0, dstY0, dstX1, dstY1,
+                       GL_COLOR_BUFFER_BIT, GL_LINEAR);
++
++    // Extend monitor-edge pixels into clamped padding strips and corners instead
++    // of clearing them to black. Otherwise Gaussian blur and lens refraction near
++    // screen edges (bars, docks, wrapped-frame concave corners) sample black void.
++    if (destinationClamped) {
++        if (dstX0 > 0)
++            glBlitFramebuffer(srcX0, srcY0, srcX0 + 1, srcY1,
++                              0, dstY0, dstX0, dstY1,
++                              GL_COLOR_BUFFER_BIT, GL_LINEAR);
++        if (dstX1 < sampleWidth)
++            glBlitFramebuffer(srcX1 - 1, srcY0, srcX1, srcY1,
++                              dstX1, dstY0, sampleWidth, dstY1,
++                              GL_COLOR_BUFFER_BIT, GL_LINEAR);
++        if (dstY0 > 0)
++            glBlitFramebuffer(srcX0, srcY0, srcX1, srcY0 + 1,
++                              dstX0, 0, dstX1, dstY0,
++                              GL_COLOR_BUFFER_BIT, GL_LINEAR);
++        if (dstY1 < sampleHeight)
++            glBlitFramebuffer(srcX0, srcY1 - 1, srcX1, srcY1,
++                              dstX0, dstY1, dstX1, sampleHeight,
++                              GL_COLOR_BUFFER_BIT, GL_LINEAR);
++        if (dstX0 > 0 && dstY0 > 0)
++            glBlitFramebuffer(srcX0, srcY0, srcX0 + 1, srcY0 + 1,
++                              0, 0, dstX0, dstY0,
++                              GL_COLOR_BUFFER_BIT, GL_NEAREST);
++        if (dstX1 < sampleWidth && dstY0 > 0)
++            glBlitFramebuffer(srcX1 - 1, srcY0, srcX1, srcY0 + 1,
++                              dstX1, 0, sampleWidth, dstY0,
++                              GL_COLOR_BUFFER_BIT, GL_NEAREST);
++        if (dstX0 > 0 && dstY1 < sampleHeight)
++            glBlitFramebuffer(srcX0, srcY1 - 1, srcX0 + 1, srcY1,
++                              0, dstY1, dstX0, sampleHeight,
++                              GL_COLOR_BUFFER_BIT, GL_NEAREST);
++        if (dstX1 < sampleWidth && dstY1 < sampleHeight)
++            glBlitFramebuffer(srcX1 - 1, srcY1 - 1, srcX1, srcY1,
++                              dstX1, dstY1, sampleWidth, sampleHeight,
++                              GL_COLOR_BUFFER_BIT, GL_NEAREST);
++    }
+ }
+ 
+ void blendOwnContent(Render::CRenderContext& ctx, SP<Render::IFramebuffer>& sampleFramebuffer, PHLWINDOW window,
 diff --git a/src/Globals.hpp b/src/Globals.hpp
 index 7bea61b..980b7de 100644
 --- a/src/Globals.hpp
