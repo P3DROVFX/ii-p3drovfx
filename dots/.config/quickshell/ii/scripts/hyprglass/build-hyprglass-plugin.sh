@@ -13,7 +13,7 @@
 set -euo pipefail
 unset LD_LIBRARY_PATH LD_PRELOAD
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd -P)"
 II_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 PATCH_DIR="$II_ROOT/integrations/hyprglass/patches"
 PATCH_FILE="$PATCH_DIR/0001-smooth-contour-lens.patch"
