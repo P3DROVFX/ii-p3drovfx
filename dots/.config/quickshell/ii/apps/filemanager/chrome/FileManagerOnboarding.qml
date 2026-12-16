@@ -225,7 +225,9 @@ Item {
                             anchors.centerIn: parent
                             width: 48
                             height: 48
-                            source: `file://${root.generatedLogoPath}`
+                            source: (Config.options?.fileManagerApp?.iconName ?? "")
+                                ? Quickshell.iconPath(Config.options?.fileManagerApp?.iconName ?? "", true) || `file://${root.generatedLogoPath}`
+                                : `file://${root.generatedLogoPath}`
                             sourceSize: Qt.size(96, 96)
                             fillMode: Image.PreserveAspectFit
                             asynchronous: true

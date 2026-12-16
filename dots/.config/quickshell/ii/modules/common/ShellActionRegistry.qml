@@ -10,6 +10,13 @@ import qs.modules.common.functions
 // Search consumes this shell-wide registry as its single action source.
 Singleton {
     id: root
+
+    // Empty when unset or when the icon theme lacks the name.
+    readonly property string fileManagerIconUrl: {
+        const name = Config.options?.fileManagerApp?.iconName ?? "";
+        return name ? Quickshell.iconPath(name, true) : "";
+    }
+
     function keywordsFor(action) {
         const base = [action.id, action.name.toLowerCase()];
         const extras = {
@@ -99,11 +106,12 @@ Singleton {
             id: "filemanager",
             name: "File Manager",
             icon: "folder_open",
-            customLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-filemanager.png`,
-            customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-filemanager.svg")}`,
-            customMonoLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-filemanager-mono.png`,
-            customMonoLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-filemanager-symbolic.svg")}`,
-            customIiPackLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-filemanager-iipack.png`,
+            customLogo: root.fileManagerIconUrl || `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-filemanager.png`,
+            customLogoFallback: root.fileManagerIconUrl || `file://${Quickshell.shellPath("assets/icons/ii-filemanager.svg")}`,
+            customMonoLogo: root.fileManagerIconUrl || `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-filemanager-mono.png`,
+            customMonoLogoFallback: root.fileManagerIconUrl || `file://${Quickshell.shellPath("assets/icons/ii-filemanager-symbolic.svg")}`,
+            themeIcon: root.fileManagerIconUrl ? Config.options.fileManagerApp.iconName : "",
+            customIiPackLogo: root.fileManagerIconUrl ? "" : `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-filemanager-iipack.png`,
             category: "shell",
             searchable: true,
             enabled: () => Config.options.fileManagerApp?.enable ?? true

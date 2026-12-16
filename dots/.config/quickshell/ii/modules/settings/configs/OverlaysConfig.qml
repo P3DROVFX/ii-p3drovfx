@@ -693,7 +693,9 @@ Item {
                 height: shelf.cardHeight
                 accent: "primary"
                 symbol: "folder_open"
-                customLogoSource: `file://${overlaysConfigRoot.fmGeneratedLogoPath}?r=${overlaysConfigRoot.fmBrandingRev}`
+                customLogoSource: (Config.options?.fileManagerApp?.iconName ?? "")
+                    && Quickshell.iconPath(Config.options?.fileManagerApp?.iconName ?? "", true)
+                    || `file://${overlaysConfigRoot.fmGeneratedLogoPath}?r=${overlaysConfigRoot.fmBrandingRev}`
                 customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-filemanager.svg")}`
                 shape: MaterialShape.Shape.Sunny
                 title: Translation.tr("File Manager")

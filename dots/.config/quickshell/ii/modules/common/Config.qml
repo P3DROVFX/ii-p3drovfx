@@ -7379,6 +7379,8 @@ Singleton {
              */
             property JsonObject fileManagerApp: JsonObject {
                 property bool enable: true
+                // Icon-theme name shown instead of the built-in logo; empty keeps the logo.
+                property string iconName: ""
                 // Default: open as a centered floating window (1440x860).
                 property bool openFloating: true
             }

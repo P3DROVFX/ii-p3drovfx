@@ -340,6 +340,15 @@ def get_status() -> dict[str, Any]:
     }
 
 
+def _icon_name() -> str:
+    """The user's fileManagerApp.iconName, else the bundled icon."""
+    try:
+        config = json.loads((XDG_CONFIG_HOME / "illogical-impulse" / "config.json").read_text())
+        return str(config["fileManagerApp"]["iconName"]) or "ii-filemanager"
+    except (OSError, ValueError, KeyError):
+        return "ii-filemanager"
+
+
 def install_desktop() -> dict[str, Any]:
     LOCAL_BIN_DIR.mkdir(parents=True, exist_ok=True)
     if BIN_LINK.is_symlink() or BIN_LINK.exists():
@@ -359,7 +368,7 @@ GenericName=File Manager
 Comment=Expressive Material 3 file manager
 Exec={BIN_LINK} %U
 TryExec={BIN_LINK}
-Icon=ii-filemanager
+Icon={_icon_name()}
 Terminal=false
 Categories=System;FileTools;FileManager;Utility;
 MimeType=inode/directory;

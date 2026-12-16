@@ -33,14 +33,14 @@ Singleton {
             const synthetic = {
                 id: "shell:" + shellAction.id,
                 name: Translation.tr(shellAction.name),
-                icon: "material:" + shellAction.icon,
+                icon: shellAction.themeIcon || "material:" + shellAction.icon,
                 materialIcon: shellAction.icon,
                 customLogo: shellAction.customLogo ?? "",
                 customLogoFallback: shellAction.customLogoFallback ?? "",
                 customMonoLogo: shellAction.customMonoLogo ?? "",
                 customMonoLogoFallback: shellAction.customMonoLogoFallback ?? "",
                 customIiPackLogo: shellAction.customIiPackLogo ?? "",
-                isShellApp: true,
+                isShellApp: !shellAction.themeIcon,
                 shellActionId: shellAction.id,
                 execute: () => ShellActionRegistry.trigger(shellAction.id)
             }
@@ -66,6 +66,11 @@ Singleton {
     Connections {
         target: PanelSchedule.afterFirstPaint ? DesktopEntries : null
         function onApplicationsChanged() { root.invalidateDesktopEntryCache() }
+    }
+
+    Connections {
+        target: ShellActionRegistry
+        function onActionsChanged() { root.invalidateDesktopEntryCache() }
     }
 
     // ── App ID normalization ──────────────────────────────────────────────
