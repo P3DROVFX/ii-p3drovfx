@@ -225,6 +225,67 @@ Singleton {
         root.jobs = next;
     }
 
+    // ── Shell jobs with a live notification (video render, …) ──
+    // id -> the live notification's id, or -1 once the user dismissed it by hand: the
+    // island keeps the job, the card does not come back until the job ends.
+    property var _liveJobNotifs: ({})
+
+    /**
+     * A shell job (`reportShellJob`) that also shows as a live notification card.
+     *
+     * `live` is the card: `appName`, `appIcon` (freedesktop, for the notification),
+     * `iconName` (Material Symbol), `status`, `detail`, `chipLabel`, `chipValue`,
+     * `progress` (0..1, or -1 for none), `indeterminate`, and optionally an action button
+     * (`actionLabel`, `actionIcon`, `onAction`). The card is quiet: it goes into the list
+     * without a popup, since whoever started the job is already looking at it.
+     */
+    function reportLiveJob(id, job, live) {
+        root.reportShellJob(id, job);
+        const nid = root._liveJobNotifs[id];
+        if (nid === -1)
+            return;
+        const existing = nid !== undefined ? Notifications.findTrackedNotification(nid) : null;
+        if (nid !== undefined && !existing) {
+            const dismissed = Object.assign({}, root._liveJobNotifs);
+            dismissed[id] = -1;
+            root._liveJobNotifs = dismissed;
+            return;
+        }
+        if (existing) {
+            existing.summary = live.status ?? "";
+            existing.body = live.detail ?? "";
+            existing.liveData = live;
+            return;
+        }
+        const createdId = Notifications.publishInternalNotification({
+            appName: live.appName ?? "",
+            appIcon: live.appIcon ?? "",
+            summary: live.status ?? "",
+            body: live.detail ?? "",
+            live: true,
+            liveData: live,
+            quiet: true
+        });
+        if (createdId !== null && createdId !== undefined) {
+            const next = Object.assign({}, root._liveJobNotifs);
+            next[id] = createdId;
+            root._liveJobNotifs = next;
+        }
+    }
+
+    /** Ends a `reportLiveJob`: the island lingers as `finishShellJob` does, the card goes. */
+    function finishLiveJob(id, state, doneText) {
+        root.finishShellJob(id, state, doneText);
+        const nid = root._liveJobNotifs[id];
+        if (nid === undefined)
+            return;
+        if (nid !== -1 && Notifications.findTrackedNotification(nid))
+            Notifications.discardNotification(nid);
+        const next = Object.assign({}, root._liveJobNotifs);
+        delete next[id];
+        root._liveJobNotifs = next;
+    }
+
     function scanNotificationsForProgress() {
         let now = Date.now();
         let nextJobs = root.jobs.filter(j => j.source !== "notification");

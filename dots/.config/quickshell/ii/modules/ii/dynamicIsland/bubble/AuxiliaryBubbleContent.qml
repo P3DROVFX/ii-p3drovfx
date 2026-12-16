@@ -32,6 +32,8 @@ import qs.modules.common
  *   earbuds     the connected headset's glyph inside a ring that is its battery,
  *               error-coloured at 15 % and below
  *   btPhone     the same for a phone connected over Bluetooth
+ *   progress    a pill: the running job's glyph in a ring that is its progress, and the
+ *               percentage (video render, downloads, file transfers)
  *
  * Resting on the bubble opens it into its own expanded card; the only thing a glance
  * does itself is media's play button while paused.
@@ -111,7 +113,7 @@ Item {
         mode: "glances/ModeGlance.qml", update: "glances/UpdateGlance.qml", privacy: "glances/PrivacyGlance.qml",
         discordVoice: "glances/DiscordGlance.qml", phoneMirror: "glances/PhoneMirrorGlance.qml", phoneLink: "glances/PhoneLinkGlance.qml",
         shelf: "glances/ShelfGlance.qml", systemTray: "glances/SystemTrayGlance.qml", easyEffects: "glances/EasyEffectsGlance.qml",
-        earbuds: "glances/EarbudsGlance.qml", btPhone: "glances/PhoneGlance.qml"
+        earbuds: "glances/EarbudsGlance.qml", btPhone: "glances/PhoneGlance.qml", progress: "glances/ProgressGlance.qml"
     })
 
     function loadGlance() {

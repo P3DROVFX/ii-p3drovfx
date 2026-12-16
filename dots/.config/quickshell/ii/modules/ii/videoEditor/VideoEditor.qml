@@ -236,6 +236,8 @@ FloatingWindow {
             thumbnailProcess.running = false
             estimateProcess.running = false
             exportProcess.running = false
+            losslessProcess.running = false
+            root.endRenderLive("cleared")
         }
     }
 
@@ -304,6 +306,84 @@ FloatingWindow {
     property string renderOutputPath: ""
     property int renderOutputSize: 0
     property string renderErrorMessage: ""
+
+    // ── Live progress: a live notification card plus the island's progress job ──
+    readonly property string renderJobId: "videoRender"
+    property bool renderJobActive: false
+    property real renderJobStartedAt: 0
+    property int _renderLivePercent: -1
+
+    readonly property string renderLiveStatus: {
+        if (root.renderFormat === "mp3") return Translation.tr("Extracting Audio (MP3)…")
+        if (root.renderFormat === "gif") return Translation.tr("Generating GIF Animation…")
+        return Translation.tr("Rendering Video (MP4)…")
+    }
+
+    function beginRenderLive() {
+        root.renderJobActive = true
+        root.renderJobStartedAt = Date.now()
+        root._renderLivePercent = -1
+        root.syncRenderLive()
+    }
+
+    function endRenderLive(state, doneText) {
+        if (!root.renderJobActive) return
+        root.renderJobActive = false
+        ProgressService.finishLiveJob(root.renderJobId, state, doneText)
+    }
+
+    function syncRenderLive() {
+        if (!root.renderJobActive) return
+        if (root.renderState === "done") {
+            root.endRenderLive("completed", Translation.tr("Done"))
+            return
+        }
+        if (root.renderState === "error") {
+            root.endRenderLive("failed", Translation.tr("Rendering failed."))
+            return
+        }
+        const percent = Math.round(Math.max(0, Math.min(1, root.renderProgress)) * 100)
+        if (percent === root._renderLivePercent) return
+        root._renderLivePercent = percent
+
+        // Time left from wall time, once there is enough of it to say anything.
+        const wall = (Date.now() - root.renderJobStartedAt) / 1000
+        const fraction = percent / 100
+        const etaText = fraction > 0.02 && fraction < 1 && wall > 1
+            ? Translation.tr("%1 left").arg(root.formatDuration(wall * (1 - fraction) / fraction)) : ""
+        const name = FileUtils.fileNameForPath(root.renderOutputPath || GlobalStates.videoEditorPath) || ""
+        const position = root.renderDuration > 0
+            ? `${root.formatDuration(root.renderElapsed)} / ${root.formatDuration(root.renderDuration)}` : ""
+        const icon = root.renderFormat === "mp3" ? "music_note" : (root.renderFormat === "gif" ? "gif_box" : "movie")
+
+        ProgressService.reportLiveJob(root.renderJobId, {
+            appName: Translation.tr("Video Editor"),
+            appIcon: "video-x-generic",
+            icon: icon,
+            percent: percent,
+            message: root.renderLiveStatus,
+            progressText: position,
+            etaText: etaText
+        }, {
+            appName: Translation.tr("Video Editor"),
+            appIcon: "video-x-generic",
+            iconName: icon,
+            iconPath: "",
+            status: root.renderLiveStatus,
+            chipLabel: etaText ? "" : Translation.tr("Progress"),
+            chipValue: etaText || `${percent}%`,
+            detail: [name, position, etaText ? `${percent}%` : ""].filter(part => part !== "").join(" · "),
+            progress: fraction,
+            indeterminate: false,
+            actionLabel: Translation.tr("Cancel"),
+            actionIcon: "close",
+            onAction: () => root.cancelExport()
+        })
+    }
+
+    onRenderProgressChanged: root.syncRenderLive()
+    onRenderStateChanged: root.syncRenderLive()
+    Component.onDestruction: root.endRenderLive("cleared")
 
     function takeSnapshot() {
         if (GlobalStates.videoEditorPath === "") return
@@ -598,8 +678,8 @@ FloatingWindow {
                 root.renderFormat = String(data.format || root.renderFormat)
                 root.renderProgress = 0.0
             } else if (data.event === "progress") {
-                root.renderProgress = Math.max(root.renderProgress, Math.min(1.0, Number(data.value || 0)))
                 root.renderElapsed = Number(data.elapsed || 0)
+                root.renderProgress = Math.max(root.renderProgress, Math.min(1.0, Number(data.value || 0)))
             } else if (data.event === "finished") {
                 root.renderProgress = 1.0
                 root.renderState = "done"
@@ -616,6 +696,7 @@ FloatingWindow {
     }
 
     function cancelExport() {
+        root.endRenderLive("cleared")
         if (exportProcess.running) {
             exportProcess.running = false
         }
@@ -641,6 +722,7 @@ FloatingWindow {
         losslessProcess.running = false
         losslessProcess.command = ["python3", Directories.processVideoScriptPath, "lossless_cut", JSON.stringify(root.losslessSpec(replace))]
         losslessProcess.running = true
+        root.beginRenderLive()
     }
 
     function save(replace, format = "mp4") {
@@ -660,6 +742,7 @@ FloatingWindow {
         exportProcess.running = false
         exportProcess.command = ["python3", Directories.processVideoScriptPath, "export", JSON.stringify(root.exportSpec(replace, format))]
         exportProcess.running = true
+        root.beginRenderLive()
     }
 
     Rectangle {
