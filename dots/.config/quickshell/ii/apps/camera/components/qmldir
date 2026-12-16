@@ -1,0 +1,12 @@
+module qs.camera.components
+CamButton 1.0 CamButton.qml
+CamIconButton 1.0 CamIconButton.qml
+CamQuickToggle 1.0 CamQuickToggle.qml
+CamChip 1.0 CamChip.qml
+CamModeGroup 1.0 CamModeGroup.qml
+CamShutter 1.0 CamShutter.qml
+CamToggleRow 1.0 CamToggleRow.qml
+CamDeviceRow 1.0 CamDeviceRow.qml
+CamZoomSlider 1.0 CamZoomSlider.qml
+CamFilterTile 1.0 CamFilterTile.qml
+CamStatusPill 1.0 CamStatusPill.qml

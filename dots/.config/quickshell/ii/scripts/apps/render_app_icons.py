@@ -42,7 +42,7 @@ ASSETS_ICONS_DIR = REPO_ROOT / "assets" / "icons"
 GENERATED_DIR = Path.home() / ".local" / "state" / "quickshell" / "user" / "generated" / "apps"
 OUT_META_JSON = GENERATED_DIR / "shell-apps-branding.json"
 
-APPS = ("calculator", "calendar", "email", "notes", "texteditor")
+APPS = ("calculator", "calendar", "camera", "email", "notes", "texteditor")
 
 DEFAULT_PURPLE_COLORS = {
     "primary": "#ccbdff",
@@ -289,9 +289,34 @@ def _build_texteditor_svg(s: dict[str, str]) -> str:
     )
 
 
+def _build_camera_svg(s: dict[str, str]) -> str:
+    """Rounded M3E camera with viewfinder crown, shutter pill, layered lens, and flash dot."""
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">\n'
+        '  <defs>\n'
+        '    <filter id="cam-lift" x="-20%" y="-20%" width="140%" height="140%">\n'
+        '      <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#000" flood-opacity=".22"/>\n'
+        '    </filter>\n'
+        '  </defs>\n'
+        f'  <rect x="48" y="54" width="32" height="18" rx="9" fill="{s["t_mid"]}"/>\n'
+        f'  <path d="M98 42h60a22 22 0 0 1 20 13l9 19H69l9-19a22 22 0 0 1 20-13Z" fill="{s["mid"]}"/>\n'
+        '  <g filter="url(#cam-lift)">\n'
+        f'    <rect x="22" y="68" width="212" height="156" rx="44" fill="{s["dark"]}"/>\n'
+        f'    <circle cx="196" cy="104" r="11" fill="{s["t_pale"]}"/>\n'
+        f'    <circle cx="128" cy="146" r="54" fill="{s["paper1"]}"/>\n'
+        f'    <circle cx="128" cy="146" r="40" fill="{s["main"]}"/>\n'
+        f'    <circle cx="128" cy="146" r="24" fill="{s["deepest"]}"/>\n'
+        f'    <circle cx="139" cy="135" r="8" fill="{s["paper1"]}"/>\n'
+        '  </g>\n'
+        '</svg>\n'
+    )
+
+
 BUILDERS = {
     "calculator": _build_calculator_svg,
     "calendar": _build_calendar_svg,
+    "camera": _build_camera_svg,
     "email": _build_email_svg,
     "notes": _build_notes_svg,
     "texteditor": _build_texteditor_svg,

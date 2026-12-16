@@ -35,6 +35,8 @@ Item {
     readonly property string emailFallbackLogo: `file://${Quickshell.shellPath("assets/icons/ii-email.svg")}`
     readonly property string calendarGeneratedLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-calendar.png`
     readonly property string calendarFallbackLogo: `file://${Quickshell.shellPath("assets/icons/ii-calendar.svg")}`
+    readonly property string cameraGeneratedLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-camera.png`
+    readonly property string cameraFallbackLogo: `file://${Quickshell.shellPath("assets/icons/ii-camera.svg")}`
 
     readonly property var appEntries: {
         const list = [
@@ -80,6 +82,17 @@ Item {
                 customLogoFallback: root.galleryFallbackLogo,
                 shape: MaterialShape.Shape.Clover4Leaf,
                 enabled: Config.options.galleryApp?.enable ?? true,
+                canOpen: true
+            },
+            {
+                id: "camera",
+                title: Translation.tr("Camera"),
+                summary: Translation.tr("V4L2 camera: photos & video with audio"),
+                symbol: "photo_camera",
+                customLogo: root.cameraGeneratedLogo,
+                customLogoFallback: root.cameraFallbackLogo,
+                shape: MaterialShape.Shape.Cookie4Sided,
+                enabled: Config.options.cameraApp?.enable ?? true,
                 canOpen: true
             },
             {
@@ -173,6 +186,8 @@ Item {
             Config.options.clockApp.enable = value;
         } else if (id === "gallery" && Config.options.galleryApp) {
             Config.options.galleryApp.enable = value;
+        } else if (id === "camera" && Config.options.cameraApp) {
+            Config.options.cameraApp.enable = value;
         } else if (id === "email" && Config.options.emailApp) {
             Config.options.emailApp.enable = value;
         } else if (id === "calendar" && Config.options.calendarApp) {
@@ -207,6 +222,8 @@ Item {
             GlobalStates.openClockApp("");
         else if (id === "gallery")
             GlobalStates.openGalleryApp("");
+        else if (id === "camera")
+            GlobalStates.openCameraApp();
         else if (id === "email")
             GlobalStates.openEmailApp("");
         else if (id === "calendar")

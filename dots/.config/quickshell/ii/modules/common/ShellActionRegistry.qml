@@ -33,6 +33,7 @@ Singleton {
             email: ["email", "e-mail", "gmail", "mail", "inbox", "correio"],
             calendar: ["calendar", "calendario", "calendário", "timetable", "agenda", "schedule", "events", "eventos", "horario", "horário"],
             gallery: ["gallery", "galeria", "photos", "fotos", "images", "imagens", "videos", "vídeos", "albums", "álbuns", "media", "midia", "mídia"],
+            camera: ["camera", "câmera", "webcam", "photo", "foto", "capture", "capturar", "video", "vídeo", "record", "gravar", "selfie"],
             filemanager: ["file manager", "files", "arquivos", "gerenciador de arquivos", "explorer", "explorador", "folders", "pastas", "directories", "diretorios"],
             calculator: ["calculator", "calculadora", "calc", "math", "convert", "units", "conversor"],
             weather: ["weather", "clima", "tempo", "previsao", "previsão", "forecast", "chuva", "rain", "air quality", "qualidade do ar"]
@@ -96,6 +97,19 @@ Singleton {
             enabled: () => Config.options.galleryApp?.enable ?? true
         },
         {
+            id: "camera",
+            name: "Camera",
+            icon: "photo_camera",
+            customLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-camera.png`,
+            customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-camera.svg")}`,
+            customMonoLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-camera-mono.png`,
+            customMonoLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-camera-symbolic.svg")}`,
+            customIiPackLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-camera-iipack.png`,
+            category: "shell",
+            searchable: true,
+            enabled: () => Config.options.cameraApp?.enable ?? true
+        },
+        {
             id: "filemanager",
             name: "File Manager",
             icon: "folder_open",
@@ -140,7 +154,7 @@ Singleton {
     ]
 
     /// The shell's own windowed apps. Search lists them as apps rather than as actions.
-    readonly property var appIds: ["notes", "clock", "easyEffects", "usage", "modes", "email", "calendar", "gallery", "filemanager", "texteditor", "vitals", "weather", "calculator"]
+    readonly property var appIds: ["notes", "clock", "easyEffects", "usage", "modes", "email", "calendar", "gallery", "camera", "filemanager", "texteditor", "vitals", "weather", "calculator"]
 
     function themedLogos(actionId) {
         const url = Config.appIconUrl(actionId);
@@ -190,6 +204,10 @@ Singleton {
         }
         if (actionId === "gallery") {
             GlobalStates.openGalleryApp("");
+            return;
+        }
+        if (actionId === "camera") {
+            GlobalStates.openCameraApp();
             return;
         }
         if (actionId === "filemanager") {

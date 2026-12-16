@@ -49,6 +49,7 @@ Item {
     readonly property string notesGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-notes.png`
     readonly property string textEditorGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-texteditor.png`
     readonly property string calculatorGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-calculator.png`
+    readonly property string cameraGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-camera.png`
     readonly property string galleryDefaultScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/gallery/set_default_viewer.sh`
     readonly property string textEditorIntegrationScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/texteditor/system_integration.sh`
 
@@ -687,6 +688,67 @@ Item {
                         text: overlaysConfigRoot.galleryIsDefaultViewer
                             ? Translation.tr("Gallery is your default Linux photo viewer. Click to restore your previous viewer.")
                             : Translation.tr("One-click setup to make Gallery your default Linux photo viewer in file managers.")
+                    }
+                }
+            }
+
+            AppCard {
+                id: cameraCard
+                width: shelf.cardWidth
+                height: shelf.cardHeight
+                accent: "primary"
+                symbol: "photo_camera"
+                customLogoSource: `file://${overlaysConfigRoot.cameraGeneratedLogoPath}?r=${overlaysConfigRoot.shellAppsBrandingRev}`
+                customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-camera.svg")}`
+                shape: MaterialShape.Shape.Cookie4Sided
+                title: Translation.tr("Camera")
+                summary: Translation.tr("V4L2 camera with live preview, photos and video with audio. Runs in its own process and frees all RAM on close.")
+                keys: {
+                    const bind = HyprlandBinds.effective.find(row => row.kind === "bind"
+                        && String(row.action ?? "").includes("quickshell:cameraOpen"));
+                    if (!bind)
+                        return [];
+                    const mods = Array.from(bind.mods ?? []).map(m => m.charAt(0) + m.slice(1).toLowerCase());
+                    return mods.concat([String(bind.key ?? "").toUpperCase()]).filter(Boolean);
+                }
+                checked: Config.options.cameraApp?.enable ?? true
+                onToggled: value => {
+                    if (Config.ready && Config.options.cameraApp)
+                        Config.options.cameraApp.enable = value;
+                }
+                onOpenRequested: GlobalStates.openCameraApp()
+
+                ColorsChip {
+                    readonly property bool isFloating: Config.options.cameraApp?.openFloating ?? true
+                    symbol: isFloating ? "picture_in_picture_alt" : "grid_view"
+                    label: isFloating ? Translation.tr("Floating") : Translation.tr("Tiling")
+                    chosen: isFloating
+                    colContent: cameraCard.colOnPlate
+                    colChosen: cameraCard.colStrong
+                    colOnChosen: cameraCard.colOnStrong
+                    onClicked: {
+                        if (Config.ready && Config.options.cameraApp)
+                            Config.options.cameraApp.openFloating = !isFloating;
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Toggle whether Camera opens as a centered floating window or tiled.")
+                    }
+                }
+
+                ColorsChip {
+                    readonly property bool hasShortcut: cameraCard.keys.length > 0
+                    symbol: "keyboard"
+                    label: hasShortcut ? Translation.tr("Shortcut") : Translation.tr("Set shortcut")
+                    chosen: hasShortcut
+                    colContent: cameraCard.colOnPlate
+                    colChosen: cameraCard.colStrong
+                    colOnChosen: cameraCard.colOnStrong
+                    onClicked: {
+                        HyprlandGui.openTab("shortcuts");
+                        GlobalStates.openSettingsPage("hyprland");
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Open Hyprland Shortcuts to enable or edit the Camera keybind.")
                     }
                 }
             }

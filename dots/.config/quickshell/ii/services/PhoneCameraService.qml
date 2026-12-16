@@ -546,6 +546,7 @@ Singleton {
     IpcHandler {
         target: "phoneCamera"
         function status(): string {
+            const st = IiCameraService.phoneStatus || ({})
             return JSON.stringify({
                 backend: root.backend,
                 available: root.available,
@@ -554,11 +555,22 @@ Singleton {
                 videoDevice: root.videoDevice,
                 activeIp: root.activeIp,
                 activePort: root.activePort,
-                lastError: root.lastError
+                lastError: root.lastError,
+                lens: root.backend === "ii" ? String(st.lens ?? "") : "",
+                lenses: (root.backend === "ii" && Array.isArray(st.lenses)) ? st.lenses.map(l => String(l)) : [],
+                quality: root.backend === "ii" ? String(st.quality ?? "") : ""
             })
         }
         function toggle(): void { root.toggleCamera() }
         function flip(): void { root.flipCamera() }
+        function setLens(lens: string): void {
+            if (root.backend === "ii" && lens && lens.length > 0)
+                IiCameraService.set({ lens: lens })
+        }
+        function setQuality(quality: string): void {
+            if (root.backend === "ii" && (quality === "720p" || quality === "1080p"))
+                IiCameraService.set({ quality: quality })
+        }
     }
 
     // ─── Public API ────────────────────────────────────────

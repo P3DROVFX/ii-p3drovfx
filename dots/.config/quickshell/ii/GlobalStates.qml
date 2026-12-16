@@ -354,6 +354,21 @@ Singleton {
         ]);
     }
 
+    /// Standalone Camera app (apps/camera.qml). Runs in its own qs -p process so
+    /// QtMultimedia's FFmpeg backend and capture buffers never cost memory in the shell.
+    function openCameraApp(): void {
+        if (!(Config.options?.cameraApp?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/camera.qml");
+        const floating = Config.options?.cameraApp?.openFloating ?? true;
+        const launchScript = floating
+            ? "hyprctl dispatch exec \"[float; center] qs -p $ENTRY\" 2>/dev/null | grep -qi '^ok' || setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null"
+            : "setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
+        Quickshell.execDetached(["bash", "-c",
+            "ENTRY=\"$1\"; qs -p \"$ENTRY\" ipc call camera open >/dev/null 2>&1 || { " + launchScript + "; }",
+            "--", entry]);
+    }
+
     /// Standalone File Manager app (apps/filemanager.qml). Runs in its own qs -p process so closing
     /// it returns 100% of its memory to the OS; allows multiple simultaneous windows and respects
     /// `fileManagerApp.openFloating` from Settings -> Apps & overlays.
@@ -3070,6 +3085,24 @@ Singleton {
         name: "galleryOpen"
         description: "Opens the standalone Gallery app"
         onPressed: root.openGalleryApp("")
+    }
+
+    IpcHandler {
+        target: "camera"
+
+        function open(): void {
+            root.openCameraApp();
+        }
+
+        function quit(): void {
+            Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/camera.qml"), "ipc", "call", "camera", "quit"]);
+        }
+    }
+
+    GlobalShortcut {
+        name: "cameraOpen"
+        description: "Opens the standalone Camera app"
+        onPressed: root.openCameraApp()
     }
 
     IpcHandler {
