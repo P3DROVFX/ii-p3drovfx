@@ -1634,39 +1634,6 @@ FocusScope {
                 }
             }
 
-            // Type-ahead floating mini pill (Phase 15 — clears after 1.2s)
-            Rectangle {
-                visible: root.typeAheadQuery.length > 0
-                anchors.left: parent.left
-                anchors.bottom: parent.bottom
-                anchors.leftMargin: 20
-                anchors.bottomMargin: 20
-                z: 40
-                implicitHeight: 34
-                implicitWidth: taRow.implicitWidth + 24
-                radius: 17
-                color: FileManagerStyle.colInverseSurface
-
-                Row {
-                    id: taRow
-                    anchors.centerIn: parent
-                    spacing: 6
-                    MaterialSymbol {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "keyboard"
-                        iconSize: 15
-                        color: FileManagerStyle.colInverseOnSurface
-                    }
-                    StyledText {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: root.typeAheadQuery
-                        font.pixelSize: 12
-                        font.weight: Font.Bold
-                        color: FileManagerStyle.colInverseOnSurface
-                    }
-                }
-            }
-
             // ── GRID VIEW (Virtualized; interactive:false disables drag-flick so marquee works everywhere) ─
             GridView {
                 id: fileGrid
@@ -2308,6 +2275,45 @@ FocusScope {
             onRestoreRequested: root.restoreSelectedTrash(root.selectedItemObjects())
             onDeleteForeverRequested: root.deleteSelectedTrash(root.selectedItemObjects())
             onClearRequested: root.store.setSel([], "", root.paneIndex)
+        }
+    }
+
+    // ── Type-ahead mini pill (clears after 1.2s) ───────────────────────
+    // Root-level so it can sit over the status pill: inside the content area its z could
+    // not lift it above it. A match selects an item, which hides the status pill, so the
+    // corner is then free unless a narrow pane's centred SelectionBar reaches it.
+    Rectangle {
+        id: typeAheadPill
+        visible: root.typeAheadQuery.length > 0
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        anchors.leftMargin: 16
+        anchors.bottomMargin: 16 + (statusPill.visible ? statusPill.height + 8
+            : (selBarLoader.active && selBarLoader.x < typeAheadPill.x + typeAheadPill.width + 8)
+                ? selBarLoader.height + 8 : 0)
+        z: 30
+        implicitHeight: 34
+        implicitWidth: taRow.implicitWidth + 24
+        radius: 17
+        color: FileManagerStyle.colInverseSurface
+
+        Row {
+            id: taRow
+            anchors.centerIn: parent
+            spacing: 6
+            MaterialSymbol {
+                anchors.verticalCenter: parent.verticalCenter
+                text: "keyboard"
+                iconSize: 15
+                color: FileManagerStyle.colInverseOnSurface
+            }
+            StyledText {
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.typeAheadQuery
+                font.pixelSize: 12
+                font.weight: Font.Bold
+                color: FileManagerStyle.colInverseOnSurface
+            }
         }
     }
 
