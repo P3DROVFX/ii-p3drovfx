@@ -11,10 +11,128 @@ import pty
 import select
 import subprocess
 import time
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 
 SUPPORTED_SCHEMES = ("smb://", "sftp://", "ftp://", "ftps://", "ftpis://")
+
+GVFS_MOUNT_FILES = {
+    "smb": ("smb.mount",),
+    "sftp": ("sftp.mount",),
+    "ftp": ("ftp.mount",),
+    "ftps": ("ftps.mount", "ftpis.mount"),
+    "ftpis": ("ftpis.mount", "ftps.mount"),
+}
+
+
+def _gvfs_mount_dirs() -> list[str]:
+    dirs: list[str] = []
+    xdg_data = os.environ.get("XDG_DATA_DIRS", "")
+    candidates = [os.path.join(d, "gvfs", "mounts") for d in xdg_data.split(":") if d]
+    candidates.extend(["/usr/share/gvfs/mounts", "/usr/local/share/gvfs/mounts"])
+    seen: set[str] = set()
+    for path in candidates:
+        norm = os.path.normpath(path)
+        if norm not in seen and os.path.isdir(norm):
+            seen.add(norm)
+            dirs.append(norm)
+    return dirs
+
+
+def _has_gvfs_backend(scheme: str) -> bool | None:
+    """Return True/False if GVFS mounts dir is present, or None if unknown."""
+    expected = GVFS_MOUNT_FILES.get(scheme.lower())
+    if not expected:
+        return None
+    dirs = _gvfs_mount_dirs()
+    if not dirs:
+        return None
+    for d in dirs:
+        for fn in expected:
+            if os.path.isfile(os.path.join(d, fn)):
+                return True
+    return False
+
+
+def _missing_backend_message(scheme: str) -> str:
+    s = scheme.lower()
+    if s == "smb":
+        return (
+            "GVFS Samba backend (gvfs-smb) is not installed. "
+            "Install gvfs-smb (Arch/Fedora) or gvfs-backends (Debian/Ubuntu) and retry."
+        )
+    if s == "sftp":
+        return (
+            "GVFS SFTP backend is not installed. "
+            "Install gvfs (Arch/Fedora) or gvfs-backends (Debian/Ubuntu) and retry."
+        )
+    return (
+        f"GVFS {s.upper()} backend is not installed. "
+        "Install gvfs (Arch/Fedora) or gvfs-backends (Debian/Ubuntu) and retry."
+    )
+
+
+def _parse_smb_uri(uri: str) -> tuple[str, str, str]:
+    """Return (host, share, subpath) for an smb:// URI."""
+    rest = uri.split("://", 1)[1] if "://" in uri else uri
+    authority, _sep, tail = rest.partition("/")
+    hostport = authority.split("@")[-1]
+    if hostport.startswith("[") and "]" in hostport:
+        host = hostport[1:hostport.index("]")]
+    else:
+        host = hostport.split(":")[0]
+    parts = [p for p in tail.split("/") if p]
+    share = unquote(parts[0]) if parts else ""
+    subpath = "/".join(unquote(p) for p in parts[1:]) if len(parts) > 1 else ""
+    return host.strip(), share.strip(), subpath
+
+
+def _list_smb_shares(host: str, username: str, domain: str, password: str, anonymous: bool) -> list[str]:
+    """Best-effort discovery of non-hidden SMB shares on host."""
+    if not host:
+        return []
+    shares: list[str] = []
+    seen: set[str] = set()
+
+    def _add(name: str) -> None:
+        clean = name.strip().strip("/")
+        if not clean or clean.endswith("$"):
+            return
+        key = clean.lower()
+        if key not in seen:
+            seen.add(key)
+            shares.append(clean)
+
+    # 1. Prefer smbclient -g -L //host when available (supports explicit credentials without PTY).
+    try:
+        cmd = ["smbclient", "-g", "-L", f"//{host}"]
+        if anonymous or not username:
+            cmd.append("-N")
+        else:
+            cred = f"{username}%{password}" if password else username
+            cmd.extend(["-U", cred])
+            if domain:
+                cmd.extend(["-W", domain])
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+        for line in (res.stdout or "").splitlines():
+            parts = line.split("|")
+            if len(parts) >= 2 and parts[0].strip().lower() == "disk":
+                _add(parts[1])
+        if shares:
+            return shares
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        pass
+
+    # 2. Fallback: gio list smb://host/ (works when gvfsd-smb-browse can browse anonymously or cached).
+    try:
+        res = subprocess.run(["gio", "list", f"smb://{host}/"], capture_output=True, text=True, timeout=5)
+        if res.returncode == 0:
+            for line in (res.stdout or "").splitlines():
+                _add(line)
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        pass
+
+    return shares
 
 
 def _inject_username(uri: str, username: str, anonymous: bool) -> str:
@@ -59,12 +177,24 @@ def find_gvfs_mount(uri: str) -> str:
     hostport = authority.split("@")[-1]
     host = hostport.split(":")[0].lower()
     port = hostport.split(":")[1] if ":" in hostport else ""
+    smb_share = ""
+    smb_subpath = ""
+    if scheme == "smb":
+        _h, raw_share, smb_subpath = _parse_smb_uri(uri)
+        smb_share = raw_share.lower()
     fallback = ""
     for name in os.listdir(gvfs_dir):
         low = name.lower()
         matched = False
-        if scheme == "smb" and low.startswith("smb-share:") and host and host in low:
-            matched = True
+        if scheme == "smb" and low.startswith("smb-share:") and host:
+            meta = low.split(":", 1)[1]
+            tokens = dict(
+                item.split("=", 1) for item in meta.split(",") if "=" in item
+            )
+            srv = unquote(tokens.get("server", "")).lower()
+            shr = unquote(tokens.get("share", "")).lower()
+            if (srv == host or (not srv and host in low)) and (not smb_share or shr == smb_share):
+                matched = True
         elif scheme == "sftp" and low.startswith("sftp:") and host and host in low:
             matched = True
         elif scheme in ("ftp", "ftps", "ftpis") and host and host in low:
@@ -72,6 +202,10 @@ def find_gvfs_mount(uri: str) -> str:
                 matched = True
         if matched:
             candidate = os.path.join(gvfs_dir, name)
+            if scheme == "smb" and smb_subpath:
+                sub_candidate = os.path.join(candidate, smb_subpath)
+                if os.path.isdir(sub_candidate):
+                    candidate = sub_candidate
             if port and f"port={port}" in low:
                 return candidate
             if not fallback:
@@ -83,6 +217,23 @@ def mount_uri(uri: str, username: str, domain: str, password: str, anonymous: bo
     low_uri = uri.lower()
     if not any(low_uri.startswith(s) for s in SUPPORTED_SCHEMES):
         return {"ok": False, "error": "Only smb://, sftp://, ftp://, and ftps:// URIs are supported"}
+
+    scheme = low_uri.split("://", 1)[0]
+    if _has_gvfs_backend(scheme) is False:
+        return {"ok": False, "error": _missing_backend_message(scheme)}
+
+    if scheme == "smb":
+        host, share, _subpath = _parse_smb_uri(uri)
+        if not host:
+            return {"ok": False, "error": "Enter a Samba server address (e.g. smb://192.168.1.10/share)."}
+        if not share:
+            shares = _list_smb_shares(host, username, domain, password, anonymous)
+            msg = (
+                f"Select a share on {host} below or include /sharename in the address."
+                if shares
+                else f"Samba requires a share name (e.g. smb://{host}/share)."
+            )
+            return {"ok": False, "needsShare": True, "shares": shares, "error": msg}
 
     target_uri = _inject_username(uri, username, anonymous)
 
@@ -171,6 +322,14 @@ def mount_uri(uri: str, username: str, domain: str, password: str, anonymous: bo
     if rc == 0 or mnt:
         return {"ok": True, "mount": mnt, "uri": uri}
     err = all_out.strip().splitlines()[-1] if all_out.strip() else f"gio mount failed (code {rc})"
+    err_low = err.lower()
+    if (
+        "location is not mountable" in err_low
+        or "doesn't implement mount" in err_low
+        or "doesn\u2019t implement mount" in err_low
+        or "operation not supported" in err_low
+    ) and _has_gvfs_backend(scheme) is not True:
+        err = _missing_backend_message(scheme)
     return {"ok": False, "error": err}
 
 

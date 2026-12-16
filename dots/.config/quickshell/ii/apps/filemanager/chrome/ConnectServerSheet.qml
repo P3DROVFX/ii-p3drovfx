@@ -42,6 +42,7 @@ M3ESideSheetSlot {
             property bool pinToSidebar: false
             property bool connecting: false
             property string errorText: ""
+            property var discoveredShares: []
 
             radius: 28
             color: FileManagerStyle.colSurfaceLow
@@ -74,6 +75,11 @@ M3ESideSheetSlot {
                 let raw = uriField.text.trim();
                 if (!raw)
                     return "";
+                if (panel.protocol === "smb") {
+                    raw = raw.replace(/\\/g, "/");
+                    if (raw.startsWith("//"))
+                        raw = "smb:" + raw;
+                }
                 if (!panel.detectProtocol(raw)) {
                     let prefix = "smb://";
                     if (panel.protocol === "sftp")
@@ -103,10 +109,12 @@ M3ESideSheetSlot {
                 const anon = overrideAnon !== undefined ? Boolean(overrideAnon) : (supportsAnon && !overrideUri && panel.anonymous);
 
                 panel.errorText = "";
+                panel.discoveredShares = [];
                 panel.connecting = true;
                 FileManagerService.mountNetwork(uri, user, dom, pass, anon, res => {
                     panel.connecting = false;
                     if (res && res.ok) {
+                        panel.discoveredShares = [];
                         if (panel.rememberServer || panel.pinToSidebar || overrideUri) {
                             const cleanLabel = uri.replace(/^(smb|sftp|ftps|ftpis|ftp):\/\//i, "");
                             const pinned = overridePinned !== undefined ? Boolean(overridePinned) : Boolean(panel.pinToSidebar);
@@ -118,6 +126,7 @@ M3ESideSheetSlot {
                         }
                         root.store.showToast(Translation.tr("Connected to %1").arg(uri), panel.protocolIcon(proto), "", null);
                     } else {
+                        panel.discoveredShares = Array.isArray(res?.shares) ? res.shares : [];
                         panel.errorText = String(res?.error ?? Translation.tr("Connection failed"));
                     }
                 });
@@ -197,6 +206,7 @@ M3ESideSheetSlot {
                         onClicked: {
                             panel.protocol = "smb";
                             panel.errorText = "";
+                            panel.discoveredShares = [];
                         }
                     }
 
@@ -207,6 +217,7 @@ M3ESideSheetSlot {
                         onClicked: {
                             panel.protocol = "sftp";
                             panel.errorText = "";
+                            panel.discoveredShares = [];
                         }
                     }
 
@@ -217,6 +228,7 @@ M3ESideSheetSlot {
                         onClicked: {
                             panel.protocol = "ftp";
                             panel.errorText = "";
+                            panel.discoveredShares = [];
                         }
                     }
 
@@ -227,6 +239,7 @@ M3ESideSheetSlot {
                         onClicked: {
                             panel.protocol = "rclone";
                             panel.errorText = "";
+                            panel.discoveredShares = [];
                             FileManagerService.loadRcloneRemotes(null);
                         }
                     }
@@ -446,6 +459,40 @@ M3ESideSheetSlot {
                             panel.pinToSidebar = !panel.pinToSidebar;
                             if (panel.pinToSidebar)
                                 panel.rememberServer = true;
+                        }
+                    }
+                }
+
+                // Discovered SMB shares picker (when user entered bare host/IP)
+                ColumnLayout {
+                    visible: panel.protocol === "smb" && (panel.discoveredShares ?? []).length > 0
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    StyledText {
+                        text: Translation.tr("Available shares")
+                        font.pixelSize: 12
+                        font.weight: Font.Bold
+                        color: FileManagerStyle.colSubtext
+                    }
+
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        Repeater {
+                            model: panel.discoveredShares ?? []
+                            delegate: M3EChip {
+                                required property var modelData
+                                label: String(modelData)
+                                symbol: "folder_shared"
+                                selected: false
+                                onClicked: {
+                                    const base = panel.normalizedUri().replace(/\/+$/, "");
+                                    uriField.text = base + "/" + String(modelData);
+                                    panel.connectNow();
+                                }
+                            }
                         }
                     }
                 }
