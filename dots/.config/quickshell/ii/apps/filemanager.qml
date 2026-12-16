@@ -786,7 +786,7 @@ ApplicationWindow {
                 }
             }
 
-            M3EGroupedMenu {
+            FileManagerMenuHost {
                 id: contextMenu
             }
 

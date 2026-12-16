@@ -62,10 +62,16 @@ and editing it never hot-reloads the shell.
 | `modules/common/Directories.qml` | `Directories` | Same paths and names. Drops the startup `mkdir`s and the `rm -rf` the real one runs on shell caches (cover art, cliphist, previews). Adds `appsState`. |
 | `modules/common/PanelFamily.qml` | `PanelFamily` | `isTablet`/`touchFirst` pinned to `false`: apps are desktop windows. |
 | `GlobalStates.qml` | `GlobalStates` | Every member the shared widgets read, inert. The real one binds to Notifications and HyprlandData, and `StyledToolTip` (inside every `RippleButton`) reads it, so without this any button boots KdeConnect, IiLink and the notification server. |
-| `services/Translation.qml` | `Translation` | Same `tr()` over the same `translations/*.json`, minus the language scanner processes. `en_US` reads nothing. It is the only service apps get. |
+| `services/Translation.qml` | `Translation` | Same `tr()` over the same `translations/*.json`, minus the language scanner processes. `en_US` reads nothing. |
 
 Everything else is a symlink back to the shell: `modules/common/{widgets,functions,animations,models}`,
 `assets`, `translations` and `scripts` (the last three for `Quickshell.shellPath()`).
+
+The Files app's right-click menus use the shell's menu registry, so these are symlinks too:
+`services/ContextMenus.qml` (reads the `contextMenu` section; the Hyprland workspace hook that
+closes menus lives in the shell's `shell.qml`, not in the service), `modules/ii/contextMenu`,
+and `modules/ii/editMode/{EditPanelRow,EditDragArea}.qml` (the row and the one sibling type it
+needs, not the whole Edit Mode folder).
 
 ### Theme and config flow
 

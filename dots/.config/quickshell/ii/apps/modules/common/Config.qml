@@ -28,7 +28,8 @@ Singleton {
         "iiTools.calendar", // read-only: which phone calendars show, colors, write access
         "iiTools.vitals", "vitals",
         "clockApp", "notes", "policies.ai", "tablet.liveDraw", "weather.useUSCS",
-        "bar.sizes", "bar.verbose", "bar.tooltips", "dock.height", "search.appearance", "background.widgets.gridStep"
+        "bar.sizes", "bar.verbose", "bar.tooltips", "dock.height", "search.appearance", "background.widgets.gridStep",
+        "contextMenu" // read-only: the Files app's right-click menus follow the shell's style and arrangement
     ]
 
     // Forward a config mutation to the running shell (which owns config.json) and

@@ -1002,10 +1002,10 @@ FocusScope {
 
         if (root.isTrash) {
             const objs = root.selectedItemObjects();
-            root.menuHost.openAtPoint(pt.x, pt.y, [
-                [{ icon: "restore_from_trash", label: many ? Translation.tr("Restore %1 items").arg(objs.length) : Translation.tr("Restore"), onClick: () => root.restoreSelectedTrash(objs) }],
-                [{ icon: "delete_forever", label: Translation.tr("Delete permanently"), danger: true, onClick: () => root.deleteSelectedTrash(objs) }]
-            ], { width: 240 });
+            root.menuHost.openContext("fileManagerItem", pt.x, pt.y, [
+                { id: "restore", icon: "restore_from_trash", label: many ? Translation.tr("Restore %1 items").arg(objs.length) : Translation.tr("Restore"), onClick: () => root.restoreSelectedTrash(objs) },
+                { id: "deleteForever", icon: "delete_forever", label: Translation.tr("Delete permanently"), danger: true, onClick: () => root.deleteSelectedTrash(objs) }
+            ], { width: 240, target: ids.join("\n") });
             return;
         }
 
@@ -1022,27 +1022,27 @@ FocusScope {
             || lowerName.endsWith(".gz") || lowerName.endsWith(".bz2") || lowerName.endsWith(".xz")
             || lowerName.endsWith(".zst") || lowerName.endsWith(".lz4")
         );
-        const g1 = [{ icon: "open_in_new", label: Translation.tr("Open"), shortcut: "Enter", onClick: () => root.openItem(item) }];
+        const g1 = [{ id: "open", icon: "open_in_new", label: Translation.tr("Open"), shortcut: "Enter", onClick: () => root.openItem(item) }];
         if (!isDir) {
-            g1.push({ icon: "apps", label: Translation.tr("Open with…"), onClick: () => root.store.openOpenWith(item, ids) });
+            g1.push({ id: "openWith", icon: "apps", label: Translation.tr("Open with…"), onClick: () => root.store.openOpenWith(item, ids) });
         }
         if (isDir) {
-            g1.push({ icon: "tab", label: Translation.tr("Open in new tab"), onClick: () => root.store.newTab(item.path) });
+            g1.push({ id: "newTab", icon: "tab", label: Translation.tr("Open in new tab"), onClick: () => root.store.newTab(item.path) });
             if (root.split && root.otherIndex >= 0)
-                g1.push({ icon: "view_column_2", label: Translation.tr("Open in other pane"), onClick: () => root.store.navigate(item.path, root.otherIndex) });
-            g1.push({ icon: "terminal", label: Translation.tr("Open in terminal"), onClick: () => FileManagerService.openInTerminal(item.path) });
+                g1.push({ id: "otherPane", icon: "view_column_2", label: Translation.tr("Open in other pane"), onClick: () => root.store.navigate(item.path, root.otherIndex) });
+            g1.push({ id: "terminal", icon: "terminal", label: Translation.tr("Open in terminal"), onClick: () => FileManagerService.openInTerminal(item.path) });
         }
 
         const g2 = [
-            { icon: "content_cut", label: Translation.tr("Cut"), shortcut: "Ctrl+X", disabled: !root.canWrite, onClick: () => root.store.setClip(ids, "cut") },
-            { icon: "content_copy", label: Translation.tr("Copy"), shortcut: "Ctrl+C", onClick: () => root.store.setClip(ids, "copy") },
-            { icon: "file_copy", label: Translation.tr("Duplicate"), shortcut: "Ctrl+D", disabled: !root.canWrite, onClick: () => root.duplicateSelection(ids) }
+            { id: "cut", icon: "content_cut", label: Translation.tr("Cut"), shortcut: "Ctrl+X", disabled: !root.canWrite, onClick: () => root.store.setClip(ids, "cut") },
+            { id: "copy", icon: "content_copy", label: Translation.tr("Copy"), shortcut: "Ctrl+C", onClick: () => root.store.setClip(ids, "copy") },
+            { id: "duplicate", icon: "file_copy", label: Translation.tr("Duplicate"), shortcut: "Ctrl+D", disabled: !root.canWrite, onClick: () => root.duplicateSelection(ids) }
         ];
         if (isDir && root.store?.clip && root.store.clip.paths && root.store.clip.paths.length > 0)
-            g2.push({ icon: "content_paste", label: Translation.tr("Paste inside"), onClick: () => root.pasteHere(item.path) });
-        g2.push({ icon: "drive_file_rename_outline", label: Translation.tr("Rename"), shortcut: "F2 · Ctrl+R", disabled: many || !root.canWrite, onClick: () => root.store.setPane({ renaming: item.path }, root.paneIndex) });
+            g2.push({ id: "pasteInside", icon: "content_paste", label: Translation.tr("Paste inside"), onClick: () => root.pasteHere(item.path) });
+        g2.push({ id: "rename", icon: "drive_file_rename_outline", label: Translation.tr("Rename"), shortcut: "F2 · Ctrl+R", disabled: many || !root.canWrite, onClick: () => root.store.setPane({ renaming: item.path }, root.paneIndex) });
         if (!many && root.canWrite) {
-            g2.push({ icon: "link", label: Translation.tr("Create symlink"), onClick: () => {
+            g2.push({ id: "symlink", icon: "link", label: Translation.tr("Create symlink"), onClick: () => {
                 FileManagerService.createSymlink(item.path, res => {
                     if (res && res.ok) {
                         FileManagerService.directoryMutated(root.loc);
@@ -1054,12 +1054,12 @@ FocusScope {
             } });
         }
         if (isArchive && !many && root.canWrite) {
-            g2.push({ icon: "folder_zip", label: Translation.tr("Extract here"), onClick: () => {
+            g2.push({ id: "extract", icon: "folder_zip", label: Translation.tr("Extract here"), onClick: () => {
                 TransferService.enqueueExtract(item.path, root.loc);
             } });
         }
         if (!isDir && !many && String(item.path ?? "").toLowerCase().endsWith(".iso")) {
-            g2.push({ icon: "album", label: Translation.tr("Mount ISO image"), onClick: () => {
+            g2.push({ id: "mountIso", icon: "album", label: Translation.tr("Mount ISO image"), onClick: () => {
                 FileManagerService.mountIso(item.path, res => {
                     if (res && res.ok) {
                         root.store.showToast(res.mount ? `${Translation.tr("Mounted")} → ${res.mount}` : Translation.tr("ISO attached"), "album", "", null);
@@ -1072,29 +1072,30 @@ FocusScope {
             } });
         }
         if (root.canWrite) {
-            g2.push({ icon: "archive", label: Translation.tr("Compress to .zip"), onClick: () => {
+            g2.push({ id: "zip", icon: "archive", label: Translation.tr("Compress to .zip"), onClick: () => {
                 const archName = many ? "archive.zip" : (String(item.name ?? "archive") + ".zip");
                 const destArchive = root.loc.endsWith("/") ? (root.loc + archName) : (root.loc + "/" + archName);
                 TransferService.enqueueCompress(ids, destArchive);
             } });
-            g2.push({ icon: "inventory_2", label: Translation.tr("Compress to .tar.gz"), onClick: () => {
+            g2.push({ id: "tarGz", icon: "inventory_2", label: Translation.tr("Compress to .tar.gz"), onClick: () => {
                 const archName = many ? "archive.tar.gz" : (String(item.name ?? "archive") + ".tar.gz");
                 const destArchive = root.loc.endsWith("/") ? (root.loc + archName) : (root.loc + "/" + archName);
                 TransferService.enqueueCompress(ids, destArchive);
             } });
         }
         if (many && root.canWrite) {
-            g2.push({ icon: "drive_file_rename_outline", label: Translation.tr("Batch rename…"), shortcut: "F2", onClick: () => {
+            g2.push({ id: "batchRename", icon: "drive_file_rename_outline", label: Translation.tr("Batch rename…"), shortcut: "F2", onClick: () => {
                 root.store.openBatchRename(root.selectedItemObjects());
             } });
         }
 
         const g3 = [
-            { icon: "star", label: root.store.isStarred(item.path) ? Translation.tr("Remove from starred") : Translation.tr("Add to starred"), onClick: () => root.store.toggleStar(ids) }
+            { id: "star", icon: "star", label: root.store.isStarred(item.path) ? Translation.tr("Remove from starred") : Translation.tr("Add to starred"), onClick: () => root.store.toggleStar(ids) }
         ];
         if (isDir && !many) {
             const isPinned = root.store.isPinnedFolder(item.path);
             g3.push({
+                id: "pin",
                 icon: isPinned ? "keep_off" : "push_pin",
                 label: isPinned ? Translation.tr("Unpin from sidebar") : Translation.tr("Pin to sidebar"),
                 onClick: () => {
@@ -1115,6 +1116,7 @@ FocusScope {
             const files = (ids.length > 1 ? root.selectedItemObjects() : [item])
                 .filter(o => !(o.isDir || o.kind === "folder")).map(o => String(o.path));
             g3.push({
+                id: "phone",
                 icon: "mobile_share",
                 label: method === "localsend" ? Translation.tr("Send with LocalSend")
                     : device.length > 0 ? Translation.tr("Send to %1").arg(device)
@@ -1132,41 +1134,37 @@ FocusScope {
             });
         }
         FileManagerService.refreshPhoneShare();
-        g3.push({ icon: "content_paste_go", label: Translation.tr("Copy path"), onClick: () => {
+        g3.push({ id: "copyPath", icon: "content_paste_go", label: Translation.tr("Copy path"), onClick: () => {
             Quickshell.clipboardText = ids.join("\n");
             root.store.showToast(Translation.tr("Copied path"), "content_copy", "", null);
         } });
-        g3.push({ icon: "info", label: Translation.tr("Properties"), shortcut: "Alt+Enter", onClick: () => root.store.setDetails("pinned") });
+        g3.push({ id: "properties", icon: "info", label: Translation.tr("Properties"), shortcut: "Alt+Enter", onClick: () => root.store.setDetails("pinned") });
 
         const g4 = [
-            { icon: "delete", label: Translation.tr("Move to trash"), shortcut: "Del", danger: true, disabled: !root.canWrite, onClick: () => root.trashSelection(ids) }
+            { id: "remove", icon: "delete", label: Translation.tr("Move to trash"), shortcut: "Del", danger: true, disabled: !root.canWrite, onClick: () => root.trashSelection(ids) }
         ];
-        root.menuHost.openAtPoint(pt.x, pt.y, [g1, g2, g3, g4], { width: 256 });
+        root.menuHost.openContext("fileManagerItem", pt.x, pt.y, g1.concat(g2, g3, g4), { width: 256, target: ids.join("\n") });
     }
 
     function openBgContextMenu(gx: real, gy: real): void {
         const pt = root.menuHost.mapFromGlobal(gx, gy);
         if (root.isTrash) {
-            root.menuHost.openAtPoint(pt.x, pt.y, [
-                [{ icon: "select_all", label: Translation.tr("Select all"), shortcut: "Ctrl+A", onClick: () => root.selectAll() }],
-                [{ icon: "delete_forever", label: Translation.tr("Empty trash"), danger: true, onClick: () => root.emptyTrashNow() }]
-            ], { width: 230 });
+            root.menuHost.openContext("fileManagerFolder", pt.x, pt.y, [
+                { id: "selectAll", icon: "select_all", label: Translation.tr("Select all"), shortcut: "Ctrl+A", onClick: () => root.selectAll() },
+                { id: "empty", icon: "delete_forever", label: Translation.tr("Empty trash"), danger: true, onClick: () => root.emptyTrashNow() }
+            ], { width: 230, target: root.loc });
             return;
         }
         const hasClip = !!(root.store?.clip && root.store.clip.paths && root.store.clip.paths.length > 0);
         const clipCount = hasClip ? root.store.clip.paths.length : 0;
-        root.menuHost.openAtPoint(pt.x, pt.y, [
-            [
-                { icon: "create_new_folder", label: Translation.tr("New folder"), disabled: !root.canWrite, onClick: () => root.createNewFolder() },
-                { icon: "note_add", label: Translation.tr("New document"), disabled: !root.canWrite, onClick: () => root.createNewFile("New document.txt") }
-            ],
-            [
-                { icon: "content_paste", label: hasClip ? Translation.tr("Paste %1 %2").arg(clipCount).arg(clipCount === 1 ? Translation.tr("item") : Translation.tr("items")) : Translation.tr("Paste"), shortcut: "Ctrl+V", disabled: !hasClip || !root.canWrite, onClick: () => root.pasteHere("") },
-                { icon: "select_all", label: Translation.tr("Select all"), shortcut: "Ctrl+A", onClick: () => root.selectAll() },
-                { icon: root.viewMode === "grid" ? "view_list" : "grid_view", label: root.viewMode === "grid" ? Translation.tr("View as list") : Translation.tr("View as grid"), onClick: () => root.store.setPane({ view: root.viewMode === "grid" ? "list" : "grid" }, root.paneIndex) },
-                { icon: "terminal", label: Translation.tr("Open in terminal"), onClick: () => FileManagerService.openInTerminal(root.canWrite ? root.loc : root.store.homePath) }
-            ]
-        ], { width: 240 });
+        root.menuHost.openContext("fileManagerFolder", pt.x, pt.y, [
+            { id: "newFolder", icon: "create_new_folder", label: Translation.tr("New folder"), disabled: !root.canWrite, onClick: () => root.createNewFolder() },
+            { id: "newDocument", icon: "note_add", label: Translation.tr("New document"), disabled: !root.canWrite, onClick: () => root.createNewFile("New document.txt") },
+            { id: "paste", icon: "content_paste", label: hasClip ? Translation.tr("Paste %1 %2").arg(clipCount).arg(clipCount === 1 ? Translation.tr("item") : Translation.tr("items")) : Translation.tr("Paste"), shortcut: "Ctrl+V", disabled: !hasClip || !root.canWrite, onClick: () => root.pasteHere("") },
+            { id: "selectAll", icon: "select_all", label: Translation.tr("Select all"), shortcut: "Ctrl+A", onClick: () => root.selectAll() },
+            { id: "view", icon: root.viewMode === "grid" ? "view_list" : "grid_view", label: root.viewMode === "grid" ? Translation.tr("View as list") : Translation.tr("View as grid"), onClick: () => root.store.setPane({ view: root.viewMode === "grid" ? "list" : "grid" }, root.paneIndex) },
+            { id: "terminal", icon: "terminal", label: Translation.tr("Open in terminal"), onClick: () => FileManagerService.openInTerminal(root.canWrite ? root.loc : root.store.homePath) }
+        ], { width: 240, target: root.loc });
     }
 
     function _moveSelectionToIndex(nextIdx: int, extendRange: bool): void {

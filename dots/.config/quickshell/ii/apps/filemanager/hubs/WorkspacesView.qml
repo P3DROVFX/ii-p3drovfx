@@ -141,19 +141,20 @@ Item {
         if (!root.menuHost || !anchorItem || !ws || !card)
             return;
         const gDue = [
-            { icon: "today", label: Translation.tr("Due today"), onClick: () => root.store.patchWsCard(ws.id, card.id, { due: root._fmtDueOffset(0) }) },
-            { icon: "event", label: Translation.tr("Due tomorrow"), onClick: () => root.store.patchWsCard(ws.id, card.id, { due: root._fmtDueOffset(1) }) },
-            { icon: "date_range", label: Translation.tr("Due in 3 days"), onClick: () => root.store.patchWsCard(ws.id, card.id, { due: root._fmtDueOffset(3) }) },
-            { icon: "calendar_month", label: Translation.tr("Due in 7 days"), onClick: () => root.store.patchWsCard(ws.id, card.id, { due: root._fmtDueOffset(7) }) }
+            { id: "dueToday", icon: "today", label: Translation.tr("Due today"), onClick: () => root.store.patchWsCard(ws.id, card.id, { due: root._fmtDueOffset(0) }) },
+            { id: "dueTomorrow", icon: "event", label: Translation.tr("Due tomorrow"), onClick: () => root.store.patchWsCard(ws.id, card.id, { due: root._fmtDueOffset(1) }) },
+            { id: "due3", icon: "date_range", label: Translation.tr("Due in 3 days"), onClick: () => root.store.patchWsCard(ws.id, card.id, { due: root._fmtDueOffset(3) }) },
+            { id: "due7", icon: "calendar_month", label: Translation.tr("Due in 7 days"), onClick: () => root.store.patchWsCard(ws.id, card.id, { due: root._fmtDueOffset(7) }) }
         ];
         if (card.due)
-            gDue.push({ icon: "event_busy", label: Translation.tr("Clear due date"), onClick: () => root.store.patchWsCard(ws.id, card.id, { due: "" }) });
+            gDue.push({ id: "clearDue", icon: "event_busy", label: Translation.tr("Clear due date"), onClick: () => root.store.patchWsCard(ws.id, card.id, { due: "" }) });
 
         const curFiles = Array.isArray(card.files) ? card.files : [];
         const wsItems = (ws.items ?? []).filter(p => curFiles.indexOf(String(p)) < 0).slice(0, 6);
         const gAttach = wsItems.map(p => {
             const obj = root.fileObjFromPath(String(p));
             return {
+                id: "attach:" + obj.path,
                 icon: obj.isDir ? "folder" : "attach_file",
                 label: Translation.tr("Attach %1").arg(obj.name),
                 onClick: () => root.store.attachFilesToWsCard(ws.id, card.id, [obj.path])
@@ -161,20 +162,17 @@ Item {
         });
 
         const gMove = (ws.columns ?? []).filter(c => c.id !== col.id).map(c => ({
+            id: "move:" + c.id,
             icon: "arrow_forward",
             label: Translation.tr("Move to %1").arg(c.title),
             onClick: () => root.store.moveWsCard(ws.id, card.id, c.id)
         }));
 
-        const gDel = [
-            { icon: "delete", label: Translation.tr("Delete task"), danger: true, onClick: () => root.store.deleteWsCard(ws.id, card.id) }
-        ];
-
-        const groups = [gDue];
-        if (gAttach.length > 0) groups.push(gAttach);
-        if (gMove.length > 0) groups.push(gMove);
-        groups.push(gDel);
-        root.menuHost.openAtItem(anchorItem, groups, 250, "right");
+        const entries = gDue.slice();
+        if (gAttach.length > 0) entries.push({ id: "attach", items: gAttach });
+        if (gMove.length > 0) entries.push({ id: "move", items: gMove });
+        entries.push({ id: "remove", icon: "delete", label: Translation.tr("Delete task"), danger: true, onClick: () => root.store.deleteWsCard(ws.id, card.id) });
+        root.menuHost.openContextAtItem("fileManagerTask", anchorItem, entries, { target: String(card.title ?? "") });
     }
 
     function openLinkedFileMenu(anchorItem: Item, ws, path: string): void {
@@ -182,26 +180,28 @@ Item {
             return;
         const obj = root.fileObjFromPath(path);
         const g1 = [
-            { icon: obj.isDir ? "folder_open" : "open_in_new", label: Translation.tr("Open"), onClick: () => root.openLinkedFile(path) },
-            { icon: "my_location", label: Translation.tr("Reveal in folder"), onClick: () => root.revealLinkedFile(path) },
-            { icon: "tab", label: Translation.tr("Open folder in new tab"), onClick: () => root.store.newTab(obj.isDir ? obj.path : obj.parent) }
+            { id: "open", icon: obj.isDir ? "folder_open" : "open_in_new", label: Translation.tr("Open"), onClick: () => root.openLinkedFile(path) },
+            { id: "reveal", icon: "my_location", label: Translation.tr("Reveal in folder"), onClick: () => root.revealLinkedFile(path) },
+            { id: "newTab", icon: "tab", label: Translation.tr("Open folder in new tab"), onClick: () => root.store.newTab(obj.isDir ? obj.path : obj.parent) }
         ];
         const firstCol = (ws.columns ?? [])[0];
         const g2 = [];
         if (firstCol) {
             g2.push({
+                id: "task",
                 icon: "add_task",
                 label: Translation.tr("Create task card with file"),
                 onClick: () => root.store.addWsCardWithFiles(ws.id, firstCol.id, obj.name, [obj.path])
             });
         }
         g2.push({
+            id: "remove",
             icon: "link_off",
             label: Translation.tr("Remove from workspace"),
             danger: true,
             onClick: () => root.store.removeFromWs(ws.id, path)
         });
-        root.menuHost.openAtItem(anchorItem, [g1, g2], 240, "right");
+        root.menuHost.openContextAtItem("fileManagerWorkspaceFile", anchorItem, g1.concat(g2), { target: path });
     }
 
     property string filesFilter: "all" // "all" | "folder" | "image" | "video" | "doc" | "code"

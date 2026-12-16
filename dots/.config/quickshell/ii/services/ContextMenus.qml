@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import qs
 import qs.modules.common
 
@@ -34,11 +33,11 @@ Singleton {
 
     // ── Dismissal ────────────────────────────────────────────────────────────
     // A menu is about what was under the pointer on THIS workspace. When the
-    // workspace changes (Super+number, a touchpad swipe, a special workspace)
-    // every open menu closes and lets go of its focus grab, instead of
-    // floating over windows it has nothing to do with. Menus whose state
-    // lives in GlobalStates are closed here; the rest listen for
-    // `dismissAllRequested`.
+    // workspace changes every open menu closes and lets go of its focus grab;
+    // shell.qml calls this on Hyprland's workspace events (it lives there so
+    // the standalone apps can load this service without a Hyprland
+    // connection). Menus whose state lives in GlobalStates are closed here;
+    // the rest listen for `dismissAllRequested`.
     signal dismissAllRequested()
     function dismissAll(): void {
         GlobalStates.closeDesktopMenu();
@@ -47,24 +46,6 @@ Singleton {
         if (GlobalStates.editBarMenuOpen)
             GlobalStates.closeEditBarMenu();
         root.dismissAllRequested();
-    }
-    Connections {
-        target: Hyprland
-        function onRawEvent(event) {
-            if (event.name === "activespecialv2") {
-                root.dismissAll();
-                return;
-            }
-            if (event.name !== "workspacev2")
-                return;
-            // Focus moving to a monitor whose workspace is already on screen
-            // (the click that opened a menu there) is not a switch. Read before
-            // HyprlandData refreshes: its update is an async hyprctl call.
-            const id = parseInt(String(event.data).split(",")[0]);
-            const onScreen = (HyprlandData.monitors ?? []).some(m => m?.activeWorkspace?.id === id);
-            if (!onScreen)
-                root.dismissAll();
-        }
     }
 
     // ── Metrics ──────────────────────────────────────────────────────────────
@@ -319,6 +300,112 @@ Singleton {
                 { "id": "pin", "symbol": "push_pin", "title": "Pin" },
                 { "id": "separator", "separator": true },
                 { "id": "appEntries", "symbol": "list", "title": "The app's own entries", "block": true }
+            ]
+        },
+        // The Files app (apps/filemanager): its menus open in its own window,
+        // through FileManagerMenuHost. Entries the place rules out (the Trash,
+        // a file vs a folder, a read-only folder) are simply not live there.
+        {
+            "id": "fileManagerItem",
+            "groups": true,
+            "name": "Files: file or folder",
+            "icon": "draft",
+            "description": "Right-click on a file or folder in the Files app",
+            "entries": [
+                { "id": "open", "symbol": "open_in_new", "title": "Open" },
+                { "id": "openWith", "symbol": "apps", "title": "Open with…" },
+                { "id": "restore", "symbol": "restore_from_trash", "title": "Restore" },
+                { "id": "newTab", "symbol": "tab", "title": "Open in new tab" },
+                { "id": "otherPane", "symbol": "view_column_2", "title": "Open in other pane" },
+                { "id": "terminal", "symbol": "terminal", "title": "Open in terminal" },
+                { "id": "separator", "separator": true },
+                { "id": "cut", "symbol": "content_cut", "title": "Cut", "bar": true },
+                { "id": "copy", "symbol": "content_copy", "title": "Copy", "bar": true },
+                { "id": "duplicate", "symbol": "file_copy", "title": "Duplicate" },
+                { "id": "pasteInside", "symbol": "content_paste", "title": "Paste inside", "bar": true },
+                { "id": "rename", "symbol": "drive_file_rename_outline", "title": "Rename", "bar": true },
+                { "id": "symlink", "symbol": "link", "title": "Create symlink" },
+                { "id": "extract", "symbol": "folder_zip", "title": "Extract here" },
+                { "id": "mountIso", "symbol": "album", "title": "Mount ISO image" },
+                { "id": "zip", "symbol": "archive", "title": "Compress to .zip" },
+                { "id": "tarGz", "symbol": "inventory_2", "title": "Compress to .tar.gz" },
+                { "id": "batchRename", "symbol": "drive_file_rename_outline", "title": "Batch rename…" },
+                { "id": "separator-2", "separator": true },
+                { "id": "star", "symbol": "star", "title": "Add to starred" },
+                { "id": "pin", "symbol": "push_pin", "title": "Pin to sidebar" },
+                { "id": "phone", "symbol": "mobile_share", "title": "Send to phone" },
+                { "id": "copyPath", "symbol": "content_paste_go", "title": "Copy path" },
+                { "id": "properties", "symbol": "info", "title": "Properties" },
+                { "id": "separator-3", "separator": true },
+                { "id": "remove", "symbol": "delete", "title": "Move to trash", "bar": true },
+                { "id": "deleteForever", "symbol": "delete_forever", "title": "Delete permanently" }
+            ]
+        },
+        {
+            "id": "fileManagerFolder",
+            "groups": true,
+            "name": "Files: folder background",
+            "icon": "folder_open",
+            "description": "Right-click on empty space in a folder of the Files app",
+            "entries": [
+                { "id": "newFolder", "symbol": "create_new_folder", "title": "New folder", "bar": true },
+                { "id": "newDocument", "symbol": "note_add", "title": "New document", "bar": true },
+                { "id": "separator", "separator": true },
+                { "id": "paste", "symbol": "content_paste", "title": "Paste", "bar": true },
+                { "id": "selectAll", "symbol": "select_all", "title": "Select all" },
+                { "id": "view", "symbol": "view_list", "title": "View as list / grid" },
+                { "id": "terminal", "symbol": "terminal", "title": "Open in terminal" },
+                { "id": "separator-2", "separator": true },
+                { "id": "empty", "symbol": "delete_forever", "title": "Empty trash" }
+            ]
+        },
+        {
+            "id": "fileManagerSidebar",
+            "groups": true,
+            "name": "Files: sidebar",
+            "icon": "side_navigation",
+            "description": "Right-click on a place in the Files app's sidebar",
+            "entries": [
+                { "id": "newTab", "symbol": "tab", "title": "Open in new tab" },
+                { "id": "unpin", "symbol": "keep_off", "title": "Unpin from sidebar" },
+                { "id": "hide", "symbol": "visibility_off", "title": "Hide from sidebar" },
+                { "id": "separator", "separator": true },
+                { "id": "customize", "symbol": "tune", "title": "Customize sidebar…" }
+            ]
+        },
+        {
+            "id": "fileManagerTask",
+            "groups": true,
+            "name": "Files: workspace task",
+            "icon": "task_alt",
+            "description": "The ⋮ menu on a task card in a Files workspace",
+            "entries": [
+                { "id": "dueToday", "symbol": "today", "title": "Due today" },
+                { "id": "dueTomorrow", "symbol": "event", "title": "Due tomorrow" },
+                { "id": "due3", "symbol": "date_range", "title": "Due in 3 days" },
+                { "id": "due7", "symbol": "calendar_month", "title": "Due in 7 days" },
+                { "id": "clearDue", "symbol": "event_busy", "title": "Clear due date" },
+                { "id": "separator", "separator": true },
+                { "id": "attach", "symbol": "attach_file", "title": "Attach a workspace file", "block": true },
+                { "id": "separator-2", "separator": true },
+                { "id": "move", "symbol": "arrow_forward", "title": "Move to another column", "block": true },
+                { "id": "separator-3", "separator": true },
+                { "id": "remove", "symbol": "delete", "title": "Delete task" }
+            ]
+        },
+        {
+            "id": "fileManagerWorkspaceFile",
+            "groups": true,
+            "name": "Files: workspace file",
+            "icon": "attach_file",
+            "description": "The ⋮ menu on a file linked to a Files workspace",
+            "entries": [
+                { "id": "open", "symbol": "open_in_new", "title": "Open" },
+                { "id": "reveal", "symbol": "my_location", "title": "Reveal in folder" },
+                { "id": "newTab", "symbol": "tab", "title": "Open folder in new tab" },
+                { "id": "separator", "separator": true },
+                { "id": "task", "symbol": "add_task", "title": "Create task card with file" },
+                { "id": "remove", "symbol": "link_off", "title": "Remove from workspace" }
             ]
         },
         {

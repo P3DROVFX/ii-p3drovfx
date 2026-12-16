@@ -1012,10 +1012,11 @@ Item {
     function openRowContextMenu(group, row, sourceItem: Item, localX: real, localY: real): void {
         if (!root.menuHost || !sourceItem || !row)
             return;
-        const g1 = [];
+        const entries = [];
         const loc = String(row.loc ?? "");
         if (loc.length > 0 && loc !== "trash" && !row.isConnectServer && !row.isSettings) {
-            g1.push({
+            entries.push({
+                id: "newTab",
                 icon: "tab",
                 label: Translation.tr("Open in new tab"),
                 onClick: () => root.store.newTab(loc)
@@ -1023,30 +1024,28 @@ Item {
         }
         if (row.pin || row.unpinPath) {
             const pinPath = String(row.pin || row.unpinPath);
-            g1.push({
+            entries.push({
+                id: "unpin",
                 icon: "keep_off",
                 label: Translation.tr("Unpin from sidebar"),
                 onClick: () => root.store.unpinFolderFromGroup(pinPath, String(group?.id ?? "places"))
             });
         } else if (group && group.id) {
-            g1.push({
+            entries.push({
+                id: "hide",
                 icon: "visibility_off",
                 label: Translation.tr("Hide from sidebar"),
                 onClick: () => root.store.toggleSideRow(String(group.id), String(row.key ?? ""))
             });
         }
-        const groups = [];
-        if (g1.length > 0)
-            groups.push(g1);
-        groups.push([
-            {
-                icon: "tune",
-                label: Translation.tr("Customize sidebar…"),
-                onClick: () => root.store.setSideEdit(true)
-            }
-        ]);
+        entries.push({
+            id: "customize",
+            icon: "tune",
+            label: Translation.tr("Customize sidebar…"),
+            onClick: () => root.store.setSideEdit(true)
+        });
         const pt = sourceItem.mapToItem(root.menuHost, localX, localY);
-        root.menuHost.openAt(pt.x, pt.y, groups, 240);
+        root.menuHost.openContext("fileManagerSidebar", pt.x, pt.y, entries, { width: 240, target: loc });
     }
 
     readonly property int locationCount: (FileManagerService.roots?.length ?? 0) + root.placesRows.length

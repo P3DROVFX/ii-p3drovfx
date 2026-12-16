@@ -214,6 +214,27 @@ ShellRoot {
         }
     }
 
+    // Every open right-click menu closes on a workspace switch (Super+number,
+    // a touchpad swipe, a special workspace): ContextMenus.dismissAll.
+    Connections {
+        target: Hyprland
+        function onRawEvent(event) {
+            if (event.name === "activespecialv2") {
+                ContextMenus.dismissAll();
+                return;
+            }
+            if (event.name !== "workspacev2")
+                return;
+            // Focus moving to a monitor whose workspace is already on screen
+            // (the click that opened a menu there) is not a switch. Read before
+            // HyprlandData refreshes: its update is an async hyprctl call.
+            const id = parseInt(String(event.data).split(",")[0]);
+            const onScreen = (HyprlandData.monitors ?? []).some(m => m?.activeWorkspace?.id === id);
+            if (!onScreen)
+                ContextMenus.dismissAll();
+        }
+    }
+
     // The Welcome's stand-in while it is stepped aside for Edit Mode. A layer
     // surface rather than a smaller window: a Wayland toplevel cannot place
     // itself beside the toolbar, and this has to.
