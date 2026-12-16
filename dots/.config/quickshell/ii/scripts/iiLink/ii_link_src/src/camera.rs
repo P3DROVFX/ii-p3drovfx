@@ -10,7 +10,7 @@
 //!
 //! Two stages, so the camera never goes away while the session lasts:
 //!
-//! - the **decoder** (`ffmpeg`, H.264 in, raw I420 out at the session's fixed size,
+//! - the **decoder** (`ffmpeg`, H.264 in, raw YUYV out at the session's fixed size,
 //!   turned, mirrored and fitted) starts again whenever the picture changes (a new
 //!   size, turn or mirror) at the next key frame, which the phone is asked for;
 //! - the **writer** (`ffmpeg … -f v4l2` into a v4l2loopback device, every app lists it;
@@ -54,6 +54,8 @@ const RECONNECT_GRACE: Duration = Duration::from_secs(20);
 /// With nothing new, the last picture again this often: apps take a camera that sends
 /// nothing for a few seconds for a broken one.
 const REPEAT_EVERY: Duration = Duration::from_millis(200);
+/// An H.264 access unit delimiter, sent to the decoder after each picture.
+const AUD: [u8; 6] = [0, 0, 0, 1, 9, 0xf0];
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct Cfg {
@@ -239,11 +241,17 @@ async fn run(conns: &mut mpsc::UnboundedReceiver<Ws>, output: &Output, mut cfg_r
                             mirror: v["mirror"].as_bool().unwrap_or(false),
                         };
                         if meta != Some(m) {
+                            let had = meta.is_some();
                             meta = Some(m);
                             if let Some(d) = dec.take() {
                                 d.stop();
                             }
                             need_key = true;
+                            // A turned phone only sends new meta, its encoder runs on: the
+                            // new decoder needs a key frame now, not the next one in 10 s.
+                            if had {
+                                let _ = tx.send(Message::text(json!({"t": "key"}).to_string())).await;
+                            }
                         }
                     }
                     Ok(Some(Ok(Message::Binary(b)))) => {
@@ -285,6 +293,11 @@ async fn run(conns: &mut mpsc::UnboundedReceiver<Ws>, output: &Output, mut cfg_r
                         if let Some(d) = dec.as_mut() {
                             // A write that fails is a decoder gone: its exit comes next.
                             let _ = d.write(payload).await;
+                            // The raw H.264 parser closes a picture only when the next one
+                            // starts: a delimiter right after it hands it on a frame sooner.
+                            if kind != 0 {
+                                let _ = d.write(&AUD).await;
+                            }
                         }
                     }
                     Ok(Some(Ok(Message::Close(_)))) | Ok(Some(Err(_))) | Ok(None) | Err(_) => break Lost::Dropped,
@@ -399,15 +412,19 @@ impl Decoder {
             vf.push("hflip".into());
         }
         let (w, h) = size;
-        vf.push(format!("scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,format=yuv420p"));
+        vf.push(format!("scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,format=yuyv422"));
         let mut child = Command::new("ffmpeg")
             .args([
-                "-hide_banner", "-loglevel", "error", "-nostats", "-fflags", "nobuffer", "-flags", "low_delay",
+                // No `-fflags nobuffer`: with it ffmpeg drops what it read while probing,
+                // the very key frame the stream starts on, and shows nothing until the
+                // phone's next one (10 s). `low_delay` and one thread: no frame queue.
+                "-hide_banner", "-loglevel", "error", "-nostats", "-flags", "low_delay", "-threads", "1",
                 "-probesize", "32", "-analyzeduration", "0", "-f", "h264", "-i", "pipe:0", "-vf",
             ])
             .arg(vf.join(","))
             .args(passthrough())
-            .args(["-f", "rawvideo", "pipe:1"])
+            // Every picture out whole at once, not its tail left in the output buffer.
+            .args(["-flush_packets", "1", "-f", "rawvideo", "pipe:1"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -418,7 +435,7 @@ impl Decoder {
         let stdin = child.stdin.take()?;
         let mut stdout = child.stdout.take()?;
         let (kill_tx, kill_rx) = oneshot::channel::<()>();
-        let frame_len = (w * h * 3 / 2) as usize;
+        let frame_len = (w * h * 2) as usize;
         tokio::spawn(async move {
             // Whole pictures only: a decoder killed mid-picture leaves no torn one behind.
             let read = async {
@@ -457,8 +474,16 @@ impl Decoder {
 }
 
 #[derive(Clone)]
+enum Primary {
+    /// A writer child's stdin.
+    Child(mpsc::Sender<Arc<Vec<u8>>>),
+    /// The loopback device itself, written from its own thread.
+    Device(std::sync::mpsc::SyncSender<Arc<Vec<u8>>>),
+}
+
+#[derive(Clone)]
 struct FrameSink {
-    primary: mpsc::Sender<Arc<Vec<u8>>>,
+    primary: Primary,
     twin: Option<mpsc::Sender<Arc<Vec<u8>>>>,
 }
 
@@ -467,7 +492,14 @@ impl FrameSink {
         if let Some(twin) = &self.twin {
             let _ = twin.try_send(Arc::clone(&frame));
         }
-        self.primary.try_send(frame)
+        match &self.primary {
+            Primary::Child(tx) => tx.try_send(frame),
+            Primary::Device(tx) => match tx.try_send(frame) {
+                Ok(()) => Ok(()),
+                Err(std::sync::mpsc::TrySendError::Full(f)) => Err(mpsc::error::TrySendError::Full(f)),
+                Err(std::sync::mpsc::TrySendError::Disconnected(f)) => Err(mpsc::error::TrySendError::Closed(f)),
+            },
+        }
     }
 }
 
@@ -479,7 +511,7 @@ struct Writer {
     frames: FrameSink,
     /// Fires when the primary child is gone (the device refused it, PipeWire went away).
     dead: oneshot::Receiver<()>,
-    _primary: AbortOnDrop,
+    _primary: Option<AbortOnDrop>,
     _twin: Option<AbortOnDrop>,
 }
 
@@ -493,7 +525,7 @@ impl Drop for AbortOnDrop {
 
 fn v4l2_cmd(device: &str, w: u32, h: u32) -> Command {
     let mut c = Command::new("ffmpeg");
-    c.args(["-hide_banner", "-loglevel", "error", "-nostats", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-video_size"])
+    c.args(["-hide_banner", "-loglevel", "error", "-nostats", "-f", "rawvideo", "-pix_fmt", "yuyv422", "-video_size"])
         .arg(format!("{w}x{h}"))
         .args(["-framerate", "30", "-i", "pipe:0"])
         .args(passthrough())
@@ -508,7 +540,11 @@ fn pipewire_cmd(w: u32, h: u32) -> Command {
         .arg(format!("width={w}"))
         .arg(format!("height={h}"))
         .args([
-            "format=i420", "framerate=30/1", "!", "videoconvert", "!", "pipewiresink", "mode=provide", "sync=false",
+            // Packed YUY2, one block a picture: I420 goes out as three blocks (one a plane),
+            // and libwebrtc's PipeWire camera (Firefox, Zen) reads the whole picture from
+            // the first, past its end.
+            // videoconvert passes YUY2 through; without it pipewiresink trips a caps CRITICAL.
+            "format=yuy2", "framerate=30/1", "!", "videoconvert", "!", "pipewiresink", "mode=provide", "sync=false",
             "client-name=ii-tools-camera",
             "stream-properties=\"props,media.class=Video/Source,media.role=Camera,node.name=ii-tools-camera,node.description=\\\"ii tools camera\\\"\"",
         ]);
@@ -588,19 +624,119 @@ fn spawn_writer_child(mut cmd: Command, what: &'static str, dead: Option<oneshot
     Some((frames_tx, AbortOnDrop(task.abort_handle())))
 }
 
+/// Packed YUYV 4:2:2, like a real webcam: Firefox/Zen's V4L2 capture crashes (a
+/// use-after-free copying the Y plane) on a YU12 loopback at 1080p, and refuses it at 720p.
+///
+/// The loopback device written directly: `ffmpeg -f v4l2` in between held two to four
+/// pictures (70-130 ms measured), this holds none. Returns the size the device took
+/// (an app still reading it from an earlier session keeps the format it has).
+fn spawn_device_writer(device: &str, size: (u32, u32), dead: oneshot::Sender<()>) -> Option<(std::sync::mpsc::SyncSender<Arc<Vec<u8>>>, (u32, u32))> {
+    use std::io::Write;
+    use std::os::fd::AsRawFd;
+    let mut file = std::fs::OpenOptions::new().read(true).write(true).open(device).ok()?;
+    let fd = file.as_raw_fd();
+    // Let a new session pick its size (refused anyway while someone reads the device)…
+    set_ctrl(fd, V4L2_CID_KEEP_FORMAT, 0);
+    let (w, h) = size;
+    // struct v4l2_format: u32 type, then the union at 8 (v4l2_pix_format for OUTPUT).
+    let mut fmt = [0u8; 208];
+    let put = |b: &mut [u8; 208], at: usize, v: u32| b[at..at + 4].copy_from_slice(&v.to_ne_bytes());
+    put(&mut fmt, 0, 2); // V4L2_BUF_TYPE_VIDEO_OUTPUT
+    put(&mut fmt, 8, w);
+    put(&mut fmt, 12, h);
+    put(&mut fmt, 16, u32::from_le_bytes(*b"YUYV"));
+    put(&mut fmt, 20, 1); // V4L2_FIELD_NONE
+    put(&mut fmt, 24, w * 2);
+    put(&mut fmt, 28, w * h * 2);
+    put(&mut fmt, 32, 8); // V4L2_COLORSPACE_SRGB
+    // VIDIOC_S_FMT
+    if unsafe { libc::ioctl(fd, 0xc0d0_5605u32 as _, fmt.as_mut_ptr()) } < 0 {
+        eprintln!("camera writer: {device} refused the format: {}", std::io::Error::last_os_error());
+        return None;
+    }
+    let get = |at: usize| u32::from_ne_bytes(fmt[at..at + 4].try_into().unwrap());
+    if get(16) != u32::from_le_bytes(*b"YUYV") || get(8) < 16 || get(12) < 16 {
+        eprintln!("camera writer: {device} kept another format");
+        return None;
+    }
+    let size = (get(8), get(12));
+    // struct v4l2_streamparm for OUTPUT: timeperframe at 12. Apps read the rate from it.
+    let mut parm = [0u8; 204];
+    parm[0..4].copy_from_slice(&2u32.to_ne_bytes());
+    parm[12..16].copy_from_slice(&1u32.to_ne_bytes());
+    parm[16..20].copy_from_slice(&30u32.to_ne_bytes());
+    unsafe { libc::ioctl(fd, 0xc0cc_5616u32 as _, parm.as_mut_ptr()) }; // VIDIOC_S_PARM
+    // …then keep it a camera when this session ends: with exclusive caps the device is
+    // otherwise only an output again, and since it flips without a uevent, browsers and
+    // Qt never list it unless they enumerate while a session runs.
+    set_ctrl(fd, V4L2_CID_KEEP_FORMAT, 1);
+    let frame_len = (size.0 * size.1 * 2) as usize;
+    // Two pictures in flight at most; a writer further behind drops the rest.
+    let (tx, rx) = std::sync::mpsc::sync_channel::<Arc<Vec<u8>>>(2);
+    let name = device.to_string();
+    let spawned = std::thread::Builder::new().name("camera-writer".into()).spawn(move || {
+        let mut last: Option<Arc<Vec<u8>>> = None;
+        loop {
+            let frame = match rx.recv_timeout(REPEAT_EVERY) {
+                Ok(f) => f,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => match &last {
+                    Some(f) => Arc::clone(f),
+                    None => continue,
+                },
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            };
+            if frame.len() != frame_len {
+                continue;
+            }
+            if let Err(e) = file.write_all(&frame) {
+                eprintln!("camera writer: {name}: {e}");
+                let _ = dead.send(());
+                break;
+            }
+            last = Some(frame);
+        }
+    });
+    spawned.ok()?;
+    Some((tx, size))
+}
+
+/// v4l2loopback's own control: keep the format (and the capture caps) after the writer closes.
+const V4L2_CID_KEEP_FORMAT: u32 = 0x0098_f900;
+
+fn set_ctrl(fd: std::os::fd::RawFd, id: u32, value: i32) {
+    let mut ctrl = [0u8; 8];
+    ctrl[0..4].copy_from_slice(&id.to_ne_bytes());
+    ctrl[4..8].copy_from_slice(&value.to_ne_bytes());
+    unsafe { libc::ioctl(fd, 0xc008_561cu32 as _, ctrl.as_mut_ptr()) }; // VIDIOC_S_CTRL
+}
+
 impl Writer {
     async fn start(output: &Output, size: (u32, u32)) -> Option<Writer> {
-        let (w, h) = size;
         let need_twin = match output {
             Output::V4l2(device) => !has_pipewire_source(device).await,
             Output::PipeWire => false,
         };
-        let cmd = match output {
-            Output::V4l2(device) => v4l2_cmd(device, w, h),
-            Output::PipeWire => pipewire_cmd(w, h),
-        };
         let (dead_tx, dead_rx) = oneshot::channel::<()>();
-        let (primary_tx, primary_task) = spawn_writer_child(cmd, "camera writer", Some(dead_tx))?;
+        let (primary, primary_task, size) = match output {
+            Output::V4l2(device) => match spawn_device_writer(device, size, dead_tx) {
+                Some((tx, size)) => (Primary::Device(tx), None, size),
+                // Something the direct path does not handle: ffmpeg's own v4l2 writer.
+                None => {
+                    let (dead_tx, dead_rx2) = oneshot::channel::<()>();
+                    let (tx, task) = spawn_writer_child(v4l2_cmd(device, size.0, size.1), "camera writer", Some(dead_tx))?;
+                    return Some(Writer::finish(size, Primary::Child(tx), Some(task), dead_rx2, need_twin));
+                }
+            },
+            Output::PipeWire => {
+                let (tx, task) = spawn_writer_child(pipewire_cmd(size.0, size.1), "camera writer", Some(dead_tx))?;
+                (Primary::Child(tx), Some(task), size)
+            }
+        };
+        Some(Writer::finish(size, primary, primary_task, dead_rx, need_twin))
+    }
+
+    fn finish(size: (u32, u32), primary: Primary, primary_task: Option<AbortOnDrop>, dead: oneshot::Receiver<()>, need_twin: bool) -> Writer {
+        let (w, h) = size;
         let (twin_tx, twin_task) = if need_twin {
             match spawn_writer_child(pipewire_cmd(w, h), "camera pipewire twin", None) {
                 Some((tx, task)) => (Some(tx), Some(task)),
@@ -609,12 +745,12 @@ impl Writer {
         } else {
             (None, None)
         };
-        Some(Writer {
+        Writer {
             size,
-            frames: FrameSink { primary: primary_tx, twin: twin_tx },
-            dead: dead_rx,
+            frames: FrameSink { primary, twin: twin_tx },
+            dead,
             _primary: primary_task,
             _twin: twin_task,
-        })
+        }
     }
 }

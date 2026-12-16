@@ -109,10 +109,10 @@ Singleton {
         opensuse: "sudo zypper install ffmpeg-7  # or ffmpeg from Packman"
     })
     readonly property var _v4l2loopbackInstallCommands: ({
-        arch: "sudo pacman -S v4l2loopback-dkms v4l2loopback-utils \"$(pacman -Qqo /usr/lib/modules/$(uname -r)/vmlinuz)-headers\"\necho v4l2loopback | sudo tee /etc/modules-load.d/v4l2loopback.conf && echo 'options v4l2loopback devices=1 exclusive_caps=1 card_label=\"ii tools camera\"' | sudo tee /etc/modprobe.d/ii-tools-camera.conf && sudo modprobe v4l2loopback",
-        fedora: "sudo dnf install akmod-v4l2loopback v4l2loopback\necho v4l2loopback | sudo tee /etc/modules-load.d/v4l2loopback.conf && echo 'options v4l2loopback devices=1 exclusive_caps=1 card_label=\"ii tools camera\"' | sudo tee /etc/modprobe.d/ii-tools-camera.conf && sudo modprobe v4l2loopback",
-        debian: "sudo apt install v4l2loopback-dkms v4l2loopback-utils\necho v4l2loopback | sudo tee /etc/modules-load.d/v4l2loopback.conf && echo 'options v4l2loopback devices=1 exclusive_caps=1 card_label=\"ii tools camera\"' | sudo tee /etc/modprobe.d/ii-tools-camera.conf && sudo modprobe v4l2loopback",
-        opensuse: "sudo zypper install v4l2loopback-kmp-default v4l2loopback-utils\necho v4l2loopback | sudo tee /etc/modules-load.d/v4l2loopback.conf && echo 'options v4l2loopback devices=1 exclusive_caps=1 card_label=\"ii tools camera\"' | sudo tee /etc/modprobe.d/ii-tools-camera.conf && sudo modprobe v4l2loopback"
+        arch: "sudo pacman -S v4l2loopback-dkms v4l2loopback-utils \"$(pacman -Qqo /usr/lib/modules/$(uname -r)/vmlinuz)-headers\"\necho v4l2loopback | sudo tee /etc/modules-load.d/v4l2loopback.conf && echo 'options v4l2loopback devices=1 exclusive_caps=1 max_buffers=2 card_label=\"ii tools camera\"' | sudo tee /etc/modprobe.d/ii-tools-camera.conf && sudo modprobe v4l2loopback",
+        fedora: "sudo dnf install akmod-v4l2loopback v4l2loopback\necho v4l2loopback | sudo tee /etc/modules-load.d/v4l2loopback.conf && echo 'options v4l2loopback devices=1 exclusive_caps=1 max_buffers=2 card_label=\"ii tools camera\"' | sudo tee /etc/modprobe.d/ii-tools-camera.conf && sudo modprobe v4l2loopback",
+        debian: "sudo apt install v4l2loopback-dkms v4l2loopback-utils\necho v4l2loopback | sudo tee /etc/modules-load.d/v4l2loopback.conf && echo 'options v4l2loopback devices=1 exclusive_caps=1 max_buffers=2 card_label=\"ii tools camera\"' | sudo tee /etc/modprobe.d/ii-tools-camera.conf && sudo modprobe v4l2loopback",
+        opensuse: "sudo zypper install v4l2loopback-kmp-default v4l2loopback-utils\necho v4l2loopback | sudo tee /etc/modules-load.d/v4l2loopback.conf && echo 'options v4l2loopback devices=1 exclusive_caps=1 max_buffers=2 card_label=\"ii tools camera\"' | sudo tee /etc/modprobe.d/ii-tools-camera.conf && sudo modprobe v4l2loopback"
     })
     readonly property var _gstInstallCommands: ({
         arch: "sudo pacman -S gst-plugin-pipewire gst-plugins-base gst-plugins-bad",
@@ -532,9 +532,23 @@ Singleton {
             "  if [ -n \"$other_cand\" ]; then printf '%s\\n' \"$other_cand\"; return 0; fi; " +
             "  return 1; " +
             "}; " +
+            // A device with more buffers than a reader asked for hands it indices past
+            // its own array: libwebrtc's V4L2 capture (Firefox, Zen) keeps 4 and crashed
+            // reading the 5th. Ours are made with 2 (-b 2) and remembered for this boot
+            // (XDG_RUNTIME_DIR); an older one, made under max_buffers > 4, is made again.
+            "marker=\"${XDG_RUNTIME_DIR:-/tmp}/ii-tools-camera.dev\"; " +
+            "log=\"${XDG_RUNTIME_DIR:-/tmp}/ii-tools-camera.log\"; " +
             "if dev=$(find_ii_dev); then " +
-            "  wait_writable \"$dev\" && { printf '%s\\n' \"$dev\"; exit 0; }; " +
-            "  printf '%s\\n' \"$dev\"; exit 5; " +
+            "  mb=$(cat /sys/module/v4l2loopback/parameters/max_buffers 2>/dev/null); " +
+            "  { date +%T; echo \"dev=$dev marker=$(cat \"$marker\" 2>/dev/null) max_buffers=$mb\"; " +
+            "    echo \"holders: $(for f in /proc/[0-9]*/fd/*; do [ \"$(readlink \"$f\" 2>/dev/null)\" = \"$dev\" ] && { p=${f#/proc/}; p=${p%%/*}; printf '%s(%s) ' \"$p\" \"$(cat /proc/$p/comm 2>/dev/null)\"; }; done)\"; } >> \"$log\" 2>/dev/null; " +
+            "  if [ \"$(cat \"$marker\" 2>/dev/null)\" != \"$dev\" ] && [ \"${mb:-2}\" -gt 4 ] && ! in_use \"$dev\" " +
+            "     && command -v pkexec >/dev/null 2>&1 && pkexec v4l2loopback-ctl delete \"$dev\" >>\"$log\" 2>&1; then " +
+            "    sleep 0.2; " +
+            "  else " +
+            "    wait_writable \"$dev\" && { printf '%s\\n' \"$dev\"; exit 0; }; " +
+            "    printf '%s\\n' \"$dev\"; exit 5; " +
+            "  fi; " +
             "fi; " +
             "if [ ! -d /sys/module/v4l2loopback ]; then " +
             "  command -v pkexec >/dev/null 2>&1 || exit 4; " +
@@ -557,10 +571,11 @@ Singleton {
             "elif ! command -v pkexec >/dev/null 2>&1; then " +
             "  fail_code=4; " +
             "else " +
-            "  out=$(pkexec v4l2loopback-ctl add -n 'ii tools camera' -x 1 2>/dev/null); rc=$?; " +
+            "  out=$(pkexec v4l2loopback-ctl add -n 'ii tools camera' -x 1 -b 2 2>/dev/null); rc=$?; " +
             "  if [ $rc -eq 0 ]; then " +
             "    dev=${out%%$'\\n'*}; dev=${dev%$'\\r'}; " +
             "    if [ -n \"$dev\" ] && [ -c \"$dev\" ]; then " +
+            "      printf '%s\\n' \"$dev\" > \"$marker\"; " +
             "      wait_writable \"$dev\" && { printf '%s\\n' \"$dev\"; exit 0; }; " +
             "      printf '%s\\n' \"$dev\"; exit 5; " +
             "    fi; " +
