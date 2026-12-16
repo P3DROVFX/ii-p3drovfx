@@ -26,9 +26,10 @@ Item {
     readonly property bool _shown: root.open && root._armed
 
     readonly property bool shouldMount: root.open || root.width > 1
-    // How much wider (+) or narrower (-) the content beside the sheet still gets before the
-    // slide ends, so that content can lay out for its final width at once.
-    readonly property real pushRemaining: (root.Layout.preferredWidth + root.Layout.leftMargin) - (root._shown ? root.sheetWidth + root.layoutGap : 0)
+    // Width (plus gap) the sheet takes now and where its slide ends, so the content beside it
+    // can lay out for its final width at once.
+    readonly property real pushOccupied: root.Layout.preferredWidth + root.Layout.leftMargin
+    readonly property real pushTarget: root._shown ? root.sheetWidth + root.layoutGap : 0
 
     Component.onCompleted: if (!root._armed) Qt.callLater(() => root._armed = true)
 

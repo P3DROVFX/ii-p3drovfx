@@ -24,8 +24,10 @@ QtObject {
     // ── Persisted preferences ───────────────────────────────────────────
     property bool railCollapsed: false
     property string detailsMode: "pinned"     // "pinned" | "auto" | "off"
-    // Width the panes row still gains (+) or loses (-) while the details sheet slides.
-    property real panesPushRemaining: 0
+    // Width the side sheets and the rail take beside the panes now, and where their slides end
+    // (changes when any of them starts sliding).
+    property real panesPushOccupied: 0
+    property real panesPushTarget: 0
     property bool showHidden: false
     property string defaultView: "grid"       // "grid" | "list"
     property string spaceChart: "rings"       // "rings" | "tiles" on the space:<path> page
@@ -1062,13 +1064,7 @@ QtObject {
     }
 
     function toggleDetailsPanel(): void {
-        if (store.detailsMode === "off")
-            store.detailsMode = "pin";
-        else if (store.detailsMode === "pin")
-            store.detailsMode = "off";
-        else
-            store.detailsMode = store.detailsVisible ? "off" : "pin";
-        store.scheduleSave();
+        store.setDetails(store.detailsVisible ? "off" : "pinned");
     }
 
     function adjustTileSize(delta: int): void {

@@ -125,7 +125,10 @@ ApplicationWindow {
 
     FileManagerStore {
         id: store
-        panesPushRemaining: detailsPanelLoader.item ? detailsPanelLoader.item.pushRemaining : 0
+        panesPushOccupied: (detailsPanelLoader.item?.pushOccupied ?? 0) + (connectServerLoader.item?.pushOccupied ?? 0)
+            + (conflictSheetLoader.item?.pushOccupied ?? 0) + (batchRenameLoader.item?.pushOccupied ?? 0) + sidebar.pushOccupied
+        panesPushTarget: (detailsPanelLoader.item?.pushTarget ?? 0) + (connectServerLoader.item?.pushTarget ?? 0)
+            + (conflictSheetLoader.item?.pushTarget ?? 0) + (batchRenameLoader.item?.pushTarget ?? 0) + sidebar.pushTarget
         onPrefsLoadedChanged: if (prefsLoaded) root._applyInitialGeometry()
         onNavigationChanged: {
             gcTimer.restart();
@@ -521,7 +524,10 @@ ApplicationWindow {
                             property bool slideIn: false
                             Layout.preferredWidth: item ? item.Layout.preferredWidth : (wantOpen && !slideIn ? FileManagerStyle.detailsWidthNormal : 0)
                             Layout.leftMargin: item ? item.Layout.leftMargin : (wantOpen && !slideIn ? FileManagerStyle.paneGap : 0)
-                            active: wantOpen || (item !== null && (item.shouldMount || item.Layout.preferredWidth > 0))
+                            // Not a binding on `item`: deactivating destroys the item, which re-ran
+                            // such a binding while `active` was being written (a binding loop).
+                            property bool sheetMounted: false
+                            active: wantOpen || sheetMounted
                             visible: active
                             onActiveChanged: {
                                 if (active) {
@@ -532,7 +538,10 @@ ApplicationWindow {
                                     slideIn = true;
                                 }
                             }
-                            onLoaded: slideIn = true
+                            onLoaded: {
+                                slideIn = true;
+                                sheetMounted = item.shouldMount;
+                            }
                             Component.onCompleted: {
                                 slideIn = !active;
                                 if (active && !item)
@@ -544,6 +553,7 @@ ApplicationWindow {
                             Connections {
                                 target: detailsPanelLoader.item
                                 function onTrashMutated() { sidebar.refreshTrashCount(); }
+                                function onShouldMountChanged() { detailsPanelLoader.sheetMounted = detailsPanelLoader.item.shouldMount; }
                             }
                         }
 
@@ -554,14 +564,20 @@ ApplicationWindow {
                             readonly property bool wantOpen: !!root.fmStore.connectServerOpen
                             Layout.preferredWidth: item ? item.Layout.preferredWidth : 0
                             Layout.leftMargin: item ? item.Layout.leftMargin : 0
-                            active: wantOpen || (item !== null && (item.shouldMount || item.Layout.preferredWidth > 0))
+                            property bool sheetMounted: false
+                            active: wantOpen || sheetMounted
                             visible: active
                             onActiveChanged: {
                                 if (active) {
-                                    setSource(Qt.resolvedUrl("./filemanager/chrome/ConnectServerSheet.qml"), { store: root.fmStore });
+                                    setSource(Qt.resolvedUrl("./filemanager/chrome/ConnectServerSheet.qml"), { store: root.fmStore, slideIn: true });
                                 } else {
                                     source = "";
                                 }
+                            }
+                            onLoaded: sheetMounted = item.shouldMount
+                            Connections {
+                                target: connectServerLoader.item
+                                function onShouldMountChanged() { connectServerLoader.sheetMounted = connectServerLoader.item.shouldMount; }
                             }
                         }
 
@@ -572,14 +588,20 @@ ApplicationWindow {
                             readonly property bool wantOpen: TransferService.pendingConflict !== null
                             Layout.preferredWidth: item ? item.Layout.preferredWidth : 0
                             Layout.leftMargin: item ? item.Layout.leftMargin : 0
-                            active: wantOpen || (item !== null && (item.shouldMount || item.Layout.preferredWidth > 0))
+                            property bool sheetMounted: false
+                            active: wantOpen || sheetMounted
                             visible: active
                             onActiveChanged: {
                                 if (active) {
-                                    setSource(Qt.resolvedUrl("./filemanager/chrome/ConflictSheet.qml"));
+                                    setSource(Qt.resolvedUrl("./filemanager/chrome/ConflictSheet.qml"), { slideIn: true });
                                 } else {
                                     source = "";
                                 }
+                            }
+                            onLoaded: sheetMounted = item.shouldMount
+                            Connections {
+                                target: conflictSheetLoader.item
+                                function onShouldMountChanged() { conflictSheetLoader.sheetMounted = conflictSheetLoader.item.shouldMount; }
                             }
                         }
 
@@ -590,14 +612,20 @@ ApplicationWindow {
                             readonly property bool wantOpen: !!(root.fmStore.batchRenameOpen && (root.fmStore.batchRenameItems?.length ?? 0) >= 2)
                             Layout.preferredWidth: item ? item.Layout.preferredWidth : 0
                             Layout.leftMargin: item ? item.Layout.leftMargin : 0
-                            active: wantOpen || (item !== null && (item.shouldMount || item.Layout.preferredWidth > 0))
+                            property bool sheetMounted: false
+                            active: wantOpen || sheetMounted
                             visible: active
                             onActiveChanged: {
                                 if (active) {
-                                    setSource(Qt.resolvedUrl("./filemanager/views/BatchRenameSheet.qml"), { store: root.fmStore });
+                                    setSource(Qt.resolvedUrl("./filemanager/views/BatchRenameSheet.qml"), { store: root.fmStore, slideIn: true });
                                 } else {
                                     source = "";
                                 }
+                            }
+                            onLoaded: sheetMounted = item.shouldMount
+                            Connections {
+                                target: batchRenameLoader.item
+                                function onShouldMountChanged() { batchRenameLoader.sheetMounted = batchRenameLoader.item.shouldMount; }
                             }
                         }
                     }

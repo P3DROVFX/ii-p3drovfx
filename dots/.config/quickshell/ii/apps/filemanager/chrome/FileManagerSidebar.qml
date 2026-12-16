@@ -138,6 +138,9 @@ Item {
         enabled: !FileManagerStyle.reducedMotion
         animation: FileManagerStyle.motionDefault.numberAnimation.createObject(this)
     }
+    // Same contract as M3ESideSheetSlot, so the panes can lay out for the rail's final width.
+    readonly property real pushOccupied: root.implicitWidth
+    readonly property real pushTarget: root.collapsed ? FileManagerStyle.railWidthCollapsed : FileManagerStyle.railWidthExpanded
 
     FileView {
         path: "/etc/hostname"

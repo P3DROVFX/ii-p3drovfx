@@ -569,27 +569,29 @@ FocusScope {
         target: root.store
         function onShowHiddenChanged() { root.reload(); }
         function onRevealRequested(path) { root.applyPendingReveal(); }
-        function onDetailsVisibleChanged() {
+        // A side sheet or the rail started (or turned back). Nothing has moved yet at this
+        // instant, so the occupied width still matches the pane's laid-out width.
+        function onPanesPushTargetChanged() {
             if (FileManagerStyle.reducedMotion)
                 return;
             fileGrid.reflowing = true;
-            fileGrid.relatchPush = true;
             reflowTimer.restart();
+            fileGrid.latchPush();
         }
-        // The pane's laid-out width trails panesPushRemaining by a frame, so their live sum
-        // drifts across column boundaries mid-slide: the final width is taken once, as the
-        // slide starts (or turns back), while the pane has not moved yet.
-        function onPanesPushRemainingChanged() {
-            const p = root.store.panesPushRemaining;
-            if (p === 0) {
+        function onPanesPushOccupiedChanged() {
+            if (root.store.panesPushOccupied === root.store.panesPushTarget)
                 fileGrid.pushWidth = NaN;
-            } else if (isNaN(fileGrid.pushWidth) || fileGrid.relatchPush) {
-                fileGrid.pushWidth = Math.max(0, fileGrid.parent.width - 2 * fileGrid.anchors.leftMargin + p / (root.split ? 2 : 1));
-                fileGrid.relatchPush = false;
-            }
         }
     }
-    // Spans the details sheet's push (elementMove), while tiles glide to their final slots.
+    // A resize during a push moves the end width too.
+    Connections {
+        target: root.Window.window
+        function onWidthChanged() {
+            if (!isNaN(fileGrid.pushWidth))
+                fileGrid.latchPush();
+        }
+    }
+    // Spans a push (elementMove), while tiles glide to their final slots.
     Timer {
         id: reflowTimer
         interval: Appearance.animation.elementMove.duration + 100
@@ -1673,11 +1675,16 @@ FocusScope {
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
                 anchors.leftMargin: root.split ? 12 : 20
-                // Sized for where the details sheet's slide ends (panes share the row equally),
-                // so columns re-deal once instead of on every frame; the pane clips any overhang.
+                // Sized for where a side sheet's or the rail's slide ends (panes share the row
+                // equally), so columns re-deal once instead of on every frame; the pane clips any
+                // overhang. Taken once: the pane's laid-out width trails the animated sheet widths
+                // by a frame, so a live sum drifts across column boundaries mid-slide.
                 property real pushWidth: NaN
-                property bool relatchPush: false
                 width: isNaN(pushWidth) ? Math.max(0, parent.width - 2 * anchors.leftMargin) : pushWidth
+                function latchPush(): void {
+                    const p = (root.store?.panesPushOccupied ?? 0) - (root.store?.panesPushTarget ?? 0);
+                    pushWidth = p === 0 ? NaN : Math.max(0, parent.width - 2 * anchors.leftMargin + p / (root.split ? 2 : 1));
+                }
                 bottomMargin: 96
                 clip: true
                 cacheBuffer: 180
