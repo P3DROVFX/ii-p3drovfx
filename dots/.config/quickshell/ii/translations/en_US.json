@@ -17657,5 +17657,15 @@
     "Scan Again": "Scan Again",
     "No signal on virtual camera": "No signal on virtual camera",
     "Open Gallery": "Open Gallery",
-    "Tele": "Tele"
+    "Tele": "Tele",
+    "Hide phone media": "Hide phone media",
+    "Show phone media": "Show phone media",
+    "Phone media in Drop Shelf": "Phone media in Drop Shelf",
+    "Show the phone's recent photos and videos in the dock and desktop Drop Shelf": "Show the phone's recent photos and videos in the dock and desktop Drop Shelf",
+    "Shared with the Shelf settings. Off: the phone's photos and videos stay only in the Gallery tab and are not synced to the shelf.": "Shared with the Shelf settings. Off: the phone's photos and videos stay only in the Gallery tab and are not synced to the shelf.",
+    "Show the phone's recent photos and videos on the shelf": "Show the phone's recent photos and videos on the shelf",
+    "Phone media: on (click to hide)": "Phone media: on (click to hide)",
+    "Phone media: off (click to show)": "Phone media: off (click to show)",
+    "Show the phone's recent photos and videos": "Show the phone's recent photos and videos",
+    "ii tools phone: its newest photos, screenshots and videos appear on the shelf with a preview and stay on the phone until you drag one out": "ii tools phone: its newest photos, screenshots and videos appear on the shelf with a preview and stay on the phone until you drag one out"
 }

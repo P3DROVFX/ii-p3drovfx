@@ -111,6 +111,58 @@ ColumnLayout {
     Component.onCompleted: FileShelf.watchPhone(true)
     Component.onDestruction: FileShelf.watchPhone(false)
 
+    // Quick toggle for the phone's recent photos and videos on the shelf.
+    RippleButton {
+        id: phoneMediaToggle
+        Layout.fillWidth: true
+        visible: FileShelf.phoneAvailable
+        implicitHeight: 44
+        buttonRadius: ClockStyle.radiusNormal
+        colBackground: ClockStyle.colField
+        colBackgroundHover: ClockStyle.colFieldHover
+        colRipple: ClockStyle.colFieldHover
+        onClicked: FileShelf.togglePhoneEnabled()
+
+        contentItem: Item {
+            anchors.fill: parent
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 12
+                anchors.rightMargin: 10
+                spacing: 10
+
+                MaterialSymbol {
+                    text: FileShelf.phoneEnabled ? "smartphone" : "mobile_off"
+                    iconSize: 18
+                    fill: FileShelf.phoneEnabled ? 1 : 0
+                    color: FileShelf.phoneEnabled ? ClockStyle.colPrimary : ClockStyle.colOnSurfaceVariant
+                }
+
+                StyledText {
+                    Layout.fillWidth: true
+                    text: Translation.tr("Phone media")
+                    color: ClockStyle.colOnSurface
+                    font.pixelSize: ClockStyle.textSmall
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                }
+
+                StyledSwitch {
+                    Layout.alignment: Qt.AlignVCenter
+                    checked: FileShelf.phoneEnabled
+                    enabled: false
+                    down: phoneMediaToggle.isPressed
+                    isPressed: phoneMediaToggle.isPressed
+                }
+            }
+        }
+
+        StyledToolTip {
+            text: Translation.tr("Show the phone's recent photos and videos on the shelf")
+        }
+    }
+
     FileGrid {
         Layout.fillWidth: true
         visible: panel.entries.length > 0

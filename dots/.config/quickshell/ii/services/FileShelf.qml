@@ -39,7 +39,17 @@ Singleton {
     // pointer lingers on it or it is dragged, a video is read through the phone's mounted
     // folder. Surfaces that show them call watchPhone(true) while they are on screen.
     readonly property bool phoneEnabled: Config.options?.dock?.utilities?.shelf?.phoneRecents ?? true
+    readonly property bool phoneAvailable: PhoneGalleryService.cardVisible && IiLinkService.hasPeers
     readonly property int phoneLimit: 6
+
+    function setPhoneEnabled(on) {
+        if (Config.options?.dock?.utilities?.shelf)
+            Config.options.dock.utilities.shelf.phoneRecents = Boolean(on);
+    }
+
+    function togglePhoneEnabled() {
+        root.setPhoneEnabled(!root.phoneEnabled);
+    }
     property var _hiddenPhone: ({})
     property int _watching: 0
     property bool _watchApplied: false

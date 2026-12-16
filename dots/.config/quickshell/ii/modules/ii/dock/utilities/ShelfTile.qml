@@ -52,10 +52,18 @@ UtilityTile {
     panelSubtitle: tile.entryCount === 1 ? Translation.tr("1 item") : Translation.tr("%1 items").arg(tile.entryCount)
     panelWidth: 380
     menuActions: [
+        {
+            id: "togglePhone",
+            icon: FileShelf.phoneEnabled ? "mobile_off" : "smartphone",
+            text: FileShelf.phoneEnabled ? Translation.tr("Hide phone media") : Translation.tr("Show phone media"),
+            visible: FileShelf.phoneAvailable
+        },
         { id: "clear", icon: "clear_all", text: Translation.tr("Clear shelf"), visible: tile.count > 0 }
     ]
     function menuAction(actionId) {
-        if (actionId === "clear")
+        if (actionId === "togglePhone")
+            FileShelf.togglePhoneEnabled();
+        else if (actionId === "clear")
             tile.clear();
     }
 

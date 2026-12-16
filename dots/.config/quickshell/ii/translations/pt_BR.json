@@ -17684,5 +17684,15 @@
     "Scan Again": "Procurar Novamente",
     "No signal on virtual camera": "Sem sinal na câmera virtual",
     "Open Gallery": "Abrir Galeria",
-    "Tele": "Teleobjetiva"
+    "Tele": "Teleobjetiva",
+    "Hide phone media": "Ocultar mídia do celular",
+    "Show phone media": "Mostrar mídia do celular",
+    "Phone media in Drop Shelf": "Mídia do celular na Prateleira",
+    "Show the phone's recent photos and videos in the dock and desktop Drop Shelf": "Mostrar fotos e vídeos recentes do celular na Prateleira da dock e da área de trabalho",
+    "Shared with the Shelf settings. Off: the phone's photos and videos stay only in the Gallery tab and are not synced to the shelf.": "Compartilhado com as configurações da Prateleira. Desativado: fotos e vídeos do celular ficam apenas na aba Galeria e não são sincronizados na prateleira.",
+    "Show the phone's recent photos and videos on the shelf": "Mostrar fotos e vídeos recentes do celular na prateleira",
+    "Phone media: on (click to hide)": "Mídia do celular: ativada (clique para ocultar)",
+    "Phone media: off (click to show)": "Mídia do celular: desativada (clique para mostrar)",
+    "Show the phone's recent photos and videos": "Mostrar fotos e vídeos recentes do celular",
+    "ii tools phone: its newest photos, screenshots and videos appear on the shelf with a preview and stay on the phone until you drag one out": "Celular ii tools: fotos, capturas e vídeos mais recentes aparecem na prateleira com prévia e permanecem no celular até serem arrastados"
 }

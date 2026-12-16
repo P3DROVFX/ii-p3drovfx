@@ -1156,6 +1156,17 @@ fi`]
 
             AppToggleRow {
                 Layout.topMargin: 4
+                visible: Config.options.iiTools.gallery.enable
+                symbol: "shelves"
+                title: Translation.tr("Phone media in Drop Shelf")
+                description: Translation.tr("Show the phone's recent photos and videos in the dock and desktop Drop Shelf")
+                help: Translation.tr("Shared with the Shelf settings. Off: the phone's photos and videos stay only in the Gallery tab and are not synced to the shelf.")
+                checked: Config.options.dock.utilities.shelf.phoneRecents
+                onToggled: value => Config.options.dock.utilities.shelf.phoneRecents = value
+            }
+
+            AppToggleRow {
+                Layout.topMargin: 4
                 visible: Config.options.iiTools.screen.enable
                 symbol: "wifi"
                 title: Translation.tr("Phone as a monitor over Wi-Fi")
