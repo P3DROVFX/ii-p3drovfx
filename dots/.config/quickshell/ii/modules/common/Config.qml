@@ -2130,6 +2130,12 @@ Singleton {
     // here too. Anything whose full value set can't be read off one such list
     // (background widget placementStrategy, which also accepts undocumented
     // aliases) is left out on purpose.
+    /** Themed icon the user chose for a shell app; "" when unset or missing from the theme. */
+    function appIconUrl(appId) {
+        const name = root.options?.appIcons?.[appId] ?? "";
+        return name ? Quickshell.iconPath(name, true) : "";
+    }
+
     readonly property var enumConstraints: ({
             "panelFamily": ["ii", "tablet", "waffle"],
             "contextMenu.style": ["comfortable", "compact"],
@@ -7377,10 +7383,25 @@ Singleton {
              * Standalone File Manager app (apps/filemanager.qml). Runs in its own qs -p process so closing
              * it returns all memory to the OS. Preferences live in `${Directories.appsState}/filemanager.json`.
              */
+            // Icon-theme names shown instead of the shell apps' own icons; empty keeps them.
+            property JsonObject appIcons: JsonObject {
+                property string notes: ""
+                property string clock: ""
+                property string easyEffects: ""
+                property string usage: ""
+                property string modes: ""
+                property string email: ""
+                property string calendar: ""
+                property string gallery: ""
+                property string filemanager: ""
+                property string texteditor: ""
+                property string vitals: ""
+                property string weather: ""
+                property string calculator: ""
+            }
+
             property JsonObject fileManagerApp: JsonObject {
                 property bool enable: true
-                // Icon-theme name shown instead of the built-in logo; empty keeps the logo.
-                property string iconName: ""
                 // Default: open as a centered floating window (1440x860).
                 property bool openFloating: true
             }

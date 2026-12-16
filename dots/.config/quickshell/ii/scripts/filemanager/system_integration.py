@@ -341,10 +341,10 @@ def get_status() -> dict[str, Any]:
 
 
 def _icon_name() -> str:
-    """The user's fileManagerApp.iconName, else the bundled icon."""
+    """The user's appIcons.filemanager, else the bundled icon."""
     try:
         config = json.loads((XDG_CONFIG_HOME / "illogical-impulse" / "config.json").read_text())
-        return str(config["fileManagerApp"]["iconName"]) or "ii-filemanager"
+        return str(config["appIcons"]["filemanager"]) or "ii-filemanager"
     except (OSError, ValueError, KeyError):
         return "ii-filemanager"
 

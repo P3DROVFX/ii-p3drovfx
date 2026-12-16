@@ -480,16 +480,17 @@ ApplicationWindow {
                                     anchors.centerIn: parent
                                     width: 30
                                     height: 30
-                                    source: Qt.resolvedUrl("../assets/icons/ii-gallery-symbolic.svg")
+                                    source: Config.appIconUrl("gallery") || Qt.resolvedUrl("../assets/icons/ii-gallery-symbolic.svg")
                                     sourceSize: Qt.size(96, 96)
                                     fillMode: Image.PreserveAspectFit
                                     smooth: true
                                     mipmap: true
-                                    visible: false
+                                    visible: Config.appIconUrl("gallery") !== ""
                                 }
 
                                 MultiEffect {
                                     anchors.fill: defaultPopupLogoSrc
+                                    visible: !defaultPopupLogoSrc.visible
                                     source: defaultPopupLogoSrc
                                     colorization: 1.0
                                     colorizationColor: Appearance.colors.colOnPrimaryContainer

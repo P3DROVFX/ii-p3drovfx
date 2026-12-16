@@ -25,9 +25,7 @@ Item {
     readonly property string skipLabel: Translation.tr("Skip")
 
     readonly property bool modesAvailable: ["ii", "waffle"].includes(PanelFamily.current)
-    readonly property string fmGeneratedLogo: (Config.options?.fileManagerApp?.iconName ?? "")
-        && Quickshell.iconPath(Config.options?.fileManagerApp?.iconName ?? "", true)
-        || `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-filemanager.png`
+    readonly property string fmGeneratedLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-filemanager.png`
     readonly property string fmFallbackLogo: `file://${Quickshell.shellPath("assets/icons/ii-filemanager.svg")}`
     readonly property string galleryGeneratedLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-gallery.png`
     readonly property string galleryFallbackLogo: `file://${Quickshell.shellPath("assets/icons/ii-gallery.svg")}`
@@ -155,7 +153,10 @@ Item {
                 canOpen: true
             });
         }
-        return list;
+        return list.map(entry => {
+            const url = Config.appIconUrl(entry.id === "easyeffects" ? "easyEffects" : entry.id);
+            return url ? Object.assign(entry, { customLogo: url }) : entry;
+        });
     }
 
     readonly property int enabledCount: root.appEntries.filter(a => a.enabled).length

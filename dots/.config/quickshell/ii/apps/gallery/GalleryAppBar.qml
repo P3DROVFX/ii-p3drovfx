@@ -78,16 +78,17 @@ Item {
                         anchors.centerIn: parent
                         width: 24
                         height: 24
-                        source: Qt.resolvedUrl("../../assets/icons/ii-gallery-symbolic.svg")
+                        source: Config.appIconUrl("gallery") || Qt.resolvedUrl("../../assets/icons/ii-gallery-symbolic.svg")
                         sourceSize: Qt.size(64, 64)
                         fillMode: Image.PreserveAspectFit
                         smooth: true
                         mipmap: true
-                        visible: false
+                        visible: Config.appIconUrl("gallery") !== ""
                     }
 
                     MultiEffect {
                         anchors.fill: brandLogoSrc
+                        visible: !brandLogoSrc.visible
                         source: brandLogoSrc
                         colorization: 1.0
                         colorizationColor: Appearance.colors.colOnPrimary

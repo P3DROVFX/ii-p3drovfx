@@ -113,6 +113,7 @@ do_install_desktop() {
         cp -f "$ICON_SRC" "$ICON_DST"
     fi
 
+    ICON_NAME="$(jq -r '.appIcons.texteditor // empty' "${XDG_CONFIG_HOME:-$HOME/.config}/illogical-impulse/config.json" 2>/dev/null || true)"
     cat > "$DESKTOP_FILE" <<EOF
 [Desktop Entry]
 Type=Application
@@ -122,7 +123,7 @@ GenericName=Markdown Editor
 Comment=Markdown editor with Write, Split and Read
 Exec=${BIN_LINK} %F
 TryExec=${BIN_LINK}
-Icon=ii-texteditor
+Icon=${ICON_NAME:-ii-texteditor}
 Terminal=false
 Categories=Utility;TextEditor;
 MimeType=text/markdown;text/x-markdown;text/plain;
