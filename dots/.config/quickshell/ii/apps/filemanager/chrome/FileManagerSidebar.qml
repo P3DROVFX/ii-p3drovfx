@@ -1222,8 +1222,11 @@ Item {
                                     : Translation.tr(String(secDelegate.groupObj?.title ?? ""))
                                 collapsed: root.collapsed
                                 expanded: root.store?.sidebarSections?.[secDelegate.groupId] !== false
+                                // Write back only a header click: a change that came from the store
+                                // already matches it, and rewriting the store mid-binding is a loop.
                                 onExpandedChanged: {
-                                    if (!root.collapsed && secDelegate.groupId !== "quick")
+                                    const stored = root.store?.sidebarSections?.[secDelegate.groupId] !== false;
+                                    if (!root.collapsed && secDelegate.groupId !== "quick" && stored !== expanded)
                                         root.store.setSidebarSectionOpen(secDelegate.groupId, expanded);
                                 }
 
