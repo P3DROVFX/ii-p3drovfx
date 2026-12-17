@@ -530,6 +530,7 @@ Item {
                 sourceComponent: AndroidQuickPanel {
                     radius: root.controlCenterInnerRadius
                     editMode: root.editMode
+                    prefetchAdjacentPages: root.keyboardContextOpen
                     maxContentHeight: root.quickPanelMaxHeight
                     entranceTrigger: root.entranceTrigger
                     onOpenVpnDialog: root.showVpnDialog = true
