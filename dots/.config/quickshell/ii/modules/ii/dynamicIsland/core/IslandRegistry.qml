@@ -202,6 +202,7 @@ Singleton {
         },
         {
             id: "ai",
+            hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
             legacyContent: "FloatingNotchAiStatus.qml",
             tier: "live",
             icon: "neurology",
@@ -232,6 +233,7 @@ Singleton {
         },
         {
             id: "timer",
+            hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
             legacyContent: "FloatingNotchTimer.qml",
             tier: "live",
             icon: "timer",
@@ -246,6 +248,7 @@ Singleton {
         },
         {
             id: "recording",
+            hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
             legacyContent: "FloatingNotchRecording.qml",
             tier: "live",
             icon: "fiber_manual_record",
@@ -262,6 +265,7 @@ Singleton {
         },
         {
             id: "teleprompter",
+            hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
             tier: "live",
             icon: "subtitles",
             label: "Teleprompter",
@@ -303,6 +307,7 @@ Singleton {
             // control - and the battery beside the clock while they are off. See
             // EarbudsSource and EarbudsExpanded.
             id: "earbuds",
+            hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
             tier: "live",
             icon: "headphones",
             label: "Earbuds battery",
@@ -320,6 +325,7 @@ Singleton {
             // A phone connected over Bluetooth: the same bubble and card as the earbuds,
             // less the noise control. Only while bubbles are on; see BluetoothPhoneSource.
             id: "btPhone",
+            hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
             tier: "live",
             icon: "smartphone",
             label: "Bluetooth phone",
@@ -551,6 +557,7 @@ Singleton {
             // talking, how many are there, and whether you are muted. See
             // DiscordVoiceSource.
             id: "discordVoice",
+            hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
             legacyContent: "FloatingNotchDiscordVoice.qml",
             tier: "live",
             icon: "headset_mic",
@@ -566,6 +573,7 @@ Singleton {
         {
             // Phone screen mirroring via scrcpy.
             id: "phoneMirror",
+            hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
             legacyContent: "FloatingNotchPhoneMirror.qml",
             tier: "live",
             icon: "screen_share",
@@ -583,6 +591,7 @@ Singleton {
             // nothing on screen otherwise shows. Announced once, then a glance for as
             // long as it runs. See PhoneLinkSource.
             id: "phoneLink",
+            hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
             legacyContent: "FloatingNotchPhoneLink.qml",
             tier: "live",
             icon: "phonelink",
@@ -712,6 +721,7 @@ Singleton {
         },
         {
             id: "localSend",
+            hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
             legacyContent: "FloatingNotchLocalSend.qml",
             tier: "live",
             icon: "send_to_mobile",
@@ -726,6 +736,7 @@ Singleton {
         },
         {
             id: "shelf",
+            hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
             legacyContent: "",
             tier: "live",
             icon: "shelves",
@@ -756,6 +767,7 @@ Singleton {
         },
         {
             id: "dictation",
+            hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
             legacyContent: "FloatingNotchDictation.qml",
             tier: "live",
             icon: "mic",
@@ -770,6 +782,7 @@ Singleton {
         },
         {
             id: "mode",
+            hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
             legacyContent: "FloatingNotchMode.qml",
             tier: "ambient",
             icon: "tune",
@@ -786,6 +799,7 @@ Singleton {
             // Days-long, so ambient: it announces itself once (see UpdateSource) and
             // otherwise keeps to a bubble or the clock's side.
             id: "update",
+            hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
             legacyContent: "FloatingNotchUpdate.qml",
             tier: "ambient",
             icon: "deployed_code_update",
@@ -805,6 +819,7 @@ Singleton {
             // face on the island's centre: bubble when those are on, glance beside the
             // clock when they are not. See SystemTraySource and SystemTrayExpanded.
             id: "systemTray",
+            hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
             tier: "live",
             icon: "apps",
             label: "System tray",
@@ -825,6 +840,7 @@ Singleton {
             // centre: a bubble, or a glance beside the clock while bubbles are off.
             // See EasyEffectsSource and EasyEffectsExpanded.
             id: "easyEffects",
+            hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
             tier: "live",
             icon: "graphic_eq",
             label: "EasyEffects",
@@ -934,6 +950,18 @@ Singleton {
     function isInteractive(id) {
         const descriptor = root.byId(id);
         return !!(descriptor && descriptor.interactive === true);
+    }
+
+    /**
+     * Whether hold to reveal stays off for this activity: its face or its card carries
+     * buttons. The hold's swell is a scale only - the hit area keeps the unswollen size -
+     * so a button near the edge of a swollen popup sat outside it: reaching for it left
+     * the surface, the popup shrank back, the pointer was on it again and it swelled,
+     * round and round without a click ever landing. These open on the plain hover delay.
+     */
+    function skipsHoldReveal(id) {
+        const descriptor = root.byId(id);
+        return !!(descriptor && (descriptor.interactive === true || descriptor.hasButtons === true));
     }
 
     /** The file that draws an activity, or "" when it has no such presentation. */

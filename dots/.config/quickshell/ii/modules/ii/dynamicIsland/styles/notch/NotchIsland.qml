@@ -285,6 +285,8 @@ Scope {
      */
     readonly property bool holdToReveal: IslandPolicy.holdToReveal && !root.clickToExpand
         && !root.clickOpensDashboard
+        // A popup with buttons opens on the plain hover delay; see IslandRegistry.skipsHoldReveal.
+        && !IslandRegistry.skipsHoldReveal(root.pagedId)
     /**
      * The dashboard only opens on a left click; see IslandPolicy.clickToOpenDashboard.
      * Click to expand already makes every expansion a click, so it takes precedence.
