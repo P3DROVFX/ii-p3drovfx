@@ -668,7 +668,7 @@ Item {
         if (root.page === "desktopApps")
             return Translation.tr("Add apps to desktop");
         if (root.page === "desktopIcons")
-            return Translation.tr("Desktop icons");
+            return Translation.tr("Icons & widgets");
         if (root.page.startsWith("category:"))
             return root.widgetGroupByKey(root.page.substring(9))?.title ?? Translation.tr("Widgets");
         if (root.page.startsWith("apps:"))
@@ -1025,23 +1025,6 @@ Item {
             spacing: 3
             model: root.widgetGroups
 
-            // The desktop's two locks, on top where they are found first: the
-            // same pair the desktop menu shows. Not on the lock tab, which
-            // catalogues lock-screen widgets. A ListView header gets no item
-            // spacing, so the gutter below is its own.
-            header: Item {
-                width: categoryList.width
-                height: root.lockTab ? 0 : lockToggles.implicitHeight + 10
-                visible: !root.lockTab
-
-                DesktopLockToggles {
-                    id: lockToggles
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                }
-            }
-
             delegate: EditPanelRow {
                 required property var modelData
                 required property int index
@@ -1104,8 +1087,8 @@ Item {
                         first: true
                         last: true
                         symbol: "grid_view"
-                        title: Translation.tr("Desktop icons")
-                        subtitle: Translation.tr("Size, spacing, labels and badges")
+                        title: Translation.tr("Icons & widgets")
+                        subtitle: Translation.tr("Locks, size, spacing, labels and badges")
                         valueText: `${Config.options.background.desktopIconScale ?? 1}×`
                         trailingKind: "chevron"
                         onActivated: root.openPage("desktopIcons")

@@ -27,6 +27,34 @@ StyledFlickable {
         width: root.width
         spacing: 6
 
+        // The desktop's two locks, together and first: widget positions and
+        // icon positions. Edit mode lifts the widget lock while it is open,
+        // so that one takes effect on the way out.
+        EditPanelRow {
+            readonly property bool locked: Config.options.background.widgets.lockWidgetPositions ?? false
+            Layout.fillWidth: true
+            first: true
+            last: false
+            symbol: locked ? "lock" : "lock_open"
+            title: Translation.tr("Lock widgets")
+            subtitle: Translation.tr("Applies when you leave edit mode")
+            trailingKind: "switch"
+            switchChecked: locked
+            onActivated: Config.options.background.widgets.lockWidgetPositions = !locked
+        }
+        EditPanelRow {
+            readonly property bool locked: Config.options.background.desktopIconsLocked ?? false
+            Layout.fillWidth: true
+            Layout.bottomMargin: 6
+            first: false
+            last: true
+            symbol: locked ? "lock" : "lock_open"
+            title: Translation.tr("Lock icons")
+            trailingKind: "switch"
+            switchChecked: locked
+            onActivated: Config.options.background.desktopIconsLocked = !locked
+        }
+
         EditOptionChips {
             Layout.fillWidth: true
             label: Translation.tr("Icon size")

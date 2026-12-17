@@ -242,7 +242,7 @@ Item {
             "id": "icons",
             "shown": root.hasIcons,
             "symbol": DesktopShortcuts.hidden ? "visibility_off" : "grid_view",
-            "title": Translation.tr("Desktop icons"),
+            "title": Translation.tr("Icons & widgets"),
             "submenu": true
         },
         {
@@ -452,13 +452,6 @@ Item {
                     hoverIntent.row = row;
                     hoverIntent.restart();
                 }
-            }
-
-            // The desktop's two locks, together: widget positions and icons.
-            DesktopLockToggles {
-                Layout.fillWidth: true
-                Layout.topMargin: root.dense ? 2 : 4
-                visible: !root.onBar && !root.onDock
             }
         }
     }
