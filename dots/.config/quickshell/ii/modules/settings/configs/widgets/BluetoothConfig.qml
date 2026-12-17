@@ -124,6 +124,17 @@ ContentPage {
         }
 
         ConfigSwitch {
+            visible: Config.options.bar.styles.bluetooth === "default" || Config.options.bar.styles.bluetooth === "classic"
+            buttonIcon: "badge"
+            text: Translation.tr("Show the device's name")
+            checked: Config.options.bar.bluetooth.showName
+            onCheckedChanged: Config.options.bar.bluetooth.showName = checked
+            StyledToolTip {
+                text: Translation.tr("The connected device's name in place of the battery percentage. On a vertical bar, its first two letters.")
+            }
+        }
+
+        ConfigSwitch {
             visible: Config.options.bar.styles.bluetooth === "sculpt" && (Config.options.bar.bluetooth.sculptVariant !== "ring")
             buttonIcon: "badge"
             text: Translation.tr("Show the device's name")

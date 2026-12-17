@@ -6447,6 +6447,7 @@ Singleton {
                     property string colorMode: "primary"
                     property string sculptVariant: "ring" // Sculpt style: card | ring | badge
                     property bool sculptShowName: true // Sculpt card/badge: the device's name
+                    property bool showName: false // Default style: the device's name in place of the percentage
                 }
                 property JsonObject power: JsonObject {
                     property string colorMode: "primary"

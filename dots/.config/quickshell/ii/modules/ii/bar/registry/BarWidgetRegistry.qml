@@ -253,7 +253,7 @@ Singleton {
         case "bluetooth_devices":
             if (isExp) return ({ url: "widgets/bluetooth/ExpressiveBluetoothDevices.qml", props: "vertical" });
             if (style === "sculpt") return ({ url: "widgets/bluetooth/SculptBluetoothDevices.qml", props: "vertical" });
-            return isVert ? ({ url: "../verticalBar/VerticalBluetoothDevicesWidget.qml", props: "none" }) : ({ url: "widgets/bluetooth/BluetoothDevicesWidget.qml", props: "vertical" });
+            return ({ url: "widgets/bluetooth/BluetoothDevicesWidget.qml", props: "vertical" });
         case "sports":
             if (isExp) return ({ url: "widgets/sports/ExpressiveSports.qml", props: "vertical" });
             return ({ url: "widgets/sports/Sports.qml", props: "vertical" });
