@@ -84,6 +84,11 @@ QtObject {
     property var toast: null                  // { id, text, icon, undoLabel, undoFn } | null
     property bool prefsLoaded: false
     property bool connectServerOpen: false
+    property string renamingServerUri: ""      // saved server whose name is being edited in the connect sheet
+    onConnectServerOpenChanged: {
+        if (!store.connectServerOpen)
+            store.renamingServerUri = "";
+    }
     property bool settingsOpen: false
     property bool openWithOpen: false
     property var openWithItem: null
@@ -1654,9 +1659,12 @@ QtObject {
             }
         }
         const next = [];
+        // A name the user gave the server survives reconnecting through it.
+        const renamed = Boolean(prev?.renamed) && String(prev?.label ?? "").length > 0;
         next.push({
             uri: clean,
-            label: String(label || clean),
+            label: renamed ? String(prev.label) : String(label || clean),
+            renamed: renamed,
             protocol: String(protocol || store._detectServerProtocol(clean)),
             username: String(username ?? ""),
             domain: String(domain ?? ""),
@@ -1689,6 +1697,47 @@ QtObject {
         store.savedServers = next;
         store.scheduleSave();
         return pinnedNow;
+    }
+
+    /**
+     * Gives a saved server the user's own name. An empty name goes back to the address,
+     * which is what the file manager picks on its own. A server that was never saved
+     * (mounted without "Remember") is saved, unpinned, so the name has somewhere to live.
+     */
+    function renameSavedServer(uri: string, label: string): void {
+        const clean = String(uri ?? "").trim();
+        if (!clean)
+            return;
+        const name = String(label ?? "").trim();
+        const fallback = clean.replace(/^(smb|sftp|ftps|ftpis|ftp):\/\//i, "");
+        const cur = store.savedServers ?? [];
+        const next = [];
+        let found = false;
+        for (let i = 0; i < cur.length; i++) {
+            const s = cur[i];
+            if (!s)
+                continue;
+            if (s.uri === clean) {
+                found = true;
+                next.push(Object.assign({}, s, { label: name || fallback, renamed: name.length > 0 }));
+            } else {
+                next.push(s);
+            }
+        }
+        if (!found) {
+            next.unshift({
+                uri: clean,
+                label: name || fallback,
+                renamed: name.length > 0,
+                protocol: store._detectServerProtocol(clean),
+                username: "",
+                domain: "",
+                anonymous: false,
+                pinnedToSidebar: false
+            });
+        }
+        store.savedServers = next.slice(0, 20);
+        store.scheduleSave();
     }
 
     function removeSavedServer(uri: string): void {

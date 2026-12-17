@@ -827,11 +827,38 @@ M3ESideSheetSlot {
                     model: root.store?.savedServers ?? []
 
                     delegate: Rectangle {
+                        id: serverRow
                         required property var modelData
+                        readonly property bool renaming: root.store?.renamingServerUri === modelData.uri
                         width: ListView.view.width
                         height: 50
                         radius: 16
                         color: FileManagerStyle.colSurfaceContainer
+
+                        function commitRename(): void {
+                            if (!serverRow.renaming)
+                                return;
+                            root.store.renameSavedServer(modelData.uri, nameField.text);
+                            root.store.renamingServerUri = "";
+                        }
+                        function cancelRename(): void {
+                            if (serverRow.renaming)
+                                root.store.renamingServerUri = "";
+                        }
+                        onRenamingChanged: {
+                            if (serverRow.renaming) {
+                                nameField.text = String(modelData.label || "");
+                                nameField.forceActiveFocus();
+                                nameField.selectAll();
+                            }
+                        }
+                        Component.onCompleted: {
+                            if (serverRow.renaming) {
+                                nameField.text = String(modelData.label || "");
+                                nameField.forceActiveFocus();
+                                nameField.selectAll();
+                            }
+                        }
 
                         RowLayout {
                             anchors.fill: parent
@@ -849,6 +876,7 @@ M3ESideSheetSlot {
                                 Layout.fillWidth: true
                                 spacing: 1
                                 StyledText {
+                                    visible: !serverRow.renaming
                                     Layout.fillWidth: true
                                     text: String(modelData.label || modelData.uri)
                                     elide: Text.ElideRight
@@ -856,12 +884,63 @@ M3ESideSheetSlot {
                                     font.weight: Font.DemiBold
                                     color: FileManagerStyle.colOnSurface
                                 }
+                                // The name, editable: Enter or the check keeps it, Escape leaves it;
+                                // an empty name goes back to the address.
+                                TextInput {
+                                    id: nameField
+                                    visible: serverRow.renaming
+                                    Layout.fillWidth: true
+                                    clip: true
+                                    font.pixelSize: 13
+                                    font.weight: Font.DemiBold
+                                    color: FileManagerStyle.colOnSurface
+                                    selectionColor: FileManagerStyle.colPrimaryContainer
+                                    selectedTextColor: FileManagerStyle.colOnPrimaryContainer
+                                    selectByMouse: true
+                                    onAccepted: serverRow.commitRename()
+                                    Keys.onEscapePressed: event => {
+                                        serverRow.cancelRename();
+                                        event.accepted = true;
+                                    }
+                                    Rectangle {
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.top: parent.bottom
+                                        height: 1
+                                        color: FileManagerStyle.colPrimary
+                                    }
+                                }
                                 StyledText {
                                     Layout.fillWidth: true
                                     text: String(modelData.uri)
                                     elide: Text.ElideRight
                                     font.pixelSize: 11
                                     color: FileManagerStyle.colSubtext
+                                }
+                            }
+
+                            RippleButton {
+                                implicitWidth: 28
+                                implicitHeight: 28
+                                buttonRadius: 14
+                                colBackground: serverRow.renaming ? FileManagerStyle.colSecondaryContainer : "transparent"
+                                colBackgroundHover: serverRow.renaming ? FileManagerStyle.colSecondaryContainerHover : FileManagerStyle.colSurfaceHigh
+                                onClicked: {
+                                    if (serverRow.renaming)
+                                        serverRow.commitRename();
+                                    else
+                                        root.store.renamingServerUri = modelData.uri;
+                                }
+                                StyledToolTip {
+                                    text: serverRow.renaming ? Translation.tr("Save name") : Translation.tr("Rename")
+                                }
+                                contentItem: Item {
+                                    MaterialSymbol {
+                                        anchors.centerIn: parent
+                                        text: serverRow.renaming ? "check" : "edit"
+                                        iconSize: 15
+                                        color: serverRow.renaming ? FileManagerStyle.colOnSecondaryContainer : FileManagerStyle.colSubtext
+                                    }
                                 }
                             }
 

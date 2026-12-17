@@ -590,11 +590,21 @@ Item {
                 .replace(/:22$/, scheme === "sftp" ? "" : ":22");
             return `${scheme}://${strippedPort}`;
         };
+        // A saved server the user named keeps that name once it is mounted too.
+        const savedByKey = {};
+        const savedList = root.store?.savedServers ?? [];
+        for (let k = 0; k < savedList.length; k++) {
+            const srv = savedList[k];
+            if (srv && srv.uri)
+                savedByKey[serverKey(srv.uri)] = srv;
+        }
         for (let i = 0; i < list.length; i++) {
             const r = list[i];
             if (r.type !== "network" && r.type !== "cloud")
                 continue;
-            const lbl = String(r.label ?? r.mount);
+            const savedMatch = r.uri ? savedByKey[serverKey(r.uri)] : null;
+            const lbl = (savedMatch && savedMatch.renamed && savedMatch.label)
+                ? String(savedMatch.label) : String(r.label ?? r.mount);
             seenMounts[String(r.mount)] = true;
             if (r.uri)
                 seenUris[serverKey(r.uri)] = true;
@@ -606,7 +616,9 @@ Item {
                 trailingIcon: "eject",
                 trailingClickable: true,
                 trailingTooltip: Translation.tr("Unmount"),
-                ejectMount: String(r.mount)
+                ejectMount: String(r.mount),
+                // Only network servers are named here; rclone remotes keep their own name.
+                serverUri: (r.type === "network" && r.uri) ? String(savedMatch ? savedMatch.uri : r.uri) : ""
             });
         }
         // Pinned saved network servers (SMB / SFTP / FTP / FTPS)
@@ -1039,6 +1051,21 @@ Item {
                 icon: "visibility_off",
                 label: Translation.tr("Hide from sidebar"),
                 onClick: () => root.store.toggleSideRow(String(group.id), String(row.key ?? ""))
+            });
+        }
+        const serverUri = String(row.savedServer?.uri ?? row.serverUri ?? "");
+        if (serverUri.length > 0) {
+            entries.push({
+                id: "renameServer",
+                icon: "edit",
+                label: Translation.tr("Rename server…"),
+                onClick: () => {
+                    const known = (root.store.savedServers ?? []).some(srv => srv && srv.uri === serverUri);
+                    if (!known)
+                        root.store.renameSavedServer(serverUri, "");
+                    root.store.renamingServerUri = serverUri;
+                    root.store.connectServerOpen = true;
+                }
             });
         }
         entries.push({
