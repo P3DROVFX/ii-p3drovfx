@@ -25,6 +25,19 @@ Item {
     property alias contentY: page.contentY
     property alias activeSubPage: subPageOverlay.activeSubPage
 
+    // Compile the heavy Appearance & style subpage off the main thread once
+    // this page settles, so clicking it only pays for instantiation.
+    property var appearancePageComponent: null
+    Timer {
+        interval: 120
+        running: barConfigRoot.visible && !barConfigRoot.appearancePageComponent
+        repeat: false
+        onTriggered: {
+            if (!barConfigRoot.appearancePageComponent)
+                barConfigRoot.appearancePageComponent = Qt.createComponent(Qt.resolvedUrl("widgets/BarAppearanceConfig.qml"), Component.Asynchronous);
+        }
+    }
+
     readonly property real gap: 12
     readonly property real wideBreak: 620
     readonly property real entryBreak: 720

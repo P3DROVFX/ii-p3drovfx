@@ -54,23 +54,31 @@ Item {
                 }
                 ConfigSwitch { buttonIcon: "task_alt"; text: Translation.tr("Tasks"); description: Translation.tr("Search for ‘tasks’, ‘task’, ‘tarefas’, or ‘todo’. Type a task and press Ctrl+N to create it."); checked: Config.options.search.modules.tasks.enable; onCheckedChanged: Config.options.search.modules.tasks.enable = checked }
                 ConfigSwitch { buttonIcon: "timer"; text: Translation.tr("Timers"); description: Translation.tr("Search for ‘timer’, ‘timers’, ‘pomodoro’, or ‘alarm’. Use arrows and Enter inside the panel."); checked: Config.options.search.modules.timers.enable; onCheckedChanged: Config.options.search.modules.timers.enable = checked }
-                ConfigSwitch { buttonIcon: "splitscreen"; text: Translation.tr("Window management"); description: Translation.tr("Search for ‘window’, ‘tiling’, ‘move’, ‘janela’, or ‘mover’ to act on the window that opened Search."); checked: Config.options.search.modules.windowManagement.enable; onCheckedChanged: Config.options.search.modules.windowManagement.enable = checked }
-                ConfigSwitch { buttonIcon: "screenshot"; text: Translation.tr("Screenshots"); description: Translation.tr("Search for ‘screenshot’, ‘print’, ‘captura’, or ‘imagem’ to browse clipboard images."); checked: Config.options.search.modules.screenshots.enable; onCheckedChanged: Config.options.search.modules.screenshots.enable = checked }
-                ConfigSwitch { buttonIcon: "mood"; text: Translation.tr("Emojis"); description: Translation.tr("Search for ‘emoji’ or type the configured emoji prefix to open the grid."); checked: Config.options.search.modules.emojis.enable; onCheckedChanged: Config.options.search.modules.emojis.enable = checked }
-                ConfigSwitch { buttonIcon: "emoji_symbols"; text: Translation.tr("Symbols"); description: Translation.tr("Search for ‘symbols’, ‘ascii’ or ‘kaomoji’ to browse typographic, math, arrow and box-drawing symbols plus text faces and text art."); checked: Config.options.search.modules.symbols.enable; onCheckedChanged: Config.options.search.modules.symbols.enable = checked }
-                ConfigSwitch { buttonIcon: "settings"; text: Translation.tr("Settings in Search"); description: Translation.tr("Type the name of a setting, such as ‘dark mode’, ‘night light’, or ‘Wi-Fi’, to change it from Search."); checked: Config.options.search.modules.settingsToggles.enable; onCheckedChanged: Config.options.search.modules.settingsToggles.enable = checked }
-                ConfigSwitch { buttonIcon: "keyboard"; text: Translation.tr("Keybinds"); description: Translation.tr("Search for ‘keybind’, ‘shortcut’, ‘atalho’, or the action name."); checked: Config.options.search.modules.keybinds.enable; onCheckedChanged: Config.options.search.modules.keybinds.enable = checked }
-                ConfigSwitch { buttonIcon: "toggle_on"; text: Translation.tr("Quick toggles"); description: Translation.tr("Shows matching system toggles directly among regular Search results."); checked: Config.options.search.modules.quickToggles.enable; onCheckedChanged: Config.options.search.modules.quickToggles.enable = checked }
-                ConfigSwitch { buttonIcon: "gif_box"; text: Translation.tr("GIFs"); description: Translation.tr("Search for ‘gif’ or ‘meme’. Uses KLIPY; the panel asks for a free app key the first time."); checked: Config.options.search.modules.gifs.enable; onCheckedChanged: Config.options.search.modules.gifs.enable = checked }
-                ConfigSwitch { buttonIcon: "spellcheck"; text: Translation.tr("Fix grammar"); description: Translation.tr("Search for ‘grammar’ or ‘corrigir’ to fix the selected text with the configured AI model."); checked: Config.options.search.modules.grammar.enable; onCheckedChanged: Config.options.search.modules.grammar.enable = checked }
-                ConfigSwitch { buttonIcon: "text_fields"; text: Translation.tr("Fonts"); description: Translation.tr("Search for ‘font’ or ‘fonte’ to browse installed families drawn in their own face."); checked: Config.options.search.modules.fonts.enable; onCheckedChanged: Config.options.search.modules.fonts.enable = checked }
-                ConfigSwitch { buttonIcon: "dictionary"; text: Translation.tr("Dictionary"); description: Translation.tr("Search for ‘dictionary’, ‘define’ or ‘sinônimo’ to look words up with definitions, synonyms, antonyms and examples from Wiktionary."); checked: Config.options.search.modules.dictionary.enable; onCheckedChanged: Config.options.search.modules.dictionary.enable = checked }
+                LazyBlock {
+                    placeholderHeight: 680
+                    ColumnLayout {
+                        spacing: Appearance.sizes.elevationMargin / 2
+                        ConfigSwitch { buttonIcon: "splitscreen"; text: Translation.tr("Window management"); description: Translation.tr("Search for ‘window’, ‘tiling’, ‘move’, ‘janela’, or ‘mover’ to act on the window that opened Search."); checked: Config.options.search.modules.windowManagement.enable; onCheckedChanged: Config.options.search.modules.windowManagement.enable = checked }
+                        ConfigSwitch { buttonIcon: "screenshot"; text: Translation.tr("Screenshots"); description: Translation.tr("Search for ‘screenshot’, ‘print’, ‘captura’, or ‘imagem’ to browse clipboard images."); checked: Config.options.search.modules.screenshots.enable; onCheckedChanged: Config.options.search.modules.screenshots.enable = checked }
+                        ConfigSwitch { buttonIcon: "mood"; text: Translation.tr("Emojis"); description: Translation.tr("Search for ‘emoji’ or type the configured emoji prefix to open the grid."); checked: Config.options.search.modules.emojis.enable; onCheckedChanged: Config.options.search.modules.emojis.enable = checked }
+                        ConfigSwitch { buttonIcon: "emoji_symbols"; text: Translation.tr("Symbols"); description: Translation.tr("Search for ‘symbols’, ‘ascii’ or ‘kaomoji’ to browse typographic, math, arrow and box-drawing symbols plus text faces and text art."); checked: Config.options.search.modules.symbols.enable; onCheckedChanged: Config.options.search.modules.symbols.enable = checked }
+                        ConfigSwitch { buttonIcon: "settings"; text: Translation.tr("Settings in Search"); description: Translation.tr("Type the name of a setting, such as ‘dark mode’, ‘night light’, or ‘Wi-Fi’, to change it from Search."); checked: Config.options.search.modules.settingsToggles.enable; onCheckedChanged: Config.options.search.modules.settingsToggles.enable = checked }
+                        ConfigSwitch { buttonIcon: "keyboard"; text: Translation.tr("Keybinds"); description: Translation.tr("Search for ‘keybind’, ‘shortcut’, ‘atalho’, or the action name."); checked: Config.options.search.modules.keybinds.enable; onCheckedChanged: Config.options.search.modules.keybinds.enable = checked }
+                        ConfigSwitch { buttonIcon: "toggle_on"; text: Translation.tr("Quick toggles"); description: Translation.tr("Shows matching system toggles directly among regular Search results."); checked: Config.options.search.modules.quickToggles.enable; onCheckedChanged: Config.options.search.modules.quickToggles.enable = checked }
+                        ConfigSwitch { buttonIcon: "gif_box"; text: Translation.tr("GIFs"); description: Translation.tr("Search for ‘gif’ or ‘meme’. Uses KLIPY; the panel asks for a free app key the first time."); checked: Config.options.search.modules.gifs.enable; onCheckedChanged: Config.options.search.modules.gifs.enable = checked }
+                        ConfigSwitch { buttonIcon: "spellcheck"; text: Translation.tr("Fix grammar"); description: Translation.tr("Search for ‘grammar’ or ‘corrigir’ to fix the selected text with the configured AI model."); checked: Config.options.search.modules.grammar.enable; onCheckedChanged: Config.options.search.modules.grammar.enable = checked }
+                        ConfigSwitch { buttonIcon: "text_fields"; text: Translation.tr("Fonts"); description: Translation.tr("Search for ‘font’ or ‘fonte’ to browse installed families drawn in their own face."); checked: Config.options.search.modules.fonts.enable; onCheckedChanged: Config.options.search.modules.fonts.enable = checked }
+                        ConfigSwitch { buttonIcon: "dictionary"; text: Translation.tr("Dictionary"); description: Translation.tr("Search for ‘dictionary’, ‘define’ or ‘sinônimo’ to look words up with definitions, synonyms, antonyms and examples from Wiktionary."); checked: Config.options.search.modules.dictionary.enable; onCheckedChanged: Config.options.search.modules.dictionary.enable = checked }
+                    }
+                }
             }
         }
 
-        ContentSection {
-            icon: "manage_search"
-            title: Translation.tr("Search providers")
+        LazyBlock {
+            placeholderHeight: 900
+            ContentSection {
+                icon: "manage_search"
+                title: Translation.tr("Search providers")
             tooltip: Translation.tr("Providers contribute results to normal Search; prefix providers run only when their prefix is typed.")
             ColumnLayout {
                 Layout.fillWidth: true
@@ -330,22 +338,26 @@ Item {
                 ConfigSwitch { buttonIcon: "power_settings_new"; text: Translation.tr("System controls"); description: Translation.tr("Search for ‘lock’, ‘poweroff’, ‘reboot’, ‘suspend’, or ‘restart’; destructive controls require confirmation."); checked: Config.options.search.modules.systemControls; onCheckedChanged: Config.options.search.modules.systemControls = checked }
                 ConfigSwitch { buttonIcon: "widgets"; text: Translation.tr("Shell actions"); description: Translation.tr("Makes shell tools such as color picker, wallpaper, OCR, recording, and overlays searchable by name."); checked: Config.options.search.modules.shellActions; onCheckedChanged: Config.options.search.modules.shellActions = checked }
             }
+            }
         }
 
-        ContentSection {
-            icon: "database"
-            title: Translation.tr("Data-backed modules")
-            tooltip: Translation.tr("These entries depend on local shell data or an account configured elsewhere in Settings or Cheat Sheet.")
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: Appearance.sizes.elevationMargin / 2
-                ConfigSwitch { buttonIcon: "menu_book"; text: Translation.tr("Cheat Sheet shortcuts"); description: Translation.tr("Lets Search open Cheat Sheet pages such as timetable, elements, amino acids, workspaces, Gmail, and commands."); checked: Config.options.search.modules.cheatsheet.enable; onCheckedChanged: Config.options.search.modules.cheatsheet.enable = checked }
-                ConfigSwitch { buttonIcon: "terminal"; text: Translation.tr("Commands"); description: Translation.tr("Search for ‘commands’, ‘command’, ‘comando’, ‘cmd’, or the command name. Super+Alt+C opens the panel directly."); checked: Config.options.search.modules.cheatsheet.commandsPanel; onCheckedChanged: Config.options.search.modules.cheatsheet.commandsPanel = checked }
-                ConfigSwitch { buttonIcon: "mail"; text: Translation.tr("Gmail"); description: Translation.tr("Search for ‘gmail’, ‘email’, ‘mail’, ‘inbox’, or ‘unread’."); checked: Config.options.search.modules.cheatsheet.gmailPanel; onCheckedChanged: Config.options.search.modules.cheatsheet.gmailPanel = checked }
-                ConfigSwitch { buttonIcon: "sports_soccer"; text: Translation.tr("Today’s games"); description: Translation.tr("Search for ‘sports’, ‘games’, ‘jogos’, ‘football’, or ‘futebol’ to see every monitored game today."); checked: Config.options.search.modules.sports.enable; onCheckedChanged: Config.options.search.modules.sports.enable = checked }
-                ConfigSwitch { buttonIcon: "cancel"; text: Translation.tr("Quit process"); description: Translation.tr("Search for ‘process’, ‘kill’, ‘quit’, ‘fechar’, or a running process name. Enter requires confirmation."); checked: Config.options.search.modules.processes.enable; onCheckedChanged: Config.options.search.modules.processes.enable = checked }
-                ConfigSwitch { buttonIcon: "routine"; text: Translation.tr("Modes & routines"); description: Translation.tr("Type a mode or routine name to activate or deactivate it."); checked: Config.options.modes.enable; onCheckedChanged: Config.options.modes.enable = checked }
-                ConfigSwitch { buttonIcon: "wand_stars"; text: Translation.tr("Tools & Generators"); description: Translation.tr("Search for ‘tools’ or ‘generator’ to browse all, or type ‘uuid’, ‘password’, ‘lorem’, ‘base64’, ‘json’, etc. Enter executes and copies locally."); checked: Config.options.search.modules.tools.enable; onCheckedChanged: Config.options.search.modules.tools.enable = checked }
+        LazyBlock {
+            placeholderHeight: 420
+            ContentSection {
+                icon: "database"
+                title: Translation.tr("Data-backed modules")
+                tooltip: Translation.tr("These entries depend on local shell data or an account configured elsewhere in Settings or Cheat Sheet.")
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: Appearance.sizes.elevationMargin / 2
+                    ConfigSwitch { buttonIcon: "menu_book"; text: Translation.tr("Cheat Sheet shortcuts"); description: Translation.tr("Lets Search open Cheat Sheet pages such as timetable, elements, amino acids, workspaces, Gmail, and commands."); checked: Config.options.search.modules.cheatsheet.enable; onCheckedChanged: Config.options.search.modules.cheatsheet.enable = checked }
+                    ConfigSwitch { buttonIcon: "terminal"; text: Translation.tr("Commands"); description: Translation.tr("Search for ‘commands’, ‘command’, ‘comando’, ‘cmd’, or the command name. Super+Alt+C opens the panel directly."); checked: Config.options.search.modules.cheatsheet.commandsPanel; onCheckedChanged: Config.options.search.modules.cheatsheet.commandsPanel = checked }
+                    ConfigSwitch { buttonIcon: "mail"; text: Translation.tr("Gmail"); description: Translation.tr("Search for ‘gmail’, ‘email’, ‘mail’, ‘inbox’, or ‘unread’."); checked: Config.options.search.modules.cheatsheet.gmailPanel; onCheckedChanged: Config.options.search.modules.cheatsheet.gmailPanel = checked }
+                    ConfigSwitch { buttonIcon: "sports_soccer"; text: Translation.tr("Today’s games"); description: Translation.tr("Search for ‘sports’, ‘games’, ‘jogos’, ‘football’, or ‘futebol’ to see every monitored game today."); checked: Config.options.search.modules.sports.enable; onCheckedChanged: Config.options.search.modules.sports.enable = checked }
+                    ConfigSwitch { buttonIcon: "cancel"; text: Translation.tr("Quit process"); description: Translation.tr("Search for ‘process’, ‘kill’, ‘quit’, ‘fechar’, or a running process name. Enter requires confirmation."); checked: Config.options.search.modules.processes.enable; onCheckedChanged: Config.options.search.modules.processes.enable = checked }
+                    ConfigSwitch { buttonIcon: "routine"; text: Translation.tr("Modes & routines"); description: Translation.tr("Type a mode or routine name to activate or deactivate it."); checked: Config.options.modes.enable; onCheckedChanged: Config.options.modes.enable = checked }
+                    ConfigSwitch { buttonIcon: "wand_stars"; text: Translation.tr("Tools & Generators"); description: Translation.tr("Search for ‘tools’ or ‘generator’ to browse all, or type ‘uuid’, ‘password’, ‘lorem’, ‘base64’, ‘json’, etc. Enter executes and copies locally."); checked: Config.options.search.modules.tools.enable; onCheckedChanged: Config.options.search.modules.tools.enable = checked }
+                }
             }
         }
     }

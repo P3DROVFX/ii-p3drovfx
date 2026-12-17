@@ -62,11 +62,30 @@ Item {
         TaskbarApps.reorderPinnedFileByIndex(index, targetIndex);
     }
 
-    FolderDialog {
-        id: dockFolderDialog
-        title: Translation.tr("Choose a folder for the dock")
-        currentFolder: "file://" + Quickshell.env("HOME")
-        onAccepted: subPageRoot.addDockFolder(selectedFolder.toString())
+    function openDockFolderDialog() {
+        if (dockFolderDialogLoader.item) {
+            dockFolderDialogLoader.item.open();
+            return;
+        }
+        dockFolderDialogLoader.openWhenLoaded = true;
+        dockFolderDialogLoader.active = true;
+    }
+
+    Loader {
+        id: dockFolderDialogLoader
+        active: false
+        property bool openWhenLoaded: false
+        sourceComponent: FolderDialog {
+            title: Translation.tr("Choose a folder for the dock")
+            currentFolder: "file://" + Quickshell.env("HOME")
+            onAccepted: subPageRoot.addDockFolder(selectedFolder.toString())
+        }
+        onLoaded: {
+            if (openWhenLoaded) {
+                openWhenLoaded = false;
+                item.open();
+            }
+        }
     }
 
     // Geometry for the cards' items: the dock's own, laid out flat.
@@ -247,158 +266,168 @@ Item {
         }
 
         // ── Buttons ────────────────────────────────────────────────────────
-        CardGroup {
-            title: Translation.tr("Buttons")
-            minCard: 220
+        LazyBlock {
+            placeholderHeight: 340
+            CardGroup {
+                title: Translation.tr("Buttons")
+                minCard: 220
 
-            DockWidgetCard {
-                context: cardContext
-                itemData: ({ "type": "action", "actionId": "overview" })
-                symbol: "apps"
-                title: Translation.tr("Overview")
-                summary: Translation.tr("Opens the overview; its icon and shape are yours to pick")
-                stateText: Translation.tr("On the dock")
-                checked: subPageRoot.dock.showOverviewButton
-                configurable: true
-                onConfigureRequested: subPageRoot.activeSubPage = Qt.resolvedUrl("DockOverviewButtonConfig.qml")
-                onToggled: value => Config.options.dock.showOverviewButton = value
-            }
-            DockWidgetCard {
-                context: cardContext
-                itemData: ({ "type": "action", "actionId": "pin" })
-                symbol: "keep"
-                title: Translation.tr("Pin")
-                summary: Translation.tr("Keeps the dock on screen, or lets it hide again")
-                stateText: Translation.tr("On the dock")
-                checked: subPageRoot.dock.showPinButton
-                onToggled: value => Config.options.dock.showPinButton = value
-            }
-            DockWidgetCard {
-                context: cardContext
-                itemData: ({ "type": "action", "actionId": "trash" })
-                symbol: "delete"
-                title: Translation.tr("Trash")
-                summary: Translation.tr("Drop files on it to delete them; click to open the trash")
-                stateText: Translation.tr("On the dock")
-                checked: subPageRoot.dock.showTrashButton
-                onToggled: value => Config.options.dock.showTrashButton = value
+                DockWidgetCard {
+                    context: cardContext
+                    itemData: ({ "type": "action", "actionId": "overview" })
+                    symbol: "apps"
+                    title: Translation.tr("Overview")
+                    summary: Translation.tr("Opens the overview; its icon and shape are yours to pick")
+                    stateText: Translation.tr("On the dock")
+                    checked: subPageRoot.dock.showOverviewButton
+                    configurable: true
+                    onConfigureRequested: subPageRoot.activeSubPage = Qt.resolvedUrl("DockOverviewButtonConfig.qml")
+                    onToggled: value => Config.options.dock.showOverviewButton = value
+                }
+                DockWidgetCard {
+                    context: cardContext
+                    itemData: ({ "type": "action", "actionId": "pin" })
+                    symbol: "keep"
+                    title: Translation.tr("Pin")
+                    summary: Translation.tr("Keeps the dock on screen, or lets it hide again")
+                    stateText: Translation.tr("On the dock")
+                    checked: subPageRoot.dock.showPinButton
+                    onToggled: value => Config.options.dock.showPinButton = value
+                }
+                DockWidgetCard {
+                    context: cardContext
+                    itemData: ({ "type": "action", "actionId": "trash" })
+                    symbol: "delete"
+                    title: Translation.tr("Trash")
+                    summary: Translation.tr("Drop files on it to delete them; click to open the trash")
+                    stateText: Translation.tr("On the dock")
+                    checked: subPageRoot.dock.showTrashButton
+                    onToggled: value => Config.options.dock.showTrashButton = value
+                }
             }
         }
 
         // ── Widget stack ───────────────────────────────────────────────────
-        ContentSection {
+        LazyBlock {
             Layout.topMargin: 12
-            title: Translation.tr("Widget stack")
-            icon: "stacks"
-            tooltip: Translation.tr("Put several widgets in one slot and turn between them with the mouse wheel.")
+            placeholderHeight: 220
+            ContentSection {
+                title: Translation.tr("Widget stack")
+                icon: "stacks"
+                tooltip: Translation.tr("Put several widgets in one slot and turn between them with the mouse wheel.")
 
-            ConfigSwitch {
-                buttonIcon: "stacks"
-                text: Translation.tr("Stack widgets")
-                checked: subPageRoot.dock.enableWidgetStack ?? false
-                onCheckedChanged: Config.options.dock.enableWidgetStack = checked
-                StyledToolTip {
-                    text: Translation.tr("Widgets in the stack share one slot and leave their own place on the dock. Scroll over the stack to turn the page; only the page on show is loaded")
-                }
-            }
-
-            ContentSubsection {
-                visible: subPageRoot.dock.enableWidgetStack ?? false
-                title: Translation.tr("Widgets in the stack")
-                icon: "widgets"
-
-                ConfigRow {
-                    uniform: true
-                    StackMemberSwitch {
-                        member: "media"
-                        buttonIcon: "play_circle"
-                        text: Translation.tr("Media")
-                        tooltipText: Translation.tr("Shown while a player is active")
-                    }
-                    StackMemberSwitch {
-                        member: "weather"
-                        buttonIcon: "cloud"
-                        text: Translation.tr("Weather")
-                        tooltipText: Translation.tr("Current conditions for your location")
+                ConfigSwitch {
+                    buttonIcon: "stacks"
+                    text: Translation.tr("Stack widgets")
+                    checked: subPageRoot.dock.enableWidgetStack ?? false
+                    onCheckedChanged: Config.options.dock.enableWidgetStack = checked
+                    StyledToolTip {
+                        text: Translation.tr("Widgets in the stack share one slot and leave their own place on the dock. Scroll over the stack to turn the page; only the page on show is loaded")
                     }
                 }
-                ConfigRow {
-                    uniform: true
-                    StackMemberSwitch {
-                        member: "tasks"
-                        buttonIcon: "checklist"
-                        text: Translation.tr("Tasks")
-                        tooltipText: Translation.tr("Open tasks; complete or delete them from the dock")
+
+                ContentSubsection {
+                    visible: subPageRoot.dock.enableWidgetStack ?? false
+                    title: Translation.tr("Widgets in the stack")
+                    icon: "widgets"
+
+                    ConfigRow {
+                        uniform: true
+                        StackMemberSwitch {
+                            member: "media"
+                            buttonIcon: "play_circle"
+                            text: Translation.tr("Media")
+                            tooltipText: Translation.tr("Shown while a player is active")
+                        }
+                        StackMemberSwitch {
+                            member: "weather"
+                            buttonIcon: "cloud"
+                            text: Translation.tr("Weather")
+                            tooltipText: Translation.tr("Current conditions for your location")
+                        }
                     }
-                    StackMemberSwitch {
-                        member: "sports"
-                        buttonIcon: "sports_soccer"
-                        text: Translation.tr("Sports")
-                        tooltipText: Translation.tr("Shown while a monitored league has games")
+                    ConfigRow {
+                        uniform: true
+                        StackMemberSwitch {
+                            member: "tasks"
+                            buttonIcon: "checklist"
+                            text: Translation.tr("Tasks")
+                            tooltipText: Translation.tr("Open tasks; complete or delete them from the dock")
+                        }
+                        StackMemberSwitch {
+                            member: "sports"
+                            buttonIcon: "sports_soccer"
+                            text: Translation.tr("Sports")
+                            tooltipText: Translation.tr("Shown while a monitored league has games")
+                        }
                     }
-                }
-                ConfigRow {
-                    uniform: true
-                    StackMemberSwitch {
-                        member: "livePreview"
-                        buttonIcon: "live_tv"
-                        text: Translation.tr("Live Preview")
-                        tooltipText: Translation.tr("Its capture runs only while its page is on show")
-                    }
-                    Item {
-                        Layout.fillWidth: true
+                    ConfigRow {
+                        uniform: true
+                        StackMemberSwitch {
+                            member: "livePreview"
+                            buttonIcon: "live_tv"
+                            text: Translation.tr("Live Preview")
+                            tooltipText: Translation.tr("Its capture runs only while its page is on show")
+                        }
+                        Item {
+                            Layout.fillWidth: true
+                        }
                     }
                 }
             }
         }
 
         // ── Details ────────────────────────────────────────────────────────
-        ContentSection {
-            title: Translation.tr("Details")
-            icon: "tune"
+        LazyBlock {
+            placeholderHeight: 200
+            ContentSection {
+                title: Translation.tr("Details")
+                icon: "tune"
 
-            ConfigRow {
-                uniform: true
-                ConfigSwitch {
-                    buttonIcon: "notifications"
-                    text: Translation.tr("Notification badges")
-                    checked: subPageRoot.dock.showNotificationBadges
-                    onCheckedChanged: Config.options.dock.showNotificationBadges = checked
-                    StyledToolTip {
-                        text: Translation.tr("A count on the icon of an app with unread notifications")
+                ConfigRow {
+                    uniform: true
+                    ConfigSwitch {
+                        buttonIcon: "notifications"
+                        text: Translation.tr("Notification badges")
+                        checked: subPageRoot.dock.showNotificationBadges
+                        onCheckedChanged: Config.options.dock.showNotificationBadges = checked
+                        StyledToolTip {
+                            text: Translation.tr("A count on the icon of an app with unread notifications")
+                        }
+                    }
+                    ConfigSwitch {
+                        buttonIcon: "vertical_split"
+                        text: Translation.tr("Dividers")
+                        checked: subPageRoot.dock.showDividers
+                        onCheckedChanged: Config.options.dock.showDividers = checked
+                        StyledToolTip {
+                            text: Translation.tr("Lines between the apps, the widgets and the buttons. The Islands style never draws them")
+                        }
                     }
                 }
-                ConfigSwitch {
-                    buttonIcon: "vertical_split"
-                    text: Translation.tr("Dividers")
-                    checked: subPageRoot.dock.showDividers
-                    onCheckedChanged: Config.options.dock.showDividers = checked
-                    StyledToolTip {
-                        text: Translation.tr("Lines between the apps, the widgets and the buttons. The Islands style never draws them")
-                    }
-                }
-            }
 
-            ConfigSwitch {
-                buttonIcon: "crop_square"
-                text: Translation.tr("Square media widget")
-                checked: subPageRoot.dock.mediaSquare ?? false
-                onCheckedChanged: Config.options.dock.mediaSquare = checked
-                StyledToolTip {
-                    text: Translation.tr("Draw the media widget as one square slot: the cover with a play/pause badge. Vertical docks always draw it this way")
+                ConfigSwitch {
+                    buttonIcon: "crop_square"
+                    text: Translation.tr("Square media widget")
+                    checked: subPageRoot.dock.mediaSquare ?? false
+                    onCheckedChanged: Config.options.dock.mediaSquare = checked
+                    StyledToolTip {
+                        text: Translation.tr("Draw the media widget as one square slot: the cover with a play/pause badge. Vertical docks always draw it this way")
+                    }
                 }
             }
         }
 
         // ── Folders ────────────────────────────────────────────────────────
-        Rectangle {
-            id: foldersPane
-            Layout.fillWidth: true
+        LazyBlock {
             Layout.topMargin: 12
-            readonly property var folders: subPageRoot.dock.pinnedFiles ?? []
-            implicitHeight: foldersColumn.implicitHeight + 40
-            radius: Appearance.rounding.verylarge
-            color: Appearance.colors.colLayer1
+            placeholderHeight: 160
+            Rectangle {
+                id: foldersPane
+                readonly property var folders: subPageRoot.dock.pinnedFiles ?? []
+                implicitHeight: foldersColumn.implicitHeight + 40
+                radius: Appearance.rounding.verylarge
+                color: Appearance.colors.colLayer1
 
             ColumnLayout {
                 id: foldersColumn
@@ -451,7 +480,7 @@ Item {
                         colBackground: Appearance.colors.colPrimary
                         colBackgroundHover: Appearance.colors.colPrimaryHover
                         colRipple: Appearance.colors.colPrimaryActive
-                        onClicked: dockFolderDialog.open()
+                        onClicked: subPageRoot.openDockFolderDialog()
                         StyledToolTip {
                             visible: foldersPane.width < 460 && addFolderButton.hovered
                             text: Translation.tr("Add folder")
@@ -566,6 +595,7 @@ Item {
                         }
                     }
                 }
+            }
             }
         }
     }

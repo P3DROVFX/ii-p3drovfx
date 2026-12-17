@@ -28,6 +28,19 @@ Item {
     property alias contentY: page.contentY
     property alias activeSubPage: subPageOverlay.activeSubPage
 
+    // Compile the Widgets & buttons subpage off the main thread once this page
+    // settles, so opening it skips QML compilation on the click path.
+    property var utilitiesPageComponent: null
+    Timer {
+        interval: 120
+        running: dockConfigRoot.visible && !dockConfigRoot.utilitiesPageComponent
+        repeat: false
+        onTriggered: {
+            if (!dockConfigRoot.utilitiesPageComponent)
+                dockConfigRoot.utilitiesPageComponent = Qt.createComponent(Qt.resolvedUrl("widgets/DockUtilitiesConfig.qml"), Component.Asynchronous);
+        }
+    }
+
     readonly property var dock: Config.options.dock
     readonly property bool dockOn: Config.options.dock.enable
 
