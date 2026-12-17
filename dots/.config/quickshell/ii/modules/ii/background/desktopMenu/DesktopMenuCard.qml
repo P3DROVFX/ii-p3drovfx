@@ -453,6 +453,13 @@ Item {
                     hoverIntent.restart();
                 }
             }
+
+            // The desktop's two locks, together: widget positions and icons.
+            DesktopLockToggles {
+                Layout.fillWidth: true
+                Layout.topMargin: root.dense ? 2 : 4
+                visible: !root.onBar && !root.onDock
+            }
         }
     }
 

@@ -189,16 +189,6 @@ ColumnLayout {
                     onStepDown: DesktopShortcuts.stepIconScale(-1)
                 }
                 MenuRow {
-                    readonly property bool locked: Config.options.background.desktopIconsLocked ?? false
-                    first: false
-                    last: false
-                    symbol: locked ? "lock" : "lock_open"
-                    title: Translation.tr("Lock icons")
-                    trailingKind: "switch"
-                    switchChecked: locked
-                    onActivated: Config.options.background.desktopIconsLocked = !locked
-                }
-                MenuRow {
                     first: false
                     last: true
                     symbol: "tune"

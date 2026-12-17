@@ -203,16 +203,6 @@ Item {
 
                 ConfigSwitch {
                     Layout.fillWidth: true
-                    buttonIcon: "lock"
-                    text: Translation.tr("Lock widget positions")
-                    checked: Config.options.background.widgets.lockWidgetPositions ?? false
-                    onCheckedChanged: {
-                        Config.options.background.widgets.lockWidgetPositions = checked;
-                    }
-                }
-
-                ConfigSwitch {
-                    Layout.fillWidth: true
                     buttonIcon: "desktop_windows"
                     text: Translation.tr("Show widgets only in one monitor")
                     checked: Config.options.background.widgets.showOnlyOnSingleMonitor ?? false
