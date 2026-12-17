@@ -229,7 +229,7 @@ ContentPage {
             badgeText: notesBindRow ? activeKeyLabel : ""
             textOn: Translation.tr("Bound to %1 in custom/keybinds.lua. Click Apply in the corner to save.").arg(activeKeyLabel)
             textOff: Translation.tr("Not bound. Enable to bind Super + Alt + N to open the standalone Notes app.")
-            checked: notesBindRow !== null
+            switchOn: notesBindRow !== null
             onRequested: wanted => {
                 if (wanted) {
                     HyprlandBinds.saveBind(
@@ -259,11 +259,13 @@ ContentPage {
                 return mods.concat([String(calculatorBindRow.key ?? "").toUpperCase()]).filter(Boolean).join(" + ");
             }
 
-            icon: "calculate"
-            title: Translation.tr("Calculator app shortcut")
+            buttonIcon: "calculate"
+            text: Translation.tr("Calculator app shortcut")
+            alwaysExplain: true
+            badgeText: calculatorBindRow ? activeKeyLabel : ""
             textOn: Translation.tr("Bound to %1 in custom/keybinds.lua. Click Apply in the corner to save.").arg(activeKeyLabel)
             textOff: Translation.tr("Not bound. Enable to bind Super + Alt + K to toggle the standalone Calculator app.")
-            checked: calculatorBindRow !== null
+            switchOn: calculatorBindRow !== null
             onRequested: wanted => {
                 if (wanted) {
                     HyprlandBinds.saveBind(
@@ -293,11 +295,13 @@ ContentPage {
                 return mods.concat([String(weatherBindRow.key ?? "").toUpperCase()]).filter(Boolean).join(" + ");
             }
 
-            icon: "partly_cloudy_day"
-            title: Translation.tr("Weather app shortcut")
+            buttonIcon: "partly_cloudy_day"
+            text: Translation.tr("Weather app shortcut")
+            alwaysExplain: true
+            badgeText: weatherBindRow ? activeKeyLabel : ""
             textOn: Translation.tr("Bound to %1 in custom/keybinds.lua. Click Apply in the corner to save.").arg(activeKeyLabel)
             textOff: Translation.tr("Not bound. Enable to bind Super + Alt + W to toggle the standalone Weather app.")
-            checked: weatherBindRow !== null
+            switchOn: weatherBindRow !== null
             onRequested: wanted => {
                 if (wanted) {
                     HyprlandBinds.saveBind(
