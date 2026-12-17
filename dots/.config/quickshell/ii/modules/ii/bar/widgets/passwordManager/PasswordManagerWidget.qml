@@ -29,8 +29,17 @@ MouseArea {
         }
     }
 
-    implicitWidth: root.vertical ? Appearance.sizes.verticalBarWidth : content.implicitWidth + 10
-    implicitHeight: root.vertical ? content.implicitHeight + 10 : Appearance.sizes.baseBarHeight
+    // Tight: the side inset is the bar's (BarWidgetRegistry.widgetInset).
+    implicitWidth: root.vertical ? Appearance.sizes.verticalBarWidth : content.implicitWidth
+    // Blank sides at rest, for the bar to space the ink (BarComponent bearings).
+    // The glyph sits in a 24 px slot (room for the clipboard countdown ring), ~16 of
+    // its 24 units wide.
+    readonly property real barBearingLeft: PasswordManager.clipActive ? 0 : (24 - Appearance.font.pixelSize.larger * 16 / 24) / 2
+    readonly property real barBearingRight: PasswordManager.clipActive ? 0 : barBearingLeft
+    // The lock is ~20 of its 24 units tall.
+    readonly property real barBearingTop: PasswordManager.clipActive ? 0 : (24 - Appearance.font.pixelSize.larger * 20 / 24) / 2 - 1
+    readonly property real barBearingBottom: PasswordManager.clipActive ? 0 : barBearingTop + 2
+    implicitHeight: root.vertical ? content.implicitHeight : Appearance.sizes.baseBarHeight
     hoverEnabled: !BarInteraction.clickToShow
     acceptedButtons: Qt.LeftButton | Qt.RightButton
 

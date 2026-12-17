@@ -29,9 +29,15 @@ MouseArea {
     readonly property bool showCount: !Notifications.silent && root.unread > 0
 
     readonly property color contentColor: Appearance.colors.colOnLayer1
+    // Blank sides at rest, for the bar to space the ink (BarComponent bearings).
+    readonly property real barBearingLeft: bell.inkLeft * bell.unit
+    readonly property real barBearingRight: root.showCount ? 0 : (24 - bell.inkRight) * bell.unit
+    readonly property real barBearingTop: 2 * bell.unit
+    readonly property real barBearingBottom: root.showCount ? 0 : 1 * bell.unit
 
-    implicitWidth: root.vertical ? Appearance.sizes.verticalBarWidth : content.implicitWidth + 10
-    implicitHeight: root.vertical ? content.implicitHeight + 10 : Appearance.sizes.baseBarHeight
+    // Tight: the side inset is the bar's (BarWidgetRegistry.widgetInset).
+    implicitWidth: root.vertical ? Appearance.sizes.verticalBarWidth : content.implicitWidth
+    implicitHeight: root.vertical ? content.implicitHeight : Appearance.sizes.baseBarHeight
     hoverEnabled: true
     acceptedButtons: Qt.LeftButton | Qt.RightButton
 
@@ -54,6 +60,7 @@ MouseArea {
         // The drawn bell, not the font glyph: a MaterialSymbol's box is the font's line
         // height, so it sat a few pixels low against the count and the bar's other icons.
         BellIcon {
+            id: bell
             Layout.alignment: Qt.AlignCenter
             iconSize: Appearance.font.pixelSize.larger
             color: root.contentColor

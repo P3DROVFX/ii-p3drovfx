@@ -21,6 +21,9 @@ RippleButton { // Right sidebar button
     bottomRightRadius: endRadius
 
     implicitHeight: Math.max(0, indicatorsColumnLayout.implicitHeight - indicatorsColumnLayout.realSpacing) + 8 * 2
+    // The hover pill's ends are blank at rest: space the icons, not the pill.
+    readonly property real barBearingTop: 11
+    readonly property real barBearingBottom: 9
     // At least the group's plate (bar width less its 4px margins).
     implicitWidth: Math.max(Math.max(indicatorsColumnLayout.implicitWidth, Appearance.font.pixelSize.larger) + 12, Appearance.sizes.baseVerticalBarWidth - 8)
 
@@ -63,7 +66,8 @@ RippleButton { // Right sidebar button
     ColumnLayout {
         id: indicatorsColumnLayout
         anchors.centerIn: parent
-        property real realSpacing: 6
+        // The same setting as the horizontal row; glyph boxes, not ink, vertically.
+        property real realSpacing: Math.max(0, Config.options.bar.dashboardButton.iconSpacing ?? 6)
         spacing: 0
 
         DashboardIconRevealer {

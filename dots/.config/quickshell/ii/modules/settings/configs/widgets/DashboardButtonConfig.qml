@@ -64,6 +64,22 @@ ContentPage {
             }
         }
 
+        ConfigSlider {
+            visible: Config.options.bar.styles.dashboard === "default"
+            buttonIcon: "space_bar"
+            text: Translation.tr("Icon spacing")
+            value: Config.options.bar.dashboardButton.iconSpacing ?? 8
+            usePercentTooltip: false
+            tooltipContent: `${Math.round(Config.options.bar.dashboardButton.iconSpacing ?? 8)} px`
+            from: 0
+            to: 20
+            stepSize: 1
+            onValueChanged: Config.options.bar.dashboardButton.iconSpacing = Math.round(value)
+            StyledToolTip {
+                text: Translation.tr("The gap between the dashboard button's indicators, measured between what each icon draws")
+            }
+        }
+
         ExpressiveColorModeSubsection {
             visible: Config.options.bar.styles.dashboard === "expressive" || Config.options.bar.styles.dashboard === "sculpt"
             currentValue: Config.options.bar.dashboardButton.colorMode

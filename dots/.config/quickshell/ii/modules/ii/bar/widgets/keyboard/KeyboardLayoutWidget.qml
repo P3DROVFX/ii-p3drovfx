@@ -17,10 +17,14 @@ MouseArea {
     readonly property bool hasMultipleLayouts: HyprlandXkb.layoutCodes.length > 1
 
     // Visible if there is at least 1 layout registered
-    visible: HyprlandXkb.layoutCodes.length >= 1
+    // Sized from the condition, never from `visible`: the bar hides a wrapper whose
+    // widget has no size, and that hides the widget too.
+    readonly property bool shown: HyprlandXkb.layoutCodes.length >= 1
+    visible: shown
 
-    implicitWidth: visible ? rowLoader.item?.implicitWidth + (root.isMaterial ? 0 : 16) : 0
-    implicitHeight: visible ? Appearance.sizes.baseBarHeight : 0
+    // Tight: the side inset is the bar's (BarWidgetRegistry.widgetInset).
+    implicitWidth: shown ? (rowLoader.item?.implicitWidth ?? 0) : 0
+    implicitHeight: shown ? Appearance.sizes.baseBarHeight : 0
 
     hoverEnabled: !BarInteraction.clickToShow
 

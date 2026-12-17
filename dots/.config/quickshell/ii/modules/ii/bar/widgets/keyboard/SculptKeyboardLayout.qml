@@ -47,11 +47,14 @@ MouseArea {
         ? Appearance.sizes.verticalBarWidth - 8
         : Appearance.sizes.baseBarHeight - 8
 
-    visible: root.codes.length >= 1
-    implicitWidth: !root.visible ? 0 : root.vertical
+    // Sized from the condition, never from `visible`: the bar hides a wrapper whose
+    // widget has no size, and that hides the widget too.
+    readonly property bool shown: root.codes.length >= 1
+    visible: shown
+    implicitWidth: !root.shown ? 0 : root.vertical
         ? Appearance.sizes.verticalBarWidth
         : (variantLoader.item?.implicitWidth ?? 0)
-    implicitHeight: !root.visible ? 0 : root.vertical
+    implicitHeight: !root.shown ? 0 : root.vertical
         ? (variantLoader.item?.implicitHeight ?? 0)
         : Appearance.sizes.baseBarHeight
 

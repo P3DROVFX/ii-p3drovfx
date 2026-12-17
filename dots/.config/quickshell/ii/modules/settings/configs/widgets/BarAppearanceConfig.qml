@@ -299,6 +299,22 @@ Item {
                     text: Translation.tr("Use primary container color for pill/island group backgrounds")
                 }
             }
+
+            ConfigSlider {
+                Layout.topMargin: 4
+                buttonIcon: "space_bar"
+                text: Translation.tr("Widget spacing")
+                value: root.bar.widgetSpacing ?? 4
+                usePercentTooltip: false
+                tooltipContent: `${Math.round(root.bar.widgetSpacing ?? 4)} px`
+                from: 0
+                to: 24
+                stepSize: 1
+                onValueChanged: Config.options.bar.widgetSpacing = Math.round(value)
+                StyledToolTip {
+                    text: Translation.tr("The gap between bar widgets; each widget keeps the same small inset on its sides")
+                }
+            }
         }
 
         // ── Background ────────────────────────────────────────────────────

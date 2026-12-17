@@ -6029,6 +6029,10 @@ Singleton {
                 }
 
                 property int barGroupStyle: 0 // 0: Pills | 1: Island | 2: Transparent (or maybe line-separated in the future)
+                // The gap between bar widgets, px. Every widget keeps the same small
+                // inset on its sides (BarWidgetRegistry.widgetInset), so this is the
+                // one number that sets the rhythm.
+                property int widgetSpacing: 8
                 property string topLeftIcon: "spark" // Options: "distro" or any icon name in ~/.config/quickshell/ii/assets/icons
                 property bool useMaterialSymbolForTopLeftIcon: false
                 property int barBackgroundStyle: 1 // 0: Transparent | 1: Visible | 2: Adaptive
@@ -6326,6 +6330,9 @@ Singleton {
                     // bar showing through it.
                     property string orbVariant: "filled" // filled | outline
                     property string sculptVariant: "tile" // Sculpt style: tile | chip | cluster
+                    // Default style: the gap between indicators, in px, measured
+                    // between what each glyph draws rather than between its boxes.
+                    property int iconSpacing: 8
                     property bool showCaffeine: true
                     property bool showVolume: false
                     property bool showMic: true

@@ -13,6 +13,10 @@ import QtQuick.Shapes
 AnimatedIcon {
     id: root
 
+    // Measured from a render (stroke included).
+    inkLeft: 0.4
+    inkRight: 23.6
+
     cueChannel: "wifi"
     stroke: 2.0
 
@@ -22,6 +26,13 @@ AnimatedIcon {
     /** Never fully gone: an unlit arc stays as a ghost of the full fan. */
     readonly property real ghost: 0.14
     property bool busy: false
+    /**
+     * The fan's pivot. A fan is wide and short: at 14 units from 19.8 it spanned
+     * y 4.8-21.7, centred a unit and a quarter low and two units shorter than
+     * its neighbours (Bluetooth, the bell), so it read as small and sunk. The
+     * arcs are 7% larger around a higher pivot: y 3-21, centred like the rest.
+     */
+    readonly property real fanY: 19.0
 
     component SignalArc: Shape {
         id: arc
@@ -37,7 +48,7 @@ AnimatedIcon {
             capStyle: ShapePath.RoundCap
             PathAngleArc {
                 centerX: 12
-                centerY: 19.8 + arc.lift
+                centerY: root.fanY + arc.lift
                 radiusX: arc.radius
                 radiusY: arc.radius
                 startAngle: -136
@@ -119,9 +130,9 @@ AnimatedIcon {
             fillColor: root.color
             PathAngleArc {
                 centerX: 12
-                centerY: 19.8 + dot.lift
-                radiusX: 1.9
-                radiusY: 1.9
+                centerY: root.fanY + dot.lift
+                radiusX: 2.0
+                radiusY: 2.0
                 startAngle: 0
                 sweepAngle: 360
             }
@@ -130,15 +141,15 @@ AnimatedIcon {
 
     SignalArc {
         id: arc1
-        rest: 4.9
+        rest: 5.25
     }
     SignalArc {
         id: arc2
-        rest: 9.45
+        rest: 10.1
     }
     SignalArc {
         id: arc3
-        rest: 14.0
+        rest: 15.0
     }
 
     // ── Searching: repeat the connected landing under the opacity wave ───

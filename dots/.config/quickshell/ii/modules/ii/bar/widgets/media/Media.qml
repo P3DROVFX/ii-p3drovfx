@@ -45,7 +45,10 @@ Item {
     readonly property int artworkBoxSize: artworkEnabled ? Math.min(25, Appearance.sizes.baseBarHeight - 8) : 0
     readonly property int artworkContentPadding: artworkEnabled ? 6 : 0
 
-    property int textMetricsSpacing: artworkEnabled ? 70 : 50
+    // Without artwork: the progress circle, a 6 px gap, then the text to the edge, so
+    // the widget ends where its text does (it used to keep ~10 px of blank on the right).
+    readonly property int textGap: 6
+    property int textMetricsSpacing: artworkEnabled ? 70 : progressButtonSize + textGap
     property int textMetricsAdvance: Math.min(textMetrics.advanceWidth + textMetricsSpacing, Config.options.bar.mediaPlayer.maxSize)
     implicitWidth: hasTrack ? (LyricsService.hasSyncedLines && root.lyricsEnabled ? lyricsCustomSize : useFixedSize ? customSize : textMetricsAdvance) : 0
     implicitHeight: hasTrack ? Appearance.sizes.baseBarHeight : 0
@@ -217,12 +220,12 @@ Item {
         visible: (!LyricsService.hasSyncedLines || !lyricsEnabled)
         anchors {
             horizontalCenter: parent.horizontalCenter
-            horizontalCenterOffset: artworkEnabled ? 0 : mediaCircProgSlot.width / 2
+            horizontalCenterOffset: artworkEnabled ? 0 : (mediaCircProgSlot.width + root.textGap) / 2
             verticalCenter: parent.verticalCenter
             verticalCenterOffset: 1 // to vertically center it
         }
         horizontalAlignment: Text.AlignHCenter
-        width: artworkEnabled ? parent.implicitWidth - (artworkItem.width + mediaCircProgSlot.width + artworkContentPadding + 16) : parent.implicitWidth - mediaCircProgSlot.width - 16
+        width: artworkEnabled ? parent.implicitWidth - (artworkItem.width + mediaCircProgSlot.width + artworkContentPadding + 16) : parent.implicitWidth - mediaCircProgSlot.width - root.textGap
         elide: Text.ElideRight
         color: Appearance.colors.colOnLayer1
         text: `${cleanedTitle}${activePlayer?.trackArtist ? ' • ' + activePlayer.trackArtist : ''}`

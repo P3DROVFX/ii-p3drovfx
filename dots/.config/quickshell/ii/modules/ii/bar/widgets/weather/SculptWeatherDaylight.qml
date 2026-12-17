@@ -47,7 +47,7 @@ Item {
     readonly property color colTrack: ColorUtils.transparentize(root.tones.colBare, 0.72)
     readonly property color colLit: root.tones.colBareAccent
 
-    implicitWidth: root.vertical ? root.thickness : root.arcWidth + (labels.visible ? labels.implicitWidth + 6 : tempOnly.implicitWidth + 6)
+    implicitWidth: root.vertical ? root.thickness : root.arcWidth + (root.detailed ? labels.implicitWidth + 6 : tempOnly.implicitWidth + 6)
     implicitHeight: root.vertical ? root.thickness + tempOnly.implicitHeight + 2 : root.thickness
 
     Rectangle {

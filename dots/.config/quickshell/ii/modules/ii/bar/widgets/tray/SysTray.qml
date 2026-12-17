@@ -12,6 +12,18 @@ import qs.modules.common.widgets
 Item {
     id: sysTrayRoot
     implicitWidth: hasItems ? gridLayout.implicitWidth : 0
+    // Blank sides at rest, for the bar to space the ink: the overflow chevron is 12 of
+    // its glyph's 24 units inside a wider button; a circled item has 3 px around a 20 px icon.
+    readonly property real _chevronBearing: trayOverflowButton.visible
+        ? (trayOverflowButton.width - Appearance.font.pixelSize.larger * 12 / 24) / 2 : 0
+    readonly property real _itemBearing: sysTrayRoot.circleItems ? 3 : 0
+    readonly property real barBearingLeft: trayOverflowButton.visible && !sysTrayRoot.invertSide ? _chevronBearing : _itemBearing
+    readonly property real barBearingRight: trayOverflowButton.visible && (sysTrayRoot.invertSide || sysTrayRoot.pinnedItems.length === 0) ? _chevronBearing : _itemBearing
+    // Vertical: the chevron is turned a quarter, so its 12 units run along the bar.
+    readonly property real _chevronBearingV: trayOverflowButton.visible
+        ? (trayOverflowButton.height - Appearance.font.pixelSize.larger * 12 / 24) / 2 : 0
+    readonly property real barBearingTop: trayOverflowButton.visible && !sysTrayRoot.invertSide ? _chevronBearingV : _itemBearing
+    readonly property real barBearingBottom: trayOverflowButton.visible && (sysTrayRoot.invertSide || sysTrayRoot.pinnedItems.length === 0) ? _chevronBearingV : _itemBearing
     implicitHeight: hasItems ? gridLayout.implicitHeight : 0
     property bool vertical: false
     property bool invertSide: false

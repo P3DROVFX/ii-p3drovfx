@@ -12,8 +12,14 @@ import Quickshell.Services.UPower
 Item {
     id: root
     property bool vertical: false
-    implicitWidth: gridLayout.implicitWidth + gridLayout.rowSpacing * 2
-    implicitHeight: gridLayout.implicitHeight + gridLayout.columnSpacing * 2
+    implicitWidth: root.vertical ? gridLayout.implicitWidth + gridLayout.rowSpacing * 2 : gridLayout.implicitWidth
+    // Blank sides at rest, for the bar to space the ink (BarComponent bearings).
+    // Every button is a 26 px circle around a glyph ~20 of its 24 units wide.
+    readonly property real barBearingLeft: (26 - Appearance.font.pixelSize.large * 20 / 24) / 2
+    readonly property real barBearingRight: barBearingLeft
+    readonly property real barBearingTop: barBearingLeft
+    readonly property real barBearingBottom: barBearingLeft
+    implicitHeight: gridLayout.implicitHeight
     
     Behavior on implicitWidth {
         animation: Appearance.animation.barResize.numberAnimation.createObject(this)

@@ -56,13 +56,11 @@ MouseArea {
         if (root.isMaterial) {
             return rowLoader.item?.width - 1
         }
+        // Tight: the side inset is the bar's (BarWidgetRegistry.widgetInset).
         if (Config.options.battery.style === "android16") {
-            return rowLoader.item?.width + 12;
+            return rowLoader.item?.width ?? 0;
         }
-        if (Config.options.battery.style === "oneui") {
-            return rowLoader.item?.implicitWidth + 12;
-        }
-        return rowLoader.item?.implicitWidth + 12;
+        return rowLoader.item?.implicitWidth ?? 0;
     }
     implicitWidth: Battery.available ? _contentWidth : 0
     implicitHeight: Battery.available ? Appearance.sizes.baseBarHeight : 0

@@ -5,6 +5,7 @@ import Quickshell
 import qs
 import qs.services
 import qs.modules.common
+import qs.modules.ii.bar.registry
 import qs.modules.common.widgets
 import qs.modules.ii.bar.widgets.dashboard.icons
 
@@ -23,7 +24,12 @@ RippleButton { // Right sidebar button
     topRightRadius: endRadius
     bottomRightRadius: endRadius
 
-    property real horizontalMargin: 12
+    // Slim sides: the glyphs are trimmed to their ink (DashboardIconRevealer.trimInk),
+    // so this is the gap the eye sees at either end.
+    property real horizontalMargin: BarWidgetRegistry.widgetInset
+    // The hover pill's sides are blank at rest: space the icons, not the pill.
+    readonly property real barBearingLeft: horizontalMargin
+    readonly property real barBearingRight: horizontalMargin
 
     implicitWidth: Math.max(0, indicatorsRowLayout.implicitWidth - indicatorsRowLayout.realSpacing) + horizontalMargin * 2
     // At least the group's plate (bar height less its 4px margins), so hover and
@@ -69,12 +75,14 @@ RippleButton { // Right sidebar button
     RowLayout {
         id: indicatorsRowLayout
         anchors.centerIn: parent
-        property real realSpacing: 7
+        // One gap between every indicator, ink to ink; set in the bar's settings.
+        property real realSpacing: Math.max(0, Config.options.bar.dashboardButton.iconSpacing ?? 8)
         spacing: 0
 
         DashboardIconRevealer {
             reveal: Config.options.bar.dashboardButton.showCaffeine && (Idle.inhibit ?? false)
             layoutSpacing: indicatorsRowLayout.realSpacing
+            trimInk: true
             Layout.fillHeight: true
             CoffeeIcon {
                 id: caffeineIcon
@@ -86,6 +94,7 @@ RippleButton { // Right sidebar button
         DashboardIconRevealer {
             reveal: Audio.sink?.audio?.muted ?? false
             layoutSpacing: indicatorsRowLayout.realSpacing
+            trimInk: true
             Layout.fillHeight: true
             VolumeIcon {
                 id: volumeIcon
@@ -96,6 +105,7 @@ RippleButton { // Right sidebar button
         DashboardIconRevealer {
             reveal: Audio.source?.audio?.muted ?? false
             layoutSpacing: indicatorsRowLayout.realSpacing
+            trimInk: true
             Layout.fillHeight: true
             MicIcon {
                 id: micIcon
@@ -108,6 +118,7 @@ RippleButton { // Right sidebar button
         DashboardIconRevealer {
             reveal: Config.options.bar.dashboardButton.showCountdowns && iconDriver.countdownVisible
             layoutSpacing: indicatorsRowLayout.realSpacing
+            trimInk: true
             Layout.fillHeight: true
             HourglassIcon {
                 id: countdownIcon
@@ -123,6 +134,7 @@ RippleButton { // Right sidebar button
         DashboardIconRevealer {
             reveal: Config.options.bar.dashboardButton.showAlarms && iconDriver.alarmVisible
             layoutSpacing: indicatorsRowLayout.realSpacing
+            trimInk: true
             Layout.fillHeight: true
             AlarmIcon {
                 id: alarmIcon
@@ -136,9 +148,12 @@ RippleButton { // Right sidebar button
         DashboardIconRevealer {
             reveal: Notifications.silent || Notifications.unread > 0
             layoutSpacing: indicatorsRowLayout.realSpacing
+            trimInk: true
             Layout.fillHeight: true
             Loader {
                 id: notificationUnreadCount
+                readonly property real inkLeft: notificationUnreadCount.item?.inkLeft ?? 0
+                readonly property real inkRight: notificationUnreadCount.item?.inkRight ?? 24
                 sourceComponent: (Config.options.bar.styles.dashboard === "expressive") ? expressiveNotificationComp : defaultNotificationComp
             }
             Component {
@@ -153,11 +168,17 @@ RippleButton { // Right sidebar button
         DashboardIconRevealer {
             reveal: true
             layoutSpacing: indicatorsRowLayout.realSpacing
+            trimInk: true
             Layout.fillHeight: true
 
             Item {
                 implicitWidth: rightSidebarButton.iconPixelSize
                 implicitHeight: rightSidebarButton.iconPixelSize
+                // The ink of whichever glyph the slot shows.
+                readonly property Item shownIcon: iconDriver.shownNetworkKind === "ethernet" ? ethernetIcon
+                    : iconDriver.shownNetworkKind === "hotspot" ? hotspotIcon : wifiIcon
+                readonly property real inkLeft: shownIcon.inkLeft
+                readonly property real inkRight: shownIcon.inkRight
 
                 EthernetIcon {
                     id: ethernetIcon
@@ -197,6 +218,7 @@ RippleButton { // Right sidebar button
         DashboardIconRevealer {
             reveal: BluetoothStatus.available
             layoutSpacing: indicatorsRowLayout.realSpacing
+            trimInk: true
             BluetoothIcon {
                 id: bluetoothIcon
                 iconSize: rightSidebarButton.iconPixelSize
@@ -208,6 +230,7 @@ RippleButton { // Right sidebar button
         DashboardIconRevealer {
             reveal: Config.options.bar.dashboardButton.showVpn && VpnService.active
             layoutSpacing: indicatorsRowLayout.realSpacing
+            trimInk: true
             VpnKeyIcon {
                 id: vpnIcon
                 iconSize: rightSidebarButton.iconPixelSize
@@ -218,6 +241,7 @@ RippleButton { // Right sidebar button
         DashboardIconRevealer {
             reveal: Config.options.bar.dashboardButton.showTailscale && TailscaleService.active
             layoutSpacing: indicatorsRowLayout.realSpacing
+            trimInk: true
             TailscaleIcon {
                 id: tailscaleIcon
                 iconSize: rightSidebarButton.iconPixelSize

@@ -14,10 +14,13 @@ MouseArea {
     property bool uppercaseLayout: Config.options.bar.keyboardLayout.uppercaseLayout
     
     readonly property bool hasMultipleLayouts: HyprlandXkb.layoutCodes.length > 1
-    visible: HyprlandXkb.layoutCodes.length >= 1
+    // Sized from the condition, never from `visible`: the bar hides a wrapper whose
+    // widget has no size, and that hides the widget too.
+    readonly property bool shown: HyprlandXkb.layoutCodes.length >= 1
+    visible: shown
 
-    implicitWidth: visible ? (vertical ? Appearance.sizes.verticalBarWidth - 8 : ((rowLoader.item ? rowLoader.item.implicitWidth : 0) + 28)) : 0
-    implicitHeight: visible ? (vertical ? ((colLoader.item ? colLoader.item.implicitHeight : 0) + 12) : Appearance.sizes.baseBarHeight - 8) : 0
+    implicitWidth: shown ? (vertical ? Appearance.sizes.verticalBarWidth - 8 : ((rowLoader.item ? rowLoader.item.implicitWidth : 0) + 28)) : 0
+    implicitHeight: shown ? (vertical ? ((colLoader.item ? colLoader.item.implicitHeight : 0) + 12) : Appearance.sizes.baseBarHeight - 8) : 0
     
     hoverEnabled: !BarInteraction.clickToShow
 

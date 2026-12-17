@@ -381,7 +381,7 @@ Item { // Bar content region
 
         ColumnLayout { // Top items
             id: topSectionLayout
-            spacing: 4
+            spacing: Config.options.bar.widgetSpacing
             Repeater {
                 // Delegates are instantiated even when this tree is invisible,
                 // so the model is empty outside island mode: without this gate
@@ -403,7 +403,7 @@ Item { // Bar content region
 
         ColumnLayout { // Center items
             id: centerSectionLayout
-            spacing: 4
+            spacing: Config.options.bar.widgetSpacing
             Repeater {
                 model: root.isDynamicIsland ? root.leftList : root._emptyLayout
                 delegate: Bar.BarComponent {
@@ -440,7 +440,7 @@ Item { // Bar content region
 
         ColumnLayout { // Bottom items
             id: bottomSectionLayout
-            spacing: 4
+            spacing: Config.options.bar.widgetSpacing
             Repeater {
                 model: root.isDynamicIsland ? Config.options.bar.layouts.right : root._emptyLayout
                 delegate: Bar.BarComponent {
@@ -484,7 +484,7 @@ Item { // Bar content region
             topMargin: (BarInteraction.cornerStyle === 1) ? Appearance.sizes.hyprlandGapsOut : Math.ceil(Appearance.rounding.screenRounding / 2.5)
             horizontalCenter: barBackground.horizontalCenter
         }
-        spacing: 4
+        spacing: Config.options.bar.widgetSpacing
 
         Repeater {
             id: leftRepeater
@@ -512,19 +512,20 @@ Item { // Bar content region
             const rh = middleRightColumn.implicitHeight;
             let total = ch;
             if (lh > 0)
-                total += lh + 4;
+                total += lh + Config.options.bar.widgetSpacing;
             if (rh > 0)
-                total += rh + 4;
+                total += rh + Config.options.bar.widgetSpacing;
             return Math.max(1, total);
         }
         height: middleChildrenHeight
 
         ColumnLayout {
             id: middleLeftColumn
+            spacing: Config.options.bar.widgetSpacing
             anchors {
                 horizontalCenter: parent.horizontalCenter
                 bottom: centerCenter.top
-                bottomMargin: 4
+                bottomMargin: Config.options.bar.widgetSpacing
             }
             Repeater {
                 id: middleLeftRepeater
@@ -541,6 +542,7 @@ Item { // Bar content region
 
         ColumnLayout { //center
             id: centerCenter
+            spacing: Config.options.bar.widgetSpacing
             anchors {
                 horizontalCenter: parent.horizontalCenter
                 verticalCenter: parent.verticalCenter
@@ -558,10 +560,11 @@ Item { // Bar content region
 
         ColumnLayout {
             id: middleRightColumn
+            spacing: Config.options.bar.widgetSpacing
             anchors {
                 horizontalCenter: parent.horizontalCenter
                 top: centerCenter.bottom
-                topMargin: 4
+                topMargin: Config.options.bar.widgetSpacing
             }
             Repeater {
                 id: middleRightRepeater
@@ -585,7 +588,7 @@ Item { // Bar content region
             bottom: barBackground.bottom
             bottomMargin: (BarInteraction.cornerStyle === 1) ? Appearance.sizes.hyprlandGapsOut : Math.ceil(Appearance.rounding.screenRounding / 2.5)
         }
-        spacing: 4
+        spacing: Config.options.bar.widgetSpacing
 
         Repeater {
             id: rightRepeater

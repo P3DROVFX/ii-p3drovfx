@@ -18,7 +18,12 @@ RippleButton {
     // No vertical variant of this one: it is only ever placed in a horizontal bar.
     readonly property real contentScale: Appearance.sizes.barContentScale
 
-    implicitWidth: Math.round(42 * leftSidebarButton.contentScale)
+    // Round. Its blank sides are declared, so the bar spaces the icon, not the circle.
+    implicitWidth: implicitHeight
+    readonly property real barBearingLeft: (width - (distroIcon.visible ? distroIcon.width : materialIcon.iconSize * 20 / 24)) / 2
+    readonly property real barBearingRight: barBearingLeft
+    readonly property real barBearingTop: (height - (distroIcon.visible ? distroIcon.height : materialIcon.iconSize * 20 / 24)) / 2
+    readonly property real barBearingBottom: barBearingTop
     implicitHeight: Math.round(34 * leftSidebarButton.contentScale)
 
     property real startRadius: Appearance.rounding.full

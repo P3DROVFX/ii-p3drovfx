@@ -13,6 +13,10 @@ import QtQuick.Shapes
 AnimatedIcon {
     id: root
 
+    // Measured from a render (stroke included).
+    inkLeft: 3.35
+    inkRight: 21.1
+
     cueChannel: "tailscale"
 
     property bool connected: false

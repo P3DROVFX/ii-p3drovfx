@@ -17,10 +17,17 @@ MouseArea {
     property bool isMaterial: Config.options.bar.styles.keyboard === "material"
     property bool vertical: Config.options.bar.vertical
     
-    visible: HyprlandXkb.layoutCodes.length >= 1
+    // Sized from the condition, never from `visible`: the bar hides a wrapper whose
+    // widget has no size, and that hides the widget too.
+    readonly property bool shown: HyprlandXkb.layoutCodes.length >= 1
+    visible: shown
 
-    implicitWidth: visible ? Appearance.sizes.baseVerticalBarWidth : 0
-    implicitHeight: visible ? ((colLoader.item ? colLoader.item.implicitHeight : 0) + (root.isMaterial ? 0 : 12)) : 0
+    implicitWidth: shown ? Appearance.sizes.baseVerticalBarWidth : 0
+    // Tight along the bar: the inset is the bar's (BarWidgetRegistry.widgetInset).
+    // Blank ends along a vertical bar (glyph box and text line spacing), measured.
+    readonly property real barBearingTop: root.isMaterial ? 0 : 6
+    readonly property real barBearingBottom: root.isMaterial ? 0 : 3
+    implicitHeight: shown ? (colLoader.item ? colLoader.item.implicitHeight : 0) : 0
 
     hoverEnabled: !BarInteraction.clickToShow
 

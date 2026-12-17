@@ -26,6 +26,14 @@ Item {
     property real stroke: 2.1
 
     readonly property real unit: root.iconSize / 24
+    /**
+     * Where the glyph's ink starts and ends across its 24-unit grid, stroke
+     * included. Glyphs leave different side bearings (Bluetooth is narrow,
+     * Wi-Fi nearly full width), so a row spaced by the boxes looks unevenly
+     * spaced; a row that trims to these reads as one rhythm.
+     */
+    property real inkLeft: 0
+    property real inkRight: 24
     readonly property Item presenceController: {
         let candidate = root.parent;
         while (candidate) {

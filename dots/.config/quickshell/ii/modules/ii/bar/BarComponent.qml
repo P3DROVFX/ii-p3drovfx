@@ -19,10 +19,27 @@ Item {
     // Edit Mode's drop preview: the room this widget stands aside to open.
     // Margins rather than width, so the space belongs to the gap and not to
     // the widget - nothing inside it moves or restyles while the row parts.
-    Layout.leftMargin: rootItem.vertical ? 0 : rootItem.editGapBefore
-    Layout.rightMargin: rootItem.vertical ? 0 : rootItem.editGapAfter
-    Layout.topMargin: rootItem.vertical ? rootItem.editGapBefore : 0
-    Layout.bottomMargin: rootItem.vertical ? rootItem.editGapAfter : 0
+    Layout.leftMargin: rootItem.vertical ? 0 : rootItem.editGapBefore + rootItem.marginBefore
+    Layout.rightMargin: rootItem.vertical ? 0 : rootItem.editGapAfter + rootItem.marginAfter
+    Layout.topMargin: rootItem.vertical ? rootItem.editGapBefore + rootItem.marginBefore : 0
+    Layout.bottomMargin: rootItem.vertical ? rootItem.editGapAfter + rootItem.marginAfter : 0
+    // Default-style widgets are spaced by their ink (see the wrapper's bearings).
+    readonly property bool inkSpaced: !rootItem.isExpressive && !rootItem.isMaterial
+    readonly property bool platedGroups: rootItem.groupStyle !== 2
+    // Transparent groups: a widget whose wrapper paints a plate (Bluetooth while
+    // connected, anything highlighted) shows that plate's edge instead, so it keeps
+    // the inset outside it.
+    readonly property real plateMargin: (rootItem.inkSpaced && !rootItem.platedGroups && wrapper.colBackground.a > 0.01)
+        ? BarWidgetRegistry.widgetInset : 0
+    // Pill and island groups: two default neighbours are one group, so their plates
+    // close in - each reaches into the gap (padding inside, a negative margin
+    // outside) up to a 2 px seam, and the joined corners take the theme's small radius.
+    readonly property real joinSeam: 2
+    readonly property real joinReach: Math.max(0, Config.options.bar.widgetSpacing - rootItem.joinSeam) / 2
+    readonly property bool joinedBefore: rootItem.inkSpaced && rootItem.platedGroups && rootItem.hasActiveLeftNeighbor && !rootItem.isNotchMode
+    readonly property bool joinedAfter: rootItem.inkSpaced && rootItem.platedGroups && rootItem.hasActiveRightNeighbor && !rootItem.isNotchMode
+    readonly property real marginBefore: rootItem.joinedBefore ? -rootItem.joinReach : rootItem.plateMargin
+    readonly property real marginAfter: rootItem.joinedAfter ? -rootItem.joinReach : rootItem.plateMargin
 
     property int barSection // 0: left, 1: center, 2: right
     property var list
@@ -384,12 +401,16 @@ Item {
     readonly property real targetWidth: (hasLayoutContent && isWidgetVisibleInNotch && wrapper.implicitWidth > 0)
         ? Math.max(wrapper.implicitWidth, rootItem.touchMinimumWidth) : 0
     readonly property bool hasActiveLayoutContent: targetWidth > 0
+    // The same, read from the widget rather than the wrapper: the wrapper's size
+    // follows the joins below, which follow this, so it must not feed back.
+    readonly property bool rendersContent: hasLayoutContent && isWidgetVisibleInNotch
+        && (rootItem.vertical ? itemLoader.implicitHeight : itemLoader.implicitWidth) > 0
 
     // Radius boundaries must follow delegates that currently render content,
     // not the persisted layout flags. A configured widget can stay in the
     // model while its loaded component is invisible (for example, an idle timer).
     readonly property bool hasActiveLeftNeighbor: {
-        if (!rootItem.isDefault || !rootItem.hasActiveLayoutContent)
+        if (!rootItem.isDefault || !rootItem.rendersContent)
             return false;
 
         const parentItem = rootItem.parent;
@@ -400,7 +421,7 @@ Item {
         for (const sibling of parentItem.children) {
             if (sibling === rootItem)
                 break;
-            if (sibling && sibling.hasOwnProperty("hasActiveLayoutContent") && sibling.hasActiveLayoutContent) {
+            if (sibling && sibling.hasOwnProperty("rendersContent") && sibling.rendersContent) {
                 closestVisibleSibling = sibling;
             }
         }
@@ -412,7 +433,7 @@ Item {
     }
 
     readonly property bool hasActiveRightNeighbor: {
-        if (!rootItem.isDefault || !rootItem.hasActiveLayoutContent)
+        if (!rootItem.isDefault || !rootItem.rendersContent)
             return false;
 
         const parentItem = rootItem.parent;
@@ -426,7 +447,7 @@ Item {
                 afterSelf = true;
                 continue;
             }
-            if (afterSelf && sibling && sibling.hasOwnProperty("hasActiveLayoutContent") && sibling.hasActiveLayoutContent) {
+            if (afterSelf && sibling && sibling.hasOwnProperty("rendersContent") && sibling.rendersContent) {
                 closestVisibleSibling = sibling;
                 break;
             }
@@ -502,7 +523,13 @@ Item {
             easing.bezierCurve: rootItem.isNotchMode ? [] : Appearance.animation.barResize.bezierCurve
         }
     }
-    visible: !rootItem.layoutReady || (hasLayoutContent && (!isNotchMode || opacity > 0.01))
+    // A widget with nothing to draw (a hidden privacy pill, an idle timer) still had
+    // hasLayoutContent and stayed visible at zero width, and the section's RowLayout
+    // spaced around it: an extra gap wherever one sat. It takes part in the layout
+    // only while its wrapper has a size (or the edit placeholder stands in).
+    readonly property bool occupiesSpace: rootItem.editPlaceholderShown
+        || (rootItem.vertical ? wrapper.implicitHeight > 0 : wrapper.implicitWidth > 0)
+    visible: !rootItem.layoutReady || (hasLayoutContent && rootItem.occupiesSpace && (!isNotchMode || opacity > 0.01))
 
     readonly property bool isNotchMode: isNotchActive && !isNotchExpanded
     // ─────────────────────────────────────────────────────────────────────────
@@ -547,6 +574,39 @@ Item {
         readonly property bool itemIsVisible: rootItem.selfVisibleOrEditing && rootItem.loadedItemVisible
         readonly property bool paddingless: !itemIsVisible || BarWidgetRegistry.isPaddingless(modelData.id, rootItem.isExpressive) || rootItem.isMaterial || (modelData.id === "music_player" && rootItem.widgetStyle === "neural" && rootItem.vertical)
         padding: paddingless ? 0 : 5
+        // Along the bar (horizontal), every default-style widget gets the same inset.
+        // A surface-filling widget (paddingless) on a pill plate keeps 0 so it fills
+        // the plate; on the transparent style its surface is just content, so it gets
+        // the inset like the rest.
+        readonly property real sidePadding: {
+            if (rootItem.vertical || rootItem.isExpressive || rootItem.isMaterial || !itemIsVisible)
+                return paddingless ? 0 : padding;
+            return axisPadding;
+        }
+        // The inset along the bar's axis - x on a horizontal bar, y on a vertical one.
+        readonly property real axisPadding: {
+            if (rootItem.isExpressive || rootItem.isMaterial || !itemIsVisible)
+                return paddingless ? 0 : padding;
+            if (paddingless && !rootItem.inkSpaced)
+                return 0;
+            return BarWidgetRegistry.widgetInset;
+        }
+        // Ink is spaced on every side. On a plate, both ends sit the same distance from
+        // the ink - the joined side's (inset + reach) - so a group's first and last
+        // widgets stay centred on their plate; only joined sides also give the reach
+        // back as a negative margin.
+        readonly property bool inkBefore: rootItem.inkSpaced
+        readonly property bool inkAfter: rootItem.inkSpaced
+        readonly property real reachBefore: (rootItem.inkSpaced && rootItem.platedGroups && itemIsVisible) ? rootItem.joinReach : 0
+        readonly property real reachAfter: reachBefore
+        // Transparent groups: what the eye spaces is the ink, so a widget's own blank
+        // edge (a round button around a small icon, a hover pill around its label) is
+        // declared as `barBearingLeft`/`barBearingRight` and taken off the inset; the
+        // hover surface then reaches into the gap instead of widening it.
+        readonly property real bearingLeft: (inkBefore && !rootItem.vertical) ? Math.max(0, Number(itemLoader.item?.barBearingLeft ?? 0)) : 0
+        readonly property real bearingRight: (inkAfter && !rootItem.vertical) ? Math.max(0, Number(itemLoader.item?.barBearingRight ?? 0)) : 0
+        readonly property real bearingTop: (inkBefore && rootItem.vertical) ? Math.max(-BarWidgetRegistry.widgetInset, Number(itemLoader.item?.barBearingTop ?? 0)) : 0
+        readonly property real bearingBottom: (inkAfter && rootItem.vertical) ? Math.max(-BarWidgetRegistry.widgetInset, Number(itemLoader.item?.barBearingBottom ?? 0)) : 0
         // A touch-first bar widens anything narrower than its plate. The widget itself
         // keeps its size and the grid lays it out from the left, so all of that extra
         // width used to land on its right and read as a margin on one side. It is split
@@ -554,14 +614,27 @@ Item {
         // is the bar's edge gap and the whole extra goes inward. Measured from the loaded
         // item, not the wrapper: the wrapper's width already includes these paddings.
         readonly property real touchExtra: rootItem.touchMinimumWidth > 0
-            ? Math.max(0, rootItem.touchMinimumWidth - itemLoader.implicitWidth - (paddingless ? 0 : padding * 2))
+            ? Math.max(0, rootItem.touchMinimumWidth - itemLoader.implicitWidth - sidePadding * 2)
             : 0
-        leftPadding: (paddingless ? 0 : padding)
+        leftPadding: sidePadding - bearingLeft + (rootItem.vertical ? 0 : reachBefore)
             + (rootItem.atBarStart ? 0 : (rootItem.atBarEnd ? touchExtra : touchExtra / 2))
-        rightPadding: (paddingless ? 0 : padding)
+        readonly property real rightPaddingRaw: sidePadding - bearingRight + (rootItem.vertical ? 0 : reachAfter)
             + (rootItem.atBarEnd ? 0 : (rootItem.atBarStart ? touchExtra : touchExtra / 2))
-        topPadding: rootItem.vertical ? (paddingless ? 0 : padding) : 0
-        bottomPadding: rootItem.vertical ? (paddingless ? 0 : padding) : 0
+        readonly property real bottomPaddingRaw: rootItem.vertical ? axisPadding - bearingBottom + reachAfter : 0
+        // Joined plates must butt on whole pixels: the layout rounds positions, so a
+        // fractional width leaves a 1 px slit of bar between two plates.
+        readonly property bool snapsAxis: rootItem.joinedBefore || rootItem.joinedAfter
+        readonly property real axisSnap: {
+            if (!snapsAxis)
+                return 0;
+            const w = rootItem.vertical
+                ? itemLoader.implicitHeight + topPadding + bottomPaddingRaw
+                : itemLoader.implicitWidth + leftPadding + rightPaddingRaw;
+            return Math.ceil(w - 0.001) - w;
+        }
+        rightPadding: rightPaddingRaw + (rootItem.vertical ? 0 : axisSnap)
+        topPadding: rootItem.vertical ? axisPadding - bearingTop + reachBefore : 0
+        bottomPadding: bottomPaddingRaw + (rootItem.vertical ? axisSnap : 0)
 
         startRadius: rootItem.startRadius
         endRadius: rootItem.endRadius
