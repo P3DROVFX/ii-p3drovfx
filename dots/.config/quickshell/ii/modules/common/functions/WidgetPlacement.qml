@@ -173,6 +173,13 @@ Singleton {
         return external ?? names[0] ?? "";
     }
 
+    // LocalPreferences can restore a target that is no longer plugged in.
+    // The window and its delegates must agree on the same connected output.
+    readonly property string singleMonitor: {
+        const cfg = Config.options?.background?.widgets;
+        return cfg?.showOnlyOnSingleMonitor && cfg.targetMonitor ? root.primaryMonitor : "";
+    }
+
     function monitorsOf(entry) {
         // Read back from Config's list<var>, the nested array is a QML sequence
         // wrapper, not a JS Array: Array.isArray rejects it, so take any array-like.
@@ -187,6 +194,8 @@ Singleton {
             return false;
         if (!monitorName)
             return true;
+        if (root.singleMonitor !== "")
+            return monitorName === root.singleMonitor;
         const own = root.monitorsOf(entry);
         if (own.includes("*") || own.includes(monitorName))
             return true;

@@ -192,6 +192,13 @@ QtObject {
         if (!Persistent.ready || Persistent.states.background.widgetsMigrated)
             return;
 
+        // A restored config or preset can predate this machine's states.json.
+        // Legacy enable flags can still be set alongside a complete layout.
+        if (Config.options.background.activeWidgets.length > 0) {
+            Persistent.states.background.widgetsMigrated = true;
+            return;
+        }
+
         console.log("[Background] Migrating legacy desktop widgets configuration...");
         let migrated = [];
         let centerWidget = "none";
