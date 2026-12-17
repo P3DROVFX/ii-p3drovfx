@@ -417,23 +417,9 @@ RowLayout {
                 root.sendMessage();
                 return;
             }
-            if (root.activePanelMode) {
-                root.activate();
+            if (!root.activePanelMode && !root.clipboardMode && searchInput.text !== LauncherSearch.query)
                 return;
-            }
-            if (root.clipboardMode) {
-                root.activate();
-                return;
-            }
-            if (appResults.count > 0) {
-                // The delegate became a Loader when settings results joined the
-                // list, so the row that answers to `clicked` is one level down.
-                // Enter stopped opening anything and only the mouse worked.
-                const delegate = appResults.itemAtIndex(appResults.currentIndex);
-                const row = delegate?.item ?? delegate;
-                if (row && typeof row.clicked === "function")
-                    row.clicked();
-            }
+            root.activate();
         }
 
         Keys.onPressed: event => {

@@ -47,10 +47,15 @@ Scope {
                     property bool monitorIsFocused: Quickshell.screens.length <= 1
                         || (screenName !== "" && focusedMonitorName !== "" && screenName === focusedMonitorName)
                     property bool contentKeepAlive: false
-                    // Keep the focused window alive while it is visible or
-                    // while its closing animation still has pixels on screen.
-                    // The Scope and IPC shortcuts remain loaded, but this
-                    // expensive per-monitor PanelWindow is destroyed otherwise.
+                    // Prepare only the focused monitor after startup. Debounce monitor
+                    // changes so crossing a screen doesn't construct a window in passing.
+                    property bool warm: false
+                    property Timer warmTimer: Timer {
+                        interval: 350
+                        running: PanelSchedule.bootSettled && realOverviewLoader.monitorIsFocused
+                            && !GlobalStates.screenLocked && !realOverviewLoader.warm
+                        onTriggered: realOverviewLoader.warm = true
+                    }
                     property bool visualActive: false
 
                     // The loaded window flips these from inside its own creation and destruction,
@@ -70,10 +75,12 @@ Scope {
                     onMonitorIsFocusedChanged: {
                         if (!monitorIsFocused) {
                             visualActive = false;
+                            warm = false;
                         }
                     }
 
-                    active: monitorIsFocused && (contentKeepAlive || GlobalStates.overviewOpen || visualActive)
+                    active: monitorIsFocused && (contentKeepAlive || GlobalStates.overviewOpen
+                        || visualActive || (warm && !GlobalStates.screenLocked))
 
                     onItemChanged: {
                         // Close-time cleanup runs before the exit animation ends.
@@ -420,11 +427,14 @@ Scope {
                         }
 
                         Component.onCompleted: {
-                            realOverviewLoader.setVisualActiveLater(true);
+                            if (GlobalStates.overviewOpen) {
+                                realOverviewLoader.setVisualActiveLater(true);
+                                root.consumePendingSearchQuery();
+                                delayedGrabTimer.start();
+                            }
                             root.overviewRevealProgress = root.evaluateOverviewShouldShow() ? 1.0 : 0.0;
                             root.overviewFadeProgress = root.overviewRevealProgress;
                             root._overviewRevealInitialized = true;
-                            root.consumePendingSearchQuery();
                         }
 
                         onKeepAliveChanged: realOverviewLoader.setContentKeepAliveLater(keepAlive)
@@ -476,6 +486,8 @@ Scope {
                                     return;
                                 }
                                 if (!GlobalStates.overviewOpen) {
+                                    delayedGrabTimer.stop();
+                                    grab.active = false;
                                     searchWidget.disableExpandAnimation();
                                     overviewScope.dontAutoCancelSearch = false;
                                 } else {

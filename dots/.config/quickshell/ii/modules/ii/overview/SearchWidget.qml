@@ -461,6 +461,20 @@ Item {
         }
     }
 
+    // Keep the compiled row types with the widget. No delegates, textures or
+    // result objects are created until the list actually needs them.
+    Timer {
+        interval: 100
+        running: PanelSchedule.bootSettled && !GlobalStates.overviewOpen && !prepared
+        property bool prepared: false
+        onTriggered: {
+            prepared = true;
+            const hero = root.expressiveResults ? "ExpressiveHeroRow.qml" : "BestMatchRow.qml";
+            for (const file of [hero, "NormalSearchItem.qml", "SectionCaption.qml"])
+                Qt.createComponent(Qt.resolvedUrl("resultRows/" + file), Component.Asynchronous, root);
+        }
+    }
+
     Component.onCompleted: {
         root.searchingText = LauncherSearch.query;
         root.consumePanelIntent();
@@ -1809,7 +1823,17 @@ Item {
                         searchKeyRouter.dispatch("navigateRight");
                 }
 
-                onActivate: searchKeyRouter.dispatch("activateSelected")
+                onActivate: {
+                    if (!searchBar.activePanelMode && !searchBar.clipboardMode) {
+                        LauncherSearch.flushPendingResults();
+                        // During opening the diff skips synchronous layout. Enter
+                        // still needs the delegate for the newly selected row.
+                        appResults.forceLayout();
+                        if (appResults.currentIndex < 0 || appResults.currentIndex >= resultModel.count)
+                            return;
+                    }
+                    searchKeyRouter.dispatch("activateSelected");
+                }
 
                 onDeleteSelected: {
                     if (root.activePanelItem && typeof root.activePanelItem.deleteSelected === "function")

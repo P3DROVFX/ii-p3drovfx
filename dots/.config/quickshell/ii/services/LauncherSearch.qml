@@ -3068,12 +3068,17 @@ Singleton {
             return;
 
         root._resultsUpdateQueued = true;
-        Qt.callLater(function () {
-            root._resultsUpdateQueued = false;
-            if (root.hasResultConsumer) {
-                root.results = root._reuseUnchangedResults(root._computeResults());
-            }
-        });
+        Qt.callLater(root.flushPendingResults);
+    }
+
+    // Enter can arrive in the same input batch as the last character. Consume
+    // the queued pass once, leaving its deferred callback harmless.
+    function flushPendingResults(): void {
+        if (!root._resultsUpdateQueued)
+            return;
+        root._resultsUpdateQueued = false;
+        if (root.hasResultConsumer)
+            root.results = root._reuseUnchangedResults(root._computeResults());
     }
 
     // The last published set, by key, so the next one can be compared to it.
