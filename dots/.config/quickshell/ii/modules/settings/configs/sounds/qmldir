@@ -1,0 +1,9 @@
+module qs.modules.settings.configs.sounds
+
+SoundEventToggle 1.0 SoundEventToggle.qml
+SoundEventsPane 1.0 SoundEventsPane.qml
+SoundPaneAction 1.0 SoundPaneAction.qml
+SoundPaneHeader 1.0 SoundPaneHeader.qml
+SoundsMainPane 1.0 SoundsMainPane.qml
+SoundThemePane 1.0 SoundThemePane.qml
+SoundTile 1.0 SoundTile.qml

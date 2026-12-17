@@ -395,7 +395,7 @@ Singleton {
             "name": "Sound & Alerts",
             "icon": "volume_up",
             "component": "modules/settings/configs/SoundAlertsConfig.qml",
-            "subPages": ["widgets/SoundEventsConfig.qml", "widgets/CustomSoundsConfig.qml", "widgets/AlarmAudioConfig.qml", "widgets/AudioProtectionConfig.qml"],
+            "subPages": ["widgets/AppSoundRulesConfig.qml", "widgets/CustomSoundsConfig.qml", "widgets/AlarmAudioConfig.qml", "widgets/AudioProtectionConfig.qml"],
             "aliases": ["Core Services", "Audio Controls", "Earbang protection", "Interactive Alerts", "Battery sound", "Pomodoro sound"]
         },
         {
