@@ -4,7 +4,7 @@ import QtQuick
 import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.widgets
-import qs.apps.filemanager.views as Files
+import "../../../../apps/filemanager/views" as Files
 
 /**
  * A desktop folder as the folder art draws it (desktopIcons.folderArt):

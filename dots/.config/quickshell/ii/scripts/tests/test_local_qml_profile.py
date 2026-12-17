@@ -15,6 +15,66 @@ SPEC.loader.exec_module(PROFILE)
 
 
 class LocalQmlProfileTests(unittest.TestCase):
+    def test_desktop_folder_art_import(self):
+        # Local profiles link apps/ unchanged. In particular, filemanager/views
+        # has no generated qmldir and cannot be imported as a named qs module.
+        import shutil
+        import subprocess
+
+        runner = next((path for path in (
+            shutil.which("qmltestrunner6"), "/usr/lib64/qt6/bin/qmltestrunner",
+            "/usr/lib/qt6/bin/qmltestrunner", shutil.which("qmltestrunner"),
+        ) if path and Path(path).is_file()), None)
+        if not runner:
+            self.skipTest("Qt 6 qmltestrunner unavailable")
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            source = base / "source"
+            shortcuts = Path("modules/ii/background/shortcuts")
+            (source / shortcuts).mkdir(parents=True)
+            for name in ("DesktopFolderArt.qml", "qmldir"):
+                shutil.copy(SCRIPT.parents[2] / shortcuts / name, source / shortcuts)
+            (source / shortcuts / "DesktopShortcuts.qml").write_text(
+                "pragma Singleton\nimport QtQuick\nQtObject {}")
+            views = source / "apps/filemanager/views"
+            views.mkdir(parents=True)
+            # Only the folder's public inputs are needed to compile the desktop
+            # component. Its real implementation imports Quickshell.Widgets.
+            (views / "FolderArt.qml").write_text("""import QtQuick
+Item {
+    property var item
+    property string customIcon
+    property bool hovered
+    property var tokens
+    property real liftScale
+    property bool outlineSymbol
+}
+""")
+            common = source / "modules/common"
+            (common / "functions").mkdir(parents=True)
+            (common / "widgets").mkdir()
+            for module in (common, common / "functions"):
+                (module / "Stub.qml").write_text("import QtQuick\nQtObject {}")
+            (common / "widgets/MaterialShape.qml").write_text(
+                "import QtQuick\nRectangle { property string shapeString }")
+            (common / "widgets/SmoothFillSymbol.qml").write_text(
+                "import QtQuick\nText { property real iconSize; property bool outlined; property bool solid }")
+            PROFILE.build_profile(source, base / "profile")
+            probe = base / "tst_folder.qml"
+            probe.write_text("""import QtQuick
+import QtTest
+import qs.modules.ii.background.shortcuts
+TestCase {
+    name: "DesktopFolder"
+    Component { id: folder; DesktopFolderArt { entry: ({}); family: ({}) } }
+    function test_compile() { compare(folder.status, Component.Ready) }
+}
+""")
+            result = subprocess.run([runner, "-input", str(probe), "-import", str(base / "profile/qml")],
+                                    env=dict(os.environ, QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software"),
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_bootstrap_uses_a_distinct_module_and_preserves_named_config(self):
         with tempfile.TemporaryDirectory() as temp:
             base = Path(temp)

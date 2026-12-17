@@ -1459,6 +1459,17 @@ Singleton {
     // Combined list of all available widgets
     readonly property var allWidgets: (builtinWidgets || []).concat(extensionWidgets || [])
 
+    // Some imported layouts use ids outside the built-in catalogue. Resolve
+    // them at lookup time so their saved ids and instance positions survive.
+    function compatibleWidgetId(widgetId) {
+        switch (widgetId) {
+        case "end4_media_1x1": return "media_cd";
+        case "end4_weather_1x1": return "weather_card";
+        case "end4_resources_3x1": return "resource_fill_cards";
+        default: return widgetId;
+        }
+    }
+
     function getWidgetMetadata(widgetId) {
         let list = allWidgets;
         for (let i = 0; i < list.length; i++) {
@@ -1466,7 +1477,8 @@ Singleton {
                 return list[i];
             }
         }
-        return null;
+        const fallback = compatibleWidgetId(widgetId);
+        return fallback === widgetId ? null : list.find(meta => meta.widgetId === fallback) ?? null;
     }
 
     function getQmlPath(widgetId) {

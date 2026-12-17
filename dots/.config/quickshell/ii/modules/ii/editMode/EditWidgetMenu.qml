@@ -178,7 +178,7 @@ Item {
         // than one screen, and for a single widget: each copy has its own list.
         {
             "id": "monitors",
-            "shown": root.screenToggles.length > 1 && !root.multiSelect,
+            "shown": WidgetPlacement.singleMonitor === "" && root.screenToggles.length > 1 && !root.multiSelect,
             "items": root.screenToggles
         },
         // On the Lockscreen tab a desktop widget is hidden from the lock, not

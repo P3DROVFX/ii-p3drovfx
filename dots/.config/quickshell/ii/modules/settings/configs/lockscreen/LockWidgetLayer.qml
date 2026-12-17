@@ -31,19 +31,12 @@ Item {
 
     readonly property var lock: Config.options.lock
     readonly property real globalScale: Config.options.background.widgets.widgetsScale ?? 1.0
-    readonly property var registry: {
-        const map = {};
-        const list = WidgetsRegistry.allWidgets;
-        for (let i = 0; i < list.length; i++)
-            map[list[i].widgetId] = list[i];
-        return map;
-    }
     readonly property var entries: {
         const list = Config.options.background.activeWidgets || [];
         const shown = [];
         for (let i = 0; i < list.length; i++) {
             const behavior = list[i].lockBehavior || "hide";
-            if (behavior === "hide" || !root.registry[list[i].widgetId])
+            if (behavior === "hide" || !WidgetsRegistry.getWidgetMetadata(list[i].widgetId))
                 continue;
             shown.push(list[i]);
         }
@@ -92,7 +85,7 @@ Item {
             id: slot
 
             required property var modelData
-            readonly property var meta: root.registry[slot.modelData.widgetId]
+            readonly property var meta: WidgetsRegistry.getWidgetMetadata(slot.modelData.widgetId)
             readonly property bool centered: root.atLock && slot.modelData.lockBehavior === "center"
             readonly property var placement: WidgetPlacement.resolve(slot.modelData, root.monitorName, root.atLock, root.width, root.height, slot)
             readonly property real naturalWidth: widgetLoader.item ? (widgetLoader.item.implicitWidth || widgetLoader.item.width) : 0
