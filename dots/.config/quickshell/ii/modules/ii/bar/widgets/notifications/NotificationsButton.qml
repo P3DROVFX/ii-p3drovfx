@@ -3,6 +3,7 @@ import Quickshell
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.ii.bar.popups.notifications
+import qs.modules.ii.bar.widgets.dashboard.icons
 import qs.services
 import QtQuick
 import QtQuick.Layouts
@@ -50,13 +51,13 @@ MouseArea {
         columnSpacing: 4
         rowSpacing: 0
 
-        MaterialSymbol {
+        // The drawn bell, not the font glyph: a MaterialSymbol's box is the font's line
+        // height, so it sat a few pixels low against the count and the bar's other icons.
+        BellIcon {
             Layout.alignment: Qt.AlignCenter
-            text: Notifications.silent ? "notifications_paused"
-                : (root.unread > 0 ? "notifications_unread" : "notifications")
             iconSize: Appearance.font.pixelSize.larger
-            fill: root.unread > 0 ? 1 : 0
             color: root.contentColor
+            silent: Notifications.silent
         }
 
         StyledText {
