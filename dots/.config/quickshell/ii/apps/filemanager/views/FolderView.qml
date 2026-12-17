@@ -524,6 +524,9 @@ FocusScope {
     }
 
     onLocChanged: {
+        // A query typed in the old folder would otherwise prefix the first keys typed in the new one.
+        typeAheadClearTimer.stop();
+        root.typeAheadQuery = "";
         searchDebounce.stop();
         FileManagerService.cancelSearch();
         root.reload();
