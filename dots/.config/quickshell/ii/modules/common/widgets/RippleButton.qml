@@ -287,12 +287,12 @@ Button {
                     root.fadeRipple();
                 return;
             }
+            // Fade first: a click that closes the page destroys this button
+            if (root.rippleEnabled && root.animationsEnabled)
+                root.fadeRipple();
             if (root.releaseAction)
                 root.releaseAction();
             root.click();
-            if (!root.rippleEnabled || !root.animationsEnabled)
-                return;
-            root.fadeRipple();
         }
         // A finger has no right button. Everywhere the desktop shell says "right-click to
         // configure" — a quick toggle's settings dialog, most of all — a touch-first family
