@@ -60,6 +60,10 @@ Item {
     // (blurred) silhouette out of the blurred widgets, whose spill would
     // otherwise lie over it.
     readonly property Item subjectItem: cutoutPlane
+    // The widget canvas already captured in window space, reused by
+    // DepthWallpaperCopy to punch holes behind blurred widgets without a second
+    // ShaderEffectSource pass.
+    readonly property ShaderEffectSource widgetMaskTexture: maskTexture
     readonly property var parallaxTranslate: cutoutChain.parallaxTranslate
     readonly property Item framedItem: cutoutChain.framedItem
     readonly property var wallpaperItem: root.plane ? root.plane.wallpaperItem : null
@@ -137,7 +141,30 @@ Item {
             easing.type: Easing.OutCubic
         }
     }
-    readonly property real overviewProgress: root.overviewController ? root.overviewController.progress : 0
+    readonly property real scrollingOverviewProgress: root.plane && root.plane.scrollingOverviewProgress !== undefined
+        ? root.plane.scrollingOverviewProgress : 0
+    readonly property bool scrollingOverviewActive: Boolean(root.plane && root.plane.scrollingOverviewZoomOut)
+    readonly property real overviewProgress: Math.max(
+        root.overviewController ? root.overviewController.progress : 0,
+        root.scrollingOverviewProgress)
+    readonly property bool overviewActive: Boolean(root.overviewController && root.overviewController.active)
+        || root.scrollingOverviewActive
+        || root.overviewProgress > 0.001
+
+    // When the compositor is blurring or refracting behind this widgets layer,
+    // DepthWallpaperCopy still runs during parallax slides (keeping the subject
+    // in front of moving widgets without two-surface drift), but masks itself
+    // transparent wherever the widget canvas meets Hyprland's blur threshold so
+    // the real compositor blur stays visible behind translucent widgets.
+    readonly property bool compositorBlurOnWidgets:
+        (!Appearance.compositorBlurOff
+            && (Appearance.backgroundWidgetsTranslucent
+                || Boolean(Appearance.desktopGlassScreens && Appearance.desktopGlassScreens[root.screenName] === true)))
+        || Boolean(Config.options.appearance.liquidGlass?.enable ?? false)
+    // Slightly below Hyprland's ignore_alpha for this surface so 8-bit UNORM
+    // quantization never leaves a blurred widget pixel unmasked, while keeping
+    // bare wallpaper (alpha 0) opaque on the copy surface.
+    readonly property real copyHoleThreshold: Math.max(0.005, (Appearance.backgroundWidgetsIgnoreAlpha ?? 0.02) - 0.005)
 
     // ── While the plane moves ────────────────────────────────────────────────
     // The wallpaper and this cutout are two layer surfaces, and nothing on
@@ -151,19 +178,34 @@ Item {
     // widgets window paints a copy of the wallpaper under the widgets
     // (DepthWallpaperCopy.qml, `copyActive`): the copy, the widgets and the
     // cutout are then one surface, in step by construction, and the subject
-    // stays in front throughout. Everything else that moves the plane also
-    // treats it (the lock's zoom under its blur, Edit Mode's card, the
-    // overview), which a copy would not reproduce: there the cutout steps out
-    // while the plane moves and comes back once it has settled.
+    // stays in front throughout (with widget pixels cut transparent from the
+    // copy when compositor blur is on so widgets keep their live blur).
+    // Everything else that moves the plane also treats it (the lock's zoom
+    // under its blur, Edit Mode's card, the overview), which a copy would not
+    // reproduce: there the cutout steps out while the plane moves and comes
+    // back once it has settled.
     property bool planeMoving: false
+    // Latched when a motion starts: only a slide that began while the copy was
+    // allowed may paint DepthWallpaperCopy. A non-copy animation (overview,
+    // Edit Mode, lock) keeps firing `noteMotion` until its last frame, so when
+    // its progress reaches 0 `planeMoving` is still true for the 120 ms settle
+    // window; without this latch `copyActive` would flash on for those 120 ms.
+    property bool motionCopyEligible: false
     function noteMotion() {
+        if (!root.planeMoving)
+            root.motionCopyEligible = root.copyAllowed;
+        else if (!root.copyAllowed)
+            root.motionCopyEligible = false;
         root.planeMoving = true;
         settleTimer.restart();
     }
     Timer {
         id: settleTimer
         interval: 120
-        onTriggered: root.planeMoving = false
+        onTriggered: {
+            root.planeMoving = false;
+            root.motionCopyEligible = false;
+        }
     }
     Connections {
         target: root.parallaxTranslate
@@ -190,14 +232,18 @@ Item {
     }
     // The copy reproduces the plane and the bar overlay above it, nothing more.
     readonly property bool copyAllowed: root.editProgress <= 0.001
-        && root.overviewProgress <= 0.001
+        && !root.overviewActive
         && !GlobalStates.lockLookFor(root.screenName)
         && root.lockFade <= 0.001
         && root.aodProgress <= 0.001
         && root.windowBlurProgress <= 0.001
         && Math.abs(root.containerScale - 1) < 0.0001
-    readonly property bool copyActive: root.planeMoving && root.copyAllowed && root.present
-    property real motionFade: root.planeMoving && !root.copyAllowed ? 1 : 0
+    onCopyAllowedChanged: {
+        if (!root.copyAllowed)
+            root.motionCopyEligible = false;
+    }
+    readonly property bool copyActive: root.planeMoving && root.copyAllowed && root.motionCopyEligible && root.present && root.visible
+    property real motionFade: root.planeMoving && !(root.copyAllowed && root.motionCopyEligible) ? 1 : 0
     Behavior on motionFade {
         NumberAnimation {
             duration: root.planeMoving ? Math.round(70 * Appearance.animMultiplier) : Math.round(220 * Appearance.animMultiplier)
