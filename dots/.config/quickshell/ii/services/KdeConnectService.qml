@@ -44,7 +44,8 @@ Singleton {
             const cached = root._getCachedNotifications(root.activeDeviceId)
             if (cached.length > 0) root.notifications = cached
         }
-    root._probeAdbDeviceName()
+        // The adb serial follows the active device; the name probe runs after it.
+        root._checkWirelessAdbLink()
         root._pickMdnsHost()
     }
 
@@ -63,6 +64,13 @@ Singleton {
 
     function _isIi(devId) {
         return String(devId ?? "").startsWith("iitools:")
+    }
+    /** The active ii tools phone's model as adb writes it, letters and digits only. */
+    readonly property string _activeAdbModel: {
+        if (!root._isIi(root.activeDeviceId)) return ""
+        const id = root.activeDeviceId.substring("iitools:".length)
+        const peer = IiLinkService.peers.find(p => p.id === id)
+        return String(peer?.model ?? "").replace(/[^A-Za-z0-9]/g, "").toLowerCase()
     }
     readonly property var activeDevice: root._findDevice(root.activeDeviceId)
 
@@ -133,6 +141,9 @@ Singleton {
     /** What the UI should call the active device: its own name when ADB
      *  could supply one, the KDE Connect model string otherwise. */
     readonly property string activeDeviceDisplayName: {
+        // ii tools already reports the name the user gave the phone.
+        if (root._isIi(root.activeDeviceId) && root.activeDevice)
+            return root.activeDevice.name
         if (root.activeDeviceId !== "" && root._adbDeviceNameFor === root.activeDeviceId
             && root.adbDeviceName !== "")
             return root.adbDeviceName
@@ -1630,7 +1641,9 @@ Singleton {
                 // An external keeper may hold the pinned port too: it still
                 // outranks a TLS port that dies with the next adbd restart.
                 (keep ? "" : "PINOK=$(adb devices | awk '$2==\"device\" && $1 ~ /:5555$/ {print $1}' | head -n1); ") +
-                "SERIAL=$(adb devices | awk '$2==\"device\" {print $1}' | grep -v ':' | head -n1); " +
+                // With several phones attached, the active one is found by its model.
+                "SERIAL=$(adb devices -l | awk -v w=" + root._shellQuote(root._activeAdbModel) + " 'w != \"\" && $2==\"device\" { for (i = 3; i <= NF; i++) if ($i ~ /^model:/) { m = tolower(substr($i, 7)); gsub(/[^a-z0-9]/, \"\", m); if (m == w) { print $1; exit } } }'); " +
+                "if [ -z \"$SERIAL\" ]; then SERIAL=$(adb devices | awk '$2==\"device\" {print $1}' | grep -v ':' | head -n1); fi; " +
                 "if [ -z \"$SERIAL\" ]; then SERIAL=\"$PINOK\"; fi; " +
                 "if [ -z \"$SERIAL\" ]; then SERIAL=$(adb devices | awk '$2==\"device\" {print $1}' | head -n1); fi; " +
                 "echo \"COUNT:$(adb devices | awk '$2==\"device\"' | wc -l)\"; " +
@@ -1669,6 +1682,7 @@ Singleton {
                 root.adbReachable = now
                 if (root.stateChanged) root.stateChanged()
             }
+            if (now && root._adbDeviceNameFor !== root.activeDeviceId) root._probeAdbDeviceName()
             root._flushAdbTargetCallbacks()
         }
     }
