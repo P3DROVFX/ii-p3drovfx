@@ -313,6 +313,7 @@ Item {
             root.landmarks = (payload.landmarks ?? []).map(l => ({
                 pageId: l.pageId,
                 subPage: l.subPage,
+                sourceKey: l.sourceKey ?? "",
                 key: l.key,
                 block: l.block ?? "",
                 text: Translation.tr(l.key),
