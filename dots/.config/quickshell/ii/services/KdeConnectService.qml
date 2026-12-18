@@ -1676,7 +1676,10 @@ Singleton {
             }
         }
         onExited: (code, status) => {
-            if (root._adbProbeRestarting) return
+            if (root._adbProbeRestarting) {
+                root._adbProbeRestarting = false
+                return
+            }
             const now = (code === 0)
             if (now !== root.adbReachable) {
                 root.adbReachable = now
@@ -1687,16 +1690,15 @@ Singleton {
         }
     }
 
-    /** True while _probeAdb() is tearing the previous run down. Toggling
-     *  `running` off on a live Process emits exited/streamFinished right
-     *  there, and acting on that would flush pending withAdbTarget callbacks
-     *  with the state we are about to refresh. */
+    /** True from _probeAdb() killing a live run until that run reports its
+     *  exit. `running = false` only sends SIGTERM: the old run finishes later,
+     *  with the previous phone's serial, and flushing callbacks on it sent
+     *  the app list request to the wrong phone. */
     property bool _adbProbeRestarting: false
 
     function _probeAdb() {
-        root._adbProbeRestarting = true
+        if (adbProbeProc.running) root._adbProbeRestarting = true
         adbProbeProc.running = false
-        root._adbProbeRestarting = false
         adbProbeProc.running = true
     }
 
