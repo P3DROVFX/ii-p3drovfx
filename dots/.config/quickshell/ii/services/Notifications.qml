@@ -725,6 +725,9 @@ Singleton {
         var filePath = notifObj._qsFilePath || "";
         if (!filePath) return;
 
+        if (identifier === "__qs_open_file" || identifier === "__qs_open_folder")
+            WorkspaceHomes.markIntent(); // Opens an app: a deliberate launch for the home workspaces
+
         if (identifier === "__qs_open_file") {
             Quickshell.execDetached(["bash", "-c", 'xdg-open "$1"', "_", filePath]);
         } else if (identifier === "__qs_open_folder") {
@@ -849,6 +852,8 @@ Singleton {
             const notifServerNotif = notifServer.trackedNotifications.values[notifServerIndex];
             const action = notifServerNotif.actions.find((action) => action.identifier === notifIdentifier);
             // console.log("Action found: " + JSON.stringify(action));
+            // The app may open a window for it: a deliberate launch for the home workspaces.
+            WorkspaceHomes.markIntent();
             action.invoke()
         } 
         else {
