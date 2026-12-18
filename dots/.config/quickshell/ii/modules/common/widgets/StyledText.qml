@@ -1,5 +1,6 @@
 import qs.modules.common
 import QtQuick
+import QtQuick.Window
 
 Text {
     id: root
@@ -12,8 +13,9 @@ Text {
 
     // NativeRendering rasterizes glyphs before parent transforms. Popup content
     // uses fractional monitor scaling, so that bitmap becomes jagged when
-    // enlarged. QtRendering keeps glyphs transformable at the final scale.
-    renderType: Text.QtRendering
+    // enlarged. QtRendering keeps glyphs transformable at the final scale,
+    // but is soft at an integer scale, where native hinting is crisper.
+    renderType: Number.isInteger(Screen.devicePixelRatio) ? Text.NativeRendering : Text.QtRendering
     verticalAlignment: Text.AlignVCenter
     property bool shouldUseNumberFont: /^[0-9\s.,]+$/.test(root.text.trim())
     property var defaultFont: shouldUseNumberFont ? Appearance.font.family.numbers : Appearance.font.family.main
