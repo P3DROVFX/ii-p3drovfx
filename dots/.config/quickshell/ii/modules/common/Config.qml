@@ -3082,7 +3082,7 @@ Singleton {
                 // Do Not Disturb both ways: the shell's own (and chosen modes) silence the
                 // phone; the phone's turns on the shell's, or a mode.
                 property JsonObject dnd: JsonObject {
-                    property bool enable: true
+                    property bool enable: false
                     property bool phoneFollowsShell: true
                     // Modes that also silence the phone while active.
                     property list<string> modes: []
