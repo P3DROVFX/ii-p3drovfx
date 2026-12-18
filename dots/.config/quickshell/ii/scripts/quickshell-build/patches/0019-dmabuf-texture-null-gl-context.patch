@@ -1,0 +1,89 @@
+diff --git a/src/wayland/buffer/dmabuf.cpp b/src/wayland/buffer/dmabuf.cpp
+index ada2874..76ec9ef 100644
+--- a/src/wayland/buffer/dmabuf.cpp
++++ b/src/wayland/buffer/dmabuf.cpp
+@@ -35,6 +35,7 @@
+ #include <qvulkaninstance.h>
+ #include <qwayland-linux-dmabuf-v1.h>
+ #include <qwaylandclientextension.h>
++#include <rhi/qrhi.h>
+ #include <sys/mman.h>
+ #include <sys/stat.h>
+ #include <sys/sysmacros.h>
+@@ -1010,7 +1011,7 @@ WlBufferQSGTexture* WlDmaBuffer::createQsgTextureGl(QQuickWindow* window) const
+ 	    QSize(static_cast<int>(this->width), static_cast<int>(this->height))
+ 	);
+ 
+-	auto* tex = new WlDmaBufferQSGTexture(eglImage, glTexture, qsgTexture);
++	auto* tex = new WlDmaBufferQSGTexture(window, display, eglImage, glTexture, qsgTexture);
+ 	qCDebug(logDmabuf) << "Created WlDmaBufferQSGTexture" << tex << "from" << this;
+ 	return tex;
+ }
+@@ -1323,13 +1324,26 @@ WlDmaBufferVulkanQSGTexture::~WlDmaBufferVulkanQSGTexture() {
+ }
+ 
+ WlDmaBufferQSGTexture::~WlDmaBufferQSGTexture() {
+-	auto* context = QOpenGLContext::currentContext();
+-	auto* display = context->nativeInterface<QNativeInterface::QEGLContext>()->display();
+-
+-	if (this->glTexture) glDeleteTextures(1, &this->glTexture);
+-	if (this->eglImage) eglDestroyImage(display, this->eglImage);
+ 	delete this->qsgTexture;
+ 
++	// Under QSG_RENDER_LOOP=basic, QGles2SwapChain::destroy() calls doneCurrent() before
++	// cleanupNodesOnShutdown() runs, leaving QOpenGLContext::currentContext() null.
++	if (this->glTexture) {
++		if (!QOpenGLContext::currentContext() && this->window) {
++			if (auto* rhi = this->window->rhi()) {
++				rhi->makeThreadLocalNativeContextCurrent();
++			}
++		}
++
++		if (QOpenGLContext::currentContext()) {
++			glDeleteTextures(1, &this->glTexture);
++		}
++	}
++
++	if (this->eglImage && this->display) {
++		eglDestroyImage(this->display, this->eglImage);
++	}
++
+ 	qCDebug(logDmabuf) << "WlDmaBufferQSGTexture" << this << "destroyed.";
+ }
+ 
+diff --git a/src/wayland/buffer/dmabuf.hpp b/src/wayland/buffer/dmabuf.hpp
+index 9c14b84..adbd5a1 100644
+--- a/src/wayland/buffer/dmabuf.hpp
++++ b/src/wayland/buffer/dmabuf.hpp
+@@ -9,6 +9,7 @@
+ #include <qcontainerfwd.h>
+ #include <qhash.h>
+ #include <qlist.h>
++#include <qpointer.h>
+ #include <qquickwindow.h>
+ #include <qsgtexture.h>
+ #include <qsize.h>
+@@ -94,11 +95,21 @@ public:
+ 	[[nodiscard]] QSGTexture* texture() const override { return this->qsgTexture; }
+ 
+ private:
+-	WlDmaBufferQSGTexture(EGLImage eglImage, GLuint glTexture, QSGTexture* qsgTexture)
+-	    : eglImage(eglImage)
++	WlDmaBufferQSGTexture(
++	    QQuickWindow* window,
++	    EGLDisplay display,
++	    EGLImage eglImage,
++	    GLuint glTexture,
++	    QSGTexture* qsgTexture
++	)
++	    : window(window)
++	    , display(display)
++	    , eglImage(eglImage)
+ 	    , glTexture(glTexture)
+ 	    , qsgTexture(qsgTexture) {}
+ 
++	QPointer<QQuickWindow> window;
++	EGLDisplay display;
+ 	EGLImage eglImage;
+ 	GLuint glTexture;
+ 	QSGTexture* qsgTexture;
