@@ -4,6 +4,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
+import qs
 import qs.modules.common
 import qs.modules.common.functions
 import qs.services
@@ -21,6 +23,9 @@ import "closedWindows/ClosedWindowsLogic.js" as ClosedWindowsLogic
 Singleton {
     id: root
 
+    // Settings runs as its own process (apps/settingsApp) and loads this service too: only the shell
+    // writes Hyprland's copy and owns the shortcut, or the two processes would race over them.
+    readonly property bool inShell: Quickshell.env("II_SETTINGS_APP") !== "1"
     readonly property string filePath: FileUtils.trimFileProtocol(`${Directories.state}/user/workspace-homes.lua`)
     readonly property var homes: Config.options.bar.workspaces.homes
     readonly property int count: root.homes.length
@@ -157,31 +162,81 @@ Singleton {
             && w.workspace?.id !== target.workspace && (w.workspace?.id ?? 0) > 0);
         if (away.length === 0)
             return;
-        moveOffer.running = false;
-        moveOffer.addresses = away.map(w => w.address);
-        moveOffer.command = ["notify-send", "-a", "Shell", "-A", "move=" + Translation.tr("Move now"),
+        // Detached: Settings, which saved the home, quits with its window, long before the click.
+        Quickshell.execDetached(["sh", "-c", '[ "$(notify-send -a Shell -A "move=$3" "$1" "$2")" = move ] || exit 0; '
+            + 'shift 3; for a; do hyprctl eval "ii_homes_place(\'$a\')"; done', "sh",
             Translation.tr("Home workspaces"),
             Translation.tr("%1 is open on workspace %2. Move it to its home, workspace %3?")
-                .arg(HyprlandRules.appLabel(away[0].class)).arg(away[0].workspace.id).arg(target.workspace)];
-        moveOffer.running = true;
+                .arg(HyprlandRules.appLabel(away[0].class)).arg(away[0].workspace.id).arg(target.workspace),
+            Translation.tr("Move now")].concat(away.map(w => w.address)));
     }
 
-    function placeNow(address: string): void {
-        Quickshell.execDetached(["hyprctl", "eval", `ii_homes_place('${address}')`]);
+    // ── Ctrl+Shift+Super+P (hyprland/keybinds.lua) ─────────────────────────────────────
+    // The shell sees the focused window; Settings, another process, opens the editor. The request
+    // file carries what to edit from one to the other.
+    readonly property string requestPath: `${Quickshell.env("XDG_RUNTIME_DIR")}/ii-workspace-home-request.json`
+
+    /// The focused app's home if it has one, else a new home prefilled with the app and the
+    /// workspace it is on.
+    function requestEditor(): void {
+        const w = Array.from(HyprlandData.windowList ?? []).find(w => w.focusHistoryID === 0);
+        const request = { time: Date.now(), edit: -1, prefill: {} };
+        if (w?.class) {
+            request.edit = Array.from(root.homes).findIndex(h => (h.apps ?? []).some(a => a.windowClass === w.class));
+            if (request.edit < 0)
+                request.prefill = Object.assign({ apps: [root.appEntry(w.class)] }, root.slotOf(w));
+        }
+        requestFile.setText(JSON.stringify(request));
     }
 
-    Process {
-        id: moveOffer
-        property var addresses: []
-        stdout: StdioCollector {
-            onStreamFinished: {
-                if (this.text.trim() !== "move")
-                    return;
-                for (const address of moveOffer.addresses)
-                    root.placeNow(address);
-            }
+    /// A window's workspace as a home stores it: counted on its screen under the workspace map.
+    function slotOf(w): var {
+        const ws = Config.options.bar.workspaces;
+        const id = w.workspace?.id ?? 1;
+        if (!ws.useWorkspaceMap || id < 1)
+            return { slot: Math.max(1, id) };
+        const monitors = HyprlandData.monitors ?? [];
+        const index = monitors.findIndex(m => m.id === w.monitor);
+        return { slot: Math.max(1, id - (ws.workspaceMap[index] ?? index * ws.shown)), screen: monitors[index].name };
+    }
+
+    function takeRequest(text: string): void {
+        Quickshell.execDetached(["rm", "-f", root.requestPath]);
+        const request = JSON.parse(text);
+        // A request Settings never opened for (it failed to start) must not take over a later visit.
+        if (Date.now() - request.time > 15000)
+            return;
+        if (request.edit >= 0)
+            root.beginEdit(request.edit);
+        else
+            root.beginNew(request.prefill);
+    }
+
+    LazyLoader {
+        active: root.inShell
+        GlobalShortcut {
+            name: "workspaceHomeEdit"
+            description: "Edit the focused app's home workspace in Settings"
+            onPressed: root.requestEditor()
         }
     }
+
+    FileView {
+        id: requestFile
+        path: root.requestPath
+        atomicWrites: true
+        printErrors: false
+        // Settings takes a request as soon as it lands, whether or not the editor is open yet.
+        blockLoading: !root.inShell
+        watchChanges: !root.inShell
+        onFileChanged: reload()
+        onLoaded: {
+            if (!root.inShell)
+                root.takeRequest(requestFile.text());
+        }
+        onSaved: GlobalStates.openSettingsPage("workspaces", "widgets/WorkspaceHomeConfig.qml", "")
+    }
+
 
     // An app started by the shell itself ends the engine's quiet login period. A launch that goes
     // through Hyprland's exec dispatcher (dock, launcher) is seen by homes.lua on its own.
@@ -198,7 +253,7 @@ Singleton {
         id: writeTimer
         interval: 200
         onTriggered: {
-            if (root.fileText === "" || root.fileText === root.writtenText)
+            if (!root.inShell || root.fileText === "" || root.fileText === root.writtenText)
                 return;
             root.writtenText = root.fileText;
             homesFile.setText(root.fileText);
