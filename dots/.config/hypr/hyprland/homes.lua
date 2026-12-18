@@ -10,6 +10,8 @@
 --   takes the new window along: it has to be moved back afterwards.
 -- - hl.dsp.window.move ignores `silent`; `follow = false` is the field that keeps the view.
 -- - A window rule registered again under the same name replaces the old one.
+-- - A workspace emptied inside the callback is only cleaned up after it, and change_id onto a number
+--   that is still taken does nothing (no error).
 
 local STATE = os.getenv("XDG_STATE_HOME") or (os.getenv("HOME") .. "/.local/state")
 local HOMES_FILE = STATE .. "/quickshell/user/workspace-homes.lua"
@@ -117,13 +119,55 @@ local function clearHome(h, w, others)
     end
 end
 
-local function placeOnHome(w, h)
-    local member, others = false, {}
+-- `here` is the empty workspace the user is on, when the new window should come to them: the
+-- window stays there and that workspace takes the home's number, so the view does not move. The
+-- block of occupied workspaces between the home's number and `here` slides one step toward
+-- here's old number to make room. false, and nothing done, when one in that block can't be
+-- renumbered (special, named, persistent, on another screen).
+local function takeHomeNumber(w, h, here, counts)
+    local screen = here.monitor and here.monitor.name
+    local dir = here.id > h.workspace and 1 or -1
+    local run = {}
+    local id = h.workspace
+    while id ~= here.id and (counts[id] or 0) > 0 do
+        local ws = hl.get_workspace(tostring(id))
+        if ws.special or ws.name ~= tostring(id) or ws.is_persistent or (ws.monitor and ws.monitor.name) ~= screen then
+            return false
+        end
+        run[#run + 1] = id
+        id = id + dir
+    end
+    hl.dispatch(hl.dsp.window.move({ workspace = tostring(here.id), window = "address:" .. w.address, follow = false }))
+    local temp = 1
+    for _, ws in ipairs(hl.get_workspaces()) do
+        if ws.id and ws.id >= temp then temp = ws.id + 1 end
+    end
+    hl.dispatch(hl.dsp.workspace.change_id({ workspace = tostring(here.id), id = temp }))
+    -- Farthest first, so each lands on a number already freed.
+    for i = #run, 1, -1 do
+        hl.dispatch(hl.dsp.workspace.change_id({ workspace = tostring(run[i]), id = run[i] + dir }))
+    end
+    -- The rule made the home's workspace for the new window, and an emptied workspace outlives
+    -- this callback: renumbering onto it fails, so it steps aside and is cleaned up later.
+    local stale = hl.get_workspace(tostring(h.workspace))
+    if stale and stale.windows == 0 then
+        hl.dispatch(hl.dsp.workspace.change_id({ workspace = tostring(h.workspace), id = temp + 1 }))
+    end
+    hl.dispatch(hl.dsp.workspace.change_id({ workspace = tostring(temp), id = h.workspace }))
+    return true
+end
+
+local function placeOnHome(w, h, here)
+    local member, others, counts = false, {}, {}
     for _, c in ipairs(hl.get_windows()) do
-        if c.address ~= w.address and not c.pinned and c.workspace and c.workspace.id == h.workspace then
-            if homeOf(c) == h then member = true else others[#others + 1] = c end
+        if c.address ~= w.address and not c.pinned and c.workspace then
+            counts[c.workspace.id] = (counts[c.workspace.id] or 0) + 1
+            if c.workspace.id == h.workspace then
+                if homeOf(c) == h then member = true else others[#others + 1] = c end
+            end
         end
     end
+    if not member and here and here.id ~= h.workspace and takeHomeNumber(w, h, here, counts) then return end
     if not member and #others > 0 then clearHome(h, w, others) end
     if not (w.workspace and w.workspace.id == h.workspace) then
         hl.dispatch(hl.dsp.window.move({ workspace = tostring(h.workspace), window = "address:" .. w.address, follow = false }))
@@ -161,7 +205,12 @@ hl.on("window.open_early", function(w)
     local active = hl.get_active_window()
     local inFullscreen = active ~= nil and (active.fullscreen or 0) >= 2
     follow[w.address] = intent and not inFullscreen
-    placeOnHome(w, h)
+    local here = follow[w.address] and hl.get_active_workspace() or nil
+    if here and (here.special or (here.id or 0) < 1 or here.windows > 0
+        or (h.monitor ~= "" and (here.monitor and here.monitor.name) ~= h.monitor)) then
+        here = nil
+    end
+    placeOnHome(w, h, here)
 end)
 
 hl.on("window.open", function(w)
