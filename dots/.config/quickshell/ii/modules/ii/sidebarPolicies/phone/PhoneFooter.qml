@@ -644,6 +644,21 @@ Rectangle {
         colBackgroundHover: pill.active ? Appearance.colors.colPrimaryContainerHover : Appearance.colors.colLayer2Hover
         colRipple: pill.active ? Appearance.colors.colPrimaryContainerActive : Appearance.colors.colLayer2Active
         opacity: pill.dimmed ? 0.55 : 1
+        // Too narrow for icon and label: icon only, the label goes to a tooltip.
+        readonly property bool labelFits: pill.width >= pillIcon.implicitWidth + 5 + labelMetrics.advanceWidth + 20
+
+        TextMetrics {
+            id: labelMetrics
+            text: pill.label
+            font.family: Appearance.font.family.main
+            font.pixelSize: Appearance.font.pixelSize.small
+            font.weight: Font.DemiBold
+        }
+
+        StyledToolTip {
+            text: pill.label
+            extraVisibleCondition: !pill.labelFits
+        }
 
         contentItem: Item {
             implicitWidth: pillRow.implicitWidth
@@ -653,12 +668,14 @@ Rectangle {
                 anchors.centerIn: parent
                 spacing: 5
                 MaterialSymbol {
+                    id: pillIcon
                     text: pill.symbol
                     iconSize: Appearance.font.pixelSize.large
                     fill: pill.active ? 1 : 0
                     color: pill.active ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnLayer3
                 }
                 StyledText {
+                    visible: pill.labelFits
                     text: pill.label
                     font.pixelSize: Appearance.font.pixelSize.small
                     font.weight: Font.DemiBold
