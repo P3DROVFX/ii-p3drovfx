@@ -64,6 +64,12 @@ Singleton {
             + "return {\n" + lines.map(l => l + "\n").join("") + "}\n";
     }
 
+    // An app started by the shell itself ends the engine's quiet login period. A launch that goes
+    // through Hyprland's exec dispatcher (dock, launcher) is seen by homes.lua on its own.
+    function markIntent(): void {
+        Quickshell.execDetached(["hyprctl", "eval", "ii_homes_intent()"]);
+    }
+
     onFileTextChanged: writeTimer.restart()
     // A hot reload finds Config already ready, so fileText never changes on its own.
     Component.onCompleted: writeTimer.restart()
