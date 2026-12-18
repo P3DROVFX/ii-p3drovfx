@@ -6299,6 +6299,12 @@ Singleton {
                         property string currentGap: "onswitch" // Gap on the current workspace: "onswitch" | "immediate" | "never"
                         property int delay: 600 // ms of quiet before an automatic close fires
                     }
+
+                    // Home workspaces (services/WorkspaceHomes.qml): every window of a home's apps opens on
+                    // its workspace. Each item: { apps: [{ name, icon, windowClass }], slot: 1, screen: "",
+                    // modes: [modeId], enabled: true }. `slot` counts from the screen's first workspace
+                    // when the workspace map is on; empty `modes` means always.
+                    property list<var> homes: []
                 }
                 property JsonObject weather: JsonObject {
                     property bool enable: false
