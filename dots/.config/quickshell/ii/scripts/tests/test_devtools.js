@@ -2753,6 +2753,11 @@ console.log("Running devtools.js unit tests...\n");
         "bind = SUPER, W, renameworkspace, 1 web"
     ].join("\n"));
 
+    // A silent move is `follow = false` both ways: Hyprland 0.57 ignores `silent`
+    const silentLua = devtools.toolHyprKeybind("bind = SUPER, 3, movetoworkspacesilent, 3", { to: "lua" }).output;
+    assert.equal(silentLua, "hl.bind(\"SUPER + 3\", hl.dsp.window.move({ workspace = \"3\", follow = false }))");
+    assert.equal(devtools.toolHyprKeybind(silentLua, { to: "conf" }).output, "bind = SUPER, 3, movetoworkspacesilent, 3");
+
     // Validation warnings: missing arg, extra arg, duplicate combo, invalid direction
     const badBinds = [
         "bind = SUPER, W, workspace",

@@ -177,7 +177,7 @@ Singleton {
           "template": "hl.dsp.window.move({ workspace = \"%1\" })", "param": "workspace" },
         { "id": "sendWorkspaceSilent", "icon": "move_down",
           "label": Translation.tr("Send the window to workspace, and stay here"),
-          "template": "hl.dsp.window.move({ workspace = \"%1\", silent = true })", "param": "workspace" },
+          "template": "hl.dsp.window.move({ workspace = \"%1\", follow = false })", "param": "workspace" },
         { "id": "scratchpad", "icon": "inventory_2", "label": Translation.tr("Toggle the scratchpad"),
           "template": "hl.dsp.workspace.toggle_special(\"special\")" },
         { "id": "splitRatio", "icon": "splitscreen", "label": Translation.tr("Change the split ratio"),

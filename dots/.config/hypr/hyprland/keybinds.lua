@@ -258,8 +258,7 @@ for i = 1, 10 do
         hl.dispatch(
             hl.dsp.window.move({
                 workspace = workspace_in_group(i),
-                follow = false,
-                silent = true
+                follow = false
             })
         )
     end)
@@ -272,8 +271,7 @@ for i = 1, 10 do
         hl.dispatch(
             hl.dsp.window.move({
                 workspace = workspace_in_group(i),
-                follow = false,
-                silent = true
+                follow = false
             })
         )
     end)
@@ -339,10 +337,10 @@ hl.bind("SUPER + ALT + S", function()
             end
             
             if target_ws then
-                hl.dispatch(hl.dsp.window.move({ workspace = target_ws, silent = false }))
+                hl.dispatch(hl.dsp.window.move({ workspace = target_ws }))
             end
         else
-            hl.dispatch(hl.dsp.window.move({ workspace = "special:special", silent = true }))
+            hl.dispatch(hl.dsp.window.move({ workspace = "special:special", follow = false }))
         end
     end)
     if not ok then
