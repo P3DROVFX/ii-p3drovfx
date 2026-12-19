@@ -108,10 +108,10 @@ Singleton {
         if (!root.canStart)
             return;
         if (root.gpsActive) {
-            positionSource.start();
+            root.startPositionSource();
             fallbackTimer.restart();
         } else {
-            positionSource.stop();
+            root.stopPositionSource();
             fallbackTimer.stop();
             requestRefetch();
         }
@@ -338,7 +338,7 @@ Singleton {
                     });
                 }
             } else {
-                positionSource.start();
+                root.startPositionSource();
                 fallbackTimer.restart();
             }
         } else if (root.city !== "") {
@@ -533,11 +533,28 @@ Singleton {
         }
         if (root.gpsActive) {
             console.info("[WeatherService] Starting the GPS service.");
-            positionSource.start();
+            root.startPositionSource();
             fallbackTimer.start();
         } else {
             root.requestRefetch();
         }
+    }
+
+    property bool _gpsStartPending: false
+
+    function startPositionSource() {
+        if (positionSourceLoader.item) {
+            root._gpsStartPending = false;
+            positionSourceLoader.item.start();
+        } else {
+            root._gpsStartPending = true;
+        }
+    }
+
+    function stopPositionSource() {
+        root._gpsStartPending = false;
+        if (positionSourceLoader.item)
+            positionSourceLoader.item.stop();
     }
 
     Timer {
@@ -547,49 +564,67 @@ Singleton {
         onTriggered: {
             if (!root.location.valid) {
                 console.info("[WeatherService] GPS timed out or invalid. Falling back to IP-based location.");
-                positionSource.stop();
+                root.stopPositionSource();
                 fetchIpLocation();
             }
         }
     }
 
-    PositionSource {
-        id: positionSource
-        updateInterval: root.fetchInterval
-
-        onPositionChanged: {
-            if (position.latitudeValid && position.longitudeValid) {
-                fallbackTimer.stop();
-                const newLat = position.coordinate.latitude;
-                const newLon = position.coordinate.longitude;
-                const coordsChanged = Math.abs(root.location.lat - newLat) > 0.05 || Math.abs(root.location.lon - newLon) > 0.05;
-
-                root.location.lat = newLat;
-                root.location.lon = newLon;
-                root.location.long = newLon;
-                root.location.valid = true;
-
-                if (coordsChanged || !root.location.city || root.location.city === "" || root.location.city === "Current Location" || root.location.city === "City") {
-                    reverseGeocode(newLat, newLon, cityName => {
-                        const resolvedCity = cityName || "Current Location";
-                        root.location.city = resolvedCity;
-                        fetchWeather(newLat, newLon, resolvedCity);
-                    });
-                } else {
-                    root.getData();
-                }
-            } else {
-                console.error("[WeatherService] Failed to get the GPS location.");
+    // Lazily instantiate PositionSource only when GPS is enabled (and after startup),
+    // because constructing PositionSource makes a synchronous GeoClue D-Bus call on
+    // the GUI thread that can freeze Settings or the shell if geoclue.service stalls.
+    Loader {
+        id: positionSourceLoader
+        active: root.canStart && root.gpsActive
+        sourceComponent: positionSourceComponent
+        onLoaded: {
+            if (root._gpsStartPending && item) {
+                root._gpsStartPending = false;
+                item.start();
             }
         }
+    }
 
-        onValidityChanged: {
-            if (root.canStart && root.gpsActive && !positionSource.valid) {
-                positionSource.stop();
-                fallbackTimer.stop();
-                Quickshell.execDetached(["notify-send", Translation.tr("Weather Service"), Translation.tr("Cannot find a GPS service. Using the fallback method instead."), "-a", "Shell"]);
-                console.error("[WeatherService] Could not aquire a valid backend plugin.");
-                fetchIpLocation();
+    Component {
+        id: positionSourceComponent
+        PositionSource {
+            id: positionSource
+            updateInterval: root.fetchInterval
+
+            onPositionChanged: {
+                if (position.latitudeValid && position.longitudeValid) {
+                    fallbackTimer.stop();
+                    const newLat = position.coordinate.latitude;
+                    const newLon = position.coordinate.longitude;
+                    const coordsChanged = Math.abs(root.location.lat - newLat) > 0.05 || Math.abs(root.location.lon - newLon) > 0.05;
+
+                    root.location.lat = newLat;
+                    root.location.lon = newLon;
+                    root.location.long = newLon;
+                    root.location.valid = true;
+
+                    if (coordsChanged || !root.location.city || root.location.city === "" || root.location.city === "Current Location" || root.location.city === "City") {
+                        reverseGeocode(newLat, newLon, cityName => {
+                            const resolvedCity = cityName || "Current Location";
+                            root.location.city = resolvedCity;
+                            fetchWeather(newLat, newLon, resolvedCity);
+                        });
+                    } else {
+                        root.getData();
+                    }
+                } else {
+                    console.error("[WeatherService] Failed to get the GPS location.");
+                }
+            }
+
+            onValidityChanged: {
+                if (root.canStart && root.gpsActive && !positionSource.valid) {
+                    positionSource.stop();
+                    fallbackTimer.stop();
+                    Quickshell.execDetached(["notify-send", Translation.tr("Weather Service"), Translation.tr("Cannot find a GPS service. Using the fallback method instead."), "-a", "Shell"]);
+                    console.error("[WeatherService] Could not aquire a valid backend plugin.");
+                    fetchIpLocation();
+                }
             }
         }
     }
