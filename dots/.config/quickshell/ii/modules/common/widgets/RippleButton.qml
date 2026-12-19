@@ -277,19 +277,17 @@ Button {
             // The long press already did the alt action; the release that ends it must not
             // also fire the primary one, or opening a quick toggle's settings would toggle
             // it on the way in.
+            // Fade first: an action that closes the page destroys this button
+            if (root.rippleEnabled && root.animationsEnabled)
+                root.fadeRipple();
             if (longPressTimer.fired) {
                 // Run the alt action on release, not when the timer fires. Opening a dialog
                 // while the finger is still down put its scrim under that finger, and the
                 // release then dismissed what had just opened.
                 if (root.altAction)
                     root.altAction();
-                if (root.rippleEnabled && root.animationsEnabled)
-                    root.fadeRipple();
                 return;
             }
-            // Fade first: a click that closes the page destroys this button
-            if (root.rippleEnabled && root.animationsEnabled)
-                root.fadeRipple();
             if (root.releaseAction)
                 root.releaseAction();
             root.click();
