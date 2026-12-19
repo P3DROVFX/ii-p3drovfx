@@ -277,22 +277,20 @@ Button {
             // The long press already did the alt action; the release that ends it must not
             // also fire the primary one, or opening a quick toggle's settings would toggle
             // it on the way in.
+            // Fade first: an action that closes the page destroys this button
+            if (root.rippleEnabled && root.animationsEnabled)
+                root.fadeRipple();
             if (longPressTimer.fired) {
                 // Run the alt action on release, not when the timer fires. Opening a dialog
                 // while the finger is still down put its scrim under that finger, and the
                 // release then dismissed what had just opened.
                 if (root.altAction)
                     root.altAction();
-                if (root.rippleEnabled && root.animationsEnabled)
-                    root.fadeRipple();
                 return;
             }
             if (root.releaseAction)
                 root.releaseAction();
             root.click();
-            if (!root.rippleEnabled || !root.animationsEnabled)
-                return;
-            root.fadeRipple();
         }
         // A finger has no right button. Everywhere the desktop shell says "right-click to
         // configure" — a quick toggle's settings dialog, most of all — a touch-first family
