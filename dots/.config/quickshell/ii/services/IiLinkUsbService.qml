@@ -63,6 +63,7 @@ Singleton {
             Quickshell.execDetached(["adb", "-s", d.serial, "reverse", "--remove", `tcp:${d.port}`]);
         root.devices = [];
         root.state = "";
+        track.running = false;
     }
 
     Timer {
@@ -123,6 +124,7 @@ Singleton {
             const next = lines.filter(f => f[0] === "ready").map(f => ({ serial: f[1], model: f[2] === "-" ? "" : String(f[2] ?? ""), port: scanProc.port }));
             const has = kind => lines.some(f => f[0] === kind);
             root.devices = root.active ? next : [];
+            track.running = root.ready;
             root.state = next.length > 0 ? "ready"
                 : has("unauthorized") ? "unauthorized"
                 : has("noapp") ? "noApp"
@@ -132,6 +134,25 @@ Singleton {
                 root._again = false;
                 root.scan();
             }
+        }
+    }
+
+    // `adb kill-server` drops the reverse with no USB event; track-devices exits with the server.
+    // It also lists a phone that came up after the scan (two phones after a server restart).
+    Process {
+        id: track
+        command: ["adb", "track-devices", "-l"]
+        stdout: SplitParser {
+            onRead: line => {
+                // `<serial> <state> usb:...`, the first line of each list prefixed with its hex length.
+                const f = line.trim().split(/\s+/);
+                if (f[1] === "device" && line.includes(" usb:") && !root.devices.some(d => f[0].endsWith(d.serial)))
+                    root.scan();
+            }
+        }
+        onExited: {
+            if (root.ready)
+                root.scan();
         }
     }
 
