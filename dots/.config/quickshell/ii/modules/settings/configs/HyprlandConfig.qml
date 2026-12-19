@@ -141,6 +141,13 @@ Item {
             hubRoot.selectTab(index);
             return;
         }
+        // A row like "Icon pack" has its own search label inside the "Icons" section.
+        for (const landmark of SearchRegistry.landmarks) {
+            if (landmark.pageId === "hyprland" && landmark.text === title && landmark.sourceKey) {
+                hubRoot.selectTab(hubRoot.tabIndexForSource(landmark.sourceKey));
+                return;
+            }
+        }
     }
 
     /// Screenshot capture hides the window without ending the editing session.
