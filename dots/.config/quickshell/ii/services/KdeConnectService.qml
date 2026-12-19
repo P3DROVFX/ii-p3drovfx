@@ -1702,6 +1702,23 @@ Singleton {
         root._probeAdb()
     }
 
+    function _sanitizeAdbDeviceName(raw) {
+        const text = String(raw ?? "").trim()
+        // Devices that never had the setting written answer "null".
+        if (text === "" || text === "null" || text === "undefined")
+            return ""
+        // Real device names are a single short line; stack traces (e.g.
+        // "Error while accessing settings provider\njava.lang.NullPointerException...")
+        // and shell diagnostics are multi-line or carry error markers.
+        if (/[\r\n]/.test(text) || text.length > 64)
+            return ""
+        if (/^(error|failure|exception|java\.|cmd:|sh:|\/system\/bin\/|adb:)/i.test(text))
+            return ""
+        if (/\b(error while accessing settings provider|exception|nullpointerexception|securityexception|permission denied|can't find service|not found)\b/i.test(text))
+            return ""
+        return text
+    }
+
     // KDE Connect only ever hands out the marketing model, so the phone's
     // real name has to come from Android itself.
     Process {
@@ -1709,14 +1726,13 @@ Singleton {
         running: false
         command: ["adb"].concat(root.adbTargetArgs())
             .concat(["shell", "settings", "get", "global", "device_name"])
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const name = this.text.trim()
-                // Devices that never had the setting written answer "null".
-                if (name === "" || name === "null") return
-                root.adbDeviceName = name
-                root._adbDeviceNameFor = root._adbDeviceNameTarget
-            }
+        stdout: StdioCollector { id: adbDeviceNameOut }
+        onExited: (code, status) => {
+            if (code !== 0) return
+            const name = root._sanitizeAdbDeviceName(adbDeviceNameOut.text)
+            if (name === "") return
+            root.adbDeviceName = name
+            root._adbDeviceNameFor = root._adbDeviceNameTarget
         }
     }
 
