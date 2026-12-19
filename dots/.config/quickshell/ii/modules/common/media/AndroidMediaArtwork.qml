@@ -32,6 +32,7 @@ Item {
     }
     readonly property var displayed: firstVisible ? first : second
     readonly property var pending: firstVisible ? second : first
+    readonly property bool artShown: displayed.wideReady
 
     onAnimationsEnabledChanged: {
         if (!root.initialized) return;
@@ -168,6 +169,8 @@ Item {
         id: surface
         property string art: ""
         readonly property bool ready: art !== "" && compact.status === Image.Ready && expanded.artReady
+        // The compact image reloads on every resize (sourceSize), the backdrop does not.
+        readonly property bool wideReady: art !== "" && expanded.artReady
         onReadyChanged: root.commitIfReady()
         anchors.fill: parent
 

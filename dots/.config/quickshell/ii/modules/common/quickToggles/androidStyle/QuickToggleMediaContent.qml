@@ -166,11 +166,16 @@ ClippingRectangle {
     readonly property bool remoteArt: artSource !== "" && !artSource.startsWith("file://")
     readonly property bool useDynamicColors: Config.options.media.dynamicAlbumColors && artSource !== ""
     readonly property color largeControlColor: useDynamicColors ? blendedColors.colPrimaryContainer : Appearance.colors.colPrimaryContainer
-    readonly property color largeControlText: useDynamicColors ? blendedColors.colOnPrimaryContainer : Appearance.colors.colOnPrimaryContainer
+    // AdaptedMaterialScheme tints the container far more than its on-colour, so on a light
+    // cover both come out light. One of black and white clears 4.5:1 on any container.
+    readonly property color largeControlText: useDynamicColors
+        ? ColorUtils.mostReadable(largeControlColor, [blendedColors.colOnPrimaryContainer, "black", "white"])
+        : Appearance.colors.colOnPrimaryContainer
+    readonly property color wideTextColor: artwork.artShown ? "white" : Appearance.colors.colOnSurface
     readonly property color titleColor: ColorUtils.mix(remoteArt ? "white" : Appearance.colors.colOnLayer0,
-        Appearance.colors.colOnSurface, 1 - wideFace)
+        wideTextColor, 1 - wideFace)
     readonly property color artistColor: ColorUtils.mix(remoteArt ? ColorUtils.transparentize("white", 0.3) : Appearance.colors.colSubtext,
-        Appearance.colors.colOnSurfaceVariant, 1 - wideFace)
+        ColorUtils.transparentize(wideTextColor, 0.15), 1 - wideFace)
     ColorQuantizer {
         id: colorQuantizer
         source: root.useDynamicColors && root.wideFace > 0 ? root.artSource : ""
@@ -201,6 +206,20 @@ ClippingRectangle {
         hasPlayer: !!root.player
         playing: root.player?.isPlaying ?? false
         wide: root.wideFace
+    }
+    Rectangle {
+        anchors.fill: parent
+        visible: artwork.artShown && root.wideFace > 0
+        opacity: root.wideFace
+        // White text on a dark scrim whatever the cover: an average colour can't see
+        // lettering or stripes right under the text, and a light scrim washes the art out.
+        // 0.55 keeps white text at 4.5:1 over a white cover.
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.6) }
+            GradientStop { position: 0.65; color: Qt.rgba(0, 0, 0, 0.55) }
+            GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.1) }
+        }
     }
     Connections {
         target: root.player
@@ -295,7 +314,7 @@ ClippingRectangle {
             AnimatedStyledText {
                 anchors.fill: parent
                 text: LyricsService.statusText
-                color: Appearance.colors.colOnSurface
+                color: root.wideTextColor
                 font.pixelSize: root.tile.scaled(Appearance.font.pixelSize.large)
                 font.weight: Font.DemiBold
                 // Same per-line motion the bar lyrics use: outgoing line fades
@@ -434,7 +453,7 @@ ClippingRectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 text: "music_note"
                 iconSize: root.tile.scaled(Appearance.font.pixelSize.large)
-                color: Appearance.colors.colOnLayer2
+                color: root.wideTextColor
             }
             RippleButton {
                 anchors.right: parent.right
@@ -443,7 +462,7 @@ ClippingRectangle {
                 buttonRadius: Appearance.rounding.full
                 colBackground: root.largeControlColor
                 colBackgroundHover: root.useDynamicColors ? blendedColors.colPrimaryContainerHover : Appearance.colors.colPrimaryContainerHover
-                colRipple: root.useDynamicColors ? blendedColors.colOnPrimaryContainer : Appearance.colors.colOnPrimaryContainer
+                colRipple: root.largeControlText
                 contentItem: StyledText {
                     text: Audio.sink?.description || Translation.tr("Audio")
                     color: root.largeControlText
