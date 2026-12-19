@@ -225,6 +225,36 @@ Item {
 
     property ListModel slotModel: ListModel {}
 
+    /**
+     * Full paths from this file, never names joined at runtime: the Quickshell scanner
+     * only picks up a `.qml` string it can resolve from here. Joined as "resting/Resting"
+     * + name + "Slot.qml", no slot file was scanned, so the sibling base type
+     * `RestingSideSlot` was never registered on stock Quickshell (`qs:` VFS) and every
+     * resting side widget failed to load with "RestingSideSlot is not a type".
+     */
+    readonly property var slotFiles: ({
+        media: "resting/RestingMediaSlot.qml",
+        mediaViz: "resting/RestingMediaVizSlot.qml",
+        phoneCall: "resting/RestingPhoneCallSlot.qml",
+        privacy: "resting/RestingPrivacySlot.qml",
+        discordVoice: "resting/RestingDiscordVoiceSlot.qml",
+        phoneMirror: "resting/RestingPhoneMirrorSlot.qml",
+        phoneLink: "resting/RestingPhoneLinkSlot.qml",
+        sports: "resting/RestingSportsSlot.qml",
+        phoneLive: "resting/RestingPhoneLiveSlot.qml",
+        ai: "resting/RestingAiSlot.qml",
+        recording: "resting/RestingRecordingSlot.qml",
+        timer: "resting/RestingTimerSlot.qml",
+        mode: "resting/RestingModeSlot.qml",
+        update: "resting/RestingUpdateSlot.qml",
+        earbuds: "resting/RestingEarbudsSlot.qml",
+        weather: "resting/RestingWeatherSlot.qml",
+        batteryGlance: "resting/RestingBatteryGlanceSlot.qml",
+        date: "resting/RestingDateSlot.qml",
+        reminderSoon: "resting/RestingReminderSoonSlot.qml",
+        easyEffects: "resting/RestingEasyEffectsSlot.qml"
+    })
+
     function syncSlots() {
         for (let i = slotModel.count - 1; i >= 0; --i) {
             const key = slotModel.get(i).slotKey;
@@ -251,8 +281,11 @@ Item {
         Loader {
             id: slotLoader
             required property string slotKey
-            Component.onCompleted: setSource(Qt.resolvedUrl("resting/Resting"
-                + slotKey.charAt(0).toUpperCase() + slotKey.slice(1) + "Slot.qml"), {face: face})
+            Component.onCompleted: {
+                const file = face.slotFiles[slotKey];
+                if (file)
+                    setSource(Qt.resolvedUrl(file), {face: face});
+            }
             Connections {
                 target: slotLoader.item
                 function onWidthChanged() {
