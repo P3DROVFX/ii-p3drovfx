@@ -40,20 +40,40 @@ Item {
     property var anchorEdges: Edges.Top
     property var anchorGravity: anchorEdges
 
-    property Item contentItem: StyledToolTipContent {
-        id: contentItem
-        anchors.centerIn: parent
-        text: root.text
-        shown: false
-        Component.onCompleted: shown = true
-        horizontalPadding: root.horizontalPadding
-        verticalPadding: root.verticalPadding
+    // Optional legacy override (e.g. WPopupToolTip). Default tooltips instantiate their
+    // content inside the PopupWindow via `contentComponent` so a QQuickItem owned by the
+    // host window is never reparented into a separate PopupWindow — avoiding
+    // "QQuickItem: Cannot use same item on different windows at the same time." and
+    // syncSceneGraph() use-after-free crashes when the host window closes.
+    property Item contentItem: null
+    property Component contentComponent: Component {
+        StyledToolTipContent {
+            anchors.centerIn: parent
+            text: root.text
+            shown: false
+            Component.onCompleted: shown = true
+            horizontalPadding: root.horizontalPadding
+            verticalPadding: root.verticalPadding
+        }
+    }
+
+    Component.onDestruction: {
+        tooltipLoader.active = false;
+        if (root.contentItem)
+            root.contentItem.parent = null;
     }
 
     Loader {
         id: tooltipLoader
         anchors.fill: parent
         active: Config.options.bar.tooltips.enableTooltips && root.internalVisibleCondition && root.hostWindow !== null && root.parent !== null
+        onActiveChanged: {
+            // Detach legacy external contentItem synchronously before the old
+            // PopupWindow is scheduled for deleteLater(), so a rapid re-open
+            // never attaches the same item to two windows simultaneously.
+            if (!active && root.contentItem)
+                root.contentItem.parent = null;
+        }
         sourceComponent: PopupWindow {
             id: tooltipWindow
             visible: true
@@ -64,12 +84,16 @@ Item {
             // its window on its own.
             Component.onCompleted: {
                 tooltipWindow.anchor.item = root.parent;
+                if (root.contentItem) {
+                    root.contentItem.parent = null;
+                    root.contentItem.parent = externalContentHost;
+                }
             }
 
-            // contentItem is owned by root and outlives this window, so detach it before the
-            // window's item tree is torn down instead of leaving a dangling visual parent.
+            // Legacy external contentItem is owned by root and outlives this window, so
+            // detach it before the window's item tree is torn down.
             Component.onDestruction: {
-                if (root.contentItem)
+                if (root.contentItem && root.contentItem.parent === externalContentHost)
                     root.contentItem.parent = null;
             }
 
@@ -82,10 +106,22 @@ Item {
             }
 
             color: "transparent"
-            implicitWidth: root.contentItem.implicitWidth + root.horizontalMargin * 2
-            implicitHeight: root.contentItem.implicitHeight + root.verticalMargin * 2
 
-            data: [root.contentItem]
+            Item {
+                id: externalContentHost
+                anchors.fill: parent
+            }
+
+            Loader {
+                id: ownedContentLoader
+                anchors.centerIn: parent
+                active: root.contentItem === null
+                sourceComponent: root.contentComponent
+            }
+
+            readonly property Item activeContent: root.contentItem ?? ownedContentLoader.item
+            implicitWidth: (tooltipWindow.activeContent ? tooltipWindow.activeContent.implicitWidth : 0) + root.horizontalMargin * 2
+            implicitHeight: (tooltipWindow.activeContent ? tooltipWindow.activeContent.implicitHeight : 0) + root.verticalMargin * 2
         }
     }
 }
