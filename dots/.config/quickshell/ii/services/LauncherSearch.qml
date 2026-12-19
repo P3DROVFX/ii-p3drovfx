@@ -1977,7 +1977,7 @@ Singleton {
                     const resultUnit = String(r.match(/([^\d\s.,+\-−×]+)\s*$/)?.[1] ?? "").toLowerCase();
                     const cleanUnit = resultUnit.replace(/[°º]/g, "");
                     // A currency answer is its symbol and a plain number: "₸44316.68", "Kč 2144.2".
-                    const currencyAnswer = /^[^\d\s()+\-−×\/·]{1,3} ?\d[\d.,]*(?:E[−-]?\d+)?$/;
+                    const currencyAnswer = /^[−-]?[^\d\s()+\-−×\/·]{1,3} ?\d[\d.,]*(?:E[−-]?\d+)?$/;
                     const isCurrency = (root.isCurrencyExpression(target) || /^[a-z]{3}$/i.test(target)) && currencyAnswer.test(r);
                     const namesTarget = r.toLowerCase().includes(target)
                         || (resultUnit.length > 0 && target.startsWith(resultUnit))
