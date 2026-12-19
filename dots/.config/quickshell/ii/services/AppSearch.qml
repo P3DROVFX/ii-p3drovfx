@@ -86,11 +86,15 @@ Singleton {
         // Keep the .desktop file available for xdg-mime and non-shell launchers,
         // but hide it from the shell's Search when the Shell App entry is active
         // so File Manager never appears twice.
+        const hideMusicDesktop = (Config.options.search?.modules?.shellActions ?? true)
+            || !(Config.options.musicApp?.enable ?? true);
         const hideFileManagerDesktop = (Config.options.search?.modules?.shellActions ?? true)
             && (Config.options.fileManagerApp?.enable ?? true);
         const hideTextEditorDesktop = (Config.options.search?.modules?.shellActions ?? true)
             && (Config.options.textEditorApp?.enable ?? true);
         for (const app of DesktopEntries.applications.values) {
+            if (hideMusicDesktop && (app.id === "ii-music" || app.id === "ii-music.desktop"))
+                continue;
             if (hideFileManagerDesktop && (app.id === "ii-filemanager" || app.id === "ii-filemanager.desktop"))
                 continue;
             if (hideTextEditorDesktop && (app.id === "ii-texteditor" || app.id === "ii-texteditor.desktop"))

@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -eu
+base=$(cd "$(dirname "$0")" && pwd)
+project="$base/kotlin"
+lib="$project/build/install/ii-music/lib"
+binary="$project/build/native/ii-music"
+sources=("$project/src/main" "$project/build.gradle.kts" "$project/settings.gradle.kts")
+current() {
+    [[ -x "$1" || -f "$1" ]] && [[ -z $(find "${sources[@]}" -type f -newer "$1" -print -quit) ]]
+}
+case ${II_MUSIC_NATIVE:-auto} in
+    1) exec "$binary" -Xmx64m "$base/worker" "$@" ;;
+    auto) if current "$binary"; then exec "$binary" -Xmx64m "$base/worker" "$@"; fi ;;
+esac
+if ! current "$lib/ii-music.jar"; then
+    (cd "$project" && ./gradlew --no-daemon installDist >&2)
+fi
+exec java -Xms16m -Xmx64m -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=25 -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:ActiveProcessorCount=2 \
+    -cp "$lib/*" MainKt "$base/worker" "$@"

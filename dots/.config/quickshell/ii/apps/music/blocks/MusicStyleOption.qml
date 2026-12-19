@@ -1,0 +1,132 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import qs.services
+import qs.music
+
+// Home style option (§9.21): r32, pad 14, gap 10; 112 miniature drawn with rectangles
+// (A: rail + block grid + bar; B: hero + dock), mark + name + description.
+AbstractButton {
+    id: root
+    property string styleId: "rail"
+    property string name: ""
+    property string description: ""
+    property bool selected: false
+    readonly property color fg: selected ? MusicStyle.colOnPrimaryContainer : MusicStyle.colOnSurface
+    checkable: false
+    hoverEnabled: true
+    Accessible.role: Accessible.RadioButton
+    Accessible.checked: selected
+    Accessible.name: name
+    padding: MusicStyle.styleOptionPad
+    HoverHandler { cursorShape: Qt.PointingHandCursor }
+    background: Rectangle {
+        radius: MusicStyle.bannerRadius
+        color: root.selected ? MusicStyle.colPrimaryContainer : root.hovered ? MusicStyle.colSurfaceHigh : MusicStyle.colLayer2
+        MusicFocusRing {
+            active: root.visualFocus
+            radiusValue: parent.radius
+        }
+    }
+    contentItem: ColumnLayout {
+        spacing: MusicStyle.gapSmall
+        // Miniature, all from rectangles.
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: MusicStyle.styleMiniHeight
+            radius: MusicStyle.quickRowRadius
+            color: MusicStyle.colBackground
+            clip: true
+            readonly property real u: width / 20
+            Item {
+                anchors.fill: parent
+                anchors.margins: parent.u / 2
+                visible: root.styleId === "rail"
+                Rectangle { width: parent.width / 5; height: parent.height; radius: parent.width / 40; color: MusicStyle.colLayer1 }
+                Grid {
+                    x: parent.width / 4
+                    columns: 3
+                    spacing: parent.width / 40
+                    Repeater {
+                        model: 6
+                        Rectangle {
+                            width: parent.parent.width * 0.23
+                            height: parent.parent.height * 0.32
+                            radius: width / 8
+                            color: index % 2 ? MusicStyle.colSecondaryContainer : MusicStyle.colLayer2
+                        }
+                    }
+                }
+                Rectangle {
+                    anchors.bottom: parent.bottom
+                    x: parent.width / 4
+                    width: parent.width * 0.75
+                    height: parent.height * 0.18
+                    radius: height / 2
+                    color: MusicStyle.colLayer2
+                }
+            }
+            Item {
+                anchors.fill: parent
+                anchors.margins: parent.u / 2
+                visible: root.styleId === "dock"
+                Rectangle { width: parent.width * 0.55; height: parent.height * 0.18; radius: height / 4; color: MusicStyle.colPrimary }
+                Rectangle { y: parent.height * 0.25; width: parent.width * 0.4; height: parent.height * 0.1; radius: height / 2; color: MusicStyle.colSubtext; opacity: 0.4 }
+                Rectangle { x: parent.width * 0.65; width: parent.width * 0.35; height: parent.height * 0.6; radius: width / 3; color: MusicStyle.colTertiaryContainer }
+                Rectangle {
+                    anchors.bottom: parent.bottom
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: parent.width * 0.6
+                    height: parent.height * 0.2
+                    radius: height / 2
+                    color: MusicStyle.colPrimaryContainer
+                }
+            }
+        }
+        RowLayout {
+            spacing: MusicStyle.gap
+            Loader {
+                sourceComponent: root.selected ? mark : dot
+                Component {
+                    id: mark
+                    MusicShapeIcon {
+                        size: MusicStyle.styleMark
+                        shape: "Cookie9Sided"
+                        symbol: "check"
+                        backgroundColor: MusicStyle.colOnPrimaryContainer
+                        iconColor: MusicStyle.colPrimaryContainer
+                    }
+                }
+                Component {
+                    id: dot
+                    Rectangle {
+                        width: MusicStyle.styleMark
+                        height: width
+                        radius: width / 2
+                        color: MusicStyle.colSurfaceHighest
+                    }
+                }
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 0
+                MusicText {
+                    Layout.fillWidth: true
+                    text: root.name
+                    elide: Text.ElideRight
+                    color: root.fg
+                    font.pixelSize: MusicStyle.genreTileTextSize
+                    font.weight: MusicStyle.textCardTitleWeight
+                }
+                MusicText {
+                    Layout.fillWidth: true
+                    text: root.description
+                    wrapMode: Text.Wrap
+                    color: root.fg
+                    opacity: 0.85
+                    font.pixelSize: MusicStyle.textCaptionSize
+                }
+            }
+        }
+    }
+}

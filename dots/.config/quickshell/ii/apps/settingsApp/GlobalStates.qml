@@ -206,6 +206,13 @@ Singleton {
         root._shellIpc(["texteditor", "open", target]);
     }
 
+    function openMusicApp(): void {
+        if (!(Config.options?.musicApp?.enable ?? true))
+            return;
+        const floating = Config.options?.musicApp?.openFloating ?? true;
+        Quickshell.execDetached([Directories.scriptPath + "/ytmusic/launch.sh", floating ? "--floating" : "--tiling"]);
+    }
+
     function openCameraApp(): void {
         root._shellIpc(["camera", "open"]);
     }

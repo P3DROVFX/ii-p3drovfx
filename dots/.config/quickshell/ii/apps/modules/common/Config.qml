@@ -22,7 +22,7 @@ Singleton {
     // sizes, dock height). Add a path when a reused widget needs it; anything else
     // stays out of the app's heap.
     readonly property var sections: [
-        "appearance", "interactions", "language", "time", "apps", "userProfile",
+        "appearance", "interactions", "language", "time", "apps", "appIcons.music", "userProfile",
         "googleDrive", // read-only: Home Cloud card shows the shell's last backup state
         "calendar", "calendarApp", "modes.enable", "modes.modes", "todo.provider", "cheatsheet.timetableTodayFirst", "cheatsheet.enableTimetable",
         "iiTools.calendar", // read-only: which phone calendars show, colors, write access

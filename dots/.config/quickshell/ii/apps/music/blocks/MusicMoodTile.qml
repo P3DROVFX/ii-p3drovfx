@@ -1,0 +1,64 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import qs.modules.common.widgets
+import qs.music
+
+// Mood/genre tile (§7.3): 84 high, colour cycles sc/tc/pc/hst by index, 10% ornament.
+AbstractButton {
+    id: root
+    property string label: ""
+    property string symbol: "category"
+    property int colorIndex: 0
+
+    readonly property var palette: [
+        [MusicStyle.colSecondaryContainer, MusicStyle.colOnSecondaryContainer, MusicStyle.colSecondaryContainerHover],
+        [MusicStyle.colTertiaryContainer, MusicStyle.colOnTertiaryContainer, MusicStyle.colTertiaryContainerHover],
+        [MusicStyle.colPrimaryContainer, MusicStyle.colOnPrimaryContainer, MusicStyle.colPrimaryContainerHover],
+        [MusicStyle.colSurfaceHighest, MusicStyle.colOnSurface, MusicStyle.colSurfaceHighestHover]
+    ][colorIndex % 4]
+
+    implicitHeight: MusicStyle.moodTileHeight
+    leftPadding: MusicStyle.moodTilePadX
+    rightPadding: MusicStyle.moodTilePadX
+    hoverEnabled: true
+    Accessible.name: label
+    HoverHandler { cursorShape: Qt.PointingHandCursor }
+
+    background: Rectangle {
+        radius: MusicStyle.cardCoverRadius
+        color: root.hovered || root.visualFocus ? root.palette[2] : root.palette[0]
+        clip: true
+        MaterialShape {
+            id: ornament
+            x: parent.width - width - MusicStyle.moodOrnamentRight
+            y: MusicStyle.moodOrnamentTop
+            implicitSize: MusicStyle.moodOrnament
+            shape: ornament.getShape(MusicStyle.moodShapes[root.colorIndex % MusicStyle.moodShapes.length])
+            color: root.palette[1]
+            opacity: MusicStyle.ornamentOpacity
+        }
+        MusicFocusRing {
+            active: root.visualFocus
+            radiusValue: parent.radius
+        }
+    }
+
+    contentItem: RowLayout {
+        spacing: MusicStyle.moodTileGap
+        MusicIcon {
+            symbol: root.symbol
+            size: MusicStyle.iconLarge
+            color: root.palette[1]
+        }
+        MusicText {
+            Layout.fillWidth: true
+            text: root.label
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            color: root.palette[1]
+            font.pixelSize: MusicStyle.moodTileTextSize
+            font.weight: MusicStyle.textSectionWeight
+        }
+    }
+}

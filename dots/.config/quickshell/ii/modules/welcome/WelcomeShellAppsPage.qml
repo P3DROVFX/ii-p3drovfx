@@ -36,7 +36,9 @@ Item {
     readonly property string calendarGeneratedLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-calendar.png`
     readonly property string calendarFallbackLogo: `file://${Quickshell.shellPath("assets/icons/ii-calendar.svg")}`
     readonly property string cameraGeneratedLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-camera.png`
+    readonly property string musicGeneratedLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-music.png`
     readonly property string cameraFallbackLogo: `file://${Quickshell.shellPath("assets/icons/ii-camera.svg")}`
+    readonly property string musicFallbackLogo: `file://${Quickshell.shellPath("assets/icons/ii-music.svg")}`
 
     readonly property var appEntries: {
         const list = [
@@ -93,6 +95,17 @@ Item {
                 customLogoFallback: root.cameraFallbackLogo,
                 shape: MaterialShape.Shape.Cookie4Sided,
                 enabled: Config.options.cameraApp?.enable ?? true,
+                canOpen: true
+            },
+            {
+                id: "music",
+                title: Translation.tr("Music"),
+                summary: Translation.tr("Listen to YouTube Music, browse your library and play your playlists."),
+                symbol: "music_note",
+                customLogo: root.musicGeneratedLogo,
+                customLogoFallback: root.musicFallbackLogo,
+                shape: MaterialShape.Shape.Flower,
+                enabled: Config.options.musicApp?.enable ?? true,
                 canOpen: true
             },
             {
@@ -186,6 +199,8 @@ Item {
             Config.options.clockApp.enable = value;
         } else if (id === "gallery" && Config.options.galleryApp) {
             Config.options.galleryApp.enable = value;
+        } else if (id === "music" && Config.options.musicApp) {
+            Config.options.musicApp.enable = value;
         } else if (id === "camera" && Config.options.cameraApp) {
             Config.options.cameraApp.enable = value;
         } else if (id === "email" && Config.options.emailApp) {
@@ -222,6 +237,8 @@ Item {
             GlobalStates.openClockApp("");
         else if (id === "gallery")
             GlobalStates.openGalleryApp("");
+        else if (id === "music")
+            GlobalStates.openMusicApp();
         else if (id === "camera")
             GlobalStates.openCameraApp();
         else if (id === "email")

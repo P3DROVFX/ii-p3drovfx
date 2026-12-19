@@ -1,0 +1,117 @@
+//@ pragma UseQApplication
+//@ pragma Env QT_QUICK_CONTROLS_STYLE=Basic
+// Screenshot harness for visual comparison with the prototype frames.
+// Env: MUSIC_SHOT (png), MUSIC_W, MUSIC_H, MUSIC_STYLE (rail|dock), MUSIC_PAGE,
+// MUSIC_PLAYING=1 (fake current track from the home), MUSIC_WAIT (ms after ready).
+import QtQuick
+import QtQuick.Controls
+import Quickshell
+import qs.modules.common.widgets
+import qs.music
+
+ShellRoot {
+    id: test
+    property var window
+    property bool armed: false
+
+    Component.onCompleted: {
+        const entry = Qt.createComponent("music.qml");
+        if (entry.status !== Component.Ready) {
+            console.error(entry.errorString());
+            Qt.quit();
+            return;
+        }
+        window = entry.createObject(test);
+        window.width = Number(Quickshell.env("MUSIC_W") || 1280);
+        window.height = Number(Quickshell.env("MUSIC_H") || 800);
+    }
+
+    Timer {
+        running: true
+        repeat: true
+        interval: 100
+        onTriggered: {
+            if (!test.window || !MusicStore.preferencesReady || test.armed) return;
+            const status = MusicStore.homeStatus;
+            if (status === "idle" || status === "loading") return;
+            test.armed = true;
+            const style = Quickshell.env("MUSIC_STYLE");
+            if (style) MusicStore.homeStyle = style;
+            const page = Quickshell.env("MUSIC_PAGE");
+            // MUSIC_ARGS is JSON; MUSIC_SCROLL scrolls the page after it settles.
+            if (page) MusicNav.go(page, JSON.parse(Quickshell.env("MUSIC_ARGS") || "{}"));
+            if (Quickshell.env("MUSIC_PLAYING") === "1") {
+                const songs = [].concat(...Array.from(MusicStore.homeData?.sections || []).map(s => Array.from(s.items || []))).filter(i => i.videoId);
+                if (songs.length) {
+                    MusicPlayer.current = MusicPlayer.normalizeTrack(songs[0], "Mix");
+                    MusicPlayer.state = "paused";
+                    MusicPlayer.durationMs = 176000;
+                    MusicPlayer.positionMs = 86000;
+                }
+            }
+            if (Quickshell.env("MUSIC_MENU") === "1") {
+                const first = (MusicStore.homeData?.sections || [])[1]?.items?.[0];
+                Qt.callLater(() => MusicStore.openMenu("track", first, null, 560, 420));
+            }
+            // MUSIC_SHEET=kind opens a side sheet; MUSIC_DIALOG=1 the delete dialog.
+            const sheet = Quickshell.env("MUSIC_SHEET");
+            if (sheet) {
+                const song = [].concat(...Array.from(MusicStore.homeData?.sections || []).map(s => Array.from(s.items || []))).find(i => i.videoId);
+                Qt.callLater(() => MusicStore.openSheet(sheet, { item: song, playlistId: "PLx", title: "Para codar" }));
+            }
+            if (Quickshell.env("MUSIC_DIALOG") === "1")
+                Qt.callLater(() => MusicStore.deletePlaylist("PLx", "Para codar", 12));
+            // MUSIC_NP=queue|lyrics|related opens Now Playing on that tab (needs MUSIC_PLAYING=1).
+            const np = Quickshell.env("MUSIC_NP");
+            if (np) {
+                const songs = [].concat(...Array.from(MusicStore.homeData?.sections || []).map(s => Array.from(s.items || []))).filter(i => i.videoId);
+                for (const t of songs.slice(0, 8)) MusicPlayer.queue.append(MusicPlayer.normalizeTrack(t, "Mix"));
+                MusicPlayer.applyCurrentFromQueue(Number(Quickshell.env("MUSIC_NP_INDEX") || 0));
+                // MUSIC_POS (ms) and MUSIC_STATE=playing|paused place the clock (lyrics mid-song).
+                if (Quickshell.env("MUSIC_POS")) MusicPlayer.positionMs = Number(Quickshell.env("MUSIC_POS"));
+                if (Quickshell.env("MUSIC_STATE")) MusicPlayer.state = Quickshell.env("MUSIC_STATE");
+                MusicStore.nowPlayingTab = np === "none" ? "" : np;
+                MusicStore.nowPlayingOpen = true;
+            }
+            // MUSIC_TOUR=page,page,… visits each page 1.5 s apart (RAM probe; sample PSS after).
+            const tour = (Quickshell.env("MUSIC_TOUR") || "").split(",").filter(x => x);
+            tour.forEach((pg, i) => tourTimer.createObject(test, { interval: 1500 * (i + 1), page: pg }));
+            if (Quickshell.env("MUSIC_TOAST") === "1")
+                MusicStore.toast("Added to queue", "queue_music", "info", "Undo", null);
+            shotTimer.start();
+        }
+    }
+
+    Timer {
+        id: shotTimer
+        interval: Number(Quickshell.env("MUSIC_WAIT") || 6000)
+        onTriggered: {
+            const path = Quickshell.env("MUSIC_SHOT");
+            test.window.contentItem.children[0].grabToImage(result => {
+                result.saveToFile(path);
+                console.info("shot saved", path);
+                // Popups live in the window overlay; save it separately to composite.
+                const overlay = test.window.Overlay.overlay;
+                if (overlay && overlay.children.length) {
+                    overlay.grabToImage(o => {
+                        o.saveToFile(path.replace(/\.png$/, "-overlay.png"));
+                        Qt.quit();
+                    });
+                } else {
+                    Qt.quit();
+                }
+            });
+        }
+    }
+    Component {
+        id: tourTimer
+        Timer {
+            property string page: ""
+            running: true
+            onTriggered: {
+                const [name, id] = page.split(":");
+                MusicNav.go(name, id ? { id: id, title: id } : {});
+            }
+        }
+    }
+}

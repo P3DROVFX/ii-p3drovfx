@@ -354,6 +354,13 @@ Singleton {
         ]);
     }
 
+    function openMusicApp(): void {
+        if (!(Config.options?.musicApp?.enable ?? true))
+            return;
+        const floating = Config.options?.musicApp?.openFloating ?? true;
+        Quickshell.execDetached([Directories.scriptPath + "/ytmusic/launch.sh", floating ? "--floating" : "--tiling"]);
+    }
+
     /// Standalone Camera app (apps/camera.qml). Runs in its own qs -p process so
     /// QtMultimedia's FFmpeg backend and capture buffers never cost memory in the shell.
     function openCameraApp(): void {
@@ -3097,6 +3104,44 @@ Singleton {
         function quit(): void {
             Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/camera.qml"), "ipc", "call", "camera", "quit"]);
         }
+    }
+
+    IpcHandler {
+        target: "music"
+
+        function _call(action: string): void {
+            Quickshell.execDetached([
+                "bash", "-c",
+                "qs -p \"$(realpath \"$1\")\" ipc call music \"$2\" >/dev/null 2>&1 || true",
+                "--", Quickshell.shellPath("apps/music.qml"), action
+            ]);
+        }
+
+        function open(): void {
+            root.openMusicApp();
+        }
+
+        function quit(): void {
+            _call("quit");
+        }
+
+        function toggle(): void {
+            _call("toggle");
+        }
+
+        function next(): void {
+            _call("next");
+        }
+
+        function previous(): void {
+            _call("previous");
+        }
+    }
+
+    GlobalShortcut {
+        name: "musicOpen"
+        description: "Opens the standalone Music app"
+        onPressed: root.openMusicApp()
     }
 
     GlobalShortcut {

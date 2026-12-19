@@ -1,0 +1,404 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import qs.modules.common
+
+// One JSONL process for the lifetime of the app. Only the adapter knows wire names.
+QtObject {
+    id: root
+
+    readonly property string fake: Quickshell.env("MUSIC_FAKE") || ""
+    // Test-only: MUSIC_FAKE=fixture serves the home from a saved JSON (MUSIC_FIXTURE).
+    readonly property var fixture: {
+        if (fake !== "fixture") return null;
+        try {
+            return JSON.parse(fixtureFile.text());
+        } catch (_) {
+            return null;
+        }
+    }
+    readonly property FileView fixtureFile: FileView {
+        path: root.fake === "fixture" ? Quickshell.env("MUSIC_FIXTURE") || "" : ""
+        blockLoading: true
+        printErrors: false
+    }
+    readonly property FileView pageFixture: FileView {
+        blockLoading: true
+        printErrors: false
+    }
+    property int serial: 0
+    property var pending: ({})
+    property bool started: false
+    signal playbackEvent(var message)
+
+    function reply(data, error) {
+        return { ok: !error, data: data, error: error || "", cursor: data?.cursor || "" };
+    }
+
+    function errorKind(code) {
+        switch (code) {
+        case "web_session_unavailable":
+        case "web_login_required":
+        case "login_required":
+        case "auth_expired": return "expired";
+        case "network_error": return "network";
+        case "cursor_expired": return "cursor_expired";
+        case "feedback_expired": return "feedback_expired";
+        case "change_unconfirmed": return "unconfirmed";
+        case "not_found": return "notFound";
+        case "content_unavailable":
+        case "busy": return "unavailable";
+        default: return "unknown";
+        }
+    }
+
+    function session(cb) {
+        if (fake) {
+            Qt.callLater(() => cb(reply({ signedIn: fake === "expired" || fake === "fixture" })));
+            return;
+        }
+        request({ op: "account" }, cb);
+    }
+
+    function home(filterId, cb) {
+        if (typeof filterId === "function") {
+            cb = filterId;
+            filterId = "";
+        }
+        if (fake) {
+            if (fake === "loading") return;
+            if (fixture) {
+                Qt.callLater(() => cb(reply(fixture)));
+                return;
+            }
+            const error = fake === "expired" ? "expired" : fake === "error" ? "network" : "";
+            Qt.callLater(() => cb(reply({ sections: [], filters: [], partial: fake === "partial" }, error)));
+            return;
+        }
+        request({ op: "home", filter: filterId || "" }, cb);
+    }
+
+    function library(section, limit, cb) {
+        if (typeof limit === "function") {
+            cb = limit;
+            limit = 30;
+        }
+        if (fake) {
+            Qt.callLater(() => { if (cb) cb(reply([])); });
+            return;
+        }
+        request({ op: "library", section: section || "playlists", limit: limit || 30 }, cb || function() {});
+    }
+
+    function browse(page, args, filter, cursor, cb) {
+        if (fake) {
+            Qt.callLater(() => cb(reply([])));
+            return;
+        }
+        const params = { op: page, limit: 50 };
+        switch (page) {
+        case "library":
+        case "liked":
+        case "history":
+            params.op = "page";
+            params.section = page === "library" ? filter || "songs" : page;
+            break;
+        case "playlist":
+            params.op = "page";
+            params.playlistId = args.id;
+            break;
+        case "search":
+            params.query = args.q;
+            params.filter = filter || "songs";
+            break;
+        case "album":
+        case "artist":
+            params.browseId = args.id;
+            break;
+        case "account":
+            params.op = "profile";
+            break;
+        case "explore": break;
+        default: Qt.callLater(() => cb(reply(null, "notFound"))); return;
+        }
+        if (cursor) params.cursor = cursor;
+        request(params, cb);
+    }
+
+    function createPlaylist(title, cb, description) {
+        const params = { op: "playlistCreate", title: title };
+        if (description) params.description = description;
+        call(params, cb);
+    }
+
+    // Generic op for every screen past the home. Fixture mode reads
+    // MUSIC_FIXTURE_DIR/<name>.json (a raw {"result"|"error"} line), named by fixtureName().
+    function call(params, cb) {
+        cb = cb || function() {};
+        if (fake) {
+            if (fake === "loading") return;
+            if (fake !== "fixture") {
+                Qt.callLater(() => cb(reply(null, fake === "expired" ? "expired" : fake === "error" ? "network" : "unavailable")));
+                return;
+            }
+            const msg = readFixture(fixtureName(params));
+            Qt.callLater(() => cb(msg ? (msg.error ? reply(null, errorKind(msg.error)) : reply(msg.result)) : reply(null, "notFound")));
+            return;
+        }
+        request(Object.assign({}, params), cb);
+    }
+
+    function fixtureName(params) {
+        switch (params.op) {
+        case "page": return params.section ? "page_" + params.section : "playlist";
+        case "library": return "library_" + (params.section || "playlists");
+        case "search": return "search_" + (params.filter || "songs");
+        case "releases": return "releases_" + (params.section || "albums");
+        case "playlistPermissions": return "perm";
+        default: return params.op;
+        }
+    }
+
+    function readFixture(name) {
+        const dir = Quickshell.env("MUSIC_FIXTURE_DIR") || "";
+        if (!dir) return null;
+        pageFixture.path = dir + "/" + name + ".json";
+        // Two reads in one tick otherwise return the previous file's text.
+        pageFixture.reload();
+        pageFixture.waitForJob();
+        try {
+            return JSON.parse(pageFixture.text());
+        } catch (_) {
+            return null;
+        }
+    }
+
+    // Account writes (§6.8): only after an explicit user action.
+    function like(videoId, enabled, cb) { call({ op: "like", videoId: videoId, enabled: enabled }, cb); }
+    function saveAlbum(browseId, enabled, cb) { call({ op: "saveAlbum", browseId: browseId, enabled: enabled }, cb); }
+    function subscribe(browseId, enabled, cb) { call({ op: "subscribe", browseId: browseId, enabled: enabled }, cb); }
+    function playlistEdit(playlistId, title, description, cb) {
+        const params = { op: "playlistEdit", playlistId: playlistId };
+        if (title) params.title = title;
+        if (description) params.description = description;
+        call(params, cb);
+    }
+    function playlistAdd(playlistId, videoId, cb) { call({ op: "playlistAdd", playlistId: playlistId, videoId: videoId }, cb); }
+    function playlistRemove(playlistId, videoId, setVideoId, cb) {
+        call({ op: "playlistRemove", playlistId: playlistId, videoId: videoId, setVideoId: setVideoId }, cb);
+    }
+    function playlistDelete(playlistId, cb) { call({ op: "playlistDelete", playlistId: playlistId, confirm: playlistId }, cb); }
+    function feedback(feedbackId, cb) { call({ op: "feedback", feedbackId: feedbackId }, cb); }
+    function historySync(enabled, cb) { call({ op: "historySync", enabled: enabled }, cb); }
+    function logout(webOnly, cb) { call({ op: webOnly ? "webLogout" : "logout" }, cb); }
+
+    function signIn() {
+        if (!fake) login.running = true;
+    }
+
+    signal loginFinished()
+    readonly property Process login: Process {
+        command: [Directories.scriptPath + "/ytmusic/web-login.py"]
+        onExited: root.loginFinished()
+    }
+
+    function play(ids, startIndex, cb) {
+        if (fake) {
+            Qt.callLater(() => {
+                if (cb) cb(reply({ ids: ids, index: startIndex }));
+                playbackEvent({ event: "loaded", videoId: ids[startIndex] || "" });
+            });
+            return;
+        }
+        if (ids.length === 1 && startIndex === 0)
+            request({ op: "play", videoId: ids[0] }, cb || function() {});
+        else
+            request({ op: "queueSet", ids: ids, index: startIndex }, cb || function() {});
+    }
+
+    function queueSelect(index, cb) {
+        if (fake) {
+            Qt.callLater(() => { if (cb) cb(reply({ index: index })); });
+            return;
+        }
+        request({ op: "queueSelect", index: index }, cb || function() {});
+    }
+
+    function pause(cb) {
+        if (fake) {
+            Qt.callLater(() => { if (cb) cb(reply({ paused: true })); });
+            return;
+        }
+        request({ op: "pause" }, cb || function() {});
+    }
+
+    function resume(cb) {
+        if (fake) {
+            Qt.callLater(() => { if (cb) cb(reply({ paused: false })); });
+            return;
+        }
+        request({ op: "resume" }, cb || function() {});
+    }
+
+    function stop(cb) {
+        if (fake) {
+            Qt.callLater(() => { if (cb) cb(reply({ stopped: true })); });
+            return;
+        }
+        request({ op: "stop" }, cb || function() {});
+    }
+
+    function seek(seconds, cb) {
+        if (fake) {
+            Qt.callLater(() => { if (cb) cb(reply({ position: seconds })); });
+            return;
+        }
+        request({ op: "seek", value: seconds }, cb || function() {});
+    }
+
+    function next(cb) {
+        if (fake) {
+            Qt.callLater(() => { if (cb) cb(reply({ ok: true })); });
+            return;
+        }
+        request({ op: "next" }, cb || function() {});
+    }
+
+    function previous(cb) {
+        if (fake) {
+            Qt.callLater(() => { if (cb) cb(reply({ ok: true })); });
+            return;
+        }
+        request({ op: "previous" }, cb || function() {});
+    }
+
+    function setVolume(percent, cb) {
+        if (fake) {
+            Qt.callLater(() => { if (cb) cb(reply({ volume: percent })); });
+            return;
+        }
+        request({ op: "volume", value: Math.round(percent) }, cb || function() {});
+    }
+
+    function status(cb) {
+        if (fake) {
+            Qt.callLater(() => { if (cb) cb(reply({})); });
+            return;
+        }
+        request({ op: "status" }, cb || function() {});
+    }
+
+    function setAutoplay(enabled, cb) {
+        if (fake) {
+            Qt.callLater(() => { if (cb) cb(reply({ autoplay: enabled })); });
+            return;
+        }
+        request({ op: "autoplay", enabled: enabled }, cb || function() {});
+    }
+
+    function queueMove(fromIndex, toIndex, cb) {
+        if (fake) {
+            Qt.callLater(() => { if (cb) cb(reply({ ok: true })); });
+            return;
+        }
+        request({ op: "queueMove", from: fromIndex, to: toIndex }, cb || function() {});
+    }
+
+    function queueRemove(index, cb) {
+        if (fake) {
+            Qt.callLater(() => { if (cb) cb(reply({ ok: true })); });
+            return;
+        }
+        request({ op: "queueRemove", index: index }, cb || function() {});
+    }
+
+    function queueInsert(videoId, nextFlag, cb) {
+        if (fake) {
+            Qt.callLater(() => { if (cb) cb(reply({ ok: true })); });
+            return;
+        }
+        request({ op: "queueInsert", videoId: videoId, next: !!nextFlag }, cb || function() {});
+    }
+
+    function openVideo(enabled, cb) {
+        if (fake) {
+            Qt.callLater(() => { if (cb) cb(reply({ ok: true })); });
+            return;
+        }
+        request({ op: "video", enabled: !!enabled }, cb || function() {});
+    }
+
+    function request(payload, cb) {
+        const id = ++serial;
+        payload.id = id;
+        pending[id] = { cb: cb, line: JSON.stringify(payload) + "\n", deadline: Date.now() + 90000 };
+        watchdog.start();
+        if (started)
+            send(id);
+        else if (!worker.running)
+            worker.running = true;
+    }
+
+    function send(id) {
+        const item = pending[id];
+        if (item?.line) {
+            worker.write(item.line);
+            item.line = "";
+        }
+    }
+
+    function finish(id, result) {
+        const item = pending[id];
+        if (!item) return;
+        delete pending[id];
+        if (!Object.keys(pending).length) watchdog.stop();
+        item.cb(result);
+    }
+
+    function receive(line) {
+        let msg;
+        try {
+            msg = JSON.parse(line);
+        } catch (_) {
+            return; // Never log account data or a raw backend line.
+        }
+        if (msg?.event)
+            playbackEvent(msg);
+        else if (msg && typeof msg.id === "number")
+            finish(msg.id, msg.error ? reply(null, errorKind(msg.error)) : reply(msg.result));
+    }
+
+    readonly property Timer watchdog: Timer {
+        interval: 1000
+        repeat: true
+        onTriggered: {
+            const now = Date.now();
+            for (const id of Object.keys(root.pending)) {
+                if (root.pending[id].deadline <= now)
+                    root.finish(id, root.reply(null, "unavailable"));
+            }
+        }
+    }
+
+    readonly property Process worker: Process {
+        command: [Directories.scriptPath + "/ytmusic/music"]
+        stdinEnabled: true
+        stdout: SplitParser { onRead: data => root.receive(data) }
+        onStarted: {
+            root.started = true;
+            for (const id of Object.keys(root.pending)) root.send(id);
+        }
+        onExited: {
+            root.started = false;
+            for (const id of Object.keys(root.pending))
+                root.finish(id, root.reply(null, "unavailable"));
+        }
+    }
+
+    function shutdown(): void {
+        watchdog.stop();
+        pending = {};
+        worker.stdinEnabled = false;
+    }
+}

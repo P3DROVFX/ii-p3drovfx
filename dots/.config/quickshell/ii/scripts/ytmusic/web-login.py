@@ -1,0 +1,117 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.12,<3.14"
+# dependencies = ["PySide6==6.11.2"]
+# ///
+"""One-time, off-the-record web login. No browser profile or persistent WebEngine data."""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import QObject, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtWebEngineQuick import QQuickWebEngineProfile, QtWebEngineQuick
+
+
+class Session(QObject):
+    result = Signal(str)
+
+    def __init__(self, profile):
+        super().__init__()
+        self.values = {}
+        store = profile.cookieStore()
+        store.cookieAdded.connect(self.add)
+        store.cookieRemoved.connect(self.remove)
+
+    def add(self, cookie):
+        if cookie.domain().lower().lstrip(".") not in (
+            "youtube.com",
+            "music.youtube.com",
+        ):
+            return
+        if not cookie.isSecure() or cookie.path() != "/":
+            return
+        name = bytes(cookie.name()).decode("ascii", errors="ignore")
+        if name in (
+            "SAPISID",
+            "SSID",
+            "__Secure-1PAPISID",
+            "__Secure-3PAPISID",
+            "__Secure-1PSID",
+            "__Secure-3PSID",
+            "__Secure-1PSIDTS",
+            "__Secure-3PSIDTS",
+            "__Secure-1PSIDCC",
+            "__Secure-3PSIDCC",
+        ):
+            self.values[name] = bytes(cookie.value())
+
+    def remove(self, cookie):
+        name = bytes(cookie.name()).decode("ascii", errors="ignore")
+        if self.values.get(name) == bytes(cookie.value()):
+            self.values.pop(name, None)
+
+    @Slot(QUrl)
+    def save(self, url):
+        if (
+            url.scheme() != "https"
+            or url.host() != "music.youtube.com"
+            or not (self.values.get("SAPISID") or self.values.get("__Secure-3PAPISID"))
+        ):
+            self.result.emit("Conclua o login no YouTube Music antes de conectar.")
+            return
+        data = b"; ".join(k.encode() + b"=" + v for k, v in self.values.items())
+        try:
+            subprocess.run(
+                [
+                    "secret-tool",
+                    "store",
+                    "--label=II Music Web",
+                    "application",
+                    "ii-ytmusic",
+                    "type",
+                    "web",
+                ],
+                input=data,
+                timeout=20,
+                capture_output=True,
+                check=True,
+            )
+        except (OSError, subprocess.SubprocessError):
+            self.result.emit("Não foi possível salvar a sessão no chaveiro.")
+            return
+        QGuiApplication.exit(0)
+
+
+def main():
+    test = "--check" in sys.argv
+    if test:
+        os.environ.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software")
+    QtWebEngineQuick.initialize()
+    app = QGuiApplication([sys.argv[0]])
+    profile = QQuickWebEngineProfile()
+    profile.setOffTheRecord(True)
+    session = Session(profile)
+    engine = QQmlApplicationEngine()
+    engine.setInitialProperties(
+        {"webProfile": profile, "session": session, "testMode": test}
+    )
+    engine.load(
+        QUrl.fromLocalFile(str(Path(__file__).with_name("WebLogin.qml").resolve()))
+    )
+    if not engine.rootObjects() or not profile.isOffTheRecord():
+        return 1
+    if test:
+        QTimer.singleShot(750, app.quit)
+    else:
+        QTimer.singleShot(300000, app.quit)
+    code = app.exec()
+    del engine
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

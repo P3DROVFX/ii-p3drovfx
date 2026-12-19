@@ -50,6 +50,7 @@ Item {
     readonly property string textEditorGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-texteditor.png`
     readonly property string calculatorGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-calculator.png`
     readonly property string cameraGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-camera.png`
+    readonly property string musicGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-music.png`
     readonly property string galleryDefaultScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/gallery/set_default_viewer.sh`
     readonly property string textEditorIntegrationScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/texteditor/system_integration.sh`
 
@@ -194,7 +195,7 @@ Item {
             readonly property var allCards: [
                 shelf.notes, shelf.clock, shelf.easyEffects, shelf.liveDraw,
                 shelf.usage, shelf.modes, shelf.email, shelf.calendar,
-                shelf.gallery, shelf.fileManager, shelf.health, shelf.vitals, shelf.weather, shelf.calculator
+                shelf.gallery, shelf.music, shelf.fileManager, shelf.health, shelf.vitals, shelf.weather, shelf.calculator
             ]
             readonly property int loaded: allCards.filter(card => card && card.visible && card.checked).length
             readonly property int total: allCards.filter(card => card && card.visible).length
@@ -235,6 +236,7 @@ Item {
             property alias email: emailCard
             property alias calendar: calendarCard
             property alias gallery: galleryCard
+            property alias music: musicCard
             property alias fileManager: fileManagerCard
             property alias health: healthCard
             property alias vitals: vitalsCard
@@ -749,6 +751,67 @@ Item {
                     }
                     StyledToolTip {
                         text: Translation.tr("Open Hyprland Shortcuts to enable or edit the Camera keybind.")
+                    }
+                }
+            }
+
+            AppCard {
+                id: musicCard
+                width: shelf.cardWidth
+                height: shelf.cardHeight
+                accent: "primary"
+                symbol: "music_note"
+                customLogoSource: Config.appIconUrl("music") || `file://${overlaysConfigRoot.musicGeneratedLogoPath}?r=${overlaysConfigRoot.shellAppsBrandingRev}`
+                customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-music.svg")}`
+                shape: MaterialShape.Shape.Flower
+                title: Translation.tr("Music")
+                summary: Translation.tr("Listen to YouTube Music, browse your library and play your playlists.")
+                keys: {
+                    const bind = HyprlandBinds.effective.find(row => row.kind === "bind"
+                        && String(row.action ?? "").includes("quickshell:musicOpen"));
+                    if (!bind)
+                        return [];
+                    const mods = Array.from(bind.mods ?? []).map(m => m.charAt(0) + m.slice(1).toLowerCase());
+                    return mods.concat([String(bind.key ?? "").toUpperCase()]).filter(Boolean);
+                }
+                checked: Config.options.musicApp?.enable ?? true
+                onToggled: value => {
+                    if (Config.ready && Config.options.musicApp)
+                        Config.options.musicApp.enable = value;
+                }
+                onOpenRequested: GlobalStates.openMusicApp()
+
+                ColorsChip {
+                    readonly property bool isFloating: Config.options.musicApp?.openFloating ?? true
+                    symbol: isFloating ? "picture_in_picture_alt" : "grid_view"
+                    label: isFloating ? Translation.tr("Floating") : Translation.tr("Tiling")
+                    chosen: isFloating
+                    colContent: musicCard.colOnPlate
+                    colChosen: musicCard.colStrong
+                    colOnChosen: musicCard.colOnStrong
+                    onClicked: {
+                        if (Config.ready && Config.options.musicApp)
+                            Config.options.musicApp.openFloating = !isFloating;
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Toggle whether Music opens as a centered floating window or tiled.")
+                    }
+                }
+
+                ColorsChip {
+                    readonly property bool hasShortcut: musicCard.keys.length > 0
+                    symbol: "keyboard"
+                    label: hasShortcut ? Translation.tr("Shortcut") : Translation.tr("Set shortcut")
+                    chosen: hasShortcut
+                    colContent: musicCard.colOnPlate
+                    colChosen: musicCard.colStrong
+                    colOnChosen: musicCard.colOnStrong
+                    onClicked: {
+                        HyprlandGui.openTab("shortcuts");
+                        GlobalStates.openSettingsPage("hyprland");
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Open Hyprland Shortcuts to enable or edit the Music keybind.")
                     }
                 }
             }
