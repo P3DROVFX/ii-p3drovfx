@@ -92,7 +92,7 @@ RippleButton { // Right sidebar button
             }
         }
         DashboardIconRevealer {
-            reveal: Audio.sink?.audio?.muted ?? false
+            reveal: Config.options.bar.dashboardButton.showVolume
             layoutSpacing: indicatorsRowLayout.realSpacing
             trimInk: true
             Layout.fillHeight: true
@@ -103,7 +103,7 @@ RippleButton { // Right sidebar button
             }
         }
         DashboardIconRevealer {
-            reveal: Audio.source?.audio?.muted ?? false
+            reveal: Config.options.bar.dashboardButton.showMic && (Audio.source?.audio?.muted ?? false)
             layoutSpacing: indicatorsRowLayout.realSpacing
             trimInk: true
             Layout.fillHeight: true
@@ -146,7 +146,7 @@ RippleButton { // Right sidebar button
         }
 
         DashboardIconRevealer {
-            reveal: Notifications.silent || Notifications.unread > 0
+            reveal: Config.options.bar.dashboardButton.showNotifications && (Notifications.silent || Notifications.unread > 0)
             layoutSpacing: indicatorsRowLayout.realSpacing
             trimInk: true
             Layout.fillHeight: true
@@ -166,7 +166,7 @@ RippleButton { // Right sidebar button
             }
         }
         DashboardIconRevealer {
-            reveal: true
+            reveal: Config.options.bar.dashboardButton.showNetwork
             layoutSpacing: indicatorsRowLayout.realSpacing
             trimInk: true
             Layout.fillHeight: true
@@ -216,7 +216,7 @@ RippleButton { // Right sidebar button
             }
         }
         DashboardIconRevealer {
-            reveal: BluetoothStatus.available
+            reveal: Config.options.bar.dashboardButton.showBluetooth && BluetoothStatus.available
             layoutSpacing: indicatorsRowLayout.realSpacing
             trimInk: true
             BluetoothIcon {
