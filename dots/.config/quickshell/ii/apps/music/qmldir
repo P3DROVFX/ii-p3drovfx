@@ -3,6 +3,8 @@ singleton MusicStyle 1.0 MusicStyle.qml
 singleton MusicStore 1.0 MusicStore.qml
 singleton MusicNav 1.0 MusicNav.qml
 singleton MusicPlayer 1.0 MusicPlayer.qml
+singleton MusicMpris 1.0 MusicMpris.qml
+singleton MusicIntegrations 1.0 MusicIntegrations.qml
 MusicBackend 1.0 MusicBackend.qml
 MusicText 1.0 controls/MusicText.qml
 MusicIcon 1.0 controls/MusicIcon.qml
@@ -98,4 +100,5 @@ MediaModeLyrics 1.0 nowplaying/MediaModeLyrics.qml
 SignInPage 1.0 pages/SignInPage.qml
 AccountPage 1.0 pages/AccountPage.qml
 PreferencesPage 1.0 pages/PreferencesPage.qml
+LastFmPane 1.0 pages/LastFmPane.qml
 MusicStyleOption 1.0 blocks/MusicStyleOption.qml

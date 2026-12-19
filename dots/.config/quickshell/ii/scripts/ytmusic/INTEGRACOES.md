@@ -1,10 +1,11 @@
 # Discord e Last.fm no ii Música
 
 As duas integrações começam desligadas. Cada uma funciona sem a outra.
-A configuração pelo terminal é uma alternativa enquanto as telas de
-preferências estão em desenvolvimento. Feche o ii Música antes de alterar
-preferências pelo terminal e abra-o de novo depois. O comando inicia um
-processo de configuração separado, sem publicar atividade ou enviar a fila.
+As opções estão disponíveis na tela de **Preferências** do ii Música.
+A configuração pelo terminal é uma alternativa para uso avançado e scripts.
+Feche o ii Música antes de alterar preferências pelo terminal e abra-o de
+novo depois. O comando inicia um processo de configuração separado, sem
+publicar atividade ou enviar a fila.
 
 ```sh
 cd ~/.config/quickshell/ii/scripts/ytmusic
@@ -13,27 +14,69 @@ cd ~/.config/quickshell/ii/scripts/ytmusic
 
 ## Discord
 
-1. Acesse o [Discord Developer Portal](https://discord.com/developers/applications).
-2. Crie uma aplicação chamada **ii Music**. Em **General Information**, copie
-   o **Application ID** numérico. O ícone é opcional. Para a presença básica
-   não são necessários bot, token de usuário ou Client Secret.
-3. Execute o comando abaixo e cole o ID quando solicitado.
+O ii Música já vem configurado com o Application ID público oficial
+(`1583727918188601346`). Usuários comuns não precisam registrar nada no
+Discord: basta ativar o Discord nas **Preferências** (a opção começa desligada
+por padrão).
+
+Mantenha o cliente desktop em execução. No Vesktop, habilite o arRPC e confira
+as preferências de privacidade de atividade. A integração procura um socket Unix
+do próprio usuário, inclusive em diretórios Flatpak. Usa
+[SET_ACTIVITY](https://docs.discord.com/developers/topics/rpc#SET_ACTIVITY) com
+tipo Listening. A apresentação de imagens, tempo e botão depende do cliente. O
+botão abre a URL pública da faixa e nunca recebe uma URL de stream.
+
+Definir um Application ID customizado é opcional e voltado apenas para forks.
+Nesse caso, informe o ID numérico (16 a 20 dígitos) — esse comando também ativa
+o compartilhamento no próximo início do player:
 
 ```sh
-read -r 'id_discord?Application ID do Discord: '
-./integrations discord "$id_discord"
+./integrations discord 123456789012345678
 ```
 
-O exemplo de leitura usa Zsh. Também é possível informar o número diretamente
-após `./integrations discord`. Esse comando ativa o compartilhamento no próximo
-início do player. Mantenha o cliente desktop em execução. No Vesktop, habilite
-o arRPC e confira as preferências de privacidade de atividade. A integração
-procura um socket Unix do próprio usuário, inclusive em diretórios Flatpak.
-Usa [SET_ACTIVITY](https://docs.discord.com/developers/topics/rpc#SET_ACTIVITY)
-com tipo Listening. A apresentação de imagens, tempo e botão depende do cliente.
-O botão abre a URL pública da faixa e nunca recebe uma URL de stream.
+Para restaurar o ID oficial padrão sem alterar o estado atual do toggle:
 
-## Last.fm
+```sh
+./integrations discord default
+```
+
+Para ativar usando o ID padrão pelo terminal, use `./integrations set discord=on`.
+
+## Last.fm via MPRIS
+
+No Fedora, instale as dependências com
+`sudo dnf install mpris-scrobbler python3-dbus python3-gobject dbus-daemon`.
+O ii Música também procura os dois executáveis do mpris-scrobbler em
+`~/.local/lib/ii-music/`. Não habilite o serviço global para esta integração.
+Um scrobbler global já ativo pode registrar as mesmas faixas em duplicidade.
+
+Em **Preferências → Last.fm**, selecione **Autorizar**, aprove o
+**mpris-scrobbler** no navegador e selecione **Concluir**. O aplicativo usa
+o auxiliar oficial do projeto. A autorização dispensa chaves próprias.
+O interruptor **Ativar Last.fm** pausa os envios sem encerrar a sessão.
+**Desconectar** apaga as credenciais locais desse perfil. Para revogar
+o acesso no servidor, remova o mpris-scrobbler nas configurações do Last.fm.
+
+O auxiliar grava a sessão em texto simples, com acesso restrito ao usuário,
+em `$XDG_DATA_HOME/ii-music/external/mpris-scrobbler/credentials`
+(por padrão em `~/.local/share`). O daemon roda durante a reprodução e a
+pausa, num barramento privado que só recebe o player do ii Música.
+O modo privado remove também o player do barramento público. Podcasts e
+uploads seguem as permissões das integrações. Quando não há álbum disponível,
+a cópia privada usa “Unknown Album”, pois a versão 0.5.10 rejeita álbum vazio.
+A contagem e os envios ficam a cargo do daemon. A fila e as opções avançadas
+do backend nativo não se aplicam a ele.
+
+Sem autenticar, já é possível controlar o player local com
+`playerctl -p iiMusic play-pause` e consultar `playerctl -p iiMusic metadata`.
+Para desativar a ponte e usar apenas a integração nativa, inicie o app com
+`II_MUSIC_MPRIS=0`. A integração nativa habilitada tem prioridade.
+Teste isolado a partir da raiz do shell com
+`dbus-run-session -- python3 apps/music/tests/test_mpris.py`.
+
+## Last.fm nativo com credenciais próprias
+
+O registro de novas chaves exige Last.fm Pro. Os passos abaixo são opcionais.
 
 1. Entre no [cadastro de aplicações do Last.fm](https://www.last.fm/api/account/create).
    Sugestão de nome: **ii Music**. Descrição sugerida: “Cliente desktop de
@@ -86,10 +129,11 @@ conexão anônima e não remove imediatamente um Now Playing já aceito pelo
 Last.fm. Os pedidos pendentes de escutas anteriores podem voltar a ser
 enviados ao reativar a integração.
 
-Os arquivos ficam em `$XDG_STATE_HOME/ii-music/integrations` ou
+Os arquivos do backend nativo ficam em `$XDG_STATE_HOME/ii-music/integrations` ou
 `~/.local/state/ii-music/integrations`, com diretório criado em 0700 e
-arquivos em 0600. `settings.json` contém as preferências e o ID público
-do Discord. Os arquivos `pending-*.json` contêm metadados de escuta em
+arquivos em 0600. `settings.json` contém as preferências e, apenas quando
+customizado, o ID público do Discord (o valor padrão não é gravado no disco).
+Os arquivos `pending-*.json` contêm metadados de escuta em
 texto simples, separados por conta. A fila guarda até 1.000 registros,
 descartando os mais antigos acima desse limite. O envio é em lotes de até
 50, com novas tentativas em falhas temporárias de 15 segundos a 15 minutos
@@ -111,7 +155,10 @@ já aberto, com mudanças de preferência aplicadas imediatamente. Consulte
 ```
 
 - `integrationsSet` aceita atualizações parciais. `discordId` é string
-  numérica de 16 a 20 dígitos. Os demais campos são booleanos.
+  numérica de 16 a 20 dígitos ou string vazia (`""`) para restaurar o ID
+  padrão (`1583727918188601346`). A resposta sempre entrega o ID efetivo não
+  vazio em `preferences.discordId`, inclusive quando `settings.json` antigo
+  contiver `discordId` vazio. Os demais campos são booleanos.
 - Inativos por padrão: `discord`, `lastfm`, `private`, `podcasts`, `uploads`.
 - Ativos por padrão quando o respectivo serviço está habilitado: `cover`,
   `album`, `progress`, `button`, `hidePaused`, `nowPlaying`, `scrobble`, `offline`.

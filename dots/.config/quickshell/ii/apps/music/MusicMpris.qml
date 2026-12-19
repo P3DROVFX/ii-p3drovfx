@@ -1,0 +1,119 @@
+pragma Singleton
+pragma ComponentBehavior: Bound
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import qs.modules.common
+import qs.music
+
+Singleton {
+    id: root
+    property bool started: false
+    property bool available: false
+    property bool connected: false
+    property bool paused: false
+    property bool pending: false
+    property bool failed: false
+    property bool busy: false
+    property bool live: false
+    signal raiseRequested()
+
+    function start(): void {
+        if (started || MusicStore.backend.fake || Quickshell.env("II_MUSIC_MPRIS") === "0") return;
+        started = true;
+        MusicIntegrations.refresh();
+        auth("status");
+    }
+
+    function auth(action: string): void {
+        if (!started || busy) return;
+        busy = true;
+        failed = false;
+        helper.command = ["python3", Directories.scriptPath + "/ytmusic/scrobbler.py", action];
+        helper.running = true;
+    }
+
+    Process {
+        id: helper
+        stdout: SplitParser {
+            onRead: line => {
+                const result = JSON.parse(line);
+                if (result.available !== undefined) {
+                    root.available = result.available;
+                    root.connected = result.connected;
+                    root.paused = result.paused;
+                    root.pending = result.pending;
+                }
+                root.failed = !!result.failed;
+            }
+        }
+        onExited: code => {
+            root.busy = false;
+            if (code !== 0) root.failed = true;
+        }
+    }
+
+    readonly property var prefs: MusicIntegrations.prefs
+    readonly property bool allowed: started && MusicIntegrations.ready && !MusicIntegrations.info.silent
+        && !prefs.private && MusicPlayer.hasTrack && (!MusicPlayer.current.isEpisode || prefs.podcasts)
+        && (!MusicPlayer.current.isUpload || prefs.uploads)
+    readonly property string snapshot: !allowed ? "" : JSON.stringify({
+        state: MusicPlayer.state, serial: MusicPlayer.trackSerial,
+        title: MusicPlayer.current.title || "",
+        artists: MusicPlayer.current.artists?.length ? MusicPlayer.current.artists.filter(Boolean)
+            : (MusicPlayer.current.artistsText ? [MusicPlayer.current.artistsText] : []),
+        album: prefs.album ? MusicPlayer.current.album || "" : "",
+        cover: prefs.cover ? MusicPlayer.current.coverUrl || "" : "",
+        duration: MusicPlayer.durationMs, next: MusicPlayer.canNext, previous: MusicPlayer.canPrevious,
+        volume: MusicPlayer.muted ? 0 : MusicPlayer.volume,
+        external: available && connected && !paused && !prefs.lastfm && !failed
+    })
+    onSnapshotChanged: Qt.callLater(publish)
+
+    function publish(seeked = false): void {
+        if (!live || !snapshot) return;
+        const data = JSON.parse(snapshot);
+        data.position = MusicPlayer.positionMs;
+        data.seeked = seeked;
+        bridge.write(JSON.stringify(data) + "\n");
+    }
+
+    Connections {
+        target: MusicPlayer
+        function onSeekRequested() { root.publish(true); }
+        function onPositionMsChanged() { Qt.callLater(root.publish); }
+    }
+
+    Process {
+        id: bridge
+        command: ["python3", Directories.scriptPath + "/ytmusic/mpris.py"]
+        stdinEnabled: true
+        running: root.allowed && ["loading", "playing", "paused"].includes(MusicPlayer.state)
+        onStarted: {
+            root.live = true;
+            root.publish();
+        }
+        onExited: (code, status) => {
+            root.live = false;
+            if (code !== 0 && root.allowed && root.connected) root.failed = true;
+        }
+        stdout: SplitParser {
+            onRead: line => {
+                if (!root.allowed) return;
+                const msg = JSON.parse(line);
+                switch (msg.op) {
+                case "play": if (MusicPlayer.state === "paused") MusicPlayer.resume(); break;
+                case "pause": if (MusicPlayer.isPlaying) MusicPlayer.pause(); break;
+                case "toggle": MusicPlayer.togglePlay(); break;
+                case "next": MusicPlayer.next(); break;
+                case "previous": MusicPlayer.previous(); break;
+                case "stop": MusicPlayer.stop(); break;
+                case "seek": MusicPlayer.seek(msg.value); break;
+                case "volume": MusicPlayer.setVolume(msg.value); break;
+                case "raise": root.raiseRequested(); break;
+                case "failed": root.failed = true; break;
+                }
+            }
+        }
+    }
+}

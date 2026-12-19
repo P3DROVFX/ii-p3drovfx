@@ -53,6 +53,39 @@ QtObject {
         }
     }
 
+    function isIntegrationOp(op) {
+        switch (op) {
+        case "integrations":
+        case "integrationsSet":
+        case "lastfmLogin":
+        case "lastfmFinish":
+        case "lastfmLogout":
+        case "lastfmSync":
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    function integrationErrorKind(code) {
+        switch (code) {
+        case "authorization_pending":
+        case "token_expired":
+        case "lastfm_not_configured":
+        case "invalid_credentials":
+        case "keyring_unavailable":
+        case "browser_unavailable":
+        case "lastfm_error":
+        case "login_required":
+        case "discord_id_required":
+        case "silent_mode":
+        case "integration_disabled":
+            return code;
+        default:
+            return errorKind(code);
+        }
+    }
+
     function session(cb) {
         if (fake) {
             Qt.callLater(() => cb(reply({ signedIn: fake === "expired" || fake === "fixture" })));
@@ -143,7 +176,8 @@ QtObject {
                 return;
             }
             const msg = readFixture(fixtureName(params));
-            Qt.callLater(() => cb(msg ? (msg.error ? reply(null, errorKind(msg.error)) : reply(msg.result)) : reply(null, "notFound")));
+            const rawError = root.isIntegrationOp(params?.op);
+            Qt.callLater(() => cb(msg ? (msg.error ? reply(null, rawError ? integrationErrorKind(msg.error) : errorKind(msg.error)) : reply(msg.result)) : reply(null, "notFound")));
             return;
         }
         request(Object.assign({}, params), cb);
@@ -332,7 +366,12 @@ QtObject {
     function request(payload, cb) {
         const id = ++serial;
         payload.id = id;
-        pending[id] = { cb: cb, line: JSON.stringify(payload) + "\n", deadline: Date.now() + 90000 };
+        pending[id] = {
+            cb: cb,
+            line: JSON.stringify(payload) + "\n",
+            deadline: Date.now() + 90000,
+            rawError: isIntegrationOp(payload.op)
+        };
         watchdog.start();
         if (started)
             send(id);
@@ -365,8 +404,11 @@ QtObject {
         }
         if (msg?.event)
             playbackEvent(msg);
-        else if (msg && typeof msg.id === "number")
-            finish(msg.id, msg.error ? reply(null, errorKind(msg.error)) : reply(msg.result));
+        else if (msg && typeof msg.id === "number") {
+            const item = pending[msg.id];
+            const err = msg.error ? (item?.rawError ? integrationErrorKind(msg.error) : errorKind(msg.error)) : "";
+            finish(msg.id, err ? reply(null, err) : reply(msg.result));
+        }
     }
 
     readonly property Timer watchdog: Timer {

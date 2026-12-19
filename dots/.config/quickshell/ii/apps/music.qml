@@ -24,7 +24,11 @@ ApplicationWindow {
     minimumHeight: MusicStyle.windowMinHeight
     title: Translation.tr("Music")
     color: MusicStyle.colBackground
-    Component.onCompleted: MusicStore.start()
+    Component.onCompleted: { MusicStore.start(); MusicMpris.start(); }
+    Connections {
+        target: MusicMpris
+        function onRaiseRequested() { root.show(); root.raise(); root.requestActivate(); }
+    }
     onClosing: quitApp()
     onVisibilityChanged: MusicPlayer.windowVisible = (root.visibility !== Window.Hidden && root.visibility !== Window.Minimized)
 

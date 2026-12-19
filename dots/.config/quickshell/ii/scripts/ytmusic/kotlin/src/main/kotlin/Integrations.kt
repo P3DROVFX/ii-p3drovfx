@@ -15,18 +15,21 @@ internal class Integrations(private val silent: Boolean, private val setup: Bool
     private val defaults=buildJsonObject {
         for (key in listOf("discord","lastfm","private","podcasts","uploads")) put(key,false)
         for (key in listOf("cover","album","progress","button","hidePaused","nowPlaying","scrobble","offline")) put(key,true)
-        put("discordId","")
+        put("discordId",DEFAULT_DISCORD_ID)
     }
     private fun validate(base: JsonObject, changes: JsonObject): JsonObject {
+        val normalized=changes.toMutableMap()
         for ((k,v) in changes) {
             require(k in defaults)
-            if (k=="discordId") require(v.jsonPrimitive.isString && v.str().orEmpty().matches(Regex("([0-9]{16,20})?")))
-            else require(v==JsonPrimitive(true) || v==JsonPrimitive(false))
+            if (k=="discordId") {
+                require(v.jsonPrimitive.isString && v.str().orEmpty().matches(Regex("([0-9]{16,20})?")))
+                if (v.str().isNullOrBlank()) normalized[k]=JsonPrimitive(DEFAULT_DISCORD_ID)
+            } else require(v==JsonPrimitive(true) || v==JsonPrimitive(false))
         }
-        val result=JsonObject(base+changes)
-        if (result.on("discord") && result["discordId"].str().isNullOrBlank()) throw MusicError("discord_id_required")
-        return result
+        return JsonObject(base+normalized)
     }
+    private fun persisted(value: JsonObject): JsonObject =
+        if (value["discordId"].str()==DEFAULT_DISCORD_ID) JsonObject(value-"discordId") else value
     @Volatile private var prefs=runCatching {
         validate(defaults,Json.parseToJsonElement(Files.readString(file)).jsonObject)
     }.getOrDefault(defaults)
@@ -56,7 +59,7 @@ internal class Integrations(private val silent: Boolean, private val setup: Bool
 
     fun save(changes: JsonObject) {
         val next=validate(prefs,changes)
-        writePrivate(file,next.toString())
+        writePrivate(file,persisted(next).toString())
         synchronized(this) {
             if (listOf("private","lastfm","scrobble","podcasts","uploads").any { next[it]!=prefs[it] }) tracker=PlaybackTracker()
             prefs=next
@@ -151,6 +154,7 @@ internal class Integrations(private val silent: Boolean, private val setup: Bool
         scope.cancel()
     }
     companion object {
+        const val DEFAULT_DISCORD_ID="1583727918188601346"
         val operations=setOf("integrations","integrationsSet","lastfmLogin","lastfmFinish","lastfmLogout","lastfmSync")
     }
 }

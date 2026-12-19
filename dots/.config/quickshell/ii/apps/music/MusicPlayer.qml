@@ -31,6 +31,8 @@ Singleton {
     readonly property ListModel queue: ListModel { id: queueModel }
 
     property int uidSerial: 0
+    property int trackSerial: 0
+    signal seekRequested()
 
     signal playbackFailed(string title, string message)
 
@@ -70,6 +72,7 @@ Singleton {
             coverUrl: item.coverUrl || item.thumbnail || "",
             durationMs: Number(item.durationMs || Number(item.duration || 0) * 1000) || 0,
             liked: item.liked === true || item.liked === "yes" ? "yes" : item.liked === false || item.liked === "no" ? "no" : "unknown",
+            isUpload: Boolean(item.isUpload || item.type === "upload"),
             isEpisode: Boolean(item.isEpisode || item.type === "episode"),
             source: sourceName || item.source || ""
         };
@@ -85,6 +88,7 @@ Singleton {
             return;
         }
         root.currentIndex = index;
+        root.trackSerial++;
         const row = queueModel.get(index);
         root.current = {
             videoId: row.videoId,
@@ -97,6 +101,7 @@ Singleton {
             coverUrl: row.coverUrl,
             durationMs: row.durationMs,
             liked: row.liked,
+            isUpload: row.isUpload,
             isEpisode: row.isEpisode,
             source: row.source
         };
@@ -197,6 +202,7 @@ Singleton {
         const clamped = Math.max(0, Math.min(root.durationMs, ms));
         root.positionMs = clamped;
         MusicStore.backend.seek(clamped / 1000.0, null);
+        root.seekRequested();
     }
 
     function next(): void {
@@ -333,11 +339,11 @@ Singleton {
         }
     }
 
-    // Polling de posição de 500 ms apenas enquanto tocando e janela visível (§6.2)
+    // Keep MPRIS in sync when minimized, at a lower polling frequency.
     Timer {
-        interval: 500
+        interval: root.windowVisible ? 500 : 2000
         repeat: true
-        running: root.state === "playing" && root.windowVisible && MusicStore.backend.fake.length === 0
+        running: root.state === "playing" && (root.windowVisible || MusicMpris.live) && MusicStore.backend.fake.length === 0
         onTriggered: {
             MusicStore.backend.status(res => {
                 if (!res.ok || !res.data || root.state !== "playing") return;

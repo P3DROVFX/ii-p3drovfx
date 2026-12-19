@@ -71,14 +71,19 @@ def main():
             return msg["result"]
 
         if args.action == "discord":
-            if len(args.values) != 1 or not re.fullmatch(
+            if len(args.values) == 1 and args.values[0] == "default":
+                call("integrationsSet", preferences={"discordId": ""})
+            elif len(args.values) == 1 and re.fullmatch(
                 "[0-9]{16,20}", args.values[0]
             ):
-                parser.error("Informe o Application ID numérico do Discord.")
-            call(
-                "integrationsSet",
-                preferences={"discordId": args.values[0], "discord": True},
-            )
+                call(
+                    "integrationsSet",
+                    preferences={"discordId": args.values[0], "discord": True},
+                )
+            else:
+                parser.error(
+                    "Informe o Application ID numérico do Discord (16 a 20 dígitos) ou 'default' para restaurar o padrão."
+                )
         elif args.action == "lastfm-login":
             call("lastfmLogin")
             while True:

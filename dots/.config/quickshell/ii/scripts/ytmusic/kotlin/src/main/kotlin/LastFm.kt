@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0
+import java.io.IOException
 import java.net.URI
 import java.net.URLEncoder
 import java.net.http.HttpClient
@@ -9,6 +10,7 @@ import java.nio.file.Path
 import java.security.MessageDigest
 import java.time.Duration
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
@@ -16,22 +18,80 @@ import kotlinx.serialization.json.*
 internal data class LastAccount(val key: String,val secret: String,val name: String="",val session: String="")
 
 internal object LastSecrets {
-    private fun command(action: String, data: String?=null): String {
-        val cmd=mutableListOf("secret-tool",action)
+    internal fun command(
+        action: String,
+        data: String?=null,
+        executable: String="secret-tool",
+        timeoutMs: Long=10_000L
+    ): String {
+        val cmd=mutableListOf(executable,action)
         if (action=="store") cmd.add("--label=ii Music - Last.fm")
         cmd.addAll(listOf("application","ii-music","type","lastfm"))
-        val proc=ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        val proc=try {
+            ProcessBuilder(cmd).start()
+        } catch (_: IOException) {
+            throw MusicError("keyring_unavailable")
+        }
+        val stdout=StringBuilder()
+        val hasStderr=AtomicBoolean(false)
+        val outReader=Thread {
+            runCatching { proc.inputStream.bufferedReader().use { stdout.append(it.readText()) } }
+        }.apply { isDaemon=true; start() }
+        val errReader=Thread {
+            runCatching {
+                val buf=ByteArray(256)
+                val err=proc.errorStream
+                while (true) {
+                    val n=err.read(buf)
+                    if (n<=0) break
+                    if (!hasStderr.get()) {
+                        for (i in 0 until n) {
+                            if (!buf[i].toInt().toChar().isWhitespace()) { hasStderr.set(true); break }
+                        }
+                    }
+                }
+            }
+        }.apply { isDaemon=true; start() }
         try {
-            proc.outputStream.use { if (data!=null) it.write(data.toByteArray()) }
-            if (!proc.waitFor(10,TimeUnit.SECONDS) || proc.exitValue()!=0) throw MusicError("keyring_unavailable")
-            return proc.inputStream.bufferedReader().use { it.readText().trim() }
-        } finally { if (proc.isAlive) proc.destroyForcibly() }
+            runCatching { proc.outputStream.use { if (data!=null) it.write(data.toByteArray()) } }
+            if (!proc.waitFor(timeoutMs,TimeUnit.MILLISECONDS)) throw MusicError("keyring_unavailable")
+            outReader.join(1000)
+            errReader.join(1000)
+            val exit=proc.exitValue()
+            if (exit!=0) {
+                if (action=="lookup" && exit==1 && !hasStderr.get()) throw MusicError("lastfm_not_configured")
+                throw MusicError("keyring_unavailable")
+            }
+            if (hasStderr.get()) throw MusicError("keyring_unavailable")
+            return stdout.toString().trim()
+        } finally {
+            if (proc.isAlive) proc.destroyForcibly()
+            outReader.join(200)
+            errReader.join(200)
+        }
     }
-    fun read(): LastAccount {
-        val obj=Json.parseToJsonElement(command("lookup")).jsonObject
-        return LastAccount(obj.getValue("key").jsonPrimitive.content,obj.getValue("secret").jsonPrimitive.content,
-            obj["name"].str().orEmpty(),obj["session"].str().orEmpty())
+    internal fun parse(raw: String): LastAccount {
+        if (raw.isBlank()) throw MusicError("lastfm_not_configured")
+        val obj=try {
+            Json.parseToJsonElement(raw).jsonObject
+        } catch (_: Exception) {
+            throw MusicError("invalid_credentials")
+        }
+        fun text(name: String): String {
+            val el=obj[name] ?: return ""
+            if (el is JsonNull) return ""
+            return (el as? JsonPrimitive)?.takeIf { it.isString }?.content
+                ?: throw MusicError("invalid_credentials")
+        }
+        val key=text("key")
+        val secret=text("secret")
+        if (key.isBlank() && secret.isBlank()) throw MusicError("lastfm_not_configured")
+        if (key.isBlank() || secret.isBlank()) throw MusicError("invalid_credentials")
+        return LastAccount(key,secret,obj["name"].str().orEmpty(),obj["session"].str().orEmpty())
     }
+    fun read(): LastAccount = parse(command("lookup"))
+    internal fun read(executable: String, timeoutMs: Long=10_000L): LastAccount =
+        parse(command("lookup",executable=executable,timeoutMs=timeoutMs))
     fun save(a: LastAccount) {
         command("store",buildJsonObject {
             put("key",a.key); put("secret",a.secret); put("name",a.name); put("session",a.session)
@@ -162,7 +222,7 @@ internal class LastFm(
     }
     private fun failure(e: Exception): Boolean {
         val code=(e as? LastError)?.code
-        val retryable=code==null || code in listOf(11,16,29)
+        val retryable=e !is MusicError && (code==null || code in listOf(11,16,29))
         state=when {
             e is MusicError -> e.code
             code==9 -> "authRequired"
