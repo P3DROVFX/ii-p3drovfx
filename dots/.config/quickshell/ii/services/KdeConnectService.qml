@@ -1607,6 +1607,7 @@ Singleton {
                     + "if [ -n \"$IP\" ]; then echo \"MDNS:$IP\"; else IP=" + fb + "; fi; "
                 : "IP=''; "
             return ["bash", "-c",
+                "echo \"GEN:" + root._adbProbeGen + "\"; " +
                 "if ! command -v adb >/dev/null 2>&1; then exit 1; fi; " +
                 // With ADB_TCP_KEEPALIVE_INTERVAL=60 (hypr env.lua) the kernel
                 // needs ~10 min to give up on a phone that dropped off Wi-Fi,
@@ -1641,8 +1642,8 @@ Singleton {
                 // An external keeper may hold the pinned port too: it still
                 // outranks a TLS port that dies with the next adbd restart.
                 (keep ? "" : "PINOK=$(adb devices | awk '$2==\"device\" && $1 ~ /:5555$/ {print $1}' | head -n1); ") +
-                // With several phones attached, the active one is found by its model.
-                "SERIAL=$(adb devices -l | awk -v w=" + root._shellQuote(root._activeAdbModel) + " 'w != \"\" && $2==\"device\" { for (i = 3; i <= NF; i++) if ($i ~ /^model:/) { m = tolower(substr($i, 7)); gsub(/[^a-z0-9]/, \"\", m); if (m == w) { print $1; exit } } }'); " +
+                // With several phones attached, the active one is found by its model, USB first.
+                "SERIAL=$(adb devices -l | awk -v w=" + root._shellQuote(root._activeAdbModel) + " 'w != \"\" && $2==\"device\" { m = \"\"; u = 0; for (i = 3; i <= NF; i++) { if ($i ~ /^model:/) { m = tolower(substr($i, 7)); gsub(/[^a-z0-9]/, \"\", m) } if ($i ~ /^usb:/) u = 1 } if (m != w) next; if (u) { usb = $1; exit } if (net == \"\") net = $1 } END { print (usb != \"\" ? usb : net) }'); " +
                 "if [ -z \"$SERIAL\" ]; then SERIAL=$(adb devices | awk '$2==\"device\" {print $1}' | grep -v ':' | head -n1); fi; " +
                 "if [ -z \"$SERIAL\" ]; then SERIAL=\"$PINOK\"; fi; " +
                 "if [ -z \"$SERIAL\" ]; then SERIAL=$(adb devices | awk '$2==\"device\" {print $1}' | head -n1); fi; " +
@@ -1652,8 +1653,9 @@ Singleton {
         }
         stdout: StdioCollector {
             onStreamFinished: {
-                if (root._adbProbeRestarting) return
                 const lines = this.text.split("\n")
+                // A superseded run still finishes later, with the previous phone's state.
+                if (lines[0].trim() !== "GEN:" + root._adbProbeGen) return
                 let serial = ""
                 let mdns = ""
                 let pinned = ""
@@ -1673,31 +1675,24 @@ Singleton {
                 // freshly discovered mDNS host.
                 root.resolvedAdbSerial = serial
                 if (mdns.indexOf(":") > 0) root.mdnsWirelessHost = mdns
+                // The probe exits 0 exactly when it prints a serial.
+                const now = serial !== ""
+                if (now !== root.adbReachable) {
+                    root.adbReachable = now
+                    if (root.stateChanged) root.stateChanged()
+                }
+                if (now && root._adbDeviceNameFor !== root.activeDeviceId) root._probeAdbDeviceName()
+                root._flushAdbTargetCallbacks()
             }
-        }
-        onExited: (code, status) => {
-            if (root._adbProbeRestarting) {
-                root._adbProbeRestarting = false
-                return
-            }
-            const now = (code === 0)
-            if (now !== root.adbReachable) {
-                root.adbReachable = now
-                if (root.stateChanged) root.stateChanged()
-            }
-            if (now && root._adbDeviceNameFor !== root.activeDeviceId) root._probeAdbDeviceName()
-            root._flushAdbTargetCallbacks()
         }
     }
 
-    /** True from _probeAdb() killing a live run until that run reports its
-     *  exit. `running = false` only sends SIGTERM: the old run finishes later,
-     *  with the previous phone's serial, and flushing callbacks on it sent
-     *  the app list request to the wrong phone. */
-    property bool _adbProbeRestarting: false
+    /** Bumped by every _probeAdb(); the probe echoes it so the output of a
+     *  killed run is told apart from the current one. */
+    property int _adbProbeGen: 0
 
     function _probeAdb() {
-        if (adbProbeProc.running) root._adbProbeRestarting = true
+        root._adbProbeGen++
         adbProbeProc.running = false
         adbProbeProc.running = true
     }
@@ -1737,7 +1732,8 @@ Singleton {
     }
 
     function _probeAdbDeviceName() {
-        if (!root.adbReachable || root.activeDeviceId === "") return
+        // ii tools names the phone itself.
+        if (!root.adbReachable || root.activeDeviceId === "" || root._isIi(root.activeDeviceId)) return
         root._adbDeviceNameTarget = root.activeDeviceId
         adbDeviceNameProc.running = false
         adbDeviceNameProc.running = true
