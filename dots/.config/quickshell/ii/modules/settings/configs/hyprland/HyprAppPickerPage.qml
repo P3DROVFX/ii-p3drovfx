@@ -78,6 +78,12 @@ Item {
     }
 
     function pick(cls: string) {
+        // Opened by the home workspace editor (Settings -> Workspaces): the app joins its draft.
+        if (WorkspaceHomes.pickingApp) {
+            WorkspaceHomes.addDraftApp(cls);
+            subPageRoot.goBack();
+            return;
+        }
         const id = HyprlandRules.appId(cls);
         if (HyprlandRules.find("windowrule", id) === null)
             HyprlandRules.save("windowrule", id, { "match": { "class": HyprlandRules.exactPattern(cls) } });

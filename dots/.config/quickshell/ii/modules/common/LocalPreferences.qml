@@ -74,6 +74,8 @@ Singleton {
         "appStats",
         // Modes & Routines (presets_helper.py MODES_PATHS).
         "modes",
+        // Home workspaces (presets_helper.py WORKSPACE_HOMES_PATHS).
+        "bar.workspaces.homes",
         // The Clock app, bedtime (and intrusive mode), reminders, alarms, timers,
         // pomodoro, world clocks and time format (presets_helper.py CLOCK_PATHS).
         "clockApp",

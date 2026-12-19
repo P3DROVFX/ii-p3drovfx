@@ -258,8 +258,7 @@ for i = 1, 10 do
         hl.dispatch(
             hl.dsp.window.move({
                 workspace = workspace_in_group(i),
-                follow = false,
-                silent = true
+                follow = false
             })
         )
     end)
@@ -272,8 +271,7 @@ for i = 1, 10 do
         hl.dispatch(
             hl.dsp.window.move({
                 workspace = workspace_in_group(i),
-                follow = false,
-                silent = true
+                follow = false
             })
         )
     end)
@@ -339,10 +337,10 @@ hl.bind("SUPER + ALT + S", function()
             end
             
             if target_ws then
-                hl.dispatch(hl.dsp.window.move({ workspace = target_ws, silent = false }))
+                hl.dispatch(hl.dsp.window.move({ workspace = target_ws }))
             end
         else
-            hl.dispatch(hl.dsp.window.move({ workspace = "special:special", silent = true }))
+            hl.dispatch(hl.dsp.window.move({ workspace = "special:special", follow = false }))
         end
     end)
     if not ok then
@@ -395,6 +393,7 @@ end
 --## Special
 hl.bind("SUPER + S", hl.dsp.workspace.toggle_special("special"), { description = "Workspace: Toggle scratchpad" })
 hl.bind("SUPER + mouse:275", hl.dsp.workspace.toggle_special("special"))
+hl.bind("CTRL + SHIFT + SUPER + P", hl.dsp.global("quickshell:workspaceHomeEdit"), { description = "Workspace: Give the focused app a home workspace" })
 for i = 1, 4 do
     local key = { "BracketLeft", "BracketRight", "Up", "Down" }
     local prefix = { "-1", "+1", "r-" .. tostring(workspaceGroupSize), "r+" .. tostring(workspaceGroupSize) }

@@ -1796,6 +1796,25 @@ class TestModesStayLocal(unittest.TestCase):
         self.assertEqual(merged["modes"], current["modes"])
 
 
+class TestWorkspaceHomesStayLocal(unittest.TestCase):
+    """Home workspaces never leave a machine in a preset, nor overwrite the importer's."""
+
+    HOME = {"apps": [{"name": "Discord", "icon": "discord", "windowClass": "discord"}],
+            "slot": 1, "screen": "", "modes": [], "enabled": True}
+
+    def test_homes_stripped_on_export(self):
+        data = {"bar": {"workspaces": {"shown": 10, "homes": [self.HOME]}}}
+        sanitized = presets_helper.sanitize_data(copy.deepcopy(data), "/home/testuser")
+        self.assertNotIn("homes", sanitized["bar"]["workspaces"])
+        self.assertEqual(sanitized["bar"]["workspaces"]["shown"], 10)
+
+    def test_restore_local_only_hands_back_homes(self):
+        current = {"bar": {"workspaces": {"homes": []}}}
+        merged = {"bar": {"workspaces": {"homes": [self.HOME]}}}
+        presets_helper.restore_local_only(merged, current)
+        self.assertEqual(merged["bar"]["workspaces"]["homes"], [])
+
+
 class TestClockAndIntrusiveModeStayLocal(unittest.TestCase):
     """The Clock app, bedtime (and intrusive mode), alarms, timers, pomodoro, reminders and world clocks never travel in a preset."""
 

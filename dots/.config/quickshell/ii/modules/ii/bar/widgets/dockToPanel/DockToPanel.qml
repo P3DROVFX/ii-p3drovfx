@@ -572,6 +572,7 @@ Item {
                             if (root.dragging) return
                             const entry = slotItem.appEntry
                             if (!entry || entry.toplevels.length === 0) {
+                                WorkspaceHomes.markIntent()
                                 slotItem.deskEntry?.execute()
                                 return
                             }
@@ -579,7 +580,7 @@ Item {
                             slotItem._lastFocused = next
                             entry.toplevels[next].activate()
                         }
-                        middleClickAction: () => { slotItem.deskEntry?.execute() }
+                        middleClickAction: () => { WorkspaceHomes.markIntent(); slotItem.deskEntry?.execute() }
                         altAction:         () => { TaskbarApps.togglePin(slotItem.appId) }
                         backClickAction: () => {
                             root.buttonHovered = false;
@@ -788,6 +789,7 @@ Item {
                             activeSlot.modelData.toplevels[next].activate()
                         }
                         middleClickAction: () => {
+                            WorkspaceHomes.markIntent()
                             DesktopEntries.heuristicLookup(activeSlot.modelData.appId)?.execute()
                         }
                         altAction: () => {
