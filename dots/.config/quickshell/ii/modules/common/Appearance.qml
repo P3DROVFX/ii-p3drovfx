@@ -6,6 +6,7 @@ import Quickshell.Io
 import qs.modules.common.functions
 import qs.services
 import "HyprlandBlur.js" as HyprlandBlur
+import "HyprlandHyprimate.js" as HyprlandHyprimate
 
 Singleton {
     id: root
@@ -450,6 +451,73 @@ Singleton {
         }
     }
 
+    readonly property string hyprimateConfigScript: HyprlandHyprimate.buildScript(Config.options.appearance.hyprimate)
+    readonly property string hyprimateConfigFileContent: HyprlandHyprimate.buildConfigFileContent(Config.options.appearance.hyprimate)
+    onHyprimateConfigScriptChanged: root.scheduleHyprimateUpdate()
+    property bool _hyprimateUpdatePending: false
+    property bool _hyprimateAutoloaded: false
+    readonly property bool _hyprimateConfigured: Boolean(Config.options.appearance?.hyprimate?.enable)
+        || Boolean(Config.options.appearance?.hyprimate?.workspaceEnabled)
+    property bool _hyprimateWasConfigured: false
+
+    Process {
+        id: hyprimateAutoloadProcess
+        command: ["bash", FileUtils.trimFileProtocol(`${Directories.scriptPath}/hyprimate/build-hyprimate-plugin.sh`), "--autoload"]
+        onExited: (exitCode) => {
+            if (exitCode === 0 && Config.ready)
+                root.scheduleHyprimateUpdate();
+        }
+    }
+
+    function scheduleHyprimateUpdate() {
+        if (!Config.ready || root._isSettingsApp)
+            return;
+        if (!root._hyprimateConfigured && !root._hyprimateWasConfigured)
+            return;
+        root._hyprimateWasConfigured = root._hyprimateConfigured;
+        root._hyprimateUpdatePending = true;
+        if (!hyprimateUpdateTimer.running && !hyprimateUpdateProcess.running)
+            hyprimateUpdateTimer.start();
+    }
+
+    Timer {
+        id: hyprimateUpdateTimer
+        interval: 50
+        repeat: false
+        onTriggered: {
+            if (!Config.ready || !root._hyprimateUpdatePending || hyprimateUpdateProcess.running)
+                return;
+            if (Config.applyingExternal) {
+                hyprimateUpdateTimer.restart();
+                return;
+            }
+            const script = root.hyprimateConfigScript;
+            const fileContent = root.hyprimateConfigFileContent;
+            root._hyprimateUpdatePending = false;
+            hyprimateUpdateProcess.command = [
+                "bash", "-c",
+                "d=\"${XDG_DATA_HOME:-$HOME/.local/share}/hyprimate\"; mkdir -p \"$d\" && tmp=$(mktemp \"$d/.config.lua.XXXXXX\") && printf '%s' \"$2\" > \"$tmp\" && mv \"$tmp\" \"$d/config.lua\" && exec hyprctl eval \"$1\"",
+                "ii-hyprimate", script, fileContent
+            ];
+            hyprimateUpdateProcess.running = true;
+        }
+    }
+
+    Process {
+        id: hyprimateUpdateProcess
+        stdout: StdioCollector { id: hyprimateUpdateOutput }
+        stderr: StdioCollector { id: hyprimateUpdateError }
+        onRunningChanged: {
+            if (!running && root._hyprimateUpdatePending && Config.ready)
+                hyprimateUpdateTimer.start();
+        }
+        onExited: (exitCode, exitStatus) => {
+            if (exitCode !== 0)
+                console.warn("[Appearance] Could not apply Hyprimate settings (exit " + exitCode + "): "
+                    + (hyprimateUpdateError.text || hyprimateUpdateOutput.text).trim());
+        }
+    }
+
     property real ignoreAlpha: Config.options.appearance.ignoreAlpha ?? 0.2
     // Opaque shell (transparency off): drop shadows are drawn (colShadow, the island's
     // NotchShadow, ~0.3 alpha) and the blur behind opaque panels is invisible anyway.
@@ -714,7 +782,12 @@ Singleton {
             root._liquidGlassAutoloaded = true;
             liquidGlassAutoloadProcess.running = true;
         }
+        if (!root._hyprimateAutoloaded && root._hyprimateConfigured) {
+            root._hyprimateAutoloaded = true;
+            hyprimateAutoloadProcess.running = true;
+        }
         root.scheduleBlurUpdate();
+        root.scheduleHyprimateUpdate();
         root.pushHyprlandLayerRules();
 
         root.applyHyprlandBorder();

@@ -319,3 +319,18 @@ do
         pcall(dofile, panelsLua)
     end
 end
+
+-- Optional ii Hyprimate integration: activates only when the user has
+-- built/enabled it in Settings (never overrides an independent Hyprimate setup).
+do
+    local homeDir = os.getenv("HOME") or ""
+    local dataRoot = os.getenv("XDG_DATA_HOME") or (homeDir .. "/.local/share")
+    local enabledMarker = dataRoot .. "/ii/hyprimate/enabled"
+    local hyprimateLua = dataRoot .. "/hyprimate/config.lua"
+    if is_file_exists(enabledMarker) then
+        hl.config({ decoration = { wobble = { enabled = false } } })
+        if hl.get_config and pcall(hl.get_config, "plugin:hyprimate:window:enabled") and is_file_exists(hyprimateLua) then
+            pcall(dofile, hyprimateLua)
+        end
+    end
+end

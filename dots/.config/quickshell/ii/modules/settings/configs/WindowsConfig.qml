@@ -17,6 +17,25 @@ Item {
     readonly property var transparency: appearance.transparency
     readonly property var switcher: Config.options.windowSwitcher
     readonly property var glass: appearance.liquidGlass
+    readonly property var hyprimate: appearance.hyprimate
+
+    function hyprimateStyleLabel(style) {
+        switch (style) {
+            case "liquid": return Translation.tr("Liquid");
+            case "cloth": return Translation.tr("Cloth");
+            case "paper": return Translation.tr("Paper");
+            case "swarm": return Translation.tr("Swarm");
+            case "bubble": return Translation.tr("Bubble");
+            case "smoke": return Translation.tr("Smoke");
+            case "construction": return Translation.tr("Construction");
+            case "burn": return Translation.tr("Burn");
+            case "rotation": return Translation.tr("Rotation");
+            case "cube": return Translation.tr("Cube");
+            case "planet_hop": return Translation.tr("Planet Hop");
+            case "lava": return Translation.tr("Lava");
+            default: return String(style || "");
+        }
+    }
 
     ContentPage {
         id: pageRoot
@@ -56,6 +75,24 @@ Item {
                         + " · " + Math.round(windowsRoot.anim.speed * 100) + " ms"
                 navigation: true
                 onClicked: windowsRoot.activeSubPage = Qt.resolvedUrl("widgets/WindowsMotionConfig.qml")
+            }
+            AppSettingRow {
+                title: Translation.tr("Hyprimate Physics")
+                symbol: "fluid"
+                description: {
+                    const winOn = windowsRoot.hyprimate?.enable ?? false;
+                    const wsOn = windowsRoot.hyprimate?.workspaceEnabled ?? false;
+                    if (!winOn && !wsOn)
+                        return Translation.tr("Off");
+                    const parts = [];
+                    if (winOn)
+                        parts.push(windowsRoot.hyprimateStyleLabel(windowsRoot.hyprimate?.windowStyle ?? "swarm"));
+                    if (wsOn)
+                        parts.push(windowsRoot.hyprimateStyleLabel(windowsRoot.hyprimate?.workspaceStyle ?? "planet_hop"));
+                    return parts.join(" · ");
+                }
+                navigation: true
+                onClicked: windowsRoot.activeSubPage = Qt.resolvedUrl("widgets/WindowsHyprimateConfig.qml")
             }
         }
 

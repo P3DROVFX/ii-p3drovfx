@@ -5,6 +5,8 @@ WindowsLookPreview 1.0 WindowsLookPreview.qml
 WindowsSwitcherPreview 1.0 WindowsSwitcherPreview.qml
 LiquidGlassSetup 1.0 LiquidGlassSetup.qml
 LiquidGlassSection 1.0 LiquidGlassSection.qml
+HyprimateSetup 1.0 HyprimateSetup.qml
+HyprimateSection 1.0 HyprimateSection.qml
 WindowsFrame 1.0 WindowsFrame.qml
 WindowsTuner 1.0 WindowsTuner.qml
 WindowsSubPage 1.0 WindowsSubPage.qml

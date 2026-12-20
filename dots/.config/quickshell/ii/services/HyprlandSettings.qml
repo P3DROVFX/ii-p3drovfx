@@ -81,15 +81,25 @@ Singleton {
         onTriggered: root.pushAppLaunchAnimation(root._pendingLaunchAnimation)
     }
 
+    readonly property bool hyprimateOpenActive: Config.ready
+        && Boolean(Config.options?.appearance?.hyprimate?.enable)
+        && Config.options?.appearance?.hyprimate?.openEnabled !== false
+
+    onHyprimateOpenActiveChanged: {
+        if (Config.ready && Config.options?.appearance?.appLaunchAnimation)
+            root.updateAppLaunchAnimation(Config.options.appearance.appLaunchAnimation);
+    }
+
     /**
      * Beziers only, on purpose. Hyprland 0.56 has spring curves, but when a window's goal
      * changes mid-animation - which dwindle does while a new tile settles - hyprutils only
      * rescales the spring's velocity for plain numbers. Position and size are vectors, so they
      * keep the old velocity and swing sideways. A bezier restarts cleanly from where it is.
      */
-    function appLaunchEntries(anim) {
+    function appLaunchEntries(anim, forcePopinOpen) {
         if (!anim || typeof anim !== "object")
             return [];
+        const forcePopin = forcePopinOpen === true;
         const isEnabled = anim.enable !== false;
         const style = root.appLaunchStyles.includes(anim.style) ? anim.style : "scale";
         const percent = Math.max(5, Math.min(95, Math.round(Number(anim.startPercent) || 20)));
@@ -115,7 +125,15 @@ Singleton {
         const outPercent = Math.min(90, Math.round(percent + (100 - percent) * 0.5));
         const closeStyle = style === "slide" ? ("slide " + direction).trim() : ("popin " + outPercent + "%");
 
-        if (isEnabled) {
+        // Hyprimate needs windowsIn active with popin geometry inside the output;
+        // native `slide` starts newly mapped windows off-screen, blocking Hyprimate Open.
+        if (forcePopin) {
+            entries.push(root.animationEntry("windowsIn", true, speed, "iiAppOpen", "popin " + Math.max(20, percent) + "%"));
+            entries.push(root.animationEntry("fadeIn", isEnabled, fadeInSpeed, "iiAppFade", ""));
+            entries.push(root.animationEntry("windowsOut", isEnabled, speed * 0.65, "iiAppClose", closeStyle));
+            entries.push(root.animationEntry("fadeOut", isEnabled, speed * 0.65, "iiAppClose", ""));
+            entries.push(root.animationEntry("windowsMove", true, isEnabled ? speed : 3, isEnabled ? "iiAppOpen" : "emphasizedDecel", "slide"));
+        } else if (isEnabled) {
             entries.push(root.animationEntry("windowsIn", true, openSpeed, openCurve, openStyle));
             entries.push(root.animationEntry("fadeIn", true, fadeInSpeed, "iiAppFade", ""));
             entries.push(root.animationEntry("windowsOut", true, speed * 0.65, "iiAppClose", closeStyle));
@@ -143,7 +161,7 @@ Singleton {
     }
 
     function pushAppLaunchAnimation(anim) {
-        const entries = root.appLaunchEntries(anim);
+        const entries = root.appLaunchEntries(anim, root.hyprimateOpenActive);
         if (entries.length === 0) return;
         const lua = entries.map(entry => {
             const spec = entry.spec;

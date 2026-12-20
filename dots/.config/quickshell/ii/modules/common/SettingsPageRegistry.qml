@@ -270,8 +270,8 @@ Singleton {
             "name": "Windows",
             "icon": "rule",
             "component": "modules/settings/configs/WindowsConfig.qml",
-            "subPages": ["widgets/WindowsBlurConfig.qml", "widgets/WindowsMotionConfig.qml", "widgets/WindowsLiquidGlassConfig.qml", "widgets/WindowsSwitcherConfig.qml"],
-            "aliases": ["Hyprland Rules", "Transparency", "Blur", "Advanced blur", "Gaps", "Borders", "Animations", "Alt+Tab", "Window switcher", "Task switcher"]
+            "subPages": ["widgets/WindowsBlurConfig.qml", "widgets/WindowsMotionConfig.qml", "widgets/WindowsLiquidGlassConfig.qml", "widgets/WindowsHyprimateConfig.qml", "widgets/WindowsSwitcherConfig.qml"],
+            "aliases": ["Hyprland Rules", "Transparency", "Blur", "Advanced blur", "Gaps", "Borders", "Animations", "Hyprimate", "Swarm", "Planet Hop", "Cube", "Liquid", "Cloth", "Paper", "Bubble", "Smoke", "Lava", "Workspace transitions", "Alt+Tab", "Window switcher", "Task switcher"]
         },
         {
             "id": "tiling",

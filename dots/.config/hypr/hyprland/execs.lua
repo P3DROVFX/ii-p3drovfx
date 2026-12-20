@@ -77,6 +77,13 @@ hl.on("hyprland.start", function()
     if is_file_exists(enabledMarker) and is_file_exists(glassScript) then
         hl.exec_cmd("sleep 2 && exec bash '" .. glassScript .. "' --autoload")
     end
+
+    -- Optional ii Hyprimate physics plugin autoload (no-op unless built & enabled in Settings).
+    local hyprimateMarker = dataRoot .. "/ii/hyprimate/enabled"
+    local hyprimateScript = configRoot .. "/quickshell/ii/scripts/hyprimate/build-hyprimate-plugin.sh"
+    if is_file_exists(hyprimateMarker) and is_file_exists(hyprimateScript) then
+        hl.exec_cmd("sleep 2 && exec bash '" .. hyprimateScript .. "' --autoload")
+    end
 end)
 
 hl.on("hyprland.shutdown", function()
