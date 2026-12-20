@@ -53,6 +53,57 @@ QtObject {
         }
     }
 
+    function isSourceOp(op) {
+        switch (op) {
+        case "sources":
+        case "sourceAddFolder":
+        case "sourceRemoveFolder":
+        case "sourceScan":
+        case "sourceSettings":
+        case "sourceProbe":
+        case "sourceLogin":
+        case "sourceQuick":
+        case "sourceRemoveServer":
+        case "sourceReconnect":
+        case "sourceCatalog":
+        case "sourcePlaylist":
+        case "sourceLyrics":
+        case "sourceRelated":
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    function sourceErrorKind(code) {
+        switch (code) {
+        case "server_offline":
+        case "offline":
+        case "network_error":
+        case "connection_error":
+        case "connection_refused":
+        case "timeout":
+        case "invalid_url":
+        case "invalid_path":
+        case "auth_failed":
+        case "invalid_credentials":
+        case "unauthorized":
+        case "forbidden":
+        case "quick_connect_disabled":
+        case "quick_pending":
+        case "authorization_pending":
+        case "not_found":
+        case "invalid_request":
+        case "server_error":
+        case "bad_response":
+        case "already_exists":
+        case "keyring_unavailable":
+            return code;
+        default:
+            return errorKind(code);
+        }
+    }
+
     function isIntegrationOp(op) {
         switch (op) {
         case "integrations":
@@ -125,7 +176,8 @@ QtObject {
     }
 
     function browse(page, args, filter, cursor, cb) {
-        if (fake) {
+        // Fixture mode serves library/liked/history pages from MUSIC_FIXTURE_DIR (page_<section>).
+        if (fake && !(fake === "fixture" && ["library", "liked", "history"].includes(page))) {
             Qt.callLater(() => cb(reply([])));
             return;
         }
@@ -156,6 +208,10 @@ QtObject {
         default: Qt.callLater(() => cb(reply(null, "notFound"))); return;
         }
         if (cursor) params.cursor = cursor;
+        if (fake) {
+            call(params, cb);
+            return;
+        }
         request(params, cb);
     }
 
@@ -176,8 +232,13 @@ QtObject {
                 return;
             }
             const msg = readFixture(fixtureName(params));
-            const rawError = root.isIntegrationOp(params?.op);
-            Qt.callLater(() => cb(msg ? (msg.error ? reply(null, rawError ? integrationErrorKind(msg.error) : errorKind(msg.error)) : reply(msg.result)) : reply(null, "notFound")));
+            const op = params?.op;
+            const err = msg?.error
+                ? (root.isIntegrationOp(op) ? integrationErrorKind(msg.error)
+                    : root.isSourceOp(op) ? sourceErrorKind(msg.error)
+                    : errorKind(msg.error))
+                : "";
+            Qt.callLater(() => cb(msg ? (err ? reply(null, err) : reply(msg.result)) : reply(null, "notFound")));
             return;
         }
         request(Object.assign({}, params), cb);
@@ -370,7 +431,7 @@ QtObject {
             cb: cb,
             line: JSON.stringify(payload) + "\n",
             deadline: Date.now() + 90000,
-            rawError: isIntegrationOp(payload.op)
+            errorScope: isIntegrationOp(payload.op) ? "integration" : isSourceOp(payload.op) ? "source" : ""
         };
         watchdog.start();
         if (started)
@@ -406,7 +467,11 @@ QtObject {
             playbackEvent(msg);
         else if (msg && typeof msg.id === "number") {
             const item = pending[msg.id];
-            const err = msg.error ? (item?.rawError ? integrationErrorKind(msg.error) : errorKind(msg.error)) : "";
+            const err = msg.error
+                ? (item?.errorScope === "integration" ? integrationErrorKind(msg.error)
+                    : item?.errorScope === "source" ? sourceErrorKind(msg.error)
+                    : errorKind(msg.error))
+                : "";
             finish(msg.id, err ? reply(null, err) : reply(msg.result));
         }
     }

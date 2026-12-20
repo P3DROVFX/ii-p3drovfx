@@ -14,7 +14,7 @@ Column {
     property var exclude: []
     property var added: ({})
     readonly property var items: query.items.filter(t => t.videoId && !exclude.includes(t.videoId)).slice(0, MusicStyle.playlistSuggestions)
-    spacing: MusicStyle.rowGap
+    spacing: MusicStyle.listRowGap
     topPadding: MusicStyle.sectionTop
     visible: items.length > 0
     MusicQuery {

@@ -7,6 +7,7 @@ from ytmusicapi.exceptions import YTMusicServerError
 from ytmusicapi.parsers._utils import parse_duration
 
 from account import Failure
+from music_web import pick_thumbnail
 
 SECTIONS = {
     "songs": "FEmusic_liked_videos",
@@ -37,8 +38,10 @@ def tile(item, section):
     )
     command = item.get("onSelectCommand", {})
     header = item.get("header", {}).get("tileHeaderRenderer", {})
-    images = header.get("thumbnail", {}).get("thumbnails") or [{}]
-    result = {"title": name, "thumbnail": images[-1].get("url")}
+    result = {
+        "title": name,
+        "thumbnail": pick_thumbnail(header.get("thumbnail")),
+    }
     lines = meta.get("lines", [])
     parts = list(find(lines[:1], "simpleText"))
     watch = command.get("watchEndpoint", {})

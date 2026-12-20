@@ -1,6 +1,9 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import Quickshell.Widgets
+import QtQuick.Effects
+import qs.modules.common.functions
 import qs.services
 import qs.music
 
@@ -15,30 +18,155 @@ Rectangle {
     readonly property bool panelOverlay: !wide
     property bool overlayOpen: false
     property int shapeIndex: 0
-    onCurChanged: if (open) MusicStore.loadSongSaved(cur?.videoId || "")
-    onOpenChanged: if (open) MusicStore.loadSongSaved(cur?.videoId || "")
+    onCurChanged: if (open && !isSourceTrack && sameSource) MusicStore.loadSongSaved(cur?.videoId || "")
     readonly property var cur: MusicPlayer.current
-    readonly property var nextTrack: MusicPlayer.currentIndex + 1 < MusicPlayer.queue.count ? MusicPlayer.queue.get(MusicPlayer.currentIndex + 1) : null
-
-    color: MusicStyle.colBackground
-    visible: open || slide.running
-    opacity: open ? 1 : 0
-    focus: open
-    transform: Translate {
-        y: root.open ? 0 : root.height / 4
-        Behavior on y {
-            enabled: MusicStyle.animate
-            NumberAnimation {
-                id: slide
-                duration: MusicStyle.motion.duration
-                easing.type: MusicStyle.motion.type
-                easing.bezierCurve: MusicStyle.motion.bezierCurve
-            }
-        }
+    // Design picked in Preferences: classic, or cover (the cover fills the page).
+    readonly property bool coverStyle: MusicStore.npStyle === "cover"
+    // Height of the app header above us: the cover backdrop continues behind it (shell).
+    property real headerInset: 0
+    // The cover palette, owned by the shell (it also themes the app); required.
+    property NowPlayingPalette npPal: null
+    readonly property NowPlayingPalette coverPalette: npPal
+    readonly property var panelScheme: coverStyle ? root.npPal.scheme : null
+    // Always identify the playing track's source by its ID, even if the user switched sources.
+    readonly property string playingId: cur?.videoId || ""
+    readonly property string playingSourceKind: MusicSources.sourceKindOf(playingId)
+    readonly property bool isLocalTrack: playingSourceKind === "local"
+    readonly property bool isServerTrack: playingSourceKind !== "online" && playingSourceKind !== "local"
+    readonly property bool isSourceTrack: isLocalTrack || isServerTrack
+    readonly property bool sameSource: playingId.length > 0 && playingSourceKind === MusicSources.current
+    readonly property bool isTranscoded: {
+        if (!root.isServerTrack) return false;
+        if (root.cur?.transcoded === true) return true;
+        const q = String(MusicSources.settings?.quality || "original");
+        return q !== "original" && q !== "";
     }
-    Behavior on opacity {
-        enabled: MusicStyle.animate
-        NumberAnimation { duration: MusicStyle.motionFast.duration }
+    readonly property string techBadgeText: {
+        if (!root.isSourceTrack) return "";
+        if (root.isTranscoded) {
+            const q = String(MusicSources.settings?.quality || "").trim();
+            const rawBr = String(root.cur?.transcodedBitrate || (q !== "original" ? q : "")).trim();
+            const br = rawBr.replace(/\s*kbps$/i, "");
+            return br && Number(br) > 0 ? Translation.tr("Converted · %1 kbps").arg(br) : Translation.tr("Converted");
+        }
+        const fmt = String(root.cur?.format || "").trim();
+        const parts = [];
+        let existingLower = "";
+        if (fmt.length > 0) {
+            for (const p of fmt.split("·")) {
+                const trimmed = p.trim();
+                if (!trimmed) continue;
+                parts.push(trimmed === trimmed.toLowerCase() && /^[a-z0-9]+$/i.test(trimmed) ? trimmed.toUpperCase() : trimmed);
+            }
+            existingLower = parts.join(" · ").toLowerCase();
+        }
+        const bits = Number(root.cur?.bitDepth || 0);
+        if (bits > 0 && !new RegExp(`\\b${bits}\\s*-?\\s*bit`, "i").test(existingLower)) {
+            parts.push(Translation.tr("%1 bits").arg(bits));
+        }
+        const sr = Number(root.cur?.sampleRate || 0);
+        const br = Number(root.cur?.bitrate || 0);
+        if (sr > 0 && !/\b\d+(?:\.\d+)?\s*k?hz\b/i.test(existingLower)) {
+            const khz = sr >= 1000 ? (sr / 1000) : sr;
+            parts.push(`${Number.isInteger(khz) ? khz : khz.toFixed(1)} kHz`);
+        } else if (br > 0 && !/\b\d+\s*kbps\b/i.test(existingLower)) {
+            parts.push(`${br} kbps`);
+        }
+        return parts.join(" · ");
+    }
+    // Latched in handlers, as a plain object (see refreshNext).
+    property var nextTrack: null
+    function refreshNext(): void {
+        const i = MusicPlayer.currentIndex + 1;
+        if (i >= MusicPlayer.queue.count) {
+            root.nextTrack = null;
+            return;
+        }
+        // A plain copy: reading unknown roles on the model object loops the readers.
+        const row = MusicPlayer.queue.get(i);
+        root.nextTrack = {
+            videoId: row.videoId, title: row.title, coverUrl: row.coverUrl,
+            artistNames: row.artistNames, artistIds: row.artistIds, artistsText: row.artistsText
+        };
+    }
+    Connections {
+        target: MusicPlayer
+        function onCurrentIndexChanged() { Qt.callLater(root.refreshNext); }
+    }
+    Connections {
+        target: MusicPlayer.queue
+        function onCountChanged() { Qt.callLater(root.refreshNext); }
+        function onRowsMoved() { Qt.callLater(root.refreshNext); }
+        function onDataChanged() { Qt.callLater(root.refreshNext); }
+    }
+
+    // Container transform: one `progress` (0 closed → 1 open) grows the surface out of the
+    // player bar (position, size and corners) and then brings the content in with a fade
+    // and a short rise. Opening uses the emphasized-decelerate curve, closing the
+    // accelerate one; the first open animates too (the Loader creates us already open).
+    property real progress: 0
+    // Rect of the player bar in our coordinates, asked for when an animation starts.
+    property var originProvider: null
+    property rect originRect: Qt.rect(0, height - MusicStyle.playerBarHeight, width, MusicStyle.playerBarHeight)
+    readonly property real contentProgress: Math.max(0, Math.min(1, (progress - MusicStyle.npContentDelay) / (1 - MusicStyle.npContentDelay)))
+    function animateTo(target: real): void {
+        if (root.originProvider) {
+            const r = root.originProvider(root);
+            if (r && r.width > 0) root.originRect = r;
+        }
+        progressAnim.stop();
+        if (!MusicStyle.animate) {
+            root.progress = target;
+            return;
+        }
+        const motion = target > root.progress ? MusicStyle.motionEnter : MusicStyle.motionExit;
+        progressAnim.to = target;
+        progressAnim.duration = motion.duration;
+        progressAnim.easing.type = motion.type;
+        progressAnim.easing.bezierCurve = motion.bezierCurve;
+        progressAnim.start();
+    }
+    onOpenChanged: {
+        animateTo(open ? 1 : 0);
+        if (open && !isSourceTrack && sameSource) MusicStore.loadSongSaved(cur?.videoId || "");
+    }
+    Component.onCompleted: {
+        root.refreshNext();
+        if (open) Qt.callLater(root.animateTo, 1);
+    }
+    NumberAnimation {
+        id: progressAnim
+        target: root
+        property: "progress"
+    }
+
+    color: "transparent"
+    visible: progress > 0
+    focus: open
+
+    Rectangle {
+        id: surface
+        readonly property real p: root.progress
+        x: root.originRect.x * (1 - p)
+        y: root.originRect.y * (1 - p)
+        width: root.originRect.width + (root.width - root.originRect.width) * p
+        height: root.originRect.height + (root.height - root.originRect.height) * p
+        radius: (root.originRect.height / 2) * (1 - p)
+        readonly property color base: root.coverStyle ? root.npPal.surface : MusicStyle.colBackground
+        color: p < 1 ? ColorUtils.mix(base, MusicStyle.colFloatingSurface, p) : base
+    }
+
+    // Cover design: the scheme made from the cover, and the cover itself filling the page
+    // behind everything, fading into that scheme from the middle down (Tocando agora — capa).
+    NowPlayingBackdrop {
+        id: backdrop
+        anchors.fill: parent
+        visible: root.coverStyle && opacity > 0
+        opacity: root.contentProgress
+        coverUrl: root.coverStyle ? (root.cur?.coverUrl || "") : ""
+        surface: root.npPal.surface
+        pageHeight: height + root.headerInset
+        offsetY: root.headerInset
     }
     // Swallow pointer events for the page underneath.
     MouseArea {
@@ -75,6 +203,8 @@ Rectangle {
         anchors.fill: parent
         anchors.margins: MusicStyle.windowPadding
         spacing: MusicStyle.npColumnGap
+        opacity: root.contentProgress
+        transform: Translate { y: (1 - root.contentProgress) * MusicStyle.npContentRise }
 
         Item {
             id: stage
@@ -83,8 +213,19 @@ Rectangle {
             readonly property int artSize: root.single ? MusicStyle.npArtNarrow
                 : Math.round(Math.max(MusicStyle.npArtNarrow, Math.min(MusicStyle.npArtWidth, stage.width * 0.4)))
 
+        // Cover design: its own stage over the backdrop.
+        Loader {
+            anchors.fill: parent
+            active: root.coverStyle
+            sourceComponent: NowPlayingCoverStage {
+                np: root
+                pal: root.npPal
+            }
+        }
+
         // Centred block: with the panel closed the controls keep a readable width.
         GridLayout {
+            visible: !root.coverStyle
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             anchors.horizontalCenter: parent.horizontalCenter
@@ -98,6 +239,7 @@ Rectangle {
                 Layout.alignment: Qt.AlignCenter
                 Layout.preferredWidth: stage.artSize
                 Layout.fillWidth: false
+                Layout.fillHeight: false
                 spacing: MusicStyle.gapLarge
                 MusicCover {
                     id: art
@@ -115,6 +257,7 @@ Rectangle {
                 }
                 MusicSegmented {
                     Layout.alignment: Qt.AlignHCenter
+                    visible: !root.isSourceTrack && MusicSources.online
                     items: [
                         { id: "audio", label: Translation.tr("Music"), symbol: "music_note" },
                         { id: "video", label: MusicPlayer.videoState === "loading" ? Translation.tr("Loading video") : Translation.tr("Video"), symbol: "smart_display" }
@@ -130,7 +273,11 @@ Rectangle {
                     implicitWidth: nextRow.implicitWidth + MusicStyle.npNextPadLeft + MusicStyle.npNextPadRight
                     radius: height / 2
                     color: MusicStyle.colLayer1
-                    TapHandler { onTapped: root.showTab("queue") }
+                    MouseArea {
+                        anchors.fill: parent
+                        acceptedButtons: Qt.LeftButton
+                        onClicked: root.showTab("queue")
+                    }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     RowLayout {
                         id: nextRow
@@ -148,55 +295,118 @@ Rectangle {
                             color: MusicStyle.colSubtext
                             font.pixelSize: MusicStyle.textBodySize
                         }
-                        MusicText {
+                        MusicArtistLinks {
                             Layout.fillWidth: true
-                            text: [root.nextTrack?.title || ""].concat(root.nextTrack?.artistsText ? [root.nextTrack.artistsText] : []).join(" · ")
-                            elide: Text.ElideRight
+                            artists: MusicNav.artistsOf(root.nextTrack)
+                            prefixText: root.nextTrack?.title ? root.nextTrack.title + " · " : ""
+                            fallbackText: root.nextTrack?.title || ""
                             color: MusicStyle.colOnSurface
-                            font.pixelSize: MusicStyle.textBodySize
-                            font.weight: MusicStyle.textCardTitleWeight
+                            hoverColor: MusicStyle.colPrimary
+                            pixelSize: MusicStyle.textBodySize
+                            weight: MusicStyle.textCardTitleWeight
+                            lineHeightMode: Text.FixedHeight
+                            lineHeight: MusicStyle.textBodyLineHeight
                         }
                     }
                 }
             }
 
-            // 2 · Metadata and controls
+            // 2 · Metadata and controls. fillHeight off: a nested layout fills by default and
+            // would spread the caption, title and artists over the whole height.
             ColumnLayout {
                 Layout.fillWidth: true
+                Layout.fillHeight: false
                 Layout.alignment: Qt.AlignVCenter
-                spacing: MusicStyle.gap
-                MusicText {
-                    visible: text.length > 0
-                    text: root.cur?.album || ""
-                    elide: Text.ElideRight
+                spacing: MusicStyle.gapSmall
+                Flow {
                     Layout.fillWidth: true
-                    color: MusicStyle.colSubtext
-                    font.pixelSize: MusicStyle.heroCaptionSize
-                    font.weight: MusicStyle.textCaptionWeight
-                    font.letterSpacing: MusicStyle.heroCaptionTracking
-                    font.capitalization: Font.AllUppercase
+                    visible: npAlbumText.visible || techBadge.visible
+                    spacing: MusicStyle.gapSmall
+                    MusicText {
+                        id: npAlbumText
+                        visible: text.length > 0
+                        text: root.cur?.album || ""
+                        elide: Text.ElideRight
+                        width: Math.min(implicitWidth, parent.width)
+                        color: root.sameSource && npAlbumMouse.containsMouse ? MusicStyle.colPrimary : MusicStyle.colSubtext
+                        font.pixelSize: MusicStyle.heroCaptionSize
+                        font.weight: MusicStyle.textCaptionWeight
+                        font.letterSpacing: MusicStyle.heroCaptionTracking
+                        font.capitalization: Font.AllUppercase
+                        font.underline: root.sameSource && npAlbumMouse.containsMouse
+                        MouseArea {
+                            id: npAlbumMouse
+                            width: Math.min(parent.width, npAlbumText.implicitWidth)
+                            height: parent.height
+                            enabled: root.sameSource && npAlbumText.text.length > 0
+                            acceptedButtons: Qt.LeftButton
+                            hoverEnabled: true
+                            preventStealing: true
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: MusicNav.openAlbum(root.cur?.album || "", root.cur?.albumId || "")
+                        }
+                    }
+                    // Technical detail badge (Local & Server only, per Seletor rules).
+                    Rectangle {
+                        id: techBadge
+                        visible: root.isSourceTrack && root.techBadgeText.length > 0
+                        implicitHeight: MusicStyle.badgeHeight
+                        implicitWidth: techBadgeLabel.implicitWidth + MusicStyle.badgePadX * 2
+                        radius: MusicStyle.pill(implicitHeight)
+                        color: root.isTranscoded ? MusicStyle.colTertiaryContainer : MusicStyle.colSecondaryContainer
+                        MusicText {
+                            id: techBadgeLabel
+                            anchors.centerIn: parent
+                            text: root.techBadgeText
+                            font.family: MusicStyle.fontMain
+                            font.pixelSize: MusicStyle.badgeTextSize
+                            font.weight: Font.Bold
+                            color: root.isTranscoded ? MusicStyle.colOnTertiaryContainer : MusicStyle.colOnSecondaryContainer
+                        }
+                    }
                 }
+                // Title fit: the largest size at which the title wraps on whole words into at
+                // most npTitleLines lines. A hidden probe runs Qt's Fit in that box (Fit
+                // measures the variable axes, TextMetrics does not); the visible title takes the
+                // probe's size and keeps its natural height, so short titles stay one big line.
                 MusicText {
+                    id: npTitle
+                    readonly property int maxSize: root.wide ? MusicStyle.npTitleWide : MusicStyle.npTitleCompact
                     Layout.fillWidth: true
                     text: root.cur?.title || Translation.tr("Nothing playing")
                     textFormat: Text.PlainText
                     wrapMode: Text.WordWrap
-                    maximumLineCount: 2
+                    maximumLineCount: MusicStyle.npTitleLines
                     elide: Text.ElideRight
-                    fontSizeMode: Text.HorizontalFit
-                    minimumPixelSize: Math.round(font.pixelSize * MusicStyle.heroMinFit)
                     axes: MusicStyle.axesNowPlaying
                     color: MusicStyle.colPrimary
-                    font.pixelSize: root.wide ? MusicStyle.npTitleWide : MusicStyle.npTitleCompact
+                    font.pixelSize: titleFit.fontInfo.pixelSize > 0 ? titleFit.fontInfo.pixelSize : maxSize
                     lineHeightMode: Text.ProportionalHeight
                     lineHeight: MusicStyle.npTitleLineRatio
+
+                    MusicText {
+                        id: titleFit
+                        visible: false
+                        width: npTitle.width
+                        height: Math.ceil(npTitle.maxSize * MusicStyle.npTitleLineRatio * MusicStyle.npTitleLines)
+                        text: npTitle.text
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WordWrap
+                        fontSizeMode: Text.Fit
+                        minimumPixelSize: Math.round(npTitle.maxSize * MusicStyle.npTitleMinFit)
+                        axes: MusicStyle.axesNowPlaying
+                        font.pixelSize: npTitle.maxSize
+                        lineHeightMode: Text.ProportionalHeight
+                        lineHeight: MusicStyle.npTitleLineRatio
+                    }
                 }
                 Flow {
                     Layout.fillWidth: true
                     spacing: MusicStyle.gap
                     Repeater {
-                        model: ((root.cur?.artists || []).some(n => n) ? root.cur.artists.filter(n => n) : [MusicStore.subtitle(root.cur)].filter(x => x)).map((n, i) => ({ name: n, id: (root.cur?.artistIds || [])[i] || "" }))
+                        model: MusicNav.artistsOf(root.cur)
                         MusicText {
+                            id: npArtistText
                             required property var modelData
                             text: modelData.name
                             color: MusicStyle.colPrimary
@@ -204,18 +414,16 @@ Rectangle {
                             font.weight: MusicStyle.textSectionWeight
                             font.letterSpacing: MusicStyle.npArtistsTracking
                             font.capitalization: Font.AllUppercase
-                            font.underline: artistHover.hovered && !!modelData.id
-                            HoverHandler {
-                                id: artistHover
-                                enabled: !!parent.modelData.id
-                                cursorShape: Qt.PointingHandCursor
-                            }
-                            TapHandler {
-                                enabled: !!parent.modelData.id
-                                onTapped: {
-                                    MusicStore.nowPlayingOpen = false;
-                                    MusicNav.go("artist", { id: parent.modelData.id, title: parent.modelData.name });
-                                }
+                            font.underline: root.sameSource && artistMouse.containsMouse
+                            MouseArea {
+                                id: artistMouse
+                                anchors.fill: parent
+                                enabled: root.sameSource
+                                acceptedButtons: Qt.LeftButton
+                                hoverEnabled: true
+                                preventStealing: true
+                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                onClicked: MusicNav.openArtist(npArtistText.modelData.name, npArtistText.modelData.id)
                             }
                         }
                     }
@@ -237,12 +445,27 @@ Rectangle {
                             size: MusicStyle.iconMedium
                             color: MusicStyle.colOnErrorContainer
                         }
-                        MusicText {
+                        ColumnLayout {
                             Layout.fillWidth: true
-                            text: Translation.tr("Could not play %1").arg(root.cur?.title || "")
-                            wrapMode: Text.Wrap
-                            color: MusicStyle.colOnErrorContainer
-                            font.pixelSize: MusicStyle.textBodySize
+                            Layout.fillHeight: false
+                            spacing: MusicStyle.listTitleGap
+                            MusicText {
+                                Layout.fillWidth: true
+                                text: Translation.tr("Could not play %1").arg(root.cur?.title || "")
+                                wrapMode: Text.Wrap
+                                color: MusicStyle.colOnErrorContainer
+                                font.pixelSize: MusicStyle.textBodySize
+                                font.weight: Font.DemiBold
+                            }
+                            MusicText {
+                                Layout.fillWidth: true
+                                visible: text.length > 0
+                                text: MusicPlayer.errorReason
+                                wrapMode: Text.Wrap
+                                color: MusicStyle.colOnErrorContainer
+                                opacity: 0.85
+                                font.pixelSize: MusicStyle.textSmallSize
+                            }
                         }
                         MusicButton {
                             kind: "tonal"
@@ -256,16 +479,21 @@ Rectangle {
                         }
                     }
                 }
+                // Transport: a press takes width from the neighbour (play ↔ next, previous ↔
+                // seek); the corners stay put. Only `next`/`previous` animate their width, the
+                // filling sibling follows, so each pair moves once.
                 RowLayout {
                     Layout.fillWidth: true
                     Layout.topMargin: MusicStyle.npControlsTop
-                    spacing: MusicStyle.gap
+                    spacing: MusicStyle.npTransportGap
                     MusicButton {
+                        id: npPlay
                         Layout.fillWidth: true
                         stretch: true
                         kind: "filled"
                         size: MusicStyle.npControl
                         iconSize: MusicStyle.npPlayIcon
+                        buttonRadiusPressed: buttonRadius
                         symbol: MusicPlayer.isPlaying ? "pause" : "play_arrow"
                         label: (MusicPlayer.isPlaying ? Translation.tr("Pause") : Translation.tr("Play")).toLocaleUpperCase()
                         busy: MusicPlayer.isLoading
@@ -273,11 +501,22 @@ Rectangle {
                         onClicked: MusicPlayer.togglePlay()
                     }
                     MusicIconButton {
+                        id: npNext
+                        Layout.preferredWidth: MusicStyle.npControl + (npNext.down ? MusicStyle.npPressGrow : npPlay.down ? -MusicStyle.npPressGrow : 0)
+                        Behavior on Layout.preferredWidth {
+                            enabled: MusicStyle.animate
+                            NumberAnimation {
+                                duration: MusicStyle.motionSmall.duration
+                                easing.type: MusicStyle.motionSmall.type
+                                easing.bezierCurve: MusicStyle.motionSmall.bezierCurve
+                            }
+                        }
                         symbol: "skip_next"
                         label: Translation.tr("Next")
                         kind: "tonal"
                         size: MusicStyle.npControl
                         iconPx: MusicStyle.npPlayIcon
+                        buttonRadiusPressed: buttonRadius
                         isEnabled: MusicPlayer.canNext
                         onClicked: MusicPlayer.next()
                     }
@@ -286,11 +525,22 @@ Rectangle {
                     Layout.fillWidth: true
                     spacing: MusicStyle.gap
                     MusicIconButton {
+                        id: npPrev
+                        Layout.preferredWidth: MusicStyle.npControl + (npPrev.down ? MusicStyle.npPressGrow : 0)
+                        Behavior on Layout.preferredWidth {
+                            enabled: MusicStyle.animate
+                            NumberAnimation {
+                                duration: MusicStyle.motionSmall.duration
+                                easing.type: MusicStyle.motionSmall.type
+                                easing.bezierCurve: MusicStyle.motionSmall.bezierCurve
+                            }
+                        }
                         symbol: "skip_previous"
                         label: Translation.tr("Previous")
                         kind: "tonal"
                         size: MusicStyle.npControl
                         iconPx: MusicStyle.npPlayIcon
+                        buttonRadiusPressed: buttonRadius
                         isEnabled: MusicPlayer.canPrevious
                         onClicked: MusicPlayer.previous()
                     }
@@ -332,6 +582,7 @@ Rectangle {
                     MusicLikeButton {
                         id: likeAction
                         item: root.cur
+                        visible: !!root.playingId && root.sameSource && (root.isSourceTrack || MusicStore.caps.like)
                         size: MusicStyle.npToolbarButton
                         iconPx: MusicStyle.npActionIcon
                     }
@@ -339,7 +590,7 @@ Rectangle {
                     MusicIconButton {
                         id: saveAction
                         readonly property string st: MusicStore.songSavedState(root.cur?.videoId)
-                        visible: MusicStore.caps.saveSong && MusicStore.signedIn && !!root.cur?.videoId
+                        visible: !root.isSourceTrack && root.sameSource && MusicStore.caps.saveSong && MusicStore.signedIn && !!root.cur?.videoId
                         symbol: st === "yes" ? "library_add_check" : "library_add"
                         label: st === "yes" ? Translation.tr("Saved in library") : Translation.tr("Save to library")
                         kind: st === "yes" ? "tonal" : "text-neutral"
@@ -352,7 +603,7 @@ Rectangle {
                     Item { Layout.fillWidth: true; visible: saveAction.visible }
                     MusicIconButton {
                         id: playlistAction
-                        visible: MusicStore.signedIn
+                        visible: !!root.playingId && root.sameSource && (root.isSourceTrack || MusicStore.signedIn) && root.cur?.type !== "episode" && !root.cur?.isEpisode
                         symbol: "playlist_add"
                         label: Translation.tr("Add to playlist")
                         size: MusicStyle.npToolbarButton
@@ -362,6 +613,8 @@ Rectangle {
                     }
                     Item { Layout.fillWidth: true; visible: playlistAction.visible }
                     MusicIconButton {
+                        id: radioAction
+                        visible: !!root.playingId && !root.isLocalTrack && (root.isServerTrack || MusicSources.online)
                         symbol: "sensors"
                         label: Translation.tr("Start radio")
                         size: MusicStyle.npToolbarButton
@@ -372,7 +625,7 @@ Rectangle {
                             MusicStore.startRadio(root.cur);
                         }
                     }
-                    Item { Layout.fillWidth: true }
+                    Item { Layout.fillWidth: true; visible: radioAction.visible }
                     // Click mutes; the wheel sets the volume.
                     MusicIconButton {
                         symbol: MusicPlayer.muted || MusicPlayer.volume <= 0.001 ? "volume_off" : MusicPlayer.volume < 0.5 ? "volume_down" : "volume_up"
@@ -455,8 +708,49 @@ Rectangle {
     Component {
         id: panel
         Rectangle {
+            id: panelRect
             radius: MusicStyle.bannerRadius
-            color: root.panelOverlay ? MusicStyle.colFloatingSurface : MusicStyle.colLayer1
+            color: root.coverStyle ? "transparent"
+                : root.panelOverlay ? MusicStyle.colFloatingSurface : MusicStyle.colLayer1
+
+            // Cover style: frosted glass. The backdrop again, at this spot of the page,
+            // blurred under the tint. Padded by the blur radius so its edges never darken.
+            readonly property point pageAt: {
+                // Re-map when the panel moves: layout, resize, the open rise.
+                panelRect.parent?.x; panelRect.parent?.y; panelRect.width; panelRect.height;
+                root.contentProgress; root.width; root.height;
+                return panelRect.mapToItem(backdrop, 0, 0);
+            }
+            ClippingRectangle {
+                anchors.fill: parent
+                visible: root.coverStyle
+                radius: panelRect.radius
+                color: "transparent"
+                NowPlayingBackdrop {
+                    readonly property real pad: MusicStyle.npPanelBlur
+                    x: -pad
+                    y: -pad
+                    width: panelRect.width + pad * 2
+                    height: panelRect.height + pad * 2
+                    coverUrl: backdrop.coverUrl
+                    surface: root.npPal.surface
+                    pageWidth: backdrop.width
+                    pageHeight: backdrop.pageHeight
+                    offsetX: panelRect.pageAt.x - pad
+                    offsetY: panelRect.pageAt.y + backdrop.offsetY - pad
+                    layer.enabled: visible
+                    layer.effect: MultiEffect {
+                        autoPaddingEnabled: false
+                        blurEnabled: true
+                        blur: 1
+                        blurMax: MusicStyle.npPanelBlur
+                    }
+                }
+                Rectangle {
+                    anchors.fill: parent
+                    color: root.npPal.panelTint
+                }
+            }
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: MusicStyle.npPanelPad
@@ -465,6 +759,7 @@ Rectangle {
                     Layout.fillWidth: true
                     MusicChipRow {
                         Layout.fillWidth: true
+                        scheme: root.panelScheme
                         items: [
                             { id: "queue", label: Translation.tr("Queue") },
                             { id: "lyrics", label: Translation.tr("Lyrics") },
@@ -477,6 +772,7 @@ Rectangle {
                         symbol: root.panelOverlay ? "close" : "right_panel_close"
                         label: root.panelOverlay ? Translation.tr("Close") : Translation.tr("Hide panel")
                         size: MusicStyle.iconButtonSmall
+                        customIconColor: root.coverStyle ? root.npPal.fg : "transparent"
                         onClicked: {
                             if (root.panelOverlay) root.overlayOpen = false;
                             else MusicStore.nowPlayingTab = "";
@@ -492,7 +788,7 @@ Rectangle {
             }
         }
     }
-    Component { id: queueTab; NowPlayingQueue {} }
-    Component { id: lyricsTab; NowPlayingLyrics {} }
-    Component { id: relatedTab; NowPlayingRelated {} }
+    Component { id: queueTab; NowPlayingQueue { scheme: root.panelScheme } }
+    Component { id: lyricsTab; NowPlayingLyrics { scheme: root.panelScheme } }
+    Component { id: relatedTab; NowPlayingRelated { scheme: root.panelScheme } }
 }

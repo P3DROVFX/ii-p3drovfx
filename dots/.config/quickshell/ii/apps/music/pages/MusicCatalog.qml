@@ -45,7 +45,7 @@ ListView {
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     spacing: shelves ? MusicStyle.gapLarge : MusicStyle.rowGap
-    bottomMargin: MusicStore.homeStyle === "dock" ? MusicStyle.contentBottomDock : MusicPlayer.hasTrack ? MusicStyle.contentBottomRail : MusicStyle.contentBottomNoPlayer
+    bottomMargin: MusicStore.homeStyle === "dock" ? MusicStore.dockReserve : MusicPlayer.hasTrack ? MusicStyle.contentBottomRail : MusicStyle.contentBottomNoPlayer
     reuseItems: true
     cacheBuffer: height / 2
     ScrollBar.vertical: ScrollBar {}

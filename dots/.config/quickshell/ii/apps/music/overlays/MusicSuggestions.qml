@@ -44,6 +44,11 @@ Item {
         onTriggered: {
             const id = ++root.serial;
             const asked = root.term;
+            if (!MusicSources.online) {
+                root.textHits = [];
+                root.directHits = MusicSources.searchLocal(asked, MusicStyle.searchDirectMax);
+                return;
+            }
             MusicStore.backend.call({ op: "suggestions", query: asked }, result => {
                 if (id !== root.serial || asked !== root.term) return;
                 root.textHits = result.ok ? (result.data || []).filter(x => typeof x === "string").slice(0, MusicStyle.searchSuggestionsMax) : [];
@@ -132,7 +137,11 @@ Item {
                         id: hover
                         cursorShape: Qt.PointingHandCursor
                     }
-                    TapHandler { onTapped: root.activate(row.modelData) }
+                    MouseArea {
+                        anchors.fill: parent
+                        acceptedButtons: Qt.LeftButton
+                        onClicked: root.activate(row.modelData)
+                    }
                     RowLayout {
                         anchors.fill: parent
                         anchors.leftMargin: MusicStyle.gapLarge
@@ -162,13 +171,19 @@ Item {
                                 font.pixelSize: MusicStyle.textLabelSize
                                 font.weight: row.isItem ? MusicStyle.textLabelWeight : Font.Normal
                             }
-                            MusicText {
+                            MusicArtistLinks {
                                 Layout.fillWidth: true
-                                visible: row.isItem
-                                text: row.isItem ? [Translation.tr("Song")].concat(row.modelData.item.artists || []).join(" · ") : ""
-                                elide: Text.ElideRight
+                                visible: row.isItem && (hasLinks || fallbackText.length > 0)
+                                artists: row.isItem ? MusicNav.artistsOf(row.modelData.item) : []
+                                prefixText: Translation.tr("Song") + " · "
+                                fallbackText: row.isItem ? Translation.tr("Song") : ""
                                 color: MusicStyle.colSubtext
-                                font.pixelSize: MusicStyle.textSmallSize
+                                hoverColor: MusicStyle.colPrimary
+                                pixelSize: MusicStyle.textSmallSize
+                                weight: MusicStyle.textSmallWeight
+                                lineHeightMode: Text.FixedHeight
+                                lineHeight: MusicStyle.textSmallLineHeight
+                                onNavigated: root.dismissed = true
                             }
                         }
                         MusicIconButton {

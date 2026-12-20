@@ -4,6 +4,8 @@ import qs.music
 
 RippleButton {
     id: root
+    // Optional colour scheme (MusicStyle names); the cover Now Playing passes its palette.
+    property var scheme: null
 
     property string label: ""
     property string symbol: ""
@@ -14,7 +16,7 @@ RippleButton {
     readonly property string effectiveSymbol: root.selected
         ? (root.symbol.length > 0 ? root.symbol : "check")
         : root.symbol
-    readonly property color colContent: root.selected ? MusicStyle.colOnSecondaryContainer : MusicStyle.colOnSurface
+    readonly property color colContent: root.selected ? MusicStyle.sc(root.scheme, "colOnSecondaryContainer") : MusicStyle.sc(root.scheme, "colOnSurface")
 
     padding: 0
     leftPadding: 0
@@ -35,10 +37,10 @@ RippleButton {
     enabled: root.isEnabled
     opacity: root.isEnabled ? 1 : MusicStyle.disabledOpacity
 
-    colBackground: root.selected ? MusicStyle.colSecondaryContainer : MusicStyle.colLayer2HoverTransparent
-    colBackgroundHover: root.selected ? MusicStyle.colSecondaryContainerHover : MusicStyle.colLayer2Hover
-    colBackgroundActive: root.selected ? MusicStyle.colSecondaryContainerActive : MusicStyle.colLayer2Active
-    colRipple: root.selected ? MusicStyle.colSecondaryContainerActive : MusicStyle.colLayer2Active
+    colBackground: root.selected ? MusicStyle.sc(root.scheme, "colSecondaryContainer") : MusicStyle.sc(root.scheme, "colLayer2HoverTransparent")
+    colBackgroundHover: root.selected ? MusicStyle.sc(root.scheme, "colSecondaryContainerHover") : MusicStyle.sc(root.scheme, "colLayer2Hover")
+    colBackgroundActive: root.selected ? MusicStyle.sc(root.scheme, "colSecondaryContainerActive") : MusicStyle.sc(root.scheme, "colLayer2Active")
+    colRipple: root.selected ? MusicStyle.sc(root.scheme, "colSecondaryContainerActive") : MusicStyle.sc(root.scheme, "colLayer2Active")
 
     Accessible.role: root.exclusiveRole ? Accessible.RadioButton : Accessible.CheckBox
     Accessible.name: root.label
@@ -48,7 +50,7 @@ RippleButton {
     DashedBorder {
         visible: !root.selected
         anchors.fill: parent
-        color: MusicStyle.colOutline
+        color: MusicStyle.sc(root.scheme, "colOutline")
         borderWidth: MusicStyle.dashedBorderWidth
         dashLength: MusicStyle.dashedDashLength
         gapLength: MusicStyle.dashedGapLength

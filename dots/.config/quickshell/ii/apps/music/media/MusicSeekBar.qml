@@ -10,6 +10,12 @@ Item {
     property real durationMs: 0
     property bool playing: false
     property bool flat: false
+    // Colours and a resting handle for surfaces with their own scheme (cover Now Playing).
+    property color indicatorColor: MusicStyle.colPrimary
+    property color trackColor: MusicStyle.colOutline
+    property bool showHandle: false
+    property real handleWidth: MusicStyle.playerHandleWidth
+    property real handleHeight: MusicStyle.playerHandleHeight
     property real strokeWidth: root.flat ? MusicStyle.playerSeekFlatStroke : MusicStyle.playerSeekStroke
     property real wavelength: MusicStyle.playerSeekWavelength
     property real amplitude: root.flat ? 0 : MusicStyle.playerSeekAmplitude
@@ -76,19 +82,19 @@ Item {
         strokeWidth: root.strokeWidth
         wavelength: root.wavelength
         amplitude: root.amplitude
-        indicatorColor: MusicStyle.colPrimary
-        trackColor: MusicStyle.colOutline
+        indicatorColor: root.indicatorColor
+        trackColor: root.trackColor
     }
 
     // Alça vertical durante scrubbing no modo ondulado (4x20 pill p)
     Rectangle {
-        visible: root.hasDuration && !root.flat && (root.scrubbing || seekArea.containsMouse)
+        visible: root.hasDuration && !root.flat && (root.showHandle || root.scrubbing || seekArea.containsMouse)
         x: Math.max(0, Math.min(root.width - width, root.width * root.ratio - width / 2))
         anchors.verticalCenter: parent.verticalCenter
-        width: MusicStyle.playerHandleWidth
-        height: Math.min(root.height, MusicStyle.playerHandleHeight)
+        width: root.handleWidth
+        height: Math.min(root.height, root.handleHeight)
         radius: MusicStyle.pill(width)
-        color: MusicStyle.colPrimary
+        color: root.indicatorColor
     }
 
     // Modo plano (MusicPlayerBarCompact, 3 px pill)

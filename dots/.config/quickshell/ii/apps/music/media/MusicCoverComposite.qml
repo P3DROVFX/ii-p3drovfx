@@ -9,7 +9,7 @@ ClippingRectangle {
     property var urls: []
     property string url: ""      // the playlist's own cover wins
     property real size: MusicStyle.heroSideCoverPlaylist
-    readonly property var picks: urls.filter(u => !!u).slice(0, 4)
+    readonly property var picks: (Array.isArray(root.urls) ? root.urls : []).filter(u => !!u).slice(0, 4)
     implicitWidth: size
     implicitHeight: size
     radius: MusicStyle.cardCoverRadius

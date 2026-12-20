@@ -17,39 +17,60 @@ def video_id(request):
     return value
 
 
-def track(item):
-    album = item.get("album") or {}
+def track(
+    item,
+    album_name=None,
+    album_id=None,
+    fallback_thumbnail=None,
+    fallback_artists=None,
+):
+    album = item.get("album")
     if isinstance(album, str):
         album = {"name": album}
-    return {
+    elif not isinstance(album, dict):
+        album = {}
+    artist_names, artist_ids = music_web.parse_artists(
+        item.get("artists"), fallback=fallback_artists
+    )
+    if not artist_names and isinstance(item.get("artist"), str) and item["artist"].strip():
+        artist_names = [item["artist"].strip()]
+        artist_ids = [None]
+    raw_thumbs = (
+        item.get("thumbnails")
+        if item.get("thumbnails") is not None
+        else item.get("thumbnail")
+    )
+    result = {
         "type": "video" if item.get("resultType") == "video" else "song",
         "videoId": item["videoId"],
         "title": item.get("title"),
-        "artists": [a["name"] for a in item.get("artists") or []],
-        "artistIds": [a.get("id") for a in item.get("artists") or []],
-        "album": album.get("name"),
-        "albumId": album.get("id"),
+        "artists": artist_names,
+        "artistIds": artist_ids,
+        "album": album.get("name") or album_name,
+        "albumId": album.get("id") or album.get("browseId") or album_id,
         "duration": item.get("duration_seconds")
         or parse_duration(item.get("length") or item.get("duration")),
-        "thumbnail": (item.get("thumbnails") or item.get("thumbnail") or [{}])[-1].get(
-            "url"
-        ),
+        "thumbnail": music_web.pick_thumbnail(raw_thumbs, fallback=fallback_thumbnail),
         "liked": item.get("likeStatus") == "LIKE" if item.get("likeStatus") else None,
     }
+    if item.get("setVideoId"):
+        result["setVideoId"] = item["setVideoId"]
+    return result
 
 
-def tracks(items, limit):
-    return [
-        track(item)
-        for item in items
-        if item and item.get("videoId") and item.get("isAvailable", True)
-    ][:limit]
+def tracks(items, limit=None, **defaults):
+    result = [
+        track(item, **defaults)
+        for item in items or []
+        if item and item.get("videoId") and item.get("isAvailable") is not False
+    ]
+    return result if limit is None else result[:limit]
 
 
 def cards(items, limit):
     result = []
     for item in items or []:
-        if not item or not item.get("isAvailable", True):
+        if not item or item.get("isAvailable") is False:
             continue
         if item.get("videoId"):
             result.append(track(item))
@@ -58,26 +79,42 @@ def cards(items, limit):
             playlist = item.get("playlistId")
             if browse.startswith("VL"):
                 playlist = browse[2:]
-            if playlist and not browse.startswith("MPRE"):
-                kind = "playlist"
-            elif browse.startswith("UC"):
+            if browse.startswith(("UC", "MPLA")):
                 kind = "artist"
+                browse = browse.removeprefix("MPLA")
             elif browse.startswith("MPRE"):
                 kind = "album"
+            elif playlist or browse.startswith(("VL", "VM", "RD")):
+                kind = "playlist"
+                if not playlist:
+                    playlist = browse[2:] if browse.startswith("VL") else browse
             else:
                 continue
-            result.append(
-                {
-                    "type": kind,
-                    "title": item.get("title") or item.get("artist"),
-                    "browseId": browse or None,
-                    "playlistId": playlist,
-                    "thumbnail": (item.get("thumbnails") or [{}])[-1].get("url"),
-                    "artists": [a["name"] for a in item.get("artists") or []],
-                    "description": item.get("description"),
-                    "year": item.get("year"),
-                }
+            artist_names, artist_ids = music_web.parse_artists(
+                item.get("artists"),
+                fallback=item.get("author") if kind == "playlist" else None,
             )
+            raw_thumbs = (
+                item.get("thumbnails")
+                if item.get("thumbnails") is not None
+                else item.get("thumbnail")
+            )
+            card = {
+                "type": kind,
+                "title": item.get("title") or item.get("artist") or item.get("name"),
+                "browseId": browse or None,
+                "playlistId": playlist,
+                "thumbnail": music_web.pick_thumbnail(raw_thumbs),
+                "artists": artist_names,
+                "artistIds": artist_ids,
+                "description": item.get("description"),
+                "year": item.get("year"),
+            }
+            if kind == "artist":
+                for extra in ("radioId", "shuffleId", "subscribers"):
+                    if item.get(extra) is not None:
+                        card[extra] = item[extra]
+            result.append(card)
         if len(result) >= limit:
             break
     return result
@@ -280,23 +317,101 @@ class Catalog:
             return tracks(songs, limit)
         if op in ("album", "playlist", "artist"):
             if op == "playlist":
-                data = api.get_playlist(resource(req, "playlistId"), limit=limit)
-            elif op == "album":
-                data = api.get_album(resource(req, "browseId"))
-            else:
-                data = api.get_artist(resource(req, "browseId"))
+                pid = resource(req, "playlistId")
+                data = api.get_playlist(pid, limit=limit)
+                thumb = music_web.pick_thumbnail(
+                    data.get("thumbnails")
+                    if data.get("thumbnails") is not None
+                    else data.get("thumbnail")
+                )
                 return {
-                    "title": data.get("name"),
-                    "sections": [
-                        {"type": key, "items": cards(data[key]["results"], limit)}
-                        for key in ("songs", "albums", "singles", "videos", "related")
-                        if data.get(key) and data[key].get("results")
-                    ],
+                    "title": data.get("title"),
+                    "playlistId": data.get("id") or pid,
+                    "description": data.get("description"),
+                    "year": data.get("year"),
+                    "trackCount": data.get("trackCount"),
+                    "owned": data.get("owned"),
+                    "privacy": data.get("privacy"),
+                    "thumbnail": thumb,
+                    "tracks": tracks(
+                        data.get("tracks") or [], limit, fallback_thumbnail=thumb
+                    ),
                 }
+            if op == "album":
+                album_id = resource(req, "browseId")
+                data = api.get_album(album_id)
+                album_title = data.get("title")
+                album_thumb = music_web.pick_thumbnail(
+                    data.get("thumbnails")
+                    if data.get("thumbnails") is not None
+                    else data.get("thumbnail")
+                )
+                album_artist_names, album_artist_ids = music_web.parse_artists(
+                    data.get("artists")
+                )
+                album_limit = limit if req.get("limit") is not None else None
+                raw_tracks = data.get("tracks") or []
+                audio_playlist = data.get("audioPlaylistId")
+                if not raw_tracks and audio_playlist:
+                    try:
+                        raw_tracks = (
+                            api.get_playlist(audio_playlist, limit=album_limit).get(
+                                "tracks"
+                            )
+                            or []
+                        )
+                    except (YTMusicServerError, RequestException, KeyError):
+                        raw_tracks = []
+                return {
+                    "title": album_title,
+                    "browseId": album_id,
+                    "playlistId": audio_playlist,
+                    "artists": album_artist_names,
+                    "artistIds": album_artist_ids,
+                    "year": data.get("year"),
+                    "trackCount": data.get("trackCount"),
+                    "description": data.get("description"),
+                    "thumbnail": album_thumb,
+                    "liked": data.get("likeStatus") == "LIKE"
+                    if data.get("likeStatus")
+                    else None,
+                    "tracks": tracks(
+                        raw_tracks,
+                        album_limit,
+                        album_name=album_title,
+                        album_id=album_id,
+                        fallback_thumbnail=album_thumb,
+                        fallback_artists=data.get("artists"),
+                    ),
+                }
+            browse_id = resource(req, "browseId")
+            data = api.get_artist(browse_id)
+            artist_thumb = music_web.pick_thumbnail(
+                data.get("thumbnails")
+                if data.get("thumbnails") is not None
+                else data.get("thumbnail")
+            )
+            sections = []
+            for key in ("songs", "albums", "singles", "videos", "related"):
+                section = data.get(key)
+                if not section or not section.get("results"):
+                    continue
+                entry = {"type": key, "items": cards(section["results"], limit)}
+                if section.get("browseId"):
+                    entry["browseId"] = section["browseId"]
+                if section.get("params"):
+                    entry["params"] = section["params"]
+                sections.append(entry)
             return {
-                "title": data.get("title"),
-                "tracks": tracks(data["tracks"], limit),
-                "thumbnail": (data.get("thumbnails") or [{}])[-1].get("url"),
+                "title": data.get("name"),
+                "browseId": browse_id.removeprefix("MPLA"),
+                "channelId": data.get("channelId"),
+                "thumbnail": artist_thumb,
+                "subscribers": data.get("subscribers"),
+                "description": data.get("description"),
+                "radioId": data.get("radioId"),
+                "shuffleId": data.get("shuffleId"),
+                "sections": sections,
             }
         query = req.get("query")
         if not isinstance(query, str) or not 1 <= len(query.strip()) <= 300:

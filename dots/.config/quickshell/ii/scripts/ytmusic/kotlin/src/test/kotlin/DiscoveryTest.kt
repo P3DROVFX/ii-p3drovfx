@@ -55,4 +55,48 @@ class DiscoveryTest {
             assertEquals(id, artist["browseId"].str())
         }
     }
+
+    @Test fun readsArtistAndAlbumIdsAcrossColumnsAndMenu() {
+        val threeColumn = Json.parseToJsonElement("""
+            {"musicResponsiveListItemRenderer":{
+              "playlistItemData":{"videoId":"abcdefghijk"},
+              "flexColumns":[
+                {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Track"}]}}},
+                {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[
+                  {"text":"Artist One","navigationEndpoint":{"browseEndpoint":{"browseId":"UCone"}}},
+                  {"text":" • "},
+                  {"text":"Artist Two","navigationEndpoint":{"browseEndpoint":{"browseId":"MPLAtwo"}}},
+                  {"text":" • "},
+                  {"text":"3:45"}
+                ]}}},
+                {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[
+                  {"text":"Album One","navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_one"}}}
+                ]}}}
+              ]
+            }}
+        """)
+        val song = assertNotNull(card(threeColumn))
+        assertEquals(listOf("Artist One","Artist Two"), song["artists"].list().mapNotNull { it.str() })
+        assertEquals(listOf("UCone","MPLAtwo"), song["artistIds"].list().mapNotNull { it.str() })
+        assertEquals("Album One", song["album"].str())
+        assertEquals("MPREb_one", song["albumId"].str())
+        assertEquals("225", song["duration"].str())
+
+        val menuFallback = Json.parseToJsonElement("""
+            {"musicResponsiveListItemRenderer":{
+              "playlistItemData":{"videoId":"lmnopqrstuv"},
+              "flexColumns":[
+                {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Track 2"}]}}},
+                {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[
+                  {"text":"Artist","navigationEndpoint":{"browseEndpoint":{"browseId":"UCartist"}}}
+                ]}}}
+              ],
+              "menu":{"menuRenderer":{"items":[
+                {"menuNavigationItemRenderer":{"navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_menu"}}}}
+              ]}}
+            }}
+        """)
+        val fromMenu = assertNotNull(card(menuFallback))
+        assertEquals("MPREb_menu", fromMenu["albumId"].str())
+    }
 }

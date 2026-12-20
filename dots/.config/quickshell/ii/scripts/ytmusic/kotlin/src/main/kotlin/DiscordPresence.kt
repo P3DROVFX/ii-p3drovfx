@@ -15,6 +15,8 @@ import kotlinx.serialization.json.*
 internal fun activity(p: Playing, prefs: JsonObject, now: Long): JsonObject = buildJsonObject {
     val song = p.track
     put("type",2)
+    // 2 = show `details` (the song) in the member list instead of the app name.
+    put("status_display_type",2)
     put("details",song.title.take(128))
     val state = listOfNotNull(if (p.paused) "Pausado" else null,song.artist,
         song.album.takeIf { prefs.on("album") }).filter { it.isNotBlank() }.joinToString(" · ")
@@ -31,7 +33,7 @@ internal fun activity(p: Playing, prefs: JsonObject, now: Long): JsonObject = bu
             put("large_image",song.cover)
             put("large_text",(if (prefs.on("album")) song.album.ifBlank { song.title } else song.title).take(128))
         }
-    if (prefs.on("button") && song.kind!="upload") putJsonArray("buttons") {
+    if (prefs.on("button") && song.kind!="upload" && isYtId(song.id)) putJsonArray("buttons") {
         addJsonObject {
             put("label","Ouvir no YouTube Music")
             put("url","https://music.youtube.com/watch?v="+validId(song.id))

@@ -50,6 +50,7 @@ def web_client():
 WRITES = {
     "like",
     "saveAlbum",
+    "savePlaylist",
     "saveSong",
     "subscribe",
     "playlistCreate",
@@ -141,7 +142,7 @@ def change(api, req):
         if api.add_history_item(song).status_code != 204:
             raise Failure("change_unconfirmed")
         return {"accepted": True}
-    if op in ("like", "saveAlbum", "subscribe"):
+    if op in ("like", "saveAlbum", "savePlaylist", "subscribe"):
         on = enabled(req)
         rating = LikeStatus.LIKE if on else LikeStatus.INDIFFERENT
         if op == "like":
@@ -154,6 +155,14 @@ def change(api, req):
                 api.subscribe_artist(key) if on else api.unsubscribe_artists([key])
             )
             return {"browseId": key, "subscribed": on}
+        if op == "savePlaylist":
+            key = field(req, "playlistId")
+            if key in ("LM", "SE", "LL", "WL") or key.startswith(("RD", "OLAK")):
+                raise Failure("invalid_request")
+            if owned_playlist(api, key):
+                raise Failure("playlist_read_only")
+            accepted(api.rate_playlist(key, rating))
+            return {"playlistId": key, "saved": on}
         key = field(req, "browseId", r"MPRE[A-Za-z0-9_-]{2,170}")
         playlist = api.get_album(key).get("audioPlaylistId")
         if not playlist:
@@ -218,6 +227,73 @@ def change(api, req):
     return {"playlistId": key, "updated": True}
 
 
+def _normalize_thumbnail_url(raw_url):
+    if not isinstance(raw_url, str):
+        return None
+    url = raw_url.strip()
+    if not url:
+        return None
+    if url.startswith("//"):
+        return "https:" + url
+    if url.startswith(("https://", "http://")):
+        return url
+    if ":" not in url:
+        return url
+    return None
+
+
+def pick_thumbnail(value, fallback=None):
+    """Pick the best valid image URL from ytmusicapi thumbnail shapes."""
+    if isinstance(value, str):
+        return _normalize_thumbnail_url(value) or fallback
+    if isinstance(value, dict):
+        if "thumbnails" in value:
+            return pick_thumbnail(value.get("thumbnails"), fallback)
+        return pick_thumbnail(value.get("url"), fallback)
+    if not isinstance(value, list):
+        return fallback
+    best_url = None
+    best_key = (-1, -1)
+    for index, entry in enumerate(value):
+        if not isinstance(entry, dict):
+            continue
+        url = _normalize_thumbnail_url(entry.get("url"))
+        if not url:
+            continue
+        width = entry.get("width")
+        score = (width if isinstance(width, int) and width > 0 else 0, index)
+        if score >= best_key:
+            best_key = score
+            best_url = url
+    return best_url if best_url is not None else fallback
+
+
+def parse_artists(raw, fallback=None):
+    """Return aligned (names, ids) lists from ytmusicapi artist/author shapes."""
+    source = raw if raw else fallback
+    if isinstance(source, dict):
+        source = [source]
+    if not isinstance(source, list):
+        return [], []
+    names, ids = [], []
+    for entry in source:
+        if isinstance(entry, str):
+            name = entry.strip()
+            if name:
+                names.append(name)
+                ids.append(None)
+        elif isinstance(entry, dict):
+            name = entry.get("name")
+            if isinstance(name, str) and name.strip():
+                names.append(name.strip())
+                raw_id = entry.get("id") or entry.get("browseId")
+                if isinstance(raw_id, str) and raw_id.strip():
+                    ids.append(raw_id.strip().removeprefix("MPLA"))
+                else:
+                    ids.append(None)
+    return names, ids
+
+
 def summary(item, kind):
     result = {
         key: item[key]
@@ -235,7 +311,9 @@ def summary(item, kind):
         if item.get(key) is not None
     }
     result["type"] = kind
-    result["thumbnail"] = (item.get("thumbnails") or [{}])[-1].get("url")
+    result["thumbnail"] = pick_thumbnail(
+        item.get("thumbnails") if item.get("thumbnails") is not None else item.get("thumbnail")
+    )
     if not result.get("title"):
         result["title"] = item.get("artist") or item.get("name")
     return result
@@ -295,13 +373,11 @@ def discover(api, req, limit):
             "browseId": episode.get("playlistId"),
         }
     if op == "uploads":
-        return [
-            {
-                **summary(x, "upload"),
-                "artists": [a["name"] for a in x.get("artists") or []],
-            }
-            for x in api.get_library_upload_songs(limit=limit)[:limit]
-        ]
+        items = []
+        for x in api.get_library_upload_songs(limit=limit)[:limit]:
+            names, ids = parse_artists(x.get("artists"))
+            items.append({**summary(x, "upload"), "artists": names, "artistIds": ids})
+        return items
     raise Failure("invalid_request")
 
 

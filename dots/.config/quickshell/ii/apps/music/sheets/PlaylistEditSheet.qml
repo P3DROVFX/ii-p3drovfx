@@ -8,6 +8,8 @@ import qs.music
 MusicSideSheet {
     id: root
     property var args: ({})
+    readonly property bool isSourcePlaylist: !MusicSources.online || (!!args.source && args.source !== "online")
+    readonly property string playlistSource: args.source || MusicSources.current
     readonly property bool editing: !!args.playlistId
     readonly property string initialTitle: args.title || ""
     readonly property string initialDescription: args.description || ""
@@ -18,7 +20,7 @@ MusicSideSheet {
     signal done()
 
     title: editing ? Translation.tr("Edit playlist") : Translation.tr("New playlist")
-    owner: editing ? initialTitle : Translation.tr("Created as private")
+    owner: editing ? initialTitle : (isSourcePlaylist ? MusicSources.name : Translation.tr("Created as private"))
     symbol: editing ? "edit" : "playlist_add"
     onCloseRequested: done()
     Component.onCompleted: titleField.focusField()
@@ -53,19 +55,34 @@ MusicSideSheet {
                 error = Translation.tr("Could not save. Your changes are still here.");
                 return;
             }
-            MusicStore.loadPlaylists();
+            if (!isSourcePlaylist) MusicStore.loadPlaylists();
             MusicStore.forget(k => k.includes("library") || (playlistId && k.includes(playlistId)));
             MusicStore.playlistChanged(playlistId);
             MusicStore.toast(editing ? Translation.tr("Playlist saved") : Translation.tr("Playlist created"), "check", "info", "", null);
             if (!editing && typeof args.onCreated === "function") args.onCreated({ playlistId: playlistId, title: t });
             done();
-            if (!editing && typeof args.onCreated !== "function") MusicNav.go("playlist", { id: playlistId, title: t });
+            if (!editing && playlistId && typeof args.onCreated !== "function") MusicNav.openPlaylist(t, playlistId);
         };
-        if (editing) MusicStore.backend.playlistEdit(args.playlistId, t, d, result => finish(result, args.playlistId));
-        else MusicStore.backend.createPlaylist(t, result => finish(result, result.data?.playlistId || ""), d);
+        if (isSourcePlaylist) {
+            const beforeIds = (MusicSources.playlists || []).map(p => p.id || p.playlistId);
+            MusicSources.mutate({ op: "sourcePlaylist", source: root.playlistSource, action: "create", title: t }, result => {
+                if (!result.ok) {
+                    finish(result, "");
+                    return;
+                }
+                const after = (MusicSources.playlists || []).find(p => !beforeIds.includes(p.id || p.playlistId) && p.title === t)
+                    || (MusicSources.playlists || []).find(p => p.title === t);
+                finish(result, after?.id || after?.playlistId || "");
+            });
+        } else if (editing) {
+            MusicStore.backend.playlistEdit(args.playlistId, t, d, result => finish(result, args.playlistId));
+        } else {
+            MusicStore.backend.createPlaylist(t, result => finish(result, result.data?.playlistId || ""), d);
+        }
     }
 
     MusicField {
+        fill: MusicStyle.colFieldOnSheet
         id: titleField
         Layout.fillWidth: true
         label: Translation.tr("Title")
@@ -75,7 +92,9 @@ MusicSideSheet {
         onAccepted: root.save()
     }
     MusicField {
+        fill: MusicStyle.colFieldOnSheet
         id: descriptionField
+        visible: !root.isSourcePlaylist
         Layout.fillWidth: true
         label: Translation.tr("Description (optional)")
         text: root.initialDescription
@@ -83,6 +102,7 @@ MusicSideSheet {
         maxLength: MusicStyle.playlistDescriptionMax
     }
     Rectangle {
+        visible: !root.isSourcePlaylist
         Layout.fillWidth: true
         implicitHeight: note.implicitHeight + MusicStyle.gap * 2
         radius: MusicStyle.radiusSmall

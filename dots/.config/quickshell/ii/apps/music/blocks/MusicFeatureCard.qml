@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import qs.music
+import qs.services
 
 // Hero side card (Lançamentos "Em destaque", Busca "Melhor resultado", Rádio "Semente"):
 // r32, pad 20, shaped cover, caption + title + subtitle, actions below.
@@ -10,6 +11,10 @@ Rectangle {
     property string caption: ""
     property string title: item?.title || ""
     property string subtitle: item ? MusicStore.cardSubtitle(item) : ""
+    readonly property var artistLinks: item && item.type !== "artist" ? MusicNav.artistsOf(item) : []
+    readonly property string typePrefix: item?.type === "album" ? Translation.tr("Album")
+        : item?.type === "playlist" ? Translation.tr("Playlist") : ""
+    readonly property bool hasEntityNav: !!item && (item.type === "artist" || item.type === "album" || !!item.playlistId)
     property int cover: MusicStyle.bestResultCover
     property string coverShape: ""
     property int titleSize: MusicStyle.featureTitleSize
@@ -56,16 +61,39 @@ Rectangle {
                 color: root.foreground
                 font.pixelSize: root.titleSize
                 font.weight: MusicStyle.textCardTitleWeight
+                font.underline: featureTitleMouse.containsMouse
+                MouseArea {
+                    id: featureTitleMouse
+                    anchors.fill: parent
+                    enabled: root.hasEntityNav
+                    acceptedButtons: Qt.LeftButton
+                    hoverEnabled: true
+                    preventStealing: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        if (root.item?.type === "artist")
+                            MusicNav.openArtist(root.item.title, root.item.browseId);
+                        else if (root.item?.type === "album")
+                            MusicNav.openAlbum(root.item.title, root.item.browseId);
+                        else if (root.item?.playlistId)
+                            MusicNav.openPlaylist(root.item.title, root.item.playlistId);
+                    }
+                }
             }
-            MusicText {
+            MusicArtistLinks {
                 Layout.fillWidth: true
-                visible: text.length > 0
-                text: root.subtitle
-                textFormat: Text.PlainText
-                elide: Text.ElideRight
+                visible: hasLinks || fallbackText.length > 0
+                artists: root.artistLinks
+                prefixText: root.typePrefix.length > 0 ? root.typePrefix + " · " : ""
+                fallbackText: root.subtitle
                 color: root.foreground
-                opacity: 0.85
-                font.pixelSize: MusicStyle.textBodySize
+                hoverColor: root.foreground
+                baseOpacity: 0.85
+                hoverOpacity: 1.0
+                pixelSize: MusicStyle.textBodySize
+                weight: MusicStyle.textBodyWeight
+                lineHeightMode: Text.FixedHeight
+                lineHeight: MusicStyle.textBodyLineHeight
             }
             RowLayout {
                 id: actionRow

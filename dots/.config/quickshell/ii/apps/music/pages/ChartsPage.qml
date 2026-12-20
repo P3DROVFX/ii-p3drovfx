@@ -102,12 +102,6 @@ MusicPage {
                 onClicked: MusicPlayer.playCollection(root.songs, 0, Translation.tr("Charts"))
             }
         }
-        MusicTrackHeader {
-            width: parent.width
-            visible: root.songs.length > 0 && query.ok
-            numbered: true
-            showAlbum: true
-        }
     }
 
     footer: GridLayout {
@@ -122,7 +116,7 @@ MusicPage {
             Layout.alignment: Qt.AlignTop
             Layout.topMargin: MusicStyle.sectionTop
             visible: root.artists.length > 0
-            spacing: MusicStyle.rowGap
+            spacing: MusicStyle.listRowGap
             MusicSectionHead {
                 Layout.fillWidth: true
                 Layout.bottomMargin: MusicStyle.sectionHeadGap - MusicStyle.rowGap

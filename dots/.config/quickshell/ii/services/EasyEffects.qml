@@ -64,8 +64,10 @@ Singleton {
         : [root.runtimeDir + "/EasyEffectsServer"]
 
     // ── Live state ──────────────────────────────────────────────────────
+    readonly property int sinkCount: Pipewire.nodes.values.filter(node => node?.name === "easyeffects_sink").length
+    readonly property bool duplicateInstances: root.sinkCount > 1
     readonly property bool running: root.available && root._sinkPresent
-    readonly property bool _sinkPresent: Pipewire.nodes.values.some(node => node?.name === "easyeffects_sink")
+    readonly property bool _sinkPresent: root.sinkCount > 0
     property bool starting: false
     property bool bypassed: false
     /// Effects are on: EasyEffects runs and is not bypassed. What every on/off surface shows.
@@ -326,6 +328,7 @@ Singleton {
             root._dropSocket();
             root._socketIndex = 0;
             root._socketFailed = false;
+            socketRetryTimer.stop();
             if (root._restartOnSwitch) {
                 root._restartOnSwitch = false;
                 root.start();
@@ -906,6 +909,21 @@ Singleton {
         root._socketFailed = true;
         console.warn("[EasyEffects] No local socket; falling back to the command line");
         unsent.forEach(line => root._replayOnCli(line));
+        socketRetryTimer.restart();
+    }
+
+    // A socket can be unavailable briefly while EasyEffects starts or restarts;
+    // retry after a short cooldown instead of staying permanently stuck in CLI mode.
+    Timer {
+        id: socketRetryTimer
+        interval: 5000
+        onTriggered: {
+            if (!root.running || !root._socketFailed)
+                return;
+            root._socketFailed = false;
+            root._socketIndex = 0;
+            root.refreshState();
+        }
     }
 
     function _replayOnCli(line: string): void {

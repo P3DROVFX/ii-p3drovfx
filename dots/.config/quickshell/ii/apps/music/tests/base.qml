@@ -11,6 +11,7 @@ ShellRoot {
     property var window
     property int stage: 0
     readonly property string mode: Quickshell.env("MUSIC_FAKE") || "live"
+    readonly property string expectSource: Quickshell.env("MUSIC_EXPECT_SOURCE") || "online"
 
     Component.onCompleted: {
         const entry = Qt.createComponent("music.qml");
@@ -93,7 +94,12 @@ ShellRoot {
         onTriggered: {
             if (!test.window || !MusicStore.preferencesReady) return;
             const status = MusicStore.homeStatus;
-            if (status === "idle" || (status === "loading" && test.mode !== "loading")) return;
+            const expectLocal = test.expectSource === "local";
+            if (expectLocal) {
+                if (!MusicSources.initialized) return;
+            } else if (status === "idle" || (status === "loading" && test.mode !== "loading")) {
+                return;
+            }
             if (!test.contentFits()) {
                 console.error("MusicShell does not fill its window");
                 Qt.quit();
@@ -101,12 +107,14 @@ ShellRoot {
             }
             if (test.stage === 0) {
                 console.info("base narrow", test.window.width, test.window.minimumWidth, test.window.minimumHeight);
+                console.info("base source", MusicSources.current, MusicSources.online, MusicSources.local,
+                            MusicStore.sourceStartup, MusicStore.lastSource, status);
                 console.info("base state", status, MusicStore.homeError || "none", MusicStore.homeStyle,
                             MusicStore.railCollapsed, MusicStore.muted, MusicStore.volume, MusicStore.historySync);
                 console.info("base fonts", MusicStore.fontsReady);
                 if (test.mode === "live")
                     console.info("base live", !!MusicStore.account, !!MusicStore.homeData?.sections?.length);
-                if (test.mode === "empty") {
+                if (test.mode === "empty" && !expectLocal) {
                     MusicStore.homeStyle = "dock";
                     MusicStore.volume = 0.35;
                     MusicStore.muted = true;

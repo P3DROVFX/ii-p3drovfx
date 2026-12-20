@@ -19,6 +19,8 @@ internal fun JsonElement?.label() = field("runs").list()
     .joinToString("") { it.field("text").str().orEmpty() }.trim()
 
 private fun JsonElement?.column() = field("musicResponsiveListItemFlexColumnRenderer").field("text")
+internal fun JsonElement?.browseId() = field("navigationEndpoint").field("browseEndpoint").field("browseId").str()
+internal fun isArtistId(id: String) = id.startsWith("UC") || id.startsWith("MPLA")
 
 internal fun card(wrapper: JsonElement): JsonObject? {
     val episode = wrapper.field("musicMultiRowListItemRenderer")
@@ -50,19 +52,23 @@ internal fun card(wrapper: JsonElement): JsonObject? {
     val cover = item.nodes("thumbnails").firstOrNull().list().lastOrNull().field("url").str()
     val details = columns.getOrNull(1).column() ?: item.field("subtitle")
     val runs = details.field("runs").list()
-    val artists = runs.filter {
-        it.field("navigationEndpoint").field("browseEndpoint").field("browseId").str()?.startsWith("UC") == true
-    }
-    val album = runs.firstOrNull {
-        it.field("navigationEndpoint").field("browseEndpoint").field("browseId").str()?.startsWith("MPRE") == true
-    }
+    val detailRuns = if (columns.size > 1) {
+        columns.drop(1).flatMap { it.column().field("runs").list() }
+    } else runs
+    val artists = detailRuns.filter { it.browseId()?.let(::isArtistId) == true }
+        .distinctBy { it.browseId() }
+    val album = detailRuns.firstOrNull { it.browseId()?.startsWith("MPRE") == true }
+    val albumId = album.browseId() ?: if (kind == "song") {
+        item.field("menu").nodes("menuNavigationItemRenderer")
+            .mapNotNull { it.browseId() }.firstOrNull { it.startsWith("MPRE") }
+    } else null
     val length = runs.lastOrNull().field("text").str()?.takeIf { it.matches(Regex("\\d{1,2}(:\\d{2}){1,2}")) }
     return buildJsonObject {
         put("type",kind)
         put("title",title)
         put("thumbnail",cover)
         put("artists",JsonArray(artists.mapNotNull { it.field("text") }))
-        put("artistIds",JsonArray(artists.mapNotNull { it.field("navigationEndpoint").field("browseEndpoint").field("browseId") }))
+        put("artistIds",JsonArray(artists.mapNotNull { it.browseId()?.let(::JsonPrimitive) }))
         when (kind) {
             "song" -> {
                 put("videoId", video)
@@ -71,7 +77,7 @@ internal fun card(wrapper: JsonElement): JsonObject? {
                     .field("setVideoId").str()?.let { put("setVideoId",it) }
                 item.nodes("likeStatus").firstOrNull().str()?.let { put("liked",it=="LIKE") }
                 put("album",album.field("text").str())
-                put("albumId",album.field("navigationEndpoint").field("browseEndpoint").field("browseId").str())
+                put("albumId",albumId)
                 put("duration",length?.split(":")?.fold(0) { total, part -> total*60 + part.toInt() })
             }
             "playlist" -> put("playlistId",browse!!.removePrefix("VL"))

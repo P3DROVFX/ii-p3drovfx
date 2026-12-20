@@ -1,7 +1,7 @@
 //@ pragma UseQApplication
 //@ pragma Env QT_QUICK_CONTROLS_STYLE=Basic
 // Screenshot harness for visual comparison with the prototype frames.
-// Env: MUSIC_SHOT (png), MUSIC_W, MUSIC_H, MUSIC_STYLE (rail|dock), MUSIC_PAGE,
+// Env: MUSIC_SHOT (png), MUSIC_W, MUSIC_H, MUSIC_STYLE (rail|dock), MUSIC_DOCK (dock style), MUSIC_PAGE,
 // MUSIC_PLAYING=1 (fake current track from the home), MUSIC_WAIT (ms after ready).
 import QtQuick
 import QtQuick.Controls
@@ -37,6 +37,10 @@ ShellRoot {
             test.armed = true;
             const style = Quickshell.env("MUSIC_STYLE");
             if (style) MusicStore.homeStyle = style;
+            const dockStyle = Quickshell.env("MUSIC_DOCK");
+            if (dockStyle) MusicStore.dockStyle = dockStyle;
+            const npStyle = Quickshell.env("MUSIC_NPSTYLE");
+            if (npStyle) MusicStore.npStyle = npStyle;
             const page = Quickshell.env("MUSIC_PAGE");
             // MUSIC_ARGS is JSON; MUSIC_SCROLL scrolls the page after it settles.
             if (page) MusicNav.go(page, JSON.parse(Quickshell.env("MUSIC_ARGS") || "{}"));
@@ -59,6 +63,9 @@ ShellRoot {
                 const song = [].concat(...Array.from(MusicStore.homeData?.sections || []).map(s => Array.from(s.items || []))).find(i => i.videoId);
                 Qt.callLater(() => MusicStore.openSheet(sheet, { item: song, playlistId: "PLx", title: "Para codar" }));
             }
+            // MUSIC_SERVER=1 opens the add-server sheet.
+            if (Quickshell.env("MUSIC_SERVER") === "1")
+                Qt.callLater(() => MusicSources.addServer(""));
             if (Quickshell.env("MUSIC_DIALOG") === "1")
                 Qt.callLater(() => MusicStore.deletePlaylist("PLx", "Para codar", 12));
             // MUSIC_NP=queue|lyrics|related opens Now Playing on that tab (needs MUSIC_PLAYING=1).
@@ -70,6 +77,12 @@ ShellRoot {
                 // MUSIC_POS (ms) and MUSIC_STATE=playing|paused place the clock (lyrics mid-song).
                 if (Quickshell.env("MUSIC_POS")) MusicPlayer.positionMs = Number(Quickshell.env("MUSIC_POS"));
                 if (Quickshell.env("MUSIC_STATE")) MusicPlayer.state = Quickshell.env("MUSIC_STATE");
+                // MUSIC_ERROR=code[:detail] shows the playback error banner.
+                if (Quickshell.env("MUSIC_ERROR")) {
+                    const [kind, detail] = Quickshell.env("MUSIC_ERROR").split(":");
+                    MusicPlayer.error = { kind: kind, message: detail || kind };
+                    MusicPlayer.state = "error";
+                }
                 MusicStore.nowPlayingTab = np === "none" ? "" : np;
                 MusicStore.nowPlayingOpen = true;
             }
@@ -82,10 +95,27 @@ ShellRoot {
         }
     }
 
+    // The visible Flickable with the most content: the page's scroller.
+    function biggestFlickable(item): var {
+        let best = null;
+        const walk = it => {
+            if (!it || !it.visible) return;
+            if (it instanceof Flickable && (!best || it.contentHeight > best.contentHeight)) best = it;
+            for (const c of it.children) walk(c);
+        };
+        walk(item);
+        return best;
+    }
+
     Timer {
         id: shotTimer
         interval: Number(Quickshell.env("MUSIC_WAIT") || 6000)
         onTriggered: {
+            const scrollY = Number(Quickshell.env("MUSIC_SCROLL") || 0);
+            if (scrollY > 0) {
+                const f = test.biggestFlickable(test.window.contentItem);
+                if (f) f.contentY = Math.min(scrollY, Math.max(0, f.contentHeight - f.height));
+            }
             const path = Quickshell.env("MUSIC_SHOT");
             test.window.contentItem.children[0].grabToImage(result => {
                 result.saveToFile(path);

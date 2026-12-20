@@ -2,19 +2,31 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.services
 import qs.music
+import "SourceHelpers.js" as SH
 
 // 02 Busca (§9.3): hero with the term, exclusive filter chips that keep the term and each
 // tab's position (query cache per q + type), best result only when the service sends it,
 // list for songs/videos, grid for albums/artists/playlists, end note (no infinite scroll).
 MusicPage {
     id: root
+    readonly property var validFilters: MusicSources.online ? ["songs", "videos", "albums", "artists", "playlists"] : ["songs", "albums", "artists", "playlists"]
     readonly property string term: args.q || ""
-    property string filter: initialView.filter || "songs"
+    readonly property string initialArgFilter: validFilters.includes(args.filter) ? args.filter : ""
+    property string filter: initialView.filter || initialArgFilter || "songs"
     property var tabScroll: initialView.tabScroll || ({})
     viewExtras: ({ filter: filter, tabScroll: tabScroll })
     readonly property bool rows: filter === "songs" || filter === "videos"
-    readonly property var best: Array.isArray(query.data) ? null : query.data?.best || null
-    readonly property var results: query.items
+    readonly property var sourceTracks: MusicSources.online ? [] : SH.normalizeTracks(MusicSources.tracks, MusicSources.current)
+    readonly property var sourceSearch: MusicSources.online ? ({ items: [], best: null }) : SH.searchCatalog(
+        sourceTracks,
+        SH.albumsFromTracks(sourceTracks, MusicSources.current),
+        SH.artistsFromTracks(sourceTracks, MusicSources.current),
+        SH.playlistsFromSource(MusicSources.playlists, MusicSources.tracksById),
+        term,
+        filter
+    )
+    readonly property var best: MusicSources.online ? (Array.isArray(query.data) ? null : query.data?.best || null) : sourceSearch.best
+    readonly property var results: MusicSources.online ? query.items : sourceSearch.items
 
     Component.onCompleted: MusicStore.addRecent(term)
 
@@ -30,20 +42,21 @@ MusicPage {
 
     MusicQuery {
         id: query
-        params: root.term ? { op: "search", query: root.term, filter: root.filter } : null
+        params: MusicSources.online && root.term ? { op: "search", query: root.term, filter: root.filter } : null
         extract: d => Array.isArray(d) ? d : d?.items || d?.results || []
     }
     MusicGrid {
         id: grid
         width: root.width
     }
-    model: !query.ok ? [] : root.rows ? root.results : grid.rows(root.results)
-    spacing: root.rows ? MusicStyle.rowGap : 0
+    model: (MusicSources.online && !query.ok) ? [] : root.rows ? root.results : grid.rows(root.results)
+    spacing: root.rows ? MusicStyle.listRowGap : 0
     delegate: Loader {
         id: cell
         required property var modelData
         required property int index
         width: root.width
+        opacity: MusicSources.currentOffline ? 0.38 : 1
         sourceComponent: root.rows ? trackRow : cardRow
         Component {
             id: trackRow
@@ -69,6 +82,9 @@ MusicPage {
 
     header: Column {
         width: root.width
+        SourceStateBanner {
+            width: parent.width
+        }
         MusicHero {
             width: parent.width
             spec: MusicStyle.heroSpec.search
@@ -102,18 +118,14 @@ MusicPage {
         }
         MusicChipRow {
             width: parent.width
-            items: ["songs", "videos", "albums", "artists", "playlists"].map(id => ({ id: id, label: root.filterLabel(id) }))
+            items: root.validFilters.map(id => ({ id: id, label: root.filterLabel(id) }))
             selectedId: root.filter
             onSelected: id => root.selectFilter(id)
         }
         Item { width: 1; height: MusicStyle.gap }
-        MusicTrackHeader {
-            width: parent.width
-            visible: root.rows && query.ok && root.results.length > 0
-            showAlbum: root.filter === "songs"
-        }
         MusicQueryState {
             width: parent.width
+            visible: MusicSources.online
             query: query
             skeleton: root.rows ? "rows" : "cards"
             emptySymbol: "search_off"
@@ -121,6 +133,14 @@ MusicPage {
             emptyText: Translation.tr("Check the spelling or try another filter. The term stays in the field for you to adjust.")
             emptyAction: root.filter === "songs" ? Translation.tr("Search in Videos") : ""
             onEmptyActivated: root.selectFilter("videos")
+        }
+        MusicEmptyState {
+            width: parent.width
+            visible: !MusicSources.online && !MusicSources.loading && root.results.length === 0
+            kind: "empty"
+            symbol: "search_off"
+            title: Translation.tr("No results for “%1”").arg(root.term)
+            text: Translation.tr("Check the spelling or try another filter.")
         }
     }
     footer: MusicEndNote {

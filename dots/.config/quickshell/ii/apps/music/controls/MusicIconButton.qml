@@ -16,9 +16,24 @@ RippleButton {
     property bool isEnabled: true
     property color customIconColor: "transparent"
 
+    // Optional colour scheme (MusicStyle names): filled and container kinds take its
+    // primary / secondary container, text kinds its surface ink. Error keeps ours.
+    property var scheme: null
+
     readonly property string effectiveKind: root.pressedState ? "filled" : root.kind
+    readonly property string schemeRole: !root.scheme || root.effectiveKind === "error" ? ""
+        : root.effectiveKind === "filled" ? "Primary"
+        : root.effectiveKind.startsWith("text") ? "Text" : "SecondaryContainer"
+    function schemeBg(state: string): color {
+        const s = root.scheme;
+        if (root.schemeRole === "Text")
+            return state === "" ? "transparent" : state === "Hover" ? s.colLayer2Hover : s.colLayer2Active;
+        return s["col" + root.schemeRole + state];
+    }
     readonly property color colContent: (!root.pressedState && root.customIconColor.a > 0)
         ? root.customIconColor
+        : root.schemeRole === "Text" ? root.scheme.colOnSurface
+        : root.schemeRole ? root.scheme["colOn" + root.schemeRole]
         : MusicStyle.btnFg(root.effectiveKind)
 
     padding: 0
@@ -40,10 +55,10 @@ RippleButton {
     enabled: !root.busy && root.isEnabled
     opacity: root.isEnabled ? 1 : MusicStyle.disabledOpacity
 
-    colBackground: MusicStyle.btnBg(root.effectiveKind)
-    colBackgroundHover: MusicStyle.btnBgHover(root.effectiveKind)
-    colBackgroundActive: MusicStyle.btnRipple(root.effectiveKind)
-    colRipple: MusicStyle.btnRipple(root.effectiveKind)
+    colBackground: root.schemeRole ? root.schemeBg("") : MusicStyle.btnBg(root.effectiveKind)
+    colBackgroundHover: root.schemeRole ? root.schemeBg("Hover") : MusicStyle.btnBgHover(root.effectiveKind)
+    colBackgroundActive: root.schemeRole ? root.schemeBg("Active") : MusicStyle.btnRipple(root.effectiveKind)
+    colRipple: root.schemeRole ? root.schemeBg("Active") : MusicStyle.btnRipple(root.effectiveKind)
 
     Accessible.name: root.label
     Accessible.checkable: root.pressedState

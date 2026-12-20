@@ -18,7 +18,10 @@ AbstractButton {
     property string subtitleOverride: ""
 
     readonly property bool current: !!item?.videoId && item.videoId === MusicPlayer.current?.videoId
-    readonly property bool showPlay: hovered || visualFocus || playButton.hovered || current
+    readonly property bool showPlay: cardHover.hovered || visualFocus || current
+    readonly property var artistLinks: root.subtitleOverride.length === 0 ? MusicNav.artistsOf(root.item) : []
+    readonly property string typePrefix: root.item?.type === "album" ? Translation.tr("Album")
+        : root.item?.type === "playlist" ? Translation.tr("Playlist") : ""
 
     width: cardWidth
     implicitHeight: content.implicitHeight
@@ -35,7 +38,11 @@ AbstractButton {
             MusicStore.openMenu(root.item?.videoId ? "track" : "collection", root.item, null, p.x, p.y);
         }
     }
-    HoverHandler { cursorShape: Qt.PointingHandCursor }
+    HoverHandler {
+        id: cardHover
+        cursorShape: Qt.PointingHandCursor
+    }
+    readonly property bool engaged: cardHover.hovered || root.visualFocus
 
     contentItem: Column {
         id: content
@@ -47,7 +54,17 @@ AbstractButton {
             size: root.cardWidth
             url: root.item?.thumbnail || ""
             shape: root.shape
-            radius: root.item?.type === "artist" ? MusicStyle.pill(size) : MusicStyle.cardCoverRadius
+            // Hover morphs the corners (shape is state): squares round further, circles square off.
+            radius: root.item?.type === "artist" ? (root.engaged ? MusicStyle.cardCoverRadiusHover : MusicStyle.pill(size))
+                : (root.engaged ? MusicStyle.cardCoverRadiusHover : MusicStyle.cardCoverRadius)
+            Behavior on radius {
+                enabled: MusicStyle.animate
+                NumberAnimation {
+                    duration: MusicStyle.motion.duration
+                    easing.type: MusicStyle.motion.type
+                    easing.bezierCurve: MusicStyle.motion.bezierCurve
+                }
+            }
 
             // Duration over a 16:9 thumbnail: the one fixed colour (scrim over arbitrary art).
             Rectangle {
@@ -95,21 +112,26 @@ AbstractButton {
                 text: root.item?.title || ""
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
-                color: root.current ? MusicStyle.colPrimary : MusicStyle.colOnSurface
+                color: root.current || root.engaged ? MusicStyle.colPrimary : MusicStyle.colOnSurface
+                Behavior on color {
+                    enabled: MusicStyle.animate
+                    ColorAnimation { duration: MusicStyle.motionFast.duration }
+                }
                 font.pixelSize: MusicStyle.textLabelSize
                 font.weight: MusicStyle.textLabelWeight
                 lineHeightMode: Text.FixedHeight
                 lineHeight: MusicStyle.textLabelLineHeight
             }
-            MusicText {
+            MusicArtistLinks {
                 width: parent.width
-                text: root.subtitleOverride || MusicStore.cardSubtitle(root.item)
-                visible: text.length > 0
-                textFormat: Text.PlainText
-                elide: Text.ElideRight
+                visible: hasLinks || fallbackText.length > 0
+                artists: root.item?.type !== "artist" ? root.artistLinks : []
+                prefixText: root.typePrefix.length > 0 ? root.typePrefix + " · " : ""
+                fallbackText: root.subtitleOverride || MusicStore.cardSubtitle(root.item)
                 color: MusicStyle.colSubtext
-                font.pixelSize: MusicStyle.textSmallSize
-                font.weight: MusicStyle.textSmallWeight
+                hoverColor: MusicStyle.colPrimary
+                pixelSize: MusicStyle.textSmallSize
+                weight: MusicStyle.textSmallWeight
                 lineHeightMode: Text.FixedHeight
                 lineHeight: MusicStyle.textSmallLineHeight
             }

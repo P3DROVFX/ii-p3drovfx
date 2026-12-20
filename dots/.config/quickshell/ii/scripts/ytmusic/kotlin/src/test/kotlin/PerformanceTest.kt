@@ -57,4 +57,32 @@ class PerformanceTest {
             scheduler.run("logout") { assertTrue(write.isCompleted) }
         }
     }
+
+    @Test fun artistAndAlbumCacheUsesVersionedKeyAndSkipsEmptyAlbums() = runBlocking {
+        val dir = Files.createTempDirectory("ii-page-test")
+        try {
+            val cache = PageCache(dir)
+            val albumReq = req("""{"op":"album","browseId":"MPREb_test"}""")
+            val emptyAlbum = req("""{"title":"Empty","tracks":[]}""")
+            val fullAlbum = req("""{"title":"Full","tracks":[{"videoId":"abcdefghijk"}]}""")
+            var calls = 0
+            assertEquals(emptyAlbum, cache.load("public", albumReq) { calls++; emptyAlbum })
+            assertEquals(fullAlbum, cache.load("public", albumReq) { calls++; fullAlbum })
+            assertEquals(fullAlbum, cache.load("public", albumReq) { error("should hit cache") })
+            assertEquals(2, calls)
+
+            val artistReq = req("""{"op":"artist","browseId":"UCtest"}""")
+            val sortedParams = JsonObject(artistReq.toSortedMap())
+            val legacyName = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(("public"+sortedParams).toByteArray()).toHexString()+".json"
+            Files.writeString(dir.resolve(legacyName), """{"title":"Stale"}""")
+            val freshArtist = req("""{"title":"Fresh","sections":[]}""")
+            assertEquals(freshArtist, cache.load("public", artistReq) { freshArtist })
+        } finally { dir.toFile().deleteRecursively() }
+    }
+
+    @Test fun savePlaylistUsesChangesRoute() {
+        assertTrue("savePlaylist" in remoteChanges)
+        assertFalse("savePlaylist" in Catalog().reads)
+    }
 }

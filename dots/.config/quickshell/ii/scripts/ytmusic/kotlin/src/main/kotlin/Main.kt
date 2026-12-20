@@ -42,10 +42,14 @@ class Music : AutoCloseable {
     }
 }
 
+internal val remoteChanges = setOf("like","saveAlbum","savePlaylist","subscribe","playlistCreate","playlistEdit",
+    "playlistDelete","playlistAdd","playlistRemove")
+
 private class Backend(private val args: Array<String>) : AutoCloseable {
     private val music = lazy { Music() }
     private val integrations = Integrations("--silent" in args,"--settings" in args)
-    private val player = Player("--silent" in args,args.first(),integrations) { music.value }
+    private val sources = Sources(args.first())
+    private val player = Player("--silent" in args,args.first(),integrations,sources) { music.value }
     private val pages = Pages()
     private val cache = PageCache()
     private var profileOwner = ""
@@ -64,8 +68,7 @@ private class Backend(private val args: Array<String>) : AutoCloseable {
         }
     }
     private val actions = HomeActions()
-    private val changes = setOf("like","saveAlbum","subscribe","playlistCreate","playlistEdit",
-        "playlistDelete","playlistAdd","playlistRemove")
+    private val changes = remoteChanges
 
     private suspend fun remote(req: JsonObject): JsonObject =
         Bridge(args.first(), true).use { it.send(req) }
@@ -192,6 +195,7 @@ private class Backend(private val args: Array<String>) : AutoCloseable {
     suspend fun handle(req: JsonObject): JsonObject {
         val op=req["op"].str()
         if (op in Integrations.operations) return buildJsonObject { put("result",integrations.command(op!!,req)) }
+        if (op in Sources.operations) return sources.command(req)
         val response=dispatch(req)
         if (op in setOf("home","page","search","album","artist","playlist","library","explore","related","radio","podcast","episode","uploads"))
             integrations.index.collect(response["result"])
@@ -207,6 +211,13 @@ private class Backend(private val args: Array<String>) : AutoCloseable {
         }
         require(!op.startsWith("_"))
         if (op in changes) {
+            val targetId = req["videoId"].str()
+            if (op == "like" && targetId != null && isSourceId(targetId)) {
+                val enabled = req["enabled"] == JsonPrimitive(true)
+                val reply = sources.setLike(targetId, enabled)
+                if ("result" in reply) player.liked(targetId, enabled)
+                return reply
+            }
             require(req["guest"]!=JsonPrimitive(true))
             val reply = remote(req)
             if ("result" in reply) {
@@ -260,10 +271,14 @@ private class Backend(private val args: Array<String>) : AutoCloseable {
                 if ("playlistId" !in req) throw MusicError("web_login_required")
                 pages.read(music.value.tube,req,limit,"guest")
             }
-            op == "related" -> music.value.related(req["videoId"].str() ?: player.now(),limit)
+            op == "related" -> {
+                val id = req["videoId"].str() ?: player.now()
+                if (isSourceId(id)) sources.related(id) else music.value.related(id,limit)
+            }
             op == "lyrics" -> {
                 val id = req["videoId"].str() ?: player.now()
-                music.value.lyrics(id).also { player.remember(id,it) }
+                val res = if (isSourceId(id)) sources.lyrics(id) else music.value.lyrics(id)
+                res.also { player.remember(id,it) }
             }
             op == "ping" -> JsonPrimitive("innertubex")
             op == "home" -> home(req,limit)
@@ -280,6 +295,7 @@ private class Backend(private val args: Array<String>) : AutoCloseable {
 
     override fun close() {
         player.close()
+        sources.close()
         integrations.close()
         if (music.isInitialized()) music.value.close()
     }
@@ -292,6 +308,7 @@ fun main(args: Array<String>) = runBlocking {
     val latest = mutableMapOf<String,Job>()
     val playback = Mutex()
     val social = Mutex()
+    val sourcesLock = Mutex()
     val controls = Player.controls + "ping"
     val backlog = kotlinx.coroutines.sync.Semaphore(16)
     try {
@@ -333,6 +350,7 @@ fun main(args: Array<String>) = runBlocking {
                         when (op) {
                             in controls -> playback.withLock { work() }
                             in Integrations.operations -> social.withLock { work() }
+                            in Sources.operations -> sourcesLock.withLock { work() }
                             else -> catalog.run(op) { work() }
                         }
                     } catch (e: CancellationException) {

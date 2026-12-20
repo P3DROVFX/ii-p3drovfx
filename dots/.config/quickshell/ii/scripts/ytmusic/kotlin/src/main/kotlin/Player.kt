@@ -21,7 +21,13 @@ private class AudioSession(private val silent: Boolean) : AutoCloseable {
     suspend fun open() {
         val args = mutableListOf("mpv","--no-config","--idle=yes","--no-video","--no-terminal",
             "--audio-display=no","--ytdl=no","--cache-secs=12","--demuxer-max-bytes=2MiB",
-            "--demuxer-max-back-bytes=512KiB","--input-ipc-server=$socket","--input-ipc-client=fd://0")
+            "--demuxer-max-back-bytes=512KiB","--input-ipc-server=$socket","--input-ipc-client=fd://0",
+            // The audio stream's identity in PipeWire: its own app id (stream-restore and
+            // EasyEffects' app list see "ii Music", not any mpv) and a fixed media name
+            // (by default mpv names the stream after the signed stream URL).
+            // Keep feeding silence on pause so PipeWire doesn't suspend EasyEffects' sink
+            // immediately and chop off reverb/delay tails.
+            "--audio-client-name=ii-music","--force-media-title=ii Music","--audio-stream-silence=yes")
         if (silent) args.addAll(listOf("--ao=null","--vo=null"))
         val proc = ProcessBuilder(args).redirectOutput(ProcessBuilder.Redirect.DISCARD)
             .redirectError(ProcessBuilder.Redirect.DISCARD).start()
@@ -61,7 +67,7 @@ private class AudioSession(private val silent: Boolean) : AutoCloseable {
     }
 }
 
-internal class Player(private val silent: Boolean, private val worker: String = "", private val integrations: Integrations?=null, private val music: () -> Music) : AutoCloseable {
+internal class Player(private val silent: Boolean, private val worker: String = "", private val integrations: Integrations?=null, private val sources: Sources?=null, private val music: () -> Music) : AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob()+Dispatchers.IO)
     private val queue = TrackQueue()
     private val streams = Streams(scope,music)
@@ -79,8 +85,9 @@ internal class Player(private val silent: Boolean, private val worker: String = 
     }
 
     private fun prepareNext() {
-        if (System.getenv("II_MUSIC_PRELOAD")!="0" && synchronized(this) { loaded && current!=null && uploadId==null })
-            streams.prepare(queue.nextId)
+        val next = queue.nextId ?: return
+        if (System.getenv("II_MUSIC_PRELOAD")!="0" && isYtId(next) && synchronized(this) { loaded && current!=null && uploadId==null && !isSourceTrack })
+            streams.prepare(next)
     }
     private val commands = Mutex()
     private var generation = 0L
@@ -92,6 +99,10 @@ internal class Player(private val silent: Boolean, private val worker: String = 
     private var history = HistoryProgress()
     private var syncHistory = false
     private var uploadId: String? = null
+    private var isSourceTrack = false
+    private var sourceFormat: String? = null
+    private var reportSource = false
+    private var lastReportPos = -1.0
 
     @Synchronized fun liked(id: String?, value: Boolean) {
         if (current==id) liked=value
@@ -107,6 +118,16 @@ internal class Player(private val silent: Boolean, private val worker: String = 
 
     private fun observeHistory() {
         val id = current ?: return
+        if (isSourceTrack) {
+            if (reportSource && loaded && !paused) {
+                val pos = position.str()?.toDoubleOrNull() ?: return
+                if (lastReportPos < 0 || kotlin.math.abs(pos - lastReportPos) >= 10.0) {
+                    lastReportPos = pos
+                    sources?.reportPlayback(id, "progress", pos, false)
+                }
+            }
+            return
+        }
         if (integrations?.privateMode==true || !syncHistory || paused || !loaded || uploadId==id) return
         if (!history.observe(position.str()?.toDoubleOrNull(), duration.str()?.toDoubleOrNull())) return
         scope.launch {
@@ -126,7 +147,7 @@ internal class Player(private val silent: Boolean, private val worker: String = 
         if (queue.index+1 < queue.size) {
             play(queue.select(queue.index+1),!automatic)
             if (automatic) println("""{"event":"advanced","index":${queue.index}}""")
-        } else if (queue.autoplay && queue.current != null && queue.size < 2000) {
+        } else if (queue.autoplay && queue.current != null && isYtId(queue.current!!) && queue.size < 2000) {
             val seed = queue.current!!
             stop()
             val revision = generation
@@ -195,6 +216,12 @@ internal class Player(private val silent: Boolean, private val worker: String = 
     private var loaded = false
 
     private fun clear() {
+        val prevId = current
+        val prevReport = reportSource
+        val prevPos = position.str()?.toDoubleOrNull() ?: 0.0
+        if (prevReport && prevId != null) {
+            sources?.reportPlayback(prevId, "stop", prevPos, paused)
+        }
         integrations?.end()
         clipJob?.cancel()
         clipJob = null
@@ -205,6 +232,10 @@ internal class Player(private val silent: Boolean, private val worker: String = 
         history = HistoryProgress()
         active = null
         current = null
+        isSourceTrack = false
+        sourceFormat = null
+        reportSource = false
+        lastReportPos = -1.0
         loaded = false
         started = false
         position = JsonNull
@@ -249,7 +280,7 @@ internal class Player(private val silent: Boolean, private val worker: String = 
                     synchronized(this@Player) {
                         if (active===session) {
                             clear()
-                            println("""{"event":"error","error":"playback_failed"}""")
+                            playError("player_stopped")
                         }
                     }
                 }
@@ -295,6 +326,7 @@ internal class Player(private val silent: Boolean, private val worker: String = 
             }
             "end-file" -> if (msg["reason"].str() != "redirect") {
                 if (msg["reason"].str()=="stop") return
+                val fileError = msg["file_error"].str().orEmpty()
                 if (msg["reason"].str()=="error") streams.invalidate(current)
                 clear()
                 val revision = generation
@@ -305,7 +337,7 @@ internal class Player(private val silent: Boolean, private val worker: String = 
                     commands.withLock {
                         if (generation==revision) {
                             stop()
-                            println("""{"event":"error","error":"playback_failed"}""")
+                            playError("stream_failed", fileError)
                         }
                     }
                 }
@@ -314,8 +346,12 @@ internal class Player(private val silent: Boolean, private val worker: String = 
     }
 
     private suspend fun play(id: String, selected: Boolean=true) {
-        require(id.matches(Regex("[A-Za-z0-9_-]{11}")))
+        require(isPlayableId(id))
         stop(reuse=true)
+        if (isSourceId(id)) {
+            playSource(id, selected)
+            return
+        }
         synchronized(this) { current = id }
         val upload = uploadId==id
         val revision = generation
@@ -344,17 +380,81 @@ internal class Player(private val silent: Boolean, private val worker: String = 
                     session.set("pause",JsonPrimitive(paused))
                     session.set("vid",JsonPrimitive("no"))
                     fun header(name: String) = stream.headers.entries.firstOrNull { it.key.equals(name,true) }?.value.orEmpty()
+                    session.set("http-header-fields",JsonPrimitive(""))
                     session.set("user-agent",JsonPrimitive(header("User-Agent")))
                     session.set("referrer",JsonPrimitive(header("Referer")))
                     session.command(JsonPrimitive("loadfile"), JsonPrimitive(stream.audioUrl))
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 if (isActive) scope.launch {
                     commands.withLock {
                         if (generation==revision) {
                             streams.invalidate(id)
                             stop()
-                            println("""{"event":"error","error":"playback_failed"}""")
+                            playError(failureCode(e))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun playSource(id: String, selected: Boolean=true) {
+        val src = sources ?: throw MusicError("sources_unavailable")
+        synchronized(this) {
+            current = id
+            isSourceTrack = true
+            uploadId = null
+        }
+        val revision = generation
+        job = scope.launch {
+            try {
+                val (session, stream) = coroutineScope {
+                    val opening = async { openSession() }
+                    val resolved = src.resolvePlay(id)
+                    opening.await() to resolved
+                }
+                ensureActive()
+                check(stream.isLocal || stream.url.startsWith("http://") || stream.url.startsWith("https://"))
+                synchronized(this@Player) {
+                    ensureActive()
+                    active = session
+                    title = stream.title
+                    liked = stream.liked
+                    sourceFormat = stream.format.ifBlank { null }
+                    reportSource = stream.report && !stream.isLocal
+                    lastReportPos = 0.0
+                    integrations?.begin(
+                        TrackInfo(
+                            id,
+                            stream.title,
+                            stream.artist,
+                            stream.album,
+                            stream.cover,
+                            stream.durationSeconds,
+                            kind = if (stream.isLocal) "local" else "jellyfin"
+                        ),
+                        selected
+                    )
+                    session.set("volume", JsonPrimitive(volume))
+                    session.set("pause", JsonPrimitive(paused))
+                    session.set("vid", JsonPrimitive("no"))
+                    session.set("user-agent", JsonPrimitive("ii-Music/1.0"))
+                    session.set("referrer", JsonPrimitive(""))
+                    // Pass Jellyfin auth token strictly over mpv IPC socket, never argv.
+                    val hdr = stream.headers.entries.joinToString(",") { "${it.key}: ${it.value}" }
+                    session.set("http-header-fields", JsonPrimitive(hdr))
+                    session.command(JsonPrimitive("loadfile"), JsonPrimitive(stream.url))
+                    if (reportSource) {
+                        src.reportPlayback(id, "start", 0.0, paused)
+                    }
+                }
+            } catch (e: Exception) {
+                if (isActive) scope.launch {
+                    commands.withLock {
+                        if (generation == revision) {
+                            stop()
+                            playError(failureCode(e))
                         }
                     }
                 }
@@ -437,6 +537,7 @@ internal class Player(private val silent: Boolean, private val worker: String = 
                             put("videoId",current); put("title",title); put("loading",!loaded)
                             put("paused",paused); put("volume",volume)
                             put("position",position); put("duration",duration)
+                            if (sourceFormat != null) put("format", sourceFormat)
                         }
                     }
                     "pause","resume" -> {
@@ -445,6 +546,9 @@ internal class Player(private val silent: Boolean, private val worker: String = 
                         paused = op == "pause"
                         integrations?.interrupt(paused)
                         active?.set("pause",JsonPrimitive(paused))
+                        if (reportSource && current != null) {
+                            sources?.reportPlayback(current!!, "progress", position.str()?.toDoubleOrNull() ?: 0.0, paused)
+                        }
                     }
                     "seek","volume" -> {
                         val value = req.getValue("value").jsonPrimitive.double
@@ -473,4 +577,32 @@ internal class Player(private val silent: Boolean, private val worker: String = 
     companion object {
         val controls = setOf("trackMetadata","historySync","playUpload","queue","queueSet","queueInsert","queueMove","queueRemove","queueSelect","next","previous","autoplay","video","play","stop","pause","resume","volume","seek","status")
     }
+}
+
+/** A playback failure with its reason: `error` is a code the app translates, `message` an
+ *  optional detail (mpv's file_error). Never a URL: details pass through [safeDetail]. */
+internal fun playError(code: String, detail: String = "") {
+    println(buildJsonObject {
+        put("event","error")
+        put("error",code)
+        val safe = safeDetail(detail)
+        if (safe.isNotEmpty()) put("message",safe)
+    }.toString())
+}
+
+internal fun safeDetail(detail: String): String =
+    detail.replace(Regex("""\S+://\S+"""),"").trim().take(160)
+
+internal fun failureCode(e: Throwable): String {
+    var t: Throwable? = e
+    while (t != null) {
+        when (t) {
+            is MusicError -> return t.code
+            is TimeoutCancellationException -> return "timeout"
+            is java.io.IOException -> return "network"
+        }
+        t = t.cause
+    }
+    // The extractor answers null (checkNotNull) when YouTube offers no playable stream.
+    return "unavailable"
 }

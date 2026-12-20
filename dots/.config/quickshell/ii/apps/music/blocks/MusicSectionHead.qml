@@ -8,6 +8,7 @@ RowLayout {
     property string title: ""
     property string subtitle: ""
     property int titleSize: MusicStyle.textSectionSize
+    property var titleAxes: null
     default property alias trailing: trail.data
 
     spacing: MusicStyle.sectionHeadGap
@@ -22,10 +23,11 @@ RowLayout {
             textFormat: Text.PlainText
             elide: Text.ElideRight
             color: MusicStyle.colOnSurface
+            axes: root.titleAxes
             font.pixelSize: root.titleSize
             font.weight: MusicStyle.textSectionWeight
             lineHeightMode: Text.FixedHeight
-            lineHeight: MusicStyle.textSectionLineHeight
+            lineHeight: Math.max(MusicStyle.textSectionLineHeight, Math.round(root.titleSize * 1.15))
         }
         MusicText {
             Layout.fillWidth: true

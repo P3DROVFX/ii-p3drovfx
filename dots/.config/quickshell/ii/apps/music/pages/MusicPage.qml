@@ -27,8 +27,8 @@ ListView {
     boundsBehavior: Flickable.StopAtBounds
     reuseItems: true
     cacheBuffer: height / 2
-    spacing: MusicStyle.rowGap
-    bottomMargin: MusicStore.homeStyle === "dock" ? MusicStyle.contentBottomDock
+    spacing: MusicStyle.listRowGap
+    bottomMargin: MusicStore.homeStyle === "dock" ? MusicStore.dockReserve
         : MusicPlayer.hasTrack ? MusicStyle.contentBottomRail : MusicStyle.contentBottomNoPlayer
     ScrollBar.vertical: ScrollBar {}
 

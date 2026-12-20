@@ -60,7 +60,10 @@ Singleton {
     readonly property string snapshot: !allowed ? "" : JSON.stringify({
         state: MusicPlayer.state, serial: MusicPlayer.trackSerial,
         title: MusicPlayer.current.title || "",
-        artists: MusicPlayer.current.artists?.length ? MusicPlayer.current.artists.filter(Boolean)
+        // Names only: local and server tracks carry {name,id} objects, which the bridge's
+        // string array (xesam:artist) rejects.
+        artists: MusicPlayer.current.artists?.length
+            ? MusicPlayer.current.artists.map(a => typeof a === "string" ? a : String(a?.name || "")).filter(Boolean)
             : (MusicPlayer.current.artistsText ? [MusicPlayer.current.artistsText] : []),
         album: prefs.album ? MusicPlayer.current.album || "" : "",
         cover: prefs.cover ? MusicPlayer.current.coverUrl || "" : "",
@@ -76,6 +79,18 @@ Singleton {
         data.position = MusicPlayer.positionMs;
         data.seeked = seeked;
         bridge.write(JSON.stringify(data) + "\n");
+    }
+
+    // The integration prefs load from the backend once at start; when that first call misses
+    // (backend still booting, or the app opened on a Local/Server source before the online
+    // backend answered), MPRIS stayed off for the whole session. Ask again on playback.
+    Connections {
+        target: MusicPlayer
+        enabled: root.started && !MusicIntegrations.ready
+        function onStateChanged() {
+            if (MusicPlayer.state === "loading" || MusicPlayer.state === "playing")
+                MusicIntegrations.refresh();
+        }
     }
 
     Connections {

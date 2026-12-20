@@ -14,8 +14,11 @@ Column {
     property bool video: false
     property string shape: ""
     property string moreLabel: ""     // "See more" only when the section has a destination
+    property int cardOverride: 0       // spotlight shelves use bigger covers
+    property bool display: false       // section title in the display face
     signal more()
     readonly property int card: video ? MusicStyle.videoCardWidth
+        : root.cardOverride > 0 ? root.cardOverride
         : width < MusicStyle.narrowBreakpoint ? MusicStyle.cardWidthNarrow : MusicStyle.cardWidth
     spacing: MusicStyle.sectionHeadGap
     topPadding: MusicStyle.sectionTop - MusicStyle.gapLarge
@@ -24,6 +27,8 @@ Column {
         width: parent.width
         title: root.section.title || ""
         subtitle: root.subtitle
+        titleSize: root.display ? MusicStyle.spotlightTitleSize : MusicStyle.textSectionSize
+        titleAxes: root.display ? MusicStyle.axesDisplay : null
         MusicButton {
             visible: root.moreLabel.length > 0
             kind: "text"

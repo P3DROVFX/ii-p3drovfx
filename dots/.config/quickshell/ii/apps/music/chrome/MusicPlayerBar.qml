@@ -17,6 +17,7 @@ Rectangle {
     signal contextMenuRequested(real xPos, real yPos)
 
     readonly property var cur: MusicPlayer.current
+    readonly property var artistLinks: MusicNav.artistsOf(cur)
     readonly property real coverPad: Math.round((height - MusicStyle.playerBarCover) / 2)
     readonly property real endPad: Math.round((height - MusicStyle.playerEndButton) / 2)
     readonly property string volumeSymbol: {
@@ -68,6 +69,15 @@ Rectangle {
         width: Math.max(0, center.x - MusicStyle.playerZoneGap - root.coverPad)
         height: MusicStyle.playerBarCover
 
+        MouseArea {
+            id: infoClickArea
+            anchors.fill: parent
+            acceptedButtons: Qt.LeftButton
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.expandRequested()
+        }
+
         RowLayout {
             anchors.fill: parent
             spacing: MusicStyle.gap
@@ -99,31 +109,26 @@ Rectangle {
                     color: MusicStyle.colOnSurface
                     elide: Text.ElideRight
                 }
-                MusicText {
+                MusicArtistLinks {
                     Layout.fillWidth: true
-                    visible: text.length > 0
-                    text: MusicStore.subtitle(root.cur)
-                    textFormat: Text.PlainText
-                    font.pixelSize: MusicStyle.textSmallSize
-                    font.weight: MusicStyle.textSmallWeight
+                    visible: hasLinks || fallbackText.length > 0
+                    artists: root.artistLinks
+                    fallbackText: MusicStore.subtitle(root.cur)
+                    color: MusicStyle.colSubtext
+                    hoverColor: MusicStyle.colPrimary
+                    pixelSize: MusicStyle.textSmallSize
+                    weight: MusicStyle.textSmallWeight
                     lineHeightMode: Text.FixedHeight
                     lineHeight: MusicStyle.textSmallLineHeight
-                    color: MusicStyle.colSubtext
-                    elide: Text.ElideRight
                 }
             }
             Item { Layout.fillWidth: true }
         }
 
-        HoverHandler {
-            id: infoHover
-            cursorShape: Qt.PointingHandCursor
-        }
-        TapHandler { onTapped: root.expandRequested() }
         StyledToolTip {
             requireOverlay: false
             text: (root.cur?.title ?? "") + (MusicStore.subtitle(root.cur) ? " · " + MusicStore.subtitle(root.cur) : "")
-            extraVisibleCondition: infoHover.hovered && titleText.truncated
+            extraVisibleCondition: infoClickArea.containsMouse && titleText.truncated
         }
     }
 
@@ -135,31 +140,67 @@ Rectangle {
 
         RowLayout {
             id: transport
+            // A press widens the button and narrows its neighbours by the same amount, so
+            // the centred group keeps its width; corners never morph.
+            readonly property real grow: MusicStyle.playerPressGrow
             spacing: MusicStyle.gapTiny
             MusicIconButton {
+                id: barPrev
+                Layout.preferredWidth: MusicStyle.playerTransport + (barPrev.down ? transport.grow : barPlay.down ? -transport.grow / 2 : 0)
+                Behavior on Layout.preferredWidth {
+                    enabled: MusicStyle.animate
+                    NumberAnimation {
+                        duration: MusicStyle.motionSmall.duration
+                        easing.type: MusicStyle.motionSmall.type
+                        easing.bezierCurve: MusicStyle.motionSmall.bezierCurve
+                    }
+                }
                 symbol: "skip_previous"
                 label: Translation.tr("Previous")
                 kind: "text-surface"
                 size: MusicStyle.playerTransport
                 iconPx: MusicStyle.iconLarge
+                buttonRadiusPressed: buttonRadius
                 isEnabled: MusicPlayer.canPrevious
                 onClicked: MusicPlayer.previous()
             }
             MusicIconButton {
+                id: barPlay
+                Layout.preferredWidth: MusicStyle.playerEndButton + (barPlay.down ? transport.grow : barPrev.down || barNext.down ? -transport.grow : 0)
+                Behavior on Layout.preferredWidth {
+                    enabled: MusicStyle.animate
+                    NumberAnimation {
+                        duration: MusicStyle.motionSmall.duration
+                        easing.type: MusicStyle.motionSmall.type
+                        easing.bezierCurve: MusicStyle.motionSmall.bezierCurve
+                    }
+                }
                 symbol: MusicPlayer.isPlaying ? "pause" : "play_arrow"
                 label: MusicPlayer.isPlaying ? Translation.tr("Pause") : Translation.tr("Play")
                 kind: "filled"
                 size: MusicStyle.playerEndButton
                 iconPx: MusicStyle.iconXL
+                buttonRadiusPressed: buttonRadius
                 busy: MusicPlayer.isLoading
                 onClicked: MusicPlayer.togglePlay()
             }
             MusicIconButton {
+                id: barNext
+                Layout.preferredWidth: MusicStyle.playerTransport + (barNext.down ? transport.grow : barPlay.down ? -transport.grow / 2 : 0)
+                Behavior on Layout.preferredWidth {
+                    enabled: MusicStyle.animate
+                    NumberAnimation {
+                        duration: MusicStyle.motionSmall.duration
+                        easing.type: MusicStyle.motionSmall.type
+                        easing.bezierCurve: MusicStyle.motionSmall.bezierCurve
+                    }
+                }
                 symbol: "skip_next"
                 label: Translation.tr("Next")
                 kind: "text-surface"
                 size: MusicStyle.playerTransport
                 iconPx: MusicStyle.iconLarge
+                buttonRadiusPressed: buttonRadius
                 isEnabled: MusicPlayer.canNext
                 onClicked: MusicPlayer.next()
             }

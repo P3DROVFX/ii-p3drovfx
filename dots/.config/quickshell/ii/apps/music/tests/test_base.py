@@ -12,14 +12,19 @@ from pathlib import Path
 APPS = Path(__file__).resolve().parents[2]
 
 
-def run(root, mode, expected, values):
+def run(root, mode, expected, values, expect_source="online"):
     env = {
         **os.environ,
         "QT_QPA_PLATFORM": "offscreen",
         "QT_QUICK_BACKEND": "software",
         "QT_LOGGING_RULES": "qml.info=true;qml.debug=true",
         "XDG_STATE_HOME": str(root / "state"),
+        "XDG_CONFIG_HOME": str(root / "config"),
+        "XDG_CACHE_HOME": str(root / "cache"),
+        "XDG_DATA_HOME": str(root / "data"),
+        "XDG_RUNTIME_DIR": str(root / "runtime"),
         "MUSIC_FAKE": mode,
+        "MUSIC_EXPECT_SOURCE": expect_source,
     }
     env.pop("WAYLAND_DISPLAY", None)
     result = subprocess.run(
@@ -27,7 +32,7 @@ def run(root, mode, expected, values):
         env=env,
         capture_output=True,
         text=True,
-        timeout=110 if not mode else 10,
+        timeout=110 if not mode else 15,
         check=False,
     )
     log = result.stdout + result.stderr
@@ -41,15 +46,62 @@ def run(root, mode, expected, values):
     assert "base fonts true" in log, log
     assert "base narrow 720 720 560" in log, log
     assert f"base state {expected} {values} false" in log, log
+    if expect_source == "local":
+        assert "base source local false true local online idle" in log, log
+    else:
+        assert "base source online true false" in log, log
     if not mode:
         assert "base live true true" in log, log
         assert "catalog playback OK" in log, log
-    print(mode or "live", expected, "OK", flush=True)
+    print(mode or "live", expect_source, expected, "OK", flush=True)
+
+
+def write_test_config(root: Path) -> None:
+    for subdir in ("config/illogical-impulse", "cache", "data"):
+        (root / subdir).mkdir(parents=True, exist_ok=True)
+    (root / "runtime").mkdir(mode=0o700, exist_ok=True)
+    (root / "config/illogical-impulse/config.json").write_text(
+        json.dumps(
+            {
+                "language": {"ui": "en_US"},
+                "appearance": {
+                    "extraBackgroundTint": True,
+                    "roundingValue": 24,
+                    "sharpMode": False,
+                    "colorfulScrollbar": False,
+                    "fonts": {
+                        "main": "Google Sans Flex",
+                        "numbers": "Google Sans Flex",
+                        "title": "Google Sans Flex",
+                        "iconNerd": "Google Sans Flex",
+                        "monospace": "monospace",
+                        "reading": "Google Sans Flex",
+                        "expressive": "Google Sans Flex",
+                        "roundnessFull": False,
+                    },
+                },
+                "search": {
+                    "appearance": {
+                        "accentPanels": False,
+                        "accentStrength": 0.0,
+                    }
+                },
+                "bar": {
+                    "verbose": True,
+                    "sizes": {"height": 40, "width": 44},
+                    "tooltips": {"enableTooltips": False},
+                },
+                "dock": {"height": 60},
+            }
+        ),
+        encoding="utf-8",
+    )
 
 
 def main():
     with tempfile.TemporaryDirectory(prefix="ii-music-test-") as tmp:
         root = Path(tmp)
+        write_test_config(root)
         for name in (
             "translations",
             "assets",
@@ -75,21 +127,29 @@ def main():
         assert json.loads(state.read_text()) == {
             "version": 1,
             "homeStyle": "rail",
+            "dockStyle": "cover",
+            "npStyle": "classic",
             "volume": 0.8,
             "railCollapsed": False,
             "muted": False,
             "recentSearches": [],
             "lyricsProvider": "auto",
+            "sourceStartup": "last",
+            "lastSource": "online",
         }
         run(root, "empty", "empty none", "rail false false 0.8")
         assert json.loads(state.read_text()) == {
             "version": 1,
             "homeStyle": "dock",
+            "dockStyle": "cover",
+            "npStyle": "classic",
             "volume": 0.35,
             "railCollapsed": True,
             "muted": True,
             "recentSearches": [],
             "lyricsProvider": "auto",
+            "sourceStartup": "last",
+            "lastSource": "online",
         }
         for mode in ("loading", "partial", "expired"):
             run(
@@ -102,6 +162,23 @@ def main():
             json.dumps({"version": 1, "homeStyle": "invalid", "volume": 2})
         )
         run(root, "empty", "empty none", "rail false false 1")
+        # Regression test: persisted local startup boots into local without loading online home.
+        local_state = {
+            "version": 1,
+            "homeStyle": "rail",
+            "dockStyle": "cover",
+            "npStyle": "classic",
+            "volume": 0.6,
+            "railCollapsed": False,
+            "muted": False,
+            "recentSearches": [],
+            "lyricsProvider": "auto",
+            "sourceStartup": "local",
+            "lastSource": "online",
+        }
+        state.write_text(json.dumps(local_state))
+        run(root, "empty", "idle none", "rail false false 0.6", expect_source="local")
+        assert json.loads(state.read_text()) == local_state
         if "--live" in sys.argv:
             run(root, "", "ready none", "dock true true 0.35")
 

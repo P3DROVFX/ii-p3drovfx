@@ -58,7 +58,9 @@ RippleButton {
     colBackgroundHover: MusicStyle.btnBgHover(root.kind)
     colBackgroundActive: MusicStyle.btnRipple(root.kind)
     colRipple: MusicStyle.btnRipple(root.kind)
-    readonly property color colContent: MusicStyle.btnFg(root.kind)
+    // A surface with its own scheme (cover Now Playing) sets the content colour directly.
+    property color customContentColor: "transparent"
+    readonly property color colContent: root.customContentColor.a > 0 ? root.customContentColor : MusicStyle.btnFg(root.kind)
 
     Accessible.name: root.label.length > 0 ? root.label : root.tooltip
 

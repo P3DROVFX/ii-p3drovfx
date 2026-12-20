@@ -13,13 +13,14 @@ ListView {
     objectName: "musicHomeDock"
     readonly property bool wide: width >= MusicStyle.wideBreakpoint - MusicStyle.windowPadding * 2
     readonly property bool narrow: width < MusicStyle.narrowBreakpoint - MusicStyle.windowPadding * 2
-    readonly property string status: MusicStore.homeStatus
+    // Held on the skeleton until the user's taste is in, so the page builds once.
+    readonly property string status: MusicStore.homeHeld && ["ready", "partial"].includes(MusicStore.homeStatus) ? "loading" : MusicStore.homeStatus
 
     model: status === "ready" || status === "partial" ? MusicStore.dockBlocks : []
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     spacing: MusicStyle.gap
-    bottomMargin: MusicStyle.contentBottomDock
+    bottomMargin: MusicStore.dockReserve
     cacheBuffer: height / 2
     ScrollBar.vertical: ScrollBar {}
 
@@ -65,7 +66,10 @@ ListView {
         width: root.width
         sourceComponent: {
             switch (modelData.kind) {
-            case "hero": return heroBlock;
+            case "hero": return tasteHeroBlock;
+            case "heroFeed": return heroBlock;
+            case "yours": return yoursBlock;
+            case "divider": return discoverBlock;
             case "row2": return row2Block;
             case "again": return againBlock;
             case "row4": return row4Block;
@@ -77,24 +81,60 @@ ListView {
         onLoaded: item.block = Qt.binding(() => block.modelData)
     }
 
-    // Shared caption: 12-13/700, tracking, uppercase.
-    component Caption: MusicText {
-        property color tint: MusicStyle.colPrimary
-        textFormat: Text.PlainText
-        elide: Text.ElideRight
-        color: tint
-        font.pixelSize: MusicStyle.textCaptionSize
-        font.weight: MusicStyle.textCaptionWeight
-        font.letterSpacing: MusicStyle.heroCaptionTracking
-        font.capitalization: Font.AllUppercase
+    // ── Hero from the user's taste ──────────────────────────────────────────
+    Component {
+        id: tasteHeroBlock
+        MusicTasteHero {
+            property var block
+            narrow: root.narrow
+        }
     }
 
-    component Card: Rectangle {
-        radius: MusicStyle.bannerRadius
-        color: MusicStyle.colLayer1
+    // ── Liked songs + your playlists ────────────────────────────────────────
+    Component {
+        id: yoursBlock
+        Item {
+            property var block
+            implicitHeight: yours.implicitHeight + MusicStyle.sectionTop - MusicStyle.gap
+            MusicYoursRow {
+                id: yours
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                narrow: root.narrow
+            }
+        }
     }
 
-    // ── Hero ────────────────────────────────────────────────────────────────
+    // ── Discover: the generic feed after the user's own blocks ──────────────
+    Component {
+        id: discoverBlock
+        Item {
+            property var block
+            implicitHeight: discoverCol.implicitHeight + MusicStyle.sectionTop
+            ColumnLayout {
+                id: discoverCol
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                spacing: 0
+                MusicDockCaption {
+                    Layout.fillWidth: true
+                    text: Translation.tr("Discover")
+                }
+                MusicText {
+                    Layout.fillWidth: true
+                    text: Translation.tr("New, trending and beyond your usual")
+                    axes: MusicStyle.axesDisplay
+                    color: MusicStyle.colOnSurface
+                    font.pixelSize: MusicStyle.spotlightTitleSize
+                    wrapMode: Text.Wrap
+                }
+            }
+        }
+    }
+
+    // ── Hero (feed, when there is no taste yet) ─────────────────────────────
     Component {
         id: heroBlock
         Item {
@@ -112,7 +152,7 @@ ListView {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 0
 
-                Caption {
+                MusicDockCaption {
                     Layout.fillWidth: true
                     text: hero.block?.section?.title || Translation.tr("Made for you")
                     font.pixelSize: MusicStyle.heroCaptionSize
@@ -139,6 +179,10 @@ ListView {
                         font.letterSpacing: MusicStyle.heroHomeDockTracking
                         lineHeightMode: Text.ProportionalHeight
                         lineHeight: 0.86
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        TapHandler {
+                            onTapped: MusicStore.activate(hero.featured, hero.items, hero.selected, hero.block?.section?.title || "")
+                        }
                     }
                     MusicIconButton {
                         Layout.alignment: Qt.AlignVCenter
@@ -151,16 +195,16 @@ ListView {
                         onClicked: MusicStore.playContainer(hero.featured, hero.block.section.title)
                     }
                 }
-                MusicText {
+                MusicArtistLinks {
                     Layout.fillWidth: true
                     Layout.topMargin: MusicStyle.gapSmall
-                    visible: text.length > 0
-                    text: MusicStore.subtitle(hero.featured)
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
+                    visible: hasLinks || fallbackText.length > 0
+                    artists: hero.featured?.type !== "artist" ? MusicNav.artistsOf(hero.featured) : []
+                    fallbackText: MusicStore.subtitle(hero.featured)
                     color: MusicStyle.colSubtext
-                    font.pixelSize: MusicStyle.heroDockArtistsSize
-                    font.weight: MusicStyle.textBodyWeight
+                    hoverColor: MusicStyle.colPrimary
+                    pixelSize: MusicStyle.heroDockArtistsSize
+                    weight: MusicStyle.textBodyWeight
                     lineHeightMode: Text.FixedHeight
                     lineHeight: MusicStyle.heroDockArtistsLineHeight
                 }
@@ -239,7 +283,7 @@ ListView {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 0
-                        Caption {
+                        MusicDockCaption {
                             Layout.fillWidth: true
                             text: row2.release?.type === "album" ? Translation.tr("New album") : (row2.block?.section?.title || "")
                             tint: MusicStyle.colOnTertiaryContainer
@@ -254,15 +298,24 @@ ListView {
                             font.weight: MusicStyle.textCardTitleWeight
                             lineHeightMode: Text.FixedHeight
                             lineHeight: MusicStyle.textCardTitleLineHeight
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            TapHandler {
+                                onTapped: MusicStore.activate(row2.release, [row2.release], 0, "")
+                            }
                         }
-                        MusicText {
+                        MusicArtistLinks {
                             Layout.fillWidth: true
-                            text: MusicStore.cardSubtitle(row2.release)
-                            textFormat: Text.PlainText
-                            elide: Text.ElideRight
+                            visible: hasLinks || fallbackText.length > 0
+                            artists: row2.release?.type !== "artist" ? MusicNav.artistsOf(row2.release) : []
+                            prefixText: row2.release?.type === "album" ? Translation.tr("Album") + " · "
+                                : row2.release?.type === "playlist" ? Translation.tr("Playlist") + " · " : ""
+                            fallbackText: MusicStore.cardSubtitle(row2.release)
                             color: MusicStyle.colOnTertiaryContainer
-                            font.pixelSize: MusicStyle.textBodySize
-                            font.weight: MusicStyle.textBodyWeight
+                            hoverColor: MusicStyle.colOnTertiaryContainer
+                            pixelSize: MusicStyle.textBodySize
+                            weight: MusicStyle.textBodyWeight
+                            lineHeightMode: Text.FixedHeight
+                            lineHeight: MusicStyle.textBodyLineHeight
                         }
                         RowLayout {
                             Layout.topMargin: MusicStyle.gap
@@ -275,17 +328,19 @@ ListView {
                                 onClicked: MusicStore.playContainer(row2.release, "")
                             }
                             MusicIconButton {
-                                visible: MusicStore.caps.saveAlbum
-                                symbol: "library_add"
-                                label: Translation.tr("Save to library")
+                                visible: MusicStore.caps.saveAlbum && row2.release?.type === "album" && !!row2.release?.browseId
+                                symbol: MusicStore.saved[row2.release?.browseId] === "yes" ? "library_add_check" : "library_add"
+                                busy: MusicStore.saved[row2.release?.browseId] === "pending"
+                                label: MusicStore.saved[row2.release?.browseId] === "yes" ? Translation.tr("Saved") : Translation.tr("Save to library")
                                 kind: "ontc-soft"
+                                onClicked: MusicStore.toggleSaved(row2.release.browseId)
                             }
                         }
                     }
                 }
             }
 
-            Card {
+            MusicDockCard {
                 visible: MusicStore.moods.length > 0
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
@@ -383,385 +438,56 @@ ListView {
     // ── Ouvir novamente ─────────────────────────────────────────────────────
     Component {
         id: againBlock
-        RowLayout {
-            id: again
+        MusicDockHistory {
             property var block
-            readonly property int fit: Math.max(1, Math.min(MusicStyle.dockAgainMax, Math.floor((width - (root.narrow ? 0 : MusicStyle.dockAgainTitleWidth)) / MusicStyle.dockAgainStep)))
-            spacing: 0
-            ColumnLayout {
-                visible: !root.narrow
-                Layout.fillWidth: false
-                Layout.preferredWidth: MusicStyle.dockAgainTitleWidth
-                Layout.alignment: Qt.AlignTop
-                Layout.topMargin: MusicStyle.gapHuge
-                spacing: MusicStyle.gapTiny
-                MusicText {
-                    Layout.fillWidth: true
-                    text: again.block?.section?.title || ""
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
-                    color: MusicStyle.colOnSurface
-                    font.pixelSize: MusicStyle.textSectionSize
-                    font.weight: MusicStyle.textSectionWeight
-                    lineHeightMode: Text.FixedHeight
-                    lineHeight: MusicStyle.textSectionLineHeight
-                }
-                MusicText {
-                    Layout.fillWidth: true
-                    text: Translation.tr("From your recent history")
-                    wrapMode: Text.Wrap
-                    color: MusicStyle.colSubtext
-                    font.pixelSize: MusicStyle.textSmallSize
-                    font.weight: MusicStyle.textSmallWeight
-                }
-            }
-            Repeater {
-                model: (again.block?.section?.items || []).slice(0, again.fit)
-                AbstractButton {
-                    id: tile
-                    required property var modelData
-                    required property int index
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    hoverEnabled: true
-                    Accessible.name: modelData.title || ""
-                    onClicked: MusicStore.activate(modelData, again.block.section.items, index, again.block.section.title)
-                    HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    background: null
-                    contentItem: ColumnLayout {
-                        spacing: MusicStyle.gapTiny
-                        MusicCover {
-                            Layout.alignment: Qt.AlignHCenter
-                            size: MusicStyle.dockAgainCover
-                            shape: MusicStyle.dockAgainShapes[tile.index % MusicStyle.dockAgainShapes.length]
-                            url: tile.modelData.thumbnail || ""
-                            scale: tile.hovered ? 1.05 : 1
-                            Behavior on scale {
-                                enabled: MusicStyle.animate
-                                NumberAnimation { duration: MusicStyle.motionFast.duration }
-                            }
-                        }
-                        MusicText {
-                            Layout.fillWidth: true
-                            Layout.topMargin: MusicStyle.gapTiny
-                            text: tile.modelData.title || ""
-                            horizontalAlignment: Text.AlignHCenter
-                            elide: Text.ElideRight
-                            color: MusicStyle.colOnSurface
-                            font.pixelSize: MusicStyle.dockAgainTitleSize
-                            font.weight: MusicStyle.textLabelWeight
-                        }
-                        MusicText {
-                            Layout.fillWidth: true
-                            text: MusicStore.subtitle(tile.modelData)
-                            horizontalAlignment: Text.AlignHCenter
-                            elide: Text.ElideRight
-                            color: MusicStyle.colSubtext
-                            font.pixelSize: MusicStyle.dockAgainSubSize
-                            font.weight: MusicStyle.textSmallWeight
-                        }
-                    }
-                }
-            }
+            title: block?.section?.title || ""
+            subtitle: Translation.tr("From your recent history")
+            items: block?.section?.items || []
+            narrow: root.narrow
+            linkArtists: true
+            onItemActivated: (item, index) => MusicStore.activate(item, block.section.items, index, block.section.title)
         }
     }
 
     // ── Linha 4: comece por aqui + seleção rápida ───────────────────────────
     Component {
         id: row4Block
-        GridLayout {
-            id: row4
+        MusicDockRow4 {
             property var block
             readonly property var items: block?.section?.items || []
-            readonly property var feature: items[0] || null
-            readonly property var rest: items.slice(1, 1 + MusicStyle.dockQuickRows)
-            columns: root.narrow ? 1 : 2
-            columnSpacing: MusicStyle.gap
-            rowSpacing: MusicStyle.gap
-
-            Card {
-                Layout.preferredWidth: root.narrow ? -1 : MusicStyle.dockFeatureWidth
-                Layout.fillWidth: root.narrow
-                Layout.fillHeight: true
-                implicitHeight: featureCol.implicitHeight + MusicStyle.dockCardPad * 2
-                ColumnLayout {
-                    id: featureCol
-                    anchors.fill: parent
-                    anchors.margins: MusicStyle.dockCardPad
-                    spacing: MusicStyle.gapTiny
-                    Caption {
-                        Layout.fillWidth: true
-                        text: Translation.tr("Start here")
-                    }
-                    MusicCover {
-                        Layout.alignment: Qt.AlignHCenter
-                        Layout.topMargin: MusicStyle.gap
-                        Layout.bottomMargin: MusicStyle.gap
-                        size: MusicStyle.dockFeatureCover
-                        shape: "Sunny"
-                        url: row4.feature?.thumbnail || ""
-                    }
-                    Item { Layout.fillHeight: true }
-                    MusicText {
-                        Layout.fillWidth: true
-                        text: row4.feature?.title || ""
-                        elide: Text.ElideRight
-                        color: MusicStyle.colOnSurface
-                        font.pixelSize: MusicStyle.textCardTitleLargeSize
-                        font.weight: MusicStyle.textCardTitleLargeWeight
-                        lineHeightMode: Text.FixedHeight
-                        lineHeight: MusicStyle.textCardTitleLargeLineHeight
-                    }
-                    MusicText {
-                        Layout.fillWidth: true
-                        text: MusicStore.subtitle(row4.feature)
-                        elide: Text.ElideRight
-                        color: MusicStyle.colSubtext
-                        font.pixelSize: MusicStyle.textBodySize
-                        font.weight: MusicStyle.textBodyWeight
-                    }
-                    RowLayout {
-                        Layout.topMargin: MusicStyle.gapLarge
-                        spacing: MusicStyle.gapSmall
-                        MusicButton {
-                            symbol: "play_arrow"
-                            fillIcon: true
-                            label: Translation.tr("Play")
-                            onClicked: MusicPlayer.playCollection(row4.items, 0, row4.block.section.title)
-                        }
-                    }
-                }
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.alignment: Qt.AlignTop
-                spacing: MusicStyle.rowGap
-                MusicSectionHead {
-                    Layout.fillWidth: true
-                    Layout.bottomMargin: MusicStyle.gap - MusicStyle.rowGap
-                    title: row4.block?.section?.title || ""
-                    subtitle: Translation.tr("Each song starts a radio")
-                    MusicButton {
-                        symbol: "play_arrow"
-                        fillIcon: true
-                        label: Translation.tr("Play all")
-                        kind: "tonal"
-                        size: MusicStyle.buttonHeightSmall
-                        onClicked: MusicPlayer.playCollection(row4.items, 0, row4.block.section.title)
-                    }
-                }
-                Repeater {
-                    model: row4.rest
-                    MusicTrackRow {
-                        required property var modelData
-                        required property int index
-                        Layout.fillWidth: true
-                        item: modelData
-                        itemIndex: index
-                        count: row4.rest.length
-                        onActivated: MusicPlayer.playCollection(row4.items, index + 1, row4.block.section.title)
-                    }
-                }
-            }
+            narrow: root.narrow
+            linkArtists: true
+            featureCaption: Translation.tr("Start here")
+            feature: items[0] || null
+            listTitle: block?.section?.title || ""
+            listSubtitle: Translation.tr("Each song starts a radio")
+            tracks: items.slice(1, 1 + MusicStyle.dockQuickRows)
+            onFeatureActivated: MusicStore.activate(items[0] || null, items, 0, block?.section?.title || "")
+            onFeaturePlayed: MusicPlayer.playCollection(items, 0, block.section.title)
+            onPlayAllActivated: MusicPlayer.playCollection(items, 0, block.section.title)
+            onTrackActivated: (item, index) => MusicPlayer.playCollection(items, index + 1, block.section.title)
         }
     }
 
     // ── Linha 5: lançamentos + rankings ─────────────────────────────────────
     Component {
         id: row5Block
-        GridLayout {
-            id: row5
+        MusicDockRow5 {
             property var block
             readonly property var releases: (block?.section?.items || []).slice(1, 1 + MusicStyle.dockReleasesCount)
             readonly property var chart: (block?.chart?.items || []).slice(0, MusicStyle.dockChartRows)
-            columns: root.narrow ? 1 : 2
-            columnSpacing: MusicStyle.gap
-            rowSpacing: MusicStyle.gap
-
-            Rectangle {
-                visible: row5.releases.length > 0
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                implicitHeight: relCol.implicitHeight + MusicStyle.dockCardPad * 2
-                radius: MusicStyle.bannerRadius
-                color: MusicStyle.colSecondaryContainer
-                ColumnLayout {
-                    id: relCol
-                    anchors.fill: parent
-                    anchors.margins: MusicStyle.dockCardPad
-                    spacing: MusicStyle.gapLarge
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: MusicStyle.gap
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 0
-                            Caption {
-                                Layout.fillWidth: true
-                                text: Translation.tr("New releases")
-                                tint: MusicStyle.colOnSecondaryContainer
-                            }
-                            MusicText {
-                                Layout.fillWidth: true
-                                text: row5.block?.section?.title || ""
-                                elide: Text.ElideRight
-                                color: MusicStyle.colOnSecondaryContainer
-                                font.pixelSize: MusicStyle.dockReleasesTitleSize
-                                font.weight: MusicStyle.dockReleasesTitleWeight
-                                lineHeightMode: Text.FixedHeight
-                                lineHeight: MusicStyle.dockReleasesTitleLineHeight
-                            }
-                        }
-                        MusicButton {
-                            symbol: "arrow_forward"
-                            label: Translation.tr("See releases")
-                            kind: "high"
-                            onClicked: MusicNav.go("explore")
-                        }
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: MusicStyle.gapLarge
-                        Repeater {
-                            model: row5.releases
-                            AbstractButton {
-                                id: rel
-                                required property var modelData
-                                required property int index
-                                Layout.fillWidth: true
-                                Layout.preferredWidth: 1
-                                Layout.maximumWidth: MusicStyle.dockReleaseCover
-                                hoverEnabled: true
-                                Accessible.name: modelData.title || ""
-                                onClicked: MusicStore.activate(modelData, row5.releases, index, "")
-                                HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                background: null
-                                contentItem: ColumnLayout {
-                                    spacing: MusicStyle.gapTiny
-                                    MusicCover {
-                                        Layout.fillWidth: true
-                                        Layout.preferredHeight: width
-                                        size: MusicStyle.dockReleaseCover
-                                        radius: MusicStyle.cardCoverRadius
-                                        shape: MusicStyle.dockReleaseShapes[rel.index % MusicStyle.dockReleaseShapes.length]
-                                        url: rel.modelData.thumbnail || ""
-                                    }
-                                    MusicText {
-                                        Layout.fillWidth: true
-                                        Layout.topMargin: MusicStyle.gapTiny
-                                        text: rel.modelData.title || ""
-                                        elide: Text.ElideRight
-                                        color: MusicStyle.colOnSecondaryContainer
-                                        font.pixelSize: MusicStyle.textLabelSize
-                                        font.weight: MusicStyle.textLabelWeight
-                                    }
-                                    MusicText {
-                                        Layout.fillWidth: true
-                                        text: MusicStore.cardSubtitle(rel.modelData)
-                                        elide: Text.ElideRight
-                                        color: MusicStyle.colOnSecondaryContainer
-                                        opacity: 0.8
-                                        font.pixelSize: MusicStyle.textSmallSize
-                                        font.weight: MusicStyle.textSmallWeight
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Item { Layout.fillHeight: true }
-                }
-            }
-
-            Rectangle {
-                visible: row5.chart.length > 0
-                Layout.preferredWidth: root.narrow ? -1 : MusicStyle.dockChartWidth
-                Layout.fillWidth: root.narrow || row5.releases.length === 0
-                Layout.fillHeight: true
-                implicitHeight: chartCol.implicitHeight + MusicStyle.dockCardPad * 2
-                radius: MusicStyle.bannerRadius
-                color: MusicStyle.colTertiaryContainer
-                ColumnLayout {
-                    id: chartCol
-                    anchors.fill: parent
-                    anchors.margins: MusicStyle.dockCardPad
-                    spacing: MusicStyle.gapSmall
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Caption {
-                            Layout.fillWidth: true
-                            text: Translation.tr("Charts")
-                            tint: MusicStyle.colOnTertiaryContainer
-                        }
-                    }
-                    MusicText {
-                        Layout.fillWidth: true
-                        Layout.bottomMargin: MusicStyle.gapTiny
-                        text: row5.block?.chart?.title || ""
-                        elide: Text.ElideRight
-                        color: MusicStyle.colOnTertiaryContainer
-                        font.pixelSize: MusicStyle.textCardTitleLargeSize
-                        font.weight: MusicStyle.textCardTitleWeight
-                    }
-                    Repeater {
-                        model: row5.chart
-                        AbstractButton {
-                            id: rank
-                            required property var modelData
-                            required property int index
-                            Layout.fillWidth: true
-                            implicitHeight: MusicStyle.dockChartCover + MusicStyle.gap
-                            hoverEnabled: true
-                            Accessible.name: modelData.title || ""
-                            onClicked: MusicPlayer.playCollection(row5.block.chart.items, index, row5.block.chart.title)
-                            HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            background: Rectangle {
-                                radius: MusicStyle.radiusSmall
-                                color: rank.hovered ? MusicStyle.colOnTertiaryContainerSoft : "transparent"
-                            }
-                            contentItem: RowLayout {
-                                spacing: MusicStyle.gap
-                                MusicText {
-                                    Layout.preferredWidth: MusicStyle.dockChartRankSize
-                                    text: rank.index + 1
-                                    horizontalAlignment: Text.AlignHCenter
-                                    color: MusicStyle.colOnTertiaryContainer
-                                    font.pixelSize: MusicStyle.dockChartRankSize
-                                    font.weight: Font.ExtraBold
-                                    font.features: MusicStyle.tabular
-                                }
-                                MusicCover {
-                                    size: MusicStyle.dockChartCover
-                                    radius: MusicStyle.radiusCoverSmall
-                                    url: rank.modelData.thumbnail || ""
-                                }
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 0
-                                    MusicText {
-                                        Layout.fillWidth: true
-                                        text: rank.modelData.title || ""
-                                        elide: Text.ElideRight
-                                        color: MusicStyle.colOnTertiaryContainer
-                                        font.pixelSize: MusicStyle.textLabelSize
-                                        font.weight: MusicStyle.textLabelWeight
-                                    }
-                                    MusicText {
-                                        Layout.fillWidth: true
-                                        text: MusicStore.subtitle(rank.modelData)
-                                        elide: Text.ElideRight
-                                        color: MusicStyle.colOnTertiaryContainer
-                                        opacity: 0.8
-                                        font.pixelSize: MusicStyle.textSmallSize
-                                        font.weight: MusicStyle.textSmallWeight
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            narrow: root.narrow
+            linkArtists: true
+            leftCaption: Translation.tr("New releases")
+            leftTitle: block?.section?.title || ""
+            leftActionLabel: Translation.tr("See releases")
+            leftItems: releases
+            rightCaption: Translation.tr("Charts")
+            rightTitle: block?.chart?.title || ""
+            rightItems: chart
+            onLeftAction: MusicNav.go("explore")
+            onLeftItemActivated: (item, index) => MusicStore.activate(item, releases, index, "")
+            onRightItemActivated: (item, index) => MusicPlayer.playCollection(block.chart.items, index, block.chart.title)
         }
     }
 

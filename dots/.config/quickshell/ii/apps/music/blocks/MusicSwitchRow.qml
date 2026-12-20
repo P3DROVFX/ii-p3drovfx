@@ -10,10 +10,16 @@ MusicFormRow {
     signal toggled(bool value)
     on: checked
     StyledSwitch {
+        id: rowSwitch
         checked: root.checked
         enabled: root.enabledSwitch
         onClicked: root.toggled(!root.checked)
     }
+    // The shell switch keeps the shell's colours unless a scheme (album art) is on.
+    Binding { target: rowSwitch; property: "activeColor"; when: !!MusicStyle.dynamic; value: MusicStyle.sc(null, "colPrimary") }
+    Binding { target: rowSwitch; property: "inactiveColor"; when: !!MusicStyle.dynamic; value: MusicStyle.sc(null, "colSurfaceHighest") }
+    Binding { target: rowSwitch; property: "activeThumbColor"; when: !!MusicStyle.dynamic; value: MusicStyle.sc(null, "colOnPrimary") }
+    Binding { target: rowSwitch; property: "inactiveThumbColor"; when: !!MusicStyle.dynamic; value: MusicStyle.sc(null, "colSubtext") }
     MouseArea {
         parent: root
         anchors.fill: parent

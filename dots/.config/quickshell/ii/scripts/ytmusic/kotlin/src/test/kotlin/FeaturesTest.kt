@@ -65,4 +65,29 @@ class FeaturesTest {
         assertEquals("test",third.title)
         assertEquals(listOf(null,"more"),fetched)
     }
+
+    @Test fun relatedExtractsArtistAndAlbumIds() {
+        val data = Json.parseToJsonElement("""
+            {"playlistPanelRenderer":{"contents":[
+              {"playlistPanelVideoRenderer":{
+                "videoId":"$b",
+                "title":{"runs":[{"text":"Related Track"}]},
+                "longBylineText":{"runs":[
+                  {"text":"Artist","navigationEndpoint":{"browseEndpoint":{"browseId":"UCrel"}}},
+                  {"text":" • "},
+                  {"text":"Album","navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_rel"}}}
+                ]},
+                "shortBylineText":{"runs":[
+                  {"text":"Artist","navigationEndpoint":{"browseEndpoint":{"browseId":"UCrel"}}}
+                ]},
+                "thumbnail":{"thumbnails":[{"url":"https://example.com/art.jpg"}]}
+              }}
+            ]}}
+        """)
+        val item = parseRelated(data,a,5).single()
+        assertEquals(listOf("Artist"), item.field("artists").list().mapNotNull { it.str() })
+        assertEquals(listOf("UCrel"), item.field("artistIds").list().mapNotNull { it.str() })
+        assertEquals("Album", item.field("album").str())
+        assertEquals("MPREb_rel", item.field("albumId").str())
+    }
 }

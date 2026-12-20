@@ -14,6 +14,7 @@ Item {
     property int titleSize: spec?.title ?? MusicStyle.heroTitleDefault
     property int titleMaxWidth: spec?.max ?? 0
     property string meta: ""
+    property var metaArtists: []
     property int metaLines: 3
     property Component side: null
     property Component narrowSide: null
@@ -25,6 +26,21 @@ Item {
     readonly property bool compact: width < MusicStyle.heroCompactWidth
     readonly property int sideWidth: narrow || !side ? 0 : compact ? Math.min(rightWidth, MusicStyle.heroRightCompact) : rightWidth
     readonly property int effectiveSize: narrow ? MusicStyle.heroNarrowSize : titleSize
+
+    readonly property bool hasMetaArtists: Array.isArray(metaArtists) && metaArtists.length > 0
+    readonly property string metaSuffix: {
+        if (!hasMetaArtists) return "";
+        const rawMeta = (root.meta || "").trim();
+        if (!rawMeta) return "";
+        const names = root.metaArtists
+            .map(a => typeof a === "string" ? a.trim() : String(a?.name || "").trim())
+            .filter(n => n.length > 0);
+        const joined = names.join(", ");
+        let tail = rawMeta;
+        if (joined && tail.startsWith(joined))
+            tail = tail.slice(joined.length).replace(/^\s*·\s*/, "").trim();
+        return tail ? " · " + tail : "";
+    }
 
     implicitHeight: Math.max(narrow ? 0 : minHeight, row.implicitHeight) + MusicStyle.heroBottom
 
@@ -84,10 +100,24 @@ Item {
                 lineHeightMode: Text.ProportionalHeight
                 lineHeight: MusicStyle.heroLineRatio
             }
+            MusicArtistLinks {
+                Layout.fillWidth: true
+                Layout.topMargin: MusicStyle.heroMetaTop
+                visible: root.hasMetaArtists
+                artists: root.metaArtists
+                suffixText: root.metaSuffix
+                wrap: true
+                color: MusicStyle.colSubtext
+                hoverColor: MusicStyle.colPrimary
+                pixelSize: MusicStyle.textHeroMetaSize
+                weight: MusicStyle.textHeroMetaWeight
+                lineHeightMode: Text.FixedHeight
+                lineHeight: MusicStyle.textHeroMetaLineHeight
+            }
             MusicText {
                 Layout.fillWidth: true
                 Layout.topMargin: MusicStyle.heroMetaTop
-                visible: text.length > 0
+                visible: !root.hasMetaArtists && text.length > 0
                 text: root.meta
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap

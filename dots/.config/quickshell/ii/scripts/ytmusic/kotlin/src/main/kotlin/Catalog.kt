@@ -45,9 +45,21 @@ internal class PageCache(private val dir: Path = System.getenv("II_MUSIC_CACHE_D
     private val maxBytes = 512_000
     private val recent = linkedMapOf<String,Pair<Long,JsonElement>>()
 
+    private val schemaVersion = 2
+
     private fun key(owner: String, req: JsonObject): String {
         val params = req.filterKeys { it !in setOf("id","refresh","progressive","scope") }.toSortedMap()
-        return MessageDigest.getInstance("SHA-256").digest((owner+JsonObject(params)).toByteArray()).toHexString()+".json"
+        val version = when (req["op"].str()) {
+            "artist","album" -> "v$schemaVersion:"
+            else -> ""
+        }
+        return MessageDigest.getInstance("SHA-256").digest((version+owner+JsonObject(params)).toByteArray()).toHexString()+".json"
+    }
+
+    private fun shouldCache(op: String?, result: JsonElement): Boolean {
+        if (result.field("cursor").str()!=null || result.field("partial")==JsonPrimitive(true)) return false
+        if (op=="album") return result.field("tracks").list().isNotEmpty()
+        return true
     }
 
     private fun entries() = dir.toFile().listFiles()?.filter { pattern.matches(it.name) }.orEmpty()
@@ -103,7 +115,7 @@ internal class PageCache(private val dir: Path = System.getenv("II_MUSIC_CACHE_D
         if (req["refresh"]!=JsonPrimitive(true)) runCatching { read(name,ttl) }.getOrNull()?.let { return it }
         val result = fetch()
         currentCoroutineContext().ensureActive()
-        if (result.field("cursor").str()==null && result.field("partial")!=JsonPrimitive(true)) {
+        if (shouldCache(req["op"].str(),result)) {
             runCatching { store(name,result) }
         }
         return result

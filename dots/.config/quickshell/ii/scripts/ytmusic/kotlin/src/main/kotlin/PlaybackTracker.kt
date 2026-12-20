@@ -32,7 +32,7 @@ internal data class TrackInfo(
         fun parse(data: JsonObject): TrackInfo {
             fun text(key: String) = data[key].str().orEmpty().trim().take(512)
             val artist = data["artists"].list().firstOrNull().str() ?: text("artist")
-            return TrackInfo(validId(text("videoId")),text("title"),artist.trim().take(512),text("album"),
+            return TrackInfo(validPlayableId(text("videoId")),text("title"),artist.trim().take(512),text("album"),
                 text("thumbnail").ifEmpty { text("coverUrl") },
                 text("duration").toDoubleOrNull()?.takeIf { it in 0.1..86400.0 },
                 when(text("type")) { "episode","podcast" -> "episode"; "upload" -> "upload"; else -> "song" })

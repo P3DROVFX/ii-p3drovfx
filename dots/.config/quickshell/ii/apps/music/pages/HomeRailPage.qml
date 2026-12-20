@@ -83,10 +83,114 @@ ListView {
             case "moods": return moodsBlock;
             case "episodes": return episodesBlock;
             case "recap": return recapBlock;
-            default: return shelfBlock;
+            default:
+                switch (root.shelfVariants[index]) {
+                case "tiles": return tilesBlock;
+                case "spotlight": return spotlightBlock;
+                default: return shelfBlock;
+                }
             }
         }
         onLoaded: item.block = Qt.binding(() => block.modelData)
+    }
+
+    // Consecutive shelves never share a treatment: a dense grid of tiles, the card shelf,
+    // then a spotlight band with bigger covers, in turn. Video shelves keep 16:9 cards.
+    readonly property var shelfVariants: {
+        const cycle = ["tiles", "cards", "spotlight"];
+        const out = [];
+        let n = 0;
+        for (const b of (root.model || [])) {
+            if (b.kind !== "shelf") {
+                out.push("");
+                continue;
+            }
+            const items = b.section?.items || [];
+            const video = items.length > 0 && items.every(i => i.type === "video");
+            out.push(video ? "cards" : cycle[n % cycle.length]);
+            n++;
+        }
+        return out;
+    }
+
+    Component {
+        id: tilesBlock
+        Column {
+            id: tiles
+            property var block
+            readonly property var items: tiles.block?.section?.items || []
+            readonly property int columns: Math.max(2, Math.min(MusicStyle.tileMaxColumns,
+                Math.floor((width + MusicStyle.tileGap) / (MusicStyle.tileMinWidth + MusicStyle.tileGap))))
+            property bool expanded: false
+            readonly property int shown: Math.min(items.length, columns * (expanded ? MusicStyle.tileRowsOpen : MusicStyle.tileRows))
+            spacing: MusicStyle.sectionHeadGap
+            topPadding: MusicStyle.sectionTop - MusicStyle.gapLarge
+            MusicSectionHead {
+                width: parent.width
+                title: tiles.block?.section?.title || ""
+                MusicButton {
+                    visible: tiles.items.length > tiles.columns * MusicStyle.tileRows
+                    kind: "text"
+                    label: tiles.expanded ? Translation.tr("Show less") : Translation.tr("Show more")
+                    onClicked: tiles.expanded = !tiles.expanded
+                }
+            }
+            Grid {
+                width: parent.width
+                columns: tiles.columns
+                columnSpacing: MusicStyle.tileGap
+                rowSpacing: MusicStyle.tileGap
+                readonly property real cell: (width - (columns - 1) * columnSpacing) / columns
+                move: Transition {
+                    enabled: MusicStyle.animate
+                    NumberAnimation {
+                        properties: "x,y"
+                        duration: MusicStyle.motion.duration
+                        easing.type: MusicStyle.motion.type
+                        easing.bezierCurve: MusicStyle.motion.bezierCurve
+                    }
+                }
+                Repeater {
+                    model: tiles.items.slice(0, tiles.shown)
+                    MusicTile {
+                        required property var modelData
+                        required property int index
+                        width: parent.cell
+                        item: modelData
+                        itemIndex: index
+                        list: tiles.items
+                        sourceName: tiles.block?.section?.title || ""
+                    }
+                }
+            }
+        }
+    }
+
+    Component {
+        id: spotlightBlock
+        Item {
+            id: spot
+            property var block
+            implicitHeight: band.height + MusicStyle.sectionTop - MusicStyle.gapLarge
+            Rectangle {
+                id: band
+                y: MusicStyle.sectionTop - MusicStyle.gapLarge
+                width: parent.width
+                height: spotShelf.implicitHeight + MusicStyle.spotlightPad * 2
+                radius: MusicStyle.radiusHuge
+                color: MusicStyle.colLayer1
+                MusicShelf {
+                    id: spotShelf
+                    x: MusicStyle.spotlightPad
+                    y: MusicStyle.spotlightPad
+                    width: parent.width - MusicStyle.spotlightPad * 2
+                    topPadding: 0
+                    section: spot.block?.section ?? ({})
+                    cardOverride: MusicStyle.cardWidthLarge
+                    display: true
+                }
+            }
+        }
     }
 
     Component {

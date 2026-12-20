@@ -46,6 +46,53 @@ class Changes(unittest.TestCase):
             method = self.api.subscribe_artist if on else self.api.unsubscribe_artists
             method.assert_called_once_with(artist if on else [artist])
 
+    def test_save_playlist(self):
+        self.owned.return_value = False
+        for on in (True, False):
+            rating = LikeStatus.LIKE if on else LikeStatus.INDIFFERENT
+            res = self.send("savePlaylist", enabled=on)
+            self.assertEqual(res, {"playlistId": KEY, "saved": on})
+            self.api.rate_playlist.assert_called_with(KEY, rating)
+
+        self.api.rate_playlist.reset_mock()
+        for blocked in ("LM", "SE", "LL", "WL", "RDexample", "OLAKexample"):
+            with self.assertRaisesRegex(Failure, "invalid_request"):
+                change(
+                    self.api,
+                    {"op": "savePlaylist", "playlistId": blocked, "enabled": True},
+                )
+        for bad in (
+            {"op": "savePlaylist", "playlistId": "x", "enabled": True},
+            {"op": "savePlaylist", "playlistId": KEY, "enabled": 1},
+            {"op": "savePlaylist", "playlistId": "PL!bad", "enabled": True},
+        ):
+            with self.assertRaisesRegex(Failure, "invalid_request"):
+                change(self.api, bad)
+        self.api.rate_playlist.assert_not_called()
+
+        self.owned.return_value = True
+        with self.assertRaisesRegex(Failure, "playlist_read_only"):
+            self.send("savePlaylist", enabled=True)
+        self.api.rate_playlist.assert_not_called()
+
+        self.owned.return_value = False
+        self.api.rate_playlist.return_value = {"error": "failed"}
+        with self.assertRaisesRegex(Failure, "change_unconfirmed"):
+            self.send("savePlaylist", enabled=True)
+
+        req = {"op": "savePlaylist", "playlistId": KEY, "enabled": True}
+        with patch("music_web.web_client", return_value=self.api):
+            self.api.rate_playlist.side_effect = Timeout
+            with self.assertRaisesRegex(Failure, "change_unconfirmed"):
+                handle(None, req, 20)
+        with (
+            patch(
+                "music_web.web_client", side_effect=Failure("web_session_unavailable")
+            ),
+            self.assertRaisesRegex(Failure, "web_session_unavailable"),
+        ):
+            handle(None, req, 20)
+
     def test_occurrence(self):
         self.send("playlistAdd", videoId=VIDEO)
         self.api.add_playlist_items.assert_called_once_with(

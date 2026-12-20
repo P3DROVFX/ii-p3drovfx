@@ -8,54 +8,66 @@ import qs.services
 Singleton {
     id: root
 
-    readonly property color colBackground: Appearance.colors.colLayer0
-    readonly property color colOnBackground: Appearance.colors.colOnLayer0
-    readonly property color colLayer1: Appearance.colors.colLayer1
-    readonly property color colLayer2: Appearance.colors.colLayer2
-    readonly property color colSurfaceHigh: Appearance.m3colors.m3surfaceContainerHigh
-    readonly property color colSurfaceHighHover: Appearance.colors.colSurfaceContainerHighHover ?? Appearance.colors.colLayer2Hover
-    readonly property color colSurfaceHighActive: Appearance.colors.colSurfaceContainerHighActive ?? Appearance.colors.colLayer2Active
-    readonly property color colSurfaceHighest: Appearance.m3colors.m3surfaceContainerHighest
+    // Album-art scheme (cover Now Playing style): set by the shell to a palette's `m3`
+    // (m3colors names), null for the shell theme. Every col* below follows it; errors don't.
+    // Read inline, never through a `var` property: that is still undefined while the
+    // singleton's colours first evaluate.
+    property var dynamic: null
+    readonly property color dynHover: ColorUtils.mix((root.dynamic ?? Appearance.m3colors).m3surfaceContainer, (root.dynamic ?? Appearance.m3colors).m3onSurface, 0.9)
+    readonly property color dynActive: ColorUtils.mix((root.dynamic ?? Appearance.m3colors).m3surfaceContainer, (root.dynamic ?? Appearance.m3colors).m3onSurface, 0.8)
+    readonly property color colBackground: root.dynamic ? Qt.rgba(root.dynamic.m3background.r, root.dynamic.m3background.g, root.dynamic.m3background.b, Appearance.colors.colLayer0.a) : Appearance.colors.colLayer0
+    readonly property color colOnBackground: root.dynamic ? root.dynamic.m3onBackground : Appearance.colors.colOnLayer0
+    readonly property color colLayer1: root.dynamic ? Qt.rgba(root.dynamic.m3surfaceContainerLow.r, root.dynamic.m3surfaceContainerLow.g, root.dynamic.m3surfaceContainerLow.b, Appearance.colors.colLayer1.a) : Appearance.colors.colLayer1
+    readonly property color colLayer2: root.dynamic ? Qt.rgba(root.dynamic.m3surfaceContainer.r, root.dynamic.m3surfaceContainer.g, root.dynamic.m3surfaceContainer.b, Appearance.colors.colLayer2.a) : Appearance.colors.colLayer2
+    readonly property color colSurfaceHigh: root.dynamic ? root.dynamic.m3surfaceContainerHigh : Appearance.m3colors.m3surfaceContainerHigh
+    readonly property color colSurfaceHighHover: root.dynamic ? ColorUtils.mix(root.dynamic.m3surfaceContainerHigh, root.dynamic.m3onSurface, 0.92) : Appearance.colors.colSurfaceContainerHighHover ?? Appearance.colors.colLayer2Hover
+    readonly property color colSurfaceHighActive: root.dynamic ? ColorUtils.mix(root.dynamic.m3surfaceContainerHigh, root.dynamic.m3onSurface, 0.84) : Appearance.colors.colSurfaceContainerHighActive ?? Appearance.colors.colLayer2Active
+    readonly property color colSurfaceHighest: root.dynamic ? root.dynamic.m3surfaceContainerHighest : Appearance.m3colors.m3surfaceContainerHighest
     // Floating chrome over content: the theme's surface colours may carry alpha.
     readonly property color colFloatingPrimaryContainer: Qt.rgba(colPrimaryContainer.r, colPrimaryContainer.g, colPrimaryContainer.b, 1)
+    // Inset tab track inside the ring capsule (D): the low container, opaque.
+    readonly property color colDockInset: Qt.rgba((root.dynamic ?? Appearance.m3colors).m3surfaceContainerLow.r, (root.dynamic ?? Appearance.m3colors).m3surfaceContainerLow.g, (root.dynamic ?? Appearance.m3colors).m3surfaceContainerLow.b, 1)
     readonly property color colFloatingSurface: Qt.rgba(colSurfaceHighest.r, colSurfaceHighest.g, colSurfaceHighest.b, 1)
-    readonly property color colSurfaceHighestHover: Appearance.colors.colSurfaceContainerHighestHover
-    readonly property color colSurfaceHighestActive: Appearance.colors.colSurfaceContainerHighestActive
-    readonly property color colOnSurface: Appearance.colors.colOnSurface
-    readonly property color colOnSurfaceVariant: Appearance.colors.colOnSurfaceVariant
-    readonly property color colSubtext: Appearance.colors.colSubtext
-    readonly property color colOutline: Appearance.colors.colOutlineVariant
-    readonly property color colPrimary: Appearance.colors.colPrimary
-    readonly property color colPrimaryHover: Appearance.colors.colPrimaryHover
-    readonly property color colPrimaryActive: Appearance.colors.colPrimaryActive
-    readonly property color colOnPrimary: Appearance.colors.colOnPrimary
-    readonly property color colPrimaryContainer: Appearance.colors.colPrimaryContainer
-    readonly property color colPrimaryContainerHover: Appearance.colors.colPrimaryContainerHover
-    readonly property color colPrimaryContainerActive: Appearance.colors.colPrimaryContainerActive
-    readonly property color colOnPrimaryContainer: Appearance.colors.colOnPrimaryContainer
-    readonly property color colSecondaryContainer: Appearance.colors.colSecondaryContainer
-    readonly property color colSecondaryContainerHover: Appearance.colors.colSecondaryContainerHover
-    readonly property color colSecondaryContainerActive: Appearance.colors.colSecondaryContainerActive
-    readonly property color colOnSecondaryContainer: Appearance.colors.colOnSecondaryContainer
-    readonly property color colTertiary: Appearance.colors.colTertiary
-    readonly property color colOnTertiary: Appearance.colors.colOnTertiary
-    readonly property color colTertiaryContainer: Appearance.colors.colTertiaryContainer
-    readonly property color colTertiaryContainerHover: Appearance.colors.colTertiaryContainerHover
-    readonly property color colTertiaryContainerActive: Appearance.colors.colTertiaryContainerActive
-    readonly property color colOnTertiaryContainer: Appearance.colors.colOnTertiaryContainer
+    // A field inside a sheet/dialog (colFloatingSurface): the low container, opaque, so it
+    // reads as an inset well in dark and light themes alike.
+    readonly property color colFieldOnSheet: Qt.rgba((root.dynamic ?? Appearance.m3colors).m3surfaceContainerLow.r, (root.dynamic ?? Appearance.m3colors).m3surfaceContainerLow.g, (root.dynamic ?? Appearance.m3colors).m3surfaceContainerLow.b, 1)
+    readonly property color colSurfaceHighestHover: root.dynamic ? ColorUtils.mix(root.dynamic.m3surfaceContainerHighest, root.dynamic.m3onSurface, 0.95) : Appearance.colors.colSurfaceContainerHighestHover
+    readonly property color colSurfaceHighestActive: root.dynamic ? ColorUtils.mix(root.dynamic.m3surfaceContainerHighest, root.dynamic.m3onSurface, 0.85) : Appearance.colors.colSurfaceContainerHighestActive
+    readonly property color colOnSurface: root.dynamic ? root.dynamic.m3onSurface : Appearance.colors.colOnSurface
+    readonly property color colOnSurfaceVariant: root.dynamic ? root.dynamic.m3onSurfaceVariant : Appearance.colors.colOnSurfaceVariant
+    readonly property color colSubtext: root.dynamic ? root.dynamic.m3outline : Appearance.colors.colSubtext
+    readonly property color colOutline: root.dynamic ? root.dynamic.m3outlineVariant : Appearance.colors.colOutlineVariant
+    readonly property color colPrimary: root.dynamic ? root.dynamic.m3primary : Appearance.colors.colPrimary
+    readonly property color colPrimaryHover: root.dynamic ? ColorUtils.mix(root.dynamic.m3primary, root.dynamic.m3surfaceContainerHigh, 0.87) : Appearance.colors.colPrimaryHover
+    readonly property color colPrimaryActive: root.dynamic ? ColorUtils.mix(root.dynamic.m3primary, root.dynamic.m3surfaceContainerHigh, 0.7) : Appearance.colors.colPrimaryActive
+    readonly property color colOnPrimary: root.dynamic ? root.dynamic.m3onPrimary : Appearance.colors.colOnPrimary
+    readonly property color colPrimaryContainer: root.dynamic ? root.dynamic.m3primaryContainer : Appearance.colors.colPrimaryContainer
+    readonly property color colPrimaryContainerHover: root.dynamic ? ColorUtils.mix(root.dynamic.m3primaryContainer, root.dynamic.m3onPrimaryContainer, 0.9) : Appearance.colors.colPrimaryContainerHover
+    readonly property color colPrimaryContainerActive: root.dynamic ? ColorUtils.mix(root.dynamic.m3primaryContainer, root.dynamic.m3onPrimaryContainer, 0.8) : Appearance.colors.colPrimaryContainerActive
+    readonly property color colOnPrimaryContainer: root.dynamic ? root.dynamic.m3onPrimaryContainer : Appearance.colors.colOnPrimaryContainer
+    readonly property color colSecondaryContainer: root.dynamic ? root.dynamic.m3secondaryContainer : Appearance.colors.colSecondaryContainer
+    readonly property color colSecondaryContainerHover: root.dynamic ? ColorUtils.mix(root.dynamic.m3secondaryContainer, root.dynamic.m3onSecondaryContainer, 0.9) : Appearance.colors.colSecondaryContainerHover
+    readonly property color colSecondaryContainerActive: root.dynamic ? ColorUtils.mix(root.dynamic.m3secondaryContainer, root.dynamic.m3onSecondaryContainer, 0.54) : Appearance.colors.colSecondaryContainerActive
+    readonly property color colOnSecondaryContainer: root.dynamic ? root.dynamic.m3onSecondaryContainer : Appearance.colors.colOnSecondaryContainer
+    readonly property color colTertiary: root.dynamic ? root.dynamic.m3tertiary : Appearance.colors.colTertiary
+    readonly property color colOnTertiary: root.dynamic ? root.dynamic.m3onTertiary : Appearance.colors.colOnTertiary
+    readonly property color colTertiaryContainer: root.dynamic ? root.dynamic.m3tertiaryContainer : Appearance.colors.colTertiaryContainer
+    readonly property color colTertiaryContainerHover: root.dynamic ? ColorUtils.mix(root.dynamic.m3tertiaryContainer, root.dynamic.m3onTertiaryContainer, 0.9) : Appearance.colors.colTertiaryContainerHover
+    readonly property color colTertiaryContainerActive: root.dynamic ? ColorUtils.mix(root.dynamic.m3tertiaryContainer, root.dynamic.m3onTertiaryContainer, 0.8) : Appearance.colors.colTertiaryContainerActive
+    readonly property color colOnTertiaryContainer: root.dynamic ? root.dynamic.m3onTertiaryContainer : Appearance.colors.colOnTertiaryContainer
     readonly property color colError: Appearance.colors.colError
     readonly property color colOnError: Appearance.colors.colOnError
     readonly property color colErrorContainer: Appearance.colors.colErrorContainer
     readonly property color colErrorContainerHover: Appearance.colors.colErrorContainerHover
     readonly property color colErrorContainerActive: Appearance.colors.colErrorContainerActive
     readonly property color colOnErrorContainer: Appearance.colors.colOnErrorContainer
-    readonly property color colLayer2Hover: Appearance.colors.colLayer2Hover
-    readonly property color colLayer2Active: Appearance.colors.colLayer2Active
+    readonly property color colLayer2Hover: root.dynamic ? Qt.rgba(root.dynHover.r, root.dynHover.g, root.dynHover.b, Appearance.colors.colLayer2.a) : Appearance.colors.colLayer2Hover
+    readonly property color colLayer2Active: root.dynamic ? Qt.rgba(root.dynActive.r, root.dynActive.g, root.dynActive.b, Appearance.colors.colLayer2.a) : Appearance.colors.colLayer2Active
     readonly property color colErrorHover: Appearance.colors.colErrorHover
     readonly property color colErrorActive: Appearance.colors.colErrorActive
-    readonly property color colInverseSurface: Appearance.m3colors.m3inverseSurface
-    readonly property color colInverseOnSurface: Appearance.m3colors.m3inverseOnSurface
-    readonly property color colInversePrimary: Appearance.m3colors.m3inversePrimary
+    readonly property color colInverseSurface: root.dynamic ? root.dynamic.m3inverseSurface : Appearance.m3colors.m3inverseSurface
+    readonly property color colInverseOnSurface: root.dynamic ? root.dynamic.m3inverseOnSurface : Appearance.m3colors.m3inverseOnSurface
+    readonly property color colInversePrimary: root.dynamic ? root.dynamic.m3inversePrimary : Appearance.m3colors.m3inversePrimary
     readonly property color colScrim: Qt.alpha(Appearance.m3colors.m3scrim, 0.32)
     readonly property color colCoverScrim: Qt.alpha(Appearance.m3colors.m3scrim, 0.55)
     readonly property color colOnCoverScrim: "#ffffff"
@@ -85,6 +97,8 @@ Singleton {
         case "layer": return colLayer2;
         case "onpc": return colOnPrimaryContainer;
         case "onpc-soft": return colOnPrimaryContainerSoft;
+        case "onpc-ghost": return ColorUtils.transparentize(colPrimaryContainer, 1);
+        case "pc-glass": return ColorUtils.transparentize(colPrimaryContainer, 0.45);
         case "ontc": return colOnTertiaryContainer;
         case "ontc-soft": return colOnTertiaryContainerSoft;
         case "tertiary-container": return colTertiaryContainer;
@@ -107,6 +121,8 @@ Singleton {
         case "layer": return colLayer2Hover;
         case "onpc": return ColorUtils.transparentize(colOnPrimaryContainer, 0.10);
         case "onpc-soft": return colOnPrimaryContainerSoftHover;
+        case "onpc-ghost": return ColorUtils.transparentize(colOnPrimaryContainer, 0.90);
+        case "pc-glass": return ColorUtils.transparentize(colPrimaryContainer, 0.25);
         case "ontc": return ColorUtils.transparentize(colOnTertiaryContainer, 0.10);
         case "ontc-soft": return colOnTertiaryContainerSoftHover;
         case "tertiary-container": return colTertiaryContainerHover;
@@ -129,6 +145,8 @@ Singleton {
         case "layer": return colLayer2Active;
         case "onpc": return ColorUtils.transparentize(colOnPrimaryContainer, 0.20);
         case "onpc-soft": return colOnPrimaryContainerSoftActive;
+        case "onpc-ghost":
+        case "pc-glass": return ColorUtils.transparentize(colOnPrimaryContainer, 0.80);
         case "ontc": return ColorUtils.transparentize(colOnTertiaryContainer, 0.20);
         case "ontc-soft": return colOnTertiaryContainerSoftActive;
         case "tertiary-container": return colTertiaryContainerActive;
@@ -151,6 +169,8 @@ Singleton {
         case "layer": return colOnSurface;
         case "onpc": return colPrimaryContainer;
         case "onpc-soft": return colOnPrimaryContainer;
+        case "onpc-ghost":
+        case "pc-glass": return colOnPrimaryContainer;
         case "ontc": return colTertiaryContainer;
         case "ontc-soft": return colOnTertiaryContainer;
         case "tertiary-container": return colOnTertiaryContainer;
@@ -174,6 +194,12 @@ Singleton {
     readonly property real radiusRow: 16 * Appearance.rounding.scale
     readonly property real radiusMenuGroup: 18 * Appearance.rounding.scale
     readonly property real radiusCoverSmall: 10 * Appearance.rounding.scale
+    // A colour from an optional scheme (same names as here), else ours. Lets a subtree take
+    // another scheme — the cover Now Playing's side panel — without forking components.
+    function sc(scheme, name: string): color {
+        return scheme && scheme[name] !== undefined ? scheme[name] : root[name];
+    }
+
     function pill(height: real): real {
         return Math.min(height / 2, Appearance.rounding.full);
     }
@@ -232,6 +258,57 @@ Singleton {
     readonly property int dialogPadding: 24
     readonly property int dialogShape: 52
     readonly property int trackRowHeight: 64
+    // Expressive song rows (every list but the queue).
+    readonly property int listRowHeight: 68
+    readonly property real listRowRadius: 14 * Appearance.rounding.scale
+    readonly property int listRowCover: 48
+    readonly property int listLeadWidth: 60
+    readonly property int listNumberSize: 26
+    readonly property int listTitleSize: 15
+    readonly property int listTitleGap: 2
+    readonly property int listSubtitleWeight: 600
+    readonly property int listRowPadRight: 8
+    readonly property int listRowGap: 5
+    // Album/playlist sidebar (wide windows).
+    readonly property int collectionSideMin: 900
+    readonly property int collectionSideWidthMin: 300
+    readonly property int collectionSideWidthMax: 400
+    readonly property real collectionSideRatio: 0.3
+    readonly property int collectionSidePad: 20
+    readonly property int collectionCoverMin: 160
+    readonly property int collectionCoverHide: 72
+    readonly property int collectionTitleSize: 56
+    readonly property int collectionTitleMin: 40
+    readonly property int collectionTitleLong: 22
+    readonly property real collectionTitleLine: 0.92
+    readonly property int collectionPlaySize: 64
+    readonly property int collectionActionSize: 48
+    readonly property int collectionChipHeight: 40
+    readonly property int collectionChipAvatar: 28
+    // Home variety: dense tiles, card shelf, spotlight band.
+    readonly property int tileHeight: 72
+    readonly property int tileCover: 56
+    readonly property int tileMinWidth: 260
+    readonly property int tileMaxColumns: 4
+    readonly property int tileGap: 8
+    readonly property int tileRows: 2
+    readonly property int tileRowsOpen: 4
+    readonly property int cardWidthLarge: 200
+    readonly property int spotlightPad: 24
+    readonly property int spotlightTitleSize: 40
+    // Artist hero: photo fills the card, name in the display face.
+    readonly property int artistHeroNarrow: 720
+    readonly property int artistHeroMin: 340
+    readonly property int artistHeroMax: 480
+    readonly property real artistHeroRatio: 0.34
+    readonly property int artistHeroPad: 40
+    readonly property int artistHeroTopRoom: 48
+    readonly property int artistHeroTextMax: 640
+    readonly property int artistHeroDecode: 1800
+    readonly property int artistNameSize: 128
+    readonly property int artistNameNarrow: 72
+    readonly property int artistDescLines: 2
+    readonly property int artistDescLinesOpen: 8
     readonly property int trackHeaderHeight: 32
     readonly property int trackCover: 44
     readonly property int trackLeadWidth: 28
@@ -272,6 +349,7 @@ Singleton {
     readonly property int iconSmall: 20
     readonly property int iconNormal: 22
     readonly property int iconMedium: 24
+    readonly property int railSourceHeight: 44
     readonly property int iconLarge: 26
     readonly property int iconPlay: 28
     readonly property int iconXL: 30
@@ -356,6 +434,7 @@ Singleton {
     readonly property int sectionHeadGap: 12
     readonly property int sectionSubSize: 13
     readonly property int cardCoverRadius: 23
+    readonly property real cardCoverRadiusHover: 44 * Appearance.rounding.scale
     readonly property int cardPlayMargin: 10
     readonly property int quickRowRadius: 18
     readonly property int quickRowPadLeft: 8
@@ -443,6 +522,7 @@ Singleton {
     readonly property int accessCardMin: 210
     readonly property int styleOptionPad: 14
     readonly property int styleMiniHeight: 112
+    readonly property real styleMiniAspect: 1.8
     readonly property int styleMark: 32
     readonly property int playlistSuggestions: 5
     readonly property int artistSongs: 5
@@ -479,7 +559,7 @@ Singleton {
     readonly property int heroArtistCardCover: 64
     readonly property int heroPodcastCover: 200
     readonly property int heroEpisodeCover: 132
-    readonly property real menuClosedScale: 0.4
+    readonly property real menuClosedScale: 0.92
     readonly property real photoHoverOpacity: 0.85
     readonly property int heroAccountPhoto: 190
     readonly property int heroShape: 240
@@ -534,6 +614,7 @@ Singleton {
     readonly property int dialogIcon: 26
     readonly property int spinnerSmall: 22
     readonly property int sheetGap: 14
+    readonly property int sheetSectionGap: 22
     readonly property int sheetPad: 18
     readonly property int sheetPushWidth: 1100
     readonly property int sheetTitleSize: 20
@@ -583,6 +664,8 @@ Singleton {
     readonly property int npHeaderTitle: 30
     readonly property int npTitleWide: 96
     readonly property real npTitleLineRatio: 0.9
+    readonly property int npTitleLines: 3
+    readonly property real npTitleMinFit: 0.4
     readonly property int npControl: 88
     readonly property int npPlayIcon: 30
     readonly property int npLyricWeight: 600
@@ -598,6 +681,18 @@ Singleton {
     // Lyrics (MediaModeLyrics): resting line size; the centred line is the same size, focus is colour and blur.
     readonly property int npLyricsFont: 30
     readonly property int npLyricsFontNarrow: 24
+    // Transport: the pressed button takes width from its neighbour (no radius morph).
+    readonly property int npPressGrow: 18
+    // Open/close: content starts after the surface has grown this far, rising this much.
+    readonly property real npContentDelay: 0.35
+    readonly property int npContentRise: 48
+    readonly property int pageEnterRise: 24
+    readonly property int npTransportGap: 6
+    readonly property int playerPressGrow: 10
+    // Queue drag: the lifted row and the edge band that scrolls the list.
+    readonly property real queueLiftScale: 1.02
+    readonly property int queueAutoScrollBand: 48
+    readonly property int queueAutoScrollStep: 10
 
     // Fase 12: Início B (quadro HomeExpressiva)
     readonly property int dockBottom: 12
@@ -610,6 +705,114 @@ Singleton {
     readonly property int dockItemPad: 20
     readonly property int dockItemPadNarrow: 12
     readonly property int dockNarrowWidth: 760
+    // Dock styles (Início B · dock variações). Shared: tab items with labels, onpc pause.
+    readonly property int dockReserveGap: 20
+    readonly property int dockTitle: 16
+    readonly property int dockTitleLine: 22
+    readonly property int dockTitleSmall: 15
+    readonly property int dockTitleSmallLine: 21
+    readonly property int dockSub: 13
+    readonly property int dockSubLine: 18
+    readonly property int dockTitleWeight: 650
+    readonly property int dockPlayIcon: 28
+    readonly property int dockPlayIconLarge: 30
+    readonly property int dockBarHeight: 72          // A, B, E: one 72 bar, r36
+    readonly property int dockBarItem: 56
+    readonly property int dockBarItemPad: 18
+    readonly property int dockBarItemPadTight: 16
+    readonly property int dockBarPad: 8
+    // A · split pill: player 380 (36 8 8 36) beside the tabs (8 36 36 8).
+    readonly property int dockSplitPlayer: 380
+    readonly property int dockSplitPlay: 52
+    readonly property int dockSplitPlayIcon: 28
+    readonly property int dockSplitLike: 44
+    readonly property int dockSplitGap: 12
+    // B · tabs + cover widget: 440 x 200 r32, art fills, fades up into the container colour.
+    readonly property int dockWidgetWidth: 440
+    readonly property int dockWidgetHeight: 200
+    readonly property int dockWidgetRadius: 32
+    readonly property int dockWidgetPadL: 20
+    readonly property int dockWidgetPadR: 16
+    readonly property int dockWidgetExpand: 40
+    readonly property int dockWidgetCtl: 44
+    readonly property int dockWidgetPlay: 56
+    readonly property int dockWidgetGap: 16
+    readonly property int dockWidgetInset: 12
+    // C · vertical pill with cover: 680 wide, player 92 (40 40 8 8), art fades left.
+    readonly property int dockCoverWidth: 680
+    readonly property int dockCoverHeight: 92
+    readonly property int dockCoverRadius: 40
+    readonly property int dockCoverPadL: 28
+    readonly property int dockCoverPadR: 14
+    readonly property int dockCoverPlay: 60
+    readonly property int dockCoverCtl: 44
+    readonly property int dockCoverChip: 26
+    // B and C display titles.
+    readonly property int dockDisplayTitle: 28
+    readonly property int dockDisplayTitleLine: 30
+    // D · single capsule with ring: 84 tall, ring 68 (stroke 4), cover 54, inset tabs 64.
+    readonly property int dockRingHeight: 84
+    readonly property int dockRing: 68
+    readonly property int dockRingStroke: 4
+    readonly property int dockRingCover: 54
+    readonly property int dockRingText: 170
+    readonly property int dockRingPlay: 56
+    readonly property int dockRingInset: 64
+    readonly property int dockRingInsetPad: 4
+    readonly property int dockRingItemGap: 2
+    // E · player inside the tab bar, right after the current tab.
+    readonly property int dockTabsPlayer: 360
+    readonly property int dockTabsCover: 44
+    readonly property int dockTabsCtl: 40
+    readonly property int dockTabsPlay: 44
+    readonly property int dockTabsPad: 6
+    // Preferences previews: each dock drawn on a stage this wide, then scaled.
+    readonly property int dockPreviewStage: 1240
+    readonly property int dockPreviewHeight: 96
+    // Cover Now Playing (Tocando agora — capa): the cover fills the page behind a fade into
+    // a scheme made from it; giant title, wavy seek, a grid of large controls and volume.
+    readonly property int npPaletteSample: 120
+    readonly property int npPaletteGrid: 24
+    readonly property int npPaletteFade: 600
+    readonly property real npCoverArtScale: 1.156     // art square vs page width (1480 / 1280)
+    readonly property real npCoverArtMinH: 1.4        // … and vs page height
+    readonly property real npCoverArtX: 0.135        // offset left, share of the square
+    readonly property real npCoverArtY: 0.203        // offset up, share of the square
+    readonly property int npCoverPad: 28
+    readonly property real npCoverTopShade: 0.5
+    readonly property int npPanelBlur: 64
+    readonly property int npCoverTop: 48
+    readonly property int npCoverGlassGap: 8
+    readonly property int npCoverSegGap: 3
+    readonly property int npCoverSegPad: 20
+    readonly property int npCoverSegInner: 6
+    readonly property int npCoverTitle: 104
+    readonly property int npCoverTitleLine: 96
+    readonly property int npCoverTitleMin: 52
+    readonly property int npCoverArtist: 22
+    readonly property int npCoverArtistLine: 28
+    readonly property int npCoverLike: 64
+    readonly property int npCoverBlockGap: 22
+    readonly property int npCoverTime: 44
+    readonly property int npCoverWaveHeight: 24
+    readonly property int npCoverWaveStroke: 5
+    readonly property int npCoverWaveLength: 24
+    readonly property int npCoverWaveAmp: 4
+    readonly property int npCoverHandleW: 6
+    readonly property int npCoverGridGap: 10
+    readonly property int npCoverPlay: 140
+    readonly property int npCoverPlayRadius: 40
+    readonly property int npCoverPlayIcon: 56
+    readonly property int npCoverRow1: 72
+    readonly property int npCoverRow2: 58
+    readonly property int npCoverBtnRadius: 24
+    readonly property int npCoverBtnRadiusPressed: 14
+    readonly property int npCoverSkipIcon: 30
+    readonly property int npCoverVolume: 216
+    readonly property int npCoverVolumeRadius: 28
+    readonly property int npCoverVolumeBar: 36
+    readonly property int npCoverVolumeMin: 780       // stage width under which the volume card hides
+    readonly property int npCoverLabelsMin: 600       // … and the action labels
     readonly property int dockSearchWidth: 380
     readonly property int dockLogo: 44
     readonly property int heroDockHeight: 372
@@ -618,6 +821,40 @@ Singleton {
     readonly property int heroDockArtistsLineHeight: 24
     readonly property int heroDockCollage: 600
     readonly property int heroDockChips: 4
+    // Taste-ranked home: artists kept, artists matched against sections, minimum share of a
+    // section's items that must be "yours" to rank above Discover, and the artists row floor.
+    readonly property int tasteTopArtists: 12
+    readonly property int tasteMatchArtists: 40
+    readonly property real tasteSectionMin: 0.1
+    readonly property int tasteArtistsMin: 4
+    // Taste hero: lead artist full bleed on the right (share of the width), fading into the
+    // banner colour; the name on the photo; the next artists as a pill row at the foot.
+    readonly property int tasteHeroHeight: 440
+    readonly property int tasteHeroHeightNarrow: 380
+    readonly property int tasteHeroPad: 32
+    readonly property int tasteHeroTitle: 128
+    readonly property int tasteHeroTitleNarrow: 72
+    readonly property int tasteHeroNameSize: 140
+    readonly property real tasteHeroArtShare: 0.58
+    readonly property int tasteHeroArtMin: 760
+    readonly property real tasteHeroBackdropOpacity: 0.3
+    readonly property int tasteHeroPhotoPx: 1200
+    readonly property real tasteHeroPhotoHover: 1.02
+    readonly property real tasteHeroFadeMid: 0.22
+    readonly property real tasteHeroFadeEnd: 0.5
+    readonly property real tasteHeroFootScrim: 0.5
+    readonly property int tasteHeroPillRow: 52
+    readonly property int tasteHeroFaces: 6
+    readonly property int tasteHeroFace: 40
+    readonly property int tasteHeroFaceRing: 6
+    readonly property int tasteHeroFaceName: 160
+    // "Yours" row: liked block share, mosaic size, names listed, playlists shown.
+    readonly property real yoursLikedRatio: 0.45
+    readonly property int yoursMosaic: 168
+    readonly property int yoursLikedNames: 3
+    readonly property int yoursPlaylists: 8
+    readonly property int yoursTwoColumnMin: 1100
+    readonly property int yoursTilesTwoMin: 560
     // Collage frame positions inside the 600 px box (quadro HomeExpressiva).
     readonly property var heroDockCollageItems: [
         { x: 254, y: 16, w: 168, h: 340, radius: 84, rotation: -35, shape: "" },
@@ -630,6 +867,7 @@ Singleton {
     readonly property real heroCaptionTracking: 1.6
     readonly property int dockRow2Height: 168
     readonly property int dockReleaseCover: 136
+    readonly property int dockReleaseCoverMax: 240
     readonly property int dockMoodShape: 72
     readonly property int dockMoodCount: 4
     readonly property int dockAgainTitleWidth: 190
@@ -675,6 +913,12 @@ Singleton {
     }
     readonly property var axesHero: ({ "wght": 820, "wdth": 112, "ROND": 100 })
     readonly property var axesNowPlaying: ({ "wght": 800, "wdth": 118, "slnt": -10, "ROND": 40 })
+    // Constant faces for the expressive lists: condensed heavy numbers, the playing row
+    // set wider and bolder (swapped, never interpolated: each axes object is one face).
+    readonly property var axesNumber: ({ "wght": 800, "wdth": 40, "ROND": rond })
+    readonly property var axesRowTitle: ({ "wght": 700, "wdth": 100, "ROND": rond })
+    readonly property var axesRowCurrent: ({ "wght": 800, "wdth": 125, "ROND": rond })
+    readonly property var axesDisplay: ({ "wght": 900, "wdth": 45, "ROND": 100 })
     readonly property real textCaptionTracking: 1.2
     readonly property int textCaptionSize: 12
     readonly property int textCaptionLineHeight: 16
@@ -733,18 +977,36 @@ Singleton {
     readonly property QtObject motionEnter: Appearance.animation.elementMoveEnter
     readonly property QtObject motionExit: Appearance.animation.elementMoveExit
 
+    function normalizeImageUrl(url: string): string {
+        const u = (url || "").trim();
+        if (!u) return "";
+        if (u.startsWith("//")) return "https:" + u;
+        return u;
+    }
+
     // Ask the image CDN for the displayed size (§11.5). Covers come at 54-120 px from
     // the service; googleusercontent accepts a size suffix, ytimg has fixed variants.
     function thumb(url: string, px: int): string {
-        if (!url || px <= 0) return url || "";
-        const step = Math.min(1200, Math.ceil(px / 60) * 60);
-        if (/googleusercontent\.com|ggpht\.com/.test(url)) {
-            const base = url.replace(/=[swh][0-9][^/?]*$/, "");
-            return base + "=w" + step + "-h" + step + "-l90-rj";
+        const u = normalizeImageUrl(url);
+        if (!u || px <= 0) return u;
+        const step = Math.min(1200, Math.max(60, Math.ceil(px / 60) * 60));
+        if (/googleusercontent\.com|ggpht\.com/.test(u)) {
+            const m = u.match(/^([^?#]+?)(\?[^#]*)?(#.*)?$/);
+            if (!m) return u;
+            const path = m[1];
+            const query = m[2] || "";
+            const hash = m[3] || "";
+            if (/=w\d+-h\d+/.test(path))
+                return path.replace(/=w\d+-h\d+(?=[^/]*$)/, "=w" + step + "-h" + step) + query + hash;
+            if (/=s\d+/.test(path))
+                return path.replace(/=s\d+(?=[^/]*$)/, "=s" + step) + query + hash;
+            if (/=[wh]\d+/.test(path))
+                return path.replace(/=([wh])\d+(?=[^/]*$)/, "=$1" + step) + query + hash;
+            return u;
         }
-        if (/i\.ytimg\.com\/vi\//.test(url) && step <= 320)
-            return url.replace(/\/(hq720|maxresdefault|sddefault|hqdefault)\.jpg.*$/, "/mqdefault.jpg");
-        return url;
+        if (/(i\d*\.ytimg\.com|img\.youtube\.com)\/vi\//.test(u) && u.indexOf("?") === -1 && step <= 320)
+            return u.replace(/\/(hq720|maxresdefault|sddefault|hqdefault)\.jpg$/, "/mqdefault.jpg");
+        return u;
     }
 
     function plural(n: int, one: string, many: string): string {

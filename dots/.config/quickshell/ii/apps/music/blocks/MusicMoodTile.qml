@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Quickshell.Widgets
 import qs.modules.common.widgets
 import qs.music
 
@@ -25,10 +26,17 @@ AbstractButton {
     Accessible.name: label
     HoverHandler { cursorShape: Qt.PointingHandCursor }
 
-    background: Rectangle {
+    // Rounded clip for the ornament (a Rectangle's clip is square); focus ring outside it.
+    background: Item {
+        ClippingRectangle {
+        id: surface
+        anchors.fill: parent
         radius: MusicStyle.cardCoverRadius
         color: root.hovered || root.visualFocus ? root.palette[2] : root.palette[0]
-        clip: true
+        Behavior on color {
+            enabled: MusicStyle.animate
+            ColorAnimation { duration: MusicStyle.motionFast.duration }
+        }
         MaterialShape {
             id: ornament
             x: parent.width - width - MusicStyle.moodOrnamentRight
@@ -38,9 +46,10 @@ AbstractButton {
             color: root.palette[1]
             opacity: MusicStyle.ornamentOpacity
         }
+        }
         MusicFocusRing {
             active: root.visualFocus
-            radiusValue: parent.radius
+            radiusValue: surface.radius
         }
     }
 

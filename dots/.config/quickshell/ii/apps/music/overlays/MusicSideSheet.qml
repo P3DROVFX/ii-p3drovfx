@@ -14,6 +14,8 @@ Rectangle {
     default property alias body: bodyColumn.data
     property alias footer: footerColumn.data
     property bool scrollBody: true
+    // Gap between body blocks; form sheets with captioned sections ask for more.
+    property int bodySpacing: MusicStyle.sheetGap
     signal closeRequested()
 
     radius: MusicStyle.bannerRadius
@@ -73,7 +75,7 @@ Rectangle {
             ColumnLayout {
                 id: bodyColumn
                 width: flick.width
-                spacing: MusicStyle.sheetGap
+                spacing: root.bodySpacing
             }
         }
         ColumnLayout {

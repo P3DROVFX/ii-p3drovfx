@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import qs.music
 
 // Pilha de navegação com voltar/avançar e restauração de estado de vista (§6.4).
 Singleton {
@@ -12,6 +13,7 @@ Singleton {
     property var backStack: []
     property var forwardStack: []
     property var captureViewFn: null
+    property int resolveSeq: 0
 
     readonly property string currentPage: root.current?.page ?? "home"
     readonly property var currentArgs: root.current?.args ?? ({})
@@ -36,6 +38,7 @@ Singleton {
     }
 
     function go(page: string, args): void {
+        root.resolveSeq++;
         const nextArgs = args ?? ({});
         if (sameRoute(root.current, page, nextArgs)) return;
 
@@ -57,6 +60,7 @@ Singleton {
 
     function back(): void {
         if (!root.canGoBack) return;
+        root.resolveSeq++;
 
         const savedCurrent = {
             page: root.current.page,
@@ -79,6 +83,7 @@ Singleton {
 
     function forward(): void {
         if (!root.canGoForward) return;
+        root.resolveSeq++;
 
         const savedCurrent = {
             page: root.current.page,
@@ -100,9 +105,119 @@ Singleton {
     }
 
     function reset(page: string, args): void {
+        root.resolveSeq++;
         root.backStack = [];
         root.forwardStack = [];
         root.current = { page: page || "home", args: args ?? ({}), view: ({}) };
         root.navigated(root.current, false);
+    }
+
+    function normalizeName(value): string {
+        return String(value ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+    }
+
+    function exactMatchId(page: string, cleanName: string, data): string {
+        if (!data) return "";
+        const target = root.normalizeName(cleanName);
+        if (!target) return "";
+        const items = Array.isArray(data) ? data.slice()
+            : (data.items || data.results || []).slice();
+        if (!Array.isArray(data) && data.best)
+            items.unshift(data.best);
+
+        const seen = ({});
+        const matches = [];
+        for (let i = 0; i < items.length; i++) {
+            const it = items[i];
+            if (!it) continue;
+            if (it.type && it.type !== page) continue;
+            const rawId = page === "playlist" ? (it.playlistId || it.browseId || it.id) : (it.browseId || it.id);
+            const id = String(rawId ?? "").trim();
+            if (!id || seen[id]) continue;
+            const title = String(it.title ?? it.name ?? "").trim();
+            if (root.normalizeName(title) === target) {
+                seen[id] = true;
+                matches.push(id);
+            }
+        }
+        return matches.length === 1 ? matches[0] : "";
+    }
+
+    function openEntity(page: string, name, id): void {
+        const cleanName = typeof name === "string" ? name.trim() : "";
+        const cleanId = typeof id === "string" ? id.trim() : "";
+        if (!cleanId && !cleanName) return;
+        if (MusicStore.nowPlayingOpen)
+            MusicStore.nowPlayingOpen = false;
+        if (cleanId) {
+            root.go(page, { id: cleanId, title: cleanName });
+            return;
+        }
+        const filter = page === "artist" ? "artists"
+            : page === "album" ? "albums"
+            : page === "playlist" ? "playlists" : "";
+        const fallbackArgs = filter ? { q: cleanName, filter: filter } : { q: cleanName };
+        if (!filter
+            || !MusicSources.online
+            || !MusicStore.backend
+            || typeof MusicStore.backend.call !== "function") {
+            root.go("search", fallbackArgs);
+            return;
+        }
+
+        const seq = ++root.resolveSeq;
+        MusicStore.backend.call({ op: "search", query: cleanName, filter: filter }, result => {
+            if (seq !== root.resolveSeq) return;
+            const resolvedId = result?.ok ? root.exactMatchId(page, cleanName, result.data) : "";
+            if (resolvedId)
+                root.go(page, { id: resolvedId, title: cleanName });
+            else
+                root.go("search", fallbackArgs);
+        });
+    }
+
+    function openArtist(name, id): void {
+        root.openEntity("artist", name, id);
+    }
+
+    function openAlbum(name, id): void {
+        root.openEntity("album", name, id);
+    }
+
+    function openPlaylist(name, id): void {
+        root.openEntity("playlist", name, id);
+    }
+
+    function artistsOf(item): var {
+        if (!item) return [];
+        const rawIds = Array.isArray(item.artistIds) ? item.artistIds
+            : (typeof item.artistIds === "string" && item.artistIds.length > 0 ? item.artistIds.split("\n") : []);
+        const rawNames = Array.isArray(item.artists) ? item.artists
+            : (typeof item.artistNames === "string" && item.artistNames.length > 0 ? item.artistNames.split("\n") : []);
+        const out = [];
+        if (rawNames.length > 0) {
+            for (let i = 0; i < rawNames.length; i++) {
+                const entry = rawNames[i];
+                const n = (typeof entry === "string" ? entry : (entry?.name ?? "")).trim();
+                const id = String((typeof entry === "object" && entry?.id ? entry.id : rawIds[i]) || "").trim();
+                if (n) out.push({ name: n, id: id });
+            }
+        }
+        if (out.length === 0) {
+            const fallback = String(item.artistsText || item.artist || "").trim();
+            if (fallback) {
+                const parts = fallback.split(/\s*,\s*/).map(s => s.trim()).filter(s => s.length > 0);
+                for (let i = 0; i < parts.length; i++)
+                    out.push({ name: parts[i], id: String(rawIds[i] || "").trim() });
+            }
+        }
+        return out;
+    }
+
+    function albumOf(item): var {
+        if (!item) return { name: "", id: "" };
+        const name = String(typeof item.album === "string" ? item.album : (item.album?.name ?? item.albumName ?? "")).trim();
+        const id = String(item.albumId ?? item.album?.id ?? (item.type === "album" ? item.browseId : "") ?? "").trim();
+        return { name: name, id: id };
     }
 }

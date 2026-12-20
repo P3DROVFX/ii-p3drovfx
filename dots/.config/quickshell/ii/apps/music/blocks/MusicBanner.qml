@@ -1,10 +1,12 @@
 import QtQuick
 import QtQuick.Layouts
+import Quickshell.Widgets
 import qs.modules.common.widgets
 import qs.music
 
-// Banner (§7.3): r32, colours by prop, caption + title + body + action, 10% ornament clipped.
-Rectangle {
+// Banner (§7.3): r32, colours by prop, caption + title + body + action, 10% ornament clipped
+// to the rounded corners (ClippingRectangle: a Rectangle's clip is its square box).
+ClippingRectangle {
     id: root
     property string caption: ""
     property string title: ""
@@ -17,7 +19,6 @@ Rectangle {
 
     radius: MusicStyle.bannerRadius
     color: background
-    clip: true
     implicitHeight: column.implicitHeight + MusicStyle.bannerPadY * 2
 
     MaterialShape {

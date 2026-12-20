@@ -8,13 +8,17 @@ import qs.music
 
 Item {
     id: root
+    // Optional colour scheme: the cover Now Playing passes its palette.
+    property var scheme: null
 
     property string subtitle: ""
+    property bool subtitleClickable: false
     property bool showRailToggle: true
     property bool railCollapsed: false
     // Cabeçalho B (§8.3): logo shape, no back/forward, fixed-width search on the right.
     property bool dockHeader: false
     signal toggleRail()
+    signal subtitleClicked()
     signal closeRequested()
     signal searchSubmitted(string query)
     property var suggestions: null
@@ -38,6 +42,7 @@ Item {
             symbol: "expand_more"
             label: Translation.tr("Collapse (Esc)")
             kind: "tonal"
+            scheme: root.scheme
             size: root.dockHeader ? MusicStyle.dockLogo : MusicStyle.iconButton
             iconPx: MusicStyle.iconNormal
             onClicked: MusicStore.nowPlayingOpen = false
@@ -57,7 +62,7 @@ Item {
                 iconFolder: ""
                 source: overrideUrl || Qt.resolvedUrl("../../assets/icons/ii-music-symbolic.svg")
                 colorize: !overrideUrl
-                color: MusicStyle.colOnPrimaryContainer
+                color: MusicStyle.sc(root.scheme, "colOnPrimaryContainer")
             }
         }
 
@@ -68,6 +73,7 @@ Item {
                 ? Translation.tr("Expand sidebar")
                 : Translation.tr("Collapse sidebar")
             kind: "text-surface"
+            scheme: root.scheme
             size: MusicStyle.iconButton
             iconPx: MusicStyle.iconNormal
             onClicked: root.toggleRail()
@@ -86,7 +92,7 @@ Item {
                 font.weight: MusicStyle.textAppTitleWeight
                 lineHeightMode: Text.FixedHeight
                 lineHeight: MusicStyle.textAppTitleLineHeight
-                color: MusicStyle.colOnSurface
+                color: MusicStyle.sc(root.scheme, "colOnSurface")
                 elide: Text.ElideRight
             }
 
@@ -96,10 +102,51 @@ Item {
                 font.family: MusicStyle.fontMain
                 font.pixelSize: MusicStyle.textBodySize
                 font.weight: MusicStyle.textBodyWeight
+                font.underline: root.subtitleClickable && subtitleHover.hovered
                 lineHeightMode: Text.FixedHeight
                 lineHeight: MusicStyle.textSmallLineHeight
-                color: MusicStyle.colSubtext
+                color: root.subtitleClickable && subtitleHover.hovered ? MusicStyle.sc(root.scheme, "colOnSurface") : MusicStyle.sc(root.scheme, "colSubtext")
                 elide: Text.ElideRight
+
+                HoverHandler {
+                    id: subtitleHover
+                    enabled: root.subtitleClickable
+                    cursorShape: root.subtitleClickable ? Qt.PointingHandCursor : Qt.ArrowCursor
+                }
+                TapHandler {
+                    enabled: root.subtitleClickable
+                    onTapped: root.subtitleClicked()
+                }
+            }
+        }
+
+        // Seletor inline do cabeçalho Início B (§Seletor): Online | Local | Servidor (ou nome do servidor + ⌄)
+        MusicSegmented {
+            id: dockSourceSeg
+            visible: root.dockHeader && !MusicStore.nowPlayingOpen
+            selectedId: MusicSources.online ? "online" : MusicSources.local ? "local" : "server"
+            items: [
+                { id: "online", label: Translation.tr("Online"), symbol: "language" },
+                { id: "local", label: Translation.tr("Local"), symbol: "hard_drive" },
+                {
+                    id: "server",
+                    label: MusicSources.isServer && !MusicSources.serverEmpty ? (MusicSources.name + " ⌄") : Translation.tr("Server"),
+                    symbol: MusicSources.isServer && MusicSources.currentOffline ? "cloud_off" : "dns"
+                }
+            ]
+            onSelected: itemId => {
+                if (itemId === "server") {
+                    if (MusicSources.servers.length === 0) {
+                        MusicSources.select("server");
+                        MusicSources.addServer("");
+                    } else if (MusicSources.isServer) {
+                        MusicSources.openServerMenu(dockSourceSeg);
+                    } else {
+                        MusicSources.select(MusicSources.servers[0].id);
+                    }
+                } else {
+                    MusicSources.select(itemId);
+                }
             }
         }
 
@@ -122,8 +169,8 @@ Item {
                 height: implicitHeight
                 radius: MusicStyle.pill(MusicStyle.searchHeight)
                 color: (searchInput.activeFocus || searchInput.text.length > 0)
-                    ? MusicStyle.colSurfaceHigh
-                    : MusicStyle.colLayer1
+                    ? MusicStyle.sc(root.scheme, "colSurfaceHigh")
+                    : MusicStyle.sc(root.scheme, "colLayer1")
 
                 Behavior on color {
                     enabled: MusicStyle.animate
@@ -132,6 +179,14 @@ Item {
                         easing.type: MusicStyle.motionFast.type
                         easing.bezierCurve: MusicStyle.motionFast.bezierCurve
                     }
+                }
+
+                // The whole pill is the field: text cursor over it, a click anywhere focuses.
+                HoverHandler {
+                    cursorShape: Qt.IBeamCursor
+                }
+                TapHandler {
+                    onTapped: searchInput.forceActiveFocus()
                 }
 
                 RowLayout {
@@ -143,7 +198,7 @@ Item {
                     MusicIcon {
                         symbol: "search"
                         size: MusicStyle.iconNormal
-                        color: MusicStyle.colSubtext
+                        color: MusicStyle.sc(root.scheme, "colSubtext")
                     }
 
                     TextInput {
@@ -151,9 +206,9 @@ Item {
                         objectName: "musicSearchInput"
                         Layout.fillWidth: true
                         Layout.alignment: Qt.AlignVCenter
-                        color: MusicStyle.colOnSurface
-                        selectionColor: MusicStyle.colPrimaryContainer
-                        selectedTextColor: MusicStyle.colOnPrimaryContainer
+                        color: MusicStyle.sc(root.scheme, "colOnSurface")
+                        selectionColor: MusicStyle.sc(root.scheme, "colPrimaryContainer")
+                        selectedTextColor: MusicStyle.sc(root.scheme, "colOnPrimaryContainer")
                         font.family: MusicStyle.fontMain
                         font.pixelSize: MusicStyle.textLabelSize
                         font.weight: Font.Medium
@@ -177,9 +232,15 @@ Item {
                             anchors.fill: parent
                             verticalAlignment: Text.AlignVCenter
                             visible: searchInput.text.length === 0
-                            text: Translation.tr("Search songs, albums, artists, podcasts")
+                            text: MusicSources.online
+                                ? Translation.tr("Search songs, albums, artists, podcasts")
+                                : MusicSources.local
+                                    ? Translation.tr("Search in local library")
+                                    : MusicSources.serverEmpty
+                                        ? Translation.tr("Connect a server to search")
+                                        : Translation.tr("Search on %1").arg(MusicSources.name)
                             font: searchInput.font
-                            color: MusicStyle.colSubtext
+                            color: MusicStyle.sc(root.scheme, "colSubtext")
                             elide: Text.ElideRight
                         }
                     }
@@ -195,6 +256,7 @@ Item {
                         symbol: "close"
                         label: Translation.tr("Clear search")
                         kind: "text-neutral"
+                        scheme: root.scheme
                         size: MusicStyle.iconButtonSmall
                         iconPx: MusicStyle.iconSmall
                         onClicked: {
@@ -213,10 +275,11 @@ Item {
         }
 
         MusicIconButton {
-            visible: MusicStore.signedIn
+            visible: MusicSources.online && MusicStore.signedIn
             symbol: "person"
             label: Translation.tr("Account")
             kind: "tertiary-container"
+            scheme: root.scheme
             size: MusicStyle.iconButton
             iconPx: MusicStyle.iconMedium
             fillIcon: true
@@ -234,7 +297,7 @@ Item {
         }
 
         MusicButton {
-            visible: !MusicStore.signedIn
+            visible: MusicSources.online && !MusicStore.signedIn
             label: Translation.tr("Sign in")
             kind: "filled"
             size: MusicStyle.buttonHeight
@@ -245,6 +308,7 @@ Item {
             symbol: "close"
             label: Translation.tr("Close")
             kind: "tonal"
+            scheme: root.scheme
             size: MusicStyle.iconButton
             iconPx: MusicStyle.iconNormal
             onClicked: root.closeRequested()

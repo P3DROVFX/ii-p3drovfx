@@ -22,8 +22,10 @@ MusicSideSheet {
     onCloseRequested: done()
     Keys.onEscapePressed: done()
 
-    readonly property var targets: MusicStore.playlists
-        .filter(p => p.playlistId && p.playlistId !== "LM" && p.playlistId !== "SE" && p.editable !== false)
+    readonly property var sourcePlaylists: MusicSources.online ? MusicStore.playlists : MusicSources.playlists
+    readonly property var targets: sourcePlaylists
+        .map(p => Object.assign({}, p, { playlistId: p.playlistId || p.id || "" }))
+        .filter(p => p.playlistId && p.playlistId !== "LM" && p.playlistId !== "SE" && !String(p.playlistId).startsWith("m3u:") && p.editable !== false)
         .filter(p => !filter || (p.title || "").toLowerCase().includes(filter.toLowerCase()))
 
     function setState(id, value) {
@@ -35,7 +37,7 @@ MusicSideSheet {
         setState(p.playlistId, "sending");
         MusicStore.addToPlaylist(p.playlistId, p.title, song, result => {
             setState(p.playlistId, result.ok ? "added" : "failed");
-            if (result.ok) MusicStore.toast(Translation.tr("Added to %1").arg(p.title), "playlist_add_check", "info", Translation.tr("View"), () => MusicNav.go("playlist", { id: p.playlistId, title: p.title }));
+            if (result.ok) MusicStore.toast(Translation.tr("Added to %1").arg(p.title), "playlist_add_check", "info", Translation.tr("View"), () => MusicNav.openPlaylist(p.title, p.playlistId));
         });
     }
 
@@ -65,17 +67,20 @@ MusicSideSheet {
                     font.pixelSize: MusicStyle.textLabelSize
                     font.weight: MusicStyle.textLabelWeight
                 }
-                MusicText {
+                MusicArtistLinks {
                     Layout.fillWidth: true
-                    text: (root.song.artists || []).join(", ")
-                    elide: Text.ElideRight
+                    artists: MusicNav.artistsOf(root.song)
                     color: MusicStyle.colSubtext
-                    font.pixelSize: MusicStyle.textSmallSize
+                    hoverColor: MusicStyle.colPrimary
+                    pixelSize: MusicStyle.textSmallSize
+                    weight: MusicStyle.textSmallWeight
+                    onNavigated: root.done()
                 }
             }
         }
     }
     MusicField {
+        fill: MusicStyle.colFieldOnSheet
         Layout.fillWidth: true
         leadingSymbol: "search"
         placeholder: Translation.tr("Filter your playlists")
@@ -86,8 +91,9 @@ MusicSideSheet {
         symbol: "add"
         label: Translation.tr("New playlist")
         onClicked: root.createRequested(created => {
-            MusicStore.loadPlaylists();
-            root.add({ playlistId: created.playlistId, title: created.title });
+            if (MusicSources.online) MusicStore.loadPlaylists();
+            const pid = created.playlistId || created.id || "";
+            if (pid) root.add({ playlistId: pid, title: created.title });
         })
     }
     ColumnLayout {

@@ -8,6 +8,7 @@ import kotlinx.serialization.json.*
 
 private val videoKey = Regex("[a-zA-Z0-9_-]{11}")
 fun validId(value: String) = value.also { require(it.matches(videoKey)) }
+fun validPlayableId(value: String) = value.also { require(isPlayableId(it)) }
 
 private suspend fun InnerTube.watch(id: String, radio: Boolean = false): JsonElement {
     val response = next(YouTubeClient.WEB_REMIX,videoId=validId(id),
@@ -16,23 +17,38 @@ private suspend fun InnerTube.watch(id: String, radio: Boolean = false): JsonEle
     return Json.parseToJsonElement(response.bodyAsText())
 }
 
-suspend fun Music.related(id: String, limit: Int): JsonArray {
-    val panel = tube.watch(id,true).nodes("playlistPanelRenderer").firstOrNull()
+internal fun parseRelated(data: JsonElement, id: String, limit: Int): JsonArray {
+    val panel = data.nodes("playlistPanelRenderer").firstOrNull()
     val items = panel.field("contents").list().mapNotNull { wrapper ->
         val item = wrapper.field("playlistPanelVideoRenderer")
             ?: wrapper.field("playlistPanelVideoWrapperRenderer").field("primaryRenderer")
                 .field("playlistPanelVideoRenderer") ?: return@mapNotNull null
         val key = item.field("videoId").str() ?: return@mapNotNull null
         if (key==id || !videoKey.matches(key) || item.field("unplayableText")!=null) return@mapNotNull null
+        val bylineRuns = item.field("longBylineText").field("runs").list() +
+            item.field("shortBylineText").field("runs").list()
+        val artistRuns = bylineRuns.filter { it.browseId()?.let(::isArtistId) == true }
+            .distinctBy { it.browseId() }
+        val artists = if (artistRuns.isNotEmpty()) artistRuns.mapNotNull { it.field("text") }
+            else item.field("shortBylineText").field("runs").list()
+                .filter { it.field("navigationEndpoint")!=null }.mapNotNull { it.field("text") }
+        val album = bylineRuns.firstOrNull { it.browseId()?.startsWith("MPRE") == true }
+        val albumId = album.browseId() ?: item.field("menu").nodes("menuNavigationItemRenderer")
+            .mapNotNull { it.browseId() }.firstOrNull { it.startsWith("MPRE") }
         buildJsonObject {
             put("type","song"); put("videoId",key); put("title",item.field("title").label())
             put("thumbnail",item.field("thumbnail").field("thumbnails").list().lastOrNull().field("url").str())
-            put("artists",JsonArray(item.field("shortBylineText").field("runs").list()
-                .filter { it.field("navigationEndpoint")!=null }.mapNotNull { it.field("text") }))
+            put("artists",JsonArray(artists))
+            put("artistIds",JsonArray(artistRuns.mapNotNull { it.browseId()?.let(::JsonPrimitive) }))
+            put("album",album.field("text").str())
+            put("albumId",albumId)
         }
     }
     return JsonArray(items.distinctBy(::identity).take(limit))
 }
+
+suspend fun Music.related(id: String, limit: Int): JsonArray =
+    parseRelated(tube.watch(id,true),id,limit)
 
 internal fun parseLyrics(data: JsonElement): JsonObject {
     val timed = data.nodes("timedLyricsData").firstOrNull().list()

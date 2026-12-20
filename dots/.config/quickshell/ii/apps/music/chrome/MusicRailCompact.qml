@@ -10,7 +10,7 @@ Rectangle {
 
     signal createPlaylistRequested()
 
-    readonly property var navItems: MusicStore.signedIn
+    readonly property var navItems: (!MusicSources.online || MusicStore.signedIn)
         ? [
             { id: "home", label: Translation.tr("Home"), symbol: "home" },
             { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },
@@ -23,6 +23,8 @@ Rectangle {
             { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },
             { id: "library", label: Translation.tr("Library"), symbol: "library_music" }
         ]
+    readonly property bool showPlaylists: !MusicSources.online || MusicStore.signedIn
+    readonly property var activePlaylists: MusicSources.online ? MusicStore.playlists : MusicSources.playlists
 
     implicitWidth: MusicStyle.railCompactWidth
     radius: MusicStyle.radiusHuge
@@ -38,6 +40,62 @@ Rectangle {
         anchors.margins: MusicStyle.railCompactPadding
         spacing: MusicStyle.rowGap
 
+        // Botão compacto de fonte: abre menu com Online, Local e servidores.
+        RippleButton {
+            id: compactSourceBtn
+            Layout.fillWidth: true
+            Layout.bottomMargin: MusicStyle.gapTiny
+            implicitHeight: 54
+            padding: 0
+            leftPadding: 0
+            rightPadding: 0
+            topPadding: 0
+            bottomPadding: 0
+            leftInset: 0
+            rightInset: 0
+            topInset: 0
+            bottomInset: 0
+            buttonRadius: MusicStyle.pill(54)
+            animationsEnabled: MusicStyle.animate
+            colBackground: MusicSources.currentOffline ? MusicStyle.colErrorContainer : MusicStyle.colPrimary
+            colBackgroundHover: MusicSources.currentOffline ? MusicStyle.colErrorContainerHover : MusicStyle.colPrimaryHover
+            colBackgroundActive: MusicSources.currentOffline ? MusicStyle.colErrorContainerActive : MusicStyle.colPrimaryActive
+            colRipple: MusicSources.currentOffline ? MusicStyle.colErrorContainerActive : MusicStyle.colPrimaryActive
+            Accessible.name: Translation.tr("Source: %1").arg(MusicSources.name)
+            onClicked: MusicSources.openSourceMenu(compactSourceBtn)
+
+            contentItem: ColumnLayout {
+                anchors.centerIn: parent
+                spacing: 0
+                MusicIcon {
+                    Layout.alignment: Qt.AlignHCenter
+                    symbol: MusicSources.online ? "language" : MusicSources.local ? "computer" : (MusicSources.currentOffline ? "cloud_off" : "dns")
+                    size: MusicStyle.iconSmall
+                    color: MusicSources.currentOffline ? MusicStyle.colOnErrorContainer : MusicStyle.colOnPrimary
+                }
+                MusicText {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.maximumWidth: compactSourceBtn.width - 10
+                    text: MusicSources.name
+                    font.family: MusicStyle.fontMain
+                    font.pixelSize: Math.max(9, MusicStyle.textCaptionSize - 2)
+                    font.weight: Font.DemiBold
+                    color: MusicSources.currentOffline ? MusicStyle.colOnErrorContainer : MusicStyle.colOnPrimary
+                    elide: Text.ElideRight
+                }
+            }
+
+            MusicFocusRing {
+                target: compactSourceBtn
+                radiusValue: compactSourceBtn.buttonEffectiveRadius
+            }
+
+            StyledToolTip {
+                requireOverlay: false
+                text: Translation.tr("Switch source (%1)").arg(MusicSources.name)
+            }
+        }
+
         Repeater {
             model: root.navItems
             delegate: RippleButton {
@@ -48,8 +106,24 @@ Rectangle {
                 readonly property bool selected: root.isNavSelected(index)
                 readonly property bool topGroupEdge: index === 0 || root.isNavSelected(index - 1)
                 readonly property bool bottomGroupEdge: index === root.navItems.length - 1 || root.isNavSelected(index + 1)
-                readonly property real topR: selected ? MusicStyle.pill(MusicStyle.railNavRow) : (topGroupEdge ? MusicStyle.radiusLarge : MusicStyle.radiusTiny)
-                readonly property real botR: selected ? MusicStyle.pill(MusicStyle.railNavRow) : (bottomGroupEdge ? MusicStyle.radiusLarge : MusicStyle.radiusTiny)
+                property real topR: selected ? MusicStyle.pill(MusicStyle.railNavRow) : (topGroupEdge ? MusicStyle.radiusLarge : MusicStyle.radiusTiny)
+                property real botR: selected ? MusicStyle.pill(MusicStyle.railNavRow) : (bottomGroupEdge ? MusicStyle.radiusLarge : MusicStyle.radiusTiny)
+                Behavior on topR {
+                    enabled: MusicStyle.animate
+                    NumberAnimation {
+                        duration: MusicStyle.motionFast.duration
+                        easing.type: MusicStyle.motionFast.type
+                        easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                    }
+                }
+                Behavior on botR {
+                    enabled: MusicStyle.animate
+                    NumberAnimation {
+                        duration: MusicStyle.motionFast.duration
+                        easing.type: MusicStyle.motionFast.type
+                        easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                    }
+                }
                 readonly property color fg: selected ? MusicStyle.colOnPrimary : MusicStyle.colOnSurface
 
                 Layout.fillWidth: true
@@ -101,7 +175,7 @@ Rectangle {
         }
 
         MusicIconButton {
-            visible: MusicStore.signedIn
+            visible: root.showPlaylists
             Layout.alignment: Qt.AlignHCenter
             Layout.topMargin: MusicStyle.gap
             symbol: "add"
@@ -113,13 +187,13 @@ Rectangle {
         }
 
         ListView {
-            visible: MusicStore.signedIn
+            visible: root.showPlaylists
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
             spacing: MusicStyle.rowGap
             boundsBehavior: Flickable.StopAtBounds
-            model: MusicStore.playlists
+            model: root.activePlaylists
 
             delegate: RippleButton {
                 id: plBtn
@@ -147,7 +221,7 @@ Rectangle {
                 colRipple: selected ? MusicStyle.colSecondaryContainerActive : MusicStyle.colLayer2Active
 
                 Accessible.name: modelData.title ?? ""
-                onClicked: MusicNav.go("playlist", { id: modelData.id ?? "" })
+                onClicked: MusicNav.openPlaylist(modelData.title ?? "", modelData.id ?? "")
 
                 contentItem: Item {
                     MusicCover {
@@ -171,7 +245,7 @@ Rectangle {
         }
 
         Item {
-            visible: !MusicStore.signedIn
+            visible: !root.showPlaylists
             Layout.fillHeight: true
         }
 

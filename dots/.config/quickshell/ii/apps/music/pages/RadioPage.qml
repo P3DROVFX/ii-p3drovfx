@@ -90,12 +90,21 @@ MusicPage {
         Component {
             id: seedCard
             MusicFeatureCard {
+                id: seedFeature
+                readonly property var firstArtist: MusicNav.artistsOf(root.seed)[0] ?? null
                 item: root.seed
                 caption: Translation.tr("Seed")
                 cover: MusicStyle.heroSeedCover
                 color: MusicStyle.colPrimaryContainer
                 foreground: MusicStyle.colOnPrimaryContainer
-                subtitle: (root.seed?.artists || []).join(", ")
+                subtitle: MusicNav.artistsOf(root.seed).map(a => a.name).join(", ")
+                MusicButton {
+                    visible: !!(seedFeature.firstArtist?.name)
+                    kind: "onpc-soft"
+                    symbol: "person"
+                    label: seedFeature.firstArtist?.name || ""
+                    onClicked: if (seedFeature.firstArtist) MusicNav.openArtist(seedFeature.firstArtist.name, seedFeature.firstArtist.id)
+                }
             }
         }
         RowLayout {

@@ -23,8 +23,11 @@ MusicSideSheet {
 
     MusicQuery {
         id: query
-        params: root.term ? { op: "search", query: root.term, filter: "songs" } : null
+        params: MusicSources.online && root.term ? { op: "search", query: root.term, filter: "songs" } : null
     }
+    readonly property var results: MusicSources.online
+        ? (query.ok ? query.items : [])
+        : (root.term ? MusicSources.searchLocal(root.term) : MusicSources.tracks.slice(0, 50))
     Timer {
         id: debounce
         interval: MusicStyle.searchDebounce
@@ -38,6 +41,7 @@ MusicSideSheet {
     }
 
     MusicField {
+        fill: MusicStyle.colFieldOnSheet
         id: field
         Layout.fillWidth: true
         leadingSymbol: "search"
@@ -47,23 +51,23 @@ MusicSideSheet {
     }
     MusicText {
         Layout.fillWidth: true
-        visible: query.status === "empty"
+        visible: MusicSources.online ? query.status === "empty" : (root.term.length > 0 && root.results.length === 0)
         text: Translation.tr("No results for “%1”").arg(root.term)
         color: MusicStyle.colSubtext
         font.pixelSize: MusicStyle.textBodySize
     }
     MusicSkeleton {
         Layout.fillWidth: true
-        visible: query.busy
+        visible: MusicSources.online && query.busy
         shown: visible
         variant: "rows"
         count: 4
     }
     ColumnLayout {
         Layout.fillWidth: true
-        spacing: MusicStyle.rowGap
+        spacing: MusicStyle.listRowGap
         Repeater {
-            model: query.ok ? query.items : []
+            model: root.results
             MusicTrackRow {
                 id: row
                 required property var modelData
@@ -71,7 +75,7 @@ MusicSideSheet {
                 Layout.fillWidth: true
                 item: modelData
                 itemIndex: index
-                count: query.items.length
+                count: root.results.length
                 showLike: false
                 onActivated: MusicPlayer.playCollection([modelData], 0, "")
                 MusicButton {

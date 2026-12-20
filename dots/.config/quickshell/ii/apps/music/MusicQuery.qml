@@ -22,6 +22,7 @@ QtObject {
     property bool moreError: false
     property bool cursorExpired: false
     property int serial: 0
+    property string loadedKey: ""
 
     readonly property bool busy: status === "loading"
     readonly property bool ok: status === "ready" || status === "empty"
@@ -30,26 +31,56 @@ QtObject {
 
     function key(): string { return JSON.stringify(params); }
 
-    function load(force: bool): void {
-        if (!params) return;
-        const id = ++serial;
+    function reset(): void {
+        ++serial;
+        loadedKey = "";
+        status = "idle";
+        error = "";
+        data = null;
+        items = [];
+        cursor = "";
+        hasMore = false;
         loadingMore = false;
         moreError = false;
         cursorExpired = false;
-        const hit = useCache && !force ? MusicStore.cached(key()) : null;
+    }
+
+    function load(force: bool): void {
+        if (!params) {
+            reset();
+            return;
+        }
+        const id = ++serial;
+        const k = key();
+        const keyChanged = k !== loadedKey;
+        loadingMore = false;
+        moreError = false;
+        cursorExpired = false;
+        error = "";
+        if (keyChanged) {
+            loadedKey = "";
+            data = null;
+            items = [];
+            cursor = "";
+            hasMore = false;
+        }
+        const hit = useCache && !force ? MusicStore.cached(k) : null;
         if (hit) {
+            loadedKey = k;
             apply(hit, false);
             return;
         }
-        if (!items.length) status = "loading";
+        if (keyChanged || (!items.length && !hasData(data)) || status === "error" || status === "expired")
+            status = "loading";
         MusicStore.backend.call(params, result => {
             if (id !== serial) return;
             if (!result.ok) {
-                error = result.error;
+                error = result.error || "";
                 status = result.error === "expired" ? "expired" : "error";
                 return;
             }
-            if (useCache) MusicStore.remember(key(), result);
+            loadedKey = k;
+            if (useCache) MusicStore.remember(k, result);
             apply(result, false);
         });
     }
@@ -63,8 +94,13 @@ QtObject {
             if (id !== serial) return;
             loadingMore = false;
             if (!result.ok) {
-                if (result.error === "cursor_expired" || result.error === "notFound") cursorExpired = true;
-                else moreError = true;
+                if (result.error === "cursor_expired" || result.error === "notFound") {
+                    cursorExpired = true;
+                    cursor = "";
+                    hasMore = false;
+                } else {
+                    moreError = true;
+                }
                 return;
             }
             apply(result, true);
@@ -72,12 +108,13 @@ QtObject {
     }
 
     function apply(result, append: bool): void {
-        data = append ? data : result.data;
-        const list = extract(result.data) || [];
+        const d = result?.data ?? null;
+        data = append ? data : d;
+        const list = extract(d) || [];
         items = append ? items.concat(list) : list;
-        cursor = result.data?.cursor || "";
-        hasMore = !!cursor && result.data?.hasMore !== false;
-        status = items.length || !append && hasData(result.data) ? "ready" : "empty";
+        cursor = d?.cursor || "";
+        hasMore = !!cursor && d?.hasMore !== false;
+        status = items.length || (!append && hasData(d)) ? "ready" : "empty";
     }
 
     // A reply with no list may still be content (artist, episode, recap).
@@ -86,5 +123,8 @@ QtObject {
         return !!(d.sections?.length || d.title);
     }
 
-    onParamsChanged: if (autoLoad) load(false)
+    onParamsChanged: {
+        if (!params) reset();
+        else if (autoLoad) load(false);
+    }
 }

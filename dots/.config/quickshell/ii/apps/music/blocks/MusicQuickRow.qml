@@ -13,6 +13,8 @@ AbstractButton {
     property int itemIndex: 0
     property string sourceName: ""
     readonly property bool current: !!item?.videoId && item.videoId === MusicPlayer.current?.videoId
+    readonly property var artistLinks: MusicNav.artistsOf(item)
+    readonly property var albumInfo: MusicNav.albumOf(item)
 
     implicitHeight: MusicStyle.quickRowHeight
     leftPadding: MusicStyle.quickRowPadLeft
@@ -64,15 +66,16 @@ AbstractButton {
                 font.pixelSize: MusicStyle.textLabelSize
                 font.weight: MusicStyle.textLabelWeight
             }
-            MusicText {
+            MusicArtistLinks {
                 Layout.fillWidth: true
-                text: [MusicStore.subtitle(root.item), root.item?.album?.name ?? root.item?.album ?? ""].filter(x => x && typeof x === "string").join(" · ")
-                visible: text.length > 0
-                textFormat: Text.PlainText
-                elide: Text.ElideRight
+                visible: hasLinks
+                artists: root.artistLinks
+                albumName: root.albumInfo.name
+                albumId: root.albumInfo.id
                 color: MusicStyle.colSubtext
-                font.pixelSize: MusicStyle.textSmallSize
-                font.weight: MusicStyle.textSmallWeight
+                hoverColor: MusicStyle.colPrimary
+                pixelSize: MusicStyle.textSmallSize
+                weight: MusicStyle.textSmallWeight
             }
         }
         MusicIcon {

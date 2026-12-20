@@ -117,6 +117,78 @@ MusicPage {
                 }
             }
         }
+        // Dock style: only the expressive layout has the dock.
+        MusicPane {
+            width: parent.width
+            visible: MusicStore.homeStyle === "dock"
+            title: Translation.tr("Dock")
+            description: Translation.tr("How the player and the tabs sit at the bottom of the expressive layout. A style that does not fit the window uses Stacked.")
+            GridLayout {
+                id: dockGrid
+                Layout.fillWidth: true
+                columns: root.width < MusicStyle.narrowBreakpoint ? 2 : 3
+                columnSpacing: MusicStyle.gap
+                rowSpacing: MusicStyle.gap
+                readonly property var options: [
+                    { id: "stacked", name: Translation.tr("Stacked"), description: Translation.tr("Mini player over the tabs") },
+                    { id: "split", name: Translation.tr("Split pill"), description: Translation.tr("Player and tabs side by side on one low line") },
+                    { id: "widget", name: Translation.tr("Cover widget"), description: Translation.tr("Tabs alone; the player becomes a widget with the cover") },
+                    { id: "cover", name: Translation.tr("Pill with cover"), description: Translation.tr("Stacked, with the cover filling the player") },
+                    { id: "ring", name: Translation.tr("Pill with ring"), description: Translation.tr("Everything in one capsule, with a progress ring") },
+                    { id: "tabs", name: Translation.tr("Player in the tabs"), description: Translation.tr("The player is a segment of the tab bar") }
+                ]
+                Repeater {
+                    model: dockGrid.options
+                    MusicDockOption {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        styleId: modelData.id
+                        name: modelData.name
+                        description: modelData.description
+                        selected: MusicStore.dockStyle === modelData.id
+                        onClicked: MusicStore.dockStyle = modelData.id
+                    }
+                }
+            }
+        }
+        Item {
+            width: parent.width
+            height: MusicStyle.gap
+            visible: MusicStore.homeStyle === "dock"
+        }
+        // Now Playing design: independent of the Home style.
+        MusicPane {
+            width: parent.width
+            title: Translation.tr("Now playing")
+            description: Translation.tr("The design of the full player.")
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: MusicStyle.gap
+                MusicStyleOption {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    styleId: "np-classic"
+                    name: Translation.tr("Classic")
+                    description: Translation.tr("Cover shape beside the title and controls")
+                    selected: MusicStore.npStyle === "classic"
+                    onClicked: MusicStore.npStyle = "classic"
+                }
+                MusicStyleOption {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    styleId: "np-cover"
+                    name: Translation.tr("Cover")
+                    description: Translation.tr("The cover fills the page; the whole app takes its colours")
+                    selected: MusicStore.npStyle === "cover"
+                    onClicked: MusicStore.npStyle = "cover"
+                }
+            }
+        }
+        Item {
+            width: parent.width
+            height: MusicStyle.gap
+        }
         GridLayout {
             width: parent.width
             columns: root.width < MusicStyle.narrowBreakpoint ? 1 : 2
@@ -127,6 +199,33 @@ MusicPage {
                 Layout.preferredWidth: 5
                 Layout.alignment: Qt.AlignTop
                 spacing: MusicStyle.gap
+                MusicPane {
+                    Layout.fillWidth: true
+                    title: Translation.tr("Sources")
+                    MusicFormRow {
+                        Layout.fillWidth: true
+                        symbol: MusicSources.local ? "hard_drive" : MusicSources.online ? "public" : "dns"
+                        title: MusicSources.name
+                        description: {
+                            const fCount = (MusicSources.folders || []).length;
+                            const sCount = (MusicSources.servers || []).length;
+                            const fText = fCount === 1
+                                ? Translation.tr("1 local folder")
+                                : Translation.tr("%1 local folders").arg(fCount);
+                            const sText = sCount === 1
+                                ? Translation.tr("1 server")
+                                : Translation.tr("%1 servers").arg(sCount);
+                            return fText + " · " + sText;
+                        }
+                        MusicButton {
+                            kind: "tonal"
+                            size: MusicStyle.iconButtonMedium
+                            symbol: "tune"
+                            label: Translation.tr("Manage")
+                            onClicked: MusicSources.openSettings()
+                        }
+                    }
+                }
                 MusicPane {
                     Layout.fillWidth: true
                     title: Translation.tr("Playback")

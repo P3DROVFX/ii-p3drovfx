@@ -3,40 +3,47 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import qs.music
 
-// Chart entry for artists (Rankings): rank, round photo, name, trend. Group radii 23/6.
+// Chart entry for artists (Rankings): rank, round photo, name, trend. Same surface as MusicTrackRow.
 AbstractButton {
     id: root
     property var item: ({})
     property int itemIndex: 0
     property int count: 1
     readonly property string trend: item?.trend === "neutral" ? "" : item?.trend || ""
-    implicitHeight: MusicStyle.trackRowHeight
-    leftPadding: MusicStyle.trackRowPadLeft
-    rightPadding: MusicStyle.trackRowPadRight
+    implicitHeight: MusicStyle.listRowHeight
+    leftPadding: 0
+    rightPadding: MusicStyle.listRowPadRight
     hoverEnabled: true
     Accessible.name: item?.title || ""
-    onClicked: MusicStore.activate(item, null, 0, "")
+    onClicked: {
+        if (item?.type === "artist" || (!item?.videoId && !item?.playlistId))
+            MusicNav.openArtist(item?.title || "", item?.browseId || "");
+        else
+            MusicStore.activate(item, null, 0, "");
+    }
     HoverHandler { cursorShape: Qt.PointingHandCursor }
     background: Rectangle {
-        topLeftRadius: root.itemIndex === 0 ? MusicStyle.trackGroupRadius : MusicStyle.trackInnerRadius
-        topRightRadius: topLeftRadius
-        bottomLeftRadius: root.itemIndex === root.count - 1 ? MusicStyle.trackGroupRadius : MusicStyle.trackInnerRadius
-        bottomRightRadius: bottomLeftRadius
-        color: root.hovered ? MusicStyle.colSurfaceHigh : MusicStyle.colLayer2
+        radius: MusicStyle.listRowRadius
+        color: root.down ? MusicStyle.colLayer2Active : root.hovered ? MusicStyle.colLayer2Hover : MusicStyle.colLayer2
+        Behavior on color {
+            enabled: MusicStyle.animate
+            ColorAnimation { duration: MusicStyle.motionFast.duration }
+        }
     }
     contentItem: RowLayout {
         spacing: MusicStyle.gap
         MusicText {
-            Layout.preferredWidth: MusicStyle.trackLeadWidth
+            Layout.preferredWidth: MusicStyle.listLeadWidth
             horizontalAlignment: Text.AlignHCenter
             text: root.item?.rank || ""
-            color: MusicStyle.colSubtext
-            font.pixelSize: MusicStyle.textBodySize
-            font.weight: MusicStyle.textLabelWeight
+            axes: MusicStyle.axesNumber
+            color: MusicStyle.colPrimary
+            font.pixelSize: MusicStyle.listNumberSize
+            font.features: MusicStyle.tabular
         }
         MusicCover {
-            size: MusicStyle.trackCover
-            radius: MusicStyle.pill(MusicStyle.trackCover)
+            size: MusicStyle.listRowCover
+            radius: MusicStyle.pill(MusicStyle.listRowCover)
             url: root.item?.thumbnail || ""
             fallbackSymbol: "person"
         }
@@ -45,9 +52,9 @@ AbstractButton {
             text: root.item?.title || ""
             textFormat: Text.PlainText
             elide: Text.ElideRight
+            axes: MusicStyle.axesRowTitle
             color: MusicStyle.colOnSurface
-            font.pixelSize: MusicStyle.textLabelSize
-            font.weight: MusicStyle.textLabelWeight
+            font.pixelSize: MusicStyle.listTitleSize
         }
         MusicIcon {
             visible: root.trend.length > 0

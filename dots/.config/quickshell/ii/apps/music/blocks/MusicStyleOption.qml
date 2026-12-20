@@ -82,6 +82,43 @@ AbstractButton {
                     color: MusicStyle.colPrimaryContainer
                 }
             }
+            // Now Playing, classic: cover shape beside title lines, transport, queue panel.
+            Item {
+                anchors.centerIn: parent
+                width: Math.min(parent.width, parent.height * MusicStyle.styleMiniAspect) - parent.u
+                height: parent.height - parent.u
+                visible: root.styleId === "np-classic"
+                Rectangle { y: parent.height * 0.12; width: parent.height * 0.62; height: width; radius: width / 3; color: MusicStyle.colTertiaryContainer }
+                Rectangle { x: parent.width * 0.3; y: parent.height * 0.2; width: parent.width * 0.32; height: parent.height * 0.14; radius: height / 3; color: MusicStyle.colPrimary }
+                Rectangle { x: parent.width * 0.3; y: parent.height * 0.44; width: parent.width * 0.24; height: parent.height * 0.14; radius: height / 2; color: MusicStyle.colPrimaryContainer }
+                Rectangle { x: parent.width * 0.3; y: parent.height * 0.66; width: parent.width * 0.32; height: parent.height * 0.06; radius: height / 2; color: MusicStyle.colOutline }
+                Rectangle { x: parent.width * 0.7; width: parent.width * 0.3; height: parent.height; radius: parent.width / 30; color: MusicStyle.colLayer1 }
+            }
+            // Now Playing, cover: the cover fills the page and fades down; giant title, grid.
+            Item {
+                anchors.fill: parent
+                visible: root.styleId === "np-cover"
+                Rectangle {
+                    width: parent.width
+                    height: parent.height
+                    radius: MusicStyle.quickRowRadius
+                    gradient: Gradient {
+                        GradientStop { position: 0; color: MusicStyle.colTertiaryContainer }
+                        GradientStop { position: 0.45; color: MusicStyle.colTertiaryContainer }
+                        GradientStop { position: 0.75; color: MusicStyle.colSecondaryContainer }
+                    }
+                }
+                Item {
+                    anchors.centerIn: parent
+                    width: Math.min(parent.width, parent.height * MusicStyle.styleMiniAspect) - parent.parent.u
+                    height: parent.height - parent.parent.u
+                    Rectangle { y: parent.height * 0.38; width: parent.width * 0.46; height: parent.height * 0.17; radius: height / 3; color: MusicStyle.colOnSecondaryContainer }
+                    Rectangle { y: parent.height * 0.66; width: parent.height * 0.32; height: width; radius: width / 3.5; color: MusicStyle.colOnSecondaryContainer }
+                    Rectangle { x: parent.height * 0.36; y: parent.height * 0.66; width: parent.width * 0.36 - parent.height * 0.36; height: parent.height * 0.14; radius: height / 3; color: MusicStyle.colSurfaceHighest; opacity: 0.8 }
+                    Rectangle { x: parent.height * 0.36; y: parent.height * 0.84; width: parent.width * 0.36 - parent.height * 0.36; height: parent.height * 0.14; radius: height / 3; color: MusicStyle.colSurfaceHighest; opacity: 0.6 }
+                    Rectangle { x: parent.width * 0.7; width: parent.width * 0.3; height: parent.height; radius: parent.width / 30; color: MusicStyle.colLayer1; opacity: 0.9 }
+                }
+            }
         }
         RowLayout {
             spacing: MusicStyle.gap

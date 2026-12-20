@@ -5,8 +5,10 @@ singleton MusicNav 1.0 MusicNav.qml
 singleton MusicPlayer 1.0 MusicPlayer.qml
 singleton MusicMpris 1.0 MusicMpris.qml
 singleton MusicIntegrations 1.0 MusicIntegrations.qml
+singleton MusicSources 1.0 MusicSources.qml
 MusicBackend 1.0 MusicBackend.qml
 MusicText 1.0 controls/MusicText.qml
+MusicArtistLinks 1.0 controls/MusicArtistLinks.qml
 MusicIcon 1.0 controls/MusicIcon.qml
 MusicFocusRing 1.0 controls/MusicFocusRing.qml
 MusicButton 1.0 controls/MusicButton.qml
@@ -43,11 +45,24 @@ MusicStatusRow 1.0 states/MusicStatusRow.qml
 HomeRailPage 1.0 pages/HomeRailPage.qml
 HomeDockPage 1.0 pages/HomeDockPage.qml
 MusicDock 1.0 chrome/MusicDock.qml
+MusicDockHost 1.0 chrome/MusicDockHost.qml
+MusicDockNav 1.0 chrome/MusicDockNav.qml
+MusicDockSurface 1.0 chrome/MusicDockSurface.qml
+MusicDockTrackText 1.0 chrome/MusicDockTrackText.qml
+MusicDockArt 1.0 chrome/MusicDockArt.qml
+MusicDockSplit 1.0 chrome/MusicDockSplit.qml
+MusicDockWidget 1.0 chrome/MusicDockWidget.qml
+MusicDockCover 1.0 chrome/MusicDockCover.qml
+MusicDockRing 1.0 chrome/MusicDockRing.qml
+MusicDockTabs 1.0 chrome/MusicDockTabs.qml
 MusicMenu 1.0 overlays/MusicMenu.qml
 MusicToasts 1.0 overlays/MusicToasts.qml
 MusicQuery 1.0 MusicQuery.qml
 MusicHero 1.0 blocks/MusicHero.qml
-MusicTrackHeader 1.0 lists/MusicTrackHeader.qml
+MusicArtistHero 1.0 blocks/MusicArtistHero.qml
+MusicTile 1.0 blocks/MusicTile.qml
+MusicTasteHero 1.0 blocks/MusicTasteHero.qml
+MusicYoursRow 1.0 blocks/MusicYoursRow.qml
 MusicEndNote 1.0 lists/MusicEndNote.qml
 MusicListFooter 1.0 lists/MusicListFooter.qml
 MusicPane 1.0 blocks/MusicPane.qml
@@ -94,11 +109,32 @@ AddToPlaylistSheet 1.0 sheets/AddToPlaylistSheet.qml
 AddSongsSheet 1.0 sheets/AddSongsSheet.qml
 MusicNowPlaying 1.0 nowplaying/MusicNowPlaying.qml
 NowPlayingQueue 1.0 nowplaying/NowPlayingQueue.qml
+NowPlayingPalette 1.0 nowplaying/NowPlayingPalette.qml
+NowPlayingBackdrop 1.0 nowplaying/NowPlayingBackdrop.qml
+NowPlayingCoverStage 1.0 nowplaying/NowPlayingCoverStage.qml
+NowPlayingCoverGlass 1.0 nowplaying/NowPlayingCoverGlass.qml
+NowPlayingCoverButton 1.0 nowplaying/NowPlayingCoverButton.qml
+NowPlayingCoverSegment 1.0 nowplaying/NowPlayingCoverSegment.qml
 NowPlayingLyrics 1.0 nowplaying/NowPlayingLyrics.qml
 NowPlayingRelated 1.0 nowplaying/NowPlayingRelated.qml
 MediaModeLyrics 1.0 nowplaying/MediaModeLyrics.qml
+NowPlayingQueueRow 1.0 nowplaying/NowPlayingQueueRow.qml
 SignInPage 1.0 pages/SignInPage.qml
 AccountPage 1.0 pages/AccountPage.qml
 PreferencesPage 1.0 pages/PreferencesPage.qml
 LastFmPane 1.0 pages/LastFmPane.qml
 MusicStyleOption 1.0 blocks/MusicStyleOption.qml
+MusicDockOption 1.0 blocks/MusicDockOption.qml
+SourceSettingsPage 1.0 pages/SourceSettingsPage.qml
+SourceServerSheet 1.0 sheets/SourceServerSheet.qml
+SourceStateBanner 1.0 pages/SourceStateBanner.qml
+SourceHomeLocal 1.0 pages/SourceHomeLocal.qml
+SourceHomeServer 1.0 pages/SourceHomeServer.qml
+SourceLibraryView 1.0 pages/SourceLibraryView.qml
+SourceCollectionView 1.0 pages/SourceCollectionView.qml
+SourceArtistView 1.0 pages/SourceArtistView.qml
+MusicDockCaption 1.0 blocks/MusicDockCaption.qml
+MusicDockCard 1.0 blocks/MusicDockCard.qml
+MusicDockHistory 1.0 blocks/MusicDockHistory.qml
+MusicDockRow4 1.0 blocks/MusicDockRow4.qml
+MusicDockRow5 1.0 blocks/MusicDockRow5.qml

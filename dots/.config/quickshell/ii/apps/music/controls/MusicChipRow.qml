@@ -5,6 +5,8 @@ import qs.music
 
 Item {
     id: root
+    // Optional colour scheme (MusicStyle names); the cover Now Playing passes its palette.
+    property var scheme: null
 
     // Array of { id, label, symbol? }
     property var items: []
@@ -34,6 +36,7 @@ Item {
             Repeater {
                 model: root.items
                 delegate: MusicChip {
+                    scheme: root.scheme
                     required property var modelData
                     label: modelData.label ?? ""
                     symbol: modelData.symbol ?? ""
@@ -44,6 +47,7 @@ Item {
             }
 
             MusicChip {
+                scheme: root.scheme
                 visible: root.showClear && root.selectedId.length > 0
                 label: Translation.tr("Clear")
                 symbol: "close"

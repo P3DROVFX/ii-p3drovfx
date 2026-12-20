@@ -10,11 +10,12 @@ Rectangle {
     signal expandRequested()
     signal contextMenuRequested(real xPos, real yPos)
 
+    readonly property var artistLinks: MusicNav.artistsOf(MusicPlayer.current)
+    readonly property string timeStr: MusicPlayer.durationMs > 0
+        ? (MusicStyle.formatTime(compactSeek.displayMs) + " / " + MusicStyle.formatTime(MusicPlayer.durationMs))
+        : MusicStyle.formatTime(compactSeek.displayMs)
     readonly property string metaLine: {
         const artist = MusicPlayer.current?.artistsText ?? "";
-        const timeStr = MusicPlayer.durationMs > 0
-            ? (MusicStyle.formatTime(compactSeek.displayMs) + " / " + MusicStyle.formatTime(MusicPlayer.durationMs))
-            : MusicStyle.formatTime(compactSeek.displayMs);
         return artist.length > 0 ? (artist + " · " + timeStr) : timeStr;
     }
 
@@ -65,6 +66,13 @@ Rectangle {
             Layout.alignment: Qt.AlignVCenter
             implicitHeight: compactTitleCol.implicitHeight
 
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.LeftButton
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.expandRequested()
+            }
+
             Column {
                 id: compactTitleCol
                 anchors.left: parent.left
@@ -83,24 +91,19 @@ Rectangle {
                     elide: Text.ElideRight
                 }
 
-                MusicText {
+                MusicArtistLinks {
                     width: parent.width
-                    text: root.metaLine
-                    font.family: MusicStyle.fontMain
-                    font.pixelSize: MusicStyle.textSmallSize
-                    font.weight: MusicStyle.textSmallWeight
-                    font.features: MusicStyle.tabular
+                    artists: root.artistLinks
+                    suffixText: root.artistLinks.length > 0 ? " · " + root.timeStr : ""
+                    suffixTabular: true
+                    fallbackText: root.timeStr
+                    color: MusicStyle.colSubtext
+                    hoverColor: MusicStyle.colPrimary
+                    pixelSize: MusicStyle.textSmallSize
+                    weight: MusicStyle.textSmallWeight
                     lineHeightMode: Text.FixedHeight
                     lineHeight: MusicStyle.textSmallLineHeight
-                    color: MusicStyle.colSubtext
-                    elide: Text.ElideRight
                 }
-            }
-
-            MouseArea {
-                anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
-                onClicked: root.expandRequested()
             }
         }
 

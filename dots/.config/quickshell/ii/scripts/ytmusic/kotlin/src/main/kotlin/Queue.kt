@@ -13,14 +13,14 @@ class TrackQueue {
 
     fun replace(values: List<String>, start: Int) {
         require(values.size<=2000 && start in values.indices)
-        values.forEach(::validId)
+        values.forEach(::validPlayableId)
         ids.clear()
         ids.addAll(values)
         index=start
     }
     fun insert(id: String, next: Boolean) {
         require(size<2000)
-        ids.add(if(next) index+1 else size,validId(id))
+        ids.add(if(next) index+1 else size,validPlayableId(id))
     }
     fun select(target: Int): String {
         require(target in ids.indices)

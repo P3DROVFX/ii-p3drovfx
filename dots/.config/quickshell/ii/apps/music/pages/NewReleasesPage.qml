@@ -69,10 +69,11 @@ MusicPage {
                     onClicked: root.featured.videoId ? MusicPlayer.playCollection([root.featured], 0, "") : MusicStore.playContainer(root.featured, root.featured.title)
                 }
                 MusicIconButton {
-                    visible: MusicStore.caps.saveAlbum && root.featured?.type === "album"
-                    kind: "tonal"
+                    visible: MusicStore.caps.saveAlbum && root.featured?.type === "album" && !!root.featured?.browseId
+                    kind: MusicStore.saved[root.featured?.browseId] === "yes" ? "filled" : "tonal"
                     symbol: MusicStore.saved[root.featured?.browseId] === "yes" ? "library_add_check" : "library_add"
-                    label: Translation.tr("Save to library")
+                    busy: MusicStore.saved[root.featured?.browseId] === "pending"
+                    label: MusicStore.saved[root.featured?.browseId] === "yes" ? Translation.tr("Saved") : Translation.tr("Save to library")
                     onClicked: MusicStore.toggleSaved(root.featured.browseId)
                 }
             }

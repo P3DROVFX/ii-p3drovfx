@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Quickshell.Widgets
 import qs.modules.common.widgets
 import qs.music
 
@@ -21,27 +22,36 @@ AbstractButton {
     Accessible.name: title
     HoverHandler { cursorShape: Qt.PointingHandCursor }
 
-    background: Rectangle {
-        radius: MusicStyle.bannerRadius
-        color: root.fill
-        clip: true
-        Rectangle {
+    // Rounded clip (a plain Rectangle's clip is its square box): the hover state layer and
+    // the corner ornament stay inside the r32 corners. The focus ring sits outside the clip.
+    background: Item {
+        ClippingRectangle {
+            id: surface
             anchors.fill: parent
-            color: root.foreground
-            opacity: root.down ? 0.12 : root.hovered ? 0.08 : 0
-        }
-        MaterialShape {
-            id: orn
-            x: parent.width - width - MusicStyle.shortcutOrnamentRight
-            y: parent.height - height - MusicStyle.shortcutOrnamentBottom
-            implicitSize: MusicStyle.shortcutOrnament
-            shape: orn.getShape(root.shape)
-            color: root.foreground
-            opacity: MusicStyle.ornamentOpacity
+            radius: MusicStyle.bannerRadius
+            color: root.fill
+            Rectangle {
+                anchors.fill: parent
+                color: root.foreground
+                opacity: root.down ? 0.12 : root.hovered ? 0.08 : 0
+                Behavior on opacity {
+                    enabled: MusicStyle.animate
+                    NumberAnimation { duration: MusicStyle.motionFast.duration }
+                }
+            }
+            MaterialShape {
+                id: orn
+                x: parent.width - width - MusicStyle.shortcutOrnamentRight
+                y: parent.height - height - MusicStyle.shortcutOrnamentBottom
+                implicitSize: MusicStyle.shortcutOrnament
+                shape: orn.getShape(root.shape)
+                color: root.foreground
+                opacity: MusicStyle.ornamentOpacity
+            }
         }
         MusicFocusRing {
             active: root.visualFocus
-            radiusValue: parent.radius
+            radiusValue: surface.radius
         }
     }
     contentItem: ColumnLayout {

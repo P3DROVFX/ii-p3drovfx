@@ -20,29 +20,63 @@ Item {
     property bool spinPaused: false
     property int spinDuration: MusicStyle.npRotation
 
+    property bool thumbFailed: false
+    onUrlChanged: thumbFailed = false
+
     readonly property bool useShape: root.shape.length > 0
-    readonly property bool hasImage: root.url.length > 0 && sourceImage.status === Image.Ready
     readonly property real dpr: Screen.devicePixelRatio || 1
-    readonly property int pxW: Math.round((root.width || root.size) * root.dpr)
-    readonly property int pxH: Math.round((root.height || root.size) * root.dpr)
+    readonly property int pxW: Math.max(1, Math.round((root.width || root.size) * root.dpr))
+    readonly property int pxH: Math.max(1, Math.round((root.height || root.size) * root.dpr))
+    readonly property int decodePx: Math.min(1200, Math.max(60, Math.ceil(Math.max(root.pxW, root.pxH) / 60) * 60))
+    readonly property string rawUrl: MusicStyle.normalizeImageUrl(root.url)
+    readonly property string resizedUrl: MusicStyle.thumb(root.url, root.decodePx)
+    readonly property string effectiveUrl: (root.thumbFailed || !root.resizedUrl) ? root.rawUrl : root.resizedUrl
+    readonly property bool hasImage: root.effectiveUrl.length > 0 && sourceImage.status === Image.Ready
 
     implicitWidth: root.size
     implicitHeight: root.size
 
-    // A single decode per cover, including the shaped playback variant.
+    // Rounded rectangle backdrop & clip for non-shaped covers.
     ClippingRectangle {
         anchors.fill: parent
-        radius: root.useShape ? 0 : root.radius
-        color: root.useShape ? "transparent" : root.fallbackBackground
+        visible: !root.useShape
+        radius: root.radius
+        color: root.fallbackBackground
+    }
+
+    // Async fetch + decode image; rectangular covers reuse the cached pixmap
+    // inside ClippingRectangle, shaped covers mask via an offscreen layer.
+    Image {
+        id: sourceImage
+        anchors.fill: parent
+        source: root.effectiveUrl
+        fillMode: Image.PreserveAspectCrop
+        asynchronous: true
+        cache: true
+        visible: false
+        layer.enabled: root.useShape
+        sourceSize: Qt.size(root.decodePx, root.decodePx)
+        onStatusChanged: {
+            if (status === Image.Error && !root.thumbFailed
+                && root.resizedUrl !== root.rawUrl && root.rawUrl.length > 0) {
+                root.thumbFailed = true;
+            }
+        }
+    }
+
+    // Non-shaped cover clipped cleanly to root.radius.
+    ClippingRectangle {
+        anchors.fill: parent
+        visible: !root.useShape && root.hasImage
+        radius: root.radius
+        color: "transparent"
         Image {
-            id: sourceImage
             anchors.fill: parent
-            source: MusicStyle.thumb(root.url, Math.max(root.pxW, root.pxH))
+            source: root.hasImage ? root.effectiveUrl : ""
             fillMode: Image.PreserveAspectCrop
-            asynchronous: true
+            asynchronous: false
             cache: true
-            visible: !root.useShape
-            sourceSize: Qt.size(root.pxW, root.pxH)
+            sourceSize: Qt.size(root.decodePx, root.decodePx)
         }
     }
 
@@ -50,18 +84,28 @@ Item {
         anchors.fill: parent
         active: root.useShape
         sourceComponent: Item {
-            // The mask source is a plain wrapper, so the shape's own rotation is in the texture.
+            // Visible fallback shape while loading or on error.
+            MaterialShape {
+                id: fallbackShape
+                anchors.fill: parent
+                visible: !root.hasImage
+                implicitSize: root.size
+                shape: fallbackShape.getShape(root.shape)
+                color: root.fallbackBackground
+                rotation: mask.rotation
+            }
+            // Offscreen opaque mask texture so the cover never inherits fallback alpha.
             Item {
                 id: maskBox
                 anchors.fill: parent
-                visible: !root.hasImage
+                visible: false
+                layer.enabled: true
                 MaterialShape {
                     id: mask
                     anchors.fill: parent
                     implicitSize: root.size
                     shape: mask.getShape(root.shape)
-                    // As a mask it must be opaque, or the cover inherits the fallback alpha.
-                    color: root.hasImage ? "black" : root.fallbackBackground
+                    color: "black"
                     NumberAnimation on rotation {
                         from: 0
                         to: 360

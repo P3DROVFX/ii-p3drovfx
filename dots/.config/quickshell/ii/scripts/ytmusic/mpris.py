@@ -53,7 +53,9 @@ class Player(service.Object):
                 meta["mpris:length"] = dbus.Int64(round(data["duration"] * 1000))
             if data["album"]:
                 meta["xesam:album"] = data["album"]
-            if data["cover"].startswith("https://"):
+            # https: YouTube Music; file://: local covers cached by sources.py;
+            # http(s): a media server's image endpoint (no credentials in the URL).
+            if data["cover"].startswith(("https://", "http://", "file://")):
                 meta["mpris:artUrl"] = data["cover"]
         pos = round(data["position"] * 1000)
         jumped = active and meta == self.props["Metadata"] and abs(self.position() - pos) > 1500000

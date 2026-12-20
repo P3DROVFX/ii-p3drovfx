@@ -8,6 +8,9 @@ ColumnLayout {
     id: root
 
     property string label: ""
+    // Field fill. Pages sit on the background, so the highest container reads as a field;
+    // sheets and dialogs are that same colour and pass colFieldOnSheet instead.
+    property color fill: MusicStyle.colSurfaceHighest
     property string placeholder: ""
     property string text: ""
     property string errorText: ""
@@ -62,7 +65,12 @@ ColumnLayout {
         Layout.fillWidth: true
         implicitHeight: root.multiline ? MusicStyle.fieldMultilineHeight : MusicStyle.fieldHeight
         radius: MusicStyle.radiusSmall
-        color: MusicStyle.colSurfaceHighest
+        color: root.fill
+
+        HoverHandler {
+            enabled: !root.readOnly
+            cursorShape: Qt.IBeamCursor
+        }
 
         // Anel de foco ou erro (§7.1: foco anel 2 px p afastamento 2; erro anel er)
         Rectangle {
