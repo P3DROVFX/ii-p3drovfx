@@ -1,0 +1,223 @@
+diff --git a/effects/wasm-burn/burn.frag b/effects/wasm-burn/burn.frag
+index c515e41..3c214c9 100644
+--- a/effects/wasm-burn/burn.frag
++++ b/effects/wasm-burn/burn.frag
+@@ -6,16 +6,29 @@ layout(location=0) out vec4 color;
+ float burnArrival(vec2 uv, float seedPhase, float variation) {
+     vec2 p=2.0*uv-1.0;
+     float r=max(abs(p.x),abs(p.y));
+-    float angle=dot(p,p)>0.0 ? atan(p.y,p.x) : 0.0;
+-    float a=angle+0.19*sin(3.0*angle+seedPhase+1.3*r);
+-    float grain=0.5+0.19*sin(3.0*a+seedPhase)+0.14*sin(7.0*a-seedPhase)+
+-        0.10*sin(17.0*a+2.0*seedPhase+4.0*r)+0.05*sin(41.0*a+seedPhase+6.0*r)+
+-        0.02*sin(89.0*a-seedPhase);
+     float v=clamp(variation,0.0,1.0);
+-    float radius=mix(r,length(p)*0.70710678,0.82*v);
+-    float site=0.5+0.5*cos(5.0*angle+seedPhase+0.7*sin(3.0*angle-seedPhase));
++    if(r<=0.0 || v<=0.0) return clamp(r,0.0,1.0);
++    float angle=atan(p.y,p.x);
++    float b1=seedPhase*1.61803399;
++    float b2=seedPhase*2.71828183+1.1;
++    float a=angle+0.24*v*sin(3.0*angle+seedPhase)+0.12*v*cos(5.0*angle-1.3*seedPhase);
++    float grain=0.5+0.18*sin(3.0*a+seedPhase)+0.14*sin(7.0*a-seedPhase)+
++        0.10*sin(13.0*a+2.0*seedPhase)+0.06*cos(19.0*a+1.7*seedPhase)+0.02*sin(37.0*a-seedPhase);
++    float dir=clamp(0.5+0.5*(0.78*cos(angle-b1)+0.22*cos(2.0*angle-b2)),0.0,1.0);
++    float baseR=mix(r,length(p)*0.70710678,0.72*v);
++    float wrap=smoothstep(0.10,0.68,dir);
++    float pwr=mix(1.0,mix(1.92,0.42,smoothstep(0.08,0.88,dir)),v);
++    float edgeCap=mix(1.0,(0.48+0.48*wrap)*(1.0-0.24*grain),v);
++    float site=0.5+0.5*cos(5.0*a+seedPhase+0.8*sin(3.0*a-b2));
+     float site2=site*site,site4=site2*site2;
+-    return mix(radius*(1.0-0.43*v*grain),r,smoothstep(0.65,1.0,r)*site4*site4);
++    float stepV=pow(max(baseR,1e-6),pwr);
++    float wave=clamp(stepV+0.018*v*sin(6.28318530718*stepV)*sin(9.0*a+b2),0.0,1.0);
++    float core=clamp(wave*edgeCap+(1.0-edgeCap)*pow(max(baseR,1e-6),3.0)*0.42*smoothstep(0.24,0.88,dir+0.28*site),0.0,1.0);
++    float corner=min(abs(p.x),abs(p.y))/r;
++    float cornerBoost=smoothstep(0.70,1.0,r)*(corner*corner*corner)*v;
++    float siteBoost=0.92*smoothstep(0.72,1.0,r)*site4*smoothstep(0.18,0.85,dir)*v;
++    float weight=clamp(max(cornerBoost,siteBoost),0.0,1.0);
++    return mix(core,max(core,r),weight);
+ }
+ float burnHash(vec2 cell) {
+     vec3 p=fract(vec3(cell.xyx)*vec3(0.1031,0.1030,0.0973));
+diff --git a/effects/wasm-burn/burn.vert b/effects/wasm-burn/burn.vert
+index 9e07b89..26e7f28 100644
+--- a/effects/wasm-burn/burn.vert
++++ b/effects/wasm-burn/burn.vert
+@@ -11,16 +11,29 @@ out vec4 properties;
+ float burnArrival(vec2 uv, float seedPhase, float variation) {
+     vec2 p=2.0*uv-1.0;
+     float r=max(abs(p.x),abs(p.y));
+-    float angle=dot(p,p)>0.0 ? atan(p.y,p.x) : 0.0;
+-    float a=angle+0.19*sin(3.0*angle+seedPhase+1.3*r);
+-    float grain=0.5+0.19*sin(3.0*a+seedPhase)+0.14*sin(7.0*a-seedPhase)+
+-        0.10*sin(17.0*a+2.0*seedPhase+4.0*r)+0.05*sin(41.0*a+seedPhase+6.0*r)+
+-        0.02*sin(89.0*a-seedPhase);
+     float v=clamp(variation,0.0,1.0);
+-    float radius=mix(r,length(p)*0.70710678,0.82*v);
+-    float site=0.5+0.5*cos(5.0*angle+seedPhase+0.7*sin(3.0*angle-seedPhase));
++    if(r<=0.0 || v<=0.0) return clamp(r,0.0,1.0);
++    float angle=atan(p.y,p.x);
++    float b1=seedPhase*1.61803399;
++    float b2=seedPhase*2.71828183+1.1;
++    float a=angle+0.24*v*sin(3.0*angle+seedPhase)+0.12*v*cos(5.0*angle-1.3*seedPhase);
++    float grain=0.5+0.18*sin(3.0*a+seedPhase)+0.14*sin(7.0*a-seedPhase)+
++        0.10*sin(13.0*a+2.0*seedPhase)+0.06*cos(19.0*a+1.7*seedPhase)+0.02*sin(37.0*a-seedPhase);
++    float dir=clamp(0.5+0.5*(0.78*cos(angle-b1)+0.22*cos(2.0*angle-b2)),0.0,1.0);
++    float baseR=mix(r,length(p)*0.70710678,0.72*v);
++    float wrap=smoothstep(0.10,0.68,dir);
++    float pwr=mix(1.0,mix(1.92,0.42,smoothstep(0.08,0.88,dir)),v);
++    float edgeCap=mix(1.0,(0.48+0.48*wrap)*(1.0-0.24*grain),v);
++    float site=0.5+0.5*cos(5.0*a+seedPhase+0.8*sin(3.0*a-b2));
+     float site2=site*site,site4=site2*site2;
+-    return mix(radius*(1.0-0.43*v*grain),r,smoothstep(0.65,1.0,r)*site4*site4);
++    float stepV=pow(max(baseR,1e-6),pwr);
++    float wave=clamp(stepV+0.018*v*sin(6.28318530718*stepV)*sin(9.0*a+b2),0.0,1.0);
++    float core=clamp(wave*edgeCap+(1.0-edgeCap)*pow(max(baseR,1e-6),3.0)*0.42*smoothstep(0.24,0.88,dir+0.28*site),0.0,1.0);
++    float corner=min(abs(p.x),abs(p.y))/r;
++    float cornerBoost=smoothstep(0.70,1.0,r)*(corner*corner*corner)*v;
++    float siteBoost=0.92*smoothstep(0.72,1.0,r)*site4*smoothstep(0.18,0.85,dir)*v;
++    float weight=clamp(max(cornerBoost,siteBoost),0.0,1.0);
++    return mix(core,max(core,r),weight);
+ }
+ float burnHash(vec2 cell) {
+     vec3 p=fract(vec3(cell.xyx)*vec3(0.1031,0.1030,0.0973));
+diff --git a/effects/wasm-burn/visual.frag b/effects/wasm-burn/visual.frag
+index 5c3f415..4de74f1 100644
+--- a/effects/wasm-burn/visual.frag
++++ b/effects/wasm-burn/visual.frag
+@@ -9,16 +9,29 @@ layout(location=0) out vec4 color;
+ float burnArrival(vec2 uv, float seedPhase, float variation) {
+     vec2 p=2.0*uv-1.0;
+     float r=max(abs(p.x),abs(p.y));
+-    float angle=dot(p,p)>0.0 ? atan(p.y,p.x) : 0.0;
+-    float a=angle+0.19*sin(3.0*angle+seedPhase+1.3*r);
+-    float grain=0.5+0.19*sin(3.0*a+seedPhase)+0.14*sin(7.0*a-seedPhase)+
+-        0.10*sin(17.0*a+2.0*seedPhase+4.0*r)+0.05*sin(41.0*a+seedPhase+6.0*r)+
+-        0.02*sin(89.0*a-seedPhase);
+     float v=clamp(variation,0.0,1.0);
+-    float radius=mix(r,length(p)*0.70710678,0.82*v);
+-    float site=0.5+0.5*cos(5.0*angle+seedPhase+0.7*sin(3.0*angle-seedPhase));
++    if(r<=0.0 || v<=0.0) return clamp(r,0.0,1.0);
++    float angle=atan(p.y,p.x);
++    float b1=seedPhase*1.61803399;
++    float b2=seedPhase*2.71828183+1.1;
++    float a=angle+0.24*v*sin(3.0*angle+seedPhase)+0.12*v*cos(5.0*angle-1.3*seedPhase);
++    float grain=0.5+0.18*sin(3.0*a+seedPhase)+0.14*sin(7.0*a-seedPhase)+
++        0.10*sin(13.0*a+2.0*seedPhase)+0.06*cos(19.0*a+1.7*seedPhase)+0.02*sin(37.0*a-seedPhase);
++    float dir=clamp(0.5+0.5*(0.78*cos(angle-b1)+0.22*cos(2.0*angle-b2)),0.0,1.0);
++    float baseR=mix(r,length(p)*0.70710678,0.72*v);
++    float wrap=smoothstep(0.10,0.68,dir);
++    float pwr=mix(1.0,mix(1.92,0.42,smoothstep(0.08,0.88,dir)),v);
++    float edgeCap=mix(1.0,(0.48+0.48*wrap)*(1.0-0.24*grain),v);
++    float site=0.5+0.5*cos(5.0*a+seedPhase+0.8*sin(3.0*a-b2));
+     float site2=site*site,site4=site2*site2;
+-    return mix(radius*(1.0-0.43*v*grain),r,smoothstep(0.65,1.0,r)*site4*site4);
++    float stepV=pow(max(baseR,1e-6),pwr);
++    float wave=clamp(stepV+0.018*v*sin(6.28318530718*stepV)*sin(9.0*a+b2),0.0,1.0);
++    float core=clamp(wave*edgeCap+(1.0-edgeCap)*pow(max(baseR,1e-6),3.0)*0.42*smoothstep(0.24,0.88,dir+0.28*site),0.0,1.0);
++    float corner=min(abs(p.x),abs(p.y))/r;
++    float cornerBoost=smoothstep(0.70,1.0,r)*(corner*corner*corner)*v;
++    float siteBoost=0.92*smoothstep(0.72,1.0,r)*site4*smoothstep(0.18,0.85,dir)*v;
++    float weight=clamp(max(cornerBoost,siteBoost),0.0,1.0);
++    return mix(core,max(core,r),weight);
+ }
+ float burnHash(vec2 cell) {
+     vec3 p=fract(vec3(cell.xyx)*vec3(0.1031,0.1030,0.0973));
+diff --git a/src/window/burn/BurnDynamics.cpp b/src/window/burn/BurnDynamics.cpp
+index 664cf65..178a927 100644
+--- a/src/window/burn/BurnDynamics.cpp
++++ b/src/window/burn/BurnDynamics.cpp
+@@ -25,18 +25,40 @@ namespace hyprimate {
+     double burn_arrival(Vec2 uv, std::uint64_t seed, double variation) noexcept {
+         const double X = 2 * uv.x - 1, Y = 2 * uv.y - 1;
+         const double R = std::max(std::abs(X), std::abs(Y));
+-        const double S = burn_phase(seed), V = std::clamp(variation, 0., 1.);
++        const double V = std::clamp(variation, 0., 1.);
++        if (R <= 0 || V <= 0) return std::clamp(R, 0., 1.);
++        const double S = burn_phase(seed);
+         const double ANGLE = std::atan2(Y, X);
+-        const double A = ANGLE + .19 * std::sin(3 * ANGLE + S + 1.3 * R);
+-        const double GRAIN = .5 + .19 * std::sin(3 * A + S) + .14 * std::sin(7 * A - S) +
+-                             .10 * std::sin(17 * A + 2 * S + 4 * R) +
+-                             .05 * std::sin(41 * A + S + 6 * R) + .02 * std::sin(89 * A - S);
+-        const double RADIUS = std::lerp(R, std::hypot(X, Y) * .70710678, .82 * V);
+-        // Isolated ignition sites touch 1 at the perimeter, so the fire starts
+-        // immediately even where the rounded interior has a short travel time.
+-        const double SITE = .5 + .5 * std::cos(5 * ANGLE + S + .7 * std::sin(3 * ANGLE - S));
++        const double B1 = S * 1.61803399;
++        const double B2 = S * 2.71828183 + 1.1;
++        const double A =
++            ANGLE + .24 * V * std::sin(3 * ANGLE + S) + .12 * V * std::cos(5 * ANGLE - 1.3 * S);
++        const double GRAIN = .5 + .18 * std::sin(3 * A + S) + .14 * std::sin(7 * A - S) +
++                             .10 * std::sin(13 * A + 2 * S) + .06 * std::cos(19 * A + 1.7 * S) +
++                             .02 * std::sin(37 * A - S);
++        const double DIR = std::clamp(
++            .5 + .5 * (.78 * std::cos(ANGLE - B1) + .22 * std::cos(2 * ANGLE - B2)), 0., 1.);
++        const double BASE_R = std::lerp(R, std::hypot(X, Y) * .70710678, .72 * V);
++        const double WRAP = smoothstep(.10, .68, DIR);
++        const double PWR = std::lerp(1., std::lerp(1.92, .42, smoothstep(.08, .88, DIR)), V);
++        const double EDGE_CAP = std::lerp(1., (.48 + .48 * WRAP) * (1 - .24 * GRAIN), V);
++        const double SITE = .5 + .5 * std::cos(5 * A + S + .8 * std::sin(3 * A - B2));
+         const double SITE2 = SITE * SITE, SITE4 = SITE2 * SITE2;
+-        return std::lerp(RADIUS * (1 - .43 * V * GRAIN), R, smoothstep(.65, 1., R) * SITE4 * SITE4);
++        const double STEP = std::pow(std::max(BASE_R, 1e-6), PWR);
++        const double WAVE = std::clamp(
++            STEP + .018 * V * std::sin(6.28318530718 * STEP) * std::sin(9 * A + B2), 0., 1.);
++        const double CORE = std::clamp(
++            WAVE * EDGE_CAP + (1 - EDGE_CAP) * std::pow(std::max(BASE_R, 1e-6), 3.) * .42 *
++                                  smoothstep(.24, .88, DIR + .28 * SITE),
++            0.,
++            1.);
++        const double EDGE_MIN = std::min(std::abs(X), std::abs(Y));
++        const double CORNER = EDGE_MIN / R;
++        const double CORNER_BOOST = smoothstep(.70, 1., R) * (CORNER * CORNER * CORNER) * V;
++        const double SITE_BOOST =
++            .92 * smoothstep(.72, 1., R) * SITE4 * smoothstep(.18, .85, DIR) * V;
++        const double WEIGHT = std::clamp(std::max(CORNER_BOOST, SITE_BOOST), 0., 1.);
++        return std::lerp(CORE, std::max(CORE, R), WEIGHT);
+     }
+     void BurnSimulation::open(Box capture, const BurnParams &params, std::uint64_t seed) noexcept {
+         reset();
+diff --git a/src/window/burn/BurnShaders.hpp b/src/window/burn/BurnShaders.hpp
+index e1e89cc..0c1ecca 100644
+--- a/src/window/burn/BurnShaders.hpp
++++ b/src/window/burn/BurnShaders.hpp
+@@ -12,16 +12,29 @@ namespace burn_shader {
+ float burnArrival(vec2 uv, float seedPhase, float variation) {
+     vec2 p=2.0*uv-1.0;
+     float r=max(abs(p.x),abs(p.y));
+-    float angle=dot(p,p)>0.0 ? atan(p.y,p.x) : 0.0;
+-    float a=angle+0.19*sin(3.0*angle+seedPhase+1.3*r);
+-    float grain=0.5+0.19*sin(3.0*a+seedPhase)+0.14*sin(7.0*a-seedPhase)+
+-        0.10*sin(17.0*a+2.0*seedPhase+4.0*r)+0.05*sin(41.0*a+seedPhase+6.0*r)+
+-        0.02*sin(89.0*a-seedPhase);
+     float v=clamp(variation,0.0,1.0);
+-    float radius=mix(r,length(p)*0.70710678,0.82*v);
+-    float site=0.5+0.5*cos(5.0*angle+seedPhase+0.7*sin(3.0*angle-seedPhase));
++    if(r<=0.0 || v<=0.0) return clamp(r,0.0,1.0);
++    float angle=atan(p.y,p.x);
++    float b1=seedPhase*1.61803399;
++    float b2=seedPhase*2.71828183+1.1;
++    float a=angle+0.24*v*sin(3.0*angle+seedPhase)+0.12*v*cos(5.0*angle-1.3*seedPhase);
++    float grain=0.5+0.18*sin(3.0*a+seedPhase)+0.14*sin(7.0*a-seedPhase)+
++        0.10*sin(13.0*a+2.0*seedPhase)+0.06*cos(19.0*a+1.7*seedPhase)+0.02*sin(37.0*a-seedPhase);
++    float dir=clamp(0.5+0.5*(0.78*cos(angle-b1)+0.22*cos(2.0*angle-b2)),0.0,1.0);
++    float baseR=mix(r,length(p)*0.70710678,0.72*v);
++    float wrap=smoothstep(0.10,0.68,dir);
++    float pwr=mix(1.0,mix(1.92,0.42,smoothstep(0.08,0.88,dir)),v);
++    float edgeCap=mix(1.0,(0.48+0.48*wrap)*(1.0-0.24*grain),v);
++    float site=0.5+0.5*cos(5.0*a+seedPhase+0.8*sin(3.0*a-b2));
+     float site2=site*site,site4=site2*site2;
+-    return mix(radius*(1.0-0.43*v*grain),r,smoothstep(0.65,1.0,r)*site4*site4);
++    float stepV=pow(max(baseR,1e-6),pwr);
++    float wave=clamp(stepV+0.018*v*sin(6.28318530718*stepV)*sin(9.0*a+b2),0.0,1.0);
++    float core=clamp(wave*edgeCap+(1.0-edgeCap)*pow(max(baseR,1e-6),3.0)*0.42*smoothstep(0.24,0.88,dir+0.28*site),0.0,1.0);
++    float corner=min(abs(p.x),abs(p.y))/r;
++    float cornerBoost=smoothstep(0.70,1.0,r)*(corner*corner*corner)*v;
++    float siteBoost=0.92*smoothstep(0.72,1.0,r)*site4*smoothstep(0.18,0.85,dir)*v;
++    float weight=clamp(max(cornerBoost,siteBoost),0.0,1.0);
++    return mix(core,max(core,r),weight);
+ }
+ float burnHash(vec2 cell) {
+     vec3 p=fract(vec3(cell.xyx)*vec3(0.1031,0.1030,0.0973));

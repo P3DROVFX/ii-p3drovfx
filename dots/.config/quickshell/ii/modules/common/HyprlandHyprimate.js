@@ -112,6 +112,9 @@ function buildConfigTable(hyprimate) {
     const smokeDensity = numberInRange(h.smokeDensity, 1, 0.25, 2, false);
 
     // Burn
+    const burnOpenDuration = numberInRange(h.burnOpenDuration, 750, 150, 3000, true);
+    const burnCloseDuration = numberInRange(h.burnCloseDuration, 1050, 150, 3000, true);
+    const burnVariation = numberInRange(h.burnVariation, 0.85, 0, 1, false);
     const burnClosingStyle = enumValue(h.burnClosingStyle, BURN_CLOSING_STYLES, "curl");
     const burnDebrisDirection = enumValue(h.burnDebrisDirection, BURN_DEBRIS_DIRECTIONS, "natural");
     const burnEmberDensity = numberInRange(h.burnEmberDensity, 0.65, 0, 1, false);
@@ -170,7 +173,8 @@ function buildConfigTable(hyprimate) {
                     + "cloth = { duration = " + clothOpenDuration + ", flutter = " + clothFlutter + ", shading = " + clothShading + ", shine = " + clothShine + " }, "
                     + "paper = { crumpliness = " + paperCrumpliness + ", fold_density = " + paperFoldDensity + ", shading = " + paperShading + ", simulation_quality = " + quoteLua(paperQuality) + " }, "
                     + "bubble = { count = " + bubbleCount + " }, "
-                    + "smoke = { turbulence = " + smokeTurbulence + " } "
+                    + "smoke = { turbulence = " + smokeTurbulence + " }, "
+                    + "burn = { duration = " + burnOpenDuration + " } "
                 + "} "
             + "}, "
             + "close = { "
@@ -181,7 +185,7 @@ function buildConfigTable(hyprimate) {
                     + "cloth = { duration = " + clothCloseDuration + ", flutter = " + clothFlutter + ", shading = " + clothShading + ", shine = " + clothShine + " }, "
                     + "paper = { crumpliness = " + paperCrumpliness + ", fold_density = " + paperFoldDensity + ", shading = " + paperShading + ", simulation_quality = " + quoteLua(paperQuality) + " }, "
                     + "smoke = { turbulence = " + smokeTurbulence + " }, "
-                    + "burn = { closing_style = " + quoteLua(burnClosingStyle) + ", debris_direction = " + quoteLua(burnDebrisDirection) + " } "
+                    + "burn = { duration = " + burnCloseDuration + ", closing_style = " + quoteLua(burnClosingStyle) + ", debris_direction = " + quoteLua(burnDebrisDirection) + " } "
                 + "} "
             + "}, "
             + "movement = { "
@@ -213,7 +217,7 @@ function buildConfigTable(hyprimate) {
                     + "move = { style = " + quoteLua(paperMoveStyle) + " } "
                 + "}, "
                 + "smoke = { density = " + smokeDensity + " }, "
-                + "burn = { ember_density = " + burnEmberDensity + ", fragment_density = " + burnFragmentDensity + ", wind_strength = " + burnWindStrength + ", gravity_strength = " + burnGravityStrength + " }, "
+                + "burn = { variation = " + burnVariation + ", ember_density = " + burnEmberDensity + ", fragment_density = " + burnFragmentDensity + ", wind_strength = " + burnWindStrength + ", gravity_strength = " + burnGravityStrength + " }, "
                 + "construction = { worker_size = " + constructionWorkerSize + " } "
             + "} "
         + "}, "

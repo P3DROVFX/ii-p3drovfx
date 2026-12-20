@@ -66,6 +66,9 @@ ColumnLayout {
         h.smokeTrail = 0.65;
         h.smokeDensity = 1.0;
 
+        h.burnOpenDuration = 750;
+        h.burnCloseDuration = 1050;
+        h.burnVariation = 0.85;
         h.burnClosingStyle = "curl";
         h.burnDebrisDirection = "natural";
         h.burnEmberDensity = 0.65;
@@ -671,6 +674,12 @@ ColumnLayout {
         visible: sectionRoot.hyprimate.enable && sectionRoot.hyprimate.windowStyle === "burn"
         target: sectionRoot.hyprimate
         fields: [
+            { key: "burnOpenDuration", label: Translation.tr("Open time"), min: 150, max: 3000, unit: " ms",
+              hint: Translation.tr("Duration of the opening Burn animation in milliseconds.") },
+            { key: "burnCloseDuration", label: Translation.tr("Close time"), min: 150, max: 3000, unit: " ms",
+              hint: Translation.tr("Duration of the closing Burn animation in milliseconds.") },
+            { key: "burnVariation", label: Translation.tr("Asymmetry"), max: 100, factor: 100, unit: "%",
+              hint: Translation.tr("How much one side burns faster than the other and varies between windows.") },
             { key: "burnEmberDensity", label: Translation.tr("Embers"), max: 100, factor: 100, unit: "%",
               hint: Translation.tr("Amount of glowing embers.") },
             { key: "burnFragmentDensity", label: Translation.tr("Fragments"), max: 100, factor: 100, unit: "%",

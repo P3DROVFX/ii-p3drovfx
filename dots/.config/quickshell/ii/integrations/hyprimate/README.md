@@ -66,7 +66,7 @@ If upstream `hyprpm` also has `hyprimate` enabled, Settings highlights the confl
 - **Bubble:** Elastic soap film and foam burst (`Moving shape`, `Foam count`, `Wobble`, `Microbubbles`, `Film trail`, `Transparency`)
 - **Smoke:** Dissolving wisps and turbulence (`Strength`, `Turbulence`, `Trail`, `Density`)
 - **Construction:** Tiny crew (`Crew carry`, `Crane`, `Piece by piece`, `Worker size`)
-- **Burn** *(WIP)*: Curl/consume fire closure with embers and wind (`Closing style`, `Debris direction`, `Embers`, `Fragments`, `Wind`, `Gravity`)
+- **Burn** *(WIP)*: Asymmetric fire spread, curled char, embers, and wind (`Open time`, `Close time`, `Asymmetry`, `Closing style`, `Debris direction`, `Embers`, `Fragments`, `Wind`, `Gravity`)
 
 ### Workspace Transitions (4 styles)
 

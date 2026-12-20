@@ -46,6 +46,9 @@ function evaluateLua(hyprimate, pluginMode = 'registered') {
             print('swarm_close_ms=' .. tostring(captured.window.close.options.swarm.duration))
             print('cloth_open_ms=' .. tostring(captured.window.open.options.cloth.duration))
             print('cloth_close_ms=' .. tostring(captured.window.close.options.cloth.duration))
+            print('burn_open_ms=' .. tostring(captured.window.open.options.burn.duration))
+            print('burn_close_ms=' .. tostring(captured.window.close.options.burn.duration))
+            print('burn_variation=' .. tostring(captured.window.options.burn.variation))
             print('swarm_sprite=' .. tostring(captured.window.options.swarm.sprite))
             print('swarm_count=' .. tostring(captured.window.options.swarm.count))
             print('ws_enabled=' .. tostring(captured.workspace.enabled))
@@ -80,6 +83,9 @@ test('default configuration is opt-in disabled with snappy swarm defaults', () =
     assert.equal(out.swarm_close_ms, 450);
     assert.equal(out.cloth_open_ms, 900);
     assert.equal(out.cloth_close_ms, 900);
+    assert.equal(out.burn_open_ms, 750);
+    assert.equal(out.burn_close_ms, 1050);
+    assert.equal(out.burn_variation, 0.85);
     assert.equal(out.swarm_sprite, 'spider');
     assert.equal(out.swarm_count, 250);
     assert.equal(out.ws_enabled, false);
@@ -115,6 +121,9 @@ test('invalid inputs are clamped and sanitized against Lua injection', () => {
         swarmOpenDuration: 10,
         clothOpenDuration: 10,
         clothCloseDuration: 99999,
+        burnOpenDuration: 10,
+        burnCloseDuration: 99999,
+        burnVariation: 2,
         swarmCount: 9999,
         cubeTilt: -99,
         planetLayout: 'focused',
@@ -125,6 +134,9 @@ test('invalid inputs are clamped and sanitized against Lua injection', () => {
     assert.equal(out.swarm_open_ms, 150);
     assert.equal(out.cloth_open_ms, 150);
     assert.equal(out.cloth_close_ms, 3000);
+    assert.equal(out.burn_open_ms, 150);
+    assert.equal(out.burn_close_ms, 3000);
+    assert.equal(out.burn_variation, 1);
     assert.equal(out.swarm_count, 400);
     assert.equal(out.cube_tilt, -20);
     assert.equal(out.planet_window, 'surface');

@@ -3626,6 +3626,9 @@ Singleton {
                     property real smokeDensity: 1.0
 
                     // Burn
+                    property int burnOpenDuration: 750
+                    property int burnCloseDuration: 1050
+                    property real burnVariation: 0.85
                     property string burnClosingStyle: "curl"
                     property string burnDebrisDirection: "natural"
                     property real burnEmberDensity: 0.65
