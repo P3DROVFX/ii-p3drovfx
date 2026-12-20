@@ -79,7 +79,6 @@ Item {
 
     onTrayOverflowOpenChanged: {
         if (sysTrayRoot.trayOverflowOpen) {
-            sysTrayRoot.grabFocus();
             if (overflowPopupLoader.item)
                 overflowPopupLoader.item._clickActive = true;
         } else {
@@ -110,7 +109,9 @@ Item {
         // The popup window only exists a moment after trayOverflowOpen flips, so grabbing
         // eagerly would start a grab with no windows in it — Hyprland clears those
         // immediately and the popup would snap shut before it finished opening.
-        active: wanted && !sysTrayRoot.overflowIpcActive && (sysTrayRoot.overflowWindow !== null || sysTrayRoot.activeMenu !== null)
+        // The overflow panel dismisses itself like other bar popups. Keep this
+        // grab for the nested app menus, which need their own window list.
+        active: wanted && !sysTrayRoot.overflowIpcActive && sysTrayRoot.activeMenu !== null
         // A menu's cascaded submenus are popups of their own; a click in one
         // must not read as a click away from the menu.
         windows: [sysTrayRoot.overflowWindow, sysTrayRoot.activeMenu].concat(sysTrayRoot.activeMenu?.cascadeWindows ?? [])
@@ -170,8 +171,17 @@ Item {
                     hoverTarget: trayOverflowButton
                     forceClick: true
                     touchToggle: false
-                    selfDismiss: false
-                    _clickActive: sysTrayRoot.trayOverflowOpen || _ipcActive
+                    selfDismiss: sysTrayRoot.activeMenu === null
+                    // Mirror dismissal back to the button's state. Avoid binding
+                    // _clickActive because StyledPopup clears it on dismissal.
+                    on_ClickActiveChanged: {
+                        if (!_clickActive && sysTrayRoot.trayOverflowOpen && !_ipcActive)
+                            sysTrayRoot.trayOverflowOpen = false;
+                    }
+                    Component.onCompleted: {
+                        if (sysTrayRoot.trayOverflowOpen)
+                            _clickActive = true;
+                    }
                     active: sysTrayRoot.unpinnedItems.length > 0 && (_computedActive || _isClosing)
 
                     GridLayout {
