@@ -1,0 +1,657 @@
+diff --git a/src/compositors/hyprland/PluginRuntime.cpp b/src/compositors/hyprland/PluginRuntime.cpp
+index 019dee6..eb67792 100644
+--- a/src/compositors/hyprland/PluginRuntime.cpp
++++ b/src/compositors/hyprland/PluginRuntime.cpp
+@@ -205,6 +205,7 @@ void CPluginRuntime::Impl::initialize() {
+             const hyprimate::perf::OutsideOutputScope acquisition{
+                 m_port.monitor_identity(window->m_monitor.lock()), "open"};
+             m_animations.track(PHLWINDOWREF{window});
++            m_port.track_pre_unmap(window);
+         }
+     });
+     m_close_event = Event::bus()->m_events.window.close.listen([this](const PHLWINDOW &window) {
+@@ -263,6 +264,7 @@ void CPluginRuntime::Impl::initialize() {
+     for (const auto &window : Desktop::windowState()->windows()) {
+         if (window) {
+             m_animations.track(PHLWINDOWREF{window});
++            m_port.track_pre_unmap(window);
+         }
+     }
+     bool continuation_installed = false;
+@@ -474,6 +476,8 @@ void CPluginRuntime::Impl::apply_animation_policy(
+         .workspace_movement = m_config.movement.workspaceMovement,
+         .during_workspace_switch = m_config.duringWorkspaceSwitch,
+         .close_available = m_close_available});
++    m_port.set_pre_unmap_enabled(!m_inert && m_config.enabled && m_config.close.enabled &&
++                                 m_close_available);
+ }
+ 
+ void CPluginRuntime::Impl::configure(bool refresh_effects) {
+diff --git a/src/compositors/hyprland/window/AnimationCloseAssociation.cpp b/src/compositors/hyprland/window/AnimationCloseAssociation.cpp
+index 98cde84..239d1e7 100644
+--- a/src/compositors/hyprland/window/AnimationCloseAssociation.cpp
++++ b/src/compositors/hyprland/window/AnimationCloseAssociation.cpp
+@@ -49,6 +49,11 @@ namespace {
+     }
+ }  // namespace
+ 
++void CAnimationCloseRenderer::restore_pre_unmap_snapshot(
++    const PHLWINDOW &window, const SP<Render::IFramebuffer> &target) {
++    m_port.restore_pre_unmap_snapshot(window, target);
++}
++
+ void CAnimationCloseRenderer::note_monitor_snapshot(
+     const PHLWINDOW &window, const PHLMONITOR &monitor, Render::CRenderContext &ctx) {
+     using namespace hyprimate::animation;
+@@ -60,7 +65,7 @@ void CAnimationCloseRenderer::note_monitor_snapshot(
+ #else
+     const bool blocked_read_only = ctx.readOnlyEffects();
+ #endif
+-    if (!ctx.active() || ctx.m_mode != Render::RENDER_MODE_FULL_FAKE || !ctx.m_renderingSnapshot ||
++    if (m_port.capturing_pre_unmap() || !ctx.active() || ctx.m_mode != Render::RENDER_MODE_FULL_FAKE || !ctx.m_renderingSnapshot ||
+         ctx.m_renderingCapture || blocked_read_only || WorkspaceCaptureScope::for_context(ctx) ||
+         WorkspaceCaptureScope::is_destination_live(ctx) || !monitor ||
+         ctx.m_data.pMonitor.lock() != monitor || !ctx.m_data.outFB || !m_port.session_unlocked()) {
+diff --git a/src/compositors/hyprland/window/AnimationCloseHooks.cpp b/src/compositors/hyprland/window/AnimationCloseHooks.cpp
+index 72d6fb3..e6bffa1 100644
+--- a/src/compositors/hyprland/window/AnimationCloseHooks.cpp
++++ b/src/compositors/hyprland/window/AnimationCloseHooks.cpp
+@@ -95,6 +95,12 @@ namespace {
+             return nullptr;
+         }
+ 
++        if (CALLBACK.valid()) {
++            try {
++                self->restore_pre_unmap_snapshot(window, snapshot);
++            } catch (...) {
++            }
++        }
+         // Never move from hooked by-value parameters: disassembly of the pinned host shows callers
+         // keep the argument's control-block pointer in a register and release it after the call,
+         // ignoring a moved-from slot.
+diff --git a/src/compositors/hyprland/window/AnimationCloseRenderer.hpp b/src/compositors/hyprland/window/AnimationCloseRenderer.hpp
+index 41eb218..f8d6765 100644
+--- a/src/compositors/hyprland/window/AnimationCloseRenderer.hpp
++++ b/src/compositors/hyprland/window/AnimationCloseRenderer.hpp
+@@ -43,6 +43,8 @@ class CAnimationCloseRenderer {
+         const PHLWINDOW &window, const PHLMONITOR &monitor, Render::CRenderContext &ctx);
+     void begin_monitor_frame(const PHLMONITOR &monitor, Render::CRenderContext &ctx);
+     void finish_monitor_frame(const PHLMONITOR &monitor, Render::CRenderContext &ctx);
++    void restore_pre_unmap_snapshot(
++        const PHLWINDOW &window, const SP<Render::IFramebuffer> &target);
+     void on_fadeout_created(const PHLWINDOW &window,
+         const SP<Desktop::CWindowFadeout> &created,
+         hyprimate::animation::Handle pending
+diff --git a/src/compositors/hyprland/window/HyprWindowPort.cpp b/src/compositors/hyprland/window/HyprWindowPort.cpp
+index 526330d..7533ba7 100644
+--- a/src/compositors/hyprland/window/HyprWindowPort.cpp
++++ b/src/compositors/hyprland/window/HyprWindowPort.cpp
+@@ -3,9 +3,11 @@
+ #include <cstdio>
+ #include <utility>
+ 
++#include <GLES3/gl32.h>
+ #include <aquamarine/output/Output.hpp>
+ #include <hyprland/src/debug/log/Logger.hpp>
+ #include <hyprland/src/desktop/state/WindowState.hpp>
++#include <hyprland/src/desktop/view/WLSurface.hpp>
+ #include <hyprland/src/desktop/view/types/Geometric.hpp>
+ #include <hyprland/src/desktop/view/window/Window.hpp>
+ #include <hyprland/src/desktop/view/window/WindowEffectsController.hpp>
+@@ -14,12 +16,17 @@
+ #include <hyprland/src/layout/LayoutManager.hpp>
+ #include <hyprland/src/managers/SessionLockManager.hpp>
+ #include <hyprland/src/managers/fullscreen/FullscreenController.hpp>
++#include <hyprland/src/managers/fullscreen/FullscreenTypes.hpp>
+ #include <hyprland/src/managers/input/InputManager.hpp>
+ #include <hyprland/src/managers/input/UnifiedWorkspaceSwipeGesture.hpp>
+ #include <hyprland/src/output/Monitor.hpp>
++#include <hyprland/src/protocols/core/Compositor.hpp>
++#include <hyprland/src/render/Framebuffer.hpp>
++#include <hyprland/src/render/OpenGL.hpp>
+ #include <hyprland/src/render/Renderer.hpp>
+ #include <hyprland/src/render/Texture.hpp>
+ #include <hyprland/src/render/WindowRenderPresentation.hpp>
++#include <hyprland/src/render/gl/GLFramebuffer.hpp>
+ #include <hyprland/src/render/scene/SceneSelection.hpp>
+ #include <hyprland/src/render/transformer/TransformerList.hpp>
+ #include <hyprland/src/state/MonitorState.hpp>
+@@ -34,20 +41,57 @@
+ #include "HyprWindowPortGeometry.hpp"
+ #include "StyleTypes.hpp"
+ #include "WindowAnimationPass.hpp"
++#include "compositors/hyprland/gl/CompositorContext.hpp"
+ #include "compositors/hyprland/gl/NativeResource.hpp"
++#include "compositors/hyprland/gl/RawGlBracket.hpp"
+ #include "compositors/hyprland/window/HyprWindowAnimationBinding.hpp"
+ #include "compositors/hyprland/window/shared/StockLowerScene.hpp"
++#include "gl/GlScopes.hpp"
+ #include "window/WindowAnimationGeometry.hpp"
+ #include "workspace/WorkspaceCapturePolicy.hpp"
+ 
+ using namespace hyprimate::animation;
+ using namespace hyprimate::window_port_detail;
++
++struct CHyprWindowPort::PreUnmapEntry {
++    PHLWINDOWREF window;
++    WP<CWLSurfaceResource> surface;
++    CHyprSignalListener surface_precommit;
++    CHyprSignalListener surface_destroy;
++    CHyprSignalListener window_destroy;
++    SP<Render::IFramebuffer> snapshot;
++    hyprimate::gl::CompositorContextOwner snapshot_owner;
++    bool nil_commit_pending = false;
++    bool dead = false;
++
++    void clear_snapshot() noexcept {
++        hyprimate::gl::release_native(snapshot, snapshot_owner);
++        nil_commit_pending = false;
++    }
++
++    ~PreUnmapEntry() {
++        clear_snapshot();
++    }
++};
++
+ namespace {
+     hyprimate::Box box_of(const CBox &box) {
+         return {.x = box.x, .y = box.y, .w = box.w, .h = box.h};
+     }
++
++    struct ScopedFlag {
++        bool &flag;
++        explicit ScopedFlag(bool &target) noexcept : flag(target) {
++            flag = true;
++        }
++        ~ScopedFlag() {
++            flag = false;
++        }
++    };
+ }  // namespace
+ 
++CHyprWindowPort::~CHyprWindowPort() = default;
++
+ void CHyprWindowPort::bind(HyprWindowAnimations &module) {
+     m_module = &module;
+ #ifdef HYPRIMATE_DIAGNOSTICS
+@@ -70,12 +114,28 @@ void CHyprWindowPort::bind(HyprWindowAnimations &module) {
+                 continue;
+             apply_privacy_revocation(*owner, "rule");
+         }
++        if (window->m_ruleApplicator &&
++            window->m_ruleApplicator->noScreenShare().valueOrDefault()) {
++            for (const auto &entry : m_pre_unmap) {
++                if (entry && !entry->dead && entry->window.lock() == window) {
++                    entry->clear_snapshot();
++                }
++            }
++        }
+     });
++    if (g_pSessionLockManager) {
++        m_session_lock =
++            g_pSessionLockManager->m_events.lock.listen([this] { clear_pre_unmap_snapshots(); });
++    }
+ }
+ void CHyprWindowPort::disconnect() noexcept {
+     // Callbacks are unregistered before registrations are dropped; in-flight
+     // callbacks re-resolve weakly and no-op after teardown.
++    m_pre_unmap_enabled = false;
++    m_capturing_pre_unmap = false;
+     m_privacy_rules.reset();
++    m_session_lock.reset();
++    m_pre_unmap.clear();
+     m_module = nullptr;
+     m_privacy_owners.clear();
+     CWindowAnimationPass::remove_queued();
+@@ -422,7 +482,8 @@ std::optional<Observation> CHyprWindowPort::observe(const WindowRef &ref) const
+     result.window_rounding_power = WINDOW->presentation().roundingPower();
+     result.output_transform = static_cast<std::uint32_t>(MONITOR->m_transform);
+     result.mapped = WINDOW->mapped();
+-    result.fullscreen = Fullscreen::controller()->isFullscreen(WINDOW);
++    result.fullscreen =
++        Fullscreen::controller()->isFullscreen(WINDOW, Fullscreen::FSMODE_FULLSCREEN);
+     result.hidden = WINDOW->isHidden();
+     result.floating = WINDOW->isFloating();
+     result.animating_in = WINDOW->presentation().animatingIn();
+@@ -745,3 +806,203 @@ std::span<const hyprimate::Box> CHyprWindowPort::visible_outputs(
+     }
+     return m_visible_outputs;
+ }
++
++void CHyprWindowPort::set_pre_unmap_enabled(bool enabled) noexcept {
++    m_pre_unmap_enabled = enabled;
++    if (!enabled) {
++        clear_pre_unmap_snapshots();
++    }
++}
++
++bool CHyprWindowPort::capturing_pre_unmap() const noexcept {
++    return m_capturing_pre_unmap;
++}
++
++void CHyprWindowPort::sweep_pre_unmap_entries() {
++    std::erase_if(m_pre_unmap, [](const auto &entry) {
++        return !entry || entry->dead || entry->window.expired() || entry->surface.expired();
++    });
++}
++
++void CHyprWindowPort::clear_pre_unmap_snapshots() noexcept {
++    for (const auto &entry : m_pre_unmap) {
++        if (entry) {
++            entry->clear_snapshot();
++        }
++    }
++}
++
++void CHyprWindowPort::track_pre_unmap(const PHLWINDOW &window) {
++    if (!window || !window->wlSurface()) {
++        return;
++    }
++    const auto surface = window->wlSurface()->resource();
++    if (!surface) {
++        return;
++    }
++    sweep_pre_unmap_entries();
++    for (const auto &existing : m_pre_unmap) {
++        if (!existing || existing->dead) {
++            continue;
++        }
++        if (existing->window.lock() == window) {
++            if (existing->surface.lock() == surface) {
++                return;
++            }
++            existing->clear_snapshot();
++            existing->dead = true;
++        }
++    }
++    sweep_pre_unmap_entries();
++
++    auto entry = std::make_shared<PreUnmapEntry>();
++    entry->window = PHLWINDOWREF{window};
++    entry->surface = WP<CWLSurfaceResource>{surface};
++    const auto weak_entry = std::weak_ptr<PreUnmapEntry>{entry};
++
++    entry->window_destroy = window->m_events.destroy.listen([weak_entry] {
++        if (const auto locked = weak_entry.lock()) {
++            locked->clear_snapshot();
++            locked->dead = true;
++        }
++    });
++    entry->surface_destroy = surface->m_events.destroy.listen([weak_entry] {
++        if (const auto locked = weak_entry.lock()) {
++            locked->clear_snapshot();
++            locked->dead = true;
++        }
++    });
++    entry->surface_precommit = surface->m_events.precommit.listen([this, weak_entry] {
++        const auto locked = weak_entry.lock();
++        if (!locked || locked->dead || !m_module || !m_pre_unmap_enabled) {
++            return;
++        }
++        const auto w = locked->window.lock();
++        const auto surf = locked->surface.lock();
++        if (!w || !surf) {
++            if (locked) {
++                locked->clear_snapshot();
++                locked->dead = true;
++            }
++            return;
++        }
++        if (!surf->m_pending.updated.bits.buffer) {
++            return;
++        }
++        // Any real buffer commit supersedes a prior unmap-null snapshot.
++        if (surf->m_pending.buffer) {
++            locked->clear_snapshot();
++            return;
++        }
++        if (!surf->m_mapped || surf->m_current.size.x <= 0 || surf->m_current.size.y <= 0 ||
++            !w->mapped() || w->isHidden() ||
++            Fullscreen::controller()->isFullscreen(w, Fullscreen::FSMODE_FULLSCREEN) ||
++            !session_unlocked() || !w->m_ruleApplicator ||
++            w->m_ruleApplicator->noScreenShare().valueOrDefault()) {
++            locked->clear_snapshot();
++            return;
++        }
++        const hyprimate::gl::ScopedCompositorContext gl_ctx;
++        if (!gl_ctx || !g_pHyprRenderer) {
++            return;
++        }
++        hyprimate::gl::CompositorContextOwner owner;
++        if (!owner.ensure_current()) {
++            return;
++        }
++        SP<Render::IFramebuffer> fb;
++        {
++            const ScopedFlag capturing{m_capturing_pre_unmap};
++            fb = g_pHyprRenderer->makeSnapshotFB(w, Render::eSceneMode::MONITOR);
++        }
++        fb = hyprimate::gl::retain_native(std::move(fb));
++        if (!fb || !fb->isAllocated() || !fb->getTexture()) {
++            hyprimate::gl::release_native(fb, owner);
++            return;
++        }
++        locked->clear_snapshot();
++        locked->snapshot = std::move(fb);
++        locked->snapshot_owner = owner;
++        locked->nil_commit_pending = true;
++    });
++    m_pre_unmap.push_back(std::move(entry));
++}
++
++void CHyprWindowPort::restore_pre_unmap_snapshot(
++    const PHLWINDOW &window, const SP<Render::IFramebuffer> &target) {
++    if (!window) {
++        return;
++    }
++    SP<Render::IFramebuffer> captured;
++    hyprimate::gl::CompositorContextOwner captured_owner;
++    bool pending_restore = false;
++    for (const auto &entry : m_pre_unmap) {
++        if (!entry || entry->dead || entry->window.lock() != window) {
++            continue;
++        }
++        if (entry->nil_commit_pending && entry->snapshot) {
++            captured = std::move(entry->snapshot);
++            captured_owner = entry->snapshot_owner;
++            entry->snapshot_owner.reset();
++            entry->nil_commit_pending = false;
++            pending_restore = true;
++        }
++        break;
++    }
++    sweep_pre_unmap_entries();
++    if (!pending_restore || !captured) {
++        return;
++    }
++    struct ReleaseGuard {
++        SP<Render::IFramebuffer> &fb;
++        const hyprimate::gl::CompositorContextOwner &owner;
++        ~ReleaseGuard() {
++            hyprimate::gl::release_native(fb, owner);
++        }
++    } release_guard{captured, captured_owner};
++
++    if (!m_pre_unmap_enabled || !target || !target->isAllocated() || !target->getTexture() ||
++        !captured->isAllocated() || !captured->getTexture() || !session_unlocked() ||
++        !window->m_ruleApplicator || window->m_ruleApplicator->noScreenShare().valueOrDefault()) {
++        return;
++    }
++    if (const auto wls = window->wlSurface() ? window->wlSurface()->resource() : nullptr) {
++        if (wls->m_current.buffer ||
++            (wls->m_mapped && wls->m_current.size.x > 0 && wls->m_current.size.y > 0)) {
++            return;
++        }
++    }
++    const hyprimate::gl::ScopedCompositorContext gl_ctx;
++    if (!gl_ctx ||
++        captured_owner.classify_current() != hyprimate::gl::ContextOwnerState::current ||
++        !hyprimate::gl::native_current(captured)) {
++        return;
++    }
++    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast)
++    const auto src_id = static_cast<Render::GL::CGLFramebuffer *>(captured.get())->getFBID();
++    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast)
++    const auto dst_id = static_cast<Render::GL::CGLFramebuffer *>(target.get())->getFBID();
++    const auto src_w = static_cast<GLint>(captured->m_size.x);
++    const auto src_h = static_cast<GLint>(captured->m_size.y);
++    const auto dst_w = static_cast<GLint>(target->m_size.x);
++    const auto dst_h = static_cast<GLint>(target->m_size.y);
++    if (!src_id || !dst_id || src_id == dst_id || src_w <= 0 || src_h <= 0 || dst_w <= 0 ||
++        dst_h <= 0) {
++        return;
++    }
++    hyprimate::gl::detail::SHyprlandRawGlShadow shadow;
++    const hyprimate::gl::FramebufferScissorScope fb_scope{shadow, src_id, dst_id};
++    const hyprimate::gl::ReadBufferScope read_scope;
++    glClearColor(0.0F, 0.0F, 0.0F, 0.0F);
++    glClear(GL_COLOR_BUFFER_BIT);
++    glBlitFramebuffer(0,
++        0,
++        src_w,
++        src_h,
++        0,
++        0,
++        dst_w,
++        dst_h,
++        GL_COLOR_BUFFER_BIT,
++        (src_w == dst_w && src_h == dst_h) ? GL_NEAREST : GL_LINEAR);
++}
+diff --git a/src/compositors/hyprland/window/HyprWindowPort.hpp b/src/compositors/hyprland/window/HyprWindowPort.hpp
+index 33ff90a..6b5e953 100644
+--- a/src/compositors/hyprland/window/HyprWindowPort.hpp
++++ b/src/compositors/hyprland/window/HyprWindowPort.hpp
+@@ -18,6 +18,7 @@
+ #include "window/WindowAnimationPort.hpp"
+ 
+ class IHyprContinuationBinding;
++class CWLSurfaceResource;
+ namespace Render {
+     class IWindowTransformer;
+     class CRenderContext;
+@@ -25,6 +26,7 @@ namespace Render {
+ 
+ class CHyprWindowPort {
+   public:
++    ~CHyprWindowPort();
+     using WindowRef = PHLWINDOWREF;
+     using Canvas = CHyprAnimationCanvas;
+     using Backdrop = Canvas::Backdrop;
+@@ -38,6 +40,11 @@ class CHyprWindowPort {
+         return true;
+     }
+     void forget_workspace_switch(const PHLMONITOR &monitor);
++    void set_pre_unmap_enabled(bool enabled) noexcept;
++    [[nodiscard]] bool capturing_pre_unmap() const noexcept;
++    void track_pre_unmap(const PHLWINDOW &window);
++    void restore_pre_unmap_snapshot(
++        const PHLWINDOW &window, const SP<Render::IFramebuffer> &target);
+     struct VisualCache {
+         ~VisualCache() {
+             hyprimate::gl::release_native(image, image_owner);
+@@ -214,6 +221,13 @@ class CHyprWindowPort {
+ #endif
+     };
+     std::vector<FadeoutIdentity> m_fadeouts;
++    struct PreUnmapEntry;
++    std::vector<std::shared_ptr<PreUnmapEntry>> m_pre_unmap;
++    CHyprSignalListener m_session_lock;
++    bool m_pre_unmap_enabled = false;
++    bool m_capturing_pre_unmap = false;
++    void sweep_pre_unmap_entries();
++    void clear_pre_unmap_snapshots() noexcept;
+     mutable std::uint64_t m_next_window = 1, m_next_monitor = 1, m_next_workspace = 1;
+     std::uint64_t m_next_fadeout = 1;
+     std::vector<Visual> m_visuals;
+diff --git a/src/shader/GlesRuntimePrivate.hpp b/src/shader/GlesRuntimePrivate.hpp
+index b93e997..a45d69e 100644
+--- a/src/shader/GlesRuntimePrivate.hpp
++++ b/src/shader/GlesRuntimePrivate.hpp
+@@ -462,7 +462,7 @@ namespace hyprimate::shader {
+         HyprimateWindowObservationV1 pending{};
+         Frame frame{};
+         std::uint64_t serial = 0, committed_serial = 0, accepted_serial = 0, seen_serial = 0,
+-                      authorized_tick = 0;
++                      open_publish_serial = 0, authorized_tick = 0;
+         std::optional<OpenPreparation> open_preparation;
+         MotionBacklog motion_backlog;
+         gles_detail::WorkerAdvanceBacklog open_backlog;
+diff --git a/src/shader/GlesWindowLifecycle.cpp b/src/shader/GlesWindowLifecycle.cpp
+index ee61508..6214597 100644
+--- a/src/shader/GlesWindowLifecycle.cpp
++++ b/src/shader/GlesWindowLifecycle.cpp
+@@ -1464,20 +1464,64 @@ namespace hyprimate::shader {
+                 }
+             }
+         }
+-        if ((close || (open && worker.open_ready)) && !worker.open_preparation) {
+-            constexpr double OPEN_SLICE = WorkerAdvanceBacklog::Slice;
++        if (profile.worker_version == 3 && open && !worker.open_ready && !worker.open_preparation &&
++            worker.open_backlog.seconds > 0) {
++            if (!worker.open_publish_serial ||
++                worker.committed_serial >= worker.open_publish_serial) {
++                std::array<HyprimateWindowWorkerJobV1, 24> batch;
++                advance.advance_s = 0;
++                for (std::size_t i = 0; i < batch.size(); ++i) {
++                    advance.serial = worker.serial + i + 1;
++                    batch[i] = advance;
++                }
++                const auto offered = worker.lease.offer_batch(
++                    batch, {source_token, source_declarations}, true);
++                if (source_queued && source_token && offered.accepted) *source_queued = true;
++                if (offered.result == wasm::WindowWorkerPool::Offer::Retired &&
++                    !worker.lease.failed()) {
++                    worker.authorized_tick = expected_tick;
++                    return true;
++                }
++                if (offered.result != wasm::WindowWorkerPool::Offer::Accepted &&
++                    offered.result != wasm::WindowWorkerPool::Offer::Full &&
++                    offered.result != wasm::WindowWorkerPool::Offer::AdvanceLimit)
++                    return reject("worker Open preparation batch offer failed");
++                for (std::size_t i = 0; i < offered.accepted; ++i) {
++                    worker.serial = batch[i].serial;
++                    worker.receipts[worker.serial % worker.receipts.size()] = {
++                        worker.serial, worker.frame};
++                }
++                if (offered.accepted) {
++                    worker.open_publish_serial = batch[offered.accepted - 1].serial;
++                }
++            }
++        } else if ((close || (open && worker.open_ready)) && !worker.open_preparation) {
++            const bool v3 = profile.worker_version == 3;
++            const double slice_limit =
++                (v3 && worker.pending.requested_duration_s > 0)
++                    ? std::clamp(
++                          (1.0 / 120.0) * (worker.pending.requested_duration_s / 1.4),
++                          0.001,
++                          0.05)
++                    : WorkerAdvanceBacklog::Slice;
++            const double min_tail = v3 ? std::min(0.0005, slice_limit * 0.25) : 1e-12;
+             std::array<HyprimateWindowWorkerJobV1, 12> batch;
+             std::size_t count = 0;
+             double remaining = worker.open_backlog.seconds;
+             do {
+                 advance.serial = worker.serial + count + 1;
+-                advance.advance_s = std::min(remaining, OPEN_SLICE);
++                advance.advance_s = std::min(remaining, slice_limit);
+                 batch[count++] = advance;
+                 remaining = std::max(0.0, remaining - advance.advance_s);
+                 if (remaining < 1e-12) remaining = 0;
+-            } while (remaining > 0 && count < batch.size());
++            } while (remaining >= min_tail && count < batch.size());
++            const bool publish_batch = !open || !worker.open_publish_serial ||
++                                       worker.committed_serial >= worker.open_publish_serial ||
++                                       (worker.pin &&
++                                           worker.pin.serial() >= worker.open_publish_serial &&
++                                           w.accepted_tick == expected_tick);
+             const auto offered = worker.lease.offer_batch(
+-                {batch.data(), count}, {source_token, source_declarations});
++                {batch.data(), count}, {source_token, source_declarations}, publish_batch);
+             if (source_queued && source_token && offered.accepted) *source_queued = true;
+             if (offered.result == wasm::WindowWorkerPool::Offer::Retired &&
+                 !worker.lease.failed()) {
+@@ -1494,6 +1538,9 @@ namespace hyprimate::shader {
+                     worker.serial, worker.frame};
+                 worker.open_backlog.accepted(batch[i].advance_s);
+             }
++            if (open && publish_batch && offered.accepted) {
++                worker.open_publish_serial = batch[offered.accepted - 1].serial;
++            }
+             if (worker.open_backlog.seconds < 1e-12) worker.open_backlog.seconds = 0;
+ #ifdef HYPRIMATE_WORKER_TIMING_TRACE
+             static const bool trace_timing =
+@@ -1713,6 +1760,7 @@ namespace hyprimate::shader {
+         auto &worker = *state->window->worker;
+         worker.pending_authorization = false;
+         worker.authorized_tick = 0;
++        worker.open_publish_serial = 0;
+         worker.motion_backlog.clear();
+         worker.pin = {};
+         worker.candidate = {};
+diff --git a/src/wasm/WindowWorker.cpp b/src/wasm/WindowWorker.cpp
+index 1a47530..597ceb8 100644
+--- a/src/wasm/WindowWorker.cpp
++++ b/src/wasm/WindowWorker.cpp
+@@ -284,6 +284,7 @@ namespace hyprimate::wasm {
+         std::atomic<bool> presentation_checkpoints{};
+         std::atomic<std::uint64_t> fence_ack{};
+         std::uint64_t fence_serial{};  // Lane only.
++        bool fence_close{};  // Lane only.
+         std::uint64_t close_serial{};  // Consumer only.
+         std::array<Input, InputCount> inputs{};
+         std::array<Slot, OutputCount> slots;
+@@ -426,17 +427,21 @@ namespace hyprimate::wasm {
+                     if (!load_status(candidate, hooks)) continue;
+                     if (!candidate.closing && item->suspended.load(std::memory_order_acquire))
+                         continue;
+-                    if (!candidate.closing && item->fence_serial &&
+-                        item->fence_ack.load(std::memory_order_acquire) < item->fence_serial)
+-                        continue;
+                     candidate.read = item->input_read.load(std::memory_order_relaxed);
+                     if (!candidate.closing &&
+                         candidate.read == item->input_write.load(std::memory_order_acquire))
+                         continue;
+-                    // Only new ordinary invocations are paced. Scan on for
+-                    // Close handoffs and resumptions without moving the cursor.
+-                    if (!candidate.closing && !item->pending && last_start != Clock::time_point{} &&
+-                        Clock::now() < deadline) {
++                    const bool next_publish =
++                        !candidate.closing && item->inputs[candidate.read % InputCount].publish;
++                    if (!candidate.closing && item->fence_serial &&
++                        (item->fence_close || next_publish) &&
++                        item->fence_ack.load(std::memory_order_acquire) < item->fence_serial)
++                        continue;
++                    // Only new published ordinary invocations are paced. Scan on for
++                    // Close handoffs, unpublished batch sub-slices, and resumptions
++                    // without moving the cursor.
++                    if (!candidate.closing && !item->pending && next_publish &&
++                        last_start != Clock::time_point{} && Clock::now() < deadline) {
+                         if (!paced_work) {
+                             paced_work = std::ranges::any_of(item->slots, [](const auto &slot) {
+                                 return slot.state.load(std::memory_order_acquire) ==
+@@ -613,11 +618,16 @@ namespace hyprimate::wasm {
+                             nonempty |= output->packet.outputs[i].end > start;
+                         }
+                     }
+-                    if (!indexed || nonempty) item->fence_serial = job.serial;
++                    if (!indexed || nonempty) {
++                        item->fence_serial = job.serial;
++                        item->fence_close = false;
++                    }
+                 }
+                 if (*result == WorkerStatus::Pose && job.observation.event == HYPRIMATE_CLOSE &&
+-                    (closing || job.op == HYPRIMATE_WINDOW_WORKER_BEGIN))
++                    (closing || job.op == HYPRIMATE_WINDOW_WORKER_BEGIN)) {
+                     item->fence_serial = job.serial;
++                    item->fence_close = true;
++                }
+                 return publish;
+             }
+ 
+@@ -1040,8 +1050,10 @@ namespace hyprimate::wasm {
+     }
+ 
+     WindowWorkerPool::BatchOffer WindowWorkerPool::Lease::offer_batch(
+-        std::span<const HyprimateWindowWorkerJobV1> jobs, WorkerSourceReservation source) noexcept {
+-        return offer_impl(jobs, true, source);
++        std::span<const HyprimateWindowWorkerJobV1> jobs,
++        WorkerSourceReservation source,
++        bool publish) noexcept {
++        return offer_impl(jobs, publish, source);
+     }
+ 
+     WindowWorkerPool::BatchOffer WindowWorkerPool::Lease::offer_impl(
+diff --git a/src/wasm/WindowWorker.hpp b/src/wasm/WindowWorker.hpp
+index 6ac2988..6c9fcd5 100644
+--- a/src/wasm/WindowWorker.hpp
++++ b/src/wasm/WindowWorker.hpp
+@@ -81,7 +81,8 @@ namespace hyprimate::wasm {
+             // final accepted job; every job must describe the same source sample.
+             // result describes the first rejection, or Accepted for the full span.
+             [[nodiscard]] BatchOffer offer_batch(std::span<const HyprimateWindowWorkerJobV1> jobs,
+-                WorkerSourceReservation source = {}) noexcept;
++                WorkerSourceReservation source = {},
++                bool publish = true) noexcept;
+             [[nodiscard]] std::uint64_t sample_ready() const noexcept;
+             // Choose the newest result at or before the sampled cutoff, retaining it
+             // for reselection if not drawn. Older results survive only in existing pins.

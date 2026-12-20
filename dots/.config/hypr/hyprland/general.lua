@@ -329,7 +329,11 @@ do
     local hyprimateLua = dataRoot .. "/hyprimate/config.lua"
     if is_file_exists(enabledMarker) then
         hl.config({ decoration = { wobble = { enabled = false } } })
-        if hl.get_config and pcall(hl.get_config, "plugin:hyprimate:window:enabled") and is_file_exists(hyprimateLua) then
+        local hasHyprimate, hyprimateEnabled = false, nil
+        if hl.get_config then
+            hasHyprimate, hyprimateEnabled = pcall(hl.get_config, "plugin:hyprimate:window:enabled")
+        end
+        if hasHyprimate and hyprimateEnabled ~= nil and is_file_exists(hyprimateLua) then
             pcall(dofile, hyprimateLua)
         end
     end

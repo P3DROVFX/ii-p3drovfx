@@ -19,6 +19,8 @@ set -euo pipefail
 unset LD_LIBRARY_PATH LD_PRELOAD
 
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd -P)"
+II_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+PATCH_DIR="$II_ROOT/integrations/hyprimate/patches"
 UPSTREAM_REPO="https://github.com/JustinBacher/hyprimate.git"
 
 DEFAULT_CACHE_SRC="${XDG_CACHE_HOME:-$HOME/.cache}/quickshell-ii/hyprimate-build/src"
@@ -545,8 +547,21 @@ cmd_build() {
     if [[ ! -d "$SRC_DIR/.git" ]]; then
         mkdir -p "$(dirname "$SRC_DIR")"
         git clone --depth 1 "$UPSTREAM_REPO" "$SRC_DIR"
-    elif [[ "$do_update" == "true" ]]; then
-        git -C "$SRC_DIR" pull --ff-only
+    else
+        # Keep cached build/ and downloaded SDKs intact while resetting tracked files for clean patching.
+        git -C "$SRC_DIR" checkout -- .
+        if [[ "$do_update" == "true" ]]; then
+            git -C "$SRC_DIR" pull --ff-only
+        fi
+    fi
+
+    if [[ -d "$PATCH_DIR" ]]; then
+        local patch
+        for patch in "$PATCH_DIR"/*.patch; do
+            [[ -f "$patch" ]] || continue
+            echo "Applying patch: $(basename "$patch")"
+            git -C "$SRC_DIR" apply "$patch"
+        done
     fi
 
     echo "[2/4] Configuring Hyprimate with CMake (headers: $(pkg-config --modversion hyprland 2>/dev/null || echo unknown))..."

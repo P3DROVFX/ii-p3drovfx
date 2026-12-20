@@ -18822,6 +18822,8 @@
     "Momentum": "Momentum",
     "How much overshoot remains after stopping.": "How much overshoot remains after stopping.",
     "How much the curtain bends while moving.": "How much the curtain bends while moving.",
+    "Duration of the opening Cloth animation in milliseconds.": "Duration of the opening Cloth animation in milliseconds.",
+    "Duration of the closing Cloth animation in milliseconds.": "Duration of the closing Cloth animation in milliseconds.",
     "Flutter": "Flutter",
     "Strength of wind gusts rippling through the cloth.": "Strength of wind gusts rippling through the cloth.",
     "Shading": "Shading",

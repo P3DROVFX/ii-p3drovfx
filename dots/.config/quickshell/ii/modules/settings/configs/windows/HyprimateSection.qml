@@ -39,6 +39,8 @@ ColumnLayout {
         h.liquidElasticity = 0.5;
         h.liquidMomentum = 0.5;
 
+        h.clothOpenDuration = 900;
+        h.clothCloseDuration = 900;
         h.clothStrength = 0.65;
         h.clothFlutter = 0.5;
         h.clothShading = 0.7;
@@ -525,6 +527,10 @@ ColumnLayout {
         visible: sectionRoot.hyprimate.enable && sectionRoot.hyprimate.windowStyle === "cloth"
         target: sectionRoot.hyprimate
         fields: [
+            { key: "clothOpenDuration", label: Translation.tr("Open time"), min: 150, max: 3000, unit: " ms",
+              hint: Translation.tr("Duration of the opening Cloth animation in milliseconds.") },
+            { key: "clothCloseDuration", label: Translation.tr("Close time"), min: 150, max: 3000, unit: " ms",
+              hint: Translation.tr("Duration of the closing Cloth animation in milliseconds.") },
             { key: "clothStrength", label: Translation.tr("Strength"), max: 150, factor: 100, divisor: 100, decimals: 2,
               hint: Translation.tr("How much the curtain bends while moving.") },
             { key: "clothFlutter", label: Translation.tr("Flutter"), max: 100, factor: 100, unit: "%",

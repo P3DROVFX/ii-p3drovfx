@@ -12,15 +12,16 @@ vm.runInContext(
     context,
 );
 
-function evaluateLua(hyprimate, pluginRegistered = true) {
+function evaluateLua(hyprimate, pluginMode = 'registered') {
     const script = context.buildScript(hyprimate);
     const result = execFileSync('lua', ['-e', `
-        local registered = ${pluginRegistered ? 'true' : 'false'}
+        local mode = ${JSON.stringify(pluginMode === true ? 'registered' : pluginMode === false ? 'throws' : pluginMode)}
         local wobble = nil
         local captured = nil
         hl = {
             get_config = function(k)
-                if not registered then error('unknown config key: ' .. k) end
+                if mode == 'throws' then error('unknown config key: ' .. k) end
+                if mode == 'nil' then return nil end
                 return true
             end,
             config = function(t)
@@ -43,6 +44,8 @@ function evaluateLua(hyprimate, pluginRegistered = true) {
             print('ws_move=' .. tostring(captured.window.movement.workspace_movement))
             print('swarm_open_ms=' .. tostring(captured.window.open.options.swarm.duration))
             print('swarm_close_ms=' .. tostring(captured.window.close.options.swarm.duration))
+            print('cloth_open_ms=' .. tostring(captured.window.open.options.cloth.duration))
+            print('cloth_close_ms=' .. tostring(captured.window.close.options.cloth.duration))
             print('swarm_sprite=' .. tostring(captured.window.options.swarm.sprite))
             print('swarm_count=' .. tostring(captured.window.options.swarm.count))
             print('ws_enabled=' .. tostring(captured.workspace.enabled))
@@ -75,6 +78,8 @@ test('default configuration is opt-in disabled with snappy swarm defaults', () =
     assert.equal(out.ws_move, false);
     assert.equal(out.swarm_open_ms, 450);
     assert.equal(out.swarm_close_ms, 450);
+    assert.equal(out.cloth_open_ms, 900);
+    assert.equal(out.cloth_close_ms, 900);
     assert.equal(out.swarm_sprite, 'spider');
     assert.equal(out.swarm_count, 250);
     assert.equal(out.ws_enabled, false);
@@ -95,9 +100,11 @@ test('explicit opt-in enables open/close only and keeps movement/workspace off',
 });
 
 test('guarded script does not fail when hyprimate plugin is not loaded yet', () => {
-    const out = evaluateLua({ enable: true, windowStyle: 'cloth', workspaceStyle: 'cube' }, false);
-    assert.equal(out.wobble, false);
-    assert.equal(out.win_style, undefined);
+    for (const mode of ['throws', 'nil']) {
+        const out = evaluateLua({ enable: true, windowStyle: 'cloth', workspaceStyle: 'cube' }, mode);
+        assert.equal(out.wobble, false);
+        assert.equal(out.win_style, undefined);
+    }
 });
 
 test('invalid inputs are clamped and sanitized against Lua injection', () => {
@@ -106,6 +113,8 @@ test('invalid inputs are clamped and sanitized against Lua injection', () => {
         windowStyle: 'bad"); os.exit(1)',
         swarmSprite: 'cat"); os.exit(1)',
         swarmOpenDuration: 10,
+        clothOpenDuration: 10,
+        clothCloseDuration: 99999,
         swarmCount: 9999,
         cubeTilt: -99,
         planetLayout: 'focused',
@@ -114,6 +123,8 @@ test('invalid inputs are clamped and sanitized against Lua injection', () => {
     assert.equal(out.win_style, 'swarm');
     assert.equal(out.swarm_sprite, 'spider');
     assert.equal(out.swarm_open_ms, 150);
+    assert.equal(out.cloth_open_ms, 150);
+    assert.equal(out.cloth_close_ms, 3000);
     assert.equal(out.swarm_count, 400);
     assert.equal(out.cube_tilt, -20);
     assert.equal(out.planet_window, 'surface');

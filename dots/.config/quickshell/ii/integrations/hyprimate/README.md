@@ -59,7 +59,7 @@ If upstream `hyprpm` also has `hyprimate` enabled, Settings highlights the confl
 ### Window Animations (8 styles)
 
 - **Liquid:** Viscous water stretching (`Strength`, `Viscosity`, `Elasticity`, `Momentum`)
-- **Cloth:** Hanging fabric drape and wind ripple (`Strength`, `Flutter`, `Shading`, `Shine`, `Gravity`)
+- **Cloth:** Hanging fabric drape and wind ripple (`Open time`, `Close time`, `Strength`, `Flutter`, `Shading`, `Shine`, `Gravity`)
 - **Paper:** Unfolds on open, crumples on close (`Move style`, `Crumple detail`, `Stiffness`, `Crumpliness`, `Fold density`, `Shading`)
 - **Swarm:** Creatures (`Spider`, `Cat`, `Bird`) assemble and dismantle windows (`Open time`, `Close time`, `Creatures`, `Speed`, `Stagger`, `Cohesion`, `Separation`, `Agility`, `Settling`, `Wander`, `Variation`)
   - *Tip:* **Drag & move physics** (`window.movement`) is off by default alongside **React to workspace slides** so switching workspaces doesn't replay window physics. Some boids parameters like **Cohesion** primarily show during active drag/move physics, while **Wander** is most noticeable mid-flight with higher **Agility** or longer **Open time** and moderate **Stagger**.

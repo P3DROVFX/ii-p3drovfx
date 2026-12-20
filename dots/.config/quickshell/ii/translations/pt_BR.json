@@ -19339,6 +19339,8 @@
     "Momentum": "Impulso",
     "How much overshoot remains after stopping.": "Quanto de oscilação residual permanece após parar.",
     "How much the curtain bends while moving.": "Quanto o tecido se dobra durante o movimento.",
+    "Duration of the opening Cloth animation in milliseconds.": "Duração da animação de abertura do Tecido em milissegundos.",
+    "Duration of the closing Cloth animation in milliseconds.": "Duração da animação de fechamento do Tecido em milissegundos.",
     "Flutter": "Tremulação",
     "Strength of wind gusts rippling through the cloth.": "Força das rajadas de vento ondulando o tecido.",
     "Shading": "Sombreamento",

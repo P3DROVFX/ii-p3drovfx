@@ -3595,6 +3595,8 @@ Singleton {
                     property real liquidMomentum: 0.5
 
                     // Cloth
+                    property int clothOpenDuration: 900
+                    property int clothCloseDuration: 900
                     property real clothStrength: 0.65
                     property real clothFlutter: 0.5
                     property real clothShading: 0.7

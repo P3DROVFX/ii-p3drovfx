@@ -81,6 +81,8 @@ function buildConfigTable(hyprimate) {
     const liquidMomentum = numberInRange(h.liquidMomentum, 0.5, 0, 1, false);
 
     // Cloth
+    const clothOpenDuration = numberInRange(h.clothOpenDuration, 900, 150, 3000, true);
+    const clothCloseDuration = numberInRange(h.clothCloseDuration, 900, 150, 3000, true);
     const clothStrength = numberInRange(h.clothStrength, 0.65, 0, 1.5, false);
     const clothFlutter = numberInRange(h.clothFlutter, 0.5, 0, 1, false);
     const clothShading = numberInRange(h.clothShading, 0.7, 0, 1, false);
@@ -165,7 +167,7 @@ function buildConfigTable(hyprimate) {
                 + "options = { "
                     + "swarm = { duration = " + swarmOpenDuration + " }, "
                     + "liquid = { strength = " + liquidStrength + ", elasticity = " + liquidElasticity + ", momentum = " + liquidMomentum + " }, "
-                    + "cloth = { flutter = " + clothFlutter + ", shading = " + clothShading + ", shine = " + clothShine + " }, "
+                    + "cloth = { duration = " + clothOpenDuration + ", flutter = " + clothFlutter + ", shading = " + clothShading + ", shine = " + clothShine + " }, "
                     + "paper = { crumpliness = " + paperCrumpliness + ", fold_density = " + paperFoldDensity + ", shading = " + paperShading + ", simulation_quality = " + quoteLua(paperQuality) + " }, "
                     + "bubble = { count = " + bubbleCount + " }, "
                     + "smoke = { turbulence = " + smokeTurbulence + " } "
@@ -176,7 +178,7 @@ function buildConfigTable(hyprimate) {
                 + "options = { "
                     + "swarm = { duration = " + swarmCloseDuration + " }, "
                     + "liquid = { strength = " + liquidStrength + ", elasticity = " + liquidElasticity + ", momentum = " + liquidMomentum + " }, "
-                    + "cloth = { flutter = " + clothFlutter + ", shading = " + clothShading + ", shine = " + clothShine + " }, "
+                    + "cloth = { duration = " + clothCloseDuration + ", flutter = " + clothFlutter + ", shading = " + clothShading + ", shine = " + clothShine + " }, "
                     + "paper = { crumpliness = " + paperCrumpliness + ", fold_density = " + paperFoldDensity + ", shading = " + paperShading + ", simulation_quality = " + quoteLua(paperQuality) + " }, "
                     + "smoke = { turbulence = " + smokeTurbulence + " }, "
                     + "burn = { closing_style = " + quoteLua(burnClosingStyle) + ", debris_direction = " + quoteLua(burnDebrisDirection) + " } "
@@ -259,7 +261,8 @@ function buildConfigTable(hyprimate) {
 function buildScript(hyprimate) {
     const body = buildConfigTable(hyprimate);
     return "hl.config({ decoration = { wobble = { enabled = false } } })\n"
-        + "if pcall(hl.get_config, \"plugin:hyprimate:window:enabled\") then\n"
+        + "local ok, enabled = pcall(hl.get_config, \"plugin:hyprimate:window:enabled\")\n"
+        + "if ok and enabled ~= nil then\n"
         + "    " + body + "\n"
         + "end";
 }
