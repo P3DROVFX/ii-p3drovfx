@@ -18,7 +18,8 @@ Singleton {
 
     property bool available: device?.isLaptopBattery ?? false
     property var chargeState: device?.state ?? UPowerDeviceState.Unknown
-    property bool isCharging: chargeState == UPowerDeviceState.Charging
+    // Not while held at the charge limit, whatever the state label says: see chargeLimitIsHeld()
+    property bool isCharging: chargeState == UPowerDeviceState.Charging && !chargeLimitReached
     readonly property bool isFullyCharged: chargeState == UPowerDeviceState.FullyCharged
 
     // The AC line, not the battery state, is what says whether a charger is attached: a pack held at
@@ -116,18 +117,25 @@ Singleton {
     }
     property int chargeLimitCandidateIndex: 0
     property bool chargeLimitResolved: false // a candidate answered; stop walking the list on refresh
+    property bool chargeLimitSettled: false // a candidate answered or none exists: the limit is known
     property int chargeLimit: 100 // 0 or 100 = no limit
     property int chargeLimitStart: -1 // firmware recharge threshold, -1 when it exposes none
     property bool chargeLimitStartMissing: false // stop re-reading a node that is not there
     readonly property bool chargeLimitActive: chargeLimitIsActive()
 
     // Imperative code reads these instead of the properties above: a handler can run before the
-    // bindings that derive from the value it was woken by, and a stale read here silently unlatches.
+    // bindings that derive from the value it was woken by, and a stale read here gives a stale answer.
     function chargeLimitIsActive(): bool {
         return root.available && root.chargeLimit > 0 && root.chargeLimit < 100;
     }
+    // Held = on AC near the limit with no power going in. Decided from the measured rate, not the
+    // state label: at the limit some firmware reports Discharging or PendingCharge, and the Galaxy
+    // Book keeps reporting Charging at 0 A. Also covers the recharge band, where the pack idles on
+    // AC losing a few points.
     function chargeLimitIsHeld(): bool {
-        return root.chargeLimitIsActive() && root.chargeLimitLatched;
+        const charging = root.chargeState == UPowerDeviceState.Charging && Math.abs(root.energyRate) > 0.5;
+        return root.chargeLimitIsActive() && root.deviceReady && root.onAc && !charging
+            && root.percent >= root.chargeLimitFloor() - 1;
     }
 
     // Firmware does not top the pack back up the moment it dips below the limit; it waits for a
@@ -139,27 +147,9 @@ Singleton {
     }
     readonly property int chargeLimitHoldFloor: chargeLimitFloor()
 
-    // Latched rather than derived: between the limit and the recharge threshold the pack sits on AC
-    // losing a few points with no charge current, and a plain comparison flips the whole shell back
-    // to "discharging" for hours at a time.
-    property bool chargeLimitLatched: false
-    readonly property bool chargeLimitReached: chargeLimitActive && chargeLimitLatched
-
-    // Pure decision, so the band can be reasoned about (and tested) without a machine in the right
-    // state: given where the latch is now, say where it should be.
-    function chargeLimitHoldNext(latched, limit, floor, level, charging, holdable): bool {
-        if (!holdable) return false;
-        if (!charging && level >= limit - 1) return true;
-        if (!latched) return false;
-        if (charging && level < limit - 1) return false;
-        return level >= floor - 1;
-    }
-
-    function refreshChargeLimitHold() {
-        const holdable = root.available && root.deviceReady && root.chargeLimitIsActive() && root.onAc;
-        root.chargeLimitLatched = root.chargeLimitHoldNext(root.chargeLimitLatched, root.chargeLimit,
-            root.chargeLimitFloor(), root.percent, root.isCharging, holdable);
-    }
+    readonly property bool chargeLimitReached: chargeLimitIsHeld()
+    // Held a few points under the limit: the firmware lets the pack drift down to its recharge point.
+    readonly property bool chargeLimitHeldBelow: chargeLimitReached && percent < chargeLimit
 
     // Time until the effective full point (charge limit if active, otherwise UPower's estimate)
     readonly property real timeToFullEffective: {
@@ -218,13 +208,13 @@ Singleton {
             const candidate = root.chargeLimitCandidates[root.chargeLimitCandidateIndex];
             if (!candidate) return;
             root.chargeLimitResolved = true;
+            root.chargeLimitSettled = true;
             root.chargeLimit = root.parseChargeLimit(text(), candidate.type);
             if (candidate.startInline) {
                 root.chargeLimitStart = root.parseChargeStart(text());
             } else if (!candidate.start) {
                 root.chargeLimitStart = -1;
             }
-            root.refreshChargeLimitHold();
         }
         onLoadFailed: {
             if (root.chargeLimitCandidateIndex < root.chargeLimitCandidates.length - 1) {
@@ -234,7 +224,7 @@ Singleton {
             }
             root.chargeLimit = 100;
             root.chargeLimitStart = -1;
-            root.refreshChargeLimitHold();
+            root.chargeLimitSettled = true;
         }
     }
 
@@ -273,6 +263,16 @@ Singleton {
     property bool lowArmed: true
     property bool criticalArmed: true
     property bool chargedArmed: true
+    // A shell start is not a charge event: a pack already at its ceiling when the shell comes up is
+    // not announced again on every restart. Settled on the first evaluation once the limit is known.
+    property bool chargedStartPending: true
+
+    // Already at its ceiling, so reaching it is not news. By level, not chargeLimitIsHeld(): the
+    // state turns Charging a moment after AC comes on, so a fresh plug-in briefly reads as held.
+    function chargedArmedAt(level): bool {
+        return !(root.isFullyCharged || level >= 100
+            || (root.chargeLimitIsActive() && level >= root.chargeLimit - 1));
+    }
 
     function notify(title, body, urgency, extraHints) {
         const args = ["notify-send", title, body, "-a", "Shell",
@@ -335,12 +335,18 @@ Singleton {
     }
 
     function evaluateChargedNotification(unplugged, level, opts) {
+        if (root.chargedStartPending) {
+            if (!root.chargeLimitSettled) return;
+            root.chargedStartPending = false;
+            // Already past the full threshold at start is not news either; a plug-in there still is.
+            root.chargedArmed = root.chargedArmedAt(level) && !(opts.full <= 100 && level >= opts.full);
+        }
         if (unplugged || !root.chargedArmed) return;
         if (!(Config.options.battery.notifyCharged ?? true)) return;
 
         // A firmware limit holding the pack is the finished state on this machine: saying "unplug"
         // there would be advice against the whole point of the limit.
-        if (root.chargeLimitIsHeld()) {
+        if (root.chargeLimitIsHeld() && level >= root.chargeLimit - 1) {
             root.chargedArmed = false;
             root.announceCharged(Translation.tr("Charged to %1%").arg(root.chargeLimit),
                 Translation.tr("The charge limit is holding it here — the charger can stay in."));
@@ -468,30 +474,19 @@ Singleton {
     onChargeStateChanged: {
         cycleCountFile.reload();
         root.reloadChargeLimit();
-        root.refreshChargeLimitHold();
         root.evaluateBatteryState();
     }
 
-    onPercentChanged: {
-        root.refreshChargeLimitHold();
-        root.evaluateBatteryState();
-    }
+    onPercentChanged: root.evaluateBatteryState()
 
-    onDeviceReadyChanged: {
-        root.refreshChargeLimitHold();
-        root.evaluateBatteryState();
-    }
+    onDeviceReadyChanged: root.evaluateBatteryState()
 
     onAvailableChanged: root.evaluateBatteryState()
-
-    onOnAcChanged: root.refreshChargeLimitHold()
 
     onIsPluggedInChanged: {
         if (!root.available) return;
         if (root.isPluggedIn) {
-            root.refreshChargeLimitHold();
-            // Plugging in a pack that is already at its ceiling is not news worth a notification
-            root.chargedArmed = !(root.isFullyCharged || root.percent >= 100 || root.chargeLimitIsHeld());
+            root.chargedArmed = root.chargedArmedAt(root.percent);
             SoundService.playEvent("battery", "power-plug");
         } else {
             root.chargedArmed = true;
@@ -509,7 +504,6 @@ Singleton {
         repeat: true
         onTriggered: {
             root.reloadChargeLimit();
-            root.refreshChargeLimitHold();
             root.evaluateBatteryState();
         }
     }

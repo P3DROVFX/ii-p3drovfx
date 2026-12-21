@@ -35,7 +35,7 @@ UtilityTile {
         : tile.low ? Translation.tr("Low") : Translation.tr("On battery")
     readonly property string timeText: !tile.available ? ""
         : tile.charging ? (Battery.timeToFull > 0 ? Translation.tr("Full in %1").arg(tile.duration(Battery.timeToFull)) : "")
-        : tile.plugged ? (Battery.chargeLimitReached ? Translation.tr("Held at %1%").arg(Battery.chargeLimit) : (Battery.isFullyCharged ? Translation.tr("Full") : ""))
+        : tile.plugged ? (Battery.chargeLimitReached ? (Battery.chargeLimitHeldBelow ? Translation.tr("Charging on hold") : Translation.tr("Held at %1%").arg(Battery.chargeLimit)) : (Battery.isFullyCharged ? Translation.tr("Full") : ""))
         : (Battery.timeToEmpty > 0 ? Translation.tr("%1 left").arg(tile.duration(Battery.timeToEmpty)) : "")
 
     surfaceColor: tile.low ? ClockStyle.colErrorContainer

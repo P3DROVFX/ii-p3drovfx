@@ -41,7 +41,7 @@ AndroidWidgetTileBase {
         if (!Battery.available)
             return Translation.tr("No battery");
         if (Battery.chargeLimitReached)
-            return Translation.tr("Charge limit reached");
+            return Battery.chargeLimitHeldBelow ? Translation.tr("Charging on hold") : Translation.tr("Charge limit reached");
         if (Battery.isCharging)
             return Translation.tr("Charging...");
         if (Battery.drainingOnAc)

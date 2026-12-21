@@ -381,7 +381,8 @@ Item {
         if (Battery.isCharging)
             return Translation.tr("Charging");
         if (Battery.chargeLimitReached)
-            return Translation.tr("Held at %1 %").arg(Battery.chargeLimit);
+            return Battery.chargeLimitHeldBelow ? Translation.tr("Charging on hold")
+                : Translation.tr("Held at %1 %").arg(Battery.chargeLimit);
         if (Battery.isFullyCharged)
             return Translation.tr("Fully charged");
         return Battery.isPluggedIn ? Translation.tr("Plugged in") : Translation.tr("On battery");

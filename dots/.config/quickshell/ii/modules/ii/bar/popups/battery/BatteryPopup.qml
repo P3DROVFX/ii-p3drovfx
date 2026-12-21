@@ -294,7 +294,8 @@ StyledPopup {
                         id: batteryHeroStatusText
                         text: {
                             if (Battery.isFullyCharged) return Translation.tr("Fully Charged");
-                            if (Battery.chargeLimitReached) return Translation.tr("Charge limit reached");
+                            if (Battery.chargeLimitReached) return Battery.chargeLimitHeldBelow
+                                ? Translation.tr("Charging on hold") : Translation.tr("Charge limit reached");
                             if (Battery.isCharging) return Translation.tr("Charging...");
                             if (Battery.drainingOnAc) return Translation.tr("On AC, still draining");
                             if (Battery.isPluggedIn) return Translation.tr("Plugged in");
