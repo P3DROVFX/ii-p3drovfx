@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Effects
 import Qt5Compat.GraphicalEffects
+import qs
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions

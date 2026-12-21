@@ -6,6 +6,7 @@ import QtQuick.Window
 import QtQuick.Controls
 import Qt5Compat.GraphicalEffects
 import Quickshell
+import qs
 import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.widgets
