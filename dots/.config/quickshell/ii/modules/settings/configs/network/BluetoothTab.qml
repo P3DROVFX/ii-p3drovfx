@@ -18,9 +18,10 @@ import qs.modules.settings.configs.sounds
  * is open, so they are always put to the user in the shell-wide prompt instead
  * of appearing halfway down a settings page they may not be looking at.
  *
- * Scanning runs only while this tab is on screen. Discovery keeps the radio
- * busy and drains battery, so it starts when the tab loads and stops when it
- * goes away.
+ * Scanning runs only while this tab is on screen, and for at most
+ * `scanLimit.interval` at a time. Discovery keeps the radio busy, drains
+ * battery and can make Bluetooth audio stutter, so it starts when the tab
+ * loads, stops on its own, and the Scan button starts another round.
  */
 ContentPage {
     id: root
@@ -40,14 +41,27 @@ ContentPage {
     // runs while the window is actually open.
     readonly property bool discoveryWanted: GlobalStates.settingsOpen
     onDiscoveryWantedChanged: {
-        if (root.discoveryWanted)
-            BluetoothStatus.startDiscovery();
-        else
+        if (root.discoveryWanted) {
+            root.scan();
+        } else {
+            scanLimit.stop();
             BluetoothStatus.stopDiscovery();
+        }
     }
     Component.onCompleted: {
         if (root.discoveryWanted)
-            BluetoothStatus.startDiscovery();
+            root.scan();
+    }
+
+    function scan(): void {
+        BluetoothStatus.startDiscovery();
+        scanLimit.restart();
+    }
+
+    Timer {
+        id: scanLimit
+        interval: 30000
+        onTriggered: BluetoothStatus.stopDiscovery()
     }
     Component.onDestruction: BluetoothStatus.stopDiscovery()
 
@@ -57,7 +71,7 @@ ContentPage {
         target: BluetoothStatus
         function onEnabledChanged() {
             if (BluetoothStatus.enabled && root.discoveryWanted)
-                BluetoothStatus.startDiscovery();
+                root.scan();
         }
     }
 
@@ -236,10 +250,12 @@ ContentPage {
                 symbol: BluetoothStatus.discovering ? "stop" : "refresh"
                 label: BluetoothStatus.discovering ? Translation.tr("Stop") : Translation.tr("Scan")
                 onClicked: {
-                    if (BluetoothStatus.discovering)
+                    if (BluetoothStatus.discovering) {
+                        scanLimit.stop();
                         BluetoothStatus.stopDiscovery();
-                    else
-                        BluetoothStatus.startDiscovery();
+                    } else {
+                        root.scan();
+                    }
                 }
             }
 
