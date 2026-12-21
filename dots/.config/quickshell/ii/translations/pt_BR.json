@@ -17794,5 +17794,14 @@
     "Devices then have to type the name to join.": "Os dispositivos terão de digitar o nome para entrar.",
     "Connected · %1 · %2 Mb/s": "Conectado · %1 · %2 Mb/s",
     "Cable plugged in · not connected": "Cabo conectado · sem conexão",
-    "No cable plugged in": "Nenhum cabo conectado"
+    "No cable plugged in": "Nenhum cabo conectado",
+    "Reading the profile…": "Lendo o perfil…",
+    "Connects automatically": "Conecta automaticamente",
+    "Anonymous identity": "Identidade anônima",
+    "CA certificate": "Certificado da CA",
+    "Domain suffix match": "Correspondência de sufixo de domínio",
+    "Client certificate": "Certificado do cliente",
+    "Private key": "Chave privada",
+    "Unnamed network": "Rede sem nome",
+    "Unnamed connection": "Conexão sem nome"
 }

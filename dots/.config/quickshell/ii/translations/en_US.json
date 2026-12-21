@@ -17768,5 +17768,14 @@
     "Devices then have to type the name to join.": "Devices then have to type the name to join.",
     "Connected · %1 · %2 Mb/s": "Connected · %1 · %2 Mb/s",
     "Cable plugged in · not connected": "Cable plugged in · not connected",
-    "No cable plugged in": "No cable plugged in"
+    "No cable plugged in": "No cable plugged in",
+    "Reading the profile…": "Reading the profile…",
+    "Connects automatically": "Connects automatically",
+    "Anonymous identity": "Anonymous identity",
+    "CA certificate": "CA certificate",
+    "Domain suffix match": "Domain suffix match",
+    "Client certificate": "Client certificate",
+    "Private key": "Private key",
+    "Unnamed network": "Unnamed network",
+    "Unnamed connection": "Unnamed connection"
 }
