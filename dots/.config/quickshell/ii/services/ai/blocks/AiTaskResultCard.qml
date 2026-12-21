@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import Quickshell
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.services
 
 /** Compact TaskRef projection for list/search results. */
 Item {

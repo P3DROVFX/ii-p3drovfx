@@ -4,6 +4,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.modules.common
+import qs.services
 
 /**
  * The llama.cpp provider's local catalogue and its running-model view.
