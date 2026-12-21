@@ -470,16 +470,20 @@ Item {
     }
 
     function flashItem(target) {
+        // The page's own flickable: the first ancestor that scrolls, or the
+        // outermost one while the page is still too short to scroll at all.
+        let flick = null;
         let p = target.parent;
         while (p) {
-            if (p.contentY !== undefined && p.contentItem !== undefined
-                    && p.contentHeight > p.height + 1) {
-                const y = p.contentItem.mapFromItem(target, 0, 0).y - 100;
-                p.contentY = Math.max(0, Math.min(y, p.contentHeight - p.height));
-                break;
+            if (p.contentY !== undefined && p.contentItem !== undefined) {
+                flick = p;
+                if (p.contentHeight > p.height + 1)
+                    break;
             }
             p = p.parent;
         }
+        if (flick)
+            landmarkKeeper.keep(flick, target);
         // A label stretched across its row is flashed where its words are.
         let x = 0;
         let width = target.width;
@@ -496,6 +500,42 @@ Item {
             width: width + 12,
             height: target.height + 12
         });
+    }
+
+    function scrollToItem(flick, target) {
+        const y = flick.contentItem.mapFromItem(target, 0, 0).y - 100;
+        flick.contentY = Math.max(0, Math.min(y, flick.contentHeight - flick.height));
+        return flick.contentY;
+    }
+
+    // Pages keep filling in after a deep link lands (a Wi-Fi scan adds rows
+    // seconds later), which pushes the item out of view again. Hold it in place
+    // until the page settles, or until the user scrolls away themselves.
+    Timer {
+        id: landmarkKeeper
+        property Item flick: null
+        property Item target: null
+        property real placedY: 0
+        property int ticks: 0
+        interval: 100
+        repeat: true
+
+        function keep(flickable, item) {
+            flick = flickable;
+            target = item;
+            ticks = 0;
+            placedY = root.scrollToItem(flickable, item);
+            restart();
+        }
+
+        onTriggered: {
+            if (!flick || !target || !target.visible || ++ticks > 100
+                    || Math.abs(flick.contentY - placedY) > 0.5) {
+                stop();
+                return;
+            }
+            placedY = root.scrollToItem(flick, target);
+        }
     }
 
     Component {

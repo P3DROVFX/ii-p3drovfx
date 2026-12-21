@@ -248,8 +248,11 @@ Item {
             asynchronous: true
             source: root.tabs[root.wantedTab]
                 ? Qt.resolvedUrl(root.tabs[root.wantedTab].source) : ""
+            // A fresh tab already starts at the top, so only a restored position
+            // is carried over. Writing 0 as well would undo a deep link, which
+            // finds and scrolls to its target while the tab is still incubating.
             onLoaded: {
-                if (item.contentY !== undefined)
+                if (item.contentY !== undefined && root.contentY !== 0)
                     item.contentY = root.contentY;
             }
         }
