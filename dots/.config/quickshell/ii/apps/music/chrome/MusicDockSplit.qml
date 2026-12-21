@@ -24,7 +24,7 @@ Item {
         MusicDockSurface {
             id: player
             visible: root.hasTrack
-            width: MusicStyle.dockSplitPlayer
+            width: Math.max(MusicStyle.dockSplitPlayer, 504)
             height: MusicStyle.dockBarHeight
             topLeftRadius: MusicStyle.dockMiniRadius
             bottomLeftRadius: MusicStyle.dockMiniRadius
@@ -48,29 +48,68 @@ Item {
                 }
                 MusicDockTrackText {
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 140
                     track: root.track
                     showSource: true
                     onActivated: root.expandRequested()
                 }
-                MusicIconButton {
-                    visible: MusicStore.caps.like || (root.hasTrack && !MusicSources.isOnlineTrack(root.track))
-                    symbol: "favorite"
-                    label: Translation.tr("Like")
-                    kind: "onpc-ghost"
-                    fillIcon: MusicStore.likeState(root.track) === "yes"
-                    size: MusicStyle.dockSplitLike
-                    iconPx: MusicStyle.iconNormal
-                    onClicked: MusicStore.toggleLike(root.track)
-                }
-                MusicIconButton {
-                    symbol: MusicPlayer.isPlaying || MusicPlayer.isLoading ? "pause" : "play_arrow"
-                    label: MusicPlayer.isPlaying ? Translation.tr("Pause") : Translation.tr("Play")
-                    kind: "onpc"
-                    fillIcon: true
-                    busy: MusicPlayer.isLoading
-                    size: MusicStyle.dockSplitPlay
-                    iconPx: MusicStyle.dockPlayIcon
-                    onClicked: MusicPlayer.togglePlay()
+                Row {
+                    Layout.alignment: Qt.AlignVCenter
+                    spacing: MusicStyle.dockGap
+                    MusicIconButton {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: MusicStore.caps.like || (root.hasTrack && !MusicSources.isOnlineTrack(root.track))
+                        isEnabled: !!root.track?.videoId && MusicSources.canRemoteMutate(MusicSources.sourceKindOf(root.track.videoId))
+                        symbol: "favorite"
+                        label: Translation.tr("Like")
+                        kind: "onpc-ghost"
+                        fillIcon: MusicStore.likeState(root.track) === "yes"
+                        size: MusicStyle.dockTabsCtl
+                        iconPx: MusicStyle.iconNormal
+                        onClicked: MusicStore.toggleLike(root.track)
+                    }
+                    MusicIconButton {
+                        anchors.verticalCenter: parent.verticalCenter
+                        symbol: "skip_previous"
+                        label: Translation.tr("Previous")
+                        kind: "onpc-ghost"
+                        fillIcon: true
+                        isEnabled: MusicPlayer.canPrevious
+                        size: MusicStyle.dockTabsCtl
+                        iconPx: MusicStyle.iconNormal
+                        onClicked: MusicPlayer.previous()
+                    }
+                    MusicIconButton {
+                        anchors.verticalCenter: parent.verticalCenter
+                        symbol: MusicPlayer.isPlaying || MusicPlayer.isLoading ? "pause" : "play_arrow"
+                        label: MusicPlayer.isPlaying ? Translation.tr("Pause") : Translation.tr("Play")
+                        kind: "onpc"
+                        fillIcon: true
+                        busy: MusicPlayer.isLoading
+                        size: MusicStyle.dockSplitPlay
+                        iconPx: MusicStyle.dockPlayIcon
+                        onClicked: MusicPlayer.togglePlay()
+                    }
+                    MusicIconButton {
+                        anchors.verticalCenter: parent.verticalCenter
+                        symbol: "skip_next"
+                        label: Translation.tr("Next")
+                        kind: "onpc-ghost"
+                        fillIcon: true
+                        isEnabled: MusicPlayer.canNext
+                        size: MusicStyle.dockTabsCtl
+                        iconPx: MusicStyle.iconNormal
+                        onClicked: MusicPlayer.next()
+                    }
+                    MusicIconButton {
+                        anchors.verticalCenter: parent.verticalCenter
+                        symbol: "queue_music"
+                        label: Translation.tr("Open queue")
+                        kind: "onpc-ghost"
+                        size: MusicStyle.dockTabsCtl
+                        iconPx: MusicStyle.iconNormal
+                        onClicked: MusicStore.openQueuePanel()
+                    }
                 }
             }
         }

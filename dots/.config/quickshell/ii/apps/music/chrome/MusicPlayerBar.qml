@@ -1,14 +1,19 @@
+pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import qs.modules.common.widgets
 import qs.services
 import qs.music
 
-// Persistent player (§8.6), a floating pill in three zones:
-//   now playing (cover + title/artist) · transport + seek, centred on the bar · like, volume, expand.
-// Both ends hold a circle concentric with the pill's rounded end: the cover (a circle,
-// the cookie while playing) and the expand button. Every control in a zone shares one
-// size, and the centre zone is centred on the bar, not on the leftover space.
+// Persistent player (§8.6), a floating pill with real adaptive layout:
+// - Wide / comfortable widths: three centred zones
+//     now playing (cover + title/artist + optional source link)
+//     transport + wavy seek (centred on the bar)
+//     like, queue, volume (+ inline slider when room), overflow menu, expand.
+// - Narrow widths (or zoomed text / tight rail): compact single pill prioritizing
+//     cover + title/artist + grouped transport (larger filled play/pause)
+//     + direct queue access + secondary overflow menu + usable flat seek bar.
 Rectangle {
     id: root
 
@@ -18,6 +23,14 @@ Rectangle {
 
     readonly property var cur: MusicPlayer.current
     readonly property var artistLinks: MusicNav.artistsOf(cur)
+    readonly property string playingId: String(cur?.videoId || "")
+    readonly property string playingSourceKind: playingId.length > 0
+        ? MusicSources.sourceKindOf(playingId)
+        : MusicSources.current
+    readonly property bool sourceDiffers: playingId.length > 0
+        && playingSourceKind !== MusicSources.current
+    readonly property string playingSourceLabel: overflowMenu.playingSourceLabel
+
     readonly property real coverPad: Math.round((height - MusicStyle.playerBarCover) / 2)
     readonly property real endPad: Math.round((height - MusicStyle.playerEndButton) / 2)
     readonly property string volumeSymbol: {
@@ -25,23 +38,45 @@ Rectangle {
         if (MusicPlayer.volume < 0.5) return "volume_down";
         return "volume_up";
     }
-    // Room each side zone needs, so the centre can be centred on the bar without
-    // touching them. The volume slider is the first thing to go when the bar is short.
-    readonly property real transportWidth: transport.implicitWidth + MusicStyle.gapLarge
-        + MusicStyle.playerTimeWidth * 2 + MusicStyle.gapSmall * 2
+
+    // Full 3-zone room calculations.
+    readonly property real baseTransportWidth: MusicStyle.playerTransport * 2 + MusicStyle.playerEndButton
+        + MusicStyle.gapTiny * 2 + MusicStyle.gapLarge + MusicStyle.playerTimeWidth * 2 + MusicStyle.gapSmall * 2
+    readonly property real modesTransportWidth: MusicStyle.playerTransport * 4 + MusicStyle.playerEndButton
+        + MusicStyle.gapTiny * 4 + MusicStyle.gapLarge + MusicStyle.playerTimeWidth * 2 + MusicStyle.gapSmall * 2
     readonly property real infoMin: root.coverPad + MusicStyle.playerBarCover + MusicStyle.gap + MusicStyle.playerInfoMinText
-    readonly property real actionsCore: MusicStyle.playerTransport * 2 + MusicStyle.playerEndButton + MusicStyle.gapTiny * 2 + root.endPad
+    readonly property real actionsCore: MusicStyle.playerTransport * 3 + MusicStyle.playerEndButton
+        + MusicStyle.gapTiny * 3 + root.endPad
+    readonly property real moreExtra: MusicStyle.playerTransport + MusicStyle.gapTiny
     readonly property real sliderExtra: MusicStyle.playerVolumeWidth + MusicStyle.gapSmall + MusicStyle.gapTiny
-    function sideFor(slider: bool): real {
-        return Math.max(root.infoMin, root.actionsCore + (slider ? root.sliderExtra : 0)) + MusicStyle.playerZoneGap;
+
+    function sideFor(slider: bool, withMore: bool): real {
+        const right = root.actionsCore + (withMore ? root.moreExtra : 0) + (slider ? root.sliderExtra : 0);
+        return Math.max(root.infoMin, right) + MusicStyle.playerZoneGap;
     }
-    readonly property bool sliderShown: root.showVolume
-        && root.width - root.sideFor(true) * 2 - root.transportWidth >= MusicStyle.playerSeekMinWidth
-    readonly property real sideReserve: root.sideFor(root.sliderShown)
+
+    readonly property bool modesShown: !root.isCompact
+        && root.width - root.sideFor(false, root.sourceDiffers) * 2 - root.modesTransportWidth >= MusicStyle.playerSeekFloor
+    readonly property bool sliderShown: !root.isCompact
+        && root.showVolume
+        && root.width - root.sideFor(true, !root.modesShown || root.sourceDiffers) * 2 - root.transportWidth >= MusicStyle.playerSeekMinWidth
+    readonly property bool moreShown: !root.modesShown || !root.sliderShown || root.sourceDiffers
+    readonly property real transportWidth: root.modesShown ? root.modesTransportWidth : root.baseTransportWidth
+    readonly property real sideReserve: root.sideFor(root.sliderShown, root.moreShown)
+    readonly property bool isCompact: root.width - root.sideFor(false, true) * 2 - root.baseTransportWidth < MusicStyle.playerSeekFloor
+
+    // Compact mode is delegated to MusicPlayerBarCompact via Loader below.
+    readonly property bool fullSourceShown: !root.isCompact
+        && root.sourceDiffers
+        && root.playingSourceLabel.length > 0
+        && info.width >= 250
+
     // The seek grows only once the title has its preferred room; below that it gives
     // way down to its minimum before the title shrinks further.
-    readonly property real sideComfort: Math.max(root.infoMin - MusicStyle.playerInfoMinText + MusicStyle.playerInfoPrefText,
-        root.actionsCore + (root.sliderShown ? root.sliderExtra : 0)) + MusicStyle.playerZoneGap
+    readonly property real sideComfort: Math.max(
+        root.infoMin - MusicStyle.playerInfoMinText + MusicStyle.playerInfoPrefText,
+        root.actionsCore + (root.moreShown ? root.moreExtra : 0) + (root.sliderShown ? root.sliderExtra : 0)
+    ) + MusicStyle.playerZoneGap
     readonly property real seekWidth: Math.max(MusicStyle.playerSeekFloor, Math.min(MusicStyle.playerSeekPrefWidth,
         Math.max(root.width - root.sideComfort * 2 - root.transportWidth,
             Math.min(MusicStyle.playerSeekMinWidth, root.width - root.sideReserve * 2 - root.transportWidth))))
@@ -49,6 +84,21 @@ Rectangle {
     implicitHeight: MusicStyle.playerBarHeight
     radius: height / 2
     color: MusicStyle.colFloatingSurface
+    clip: true
+
+    MusicPlayerOverflowMenu {
+        id: overflowMenu
+        track: root.cur
+        showQueue: false
+        showExpand: true
+        showPrev: false
+        showNext: false
+        showLike: false
+        showModes: !root.modesShown
+        showVolume: !root.sliderShown
+        showStop: true
+        onExpandRequested: root.expandRequested()
+    }
 
     // Opaque to the page underneath: clicks, hover and wheel stop here.
     // Right click opens the player menu (§8.6).
@@ -57,12 +107,20 @@ Rectangle {
         acceptedButtons: Qt.AllButtons
         hoverEnabled: true
         onWheel: wheel => wheel.accepted = true
-        onClicked: mouse => { if (mouse.button === Qt.RightButton) root.contextMenuRequested(mouse.x, mouse.y); }
+        onClicked: mouse => {
+            if (mouse.button === Qt.RightButton)
+                root.contextMenuRequested(mouse.x, mouse.y);
+        }
     }
+
+    // =========================================================================
+    // FULL 3-ZONE LAYOUT
+    // =========================================================================
 
     // 1 · Now playing. A click anywhere here opens Now playing.
     Item {
         id: info
+        visible: !root.isCompact
         anchors.left: parent.left
         anchors.leftMargin: root.coverPad
         anchors.verticalCenter: parent.verticalCenter
@@ -109,17 +167,69 @@ Rectangle {
                     color: MusicStyle.colOnSurface
                     elide: Text.ElideRight
                 }
-                MusicArtistLinks {
+                RowLayout {
                     Layout.fillWidth: true
-                    visible: hasLinks || fallbackText.length > 0
-                    artists: root.artistLinks
-                    fallbackText: MusicStore.subtitle(root.cur)
-                    color: MusicStyle.colSubtext
-                    hoverColor: MusicStyle.colPrimary
-                    pixelSize: MusicStyle.textSmallSize
-                    weight: MusicStyle.textSmallWeight
-                    lineHeightMode: Text.FixedHeight
-                    lineHeight: MusicStyle.textSmallLineHeight
+                    spacing: MusicStyle.gapTiny
+                    MusicArtistLinks {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        visible: hasLinks || fallbackText.length > 0
+                        artists: root.artistLinks
+                        fallbackText: MusicStore.subtitle(root.cur)
+                        color: MusicStyle.colSubtext
+                        hoverColor: MusicStyle.colPrimary
+                        pixelSize: MusicStyle.textSmallSize
+                        weight: MusicStyle.textSmallWeight
+                        lineHeightMode: Text.FixedHeight
+                        lineHeight: MusicStyle.textSmallLineHeight
+                    }
+                    AbstractButton {
+                        id: fullSourceChip
+                        visible: root.fullSourceShown
+                        Layout.alignment: Qt.AlignVCenter
+                        Layout.maximumWidth: 132
+                        padding: 0
+                        hoverEnabled: true
+                        focusPolicy: Qt.TabFocus
+                        activeFocusOnTab: visible
+                        implicitWidth: fullSourceRow.implicitWidth + 12
+                        implicitHeight: 18
+                        Accessible.role: Accessible.Link
+                        Accessible.name: Translation.tr("Open in %1").arg(root.playingSourceLabel)
+                        onClicked: overflowMenu.openSource()
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        background: Rectangle {
+                            radius: height / 2
+                            color: fullSourceChip.hovered
+                                ? MusicStyle.colPrimaryContainer
+                                : MusicStyle.colLayer2
+                            MusicFocusRing {
+                                active: fullSourceChip.visualFocus
+                                radiusValue: height / 2
+                            }
+                        }
+                        contentItem: Row {
+                            id: fullSourceRow
+                            anchors.centerIn: parent
+                            spacing: 3
+                            MusicIcon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                symbol: "open_in_new"
+                                size: 11
+                                color: MusicStyle.colPrimary
+                            }
+                            MusicText {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.min(implicitWidth, 98)
+                                text: root.playingSourceLabel
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                                font.pixelSize: 11
+                                font.weight: Font.Medium
+                                color: MusicStyle.colPrimary
+                            }
+                        }
+                    }
                 }
             }
             Item { Layout.fillWidth: true }
@@ -135,6 +245,7 @@ Rectangle {
     // 2 · Transport and seek, centred on the bar.
     RowLayout {
         id: center
+        visible: !root.isCompact
         anchors.centerIn: parent
         spacing: 0
 
@@ -144,6 +255,21 @@ Rectangle {
             // the centred group keeps its width; corners never morph.
             readonly property real grow: MusicStyle.playerPressGrow
             spacing: MusicStyle.gapTiny
+            MusicIconButton {
+                id: barShuffle
+                readonly property bool on: !!MusicPlayer.shuffled
+                visible: root.modesShown
+                symbol: "shuffle"
+                label: on ? Translation.tr("Shuffle on · restore original order") : Translation.tr("Shuffle queue")
+                kind: "text-surface"
+                pressedState: on
+                size: MusicStyle.playerTransport
+                iconPx: MusicStyle.iconNormal
+                isEnabled: MusicPlayer.queue.count > 1
+                Accessible.checkable: true
+                Accessible.checked: on
+                onClicked: MusicPlayer.toggleShuffle()
+            }
             MusicIconButton {
                 id: barPrev
                 Layout.preferredWidth: MusicStyle.playerTransport + (barPrev.down ? transport.grow : barPlay.down ? -transport.grow / 2 : 0)
@@ -204,6 +330,22 @@ Rectangle {
                 isEnabled: MusicPlayer.canNext
                 onClicked: MusicPlayer.next()
             }
+            MusicIconButton {
+                id: barRepeat
+                readonly property string mode: MusicPlayer.repeatMode || "off"
+                visible: root.modesShown
+                symbol: mode === "one" ? "repeat_one" : "repeat"
+                label: mode === "one" ? Translation.tr("Repeat one song")
+                    : mode === "all" ? Translation.tr("Repeat queue")
+                    : Translation.tr("Repeat off")
+                kind: "text-surface"
+                pressedState: mode !== "off"
+                size: MusicStyle.playerTransport
+                iconPx: MusicStyle.iconNormal
+                Accessible.checkable: true
+                Accessible.checked: mode !== "off"
+                onClicked: MusicPlayer.cycleRepeat()
+            }
         }
 
         MusicText {
@@ -238,9 +380,10 @@ Rectangle {
         }
     }
 
-    // 3 · Like, volume (inline slider, no popup) and expand.
+    // 3 · Like, queue, volume (inline slider, no popup), overflow menu and expand.
     RowLayout {
         id: actions
+        visible: !root.isCompact
         anchors.right: parent.right
         anchors.rightMargin: root.endPad
         anchors.verticalCenter: parent.verticalCenter
@@ -250,6 +393,16 @@ Rectangle {
             item: root.cur
             size: MusicStyle.playerTransport
             iconPx: MusicStyle.iconNormal
+        }
+
+        MusicIconButton {
+            id: fullQueueBtn
+            symbol: "queue_music"
+            label: Translation.tr("Open queue")
+            kind: "text-surface"
+            size: MusicStyle.playerTransport
+            iconPx: MusicStyle.iconNormal
+            onClicked: overflowMenu.openQueue()
         }
 
         Item {
@@ -282,12 +435,39 @@ Rectangle {
         }
 
         MusicIconButton {
+            id: fullMoreBtn
+            visible: root.moreShown
+            symbol: "more_vert"
+            label: Translation.tr("More player actions")
+            kind: "text-surface"
+            size: MusicStyle.playerTransport
+            iconPx: MusicStyle.iconNormal
+            onClicked: overflowMenu.popupFrom(fullMoreBtn)
+        }
+
+        MusicIconButton {
             symbol: "expand_less"
             label: Translation.tr("Open Now playing")
             kind: "tonal"
             size: MusicStyle.playerEndButton
             iconPx: MusicStyle.iconLarge
             onClicked: root.expandRequested()
+        }
+    }
+
+    // =========================================================================
+    // ADAPTIVE COMPACT LAYOUT (reuses MusicPlayerBarCompact directly)
+    // =========================================================================
+    Loader {
+        id: compactBarLoader
+        anchors.fill: parent
+        active: root.isCompact
+        visible: active
+        sourceComponent: MusicPlayerBarCompact {
+            color: "transparent"
+            radius: root.radius
+            onExpandRequested: root.expandRequested()
+            onContextMenuRequested: (xPos, yPos) => root.contextMenuRequested(xPos, yPos)
         }
     }
 }

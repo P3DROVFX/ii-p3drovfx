@@ -2,32 +2,53 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import qs.modules.common.widgets
 import qs.services
 import qs.music
-import "SourceHelpers.js" as SH
 
 // Início B — fonte Servidor (matching prototype PNG & HomeDockPage blocks).
-// Offline banner stays crisp while content dims to 0.38.
+// Offline banner stays visible while content remains legible and playback actions disable individually.
 ListView {
     id: root
     objectName: "musicSourceHomeServer"
     readonly property bool wide: width >= 1000
     readonly property bool narrow: width < 760
     readonly property string srcId: MusicSources.current
-    readonly property var rawTracks: SH.normalizeTracks(MusicSources.tracks, srcId)
-    readonly property var albums: SH.albumsFromTracks(rawTracks, srcId)
-    readonly property var artists: SH.artistsFromTracks(rawTracks, srcId)
-    readonly property var genres: SH.genresFromTracks(rawTracks)
-    readonly property var playlists: SH.playlistsFromSource(MusicSources.playlists, MusicSources.tracksById)
-    readonly property var historyTracks: SH.normalizeTracks(MusicSources.history, srcId)
+    readonly property bool canRemoteMutate: MusicSources.canRemoteMutate(root.srcId)
+    readonly property var rawTracks: {
+        void MusicCatalogIndex.catalogVersion;
+        return MusicCatalogIndex.tracks();
+    }
+    readonly property var albums: {
+        void MusicCatalogIndex.catalogVersion;
+        return MusicCatalogIndex.albums();
+    }
+    readonly property var artists: {
+        void MusicCatalogIndex.catalogVersion;
+        return MusicCatalogIndex.artists();
+    }
+    readonly property var genres: {
+        void MusicCatalogIndex.catalogVersion;
+        return MusicCatalogIndex.genres();
+    }
+    readonly property var playlists: {
+        void MusicCatalogIndex.catalogVersion;
+        void MusicCatalogIndex.playlistsVersion;
+        return MusicCatalogIndex.playlists();
+    }
+    readonly property var historyTracks: {
+        void MusicCatalogIndex.catalogVersion;
+        void MusicCatalogIndex.historyVersion;
+        return MusicCatalogIndex.history();
+    }
     readonly property var likedTracks: rawTracks.filter(t => {
         const st = MusicStore.likeState(t);
         return st === "yes" || (st === "unknown" && t.liked);
     })
     readonly property var mostPlayed: {
-        const list = rawTracks.filter(t => Number(t.playCount || 0) > 0);
-        list.sort((a, b) => (Number(b.playCount || 0) - Number(a.playCount || 0)));
-        return list.slice(0, MusicStyle.dockChartRows);
+        void MusicCatalogIndex.catalogVersion;
+        void MusicCatalogIndex.playCountVersion;
+        return MusicCatalogIndex.mostPlayed(MusicStyle.dockChartRows);
     }
     readonly property var quickTracks: rawTracks.slice(0, 8)
     readonly property var featuredLiked: likedTracks[0] || rawTracks[0] || ({})
@@ -59,12 +80,40 @@ ListView {
         return out;
     }
 
+    readonly property var playableRawTracks: root.rawTracks.filter(t => MusicSources.isTrackPlayable(t))
+    readonly property var playableHeroPool: root.heroPool.filter(t => MusicSources.isTrackPlayable(t))
+    readonly property var playableQuickTracks: root.quickTracks.filter(t => MusicSources.isTrackPlayable(t))
+
+    function playListAt(list, index, title) {
+        const items = list || [];
+        const item = index >= 0 && index < items.length ? items[index] : null;
+        if (!item || !MusicSources.isTrackPlayable(item)) {
+            MusicStore.toast(
+                item?.available === false
+                    ? Translation.tr("This song is not available")
+                    : Translation.tr("Unavailable while offline"),
+                "cloud_off", "info", "", null
+            );
+            return;
+        }
+        const playable = [];
+        let rel = 0;
+        for (let i = 0; i < items.length; i++) {
+            if (!MusicSources.isTrackPlayable(items[i])) continue;
+            if (i === index) rel = playable.length;
+            playable.push(items[i]);
+        }
+        if (playable.length > 0)
+            MusicPlayer.playCollection(playable, rel, title);
+    }
+
     function playInstantMix(seedTrack) {
+        if (!root.canRemoteMutate) return;
         if (seedTrack?.videoId && MusicSources.sourceKindOf(seedTrack.videoId) !== "local") {
             MusicStore.startRadio(seedTrack);
             return;
         }
-        const pool = root.heroPool.length > 0 ? root.heroPool : root.rawTracks;
+        const pool = root.playableHeroPool.length > 0 ? root.playableHeroPool : root.playableRawTracks;
         if (pool.length > 0)
             MusicPlayer.playShuffled(pool, Translation.tr("Mix %1").arg(root.heroArtist));
     }
@@ -81,12 +130,18 @@ ListView {
 
     model: sectionsModel
     clip: true
-    boundsBehavior: Flickable.StopAtBounds
+    boundsBehavior: MusicStyle.scrollBounce ? Flickable.DragOverBounds : Flickable.StopAtBounds
     spacing: 20
     bottomMargin: MusicStore.homeStyle === "dock" ? MusicStore.dockReserve
         : MusicPlayer.hasTrack ? MusicStyle.contentBottomRail : MusicStyle.contentBottomNoPlayer
     cacheBuffer: height / 2
     ScrollBar.vertical: ScrollBar {}
+    TouchpadScrollHandler {
+        id: scrollHandler
+        flickable: root
+        forceEnabled: true
+        bounce: MusicStyle.scrollBounce
+    }
 
     Component.onCompleted: {
         MusicNav.captureViewFn = () => ({ scrollY: root.contentY - root.originY });
@@ -97,7 +152,10 @@ ListView {
         if (count > 0 && restoreY > 0) {
             const y = restoreY;
             restoreY = 0;
-            Qt.callLater(() => root.contentY = root.originY + y);
+            Qt.callLater(() => {
+                scrollHandler.stop();
+                root.contentY = root.originY + y;
+            });
         }
     }
 
@@ -133,7 +191,6 @@ ListView {
         id: block
         required property string modelData
         width: root.width
-        opacity: MusicSources.currentOffline ? 0.38 : 1
         sourceComponent: {
             switch (modelData) {
             case "hero": return heroBlock;
@@ -209,13 +266,15 @@ ListView {
                             label: Translation.tr("Play")
                             kind: "filled"
                             fillIcon: true
+                            isEnabled: root.playableHeroPool.length > 0
                             size: root.narrow ? 64 : MusicStyle.iconButtonHero
                             iconPx: root.narrow ? 32 : MusicStyle.iconHero
                             onClicked: {
+                                if (root.playableHeroPool.length === 0) return;
                                 if (root.selectedHeroChip === "shuffle")
-                                    MusicPlayer.playShuffled(root.heroPool, root.heroArtist);
+                                    MusicPlayer.playShuffled(root.playableHeroPool, root.heroArtist);
                                 else
-                                    MusicPlayer.playCollection(root.heroPool, 0, Translation.tr("Mix %1").arg(root.heroArtist));
+                                    MusicPlayer.playCollection(root.playableHeroPool, 0, Translation.tr("Mix %1").arg(root.heroArtist));
                             }
                         }
                     }
@@ -238,8 +297,8 @@ ListView {
                         items: root.heroChips
                         selectedId: root.selectedHeroChip
                         onSelected: id => {
-                            if (id === "shuffle")
-                                MusicPlayer.playShuffled(root.rawTracks, MusicSources.name);
+                            if (id === "shuffle" && root.playableRawTracks.length > 0)
+                                MusicPlayer.playShuffled(root.playableRawTracks, MusicSources.name);
                             root.selectedHeroChip = id;
                         }
                     }
@@ -316,7 +375,7 @@ ListView {
                         }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         TapHandler {
-                            onTapped: MusicPlayer.playCollection(root.heroPool, 0, Translation.tr("Mix %1").arg(root.heroArtist))
+                            onTapped: root.playListAt(root.heroPool, 0, Translation.tr("Mix %1").arg(root.heroArtist))
                         }
                     }
 
@@ -389,7 +448,7 @@ ListView {
                                 }
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                                 TapHandler {
-                                    onTapped: MusicPlayer.playCollection(root.heroPool, sideTile.modelData.idx, Translation.tr("Mix %1").arg(root.heroArtist))
+                                    onTapped: root.playListAt(root.heroPool, sideTile.modelData.idx, Translation.tr("Mix %1").arg(root.heroArtist))
                                 }
                             }
                         }
@@ -457,16 +516,18 @@ ListView {
                             opacity: 0.8
                         }
                         MusicButton {
+                            readonly property var playableAlbumTracks: (root.albums[0]?.tracks || []).filter(t => MusicSources.isTrackPlayable(t))
                             Layout.topMargin: MusicStyle.gapSmall
                             symbol: "play_arrow"
                             fillIcon: true
+                            isEnabled: playableAlbumTracks.length > 0
                             label: Translation.tr("Listen")
                             kind: "ontc"
                             size: MusicStyle.buttonHeightSmall
                             onClicked: {
                                 const alb = root.albums[0];
-                                if (alb && alb.tracks.length > 0)
-                                    MusicPlayer.playCollection(alb.tracks, 0, alb.title);
+                                if (alb && playableAlbumTracks.length > 0)
+                                    MusicPlayer.playCollection(playableAlbumTracks, 0, alb.title);
                             }
                         }
                     }
@@ -609,7 +670,7 @@ ListView {
             subtitle: Translation.tr("From any device connected to %1").arg(MusicSources.name)
             items: root.historyTracks
             narrow: root.narrow
-            onItemActivated: (item, index) => MusicPlayer.playCollection(root.historyTracks, index, Translation.tr("Continue listening"))
+            onItemActivated: (item, index) => root.playListAt(root.historyTracks, index, Translation.tr("Continue listening"))
         }
     }
 
@@ -626,11 +687,20 @@ ListView {
             listTitle: Translation.tr("Quick picks")
             listSubtitle: Translation.tr("Each song starts an instant mix")
             tracks: root.quickTracks
-            onFeatureActivated: MusicPlayer.playCollection(root.rawTracks, Math.max(0, root.rawTracks.findIndex(t => t.videoId === root.featuredLiked?.videoId)), MusicSources.name)
-            onFeaturePlayed: MusicPlayer.playCollection(root.rawTracks, Math.max(0, root.rawTracks.findIndex(t => t.videoId === root.featuredLiked?.videoId)), MusicSources.name)
+            onFeatureActivated: {
+                const idx = Math.max(0, root.rawTracks.findIndex(t => t.videoId === root.featuredLiked?.videoId));
+                root.playListAt(root.rawTracks, idx, MusicSources.name);
+            }
+            onFeaturePlayed: {
+                const idx = Math.max(0, root.rawTracks.findIndex(t => t.videoId === root.featuredLiked?.videoId));
+                root.playListAt(root.rawTracks, idx, MusicSources.name);
+            }
             onSecondaryActivated: root.playInstantMix(root.featuredLiked)
-            onPlayAllActivated: MusicPlayer.playCollection(root.quickTracks, 0, Translation.tr("Quick picks"))
-            onTrackActivated: (item, index) => MusicPlayer.playCollection(root.quickTracks, index, Translation.tr("Quick picks"))
+            onPlayAllActivated: {
+                if (root.playableQuickTracks.length === 0) return;
+                MusicPlayer.playCollection(root.playableQuickTracks, 0, Translation.tr("Quick picks"));
+            }
+            onTrackActivated: (item, index) => root.playListAt(root.quickTracks, index, Translation.tr("Quick picks"))
         }
     }
 
@@ -651,7 +721,7 @@ ListView {
             onLeftAction: MusicNav.go("library", { tab: "albums" })
             onLeftItemActivated: (item, index) => MusicNav.openAlbum(item.title, item.id)
             onRightAction: MusicNav.go("history")
-            onRightItemActivated: (item, index) => MusicPlayer.playCollection(root.mostPlayed, index, Translation.tr("Most played"))
+            onRightItemActivated: (item, index) => root.playListAt(root.mostPlayed, index, Translation.tr("Most played"))
         }
     }
 

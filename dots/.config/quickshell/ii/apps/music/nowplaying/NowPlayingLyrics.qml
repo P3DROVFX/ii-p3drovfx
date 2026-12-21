@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
 import qs.modules.common
+import qs.modules.common.widgets
 import qs.services
 import qs.music
 
@@ -16,6 +17,9 @@ Item {
     id: root
     // Optional colour scheme (MusicStyle names); the cover Now Playing passes its palette.
     property var scheme: null
+    // Clean Now Playing style: left-aligned synced lyrics list with large active verse and footer hint.
+    property bool cleanStyle: false
+    property color fadeColor: MusicStyle.colLayer1
     readonly property var cur: MusicPlayer.current
     readonly property string videoId: cur?.videoId || ""
     // Always determine source by the playing track ID, never by MusicSources.current.
@@ -79,6 +83,30 @@ Item {
     Binding { target: LyricsService; property: "position"; value: MusicPlayer.positionMs / 1000; when: !root.isSourceTrack; restoreMode: Binding.RestoreNone }
     Binding { target: LyricsService; property: "playing"; value: MusicPlayer.isPlaying; when: !root.isSourceTrack; restoreMode: Binding.RestoreNone }
     Binding { target: LyricsService; property: "provider"; value: MusicStore.lyricsProvider; when: !root.isSourceTrack; restoreMode: Binding.RestoreNone }
+
+    // Translation: the lines on screen go to MusicLyricsTranslation while this tab lives
+    // (the binding restores [] when it closes; results stay cached per song).
+    readonly property var shownLines: root.showSynced
+        ? Array.from(root.isSourceTrack ? root.sourceSyncedLines : LyricsService.syncedLines).map(l => l?.text ?? "")
+        : root.showPlain ? String(root.isSourceTrack ? root.sourcePlain : LyricsService.plainLyrics).split("\n")
+        : []
+    Binding { target: MusicLyricsTranslation; property: "sourceLines"; value: root.shownLines }
+    readonly property var translations: MusicLyricsTranslation.translations
+    readonly property int translationSize: Math.round(MusicStyle.textBodyLargeSize * 0.86)
+
+    function openTranslation(anchor): void {
+        const cur = MusicStore.lyricsTranslation;
+        const pick = code => ({
+            label: code ? MusicLyricsTranslation.languageName(code) : Translation.tr("Off"),
+            checked: cur === code,
+            run: () => MusicStore.lyricsTranslation = code
+        });
+        const groups = [[pick("")]];
+        if (MusicLyricsTranslation.failed)
+            groups[0].push({ icon: "refresh", label: Translation.tr("Try again"), run: () => MusicLyricsTranslation.retry() });
+        groups.push(MusicLyricsTranslation.languages.map(l => pick(l.code)));
+        MusicStore.openActions(groups, anchor);
+    }
     Connections {
         target: LyricsService
         enabled: !root.isSourceTrack
@@ -325,10 +353,10 @@ Item {
 
             Loader {
                 anchors.fill: parent
-                active: root.showSynced && !root.isSourceTrack
+                active: root.showSynced && !root.isSourceTrack && !root.cleanStyle
                 sourceComponent: MediaModeLyrics {
                     player: playerClock
-                    translations: null
+                    translations: root.translations
                     largeFontSize: root.width < MusicStyle.npPanelMinWidth + 80 ? MusicStyle.npLyricsFontNarrow : MusicStyle.npLyricsFont
                     activeColor: MusicStyle.sc(root.scheme, "colPrimary")
                     textColor: MusicStyle.sc(root.scheme, "colOnSurface")
@@ -337,19 +365,152 @@ Item {
                 }
             }
 
+            // Clean style synced lyrics (online + local/server): left-aligned, large active
+            // verse in axesHero / colOnSecondaryContainer, past lines dimmed, top/bottom fade.
+            Item {
+                anchors.fill: parent
+                visible: root.showSynced && root.cleanStyle
+                readonly property var cleanLines: root.isSourceTrack ? root.sourceSyncedLines : LyricsService.syncedLines
+                readonly property int cleanActive: root.isSourceTrack ? root.sourceCurrentIndex : LyricsService.currentIndex
+
+                Timer {
+                    interval: 120
+                    repeat: true
+                    running: parent.visible && !root.isSourceTrack && MusicPlayer.isPlaying
+                    onTriggered: LyricsService.tick()
+                }
+
+                ListView {
+                    id: cleanLyricsView
+                    anchors.fill: parent
+                    clip: true
+                    spacing: MusicStyle.npCleanLyricGap
+                    boundsBehavior: MusicStyle.scrollBounce ? Flickable.DragOverBounds : Flickable.StopAtBounds
+                    model: parent.cleanLines
+                    readonly property int activeLine: parent.cleanActive
+                    TouchpadScrollHandler {
+                        id: cleanLyricsScroll
+                        flickable: cleanLyricsView
+                        forceEnabled: true
+                        bounce: MusicStyle.scrollBounce
+                    }
+                    onActiveLineChanged: {
+                        if (activeLine >= 0 && activeLine < count) {
+                            cleanLyricsScroll.stop();
+                            positionViewAtIndex(activeLine, ListView.Center);
+                        }
+                    }
+                    Component.onCompleted: {
+                        if (activeLine >= 0 && activeLine < count)
+                            positionViewAtIndex(activeLine, ListView.Center);
+                    }
+                    header: Item { width: 1; height: 40 }
+                    footer: Item { width: 1; height: Math.max(80, cleanLyricsView.height * 0.35) }
+                    delegate: Item {
+                        id: cleanRow
+                        required property var modelData
+                        required property int index
+                        readonly property int curIdx: cleanLyricsView.activeLine
+                        readonly property bool isCurrent: index === curIdx
+                        readonly property bool isPast: curIdx >= 0 && index < curIdx
+                        readonly property string translated: root.translations?.[String(modelData?.text ?? "").trim()] ?? ""
+                        width: cleanLyricsView.width
+                        height: cleanLyricText.implicitHeight + (cleanRow.translated ? cleanTr.implicitHeight : 0)
+
+                        MusicText {
+                            id: cleanLyricText
+                            width: parent.width
+                            text: String(cleanRow.modelData?.text ?? "")
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            horizontalAlignment: Text.AlignLeft
+                            axes: cleanRow.isCurrent ? MusicStyle.axesHero : null
+                            font.pixelSize: cleanRow.isCurrent ? MusicStyle.npCleanLyricActiveSize : MusicStyle.npCleanLyricSize
+                            font.weight: cleanRow.isCurrent ? Font.ExtraBold : MusicStyle.textTitleRowWeight
+                            font.letterSpacing: cleanRow.isCurrent ? -0.6 : 0
+                            lineHeightMode: Text.FixedHeight
+                            lineHeight: cleanRow.isCurrent ? MusicStyle.npCleanLyricActiveLine : MusicStyle.npCleanLyricLine
+                            color: cleanRow.isCurrent ? MusicStyle.colOnSecondaryContainer
+                                : cleanRow.isPast ? MusicStyle.colSubtext
+                                : MusicStyle.colOnSurface
+                            opacity: cleanRow.isCurrent ? 1.0
+                                : cleanRowMouse.containsMouse ? 1.0
+                                : cleanRow.isPast ? 0.6 : 1.0
+                            Behavior on opacity {
+                                enabled: MusicStyle.animate
+                                NumberAnimation { duration: MusicStyle.motionFast.duration }
+                            }
+                        }
+                        MusicText {
+                            id: cleanTr
+                            anchors.top: cleanLyricText.bottom
+                            width: parent.width
+                            visible: cleanRow.translated.length > 0
+                            text: cleanRow.translated
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            horizontalAlignment: Text.AlignLeft
+                            color: MusicStyle.colSubtext
+                            opacity: cleanLyricText.opacity
+                            font.pixelSize: root.translationSize
+                        }
+                        MouseArea {
+                            id: cleanRowMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (root.isSourceTrack) MusicPlayer.seek(cleanRow.modelData.time * 1000);
+                                else LyricsService.changeDurationToIndex(cleanRow.index);
+                            }
+                        }
+                    }
+                }
+
+                // Soft top & bottom fade matching prototype mask-image (12% top, 20% bottom)
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    height: Math.round(parent.height * 0.12)
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: root.fadeColor }
+                        GradientStop { position: 1.0; color: Qt.rgba(root.fadeColor.r, root.fadeColor.g, root.fadeColor.b, 0) }
+                    }
+                }
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: Math.round(parent.height * 0.20)
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: Qt.rgba(root.fadeColor.r, root.fadeColor.g, root.fadeColor.b, 0) }
+                        GradientStop { position: 1.0; color: root.fadeColor }
+                    }
+                }
+            }
+
             // Synced LRC view for local / server tracks (no external LyricsService leaks).
             ListView {
                 id: sourceLyricsView
                 anchors.fill: parent
-                visible: root.showSynced && root.isSourceTrack
+                visible: root.showSynced && root.isSourceTrack && !root.cleanStyle
                 clip: true
                 spacing: MusicStyle.gap
-                boundsBehavior: Flickable.StopAtBounds
+                boundsBehavior: MusicStyle.scrollBounce ? Flickable.DragOverBounds : Flickable.StopAtBounds
                 model: root.isSourceTrack ? root.sourceSyncedLines : []
                 readonly property int activeLine: root.sourceCurrentIndex
+                TouchpadScrollHandler {
+                    id: sourceLyricsScroll
+                    flickable: sourceLyricsView
+                    forceEnabled: true
+                    bounce: MusicStyle.scrollBounce
+                }
                 onActiveLineChanged: {
-                    if (activeLine >= 0 && activeLine < count)
+                    if (activeLine >= 0 && activeLine < count) {
+                        sourceLyricsScroll.stop();
                         positionViewAtIndex(activeLine, ListView.Center);
+                    }
                 }
                 header: Item { width: 1; height: sourceLyricsView.height * 0.3 }
                 footer: Item { width: 1; height: sourceLyricsView.height * 0.3 }
@@ -359,12 +520,13 @@ Item {
                     required property int index
                     readonly property bool isCurrent: index === root.sourceCurrentIndex
                     readonly property int dist: Math.abs(index - root.sourceCurrentIndex)
+                    readonly property string translated: root.translations?.[String(modelData?.text ?? "").trim()] ?? ""
                     width: sourceLyricsView.width
-                    height: lyricText.implicitHeight + MusicStyle.gapSmall
+                    height: lyricText.implicitHeight + (lyricRow.translated ? lyricTr.implicitHeight : 0) + MusicStyle.gapSmall
                     MusicText {
                         id: lyricText
                         width: parent.width
-                        anchors.verticalCenter: parent.verticalCenter
+                        y: MusicStyle.gapSmall / 2
                         text: lyricRow.modelData.text
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
@@ -382,6 +544,19 @@ Item {
                             NumberAnimation { duration: MusicStyle.motionFast.duration }
                         }
                     }
+                    MusicText {
+                        id: lyricTr
+                        anchors.top: lyricText.bottom
+                        width: parent.width
+                        visible: lyricRow.translated.length > 0
+                        text: lyricRow.translated
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        horizontalAlignment: Text.AlignHCenter
+                        color: MusicStyle.sc(root.scheme, "colSubtext")
+                        opacity: lyricText.opacity
+                        font.pixelSize: root.translationSize
+                    }
                     MouseArea {
                         id: lyricMouse
                         anchors.fill: parent
@@ -393,11 +568,17 @@ Item {
             }
 
             Flickable {
+                id: plainLyricsFlick
                 anchors.fill: parent
                 visible: root.showPlain
                 clip: true
-                contentHeight: plainText.implicitHeight + MusicStyle.gapLarge * 2
-                boundsBehavior: Flickable.StopAtBounds
+                contentHeight: (root.translations ? plainBilingual.implicitHeight : plainText.implicitHeight) + MusicStyle.gapLarge * 2
+                boundsBehavior: MusicStyle.scrollBounce ? Flickable.DragOverBounds : Flickable.StopAtBounds
+                TouchpadScrollHandler {
+                    flickable: plainLyricsFlick
+                    forceEnabled: true
+                    bounce: MusicStyle.scrollBounce
+                }
                 MusicText {
                     id: plainText
                     y: MusicStyle.gapLarge
@@ -411,6 +592,45 @@ Item {
                     font.weight: MusicStyle.textLabelWeight
                     lineHeightMode: Text.FixedHeight
                     lineHeight: MusicStyle.textBodyLargeLineHeight
+                    visible: !root.translations
+                }
+                Column {
+                    id: plainBilingual
+                    y: MusicStyle.gapLarge
+                    width: parent.width
+                    visible: !!root.translations
+                    Repeater {
+                        model: root.translations ? root.shownLines : []
+                        delegate: Column {
+                            id: plainLine
+                            required property string modelData
+                            readonly property string translated: root.translations?.[modelData.trim()] ?? ""
+                            width: plainBilingual.width
+                            MusicText {
+                                width: parent.width
+                                // An empty line keeps its height: verse breaks stay.
+                                text: plainLine.modelData.length ? plainLine.modelData : " "
+                                textFormat: Text.PlainText
+                                wrapMode: Text.Wrap
+                                horizontalAlignment: Text.AlignHCenter
+                                color: MusicStyle.sc(root.scheme, "colOnSurface")
+                                font.pixelSize: MusicStyle.textBodyLargeSize
+                                font.weight: MusicStyle.textLabelWeight
+                                lineHeightMode: Text.FixedHeight
+                                lineHeight: MusicStyle.textBodyLargeLineHeight
+                            }
+                            MusicText {
+                                width: parent.width
+                                visible: plainLine.translated.length > 0
+                                text: plainLine.translated
+                                textFormat: Text.PlainText
+                                wrapMode: Text.Wrap
+                                horizontalAlignment: Text.AlignHCenter
+                                color: MusicStyle.sc(root.scheme, "colSubtext")
+                                font.pixelSize: root.translationSize
+                            }
+                        }
+                    }
                 }
             }
 
@@ -448,15 +668,26 @@ Item {
             }
         }
 
-        // Source: what is showing, and the switch to another provider (online only).
+        // Source / footer: Clean style shows the prototype hint on the left and keeps
+        // the source picker compact on the right; classic/cover keep the full pill on the left.
         RowLayout {
             Layout.fillWidth: true
             spacing: MusicStyle.gapSmall
+            MusicText {
+                visible: root.cleanStyle && root.showSynced
+                Layout.fillWidth: true
+                text: Translation.tr("Tap a line to jump to it.")
+                color: MusicStyle.colSubtext
+                font.pixelSize: MusicStyle.textCaptionSize
+                lineHeightMode: Text.FixedHeight
+                lineHeight: MusicStyle.textCaptionLineHeight
+                elide: Text.ElideRight
+            }
             MusicButton {
                 id: sourceButton
                 visible: !root.isSourceTrack
-                kind: "tonal"
-                size: MusicStyle.buttonHeightSmall
+                kind: root.cleanStyle ? "text-neutral" : "tonal"
+                size: root.cleanStyle ? MusicStyle.iconButtonTiny : MusicStyle.buttonHeightSmall
                 symbol: root.chosen.icon
                 label: MusicStore.lyricsProvider === "auto"
                     ? (root.sourceName ? Translation.tr("Auto · %1").arg(root.sourceName) : Translation.tr("Automatic"))
@@ -467,8 +698,8 @@ Item {
             MusicButton {
                 id: sourceLyricsButton
                 visible: root.isSourceTrack
-                kind: "tonal"
-                size: MusicStyle.buttonHeightSmall
+                kind: root.cleanStyle ? "text-neutral" : "tonal"
+                size: root.cleanStyle ? MusicStyle.iconButtonTiny : MusicStyle.buttonHeightSmall
                 symbol: root.sourceCustom ? "edit_note" : (root.isLocalTrack ? "folder" : "dns")
                 label: root.sourceCustom ? Translation.tr("Yours · %1").arg((root.sourceFormat || "text").toUpperCase())
                     : root.isLocalTrack ? Translation.tr("Local · .ttml / .lrc / tags")
@@ -478,10 +709,24 @@ Item {
                 onClicked: root.openCustomMenu(sourceLyricsButton)
             }
             MusicBadge {
-                visible: !root.isSourceTrack && root.showSynced && LyricsService.hasWordTiming
+                visible: !root.cleanStyle && !root.isSourceTrack && root.showSynced && LyricsService.hasWordTiming
                 text: Translation.tr("Word sync")
             }
-            Item { Layout.fillWidth: true }
+            Item { Layout.fillWidth: true; visible: !(root.cleanStyle && root.showSynced) }
+            MusicButton {
+                id: translateButton
+                visible: root.showSynced || root.showPlain
+                kind: MusicStore.lyricsTranslation ? "tonal" : "text-neutral"
+                size: root.cleanStyle ? MusicStyle.iconButtonTiny : MusicStyle.buttonHeightSmall
+                symbol: MusicLyricsTranslation.failed ? "error" : "translate"
+                busy: MusicLyricsTranslation.loading
+                // The code, not the name: the footer also holds the source pill.
+                label: MusicStore.lyricsTranslation.toUpperCase()
+                tooltip: MusicLyricsTranslation.failed ? Translation.tr("Could not translate the lyrics")
+                    : MusicStore.lyricsTranslation ? Translation.tr("Translated to %1").arg(MusicLyricsTranslation.languageName(MusicStore.lyricsTranslation))
+                    : Translation.tr("Translate lyrics")
+                onClicked: root.openTranslation(translateButton)
+            }
         }
     }
 }

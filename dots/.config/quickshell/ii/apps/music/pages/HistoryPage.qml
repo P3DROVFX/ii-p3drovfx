@@ -11,23 +11,39 @@ MusicPage {
     id: root
     pager: query
     readonly property var tracks: MusicSources.online ? query.items : SH.normalizeTracks(MusicSources.history, MusicSources.current)
+    readonly property var playableTracks: root.tracks.filter(t => MusicSources.isTrackPlayable(t))
+    function playableIndexFor(trackIndex) {
+        if (trackIndex < 0 || trackIndex >= root.tracks.length) return -1;
+        if (!MusicSources.isTrackPlayable(root.tracks[trackIndex])) return -1;
+        let rel = 0;
+        for (let i = 0; i < trackIndex; i++) {
+            if (MusicSources.isTrackPlayable(root.tracks[i])) rel++;
+        }
+        return rel;
+    }
     MusicQuery {
         id: query
         params: MusicSources.online && MusicStore.signedIn ? { op: "page", section: "history" } : null
         useCache: false
+    }
+    function playContinuation() {
+        return MusicSources.online ? { query: query } : null;
     }
     model: (!MusicSources.online || query.ok) ? root.tracks : []
     delegate: MusicTrackRow {
         required property var modelData
         required property int index
         width: root.width
-        opacity: MusicSources.currentOffline ? 0.38 : 1
         item: modelData
         itemIndex: index
         count: root.tracks.length
         showAlbum: true
         badge: index > 0 && root.tracks[index - 1]?.videoId === modelData.videoId ? Translation.tr("Repeated") : ""
-        onActivated: MusicPlayer.playCollection(root.tracks, index, Translation.tr("History"))
+        onActivated: {
+            const playIdx = root.playableIndexFor(index);
+            if (playIdx < 0) return;
+            MusicPlayer.playCollection(root.playableTracks, playIdx, Translation.tr("History"), "history", "", root.playContinuation());
+        }
     }
 
     header: Column {
@@ -51,19 +67,21 @@ MusicPage {
             side: MusicSources.online && MusicStore.caps.historySync ? syncCard : null
             MusicButton {
                 visible: root.tracks.length > 0
+                isEnabled: root.playableTracks.length > 0
                 kind: "tonal"
                 size: MusicStyle.heroActionSize
                 symbol: "replay"
                 label: Translation.tr("Play again")
-                onClicked: MusicPlayer.playCollection(root.tracks, 0, Translation.tr("History"))
+                onClicked: MusicPlayer.playCollection(root.playableTracks, 0, Translation.tr("History"), "history", "", root.playContinuation())
             }
             MusicIconButton {
                 visible: root.tracks.length > 1 && MusicStore.caps.shuffle
+                isEnabled: root.playableTracks.length > 1
                 kind: "tonal"
                 size: MusicStyle.heroActionSize
                 symbol: "shuffle"
                 label: Translation.tr("Shuffle")
-                onClicked: MusicPlayer.playShuffled(root.tracks, Translation.tr("History"))
+                onClicked: MusicPlayer.playShuffled(root.playableTracks, Translation.tr("History"), "history", "", root.playContinuation())
             }
         }
         Component {

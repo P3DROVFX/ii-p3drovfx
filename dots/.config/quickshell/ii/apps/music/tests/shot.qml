@@ -83,6 +83,8 @@ ShellRoot {
                     MusicPlayer.error = { kind: kind, message: detail || kind };
                     MusicPlayer.state = "error";
                 }
+                // MUSIC_LYRICS_TR=code translates the lyrics (needs network).
+                if (Quickshell.env("MUSIC_LYRICS_TR")) MusicStore.lyricsTranslation = Quickshell.env("MUSIC_LYRICS_TR");
                 MusicStore.nowPlayingTab = np === "none" ? "" : np;
                 MusicStore.nowPlayingOpen = true;
             }

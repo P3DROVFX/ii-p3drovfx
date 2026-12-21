@@ -183,6 +183,15 @@ MusicPage {
                     selected: MusicStore.npStyle === "cover"
                     onClicked: MusicStore.npStyle = "cover"
                 }
+                MusicStyleOption {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    styleId: "np-clean"
+                    name: Translation.tr("Clean")
+                    description: Translation.tr("Centered cover with progress ring and clean controls")
+                    selected: MusicStore.npStyle === "clean"
+                    onClicked: MusicStore.npStyle = "clean"
+                }
             }
         }
         Item {
@@ -233,7 +242,7 @@ MusicPage {
                         Layout.fillWidth: true
                         symbol: "autoplay"
                         title: Translation.tr("Autoplay")
-                        description: Translation.tr("When the queue ends, continues with similar songs. Only for this session and starts off. The same control is in the Queue.")
+                        description: Translation.tr("When the queue ends, continues with similar songs. The same control is in the Queue.")
                         checked: MusicPlayer.autoplay
                         onToggled: value => MusicPlayer.setAutoplay(value)
                     }

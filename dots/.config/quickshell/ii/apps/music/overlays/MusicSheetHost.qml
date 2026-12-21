@@ -16,7 +16,20 @@ Item {
         stack = stack.concat([{ kind: kind, args: args || ({}) }]);
     }
     function pop() {
+        if (!stack.length) return;
+        const it = sheet.item;
+        if (it && "busy" in it && it.busy) return;
         stack = stack.slice(0, -1);
+    }
+    function requestClose() {
+        if (!stack.length) return;
+        const it = sheet.item;
+        if (it && "busy" in it && it.busy) return;
+        if (it && typeof it.closeRequested === "function") {
+            it.closeRequested();
+            return;
+        }
+        pop();
     }
     function closeAll() {
         stack = [];
@@ -32,7 +45,7 @@ Item {
         color: MusicStyle.colScrim
         MouseArea {
             anchors.fill: parent
-            onClicked: root.pop()
+            onClicked: root.requestClose()
         }
     }
     Loader {
@@ -46,9 +59,12 @@ Item {
         focus: true
         // Recreated per stack entry so each sheet starts clean.
         sourceComponent: root.current ? sheets[root.current.kind] ?? null : null
-        readonly property var sheets: ({ playlistEdit: editSheet, addToPlaylist: addSheet, addSongs: songsSheet })
-        Keys.onEscapePressed: root.pop()
-        onLoaded: item.forceActiveFocus()
+        readonly property var sheets: ({ playlistEdit: editSheet, addToPlaylist: addSheet, addSongs: songsSheet, saveQueue: saveQueueSheet })
+        Keys.onEscapePressed: event => {
+            event.accepted = true;
+            root.requestClose();
+        }
+        onLoaded: if (item) item.forceActiveFocus()
     }
     Component {
         id: editSheet
@@ -68,6 +84,13 @@ Item {
     Component {
         id: songsSheet
         AddSongsSheet {
+            args: root.current.args
+            onDone: root.pop()
+        }
+    }
+    Component {
+        id: saveQueueSheet
+        SaveQueueSheet {
             args: root.current.args
             onDone: root.pop()
         }

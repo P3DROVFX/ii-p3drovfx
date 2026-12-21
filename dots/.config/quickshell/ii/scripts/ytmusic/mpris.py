@@ -15,6 +15,7 @@ ROOT = "org.mpris.MediaPlayer2"
 PLAYER = ROOT + ".Player"
 PROPS = dbus.PROPERTIES_IFACE
 PATH = "/org/mpris/MediaPlayer2"
+LOOP_STATUSES = ("None", "Track", "Playlist")
 
 
 def emit(op, value=None):
@@ -32,7 +33,8 @@ class Player(service.Object):
         self.props = dict(PlaybackStatus="Stopped", CanControl=True, CanPlay=False,
                           CanPause=False, CanGoNext=False, CanGoPrevious=False,
                           CanSeek=False, Rate=1.0, MinimumRate=1.0, MaximumRate=1.0,
-                          Volume=1.0, Metadata=dbus.Dictionary({}, signature="sv"))
+                          Volume=1.0, LoopStatus="None", Shuffle=False,
+                          Metadata=dbus.Dictionary({}, signature="sv"))
         self.start = self.offset = 0
         self.external = ExitStack()
         self.daemon = self.mirror = None
@@ -60,10 +62,17 @@ class Player(service.Object):
         pos = round(data["position"] * 1000)
         jumped = active and meta == self.props["Metadata"] and abs(self.position() - pos) > 1500000
         self.start, self.offset = time.monotonic(), pos
+        loop_status = data.get("loopStatus", "None")
+        if loop_status not in LOOP_STATUSES:
+            loop_status = "None"
+        shuffle = bool(data.get("shuffle", False))
         values = dict(PlaybackStatus=data["state"].capitalize() if active else "Stopped",
                       CanPlay=active, CanPause=active, CanSeek=active and data["duration"] > 0,
                       CanGoNext=data["next"], CanGoPrevious=data["previous"],
-                      Volume=float(data["volume"]), Metadata=meta)
+                      Volume=float(data["volume"]),
+                      LoopStatus=loop_status if active else "None",
+                      Shuffle=shuffle if active else False,
+                      Metadata=meta)
         changed = {k: v for k, v in values.items() if self.props[k] != v}
         self.props.update(changed)
         if changed:
@@ -140,6 +149,14 @@ class Player(service.Object):
     def Set(self, interface, key, value):
         if interface == PLAYER and key == "Volume" and isinstance(value, dbus.Double):
             emit("volume", min(1.0, max(0.0, float(value))))
+        elif interface == PLAYER and key == "LoopStatus":
+            if not isinstance(value, (dbus.String, str)) or str(value) not in LOOP_STATUSES:
+                raise dbus.exceptions.DBusException("Invalid LoopStatus", name="org.freedesktop.DBus.Error.InvalidArgs")
+            emit("loop", str(value))
+        elif interface == PLAYER and key == "Shuffle":
+            if not isinstance(value, (dbus.Boolean, bool)):
+                raise dbus.exceptions.DBusException("Invalid Shuffle", name="org.freedesktop.DBus.Error.InvalidArgs")
+            emit("shuffle", bool(value))
         else:
             raise dbus.exceptions.DBusException("Read only", name="org.freedesktop.DBus.Error.PropertyReadOnly")
 

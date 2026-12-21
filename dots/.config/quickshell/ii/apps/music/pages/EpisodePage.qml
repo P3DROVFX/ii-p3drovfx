@@ -77,7 +77,11 @@ MusicPage {
                         RowLayout {
                             MusicText {
                                 Layout.fillWidth: true
-                                text: Translation.tr("You stopped at %1").arg(MusicStyle.formatTime(MusicPlayer.positionMs))
+                                text: MusicPlayer.isPlaying
+                                    ? Translation.tr("Playing · %1").arg(MusicStyle.formatTime(MusicPlayer.positionMs))
+                                    : MusicPlayer.isLoading
+                                        ? Translation.tr("Loading…")
+                                        : Translation.tr("You stopped at %1").arg(MusicStyle.formatTime(MusicPlayer.positionMs))
                                 color: MusicStyle.colOnSecondaryContainer
                                 font.pixelSize: MusicStyle.textLabelSize
                                 font.weight: MusicStyle.textLabelWeight

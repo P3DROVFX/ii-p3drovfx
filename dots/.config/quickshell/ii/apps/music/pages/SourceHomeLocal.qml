@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import qs.modules.common.widgets
 import qs.services
 import qs.music
 import "SourceHelpers.js" as SH
@@ -13,12 +14,32 @@ ListView {
     objectName: "musicSourceHomeLocal"
     readonly property bool narrow: width < MusicStyle.narrowBreakpoint - MusicStyle.railCompactWidth
     readonly property bool noFolders: (MusicSources.folders || []).length === 0
-    readonly property var rawTracks: SH.normalizeTracks(MusicSources.tracks, "local")
-    readonly property var filteredTracks: SH.filterTracksByChip(rawTracks, selectedFilter)
-    readonly property var albums: SH.albumsFromTracks(filteredTracks, "local")
-    readonly property var artists: SH.artistsFromTracks(filteredTracks, "local")
-    readonly property var genres: SH.genresFromTracks(rawTracks)
-    readonly property var historyTracks: SH.normalizeTracks(MusicSources.history, "local")
+    readonly property var rawTracks: {
+        void MusicCatalogIndex.catalogVersion;
+        return MusicCatalogIndex.tracks();
+    }
+    readonly property var filteredTracks: {
+        if (selectedFilter === "all") return rawTracks;
+        if (selectedFilter === "played") void MusicCatalogIndex.playCountVersion;
+        return SH.filterTracksByChip(rawTracks, selectedFilter);
+    }
+    readonly property var albums: {
+        void MusicCatalogIndex.catalogVersion;
+        return selectedFilter === "all" ? MusicCatalogIndex.albums() : SH.albumsFromTracks(filteredTracks, "local");
+    }
+    readonly property var artists: {
+        void MusicCatalogIndex.catalogVersion;
+        return selectedFilter === "all" ? MusicCatalogIndex.artists() : SH.artistsFromTracks(filteredTracks, "local");
+    }
+    readonly property var genres: {
+        void MusicCatalogIndex.catalogVersion;
+        return MusicCatalogIndex.genres();
+    }
+    readonly property var historyTracks: {
+        void MusicCatalogIndex.catalogVersion;
+        void MusicCatalogIndex.historyVersion;
+        return MusicCatalogIndex.history();
+    }
     readonly property var rootFolders: SH.directSubfolders(rawTracks, MusicSources.folders, "")
     property string selectedFilter: "all"
 
@@ -47,12 +68,18 @@ ListView {
 
     model: sectionsModel
     clip: true
-    boundsBehavior: Flickable.StopAtBounds
+    boundsBehavior: MusicStyle.scrollBounce ? Flickable.DragOverBounds : Flickable.StopAtBounds
     spacing: MusicStyle.sectionTop
     bottomMargin: MusicStore.homeStyle === "dock" ? MusicStore.dockReserve
         : MusicPlayer.hasTrack ? MusicStyle.contentBottomRail : MusicStyle.contentBottomNoPlayer
     cacheBuffer: height / 2
     ScrollBar.vertical: ScrollBar {}
+    TouchpadScrollHandler {
+        id: scrollHandler
+        flickable: root
+        forceEnabled: true
+        bounce: MusicStyle.scrollBounce
+    }
 
     Component.onCompleted: {
         MusicNav.captureViewFn = () => ({ scrollY: root.contentY - root.originY });
@@ -63,7 +90,10 @@ ListView {
         if (count > 0 && restoreY > 0) {
             const y = restoreY;
             restoreY = 0;
-            Qt.callLater(() => root.contentY = root.originY + y);
+            Qt.callLater(() => {
+                scrollHandler.stop();
+                root.contentY = root.originY + y;
+            });
         }
     }
 

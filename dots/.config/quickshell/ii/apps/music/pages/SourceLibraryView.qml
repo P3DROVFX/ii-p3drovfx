@@ -11,10 +11,23 @@ import "SourceHelpers.js" as SH
 MusicPage {
     id: root
     readonly property string srcId: MusicSources.current
-    readonly property var allTracks: SH.normalizeTracks(MusicSources.tracks, srcId)
-    readonly property var allAlbums: SH.albumsFromTracks(allTracks, srcId)
-    readonly property var allArtists: SH.artistsFromTracks(allTracks, srcId)
-    readonly property var allPlaylists: SH.playlistsFromSource(MusicSources.playlists, MusicSources.tracksById)
+    readonly property var allTracks: {
+        void MusicCatalogIndex.catalogVersion;
+        return MusicCatalogIndex.tracks();
+    }
+    readonly property var allAlbums: {
+        void MusicCatalogIndex.catalogVersion;
+        return tab === "albums" ? MusicCatalogIndex.albums() : [];
+    }
+    readonly property var allArtists: {
+        void MusicCatalogIndex.catalogVersion;
+        return tab === "artists" ? MusicCatalogIndex.artists() : [];
+    }
+    readonly property var allPlaylists: {
+        void MusicCatalogIndex.catalogVersion;
+        void MusicCatalogIndex.playlistsVersion;
+        return tab === "playlists" ? MusicCatalogIndex.playlists() : [];
+    }
     readonly property bool foldersSupported: MusicSources.local || SH.hasFolders(allTracks)
 
     readonly property var validTabs: {
@@ -35,7 +48,10 @@ MusicPage {
     viewExtras: ({ tab: tab, folder: currentFolder, folderViewMode: folderViewMode })
 
     readonly property var sourceFolders: MusicSources.local ? (MusicSources.folders || []) : []
-    readonly property var rootPaths: SH.rootFolderPaths(sourceFolders, allTracks)
+    readonly property var rootPaths: {
+        void MusicCatalogIndex.catalogVersion;
+        return MusicCatalogIndex.rootFolders(sourceFolders);
+    }
     readonly property var subfolders: SH.directSubfolders(allTracks, sourceFolders, currentFolder)
     readonly property var folderTracks: SH.tracksInFolder(allTracks, currentFolder, false)
     readonly property var folderRecursiveTracks: SH.tracksInFolder(allTracks, currentFolder, true)
@@ -43,6 +59,7 @@ MusicPage {
     readonly property string parentPath: SH.parentFolder(rootPaths, currentFolder)
 
     readonly property bool localNoFolders: MusicSources.local && (MusicSources.folders || []).length === 0
+    readonly property bool canRemoteMutate: MusicSources.canRemoteMutate(root.srcId)
     readonly property bool listTab: tab === "songs" || (tab === "folders" && folderViewMode === "list")
     readonly property bool foldersTab: tab === "folders"
     readonly property bool playlistsTab: tab === "playlists"
@@ -107,7 +124,24 @@ MusicPage {
         return "file://" + (encoded.startsWith("/") ? encoded : "/" + encoded);
     }
 
+    readonly property var playableFolderTracks: root.folderRecursiveTracks.filter(t => MusicSources.isTrackPlayable(t))
+
+    function playableTracksOf(list) {
+        return (list || []).filter(t => MusicSources.isTrackPlayable(t));
+    }
+
+    function playableIndexFor(list, trackIndex) {
+        if (!list || trackIndex < 0 || trackIndex >= list.length) return -1;
+        if (!MusicSources.isTrackPlayable(list[trackIndex])) return -1;
+        let rel = 0;
+        for (let i = 0; i < trackIndex; i++) {
+            if (MusicSources.isTrackPlayable(list[i])) rel++;
+        }
+        return rel;
+    }
+
     function createPlaylist() {
+        if (!root.canRemoteMutate) return;
         const title = root.newPlaylistTitle.trim();
         if (!title) return;
         root.creatingPlaylist = false;
@@ -160,7 +194,6 @@ MusicPage {
         required property var modelData
         required property int index
         width: root.width
-        opacity: MusicSources.currentOffline ? 0.38 : 1
         sourceComponent: root.listTab ? trackRow : cardRow
         Component {
             id: trackRow
@@ -171,11 +204,22 @@ MusicPage {
                 numbered: root.foldersTab
                 showCover: true
                 showAlbum: true
+                badge: cell.modelData?.localCopy ? Translation.tr("Local") : ""
                 metaText: root.foldersTab ? String(cell.modelData?.format || "") : ""
                 titleBadge: root.foldersTab ? root.trackWarningBadge(cell.modelData) : ""
                 onActivated: {
+                    const playIdx = root.playableIndexFor(root.activeItems, cell.index);
+                    if (playIdx < 0) {
+                        MusicStore.toast(
+                            cell.modelData?.available === false
+                                ? Translation.tr("This song is not available")
+                                : Translation.tr("Unavailable while offline"),
+                            "cloud_off", "info", "", null
+                        );
+                        return;
+                    }
                     const srcName = root.foldersTab && root.currentFolder ? SH.basename(root.currentFolder) : MusicSources.name;
-                    MusicPlayer.playCollection(root.activeItems, cell.index, srcName);
+                    MusicPlayer.playCollection(root.playableTracksOf(root.activeItems), playIdx, srcName);
                 }
             }
         }
@@ -202,7 +246,6 @@ MusicPage {
 
         MusicHero {
             width: parent.width
-            opacity: MusicSources.currentOffline ? 0.38 : 1
             spec: MusicStyle.heroSpec.library
             caption: MusicSources.local ? Translation.tr("Local library") : MusicSources.name
             title: Translation.tr("Library")
@@ -234,8 +277,10 @@ MusicPage {
             MusicButton {
                 kind: "filled"
                 symbol: "add"
+                isEnabled: root.canRemoteMutate
                 label: Translation.tr("New playlist")
                 onClicked: {
+                    if (!root.canRemoteMutate) return;
                     root.creatingPlaylist = !root.creatingPlaylist;
                     if (root.creatingPlaylist) newPlField.forceActiveFocus();
                 }
@@ -252,7 +297,7 @@ MusicPage {
         // Inline create playlist bar
         Rectangle {
             width: parent.width
-            visible: root.creatingPlaylist
+            visible: root.creatingPlaylist && root.canRemoteMutate
             radius: MusicStyle.bannerRadius
             color: MusicStyle.colLayer1
             implicitHeight: createRow.implicitHeight + MusicStyle.gap * 2
@@ -273,6 +318,7 @@ MusicPage {
                 }
                 MusicButton {
                     kind: "filled"
+                    isEnabled: root.canRemoteMutate && root.newPlaylistTitle.trim().length > 0
                     label: Translation.tr("Create")
                     onClicked: root.createPlaylist()
                 }
@@ -290,7 +336,6 @@ MusicPage {
         MusicChipRow {
             width: parent.width
             visible: !root.localNoFolders
-            opacity: MusicSources.currentOffline ? 0.38 : 1
             items: root.validTabs.map(id => ({ id: id, label: root.tabLabel(id) }))
             selectedId: root.tab
             onSelected: id => {
@@ -303,7 +348,6 @@ MusicPage {
         Column {
             width: parent.width
             visible: root.foldersTab && !root.localNoFolders
-            opacity: MusicSources.currentOffline ? 0.38 : 1
             spacing: MusicStyle.gap
             topPadding: MusicStyle.gapSmall
 
@@ -350,17 +394,25 @@ MusicPage {
                     kind: "filled"
                     symbol: "play_arrow"
                     fillIcon: true
+                    isEnabled: root.playableFolderTracks.length > 0
                     size: MusicStyle.buttonHeightSmall
                     label: Translation.tr("Play folder")
-                    onClicked: MusicPlayer.playCollection(root.folderRecursiveTracks, 0, root.currentFolder ? SH.basename(root.currentFolder) : MusicSources.name)
+                    onClicked: {
+                        if (root.playableFolderTracks.length === 0) return;
+                        MusicPlayer.playCollection(root.playableFolderTracks, 0, root.currentFolder ? SH.basename(root.currentFolder) : MusicSources.name);
+                    }
                 }
                 MusicIconButton {
                     visible: root.folderRecursiveTracks.length > 1
                     symbol: "shuffle"
                     label: Translation.tr("Shuffle")
                     kind: "tonal"
+                    isEnabled: root.playableFolderTracks.length > 1
                     size: MusicStyle.buttonHeightSmall
-                    onClicked: MusicPlayer.playShuffled(root.folderRecursiveTracks, root.currentFolder ? SH.basename(root.currentFolder) : MusicSources.name)
+                    onClicked: {
+                        if (root.playableFolderTracks.length <= 1) return;
+                        MusicPlayer.playShuffled(root.playableFolderTracks, root.currentFolder ? SH.basename(root.currentFolder) : MusicSources.name);
+                    }
                 }
                 MusicIconButton {
                     symbol: "view_list"
@@ -510,6 +562,7 @@ MusicPage {
             width: parent.width
             visible: !root.localNoFolders && !MusicSources.loading && root.activeItems.length === 0
                 && !(root.foldersTab && root.subfolders.length > 0)
+                && !(MusicSources.isServer && MusicSources.currentOffline && !MusicSources.hasCatalogCache)
             kind: "empty"
             symbol: root.foldersTab ? "folder_open" : "music_note"
             title: root.foldersTab ? Translation.tr("No audio files in this folder")
@@ -517,8 +570,9 @@ MusicPage {
                 : root.tab === "albums" ? Translation.tr("No albums found")
                 : root.tab === "artists" ? Translation.tr("No artists found")
                 : Translation.tr("No songs yet")
-            actionLabel: root.tab === "playlists" ? Translation.tr("New playlist") : ""
+            actionLabel: root.tab === "playlists" && root.canRemoteMutate ? Translation.tr("New playlist") : ""
             onAction: {
+                if (!root.canRemoteMutate) return;
                 root.creatingPlaylist = true;
                 newPlField.forceActiveFocus();
             }

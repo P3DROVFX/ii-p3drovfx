@@ -55,7 +55,9 @@ Rectangle {
     readonly property string pageSubtitle: {
         // Now playing has no header of its own: the window header says where it plays from.
         if (MusicStore.nowPlayingOpen) {
-            const from = MusicPlayer.current?.source || "";
+            if (MusicNav.playingFromOtherSource && MusicNav.playingSourceLabel)
+                return Translation.tr("Open in %1").arg(MusicNav.playingSourceLabel);
+            const from = MusicPlayer.current?.source || MusicNav.playingSourceLabel || "";
             return from ? Translation.tr("Now playing · %1").arg(from) : Translation.tr("Now playing");
         }
         switch (MusicNav.currentPage) {
@@ -103,20 +105,14 @@ Rectangle {
 
     readonly property var sourceTarget: {
         if (!MusicStore.nowPlayingOpen) return null;
-        const cur = MusicPlayer.current;
-        if (!cur) return null;
-        const page = String(cur.sourcePage || "").trim();
-        const id = String(cur.sourceId || "").trim();
-        const label = String(cur.source || "").trim();
-        if (!id || !label) return null;
-        if (page !== "album" && page !== "playlist" && page !== "artist") return null;
-        return { page: page, id: id, title: label };
+        return MusicNav.sourceTargetOf(MusicPlayer.current);
     }
+    readonly property bool canOpenSource: MusicStore.nowPlayingOpen
+        && (MusicNav.playingFromOtherSource || root.sourceTarget !== null)
 
     function openSource(): void {
-        const target = root.sourceTarget;
-        if (!target) return;
-        MusicNav.openEntity(target.page, target.title, target.id);
+        if (!root.canOpenSource) return;
+        MusicNav.openPlayingSource();
     }
 
     function focusSearch(): void {
@@ -223,7 +219,7 @@ Rectangle {
             suggestions: suggestionsPopup
             Layout.fillWidth: true
             subtitle: root.pageSubtitle
-            subtitleClickable: root.sourceTarget !== null
+            subtitleClickable: root.canOpenSource
             railCollapsed: root.railIsCompact
             showRailToggle: !root.dockStyle
             dockHeader: root.dockStyle && root.onHome
@@ -240,7 +236,7 @@ Rectangle {
             suggestions: suggestionsPopup
             Layout.fillWidth: true
             subtitle: root.pageSubtitle
-            subtitleClickable: root.sourceTarget !== null
+            subtitleClickable: root.canOpenSource
             railCollapsed: root.railIsCompact
             showRailToggle: !root.dockStyle
             onToggleRail: MusicStore.railCollapsed = !MusicStore.railCollapsed
@@ -611,6 +607,20 @@ Rectangle {
         width: Math.min(MusicStyle.toastWidth, root.width - MusicStyle.dockSideMargin)
         z: 20
     }
+
+    Connections {
+        target: MusicNav
+        function onRestoreSearchRequested(text) {
+            const val = String(text || "");
+            if (wideBar.searchField.text !== val) wideBar.searchField.text = val;
+            if (narrowBar.searchField.text !== val) narrowBar.searchField.text = val;
+            suggestionsPopup.dismissed = true;
+        }
+    }
+
+    property var searchCaptureFn: () => String((root.isNarrow ? narrowBar : wideBar).searchField.text || "")
+    Component.onCompleted: MusicNav.captureSearchFn = root.searchCaptureFn
+    Component.onDestruction: if (MusicNav.captureSearchFn === root.searchCaptureFn) MusicNav.captureSearchFn = null
 
     MusicSuggestions {
         id: suggestionsPopup

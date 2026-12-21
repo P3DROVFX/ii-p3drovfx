@@ -36,6 +36,7 @@ ListView {
     }
 
     function selectFilter(key) {
+        scrollHandler.stop();
         positionViewAtBeginning();
         if (home) MusicStore.reload(key);
         else MusicStore.loadPage(key);
@@ -43,12 +44,18 @@ ListView {
 
     model: page === "queue" ? MusicPlayer.queue.count : entries
     clip: true
-    boundsBehavior: Flickable.StopAtBounds
+    boundsBehavior: MusicStyle.scrollBounce ? Flickable.DragOverBounds : Flickable.StopAtBounds
     spacing: shelves ? MusicStyle.gapLarge : MusicStyle.rowGap
     bottomMargin: MusicStore.homeStyle === "dock" ? MusicStore.dockReserve : MusicPlayer.hasTrack ? MusicStyle.contentBottomRail : MusicStyle.contentBottomNoPlayer
     reuseItems: true
     cacheBuffer: height / 2
     ScrollBar.vertical: ScrollBar {}
+    TouchpadScrollHandler {
+        id: scrollHandler
+        flickable: root
+        forceEnabled: true
+        bounce: MusicStyle.scrollBounce
+    }
     property real restoreY: 0
     function claimCapture() {
         MusicNav.captureViewFn = () => ({ scrollY: root.contentY - root.originY, filter: MusicStore.pageFilter });
@@ -63,6 +70,7 @@ ListView {
     function restoreScroll() {
         if (status === "loading") return;
         Qt.callLater(() => {
+            scrollHandler.stop();
             if (restoreY > 0) contentY = originY + restoreY;
             else positionViewAtBeginning();
             restoreY = 0;
@@ -126,14 +134,45 @@ ListView {
         MusicChip {
             visible: root.page === "preferences"
             label: Translation.tr("Autoplay")
-            selected: MusicPlayer.autoplay
-            onClicked: MusicPlayer.setAutoplay(!MusicPlayer.autoplay)
+            isEnabled: MusicPlayer.autoplayAvailable
+            selected: MusicPlayer.autoplayAvailable && MusicPlayer.autoplay
+            onClicked: if (MusicPlayer.autoplayAvailable) MusicPlayer.setAutoplay(!MusicPlayer.autoplay)
         }
-        MusicButton {
-            visible: root.page === "queue" && MusicPlayer.hasTrack
-            symbol: "stop"
-            label: Translation.tr("Stop")
-            onClicked: MusicPlayer.clear()
+        Flow {
+            width: parent.width
+            visible: root.page === "queue"
+            spacing: MusicStyle.gapSmall
+            MusicButton {
+                visible: MusicPlayer.hasTrack
+                symbol: "stop"
+                label: Translation.tr("Stop")
+                onClicked: MusicPlayer.clear()
+            }
+            MusicChip {
+                readonly property bool on: !!MusicPlayer.shuffled
+                symbol: "shuffle"
+                label: on ? Translation.tr("Shuffle on") : Translation.tr("Shuffle")
+                selected: on
+                isEnabled: MusicPlayer.queue.count > 1
+                onClicked: MusicPlayer.toggleShuffle()
+            }
+            MusicChip {
+                readonly property string mode: MusicPlayer.repeatMode || "off"
+                symbol: mode === "one" ? "repeat_one" : "repeat"
+                label: mode === "one" ? Translation.tr("Repeat one")
+                    : mode === "all" ? Translation.tr("Repeat all")
+                    : Translation.tr("Repeat")
+                selected: mode !== "off"
+                onClicked: MusicPlayer.cycleRepeat()
+            }
+            MusicButton {
+                kind: "tonal"
+                symbol: "playlist_add"
+                label: Translation.tr("Save queue")
+                tooltip: Translation.tr("Save queue as playlist")
+                isEnabled: MusicPlayer.queue.count > 0
+                onClicked: MusicStore.openSheet("saveQueue", {})
+            }
         }
         MusicButton {
             visible: !root.shelves && root.page !== "queue" && !!root.entries[0]?.videoId

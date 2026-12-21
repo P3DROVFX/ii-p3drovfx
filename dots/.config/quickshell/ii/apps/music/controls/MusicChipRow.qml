@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import qs.modules.common.widgets
 import qs.services
 import qs.music
 
@@ -25,7 +26,7 @@ Item {
         contentWidth: row.implicitWidth
         contentHeight: height
         clip: true
-        boundsBehavior: Flickable.StopAtBounds
+        boundsBehavior: MusicStyle.scrollBounce ? Flickable.DragOverBounds : Flickable.StopAtBounds
         flickableDirection: Flickable.HorizontalFlick
 
         Row {
@@ -56,19 +57,11 @@ Item {
             }
         }
 
-        WheelHandler {
-            orientation: Qt.Vertical
-            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-            onWheel: event => {
-                const maxX = Math.max(0, flick.contentWidth - flick.width);
-                if (maxX <= 0) {
-                    event.accepted = false;
-                    return;
-                }
-                const delta = event.angleDelta.y !== 0 ? -event.angleDelta.y : -event.angleDelta.x;
-                flick.contentX = Math.max(0, Math.min(maxX, flick.contentX + delta));
-                event.accepted = true;
-            }
+        TouchpadScrollHandler {
+            flickable: flick
+            orientation: Qt.Horizontal
+            forceEnabled: true
+            bounce: MusicStyle.scrollBounce
         }
     }
 }

@@ -83,8 +83,23 @@ SOURCE_ID_RE = re.compile(r"^(?:local:[A-Za-z0-9_-]{8,64}|jf-[A-Za-z0-9_-]+:[A-Z
 SAFE_SERVER_ID_RE = re.compile(r"^jf-[A-Za-z0-9_-]{4,40}$")
 SAFE_ITEM_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 JELLYFIN_TRACK_FIELDS = "Genres,DateCreated,MediaSources,Path"
+JELLYFIN_PLAYLIST_FIELDS = "DateCreated"
 JELLYFIN_PAGE_SIZE = 500
 JELLYFIN_MAX_PAGES = 2000
+JELLYFIN_PLAYLIST_TTL_SECONDS = 30.0
+PLAYLIST_CREATE_MAX_ITEMS = 2000
+
+_STABLE_OFFLINE_REASONS = frozenset({
+    "auth_failed",
+    "network_error",
+    "timeout",
+    "server_offline",
+    "server_error",
+    "not_found",
+    "invalid_url",
+    "no_credentials",
+    "unknown",
+})
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -100,9 +115,19 @@ _output_lock = threading.Lock()
 
 
 class SourceError(Exception):
-    def __init__(self, code: str):
+    def __init__(self, code: str, reason: str = ""):
         super().__init__(code)
         self.code = code
+        self.reason = reason
+
+
+def _offline_reason(exc: SourceError) -> str:
+    candidate = (exc.reason or exc.code or "").strip()
+    if candidate in _STABLE_OFFLINE_REASONS:
+        return candidate
+    if exc.code == "server_offline":
+        return "network_error"
+    return "unknown"
 
 
 def emit(**message: Any) -> None:
@@ -219,6 +244,130 @@ def _parse_year(raw: Any) -> int:
         return 0
     year = int(match.group(1))
     return year if 1000 <= year <= 2100 else 0
+
+
+def _parse_index_number(raw: Any) -> int:
+    if raw is None or isinstance(raw, bool):
+        return 0
+    if isinstance(raw, (int, float)):
+        val = int(raw)
+        return val if val > 0 else 0
+    text = str(raw).strip()
+    if not text:
+        return 0
+    head = text.split("/", 1)[0].strip()
+    match = re.match(r"^(\d+)", head)
+    if not match:
+        return 0
+    val = int(match.group(1))
+    return val if val > 0 else 0
+
+
+def _local_album_id(album: str, album_artist: str, release_id: str, folder: str) -> str:
+    clean_album = (album or "").strip()
+    if not clean_album:
+        return ""
+    clean_rid = (release_id or "").strip()
+    clean_aa = (album_artist or "").strip()
+    if clean_rid:
+        key = f"rid:{clean_rid.lower()}"
+    elif clean_aa:
+        key = f"aa:{clean_aa.lower()}\0{clean_album.lower()}"
+    else:
+        norm_folder = re.sub(r"[/\\](?:disc|disk|cd)\s*\d+$", "", str(folder or ""), flags=re.IGNORECASE)
+        key = f"dir:{norm_folder}\0{clean_album.lower()}"
+    digest = hashlib.sha1(key.encode("utf-8", "surrogateescape")).hexdigest()[:16]
+    return f"local:album:{digest}"
+
+
+def _extract_playlist_permissions(pl: dict[str, Any]) -> dict[str, bool]:
+    perms: dict[str, bool] = {}
+    can_edit = pl.get("CanEdit")
+    can_delete = pl.get("CanDelete")
+    is_locked = pl.get("IsLocked")
+    if isinstance(can_edit, bool):
+        perms["editable"] = can_edit
+    if isinstance(can_delete, bool):
+        perms["canDelete"] = can_delete
+    if isinstance(is_locked, bool):
+        perms["readOnly"] = is_locked
+        if "editable" not in perms and is_locked:
+            perms["editable"] = False
+    return perms
+
+
+def _validate_playlist_video_ids(source: str, raw_ids: Any) -> list[str]:
+    if not isinstance(raw_ids, list) or len(raw_ids) > PLAYLIST_CREATE_MAX_ITEMS:
+        raise SourceError("invalid_request")
+    prefix = "local:" if source == "local" else f"{source}:"
+    validated: list[str] = []
+    for raw in raw_ids:
+        if not isinstance(raw, str):
+            raise SourceError("invalid_id")
+        vid = raw.strip()
+        if not vid or not vid.startswith(prefix):
+            raise SourceError("invalid_id")
+        raw_item = vid[len(prefix) :]
+        if not SAFE_ITEM_ID_RE.match(raw_item):
+            raise SourceError("invalid_id")
+        validated.append(vid)
+    return validated
+
+
+def _playlist_revision(pl: dict[str, Any]) -> str:
+    """Return a revision fingerprint from Jellyfin playlist metadata, or '' if unavailable."""
+    parts: list[str] = []
+    for key in ("Etag", "DateLastMediaAdded", "DateCreated"):
+        val = pl.get(key)
+        if val is not None and str(val).strip():
+            parts.append(f"{key}={str(val).strip()}")
+    for key in ("ChildCount", "RecursiveItemCount"):
+        val = pl.get(key)
+        if isinstance(val, int) and not isinstance(val, bool) and val >= 0:
+            parts.append(f"{key}={val}")
+    return "|".join(parts)
+
+
+def _refresh_playlist_dto_meta(cached_pl: dict[str, Any], pl_meta: dict[str, Any]) -> dict[str, Any]:
+    refreshed: dict[str, Any] = {
+        "id": str(cached_pl.get("id") or ""),
+        "title": str(pl_meta.get("Name") or cached_pl.get("title") or "Playlist"),
+        "videoIds": list(cached_pl.get("videoIds") or []),
+        "entryIds": list(cached_pl.get("entryIds") or []),
+    }
+    for key in ("editable", "canDelete", "readOnly"):
+        if key in cached_pl:
+            refreshed[key] = cached_pl[key]
+    refreshed.update(_extract_playlist_permissions(pl_meta))
+    return refreshed
+
+
+def _build_playlist_dto(
+    server_id: str,
+    pl_id: str,
+    title: str,
+    pl_entries: list[dict[str, Any]],
+    pl_meta: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    vids: list[str] = []
+    eids: list[str] = []
+    for it in pl_entries:
+        if not isinstance(it, dict):
+            continue
+        iid = str(it.get("Id") or "")
+        if not iid:
+            continue
+        vids.append(f"{server_id}:{iid}")
+        eids.append(str(it.get("PlaylistItemId") or ""))
+    dto: dict[str, Any] = {
+        "id": f"{server_id}:pl:{pl_id}",
+        "title": str(title or "Playlist"),
+        "videoIds": vids,
+        "entryIds": eids,
+    }
+    if isinstance(pl_meta, dict):
+        dto.update(_extract_playlist_permissions(pl_meta))
+    return dto
 
 
 def _first_tag(tags: Any, keys: tuple[str, ...]) -> str:
@@ -604,7 +753,11 @@ def _probe_ffprobe(path: Path) -> dict[str, Any]:
     return {
         "title": _ff_tag("title"),
         "artist": _ff_tag("artist", "album_artist"),
+        "albumArtist": _ff_tag("album_artist", "albumartist"),
         "album": _ff_tag("album"),
+        "releaseId": _ff_tag("musicbrainz_albumid", "musicbrainz album id"),
+        "discNumber": _parse_index_number(_ff_tag("disc", "discnumber", "tpos")),
+        "trackNumber": _parse_index_number(_ff_tag("track", "tracknumber", "trck")),
         "genre": _ff_tag("genre"),
         "year": _parse_year(_ff_tag("date", "year", "originaldate", "tdrc", "tyer")),
         "durationSeconds": duration,
@@ -617,7 +770,11 @@ def _extract_local_metadata(path: Path, cache_dir: Path, extract_embedded_cover:
     parent = path.parent
     title = stem
     artist = ""
+    album_artist = ""
     album = ""
+    release_id = ""
+    disc_number = 0
+    track_number = 0
     genre = ""
     year = 0
     duration = 0
@@ -652,7 +809,28 @@ def _extract_local_metadata(path: Path, cache_dir: Path, extract_embedded_cover:
                 src = easy_tags or tags
                 t = _first_tag(src, ("title", "TIT2", "\xa9nam"))
                 a = _first_tag(src, ("artist", "albumartist", "TPE1", "TPE2", "\xa9ART", "aART"))
+                aa = _first_tag(src, ("albumartist", "TPE2", "aART"))
+                if not aa and easy_tags and tags:
+                    aa = _first_tag(tags, ("TPE2", "aART", "ALBUMARTIST", "albumartist", "album_artist"))
                 al = _first_tag(src, ("album", "TALB", "\xa9alb"))
+                rid = _first_tag(
+                    tags,
+                    (
+                        "TXXX:MusicBrainz Album Id",
+                        "TXXX:MUSICBRAINZ_ALBUMID",
+                        "MUSICBRAINZ_ALBUMID",
+                        "musicbrainz_albumid",
+                        "----:com.apple.iTunes:MusicBrainz Album Id",
+                    ),
+                )
+                if not rid and easy_tags:
+                    rid = _first_tag(easy_tags, ("musicbrainz_albumid",))
+                disc_raw = _first_tag(src, ("discnumber", "TPOS", "disk"))
+                if not disc_raw and easy_tags and tags:
+                    disc_raw = _first_tag(tags, ("TPOS", "disk", "DISCNUMBER", "discnumber", "disc"))
+                track_raw = _first_tag(src, ("tracknumber", "TRCK", "trkn"))
+                if not track_raw and easy_tags and tags:
+                    track_raw = _first_tag(tags, ("TRCK", "trkn", "TRACKNUMBER", "tracknumber", "track"))
                 g = _first_tag(src, ("genre", "TCON", "\xa9gen"))
                 y = _first_tag(src, ("date", "year", "originaldate", "TDRC", "TYER", "TDOR", "TORY", "\xa9day"))
                 if not y and easy_tags and tags:
@@ -663,9 +841,17 @@ def _extract_local_metadata(path: Path, cache_dir: Path, extract_embedded_cover:
                 if a:
                     artist = a
                     has_artist = True
+                if aa:
+                    album_artist = aa
                 if al:
                     album = al
                     has_album = True
+                if rid:
+                    release_id = rid
+                if disc_raw:
+                    disc_number = _parse_index_number(disc_raw)
+                if track_raw:
+                    track_number = _parse_index_number(track_raw)
                 if g:
                     genre = g
                 if y:
@@ -681,9 +867,17 @@ def _extract_local_metadata(path: Path, cache_dir: Path, extract_embedded_cover:
             if not artist and fp.get("artist"):
                 artist = fp["artist"]
                 has_artist = True
+            if not album_artist and fp.get("albumArtist"):
+                album_artist = fp["albumArtist"]
             if not album and fp.get("album"):
                 album = fp["album"]
                 has_album = True
+            if not release_id and fp.get("releaseId"):
+                release_id = fp["releaseId"]
+            if disc_number == 0 and fp.get("discNumber"):
+                disc_number = _parse_index_number(fp["discNumber"])
+            if track_number == 0 and fp.get("trackNumber"):
+                track_number = _parse_index_number(fp["trackNumber"])
             if not genre and fp.get("genre"):
                 genre = fp["genre"]
             if not year and fp.get("year"):
@@ -698,10 +892,15 @@ def _extract_local_metadata(path: Path, cache_dir: Path, extract_embedded_cover:
 
     if not artist:
         artist = parent.name or "Desconhecido"
+    album_id = _local_album_id(album, album_artist, release_id, str(parent))
     return {
         "title": title,
         "artist": artist,
+        "albumArtist": album_artist,
         "album": album,
+        "albumId": album_id,
+        "discNumber": disc_number,
+        "trackNumber": track_number,
         "genre": genre,
         "year": year,
         "durationSeconds": max(0, duration),
@@ -908,8 +1107,17 @@ class JellyfinClient:
             if code == 404:
                 raise SourceError("not_found") from None
             raise SourceError("server_error") from None
-        except (urllib.error.URLError, TimeoutError, OSError):
-            raise SourceError("server_offline") from None
+        except TimeoutError:
+            raise SourceError("server_offline", reason="timeout") from None
+        except urllib.error.URLError as exc:
+            err_reason = exc.reason
+            if isinstance(err_reason, TimeoutError) or (
+                isinstance(err_reason, str) and "timed out" in err_reason.lower()
+            ):
+                raise SourceError("server_offline", reason="timeout") from None
+            raise SourceError("server_offline", reason="network_error") from None
+        except OSError:
+            raise SourceError("server_offline", reason="network_error") from None
         except ValueError:
             raise SourceError("server_error") from None
 
@@ -1076,11 +1284,18 @@ class JellyfinClient:
             fmt_badge = _format_badge(codec, bits, sr, br, codec)
         genres = item.get("Genres") or []
         user_data = item.get("UserData") or {}
+        raw_album_id = str(item.get("AlbumId") or "").strip()
+        album_id = f"{server_id}:album:{raw_album_id}" if raw_album_id else ""
+        album_artist = str(item.get("AlbumArtist") or "").strip()
         return {
             "videoId": f"{server_id}:{raw_id}",
             "title": str(item.get("Name") or filename or "Sem título"),
             "artist": artist,
+            "albumArtist": album_artist,
             "album": str(item.get("Album") or ""),
+            "albumId": album_id,
+            "discNumber": _parse_index_number(item.get("ParentIndexNumber")),
+            "trackNumber": _parse_index_number(item.get("IndexNumber")),
             "durationSeconds": max(0, duration),
             "thumbnail": thumb,
             "folder": folder,
@@ -1092,6 +1307,29 @@ class JellyfinClient:
             "liked": bool(user_data.get("IsFavorite")),
         }
 
+    def playlist_dto(
+        self,
+        server_id: str,
+        base_url: str,
+        user_id: str,
+        token: str,
+        playlist_id: str,
+        pl_meta: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        raw_pl = playlist_id.removeprefix(f"{server_id}:pl:").removeprefix(f"{server_id}:")
+        if not raw_pl:
+            raise SourceError("invalid_request")
+        pl_entries = self._paged_items(
+            base_url,
+            f"/Playlists/{urllib.parse.quote(raw_pl)}/Items",
+            {"UserId": user_id},
+            token=token,
+            page_size=500,
+            timeout=10.0,
+        )
+        title = str((pl_meta or {}).get("Name") or (pl_meta or {}).get("title") or "Playlist")
+        return _build_playlist_dto(server_id, raw_pl, title, pl_entries, pl_meta)
+
     def catalog(
         self,
         server_id: str,
@@ -1099,8 +1337,15 @@ class JellyfinClient:
         user_id: str,
         token: str,
         enabled_libs: list[str] | None = None,
+        previous_playlists: list[dict[str, Any]] | None = None,
+        previous_playlist_meta: dict[str, dict[str, Any]] | None = None,
+        previous_history: list[str] | None = None,
+        force: bool = False,
+        playlist_ttl: float = JELLYFIN_PLAYLIST_TTL_SECONDS,
+        playlist_meta_out: dict[str, dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         uid = urllib.parse.quote(user_id)
+        now_ts = int(time.time())
         items_by_id: dict[str, dict[str, Any]] = {}
         if enabled_libs is not None:
             parent_ids = [str(lib) for lib in enabled_libs if lib]
@@ -1142,43 +1387,114 @@ class JellyfinClient:
 
         tracks = [self._map_track(server_id, base_url, raw) for raw in items_by_id.values()]
 
-        # Playlists
+        # Playlists (revision/TTL reuse + fault-tolerant per playlist)
+        prev_by_id = {
+            str(p.get("id")): p
+            for p in (previous_playlists or [])
+            if isinstance(p, dict) and p.get("id")
+        }
+        prev_meta_by_id = (
+            previous_playlist_meta if isinstance(previous_playlist_meta, dict) else {}
+        )
+        next_meta_by_id: dict[str, dict[str, Any]] = {}
         playlists: list[dict[str, Any]] = []
+        partial = False
         try:
-            pl_items = self._paged_items(
-                base_url,
-                f"/Users/{uid}/Items",
-                {"IncludeItemTypes": "Playlist", "Recursive": "true"},
-                token=token,
-                page_size=200,
-                timeout=10.0,
-            )
+            pl_base_params = {
+                "IncludeItemTypes": "Playlist",
+                "Recursive": "true",
+                "Fields": JELLYFIN_PLAYLIST_FIELDS,
+            }
+            try:
+                pl_items = self._paged_items(
+                    base_url,
+                    f"/Users/{uid}/Items",
+                    pl_base_params,
+                    token=token,
+                    page_size=200,
+                    timeout=10.0,
+                )
+            except SourceError as exc:
+                if exc.code != "server_error":
+                    raise
+                pl_items = self._paged_items(
+                    base_url,
+                    f"/Users/{uid}/Items",
+                    {
+                        "IncludeItemTypes": "Playlist",
+                        "Recursive": "true",
+                    },
+                    token=token,
+                    page_size=200,
+                    timeout=10.0,
+                )
             for pl in pl_items:
                 pl_id = str(pl.get("Id") or "")
                 if not pl_id:
                     continue
-                pl_entries = self._paged_items(
-                    base_url,
-                    f"/Playlists/{urllib.parse.quote(pl_id)}/Items",
-                    {"UserId": user_id},
-                    token=token,
-                    page_size=500,
-                    timeout=10.0,
+                full_id = f"{server_id}:pl:{pl_id}"
+                rev = _playlist_revision(pl)
+                cached_pl = prev_by_id.get(full_id)
+                cached_meta = (
+                    prev_meta_by_id.get(full_id)
+                    if isinstance(prev_meta_by_id.get(full_id), dict)
+                    else {}
                 )
-                vids = [
-                    f"{server_id}:{it['Id']}"
-                    for it in pl_entries
-                    if it.get("Id")
-                ]
-                playlists.append(
-                    {
-                        "id": f"{server_id}:pl:{pl_id}",
-                        "title": str(pl.get("Name") or "Playlist"),
-                        "videoIds": vids,
+                cached_rev = str(cached_meta.get("revision") or "")
+                cached_fetched_at = cached_meta.get("fetchedAt")
+                has_valid_cached = (
+                    cached_pl is not None
+                    and not cached_pl.get("stale")
+                    and isinstance(cached_pl.get("videoIds"), list)
+                    and isinstance(cached_pl.get("entryIds"), list)
+                )
+                within_ttl = (
+                    isinstance(cached_fetched_at, (int, float))
+                    and not isinstance(cached_fetched_at, bool)
+                    and 0 <= (now_ts - float(cached_fetched_at)) < playlist_ttl
+                )
+                # Never cache permanently: TTL always bounds reuse (even with Etag/weak metadata).
+                can_reuse = (
+                    not force
+                    and has_valid_cached
+                    and within_ttl
+                    and (
+                        (bool(rev) and bool(cached_rev) and rev == cached_rev)
+                        or not rev
+                    )
+                )
+                if can_reuse and cached_pl is not None:
+                    playlists.append(_refresh_playlist_dto_meta(cached_pl, pl))
+                    next_meta_by_id[full_id] = {
+                        "revision": rev or cached_rev,
+                        "fetchedAt": cached_fetched_at,
                     }
-                )
+                    continue
+                try:
+                    dto = self.playlist_dto(server_id, base_url, user_id, token, pl_id, pl_meta=pl)
+                    playlists.append(dto)
+                    next_meta_by_id[full_id] = {
+                        "revision": rev,
+                        "fetchedAt": now_ts,
+                    }
+                except SourceError:
+                    partial = True
+                    if cached_pl is not None:
+                        fallback = dict(cached_pl)
+                        fallback["stale"] = True
+                        playlists.append(fallback)
         except SourceError:
-            pass
+            partial = True
+            for cached_id, cached_pl in prev_by_id.items():
+                fallback = dict(cached_pl)
+                fallback["stale"] = True
+                playlists.append(fallback)
+                if isinstance(prev_meta_by_id.get(cached_id), dict):
+                    next_meta_by_id[cached_id] = dict(prev_meta_by_id[cached_id])
+
+        if playlist_meta_out is not None:
+            playlist_meta_out.clear()
+            playlist_meta_out.update(next_meta_by_id)
 
         # History
         history: list[str] = []
@@ -1200,9 +1516,14 @@ class JellyfinClient:
                 if it.get("Id")
             ]
         except SourceError:
-            pass
+            partial = True
+            if isinstance(previous_history, list):
+                history = [str(v) for v in previous_history]
 
-        return {"tracks": tracks, "playlists": playlists, "history": history}
+        result: dict[str, Any] = {"tracks": tracks, "playlists": playlists, "history": history}
+        if partial:
+            result["partial"] = True
+        return result
 
     def set_favorite(
         self, base_url: str, user_id: str, token: str, item_id: str, enabled: bool
@@ -1306,9 +1627,12 @@ class JellyfinClient:
         title: str,
         playlist_id: str,
         video_id: str,
-    ) -> None:
+        entry_id: str = "",
+        video_ids: list[str] | None = None,
+    ) -> dict[str, Any]:
         raw_pl = playlist_id.removeprefix(f"{server_id}:pl:").removeprefix(f"{server_id}:")
         raw_item = video_id.removeprefix(f"{server_id}:")
+        raw_entry = (entry_id or "").strip()
         if action == "create":
             if not title.strip():
                 raise SourceError("invalid_title")
@@ -1317,9 +1641,15 @@ class JellyfinClient:
                 "UserId": user_id,
                 "MediaType": "Audio",
             }
-            if raw_item and SAFE_ITEM_ID_RE.match(raw_item):
+            if video_ids is not None:
+                validated_vids = _validate_playlist_video_ids(server_id, video_ids)
+                if validated_vids:
+                    body["Ids"] = [v[len(server_id) + 1 :] for v in validated_vids]
+            elif raw_item and SAFE_ITEM_ID_RE.match(raw_item):
                 body["Ids"] = [raw_item]
-            self.request(base_url, "/Playlists", method="POST", body=body, token=token)
+            resp = self.request(base_url, "/Playlists", method="POST", body=body, token=token)
+            created_id = str(resp.get("Id") or "") if isinstance(resp, dict) else ""
+            return {"playlistId": f"{server_id}:pl:{created_id}" if created_id else ""}
         elif action == "add":
             if not raw_pl or not raw_item:
                 raise SourceError("invalid_request")
@@ -1331,8 +1661,14 @@ class JellyfinClient:
                 body={},
                 token=token,
             )
+            return {"playlistId": f"{server_id}:pl:{raw_pl}"}
         elif action == "remove":
-            if not raw_pl or not raw_item:
+            if not raw_pl:
+                raise SourceError("invalid_request")
+            if raw_entry:
+                if not SAFE_ITEM_ID_RE.match(raw_entry):
+                    raise SourceError("invalid_request")
+            elif not raw_item:
                 raise SourceError("invalid_request")
             items = self._paged_items(
                 base_url,
@@ -1342,25 +1678,48 @@ class JellyfinClient:
                 page_size=500,
                 timeout=10.0,
             )
-            entry_ids = [
-                str(it.get("PlaylistItemId") or it.get("Id"))
-                for it in items
-                if str(it.get("Id") or "") == raw_item
-            ]
-            if entry_ids:
-                dq = urllib.parse.urlencode({"EntryIds": ",".join(entry_ids)})
-                self.request(
-                    base_url,
-                    f"/Playlists/{urllib.parse.quote(raw_pl)}/Items?{dq}",
-                    method="DELETE",
-                    token=token,
+            if raw_entry:
+                match = next(
+                    (
+                        it
+                        for it in items
+                        if isinstance(it, dict)
+                        and str(it.get("PlaylistItemId") or "") == raw_entry
+                        and (not raw_item or str(it.get("Id") or "") == raw_item)
+                    ),
+                    None,
                 )
+                if match is None:
+                    raise SourceError("not_found")
+                target_entry = raw_entry
+            else:
+                matches = [
+                    str(it.get("PlaylistItemId") or "")
+                    for it in items
+                    if isinstance(it, dict) and str(it.get("Id") or "") == raw_item
+                ]
+                if len(matches) > 1:
+                    raise SourceError("ambiguous_remove")
+                if not matches:
+                    return {"playlistId": f"{server_id}:pl:{raw_pl}"}
+                target_entry = matches[0]
+                if not target_entry or not SAFE_ITEM_ID_RE.match(target_entry):
+                    raise SourceError("entry_id_required")
+            dq = urllib.parse.urlencode({"EntryIds": target_entry})
+            self.request(
+                base_url,
+                f"/Playlists/{urllib.parse.quote(raw_pl)}/Items?{dq}",
+                method="DELETE",
+                token=token,
+            )
+            return {"playlistId": f"{server_id}:pl:{raw_pl}"}
         elif action == "delete":
             if not raw_pl:
                 raise SourceError("invalid_request")
             self.request(
                 base_url, f"/Items/{urllib.parse.quote(raw_pl)}", method="DELETE", token=token
             )
+            return {"deletedPlaylistId": f"{server_id}:pl:{raw_pl}"}
         else:
             raise SourceError("invalid_action")
 
@@ -1760,6 +2119,10 @@ class SourcesManager:
                     and cached.get("path") == real
                     and "year" in cached
                     and "untagged" in cached
+                    and "albumId" in cached
+                    and "albumArtist" in cached
+                    and "discNumber" in cached
+                    and "trackNumber" in cached
                 ):
                     entry = dict(cached)
                     entry["folderCover"] = folder_cover
@@ -1772,7 +2135,11 @@ class SourcesManager:
                         "size": st.st_size,
                         "title": meta["title"],
                         "artist": meta["artist"],
+                        "albumArtist": meta.get("albumArtist", ""),
                         "album": meta["album"],
+                        "albumId": meta.get("albumId", ""),
+                        "discNumber": int(meta.get("discNumber") or 0),
+                        "trackNumber": int(meta.get("trackNumber") or 0),
                         "genre": meta["genre"],
                         "year": int(meta.get("year") or 0),
                         "durationSeconds": meta["durationSeconds"],
@@ -2069,11 +2436,20 @@ class SourcesManager:
         thumb = item.get("embeddedCover") or (item.get("folderCover") if use_covers else "") or ""
         liked_set = set(self._local_state["liked"])
         play_counts = self._local_state["playCounts"]
+        album = str(item.get("album", "") or "")
+        album_artist = str(item.get("albumArtist", "") or "")
+        album_id = str(item.get("albumId", "") or "")
+        if not album_id and album:
+            album_id = _local_album_id(album, album_artist, "", str(item.get("folder", "")))
         return {
             "videoId": vid,
             "title": item.get("title", ""),
             "artist": item.get("artist", ""),
-            "album": item.get("album", ""),
+            "albumArtist": album_artist,
+            "album": album,
+            "albumId": album_id,
+            "discNumber": int(item.get("discNumber") or 0),
+            "trackNumber": int(item.get("trackNumber") or 0),
             "durationSeconds": int(item.get("durationSeconds") or 0),
             "thumbnail": thumb,
             "folder": item.get("folder", ""),
@@ -2087,22 +2463,72 @@ class SourcesManager:
             "untagged": bool(item.get("untagged", False)),
         }
 
-    def catalog(self, source: str) -> dict[str, Any]:
+    def _local_playlist_dto(self, p: dict[str, Any]) -> dict[str, Any]:
+        vids = [str(v) for v in (p.get("videoIds") or [])]
+        raw_eids = p.get("entryIds")
+        if isinstance(raw_eids, list) and len(raw_eids) == len(vids):
+            eids = [str(e) for e in raw_eids]
+        else:
+            eids = [f"{p['id']}:{idx}" for idx in range(len(vids))]
+        return {
+            "id": p["id"],
+            "title": p.get("title", "Playlist"),
+            "videoIds": vids,
+            "entryIds": eids,
+            "editable": True,
+            "canDelete": True,
+            "readOnly": False,
+        }
+
+    def _update_server_cache_playlist(
+        self,
+        server_id: str,
+        account_key: str,
+        libs_key: list[str] | None,
+        playlist: dict[str, Any] | None = None,
+        deleted_playlist_id: str = "",
+        invalidate_playlist_id: str = "",
+    ) -> None:
+        cache_file = self._server_cache_path(server_id)
+        cached = _read_json(cache_file, None)
+        if (
+            not isinstance(cached, dict)
+            or cached.get("_account") != account_key
+            or cached.get("_libs") != libs_key
+        ):
+            return
+        pls = [p for p in (cached.get("playlists") or []) if isinstance(p, dict)]
+        pl_meta = (
+            dict(cached.get("_playlistMeta"))
+            if isinstance(cached.get("_playlistMeta"), dict)
+            else {}
+        )
+        if deleted_playlist_id:
+            pls = [p for p in pls if p.get("id") != deleted_playlist_id]
+            pl_meta.pop(deleted_playlist_id, None)
+        elif playlist and playlist.get("id"):
+            pid = str(playlist["id"])
+            idx = next((i for i, p in enumerate(pls) if p.get("id") == pid), -1)
+            if idx >= 0:
+                pls[idx] = playlist
+            else:
+                pls.append(playlist)
+            # Invalidate revision/TTL for the mutated playlist so the next catalog reload re-checks it.
+            pl_meta.pop(pid, None)
+        if invalidate_playlist_id:
+            pl_meta.pop(invalidate_playlist_id, None)
+        cached["playlists"] = pls
+        cached["_playlistMeta"] = pl_meta
+        _write_json_atomic(cache_file, cached, private=True)
+
+    def catalog(self, source: str, force: bool = False) -> dict[str, Any]:
         src = (source or "").strip()
         if src == "local":
             with self._lock:
                 visible = self._visible_local_entries()
                 tracks = [self._local_track_dto(item) for item in visible]
                 path_to_id = {item["path"]: item["videoId"] for item in visible if item.get("path")}
-                playlists = [
-                    {
-                        "id": p["id"],
-                        "title": p.get("title", "Playlist"),
-                        "videoIds": [str(v) for v in (p.get("videoIds") or [])],
-                        "editable": True,
-                    }
-                    for p in self._local_state["playlists"]
-                ]
+                playlists = [self._local_playlist_dto(p) for p in self._local_state["playlists"]]
                 # Discover .m3u/.m3u8 playlists in configured folders
                 seen_m3u: set[str] = set()
                 for folder in self._config["folders"]:
@@ -2121,7 +2547,17 @@ class SourcesManager:
                             vids = _parse_m3u(p, path_to_id)
                             if vids:
                                 pid = "m3u:" + hashlib.sha1(real.encode("utf-8")).hexdigest()[:12]
-                                playlists.append({"id": pid, "title": p.stem, "videoIds": vids, "editable": False})
+                                playlists.append(
+                                    {
+                                        "id": pid,
+                                        "title": p.stem,
+                                        "videoIds": vids,
+                                        "entryIds": [f"{pid}:{idx}" for idx in range(len(vids))],
+                                        "editable": False,
+                                        "canDelete": False,
+                                        "readOnly": True,
+                                    }
+                                )
                 history = [v for v in self._local_state["history"] if v in self._index]
             return {"tracks": tracks, "playlists": playlists, "history": history}
 
@@ -2137,28 +2573,88 @@ class SourcesManager:
             with self._lock:
                 server["offline"] = True
                 self._save_config()
-            return {"tracks": [], "playlists": [], "history": [], "offline": True}
+            return {
+                "tracks": [],
+                "playlists": [],
+                "history": [],
+                "offline": True,
+                "offlineReason": "auth_failed",
+                "cachedAt": 0,
+            }
         token, user_id = creds
         account_key = _account_cache_key(src, user_id)
+        cached = _read_json(cache_file, None)
+        valid_cache = (
+            isinstance(cached, dict)
+            and cached.get("_account") == account_key
+            and cached.get("_libs") == libs_key
+        )
+        previous_playlists = cached.get("playlists") if valid_cache else None
+        previous_playlist_meta = (
+            cached.get("_playlistMeta")
+            if valid_cache and isinstance(cached.get("_playlistMeta"), dict)
+            else None
+        )
+        previous_history = (
+            cached.get("history")
+            if valid_cache and isinstance(cached.get("history"), list)
+            else None
+        )
+        next_playlist_meta: dict[str, dict[str, Any]] = {}
         try:
-            data = self.jf.catalog(src, url, user_id, token, enabled_libs)
-            _write_json_atomic(cache_file, {**data, "_account": account_key, "_libs": libs_key}, private=True)
+            data = self.jf.catalog(
+                src,
+                url,
+                user_id,
+                token,
+                enabled_libs,
+                previous_playlists=previous_playlists,
+                previous_playlist_meta=previous_playlist_meta,
+                previous_history=previous_history,
+                force=bool(force),
+                playlist_meta_out=next_playlist_meta,
+            )
+            cached_at = int(time.time())
+            _write_json_atomic(
+                cache_file,
+                {
+                    **data,
+                    "_account": account_key,
+                    "_libs": libs_key,
+                    "_cachedAt": cached_at,
+                    "_playlistMeta": next_playlist_meta,
+                },
+                private=True,
+            )
             with self._lock:
                 server["offline"] = False
                 self._save_config()
-            return {**data, "offline": False}
-        except SourceError:
+            return {**data, "offline": False, "cachedAt": cached_at}
+        except SourceError as exc:
+            reason = _offline_reason(exc)
             with self._lock:
                 server["offline"] = True
                 self._save_config()
-            cached = _read_json(cache_file, None)
-            if isinstance(cached, dict) and cached.get("_account") == account_key and cached.get("_libs") == libs_key:
-                return {
+            if valid_cache and isinstance(cached, dict):
+                raw_cached_at = cached.get("_cachedAt")
+                if isinstance(raw_cached_at, (int, float)) and not isinstance(raw_cached_at, bool) and raw_cached_at > 0:
+                    cached_at = int(raw_cached_at)
+                else:
+                    try:
+                        cached_at = int(cache_file.stat().st_mtime)
+                    except OSError:
+                        cached_at = 0
+                fallback: dict[str, Any] = {
                     "tracks": cached.get("tracks") or [],
                     "playlists": cached.get("playlists") or [],
                     "history": cached.get("history") or [],
                     "offline": True,
+                    "offlineReason": reason,
+                    "cachedAt": cached_at,
                 }
+                if cached.get("partial"):
+                    fallback["partial"] = True
+                return fallback
             raise
 
     def playlist_mutation(self, req: dict[str, Any]) -> dict[str, Any]:
@@ -2167,45 +2663,161 @@ class SourcesManager:
         title = str(req.get("title") or "").strip()
         playlist_id = str(req.get("playlistId") or "").strip()
         video_id = str(req.get("videoId") or "").strip()
+        entry_id = str(req.get("entryId") or "").strip()
+        has_video_ids = "videoIds" in req and req.get("videoIds") is not None
+        raw_video_ids = req.get("videoIds") if has_video_ids else None
         if src == "local":
+            updated_pl: dict[str, Any] | None = None
+            deleted_id = ""
+            rollback_create = False
             with self._lock:
                 pls = self._local_state["playlists"]
                 if action == "create":
                     if not title:
                         raise SourceError("invalid_title")
+                    if has_video_ids:
+                        vids = _validate_playlist_video_ids(src, raw_video_ids)
+                    else:
+                        vids = [video_id] if video_id else []
                     pid = "pl:" + uuid.uuid4().hex[:12]
-                    vids = [video_id] if video_id else []
-                    pls.append({"id": pid, "title": title, "videoIds": vids})
+                    eids: list[str] = []
+                    used_eids: set[str] = set()
+                    for _ in vids:
+                        eid = uuid.uuid4().hex[:12]
+                        while eid in used_eids:
+                            eid = uuid.uuid4().hex[:12]
+                        used_eids.add(eid)
+                        eids.append(eid)
+                    pl_obj = {"id": pid, "title": title, "videoIds": vids, "entryIds": eids}
+                    pls.append(pl_obj)
+                    rollback_create = True
+                    updated_pl = self._local_playlist_dto(pl_obj)
                 elif action == "add":
                     pl = next((p for p in pls if p.get("id") == playlist_id), None)
                     if not pl or not video_id:
                         raise SourceError("not_found")
+                    if not isinstance(pl.get("entryIds"), list) or len(pl["entryIds"]) != len(pl["videoIds"]):
+                        pl["entryIds"] = [f"{pl['id']}:{idx}" for idx in range(len(pl["videoIds"]))]
                     if video_id not in pl["videoIds"]:
                         pl["videoIds"].append(video_id)
+                        pl["entryIds"].append(uuid.uuid4().hex[:12])
+                    updated_pl = self._local_playlist_dto(pl)
                 elif action == "remove":
                     pl = next((p for p in pls if p.get("id") == playlist_id), None)
                     if not pl:
                         raise SourceError("not_found")
-                    pl["videoIds"] = [v for v in pl["videoIds"] if v != video_id]
+                    vids = [str(v) for v in (pl.get("videoIds") or [])]
+                    raw_eids = pl.get("entryIds")
+                    eids = (
+                        [str(e) for e in raw_eids]
+                        if isinstance(raw_eids, list) and len(raw_eids) == len(vids)
+                        else [f"{pl['id']}:{idx}" for idx in range(len(vids))]
+                    )
+                    if entry_id:
+                        idx = next(
+                            (
+                                i
+                                for i, (v, e) in enumerate(zip(vids, eids))
+                                if e == entry_id and (not video_id or v == video_id)
+                            ),
+                            -1,
+                        )
+                        if idx < 0:
+                            raise SourceError("not_found")
+                        vids.pop(idx)
+                        eids.pop(idx)
+                    else:
+                        pairs = [(v, e) for v, e in zip(vids, eids) if v != video_id]
+                        vids = [v for v, _ in pairs]
+                        eids = [e for _, e in pairs]
+                    pl["videoIds"] = vids
+                    pl["entryIds"] = eids
+                    updated_pl = self._local_playlist_dto(pl)
                 elif action == "delete":
                     before = len(pls)
                     self._local_state["playlists"] = [p for p in pls if p.get("id") != playlist_id]
                     if len(self._local_state["playlists"]) == before:
                         raise SourceError("not_found")
+                    deleted_id = playlist_id
                 else:
                     raise SourceError("invalid_action")
-                self._save_local_state()
-            return self.sources()
+                try:
+                    self._save_local_state()
+                except Exception:
+                    if rollback_create and pls:
+                        pls.pop()
+                    raise
+            out = self.sources()
+            out["saved"] = True
+            if updated_pl is not None:
+                out["playlistId"] = updated_pl["id"]
+                out["playlist"] = updated_pl
+            if deleted_id:
+                out["deletedPlaylistId"] = deleted_id
+            return out
 
         with self._lock:
             server = self._find_server(src)
             url = server["url"]
+            enabled_libs = server.get("enabledLibraries")
+            libs_key = sorted(str(x) for x in enabled_libs) if isinstance(enabled_libs, list) else None
+        validated_video_ids: list[str] | None = None
+        if action == "create" and has_video_ids:
+            validated_video_ids = _validate_playlist_video_ids(src, raw_video_ids)
         creds = self.secrets.read(src)
         if not creds:
             raise SourceError("auth_failed")
         token, user_id = creds
-        self.jf.playlist_action(url, user_id, token, src, action, title, playlist_id, video_id)
-        return self.sources()
+        account_key = _account_cache_key(src, user_id)
+        mut_res = self.jf.playlist_action(
+            url,
+            user_id,
+            token,
+            src,
+            action,
+            title,
+            playlist_id,
+            video_id,
+            entry_id=entry_id,
+            video_ids=validated_video_ids,
+        )
+        out = self.sources()
+        out["saved"] = True
+        if action == "delete":
+            deleted_id = str(mut_res.get("deletedPlaylistId") or playlist_id)
+            out["deletedPlaylistId"] = deleted_id
+            self._update_server_cache_playlist(src, account_key, libs_key, deleted_playlist_id=deleted_id)
+            return out
+
+        target_pl_id = str(mut_res.get("playlistId") or playlist_id)
+        if not target_pl_id:
+            out["refreshPending"] = True
+            return out
+
+        out["playlistId"] = target_pl_id
+        prev_meta: dict[str, Any] = {}
+        cached = _read_json(self._server_cache_path(src), None)
+        if isinstance(cached, dict) and cached.get("_account") == account_key:
+            existing = next(
+                (p for p in (cached.get("playlists") or []) if isinstance(p, dict) and p.get("id") == target_pl_id),
+                None,
+            )
+            if existing:
+                prev_meta = dict(existing)
+        if title and action == "create":
+            prev_meta["title"] = title
+        try:
+            refreshed = self.jf.playlist_dto(src, url, user_id, token, target_pl_id, pl_meta=prev_meta or None)
+            if action != "create" and prev_meta:
+                for key in ("editable", "canDelete", "readOnly"):
+                    if key not in refreshed and key in prev_meta:
+                        refreshed[key] = prev_meta[key]
+            out["playlist"] = refreshed
+            self._update_server_cache_playlist(src, account_key, libs_key, playlist=refreshed)
+        except SourceError:
+            out["refreshPending"] = True
+            self._update_server_cache_playlist(src, account_key, libs_key, invalidate_playlist_id=target_pl_id)
+        return out
 
     def set_like(self, video_id: str, enabled: bool) -> dict[str, Any]:
         vid = (video_id or "").strip()
@@ -2376,12 +2988,6 @@ class SourcesManager:
                 if not item or not item.get("path") or not os.path.isfile(item["path"]):
                     raise SourceError("file_not_found")
                 dto = self._local_track_dto(item)
-                # Update local play count & history
-                self._local_state["playCounts"][vid] = int(self._local_state["playCounts"].get(vid, 0)) + 1
-                hist = [h for h in self._local_state["history"] if h != vid]
-                hist.insert(0, vid)
-                self._local_state["history"] = hist[:500]
-                self._save_local_state()
                 return {
                     "url": item["path"],
                     "isLocal": True,
@@ -2389,6 +2995,7 @@ class SourcesManager:
                     "title": dto["title"],
                     "artist": dto["artist"],
                     "album": dto["album"],
+                    "albumId": dto["albumId"],
                     "cover": dto["thumbnail"],
                     "durationSeconds": dto["durationSeconds"],
                     "format": dto["format"],
@@ -2439,10 +3046,28 @@ class SourcesManager:
         raise SourceError("invalid_id")
 
     def report_playback(self, req: dict[str, Any]) -> dict[str, Any]:
-        vid = str(req.get("videoId") or "")
-        event = str(req.get("event") or "")
+        vid = str(req.get("videoId") or "").strip()
+        event = str(req.get("event") or "").strip()
         pos = float(req.get("position") or 0.0)
         paused = bool(req.get("paused", False))
+        if vid.startswith("local:"):
+            with self._lock:
+                if vid not in self._index:
+                    return {"ok": False}
+                if event in ("start", "loaded", "recent"):
+                    hist = [h for h in self._local_state["history"] if h != vid]
+                    hist.insert(0, vid)
+                    self._local_state["history"] = hist[:500]
+                    self._save_local_state()
+                    return {"ok": True}
+                if event in ("played", "scrobble", "count"):
+                    self._local_state["playCounts"][vid] = int(self._local_state["playCounts"].get(vid, 0)) + 1
+                    hist = [h for h in self._local_state["history"] if h != vid]
+                    hist.insert(0, vid)
+                    self._local_state["history"] = hist[:500]
+                    self._save_local_state()
+                    return {"ok": True}
+                return {"ok": False}
         if not (vid.startswith("jf-") and ":" in vid):
             return {"ok": False}
         sid, item_id = vid.split(":", 1)
@@ -2485,7 +3110,7 @@ class SourcesManager:
         if op == "sourceReconnect":
             return self.reconnect_server(str(req.get("serverId") or ""))
         if op == "sourceCatalog":
-            return self.catalog(str(req.get("source") or ""))
+            return self.catalog(str(req.get("source") or ""), force=bool(req.get("force", False)))
         if op == "sourcePlaylist":
             return self.playlist_mutation(req)
         if op == "sourceLyrics":

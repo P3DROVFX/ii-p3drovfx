@@ -85,6 +85,7 @@ internal class Player(private val silent: Boolean, private val worker: String = 
     }
 
     private fun prepareNext() {
+        if (queue.repeatMode == "all" && windowHead && queue.size > 0 && queue.index == queue.size - 1) return
         val next = queue.nextId ?: return
         if (System.getenv("II_MUSIC_PRELOAD")!="0" && isYtId(next) && synchronized(this) { loaded && current!=null && uploadId==null && !isSourceTrack })
             streams.prepare(next)
@@ -103,6 +104,24 @@ internal class Player(private val silent: Boolean, private val worker: String = 
     private var sourceFormat: String? = null
     private var reportSource = false
     private var lastReportPos = -1.0
+    private var pendingSeek: Double? = null
+    private var windowHead = false
+    private val recommendations = ArrayDeque<JsonObject>()
+    private val localPlay = LocalPlayTracker()
+    internal var eventSink: (JsonObject) -> Unit = { println(it) }
+    internal var relatedFetcher: suspend (String, Int) -> JsonArray = { id, limit -> music().related(id, limit) }
+    internal var sourceReporter: (String, String, Double, Boolean) -> Unit = { id, ev, pos, paused ->
+        sources?.reportPlayback(id, ev, pos, paused)
+    }
+
+    private fun emit(msg: JsonObject) = eventSink(msg)
+    private fun emitAdvanced(index: Int, track: JsonObject? = null) {
+        emit(buildJsonObject {
+            put("event", "advanced")
+            put("index", index)
+            if (track != null) put("track", track)
+        })
+    }
 
     @Synchronized fun liked(id: String?, value: Boolean) {
         if (current==id) liked=value
@@ -113,17 +132,33 @@ internal class Player(private val silent: Boolean, private val worker: String = 
         liked=null
         syncHistory=false
         history=HistoryProgress()
+        localPlay.reset()
         uploadId=null
     }
 
     private fun observeHistory() {
         val id = current ?: return
         if (isSourceTrack) {
+            if (id.startsWith("local:")) {
+                localPlay.onPosition(
+                    id = id,
+                    isSourceTrack = true,
+                    position = position.str()?.toDoubleOrNull(),
+                    duration = duration.str()?.toDoubleOrNull(),
+                    loaded = loaded,
+                    paused = paused,
+                    privateMode = integrations?.privateMode == true,
+                    history = history,
+                    report = sourceReporter,
+                    emit = ::emit,
+                )
+                return
+            }
             if (reportSource && loaded && !paused) {
                 val pos = position.str()?.toDoubleOrNull() ?: return
                 if (lastReportPos < 0 || kotlin.math.abs(pos - lastReportPos) >= 10.0) {
                     lastReportPos = pos
-                    sources?.reportPlayback(id, "progress", pos, false)
+                    sourceReporter(id, "progress", pos, false)
                 }
             }
             return
@@ -143,29 +178,80 @@ internal class Player(private val silent: Boolean, private val worker: String = 
         if (current == id) lyrics = result
     }
 
-    private suspend fun advance(automatic: Boolean) {
-        if (queue.index+1 < queue.size) {
-            play(queue.select(queue.index+1),!automatic)
-            if (automatic) println("""{"event":"advanced","index":${queue.index}}""")
+    private fun isValidRecommendation(candidate: JsonObject): Boolean {
+        val vid = candidate["videoId"].str() ?: return false
+        return isYtId(vid) && candidate["available"] != JsonPrimitive(false) && !queue.contains(vid)
+    }
+
+    private fun nextRecommendation(): JsonObject? {
+        while (recommendations.isNotEmpty()) {
+            val candidate = recommendations.removeFirst()
+            if (isValidRecommendation(candidate)) {
+                return candidate
+            }
+        }
+        return null
+    }
+
+    private suspend fun playRecommendation(next: JsonObject) {
+        queue.insert(next["videoId"].str()!!, false)
+        val id = queue.select(queue.size - 1)
+        emitAdvanced(queue.index, next)
+        play(id, false)
+    }
+
+    internal suspend fun advance(automatic: Boolean) {
+        if (automatic && queue.repeatMode == "all" && windowHead && queue.size > 0 && queue.index == queue.size - 1) {
+            val finishedIndex = queue.index
+            val finishedId = queue.current
+            stop()
+            emit(buildJsonObject {
+                put("event", "rewindowRequested")
+                put("targetGlobalIndex", 0)
+                put("index", finishedIndex)
+                if (finishedId != null) put("videoId", finishedId)
+            })
+            return
+        }
+        val target = queue.nextTarget(automatic)
+        if (target != null) {
+            val id = queue.select(target)
+            if (automatic) emitAdvanced(queue.index)
+            play(id, !automatic)
         } else if (queue.autoplay && queue.current != null && isYtId(queue.current!!) && queue.size < 2000) {
+            val queuedNext = nextRecommendation()
+            if (queuedNext != null) {
+                playRecommendation(queuedNext)
+                return
+            }
             val seed = queue.current!!
             stop()
             val revision = generation
             scope.launch {
-                val tracks = runCatching { music().related(seed,25) }.getOrNull()
+                val tracks = runCatching { relatedFetcher(seed, 25) }.getOrNull()
                 commands.withLock {
-                    if (revision!=generation || !queue.autoplay || queue.current!=seed) return@withLock
-                    val id = tracks?.mapNotNull { it.field("videoId").str() }?.firstOrNull { !queue.contains(it) }
-                    if (id==null && queue.index+1==queue.size) println("""{"event":"ended"}""")
-                    else {
-                        if (queue.index+1==queue.size) queue.insert(id!!,false)
+                    if (revision != generation || queue.current != seed) return@withLock
+                    if (!queue.autoplay || queue.size >= 2000) {
+                        emit(buildJsonObject { put("event", "ended") })
+                        return@withLock
+                    }
+                    if (queue.index + 1 < queue.size) {
                         advance(true)
+                        return@withLock
+                    }
+                    val next = nextRecommendation() ?: tracks?.asSequence()
+                        ?.mapNotNull { it as? JsonObject }
+                        ?.firstOrNull(::isValidRecommendation)
+                    if (next == null) {
+                        emit(buildJsonObject { put("event", "ended") })
+                    } else {
+                        playRecommendation(next)
                     }
                 }
             }
         } else {
             stop()
-            if (automatic) println("""{"event":"ended"}""")
+            if (automatic) emit(buildJsonObject { put("event", "ended") })
         }
     }
 
@@ -220,7 +306,7 @@ internal class Player(private val silent: Boolean, private val worker: String = 
         val prevReport = reportSource
         val prevPos = position.str()?.toDoubleOrNull() ?: 0.0
         if (prevReport && prevId != null) {
-            sources?.reportPlayback(prevId, "stop", prevPos, paused)
+            sourceReporter(prevId, "stop", prevPos, paused)
         }
         integrations?.end()
         clipJob?.cancel()
@@ -230,12 +316,14 @@ internal class Player(private val silent: Boolean, private val worker: String = 
         lyrics = null
         liked = null
         history = HistoryProgress()
+        localPlay.reset()
         active = null
         current = null
         isSourceTrack = false
         sourceFormat = null
         reportSource = false
         lastReportPos = -1.0
+        pendingSeek = null
         loaded = false
         started = false
         position = JsonNull
@@ -309,8 +397,25 @@ internal class Player(private val silent: Boolean, private val worker: String = 
         when (msg["event"].str()) {
             "file-loaded" -> {
                 loaded = true
+                val seekTo = pendingSeek
+                pendingSeek = null
+                if (seekTo != null && seekTo > 0.0) {
+                    position = JsonPrimitive(seekTo)
+                    history.interrupt()
+                    integrations?.interrupt(paused, seekTo)
+                    runCatching {
+                        session.command(JsonPrimitive("seek"), JsonPrimitive(seekTo), JsonPrimitive("absolute"))
+                    }
+                }
                 scope.launch { commands.withLock { prepareNext() } }
-                println("""{"event":"loaded"}""")
+                localPlay.onLoaded(
+                    id = current,
+                    isSourceTrack = isSourceTrack,
+                    paused = paused,
+                    privateMode = integrations?.privateMode == true,
+                    report = sourceReporter,
+                )
+                emit(buildJsonObject { put("event", "loaded") })
             }
             "property-change" -> when (msg["name"].str()) {
                 "width" -> if (clip!=null && !video && (msg["data"].str()?.toIntOrNull() ?: 0)>0) {
@@ -345,9 +450,10 @@ internal class Player(private val silent: Boolean, private val worker: String = 
         }
     }
 
-    private suspend fun play(id: String, selected: Boolean=true) {
+    private suspend fun play(id: String, selected: Boolean=true, startPosition: Double? = null) {
         require(isPlayableId(id))
         stop(reuse=true)
+        synchronized(this) { pendingSeek = startPosition }
         if (isSourceId(id)) {
             playSource(id, selected)
             return
@@ -446,7 +552,7 @@ internal class Player(private val silent: Boolean, private val worker: String = 
                     session.set("http-header-fields", JsonPrimitive(hdr))
                     session.command(JsonPrimitive("loadfile"), JsonPrimitive(stream.url))
                     if (reportSource) {
-                        src.reportPlayback(id, "start", 0.0, paused)
+                        sourceReporter(id, "start", 0.0, paused)
                     }
                 }
             } catch (e: Exception) {
@@ -466,6 +572,10 @@ internal class Player(private val silent: Boolean, private val worker: String = 
 
     private suspend fun execute(req: JsonObject): JsonObject {
         fun index(key:String) = req[key]?.jsonPrimitive?.intOrNull ?: throw IllegalArgumentException()
+        fun optionalFlag(key: String, default: Boolean): Boolean = req[key]?.let {
+            require(it == JsonPrimitive(true) || it == JsonPrimitive(false))
+            it.jsonPrimitive.boolean
+        } ?: default
         when (val operation = req["op"].str()) {
             "historySync" -> {
                 val enabled = req["enabled"]
@@ -482,22 +592,75 @@ internal class Player(private val silent: Boolean, private val worker: String = 
             }
             "queue" -> return queue.state()
             "queueSet" -> {
+                val nextWindowHead = optionalFlag("hasWindowHead", false)
                 queue.replace(req["ids"].list().map { it.str().orEmpty() },if ("index" in req) index("index") else 0)
+                recommendations.clear()
+                windowHead = nextWindowHead
                 uploadId=null
                 play(queue.current!!)
             }
             "queueInsert" -> queue.insert(req["videoId"].str().orEmpty(),req["next"]==JsonPrimitive(true))
             "queueMove" -> queue.move(index("from"),index("to"))
+            "queueReorder" -> {
+                val arr = req["order"] as? JsonArray ?: throw IllegalArgumentException()
+                val order = arr.map { it.jsonPrimitive.intOrNull ?: throw IllegalArgumentException() }
+                queue.reorder(order)
+            }
+            "queueRestore" -> {
+                val arr = req["ids"] as? JsonArray ?: throw IllegalArgumentException()
+                val ids = arr.map { it.str().orEmpty() }
+                val idx = if ("index" in req && req["index"] !is JsonNull) index("index") else if (ids.isEmpty()) -1 else 0
+                val nextWindowHead = if (ids.isEmpty()) false else optionalFlag("hasWindowHead", false)
+                queue.restore(ids, idx)
+                recommendations.clear()
+                windowHead = nextWindowHead
+                uploadId = null
+                stop()
+                return queue.state()
+            }
+            "queueRecommendations" -> {
+                val currentId = req["currentId"].str() ?: throw IllegalArgumentException()
+                val arr = req["tracks"] as? JsonArray ?: throw IllegalArgumentException()
+                require(queue.current == currentId)
+                val items = arr.map { it as? JsonObject ?: throw IllegalArgumentException() }
+                recommendations.clear()
+                recommendations.addAll(items)
+                return queue.state()
+            }
+            "queueWindow" -> {
+                val arr = req["ids"] as? JsonArray ?: throw IllegalArgumentException()
+                val ids = arr.map { it.str() ?: throw IllegalArgumentException() }
+                val nextWindowHead = optionalFlag("hasWindowHead", windowHead)
+                queue.replaceWindow(ids, index("index"), index("previousIndex"))
+                windowHead = nextWindowHead
+            }
             "queueRemove" -> {
                 val at = index("index")
                 val playing = synchronized(this) { current!=null }
-                if (queue.remove(at) && playing) {
+                val removedCurrent = queue.remove(at)
+                if (queue.size == 0) recommendations.clear()
+                if (removedCurrent && playing) {
                     if (at < queue.size) play(queue.current!!) else stop()
                 }
             }
-            "queueSelect" -> play(queue.select(index("index")))
+            "queueSelect" -> {
+                val pos = req["position"]?.takeIf { it !is JsonNull }?.let {
+                    val v = it.jsonPrimitive.doubleOrNull ?: throw IllegalArgumentException()
+                    require(v.isFinite() && v in 0.0..86400.0)
+                    v
+                }
+                play(queue.select(index("index")), selected = true, startPosition = pos)
+            }
+            "repeatMode" -> {
+                val mode = req["mode"].str() ?: throw IllegalArgumentException()
+                queue.setRepeatMode(mode)
+                return queue.state()
+            }
             "next" -> advance(false)
-            "previous" -> play(queue.select(maxOf(0,queue.index-1)))
+            "previous" -> {
+                val target = queue.previousTarget() ?: throw IllegalArgumentException()
+                play(queue.select(target))
+            }
             "autoplay","video" -> {
                 val enabled = req["enabled"]
                 require(enabled==JsonPrimitive(true) || enabled==JsonPrimitive(false))
@@ -519,6 +682,8 @@ internal class Player(private val silent: Boolean, private val worker: String = 
             "play","playUpload" -> {
                 val id = req["videoId"].str().orEmpty()
                 queue.replace(listOf(id),0)
+                recommendations.clear()
+                windowHead = false
                 uploadId=if (req["op"].str()=="playUpload") id else null
                 play(id)
                 return buildJsonObject { put("loading", true); put("videoId", id) }
@@ -531,6 +696,7 @@ internal class Player(private val silent: Boolean, private val worker: String = 
                         put("liked",liked)
                         put("index",queue.index)
                         put("video",video)
+                        put("repeatMode",queue.repeatMode)
                         val seconds = position.str()?.toDoubleOrNull()
                         put("lineIndex",if(seconds==null) -1 else lyrics?.lineAt((seconds*1000).toLong()) ?: -1)
                         if (current != null) {
@@ -547,7 +713,7 @@ internal class Player(private val silent: Boolean, private val worker: String = 
                         integrations?.interrupt(paused)
                         active?.set("pause",JsonPrimitive(paused))
                         if (reportSource && current != null) {
-                            sources?.reportPlayback(current!!, "progress", position.str()?.toDoubleOrNull() ?: 0.0, paused)
+                            sourceReporter(current!!, "progress", position.str()?.toDoubleOrNull() ?: 0.0, paused)
                         }
                     }
                     "seek","volume" -> {
@@ -575,7 +741,49 @@ internal class Player(private val silent: Boolean, private val worker: String = 
     }
 
     companion object {
-        val controls = setOf("trackMetadata","historySync","playUpload","queue","queueSet","queueInsert","queueMove","queueRemove","queueSelect","next","previous","autoplay","video","play","stop","pause","resume","volume","seek","status")
+        val controls = setOf("trackMetadata","historySync","playUpload","queue","queueSet","queueInsert","queueMove","queueReorder","queueRestore","queueRecommendations","queueWindow","queueRemove","queueSelect","repeatMode","next","previous","autoplay","video","play","stop","pause","resume","volume","seek","status")
+    }
+}
+
+internal class LocalPlayTracker {
+    private var startReported = false
+
+    fun reset() {
+        startReported = false
+    }
+
+    fun onLoaded(
+        id: String?,
+        isSourceTrack: Boolean,
+        paused: Boolean,
+        privateMode: Boolean,
+        report: (String, String, Double, Boolean) -> Unit,
+    ) {
+        if (!isSourceTrack || id == null || !id.startsWith("local:") || startReported || privateMode) return
+        startReported = true
+        report(id, "start", 0.0, paused)
+    }
+
+    fun onPosition(
+        id: String?,
+        isSourceTrack: Boolean,
+        position: Double?,
+        duration: Double?,
+        loaded: Boolean,
+        paused: Boolean,
+        privateMode: Boolean,
+        history: HistoryProgress,
+        report: (String, String, Double, Boolean) -> Unit,
+        emit: (JsonObject) -> Unit,
+    ) {
+        if (!isSourceTrack || id == null || !id.startsWith("local:")) return
+        if (privateMode || paused || !loaded || position == null) return
+        if (!history.observe(position, duration)) return
+        report(id, "played", position, false)
+        emit(buildJsonObject {
+            put("event", "sourcePlayed")
+            put("videoId", id)
+        })
     }
 }
 

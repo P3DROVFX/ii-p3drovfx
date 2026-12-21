@@ -11,6 +11,7 @@ Item {
     property int iconPx: MusicStyle.iconSmall
     property color tint: MusicStyle.colPrimary
     readonly property string state: MusicStore.likeState(item)
+    readonly property bool canLike: !!item?.videoId && MusicSources.canRemoteMutate(MusicSources.sourceKindOf(item.videoId))
     visible: MusicStore.caps.like && !!item?.videoId
     implicitWidth: size
     implicitHeight: size
@@ -18,6 +19,7 @@ Item {
     MusicIconButton {
         anchors.fill: parent
         visible: root.state !== "pending"
+        isEnabled: root.canLike
         symbol: "favorite"
         label: root.state === "unknown" ? Translation.tr("Like state unknown")
             : root.state === "yes" ? Translation.tr("Remove like") : Translation.tr("Like")

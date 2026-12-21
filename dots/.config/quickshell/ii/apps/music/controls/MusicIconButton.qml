@@ -61,7 +61,7 @@ RippleButton {
     colRipple: root.schemeRole ? root.schemeBg("Active") : MusicStyle.btnRipple(root.effectiveKind)
 
     Accessible.name: root.label
-    Accessible.checkable: root.pressedState
+    Accessible.checkable: root.checkable || root.pressedState
     Accessible.checked: root.pressedState
 
     contentItem: Item {

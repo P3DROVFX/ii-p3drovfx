@@ -2,10 +2,12 @@ module qs.music
 singleton MusicStyle 1.0 MusicStyle.qml
 singleton MusicStore 1.0 MusicStore.qml
 singleton MusicNav 1.0 MusicNav.qml
+singleton MusicLyricsTranslation 1.0 MusicLyricsTranslation.qml
 singleton MusicPlayer 1.0 MusicPlayer.qml
 singleton MusicMpris 1.0 MusicMpris.qml
 singleton MusicIntegrations 1.0 MusicIntegrations.qml
 singleton MusicSources 1.0 MusicSources.qml
+singleton MusicCatalogIndex 1.0 MusicCatalogIndex.qml
 MusicBackend 1.0 MusicBackend.qml
 MusicText 1.0 controls/MusicText.qml
 MusicArtistLinks 1.0 controls/MusicArtistLinks.qml
@@ -107,6 +109,7 @@ MusicDialog 1.0 overlays/MusicDialog.qml
 PlaylistEditSheet 1.0 sheets/PlaylistEditSheet.qml
 AddToPlaylistSheet 1.0 sheets/AddToPlaylistSheet.qml
 AddSongsSheet 1.0 sheets/AddSongsSheet.qml
+SaveQueueSheet 1.0 sheets/SaveQueueSheet.qml
 MusicNowPlaying 1.0 nowplaying/MusicNowPlaying.qml
 NowPlayingQueue 1.0 nowplaying/NowPlayingQueue.qml
 NowPlayingPalette 1.0 nowplaying/NowPlayingPalette.qml
@@ -115,6 +118,8 @@ NowPlayingCoverStage 1.0 nowplaying/NowPlayingCoverStage.qml
 NowPlayingCoverGlass 1.0 nowplaying/NowPlayingCoverGlass.qml
 NowPlayingCoverButton 1.0 nowplaying/NowPlayingCoverButton.qml
 NowPlayingCoverSegment 1.0 nowplaying/NowPlayingCoverSegment.qml
+NowPlayingCleanStage 1.0 nowplaying/NowPlayingCleanStage.qml
+NowPlayingCookieRing 1.0 nowplaying/NowPlayingCookieRing.qml
 NowPlayingLyrics 1.0 nowplaying/NowPlayingLyrics.qml
 NowPlayingRelated 1.0 nowplaying/NowPlayingRelated.qml
 MediaModeLyrics 1.0 nowplaying/MediaModeLyrics.qml

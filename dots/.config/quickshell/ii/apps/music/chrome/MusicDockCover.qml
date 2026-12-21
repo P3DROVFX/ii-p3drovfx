@@ -21,7 +21,7 @@ Item {
     signal contextMenuRequested()
 
     // An Item root: a ColumnLayout would overwrite implicitWidth with its content's.
-    implicitWidth: MusicStyle.dockCoverWidth
+    implicitWidth: Math.max(MusicStyle.dockCoverWidth, 720)
     implicitHeight: column.implicitHeight
 
     ColumnLayout {
@@ -53,6 +53,7 @@ Item {
             spacing: MusicStyle.gapSmall
             ColumnLayout {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 160
                 spacing: 0
                 MusicText {
                     Layout.fillWidth: true
@@ -71,6 +72,7 @@ Item {
                     visible: root.chipText.length > 0
                     Layout.topMargin: MusicStyle.gapSmall - 2
                     Layout.preferredWidth: Math.min(chip.implicitWidth + MusicStyle.chipPadX * 2, parent.width)
+                    Layout.maximumWidth: parent.width
                     Layout.preferredHeight: MusicStyle.dockCoverChip
                     radius: height / 2
                     color: MusicStyle.colOnPrimaryContainer
@@ -91,6 +93,7 @@ Item {
             }
             MusicIconButton {
                 visible: MusicStore.caps.like || (root.hasTrack && !MusicSources.isOnlineTrack(root.track))
+                isEnabled: !!root.track?.videoId && MusicSources.canRemoteMutate(MusicSources.sourceKindOf(root.track.videoId))
                 symbol: "favorite"
                 label: Translation.tr("Like")
                 kind: "pc-glass"
@@ -99,25 +102,50 @@ Item {
                 iconPx: MusicStyle.iconNormal
                 onClicked: MusicStore.toggleLike(root.track)
             }
-            MusicIconButton {
-                symbol: MusicPlayer.isPlaying || MusicPlayer.isLoading ? "pause" : "play_arrow"
-                label: MusicPlayer.isPlaying ? Translation.tr("Pause") : Translation.tr("Play")
-                kind: "onpc"
-                fillIcon: true
-                busy: MusicPlayer.isLoading
-                size: MusicStyle.dockCoverPlay
-                iconPx: MusicStyle.dockPlayIconLarge
-                onClicked: MusicPlayer.togglePlay()
+            Row {
+                Layout.alignment: Qt.AlignVCenter
+                spacing: MusicStyle.dockGap
+                MusicIconButton {
+                    anchors.verticalCenter: parent.verticalCenter
+                    symbol: "skip_previous"
+                    label: Translation.tr("Previous")
+                    kind: "pc-glass"
+                    fillIcon: true
+                    isEnabled: MusicPlayer.canPrevious
+                    size: MusicStyle.dockCoverCtl
+                    iconPx: MusicStyle.iconNormal
+                    onClicked: MusicPlayer.previous()
+                }
+                MusicIconButton {
+                    anchors.verticalCenter: parent.verticalCenter
+                    symbol: MusicPlayer.isPlaying || MusicPlayer.isLoading ? "pause" : "play_arrow"
+                    label: MusicPlayer.isPlaying ? Translation.tr("Pause") : Translation.tr("Play")
+                    kind: "onpc"
+                    fillIcon: true
+                    busy: MusicPlayer.isLoading
+                    size: MusicStyle.dockCoverPlay
+                    iconPx: MusicStyle.dockPlayIconLarge
+                    onClicked: MusicPlayer.togglePlay()
+                }
+                MusicIconButton {
+                    anchors.verticalCenter: parent.verticalCenter
+                    symbol: "skip_next"
+                    label: Translation.tr("Next")
+                    kind: "pc-glass"
+                    fillIcon: true
+                    isEnabled: MusicPlayer.canNext
+                    size: MusicStyle.dockCoverCtl
+                    iconPx: MusicStyle.iconNormal
+                    onClicked: MusicPlayer.next()
+                }
             }
             MusicIconButton {
-                symbol: "skip_next"
-                label: Translation.tr("Next")
+                symbol: "queue_music"
+                label: Translation.tr("Open queue")
                 kind: "pc-glass"
-                fillIcon: true
-                isEnabled: MusicPlayer.canNext
                 size: MusicStyle.dockCoverCtl
                 iconPx: MusicStyle.iconNormal
-                onClicked: MusicPlayer.next()
+                onClicked: MusicStore.openQueuePanel()
             }
         }
     }

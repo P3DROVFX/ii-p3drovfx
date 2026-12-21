@@ -69,9 +69,30 @@ Singleton {
         cover: prefs.cover ? MusicPlayer.current.coverUrl || "" : "",
         duration: MusicPlayer.durationMs, next: MusicPlayer.canNext, previous: MusicPlayer.canPrevious,
         volume: MusicPlayer.muted ? 0 : MusicPlayer.volume,
+        loopStatus: root.loopStatusOf(MusicPlayer.repeatMode),
+        shuffle: Boolean(MusicPlayer.shuffled),
         external: available && connected && !paused && !prefs.lastfm && !failed
     })
     onSnapshotChanged: Qt.callLater(publish)
+
+    function loopStatusOf(mode): string {
+        if (mode === "one") return "Track";
+        if (mode === "all") return "Playlist";
+        return "None";
+    }
+
+    function setLoopStatus(status): void {
+        const target = status === "Track" ? "one" : status === "Playlist" ? "all" : status === "None" ? "off" : "";
+        if (!target) return;
+        for (let i = 0; i < 3 && (MusicPlayer.repeatMode || "off") !== target; i++)
+            MusicPlayer.cycleRepeat();
+    }
+
+    function setShuffle(value): void {
+        if (typeof value !== "boolean") return;
+        if (Boolean(MusicPlayer.shuffled) !== value)
+            MusicPlayer.toggleShuffle();
+    }
 
     function publish(seeked = false): void {
         if (!live || !snapshot) return;
@@ -125,6 +146,8 @@ Singleton {
                 case "stop": MusicPlayer.stop(); break;
                 case "seek": MusicPlayer.seek(msg.value); break;
                 case "volume": MusicPlayer.setVolume(msg.value); break;
+                case "loop": root.setLoopStatus(msg.value); break;
+                case "shuffle": root.setShuffle(msg.value); break;
                 case "raise": root.raiseRequested(); break;
                 case "failed": root.failed = true; break;
                 }

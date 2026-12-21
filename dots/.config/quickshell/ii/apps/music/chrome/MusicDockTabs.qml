@@ -53,7 +53,7 @@ Item {
                 id: segment
                 visible: root.hasTrack
                 anchors.verticalCenter: parent.verticalCenter
-                width: MusicStyle.dockTabsPlayer
+                width: Math.max(MusicStyle.dockTabsPlayer, 424)
                 height: MusicStyle.dockBarItem
                 radius: height / 2
                 color: MusicStyle.colFloatingPrimaryContainer
@@ -79,19 +79,22 @@ Item {
                     }
                     MusicDockTrackText {
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 140
                         track: root.track
                         titleSize: MusicStyle.dockTitleSmall
                         titleLine: MusicStyle.dockTitleSmallLine
                         onActivated: root.expandRequested()
                     }
                     Row {
-                        spacing: 0
+                        Layout.alignment: Qt.AlignVCenter
+                        spacing: 2
                         MusicIconButton {
                             anchors.verticalCenter: parent.verticalCenter
                             symbol: "skip_previous"
                             label: Translation.tr("Previous")
                             kind: "onpc-ghost"
                             fillIcon: true
+                            isEnabled: MusicPlayer.canPrevious
                             size: MusicStyle.dockTabsCtl
                             iconPx: MusicStyle.iconNormal
                             onClicked: MusicPlayer.previous()
@@ -103,7 +106,7 @@ Item {
                             kind: "onpc"
                             fillIcon: true
                             busy: MusicPlayer.isLoading
-                            size: MusicStyle.dockTabsPlay
+                            size: Math.max(MusicStyle.dockTabsPlay, 48)
                             iconPx: MusicStyle.iconMedium
                             onClicked: MusicPlayer.togglePlay()
                         }
@@ -117,6 +120,15 @@ Item {
                             size: MusicStyle.dockTabsCtl
                             iconPx: MusicStyle.iconNormal
                             onClicked: MusicPlayer.next()
+                        }
+                        MusicIconButton {
+                            anchors.verticalCenter: parent.verticalCenter
+                            symbol: "queue_music"
+                            label: Translation.tr("Open queue")
+                            kind: "onpc-ghost"
+                            size: MusicStyle.dockTabsCtl
+                            iconPx: MusicStyle.iconNormal
+                            onClicked: MusicStore.openQueuePanel()
                         }
                     }
                 }

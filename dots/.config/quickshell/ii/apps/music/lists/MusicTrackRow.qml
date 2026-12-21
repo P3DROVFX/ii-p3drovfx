@@ -20,7 +20,7 @@ AbstractButton {
     property bool showCover: !numbered
     property bool showAlbum: false
     property bool showLike: MusicStore.caps.like
-    property bool current: !!item?.videoId && item.videoId === MusicPlayer.current?.videoId
+    property bool current: !unavailable && !!item?.videoId && item.videoId === MusicPlayer.current?.videoId
     property string menuContext: "track"
     property var menuExtra: null          // merged into the menu spec (playlistId, setVideoId…)
     property string badge: ""
@@ -35,10 +35,15 @@ AbstractButton {
     readonly property var albumInfo: MusicNav.albumOf(item)
     readonly property string albumName: albumInfo.name
     readonly property real durationMs: Number(item?.durationMs || Number(item?.duration || 0) * 1000) || 0
-    readonly property bool unavailable: item?.available === false
+    readonly property bool isLocalCopy: Boolean(item?.localCopy)
+    readonly property string trackSourceKind: MusicSources.sourceKindOf(item?.videoId || item?.id || "")
+    readonly property bool serverOffline: root.trackSourceKind.startsWith("jf-")
+        && Boolean(MusicSources.serverById(root.trackSourceKind)?.offline)
+    readonly property bool remoteOffline: !root.isLocalCopy && root.serverOffline
+    readonly property bool unavailable: item?.available === false || root.remoteOffline
     readonly property bool wideRow: root.width >= MusicStyle.trackAlbumMinWidth
     readonly property bool liked: MusicStore.likeState(item) === "yes"
-    readonly property bool canLike: root.showLike && MusicStore.caps.like && !!root.item?.videoId
+    readonly property bool canLike: !root.unavailable && !root.serverOffline && root.showLike && MusicStore.caps.like && !!root.item?.videoId
     // Hover/focus reveal: one progress drives the action slot's width.
     readonly property bool engaged: rowHover.hovered || root.visualFocus || more.activeFocus || like.activeFocus
     property real reveal: engaged ? 1 : 0
@@ -55,10 +60,20 @@ AbstractButton {
     leftPadding: root.numbered ? 0 : (MusicStyle.listRowHeight - MusicStyle.listRowCover) / 2
     rightPadding: MusicStyle.listRowPadRight
     hoverEnabled: true
-    opacity: unavailable ? MusicStyle.disabledOpacity : 1
-    Accessible.name: item?.title || ""
+    Accessible.name: {
+        const parts = [];
+        if (root.item?.title) parts.push(root.item.title);
+        const artist = MusicStore.subtitle(root.item) || "";
+        if (artist) parts.push(artist);
+        if (root.remoteOffline) parts.push(Translation.tr("Offline"));
+        else if (root.unavailable) parts.push(Translation.tr("Unavailable"));
+        else if (root.isLocalCopy) parts.push(Translation.tr("Local copy"));
+        if (!root.unavailable && root.current) parts.push(MusicPlayer.isPlaying ? Translation.tr("Playing") : MusicPlayer.isLoading ? Translation.tr("Loading") : Translation.tr("Paused"));
+        return parts.join(", ");
+    }
     onClicked: {
-        if (unavailable) MusicStore.toast(Translation.tr("This song is not available"), "block", "info", "", null);
+        if (root.remoteOffline) MusicStore.toast(Translation.tr("Unavailable while offline"), "cloud_off", "info", "", null);
+        else if (unavailable) MusicStore.toast(Translation.tr("This song is not available"), "block", "info", "", null);
         else if (current) MusicPlayer.togglePlay();
         else root.activated();
     }
@@ -73,7 +88,7 @@ AbstractButton {
     }
     HoverHandler {
         id: rowHover
-        cursorShape: Qt.PointingHandCursor
+        cursorShape: root.unavailable ? Qt.ArrowCursor : Qt.PointingHandCursor
     }
 
     background: Rectangle {
@@ -115,9 +130,9 @@ AbstractButton {
             MusicIcon {
                 anchors.centerIn: parent
                 opacity: parent.iconShown ? 1 : 0
-                symbol: root.current ? (MusicPlayer.isPlaying ? (root.engaged ? "pause" : "graphic_eq") : "play_arrow") : "play_arrow"
+                symbol: root.remoteOffline ? "cloud_off" : root.unavailable ? "block" : root.current ? (MusicPlayer.isPlaying ? (root.engaged ? "pause" : "graphic_eq") : "play_arrow") : "play_arrow"
                 size: MusicStyle.iconMedium
-                color: root.current ? MusicStyle.sc(root.scheme, "colOnSecondaryContainer") : MusicStyle.sc(root.scheme, "colPrimary")
+                color: root.current ? MusicStyle.sc(root.scheme, "colOnSecondaryContainer") : root.unavailable ? MusicStyle.sc(root.scheme, "colSubtext") : MusicStyle.sc(root.scheme, "colPrimary")
                 Behavior on opacity {
                     enabled: MusicStyle.animate
                     NumberAnimation { duration: MusicStyle.motionFast.duration }
@@ -136,7 +151,7 @@ AbstractButton {
                 anchors.fill: parent
                 visible: !root.numbered
                 radius: cover.radius
-                opacity: root.engaged && !root.current ? 1 : 0
+                opacity: root.engaged && !root.current && !root.unavailable ? 1 : 0
                 color: MusicStyle.colCoverScrim
                 Behavior on opacity {
                     enabled: MusicStyle.animate
@@ -166,7 +181,9 @@ AbstractButton {
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                     axes: root.current ? MusicStyle.axesRowCurrent : MusicStyle.axesRowTitle
-                    color: root.current ? MusicStyle.sc(root.scheme, "colOnSecondaryContainer") : MusicStyle.sc(root.scheme, "colOnSurface")
+                    color: root.current ? MusicStyle.sc(root.scheme, "colOnSecondaryContainer")
+                        : root.unavailable ? MusicStyle.sc(root.scheme, "colSubtext")
+                        : MusicStyle.sc(root.scheme, "colOnSurface")
                     font.pixelSize: MusicStyle.listTitleSize
                 }
                 MusicBadge {
@@ -229,11 +246,11 @@ AbstractButton {
         }
         MusicBadge {
             visible: root.unavailable
-            text: Translation.tr("Unavailable")
+            text: root.remoteOffline ? Translation.tr("Offline") : Translation.tr("Unavailable")
         }
         MusicBadge {
-            visible: root.badge.length > 0
-            text: root.badge
+            visible: root.badge.length > 0 || (root.isLocalCopy && !root.unavailable)
+            text: root.badge.length > 0 ? root.badge : Translation.tr("Local")
         }
         MusicIcon {
             visible: root.trend.length > 0

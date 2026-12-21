@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import qs.modules.common.widgets
 import qs.services
 import qs.music
 
@@ -70,8 +71,14 @@ Rectangle {
             Layout.fillHeight: true
             clip: true
             contentHeight: bodyColumn.implicitHeight
-            boundsBehavior: Flickable.StopAtBounds
+            boundsBehavior: MusicStyle.scrollBounce ? Flickable.DragOverBounds : Flickable.StopAtBounds
             interactive: root.scrollBody && contentHeight > height
+            TouchpadScrollHandler {
+                flickable: flick
+                forceEnabled: true
+                bounce: MusicStyle.scrollBounce
+                scrollAllowed: root.scrollBody
+            }
             ColumnLayout {
                 id: bodyColumn
                 width: flick.width

@@ -6,6 +6,7 @@ import Quickshell.Io
 import qs.modules.common
 import qs.music
 import qs.services
+import "MusicSessionHelpers.js" as SessionHelpers
 
 Singleton {
     id: root
@@ -15,17 +16,20 @@ Singleton {
     // Expressive layout's bottom dock: stacked (mini player over the tabs) or one of the
     // five alternatives. Only read when homeStyle is "dock".
     property alias dockStyle: prefs.dockStyle
-    // Now Playing design: classic (cover shape + meta) or cover (the cover fills the page).
+    // Now Playing design: classic (cover shape + meta), cover (the cover fills the page), or clean (centered cover + progress ring).
     property alias npStyle: prefs.npStyle
-    readonly property var npStyles: ["classic", "cover"]
+    readonly property var npStyles: ["classic", "cover", "clean"]
     readonly property var dockStyles: ["stacked", "split", "widget", "cover", "ring", "tabs"]
     // Space the pages keep free at the bottom for the dock; the shell raises it for taller docks.
     property int dockReserve: MusicStyle.contentBottomDock
     property alias railCollapsed: prefs.railCollapsed
     property alias volume: prefs.volume
     property alias muted: prefs.muted
+    property alias autoplay: prefs.autoplay
     // Lyrics source for Now playing: "auto" or one provider of LyricsService.
     property alias lyricsProvider: prefs.lyricsProvider
+    // Lyrics translation target (a language code), "" = off. MusicLyricsTranslation.
+    property alias lyricsTranslation: prefs.lyricsTranslation
     property alias sourceStartup: prefs.sourceStartup
     property alias lastSource: prefs.lastSource
     readonly property var activePlaylists: MusicSources.online ? playlists : MusicSources.playlists
@@ -80,6 +84,7 @@ Singleton {
                 return;
             }
             MusicPlayer.clear();
+            clearPersistedSession();
             account = { signedIn: false };
             profile = null;
             playlists = [];
@@ -165,8 +170,10 @@ Singleton {
     function toggleLike(item): void {
         const id = item?.videoId;
         if (!id) return;
-        const isOnlineItem = MusicSources.sourceKindOf(id) === "online";
+        const srcKind = MusicSources.sourceKindOf(id);
+        const isOnlineItem = srcKind === "online";
         if (isOnlineItem && !caps.like) return;
+        if (!MusicSources.canRemoteMutate(srcKind)) return;
         const before = likeState(item);
         const want = before !== "yes";
         setMap("likes", id, "pending");
@@ -175,7 +182,7 @@ Singleton {
                 const likedNow = result.data?.liked === false ? "no" : want ? "yes" : "no";
                 setMap("likes", id, likedNow);
                 forget(k => k.includes("liked") || k.includes("\"LM\""));
-                if (!isOnlineItem && MusicSources.sourceKindOf(id) === MusicSources.current)
+                if (!isOnlineItem && srcKind === MusicSources.current)
                     MusicSources.loadCatalog(MusicSources.current);
             } else {
                 setMap("likes", id, before);
@@ -297,6 +304,12 @@ Singleton {
     function confirm(spec): void { dialogRequested(spec); }
     property bool nowPlayingOpen: false
     property string nowPlayingTab: "queue"
+    property bool queuePanelPending: false
+    function openQueuePanel(): void {
+        nowPlayingTab = "queue";
+        queuePanelPending = true;
+        nowPlayingOpen = true;
+    }
     function deletePlaylist(playlistId: string, title: string, count: int): void {
         const pid = String(playlistId || "");
         if (pid.startsWith("m3u:")) {
@@ -379,7 +392,7 @@ Singleton {
     // ── Taste: what the user actually listens to ───────────────────────────────
     // Liked songs, history and the library's albums/artists, read once per home load
     // (the backend caches pages for 5 min). The dock home ranks its blocks by it.
-    property var tasteData: ({ liked: [], history: [], albums: [], artists: [], ready: false })
+    property var tasteData: ({ liked: [], likedCursor: "", likedHasMore: false, history: [], albums: [], artists: [], ready: false })
 
     // True while a taste load runs. The personal home waits for the first one (homeHeld):
     // building it from the feed alone showed the generic layout for a moment, then swapped.
@@ -390,12 +403,12 @@ Singleton {
     function loadTaste(): void {
         const rev = ++tasteRevision;
         if (!MusicSources.online || !signedIn) {
-            tasteData = { liked: [], history: [], albums: [], artists: [], ready: false };
+            tasteData = { liked: [], likedCursor: "", likedHasMore: false, history: [], albums: [], artists: [], ready: false };
             tastePending = false;
             return;
         }
         tastePending = true;
-        const out = { liked: [], history: [], albums: [], artists: [], ready: true };
+        const out = { liked: [], likedCursor: "", likedHasMore: false, history: [], albums: [], artists: [], ready: true };
         let pending = 4;
         const done = () => {
             if (--pending > 0 || rev !== tasteRevision) return;
@@ -403,7 +416,13 @@ Singleton {
             tastePending = false;
         };
         const get = (page, filter, key) => backend.browse(page, {}, filter, "", r => {
-            if (r.ok) out[key] = Array.from(r.data?.items || []);
+            if (r.ok) {
+                out[key] = Array.from(r.data?.items || []);
+                if (key === "liked") {
+                    out.likedCursor = r.data?.cursor || "";
+                    out.likedHasMore = Boolean(out.likedCursor && r.data?.hasMore !== false);
+                }
+            }
             done();
         });
         get("liked", "", "liked");
@@ -736,7 +755,14 @@ Singleton {
             const tracks = (Array.isArray(data) ? data : data?.tracks || data?.items || []).filter(t => t.videoId);
             if (result.ok && tracks.length) {
                 const sourceId = page === "album" ? item.browseId : item.playlistId;
-                MusicPlayer.playCollection(tracks, 0, item.title || sourceName || "", page, sourceId || "");
+                const continuation = page === "playlist" && data?.cursor && data?.hasMore !== false
+                    ? {
+                        params: { op: "page", playlistId: item.playlistId, limit: 50 },
+                        cursor: data.cursor,
+                        hasMore: true
+                    }
+                    : null;
+                MusicPlayer.playCollection(tracks, 0, item.title || sourceName || "", page, sourceId || "", continuation);
             }
             else toast(result.ok
                 ? Translation.tr("Could not play %1: it has no playable songs").arg(item.title || "")
@@ -884,6 +910,8 @@ Singleton {
             if (MusicSources.online)
                 ensureOnlineLoaded();
         }
+        if (!MusicIntegrations.ready && (backend.fake.length === 0 || backend.fake === "fixture"))
+            MusicIntegrations.refresh();
     }
 
     function ensureOnlineLoaded(): void {
@@ -932,14 +960,393 @@ Singleton {
         });
     }
 
+    // ── Sleep timer ─────────────────────────────────────────────────────────
+    property int sleepMinutesLeft: 0
+    property real _sleepDeadlineMs: 0
+    property bool _sleepPausePending: false
+    property int _sleepPauseSerial: -1
+
+    function setSleepTimer(minutes): void {
+        root._sleepPausePending = false;
+        root._sleepPauseSerial = -1;
+        const mins = Math.max(0, Math.min(1440, Math.floor(Number(minutes) || 0)));
+        if (mins <= 0) {
+            const wasActive = root._sleepDeadlineMs > 0 || sleepTimer.running;
+            sleepTimer.stop();
+            root._sleepDeadlineMs = 0;
+            root.sleepMinutesLeft = 0;
+            if (wasActive)
+                toast(Translation.tr("Sleep timer cancelled"), "timer_off", "info", "", null);
+            return;
+        }
+        root._sleepDeadlineMs = Date.now() + mins * 60000;
+        root.sleepMinutesLeft = mins;
+        sleepTimer.restart();
+        toast(Translation.tr("Sleep timer set for %1 min").arg(mins), "bedtime", "info", "", null);
+    }
+
+    Timer {
+        id: sleepTimer
+        interval: 1000
+        repeat: true
+        running: false
+        onTriggered: {
+            const remainingMs = root._sleepDeadlineMs - Date.now();
+            if (remainingMs <= 0) {
+                sleepTimer.stop();
+                root._sleepDeadlineMs = 0;
+                root.sleepMinutesLeft = 0;
+                const wasLoading = MusicPlayer.hasTrack && MusicPlayer.state === "loading";
+                const loadingSerial = wasLoading ? MusicPlayer.trackSerial : -1;
+                if (MusicPlayer.hasTrack && (MusicPlayer.state === "playing" || MusicPlayer.state === "loading"))
+                    MusicPlayer.pause();
+                if (wasLoading) {
+                    root._sleepPauseSerial = loadingSerial;
+                    root._sleepPausePending = true;
+                }
+                root.toast(Translation.tr("Sleep timer ended — playback paused"), "bedtime", "info", "", null);
+                root.saveSession();
+                return;
+            }
+            const nextMin = Math.max(1, Math.ceil(remainingMs / 60000));
+            if (nextMin !== root.sleepMinutesLeft)
+                root.sleepMinutesLeft = nextMin;
+        }
+    }
+
+    Connections {
+        target: root.backend
+        function onPlaybackEvent(msg) {
+            if (msg?.event === "loaded" && root._sleepPausePending) {
+                const expectedSerial = root._sleepPauseSerial;
+                root._sleepPausePending = false;
+                root._sleepPauseSerial = -1;
+                if (expectedSerial === MusicPlayer.trackSerial) {
+                    Qt.callLater(() => {
+                        if (MusicPlayer.hasTrack && MusicPlayer.state === "playing"
+                                && MusicPlayer.trackSerial === expectedSerial) {
+                            MusicPlayer.pause();
+                            root.saveSession();
+                        }
+                    });
+                }
+            }
+        }
+    }
+
+    // ── Session persistence (queue + position, no audio until Play) ─────────
+    readonly property string sessionPath: Directories.appsState + "/music-session.json"
+    readonly property string sessionPosPath: Directories.appsState + "/music-session-pos.json"
+    readonly property bool sessionPrivacyReady: MusicIntegrations.ready
+    readonly property bool sessionPrivate: Boolean(MusicIntegrations.prefs?.private)
+    property bool _queueTouchedInPrivate: false
+    property int _privateQueueSerial: -1
+    readonly property bool canPersistSession: root.preferencesReady && root.preferencesWritable
+        && root.sessionPrivacyReady && !root.sessionPrivate && !root._queueTouchedInPrivate
+    property bool _sessionLoaded: false
+    property bool _sessionPosLoaded: false
+    property bool _sessionRestoreDone: false
+    property bool _sessionSaveFailed: false
+    property bool _suppressSessionSave: false
+    property var _pendingSession: null
+    property var _pendingSessionPos: null
+    property bool _queueDirty: false
+    property string _lastQueueKey: ""
+    property int _lastFullIndex: -1
+    property real _lastFullPosMs: 0
+    property string _lastPosCheckpointKey: ""
+
+    onPreferencesReadyChanged: root._tryRestoreSession()
+    onSessionPrivacyReadyChanged: root._tryRestoreSession()
+    onSessionPrivateChanged: {
+        if (root.sessionPrivate) {
+            sessionSaveTimer.stop();
+            sessionPositionTimer.stop();
+        } else if (root._queueTouchedInPrivate && MusicPlayer.queueSerial !== root._privateQueueSerial) {
+            root._queueTouchedInPrivate = false;
+            root._privateQueueSerial = -1;
+        }
+    }
+
+    function _globalQueueIndex(): int {
+        if (MusicPlayer.currentIndex < 0) return -1;
+        const headLen = MusicPlayer.windowHead && typeof MusicPlayer.windowHead.length === "number"
+            ? MusicPlayer.windowHead.length
+            : 0;
+        return headLen + MusicPlayer.currentIndex;
+    }
+
+    function _tryRestoreSession(): void {
+        if (root._sessionRestoreDone)
+            return;
+        if (!root.preferencesReady || !root._sessionLoaded || !root._sessionPosLoaded || !root.sessionPrivacyReady)
+            return;
+        root._sessionRestoreDone = true;
+        const rawPending = root._pendingSession;
+        const rawPos = root._pendingSessionPos;
+        root._pendingSession = null;
+        root._pendingSessionPos = null;
+        if (root.sessionPrivate)
+            return;
+        if (!rawPending || !rawPending.rows || !rawPending.rows.length)
+            return;
+        const pending = rawPos ? SessionHelpers.applyPositionCheckpoint(rawPending, rawPos) : rawPending;
+        if (MusicPlayer.queue.count > 0 || MusicPlayer.hasTrack || MusicPlayer.state !== "idle")
+            return;
+        if (typeof MusicPlayer.restoreSession !== "function")
+            return;
+        root._lastQueueKey = pending.queueKey || SessionHelpers.computeQueueKey(pending.rows);
+        root._lastFullIndex = rawPending.index;
+        root._lastFullPosMs = rawPending.positionMs;
+        root._lastPosCheckpointKey = pending.index + ":" + Math.round(pending.positionMs);
+        root._queueDirty = false;
+        root._suppressSessionSave = true;
+        try {
+            MusicPlayer.restoreSession(pending.rows, pending.index, pending.positionMs);
+        } finally {
+            root._suppressSessionSave = false;
+        }
+    }
+
+    function _onQueueMutated(): void {
+        if (root.sessionPrivate) {
+            root._queueTouchedInPrivate = true;
+            root._privateQueueSerial = MusicPlayer.queueSerial;
+            return;
+        }
+        root._queueDirty = true;
+        root.scheduleSessionSave();
+    }
+
+    function scheduleSessionSave(): void {
+        if (!root.canPersistSession || !root._sessionRestoreDone || root._suppressSessionSave)
+            return;
+        sessionSaveTimer.restart();
+    }
+
+    function savePositionCheckpoint(): void {
+        sessionPositionTimer.stop();
+        if (!root.canPersistSession || !root._sessionRestoreDone || root._suppressSessionSave)
+            return;
+        if (root._sessionSaveFailed)
+            return;
+        if (root._queueDirty || !root._lastQueueKey) {
+            root.saveSession();
+            return;
+        }
+        const globalIndex = root._globalQueueIndex();
+        if (globalIndex < 0)
+            return;
+        const cp = SessionHelpers.buildPositionCheckpoint(
+            root._lastQueueKey,
+            globalIndex,
+            MusicPlayer.positionMs,
+            MusicPlayer.durationMs
+        );
+        if (!cp)
+            return;
+        const cpKey = cp.index + ":" + Math.round(cp.positionMs);
+        if (cpKey === root._lastPosCheckpointKey)
+            return;
+        root._lastPosCheckpointKey = cpKey;
+        sessionPosState.setText(JSON.stringify(cp));
+    }
+
+    function saveSession(force = false, syncFull = false): void {
+        sessionSaveTimer.stop();
+        sessionPositionTimer.stop();
+        if (!root.canPersistSession || !root._sessionRestoreDone || root._suppressSessionSave)
+            return;
+        if (root._sessionSaveFailed)
+            return;
+        if (!force && !syncFull && !root._queueDirty && root._lastQueueKey) {
+            root.savePositionCheckpoint();
+            return;
+        }
+        const globalIndex = root._globalQueueIndex();
+        if (!force && syncFull && !root._queueDirty && root._lastQueueKey) {
+            const clampedPos = MusicPlayer.durationMs > 0
+                ? Math.min(Math.max(0, MusicPlayer.durationMs - SessionHelpers.SEEK_END_GUARD_MS), Math.max(0, Number(MusicPlayer.positionMs) || 0))
+                : Math.max(0, Number(MusicPlayer.positionMs) || 0);
+            if (globalIndex === root._lastFullIndex && Math.round(clampedPos) === Math.round(root._lastFullPosMs))
+                return;
+        }
+        const payload = SessionHelpers.buildSessionPayload(
+            MusicPlayer.queue,
+            MusicPlayer.currentIndex,
+            MusicPlayer.positionMs,
+            SessionHelpers.MAX_LOGICAL_QUEUE_ROWS,
+            MusicPlayer.windowHead,
+            MusicPlayer.windowTail
+        );
+        if (!force
+                && payload.queueKey === root._lastQueueKey
+                && payload.index === root._lastFullIndex
+                && Math.round(payload.positionMs) === Math.round(root._lastFullPosMs)) {
+            root._queueDirty = false;
+            return;
+        }
+        root._queueDirty = false;
+        root._lastQueueKey = payload.queueKey;
+        root._lastFullIndex = payload.index;
+        root._lastFullPosMs = payload.positionMs;
+        root._lastPosCheckpointKey = payload.index + ":" + Math.round(payload.positionMs);
+        sessionState.setText(JSON.stringify(payload));
+        if (payload.queueKey) {
+            const cp = SessionHelpers.buildPositionCheckpoint(
+                payload.queueKey,
+                payload.index,
+                payload.positionMs,
+                payload.rows[payload.index]?.durationMs || 0
+            );
+            if (cp) {
+                cp.savedAt = payload.savedAt;
+                sessionPosState.setText(JSON.stringify(cp));
+            }
+        } else {
+            sessionPosState.setText("{}");
+        }
+    }
+
+    function clearPersistedSession(): void {
+        sessionSaveTimer.stop();
+        sessionPositionTimer.stop();
+        root._pendingSession = null;
+        root._pendingSessionPos = null;
+        root._sessionRestoreDone = true;
+        const empty = SessionHelpers.emptySession();
+        root._queueDirty = false;
+        root._lastQueueKey = "";
+        root._lastFullIndex = -1;
+        root._lastFullPosMs = 0;
+        root._lastPosCheckpointKey = "";
+        if (root.preferencesWritable && !root._sessionSaveFailed) {
+            sessionState.setText(JSON.stringify(empty));
+            sessionPosState.setText("{}");
+        }
+    }
+
+    Timer {
+        id: sessionSaveTimer
+        interval: 800
+        onTriggered: root.saveSession()
+    }
+
+    Timer {
+        id: sessionPositionTimer
+        interval: 5000
+        onTriggered: root.savePositionCheckpoint()
+    }
+
+    Connections {
+        target: MusicPlayer
+        function onQueueSerialChanged() {
+            if (root.sessionPrivate) {
+                root._queueTouchedInPrivate = true;
+                root._privateQueueSerial = MusicPlayer.queueSerial;
+            } else if (root._queueTouchedInPrivate && MusicPlayer.queueSerial !== root._privateQueueSerial) {
+                root._queueTouchedInPrivate = false;
+                root._privateQueueSerial = -1;
+                root._queueDirty = true;
+                root.scheduleSessionSave();
+            }
+        }
+        function onWindowHeadChanged() { root._onQueueMutated(); }
+        function onWindowTailChanged() { root._onQueueMutated(); }
+        function onCurrentIndexChanged() { root.scheduleSessionSave(); }
+        function onStateChanged() {
+            if (root._sleepPausePending
+                    && (MusicPlayer.state === "loading" || MusicPlayer.state === "idle" || MusicPlayer.state === "error")) {
+                root._sleepPausePending = false;
+                root._sleepPauseSerial = -1;
+            }
+            if (MusicPlayer.state === "paused" || MusicPlayer.state === "idle")
+                root.savePositionCheckpoint();
+            else
+                root.scheduleSessionSave();
+        }
+        function onPositionMsChanged() {
+            if (!root.canPersistSession || !root._sessionRestoreDone || root._suppressSessionSave)
+                return;
+            if (!sessionPositionTimer.running && !sessionSaveTimer.running)
+                sessionPositionTimer.start();
+        }
+    }
+
+    Connections {
+        target: MusicPlayer.queue
+        function onCountChanged() { root._onQueueMutated(); }
+        function onRowsInserted() { root._onQueueMutated(); }
+        function onRowsRemoved() { root._onQueueMutated(); }
+        function onRowsMoved() { root._onQueueMutated(); }
+        function onDataChanged() { root._onQueueMutated(); }
+        function onModelReset() { root._onQueueMutated(); }
+    }
+
+    FileView {
+        id: sessionState
+        path: root.sessionPath
+        printErrors: false
+        atomicWrites: true
+        blockWrites: true
+        onLoaded: {
+            const rawText = sessionState.text();
+            const parsed = SessionHelpers.parseSessionText(rawText, SessionHelpers.MAX_LOGICAL_QUEUE_ROWS);
+            root._pendingSession = parsed;
+            root._lastQueueKey = parsed ? (parsed.queueKey || SessionHelpers.computeQueueKey(parsed.rows)) : "";
+            root._lastFullIndex = parsed ? parsed.index : -1;
+            root._lastFullPosMs = parsed ? parsed.positionMs : 0;
+            root._sessionLoaded = true;
+            root._tryRestoreSession();
+        }
+        onLoadFailed: error => {
+            root._pendingSession = null;
+            root._sessionLoaded = true;
+            if (error !== FileViewError.FileNotFound)
+                root._sessionSaveFailed = true;
+            root._tryRestoreSession();
+        }
+        onSaveFailed: {
+            root._lastQueueKey = "";
+            root._queueDirty = true;
+            root._sessionSaveFailed = true;
+        }
+    }
+
+    FileView {
+        id: sessionPosState
+        path: root.sessionPosPath
+        printErrors: false
+        atomicWrites: true
+        blockWrites: true
+        onLoaded: {
+            root._pendingSessionPos = SessionHelpers.parsePositionCheckpointText(sessionPosState.text());
+            root._sessionPosLoaded = true;
+            root._tryRestoreSession();
+        }
+        onLoadFailed: {
+            root._pendingSessionPos = null;
+            root._sessionPosLoaded = true;
+            root._tryRestoreSession();
+        }
+        onSaveFailed: {
+            root._lastPosCheckpointKey = "";
+        }
+    }
+
     function flush(): void {
         saveTimer.stop();
         if (preferencesWritable) state.writeAdapter();
+        saveSession(false, true);
     }
 
     function shutdown(): void {
         ++revision;
+        sleepTimer.stop();
+        sessionSaveTimer.stop();
+        sessionPositionTimer.stop();
         if (saveTimer.running) flush();
+        else saveSession(false, true);
         backend.shutdown();
     }
 
@@ -974,8 +1381,10 @@ Singleton {
             property bool railCollapsed: false
             property real volume: 0.8
             property bool muted: false
+            property bool autoplay: false
             property var recentSearches: []
             property string lyricsProvider: "auto"
+            property string lyricsTranslation: ""
             property string sourceStartup: "last"
             property string lastSource: "online"
         }

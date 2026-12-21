@@ -46,6 +46,20 @@ Item {
         onRightClicked: root.contextMenuRequested()
         onLeftClicked: root.expandRequested()
 
+        MusicPlayerOverflowMenu {
+            id: widgetMenu
+            track: root.track
+            showQueue: false
+            showExpand: true
+            showPrev: false
+            showNext: false
+            showLike: true
+            showModes: false
+            showVolume: true
+            showStop: true
+            onExpandRequested: root.expandRequested()
+        }
+
         MusicDockArt {
             anchors.fill: parent
             url: root.track?.coverUrl || ""
@@ -54,16 +68,69 @@ Item {
             halfAt: 0.58
             clearAt: 0.88
         }
-        MusicIconButton {
+        Row {
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.margins: MusicStyle.dockWidgetInset
+            spacing: MusicStyle.dockGap
+            MusicIconButton {
+                readonly property bool on: !!MusicPlayer.shuffled
+                symbol: "shuffle"
+                label: on ? Translation.tr("Shuffle on · restore original order") : Translation.tr("Shuffle queue")
+                kind: "pc-glass"
+                pressedState: on
+                size: MusicStyle.dockWidgetExpand
+                iconPx: MusicStyle.iconSmall
+                isEnabled: MusicPlayer.queue.count > 1
+                Accessible.checkable: true
+                Accessible.checked: on
+                onClicked: MusicPlayer.toggleShuffle()
+            }
+            MusicIconButton {
+                readonly property string mode: MusicPlayer.repeatMode || "off"
+                symbol: mode === "one" ? "repeat_one" : "repeat"
+                label: mode === "one" ? Translation.tr("Repeat one song")
+                    : mode === "all" ? Translation.tr("Repeat queue")
+                    : Translation.tr("Repeat off")
+                kind: "pc-glass"
+                pressedState: mode !== "off"
+                size: MusicStyle.dockWidgetExpand
+                iconPx: MusicStyle.iconSmall
+                Accessible.checkable: true
+                Accessible.checked: mode !== "off"
+                onClicked: MusicPlayer.cycleRepeat()
+            }
+        }
+        Row {
             anchors.top: parent.top
             anchors.right: parent.right
             anchors.margins: MusicStyle.dockWidgetInset
-            symbol: "open_in_full"
-            label: Translation.tr("Open Now Playing")
-            kind: "pc-glass"
-            size: MusicStyle.dockWidgetExpand
-            iconPx: MusicStyle.iconSmall
-            onClicked: root.expandRequested()
+            spacing: MusicStyle.dockGap
+            MusicIconButton {
+                symbol: "queue_music"
+                label: Translation.tr("Open queue")
+                kind: "pc-glass"
+                size: MusicStyle.dockWidgetExpand
+                iconPx: MusicStyle.iconSmall
+                onClicked: widgetMenu.openQueue()
+            }
+            MusicIconButton {
+                id: widgetMoreBtn
+                symbol: "more_vert"
+                label: Translation.tr("More player actions")
+                kind: "pc-glass"
+                size: MusicStyle.dockWidgetExpand
+                iconPx: MusicStyle.iconSmall
+                onClicked: widgetMenu.popupFrom(widgetMoreBtn)
+            }
+            MusicIconButton {
+                symbol: "open_in_full"
+                label: Translation.tr("Open Now Playing")
+                kind: "pc-glass"
+                size: MusicStyle.dockWidgetExpand
+                iconPx: MusicStyle.iconSmall
+                onClicked: root.expandRequested()
+            }
         }
         RowLayout {
             anchors.left: parent.left

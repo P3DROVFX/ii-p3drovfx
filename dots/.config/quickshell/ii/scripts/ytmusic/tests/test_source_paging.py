@@ -466,7 +466,17 @@ class AccountCacheIsolationTest(unittest.TestCase):
             # Missing creds must return empty catalog, never another account's cache
             self.mgr.secrets.delete(sid)
             cat_no_creds = self.mgr.catalog(sid)
-            self.assertEqual(cat_no_creds, {"tracks": [], "playlists": [], "history": [], "offline": True})
+            self.assertEqual(
+                cat_no_creds,
+                {
+                    "tracks": [],
+                    "playlists": [],
+                    "history": [],
+                    "offline": True,
+                    "offlineReason": "auth_failed",
+                    "cachedAt": 0,
+                },
+            )
 
             # Config never leaked tokens
             cfg_text = (self.state_dir / "config.json").read_text(encoding="utf-8")

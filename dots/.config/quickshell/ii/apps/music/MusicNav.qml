@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import qs.services
 import qs.music
 
 // Pilha de navegação com voltar/avançar e restauração de estado de vista (§6.4).
@@ -13,14 +14,118 @@ Singleton {
     property var backStack: []
     property var forwardStack: []
     property var captureViewFn: null
+    property var captureSearchFn: null
+    property var sourceStates: ({})
     property int resolveSeq: 0
 
     readonly property string currentPage: root.current?.page ?? "home"
     readonly property var currentArgs: root.current?.args ?? ({})
     readonly property bool canGoBack: root.backStack.length > 0
     readonly property bool canGoForward: root.forwardStack.length > 0
+    readonly property string playingSourceId: {
+        const vid = String(MusicPlayer.current?.videoId || "").trim();
+        return vid ? MusicSources.sourceKindOf(vid) : "";
+    }
+    readonly property string playingSourceLabel: root.sourceLabelFor(root.playingSourceId)
+    readonly property bool playingFromOtherSource: root.playingSourceId.length > 0 && root.playingSourceId !== MusicSources.current
+    readonly property bool playingSourceAvailable: root.playingSourceId.length > 0 && MusicSources.isValidSourceId(root.playingSourceId)
 
     signal navigated(var entry, bool restored)
+    signal restoreSearchRequested(string text)
+
+    function sourceLabelFor(sourceId: string): string {
+        const id = String(sourceId || "").trim();
+        if (!id) return "";
+        if (id === "online") return Translation.tr("Online");
+        if (id === "local") return Translation.tr("Local");
+        const srv = MusicSources.serverById(id);
+        if (srv?.name) return String(srv.name);
+        return Translation.tr("Server");
+    }
+
+    function idBelongsToSource(rawId, sourceKind): bool {
+        const id = String(rawId || "").trim();
+        const kind = String(sourceKind || "").trim();
+        if (!id || !kind) return false;
+        if (id.startsWith("local:") || id.startsWith("pl:") || id.startsWith("m3u:"))
+            return kind === "local";
+        if (id.startsWith("jf-")) {
+            const idx = id.indexOf(":");
+            const prefix = idx > 0 ? id.slice(0, idx) : id;
+            return prefix === kind;
+        }
+        return kind !== "local";
+    }
+
+    function sourceTargetOf(item): var {
+        if (!item) return null;
+        const vid = String(item.videoId || item.id || "").trim();
+        if (!vid) return null;
+        const kind = MusicSources.sourceKindOf(vid);
+        const page = String(item.sourcePage || "").trim();
+        const rawId = String(item.sourceId || "").trim();
+        const label = String(item.source || "").trim();
+        if ((page === "album" || page === "playlist" || page === "artist")
+            && rawId && root.idBelongsToSource(rawId, kind)) {
+            return { page: page, id: rawId, title: label };
+        }
+        const album = root.albumOf(item);
+        if (album.id && root.idBelongsToSource(album.id, kind))
+            return { page: "album", id: album.id, title: album.name || label };
+        const artists = root.artistsOf(item);
+        for (let i = 0; i < artists.length; i++) {
+            if (artists[i].id && root.idBelongsToSource(artists[i].id, kind))
+                return { page: "artist", id: artists[i].id, title: artists[i].name || label };
+        }
+        return null;
+    }
+
+    function openPlayingSource(optItem): bool {
+        const cur = optItem || MusicPlayer.current;
+        const vid = String(cur?.videoId || cur?.id || "").trim();
+        if (!vid) return false;
+        const targetKind = MusicSources.sourceKindOf(vid);
+        if (!targetKind) return false;
+
+        const target = root.sourceTargetOf(cur);
+        const label = root.sourceLabelFor(targetKind);
+
+        if (targetKind !== MusicSources.current) {
+            const previous = MusicSources.current;
+            if (!MusicSources.isValidSourceId(targetKind)) {
+                MusicSources.select(targetKind, true);
+                return false;
+            }
+            MusicSources.select(targetKind, true);
+            if (target) {
+                root.go(target.page, { id: target.id, title: target.title });
+                MusicStore.toast(
+                    Translation.tr("Opened in %1.").arg(label),
+                    targetKind === "local" ? "hard_drive" : targetKind === "online" ? "language" : "dns",
+                    "info",
+                    Translation.tr("Undo"),
+                    () => MusicSources.select(previous, true)
+                );
+            } else {
+                MusicStore.toast(
+                    Translation.tr("Now in %1. The current song keeps playing.").arg(label),
+                    targetKind === "local" ? "hard_drive" : targetKind === "online" ? "language" : "dns",
+                    "info",
+                    Translation.tr("Undo"),
+                    () => MusicSources.select(previous, true)
+                );
+            }
+            return true;
+        }
+
+        if (MusicStore.nowPlayingOpen)
+            MusicStore.nowPlayingOpen = false;
+        if (target) {
+            root.go(target.page, { id: target.id, title: target.title });
+            return true;
+        }
+        return false;
+    }
 
     function captureCurrentView(): var {
         if (typeof root.captureViewFn === "function") {
@@ -28,6 +133,76 @@ Singleton {
             if (v) return v;
         }
         return root.current?.view ?? ({});
+    }
+
+    function captureCurrentSearch(): string {
+        if (typeof root.captureSearchFn === "function")
+            return String(root.captureSearchFn() ?? "");
+        return "";
+    }
+
+    function cloneValue(value, fallback): var {
+        try {
+            return JSON.parse(JSON.stringify(value ?? fallback));
+        } catch (e) {
+            return fallback;
+        }
+    }
+
+    function cloneEntry(entry): var {
+        const page = String(entry?.page || "home");
+        return {
+            page: page,
+            args: root.cloneValue(entry?.args, ({})),
+            view: root.cloneValue(entry?.view, ({}))
+        };
+    }
+
+    function saveSourceState(sourceId: string): void {
+        const id = String(sourceId || "").trim();
+        if (!id || id === "server") return;
+        const savedCurrent = root.cloneEntry({
+            page: root.current?.page ?? "home",
+            args: root.current?.args ?? ({}),
+            view: root.captureCurrentView()
+        });
+        const nextStates = Object.assign({}, root.sourceStates);
+        nextStates[id] = {
+            current: savedCurrent,
+            backStack: (root.backStack || []).map(e => root.cloneEntry(e)),
+            forwardStack: (root.forwardStack || []).map(e => root.cloneEntry(e)),
+            searchText: root.captureCurrentSearch()
+        };
+        root.sourceStates = nextStates;
+    }
+
+    function restoreSourceState(sourceId: string): bool {
+        root.resolveSeq++;
+        const id = String(sourceId || "").trim();
+        const saved = id && id !== "server" ? root.sourceStates[id] : null;
+        if (saved && saved.current && saved.current.page) {
+            const restoredCurrent = root.cloneEntry(saved.current);
+            root.backStack = (saved.backStack || []).map(e => root.cloneEntry(e));
+            root.forwardStack = (saved.forwardStack || []).map(e => root.cloneEntry(e));
+            root.current = restoredCurrent;
+            root.restoreSearchRequested(String(saved.searchText || ""));
+            root.navigated(root.current, true);
+            return true;
+        }
+        root.backStack = [];
+        root.forwardStack = [];
+        root.current = { page: "home", args: ({}), view: ({}) };
+        root.restoreSearchRequested("");
+        root.navigated(root.current, false);
+        return false;
+    }
+
+    function clearSourceState(sourceId: string): void {
+        const id = String(sourceId || "").trim();
+        if (!id || !root.sourceStates[id]) return;
+        const nextStates = Object.assign({}, root.sourceStates);
+        delete nextStates[id];
+        root.sourceStates = nextStates;
     }
 
     function sameRoute(a, page, args): bool {

@@ -4,7 +4,6 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import qs.services
 import qs.music
-import "SourceHelpers.js" as SH
 
 // Collection view for Local and Server albums & playlists.
 // Supports sourcePlaylist actions: "add", "remove", "delete".
@@ -20,29 +19,47 @@ MusicPage {
         }
         return MusicSources.current;
     }
-    readonly property var allTracks: SH.normalizeTracks(MusicSources.tracks, srcId)
-    readonly property var allAlbums: SH.albumsFromTracks(allTracks, srcId)
-    readonly property var allPlaylists: SH.playlistsFromSource(MusicSources.playlists, MusicSources.tracksById)
+    readonly property var allTracks: {
+        void MusicCatalogIndex.catalogVersion;
+        return MusicCatalogIndex.tracks();
+    }
 
     readonly property var collection: {
-        if (album) {
-            if (collectionId)
-                return allAlbums.find(a => a.id === collectionId) || null;
-            const t = String(args.title || "").trim();
-            return t ? (allAlbums.find(a => a.title === t) || null) : null;
-        }
-        return allPlaylists.find(p => p.id === collectionId || p.playlistId === collectionId) || null;
+        void MusicCatalogIndex.catalogVersion;
+        if (album)
+            return MusicCatalogIndex.albumById(collectionId, args.title);
+        void MusicCatalogIndex.playlistsVersion;
+        return MusicCatalogIndex.playlistById(collectionId);
     }
     readonly property bool isM3uPlaylist: !album && (collectionId.startsWith("m3u:") || collectionId.includes(":m3u:") || String(collection?.id || "").startsWith("m3u:"))
-    readonly property bool canEditPlaylist: !album && !isM3uPlaylist && collection?.editable !== false && collection?.readOnly !== true
+    readonly property bool canRemoteMutate: MusicSources.canRemoteMutate(root.srcId)
+    readonly property bool isServerOffline: root.srcId.startsWith("jf-") && !root.canRemoteMutate
+    readonly property bool canEditPlaylist: !album && !!collection && !isM3uPlaylist && canRemoteMutate && collection.editable !== false && collection.readOnly !== true
+    readonly property bool canDeletePlaylist: !album && !!collection && !isM3uPlaylist && canRemoteMutate && collection.readOnly !== true && (collection.canDelete === true || (collection.canDelete !== false && collection.editable !== false))
     readonly property var rawTracks: collection?.tracks || []
+    readonly property int totalCount: !album && collection ? Number(collection.totalCount ?? rawTracks.length) : rawTracks.length
+    readonly property int unavailableCount: !album && collection ? Number(collection.unavailableCount ?? 0) : 0
     readonly property string title: collection?.title || args.title || ""
     readonly property string cover: collection?.thumbnail || ""
     readonly property real totalSeconds: rawTracks.reduce((sum, t) => sum + (Number(t.durationSeconds || t.duration || 0)), 0)
     property string sort: initialView.sort || "order"
     property bool addingSongs: false
     property string addFilter: ""
+    property bool mutating: false
     viewExtras: ({ sort: sort })
+
+    readonly property var playableTracks: root.tracks.filter(t => MusicSources.isTrackPlayable(t))
+    readonly property bool anyPlayable: root.playableTracks.length > 0
+
+    function playableIndexFor(trackIndex) {
+        if (trackIndex < 0 || trackIndex >= root.tracks.length) return -1;
+        if (!MusicSources.isTrackPlayable(root.tracks[trackIndex])) return -1;
+        let rel = 0;
+        for (let i = 0; i < trackIndex; i++) {
+            if (MusicSources.isTrackPlayable(root.tracks[i])) rel++;
+        }
+        return rel;
+    }
 
     readonly property var tracks: {
         const list = rawTracks.slice();
@@ -52,18 +69,22 @@ MusicPage {
     }
 
     readonly property var addCandidates: {
-        const existing = {};
+        void MusicCatalogIndex.catalogVersion;
+        const existing = Object.create(null);
         for (const t of rawTracks) existing[t.videoId] = true;
-        const q = addFilter.trim().toLowerCase();
-        return allTracks.filter(t => {
-            if (existing[t.videoId]) return false;
-            if (!q) return true;
-            return t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q) || t.album.toLowerCase().includes(q);
-        }).slice(0, 20);
+        const q = addFilter.trim();
+        if (q) return MusicCatalogIndex.searchTracks(q, 20, existing);
+        const out = [];
+        for (let i = 0; i < allTracks.length && out.length < 20; i++) {
+            const t = allTracks[i];
+            if (t && !existing[t.videoId]) out.push(t);
+        }
+        return out;
     }
 
     function addTrack(videoId) {
-        if (!root.canEditPlaylist) return;
+        if (!root.canEditPlaylist || root.mutating) return;
+        root.mutating = true;
         MusicSources.mutate({
             op: "sourcePlaylist",
             source: root.srcId,
@@ -71,41 +92,62 @@ MusicPage {
             playlistId: root.collectionId,
             videoId: videoId
         }, res => {
+            root.mutating = false;
             if (!res?.ok)
                 MusicStore.toast(res?.error || Translation.tr("Could not add song"), "error", "error", "", null);
         });
     }
 
-    function removeTrack(videoId) {
-        if (!root.canEditPlaylist) return;
-        MusicSources.mutate({
+    function removeTrack(videoId, entryId) {
+        if (!root.canEditPlaylist || root.mutating) return;
+        const eid = String(entryId || "");
+        if (root.srcId.startsWith("jf-") && !eid) {
+            MusicStore.toast(Translation.tr("Playlist out of date; reloading before removing"), "sync", "info", "", null);
+            MusicSources.loadCatalog(root.srcId);
+            return;
+        }
+        const payload = {
             op: "sourcePlaylist",
             source: root.srcId,
             action: "remove",
             playlistId: root.collectionId,
             videoId: videoId
-        }, res => {
+        };
+        if (eid) payload.entryId = eid;
+        root.mutating = true;
+        MusicSources.mutate(payload, res => {
+            root.mutating = false;
             if (!res?.ok)
                 MusicStore.toast(res?.error || Translation.tr("Could not remove song"), "error", "error", "", null);
         });
     }
 
     function deletePlaylist() {
-        if (!root.canEditPlaylist) return;
-        MusicSources.mutate({
-            op: "sourcePlaylist",
-            source: root.srcId,
-            action: "delete",
-            playlistId: root.collectionId
-        }, res => {
-            if (res?.ok) {
-                MusicStore.toast(Translation.tr("Playlist deleted"), "delete", "info", "", null);
-                if (MusicNav.canGoBack) MusicNav.back();
-                else MusicNav.go("library", { tab: "playlists" });
-            } else {
-                MusicStore.toast(res?.error || Translation.tr("Could not delete playlist"), "error", "error", "", null);
-            }
-        });
+        if (!root.canDeletePlaylist || root.mutating) return;
+        MusicStore.deletePlaylist(root.collectionId, root.title, root.totalCount);
+    }
+
+    function openPlaylistMenu(anchor) {
+        const items = [];
+        if (root.canEditPlaylist) {
+            items.push({
+                icon: "add",
+                label: Translation.tr("Add songs"),
+                disabled: root.mutating,
+                run: () => root.addingSongs = !root.addingSongs
+            });
+        }
+        if (root.canDeletePlaylist) {
+            items.push({
+                icon: "delete",
+                label: Translation.tr("Delete playlist"),
+                danger: true,
+                disabled: root.mutating,
+                run: () => root.deletePlaylist()
+            });
+        }
+        if (items.length > 0)
+            MusicStore.openActions([items], anchor);
     }
 
     model: root.tracks
@@ -115,7 +157,6 @@ MusicPage {
         required property int index
         width: root.width
         spacing: MusicStyle.gapTiny
-        opacity: MusicSources.currentOffline ? 0.38 : 1
 
         MusicTrackRow {
             Layout.fillWidth: true
@@ -125,8 +166,22 @@ MusicPage {
             numbered: true
             showCover: !root.album
             showAlbum: !root.album
-            badge: rowWrap.modelData?.format ? String(rowWrap.modelData.format).toUpperCase() : ""
-            onActivated: MusicPlayer.playCollection(root.tracks, rowWrap.index, root.title, root.album ? "album" : "playlist", root.collectionId)
+            badge: rowWrap.modelData?.localCopy
+                ? Translation.tr("Local")
+                : (rowWrap.modelData?.format ? String(rowWrap.modelData.format).toUpperCase() : "")
+            onActivated: {
+                const playIdx = root.playableIndexFor(rowWrap.index);
+                if (playIdx < 0) {
+                    MusicStore.toast(
+                        rowWrap.modelData?.available === false
+                            ? Translation.tr("This song is not available")
+                            : Translation.tr("Unavailable while offline"),
+                        "cloud_off", "info", "", null
+                    );
+                    return;
+                }
+                MusicPlayer.playCollection(root.playableTracks, playIdx, root.title, root.album ? "album" : "playlist", root.collectionId);
+            }
         }
 
         MusicIconButton {
@@ -135,7 +190,8 @@ MusicPage {
             label: Translation.tr("Remove from playlist")
             kind: "layer"
             size: MusicStyle.iconButtonSmall
-            onClicked: root.removeTrack(rowWrap.modelData.videoId)
+            isEnabled: root.canEditPlaylist && !root.mutating
+            onClicked: root.removeTrack(rowWrap.modelData.videoId, rowWrap.modelData.entryId || "")
         }
     }
 
@@ -149,14 +205,18 @@ MusicPage {
 
         MusicHero {
             width: parent.width
-            opacity: MusicSources.currentOffline ? 0.38 : 1
             spec: MusicStyle.heroSpec.album
             caption: root.album ? (root.rawTracks.length === 1 ? Translation.tr("Single") : Translation.tr("Album")) : Translation.tr("Playlist")
             title: root.title
             meta: {
                 const parts = [];
                 if (root.album && root.collection?.artist) parts.push(root.collection.artist);
-                parts.push(root.rawTracks.length === 1 ? Translation.tr("1 song") : Translation.tr("%1 songs").arg(root.rawTracks.length));
+                parts.push(root.totalCount === 1 ? Translation.tr("1 song") : Translation.tr("%1 songs").arg(root.totalCount));
+                if (root.unavailableCount > 0) {
+                    parts.push(root.unavailableCount === 1
+                        ? Translation.tr("1 unavailable")
+                        : Translation.tr("%1 unavailable").arg(root.unavailableCount));
+                }
                 if (root.totalSeconds > 0) parts.push(MusicStyle.longDuration(Math.round(root.totalSeconds)));
                 return parts.join(" · ");
             }
@@ -176,32 +236,43 @@ MusicPage {
                 size: MusicStyle.heroActionSize
                 symbol: "play_arrow"
                 fillIcon: true
+                isEnabled: root.anyPlayable
                 label: Translation.tr("Play")
-                onClicked: MusicPlayer.playCollection(root.tracks, 0, root.title, root.album ? "album" : "playlist", root.collectionId)
+                onClicked: {
+                    if (!root.anyPlayable) return;
+                    MusicPlayer.playCollection(root.playableTracks, 0, root.title, root.album ? "album" : "playlist", root.collectionId);
+                }
             }
             MusicIconButton {
                 visible: root.tracks.length > 1
                 kind: "tonal"
                 size: MusicStyle.heroActionSize
                 symbol: "shuffle"
+                isEnabled: root.playableTracks.length > 1
                 label: Translation.tr("Shuffle")
-                onClicked: MusicPlayer.playShuffled(root.tracks, root.title, root.album ? "album" : "playlist", root.collectionId)
+                onClicked: {
+                    if (root.playableTracks.length <= 1) return;
+                    MusicPlayer.playShuffled(root.playableTracks, root.title, root.album ? "album" : "playlist", root.collectionId);
+                }
             }
             MusicButton {
-                visible: root.canEditPlaylist
+                visible: !root.album && !!root.collection && !root.isM3uPlaylist && root.collection.editable !== false && root.collection.readOnly !== true
                 kind: "tonal"
                 size: MusicStyle.heroActionSize
                 symbol: "add"
+                isEnabled: root.canEditPlaylist && !root.mutating
                 label: Translation.tr("Add songs")
                 onClicked: root.addingSongs = !root.addingSongs
             }
             MusicIconButton {
-                visible: root.canEditPlaylist
+                id: menuBtn
+                visible: !root.album && !!root.collection && !root.isM3uPlaylist && root.collection.readOnly !== true && (root.collection.editable !== false || root.collection.canDelete === true)
                 kind: "tonal"
                 size: MusicStyle.heroActionSize
-                symbol: "delete"
-                label: Translation.tr("Delete playlist")
-                onClicked: root.deletePlaylist()
+                symbol: "more_vert"
+                isEnabled: (root.canEditPlaylist || root.canDeletePlaylist) && !root.mutating
+                label: Translation.tr("More actions")
+                onClicked: root.openPlaylistMenu(menuBtn)
             }
         }
 
@@ -274,6 +345,7 @@ MusicPage {
                             label: Translation.tr("Add")
                             kind: "tonal"
                             size: MusicStyle.iconButtonSmall
+                            isEnabled: root.canEditPlaylist && !root.mutating
                             onClicked: root.addTrack(candRow.modelData.videoId)
                         }
                     }
@@ -302,6 +374,7 @@ MusicPage {
         MusicEmptyState {
             width: parent.width
             visible: !MusicSources.loading && root.rawTracks.length === 0
+                && !(root.srcId === MusicSources.current && MusicSources.currentOffline && !MusicSources.hasCatalogCache)
             kind: "empty"
             symbol: root.album ? "album" : "queue_music"
             title: root.album ? Translation.tr("Album not found in current source") : Translation.tr("No songs in this playlist yet")

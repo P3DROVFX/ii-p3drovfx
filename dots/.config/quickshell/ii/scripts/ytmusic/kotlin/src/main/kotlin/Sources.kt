@@ -166,7 +166,7 @@ internal class Sources(private val workerPath: String) : AutoCloseable {
     }
 
     fun reportPlayback(videoId: String, event: String, position: Double, paused: Boolean) {
-        if (!videoId.startsWith("jf-")) return
+        if (!isSourceId(videoId)) return
         scope.launch {
             runCatching {
                 request(buildJsonObject {

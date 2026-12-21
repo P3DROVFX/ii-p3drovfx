@@ -122,18 +122,32 @@ MusicPage {
 
     function reconnectServer(serverId: string): void {
         if (!serverId) return;
+        if (root.reconnectingId === serverId || (MusicSources.reconnecting && MusicSources.reconnectingServerId === serverId)) return;
         root.reconnectingId = serverId;
-        MusicSources.mutate({ op: "sourceReconnect", serverId: serverId }, res => {
-            root.reconnectingId = "";
-            if (!res.ok) {
-                MusicStore.toast(Translation.tr("Could not reconnect to server"), "cloud_off", "error", "", null);
+        MusicSources.reconnect(serverId, res => {
+            if (root.reconnectingId === serverId)
+                root.reconnectingId = "";
+            if (res?.cancelled || res?.error === "cancelled")
+                return;
+            if (!res?.ok) {
+                const msg = MusicSources.formatError(res?.error) || Translation.tr("Could not reconnect to server");
+                MusicStore.toast(msg, "cloud_off", "error", "", null);
                 return;
             }
             const srv = MusicSources.serverById(serverId);
-            if (srv && srv.offline)
-                MusicStore.toast(Translation.tr("Server is still offline"), "cloud_off", "error", "", null);
-            else
+            if (!srv) {
+                MusicStore.toast(Translation.tr("The requested server or resource was not found."), "cloud_off", "error", "", null);
+            } else if (res.stillOffline || res?.data?.offline === true || srv.offline) {
+                const reason = String(res.offlineReason || res?.data?.offlineReason || (MusicSources.current === serverId ? MusicSources.offlineReason : "") || "").trim();
+                const msg = MusicSources.formatError(reason) || Translation.tr("Server is still offline");
+                MusicStore.toast(msg, "cloud_off", "error", "", null);
+            } else if (res.refreshPending) {
+                MusicStore.toast(Translation.tr("Reconnected, but the library refresh is pending"), "sync_problem", "info", "", null);
+            } else if (res.partial || res?.data?.partial === true) {
+                MusicStore.toast(Translation.tr("Reconnected, but the library is only partially loaded"), "sync_problem", "info", "", null);
+            } else {
                 MusicStore.toast(Translation.tr("Server reconnected"), "check", "info", "", null);
+            }
         });
     }
 
@@ -192,7 +206,7 @@ MusicPage {
         MusicStore.openActions(groups, anchorItem);
     }
 
-    Component.onCompleted: MusicSources.refresh()
+    Component.onCompleted: MusicSources.refresh(null, { skipCatalog: true })
 
     header: Column {
         width: root.width
@@ -325,7 +339,7 @@ MusicPage {
             width: parent.width
             visible: MusicSources.error.length > 0
             symbol: "sync_problem"
-            text: root.friendlyError(MusicSources.error)
+            text: MusicSources.formatError(MusicSources.lastErrorCode) || MusicSources.error
             actionLabel: Translation.tr("Try again")
             onRetry: MusicSources.refresh()
         }
@@ -637,8 +651,10 @@ MusicPage {
                                         kind: "tonal"
                                         size: MusicStyle.iconButtonSmall
                                         symbol: "refresh"
-                                        busy: root.reconnectingId === srvRow.srvId
-                                        label: Translation.tr("Reconnect")
+                                        busy: root.reconnectingId === srvRow.srvId || (MusicSources.reconnecting && MusicSources.reconnectingServerId === srvRow.srvId)
+                                        label: (root.reconnectingId === srvRow.srvId || (MusicSources.reconnecting && MusicSources.reconnectingServerId === srvRow.srvId))
+                                            ? Translation.tr("Reconnecting…")
+                                            : Translation.tr("Reconnect")
                                         onClicked: root.reconnectServer(srvRow.srvId)
                                     }
 

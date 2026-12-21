@@ -91,16 +91,52 @@ Item {
                 titleLine: MusicStyle.dockTitleSmallLine
                 onActivated: root.expandRequested()
             }
-            MusicIconButton {
+            Row {
                 visible: root.hasTrack
-                symbol: MusicPlayer.isPlaying || MusicPlayer.isLoading ? "pause" : "play_arrow"
-                label: MusicPlayer.isPlaying ? Translation.tr("Pause") : Translation.tr("Play")
-                kind: "filled"
-                fillIcon: true
-                busy: MusicPlayer.isLoading
-                size: MusicStyle.dockRingPlay
-                iconPx: MusicStyle.dockPlayIconLarge
-                onClicked: MusicPlayer.togglePlay()
+                Layout.alignment: Qt.AlignVCenter
+                spacing: MusicStyle.dockGap
+                MusicIconButton {
+                    anchors.verticalCenter: parent.verticalCenter
+                    symbol: "skip_previous"
+                    label: Translation.tr("Previous")
+                    kind: "text-neutral"
+                    fillIcon: true
+                    isEnabled: MusicPlayer.canPrevious
+                    size: MusicStyle.dockTabsCtl
+                    iconPx: MusicStyle.iconNormal
+                    onClicked: MusicPlayer.previous()
+                }
+                MusicIconButton {
+                    anchors.verticalCenter: parent.verticalCenter
+                    symbol: MusicPlayer.isPlaying || MusicPlayer.isLoading ? "pause" : "play_arrow"
+                    label: MusicPlayer.isPlaying ? Translation.tr("Pause") : Translation.tr("Play")
+                    kind: "filled"
+                    fillIcon: true
+                    busy: MusicPlayer.isLoading
+                    size: MusicStyle.dockRingPlay
+                    iconPx: MusicStyle.dockPlayIconLarge
+                    onClicked: MusicPlayer.togglePlay()
+                }
+                MusicIconButton {
+                    anchors.verticalCenter: parent.verticalCenter
+                    symbol: "skip_next"
+                    label: Translation.tr("Next")
+                    kind: "text-neutral"
+                    fillIcon: true
+                    isEnabled: MusicPlayer.canNext
+                    size: MusicStyle.dockTabsCtl
+                    iconPx: MusicStyle.iconNormal
+                    onClicked: MusicPlayer.next()
+                }
+                MusicIconButton {
+                    anchors.verticalCenter: parent.verticalCenter
+                    symbol: "queue_music"
+                    label: Translation.tr("Open queue")
+                    kind: "text-neutral"
+                    size: MusicStyle.dockTabsCtl
+                    iconPx: MusicStyle.iconNormal
+                    onClicked: MusicStore.openQueuePanel()
+                }
             }
             Rectangle {
                 Layout.leftMargin: root.hasTrack ? MusicStyle.dockGap : 0

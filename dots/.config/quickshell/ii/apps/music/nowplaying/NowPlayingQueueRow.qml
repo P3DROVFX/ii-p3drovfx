@@ -17,6 +17,10 @@ AbstractButton {
     property int itemIndex: 0
     property int count: 1
     property bool current: false
+    property bool played: false
+    property bool recommendation: false
+    property bool first: itemIndex === 0
+    property bool last: itemIndex === count - 1
     property bool prevActive: false       // row above is playing or pressed
     property bool nextActive: false       // row below is playing or pressed
     property bool lifted: false           // being dragged
@@ -25,8 +29,6 @@ AbstractButton {
     signal dragMoved(real viewportY)
     signal dragEnded()
 
-    readonly property bool first: itemIndex === 0
-    readonly property bool last: itemIndex === count - 1
     readonly property bool active: root.current || root.down || root.lifted
     readonly property real rFull: height / 2
     readonly property real rOuter: MusicStyle.trackGroupRadius
@@ -41,7 +43,19 @@ AbstractButton {
     leftPadding: (MusicStyle.trackRowHeight - MusicStyle.trackCover) / 2
     rightPadding: MusicStyle.trackRowPadRight
     hoverEnabled: true
-    Accessible.name: item?.title || ""
+    Accessible.role: Accessible.ListItem
+    Accessible.selected: root.current
+    Accessible.name: {
+        const parts = [];
+        if (root.item?.title) parts.push(root.item.title);
+        const artist = MusicStore.subtitle(root.item) || "";
+        if (artist) parts.push(artist);
+        if (root.unavailable) parts.push(Translation.tr("Unavailable"));
+        else if (root.current) parts.push(MusicPlayer.isPlaying ? Translation.tr("Now playing") : MusicPlayer.isLoading ? Translation.tr("Loading") : Translation.tr("Paused"));
+        else if (root.played) parts.push(Translation.tr("Played"));
+        else if (root.recommendation) parts.push(Translation.tr("Suggestion"));
+        return parts.join(", ");
+    }
     onClicked: {
         if (unavailable) MusicStore.toast(Translation.tr("This song is not available"), "block", "info", "", null);
         else if (current) MusicPlayer.togglePlay();
@@ -144,7 +158,9 @@ AbstractButton {
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
                 axes: root.current ? MusicStyle.axesRowCurrent : MusicStyle.axesRowTitle
-                color: root.current ? MusicStyle.sc(root.scheme, "colOnPrimary") : MusicStyle.sc(root.scheme, "colOnSurface")
+                color: root.current ? MusicStyle.sc(root.scheme, "colOnPrimary")
+                    : root.unavailable ? MusicStyle.sc(root.scheme, "colSubtext")
+                    : MusicStyle.sc(root.scheme, "colOnSurface")
                 font.pixelSize: root.current ? MusicStyle.textTitleRowSize : MusicStyle.textLabelSize
                 lineHeightMode: Text.FixedHeight
                 lineHeight: MusicStyle.textLabelLineHeight + (root.current ? 2 : 0)
@@ -169,8 +185,20 @@ AbstractButton {
             }
         }
         MusicIcon {
-            visible: root.current
-            symbol: MusicPlayer.isPlaying ? "graphic_eq" : "play_arrow"
+            visible: root.unavailable
+            symbol: "block"
+            size: MusicStyle.iconSmall
+            color: root.current ? MusicStyle.sc(root.scheme, "colOnPrimary") : MusicStyle.sc(root.scheme, "colSubtext")
+        }
+        MusicIcon {
+            visible: !root.current && !root.unavailable && root.recommendation
+            symbol: "auto_awesome"
+            size: MusicStyle.iconSmall
+            color: MusicStyle.sc(root.scheme, "colPrimary")
+        }
+        MusicIcon {
+            visible: root.current && !root.unavailable
+            symbol: MusicPlayer.isPlaying ? "graphic_eq" : MusicPlayer.isLoading ? "hourglass_top" : "play_arrow"
             size: MusicStyle.iconNormal
             color: MusicStyle.sc(root.scheme, "colOnPrimary")
         }

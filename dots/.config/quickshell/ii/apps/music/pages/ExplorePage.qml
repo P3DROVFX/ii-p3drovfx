@@ -3,34 +3,19 @@ import QtQuick
 import QtQuick.Layouts
 import qs.services
 import qs.music
-import "SourceHelpers.js" as SH
 
 // 03 Explorar (§9.4): hero with the 2×2 shortcuts, then the service's sections in order.
 MusicPage {
     id: root
-    readonly property var sourceGenres: MusicSources.online ? [] : SH.genresFromTracks(SH.normalizeTracks(MusicSources.tracks, MusicSources.current))
+    readonly property var sourceGenres: {
+        if (MusicSources.online) return [];
+        void MusicCatalogIndex.catalogVersion;
+        return MusicCatalogIndex.genres();
+    }
     readonly property var sourceDecades: {
         if (!MusicSources.local) return [];
-        const tracks = SH.normalizeTracks(MusicSources.tracks, MusicSources.current);
-        const counts = Object.create(null);
-        for (const t of tracks) {
-            const raw = t?.year ?? t?.date ?? "";
-            const n = Number(raw);
-            let y = (isFinite(n) && n >= 1000 && n <= 2100) ? Math.floor(n) : 0;
-            if (!y && raw) {
-                const m = String(raw).match(/(?:^|\D)(\d{4})(?:\D|$)/);
-                if (m) {
-                    const parsed = Number(m[1]);
-                    if (parsed >= 1000 && parsed <= 2100) y = parsed;
-                }
-            }
-            if (!y) continue;
-            const dec = Math.floor(y / 10) * 10;
-            counts[dec] = (counts[dec] || 0) + 1;
-        }
-        return Object.keys(counts)
-            .map(k => ({ decade: Number(k), count: counts[k] }))
-            .sort((a, b) => b.decade - a.decade);
+        void MusicCatalogIndex.catalogVersion;
+        return MusicCatalogIndex.decades();
     }
     readonly property var sections: query.items
     MusicQuery {
@@ -121,7 +106,6 @@ MusicPage {
         Column {
             width: parent.width
             visible: !MusicSources.online
-            opacity: MusicSources.currentOffline ? 0.38 : 1
             spacing: MusicStyle.sectionHeadGap
             MusicSectionHead {
                 width: parent.width
@@ -180,6 +164,7 @@ MusicPage {
             MusicEmptyState {
                 width: parent.width
                 visible: !MusicSources.loading && root.sourceGenres.length === 0 && (!MusicSources.local || root.sourceDecades.length === 0)
+                    && !(MusicSources.isServer && MusicSources.currentOffline && !MusicSources.hasCatalogCache)
                 kind: "empty"
                 symbol: "category"
                 title: MusicSources.local

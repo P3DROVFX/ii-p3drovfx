@@ -255,6 +255,7 @@ def prepare_root(root: Path) -> Path:
                 "bar": {
                     "verbose": True,
                     "sizes": {"height": 40, "width": 44},
+                    "tooltips": {"enableTooltips": False},
                 },
                 "dock": {"height": 60},
             }

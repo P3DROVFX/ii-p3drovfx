@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import qs.modules.common.widgets
 import qs.services
 import qs.music
 
@@ -15,11 +16,17 @@ ListView {
 
     model: status === "ready" || status === "partial" ? MusicStore.railBlocks : []
     clip: true
-    boundsBehavior: Flickable.StopAtBounds
+    boundsBehavior: MusicStyle.scrollBounce ? Flickable.DragOverBounds : Flickable.StopAtBounds
     spacing: 0
     bottomMargin: MusicPlayer.hasTrack ? MusicStyle.contentBottomRail : MusicStyle.contentBottomNoPlayer
     cacheBuffer: height / 2
     ScrollBar.vertical: ScrollBar {}
+    TouchpadScrollHandler {
+        id: scrollHandler
+        flickable: root
+        forceEnabled: true
+        bounce: MusicStyle.scrollBounce
+    }
 
     Component.onCompleted: {
         MusicNav.captureViewFn = () => ({ scrollY: root.contentY - root.originY });
@@ -30,7 +37,10 @@ ListView {
         if (count > 0 && restoreY > 0) {
             const y = restoreY;
             restoreY = 0;
-            Qt.callLater(() => root.contentY = root.originY + y);
+            Qt.callLater(() => {
+                scrollHandler.stop();
+                root.contentY = root.originY + y;
+            });
         }
     }
 
@@ -45,6 +55,7 @@ ListView {
             selectedId: MusicStore.homeFilter
             showClear: true
             onSelected: itemId => {
+                scrollHandler.stop();
                 root.positionViewAtBeginning();
                 MusicStore.reload(itemId);
             }

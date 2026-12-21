@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
+import qs.modules.common.widgets
 import qs.services
 import qs.music
 
@@ -41,6 +42,7 @@ ListView {
             }
             const tracks = res.data?.tracks;
             root.sourceItems = tracks ? Array.from(tracks) : [];
+            scrollHandler.stop();
             root.positionViewAtBeginning();
         });
     }
@@ -61,13 +63,22 @@ ListView {
 
     clip: true
     spacing: MusicStyle.listRowGap
-    boundsBehavior: Flickable.StopAtBounds
+    boundsBehavior: MusicStyle.scrollBounce ? Flickable.DragOverBounds : Flickable.StopAtBounds
     reuseItems: true
     ScrollBar.vertical: ScrollBar {}
+    TouchpadScrollHandler {
+        id: scrollHandler
+        flickable: root
+        forceEnabled: true
+        bounce: MusicStyle.scrollBounce
+    }
     MusicQuery {
         id: query
         params: (!root.isSourceTrack && root.videoId) ? { op: "related", videoId: root.videoId, limit: MusicStyle.radioLimit } : null
-        onItemsChanged: if (!root.isSourceTrack) root.positionViewAtBeginning()
+        onItemsChanged: if (!root.isSourceTrack) {
+            scrollHandler.stop();
+            root.positionViewAtBeginning();
+        }
     }
     model: root.currentItems
     delegate: MusicTrackRow {

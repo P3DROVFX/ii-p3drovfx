@@ -437,13 +437,32 @@ class SourcesTest(unittest.TestCase):
         self.mgr.playlist_mutation({"source": "local", "action": "delete", "playlistId": pl["id"]})
         self.assertFalse(any(p["id"] == pl["id"] for p in self.mgr.catalog("local")["playlists"]))
 
-        # Resolve play increments playCount and updates history
+        # Resolve play alone does NOT increment playCount or update history
         stream = self.mgr.resolve_play(t1["videoId"])
         self.assertTrue(stream["isLocal"])
         self.assertEqual(stream["url"], str(track1.resolve()))
         cat3 = self.mgr.catalog("local")
-        self.assertIn(t1["videoId"], cat3["history"])
+        self.assertNotIn(t1["videoId"], cat3["history"])
         t1_p = next(t for t in cat3["tracks"] if t["videoId"] == t1["videoId"])
+        self.assertEqual(t1_p["playCount"], 0)
+
+        # Report "start" adds to recent history without incrementing playCount
+        self.assertEqual(self.mgr.report_playback({"videoId": t1["videoId"], "event": "start", "position": 0, "paused": False}), {"ok": True})
+        cat_start = self.mgr.catalog("local")
+        self.assertEqual(cat_start["history"][0], t1["videoId"])
+        t1_s = next(t for t in cat_start["tracks"] if t["videoId"] == t1["videoId"])
+        self.assertEqual(t1_s["playCount"], 0)
+
+        # Progress/stop are ignored for local tracks
+        self.assertEqual(self.mgr.report_playback({"videoId": t1["videoId"], "event": "progress", "position": 10, "paused": False}), {"ok": False})
+        self.assertEqual(self.mgr.report_playback({"videoId": t1["videoId"], "event": "stop", "position": 12, "paused": True}), {"ok": False})
+        self.assertEqual(self.mgr.report_playback({"videoId": "local:missing1234", "event": "played", "position": 31, "paused": False}), {"ok": False})
+
+        # Report "played" increments playCount and keeps track at top of history
+        self.assertEqual(self.mgr.report_playback({"videoId": t1["videoId"], "event": "played", "position": 31, "paused": False}), {"ok": True})
+        cat_played = self.mgr.catalog("local")
+        self.assertEqual(cat_played["history"][0], t1["videoId"])
+        t1_p = next(t for t in cat_played["tracks"] if t["videoId"] == t1["videoId"])
         self.assertEqual(t1_p["playCount"], 1)
 
         # Persistence across new manager instance

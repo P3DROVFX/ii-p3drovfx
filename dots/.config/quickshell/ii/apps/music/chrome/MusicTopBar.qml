@@ -102,11 +102,24 @@ Item {
                 font.family: MusicStyle.fontMain
                 font.pixelSize: MusicStyle.textBodySize
                 font.weight: MusicStyle.textBodyWeight
-                font.underline: root.subtitleClickable && subtitleHover.hovered
+                font.underline: root.subtitleClickable && (subtitleHover.hovered || activeFocus)
                 lineHeightMode: Text.FixedHeight
                 lineHeight: MusicStyle.textSmallLineHeight
-                color: root.subtitleClickable && subtitleHover.hovered ? MusicStyle.sc(root.scheme, "colOnSurface") : MusicStyle.sc(root.scheme, "colSubtext")
+                color: root.subtitleClickable && (subtitleHover.hovered || activeFocus) ? MusicStyle.sc(root.scheme, "colOnSurface") : MusicStyle.sc(root.scheme, "colSubtext")
                 elide: Text.ElideRight
+                activeFocusOnTab: root.subtitleClickable
+                Accessible.role: root.subtitleClickable ? Accessible.Button : Accessible.StaticText
+                Accessible.name: root.subtitle
+                Keys.onReturnPressed: event => {
+                    if (!root.subtitleClickable) return;
+                    event.accepted = true;
+                    root.subtitleClicked();
+                }
+                Keys.onSpacePressed: event => {
+                    if (!root.subtitleClickable) return;
+                    event.accepted = true;
+                    root.subtitleClicked();
+                }
 
                 HoverHandler {
                     id: subtitleHover

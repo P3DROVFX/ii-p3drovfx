@@ -132,8 +132,10 @@ def main():
             "volume": 0.8,
             "railCollapsed": False,
             "muted": False,
+            "autoplay": False,
             "recentSearches": [],
             "lyricsProvider": "auto",
+            "lyricsTranslation": "",
             "sourceStartup": "last",
             "lastSource": "online",
         }
@@ -146,8 +148,10 @@ def main():
             "volume": 0.35,
             "railCollapsed": True,
             "muted": True,
+            "autoplay": False,
             "recentSearches": [],
             "lyricsProvider": "auto",
+            "lyricsTranslation": "",
             "sourceStartup": "last",
             "lastSource": "online",
         }
@@ -171,8 +175,10 @@ def main():
             "volume": 0.6,
             "railCollapsed": False,
             "muted": False,
+            "autoplay": False,
             "recentSearches": [],
             "lyricsProvider": "auto",
+            "lyricsTranslation": "",
             "sourceStartup": "local",
             "lastSource": "online",
         }

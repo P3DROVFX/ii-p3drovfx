@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import qs.modules.common.widgets
 import qs.services
 import qs.music
 
@@ -18,11 +19,17 @@ ListView {
 
     model: status === "ready" || status === "partial" ? MusicStore.dockBlocks : []
     clip: true
-    boundsBehavior: Flickable.StopAtBounds
+    boundsBehavior: MusicStyle.scrollBounce ? Flickable.DragOverBounds : Flickable.StopAtBounds
     spacing: MusicStyle.gap
     bottomMargin: MusicStore.dockReserve
     cacheBuffer: height / 2
     ScrollBar.vertical: ScrollBar {}
+    TouchpadScrollHandler {
+        id: scrollHandler
+        flickable: root
+        forceEnabled: true
+        bounce: MusicStyle.scrollBounce
+    }
 
     property real restoreY: 0
     Component.onCompleted: {
@@ -33,7 +40,10 @@ ListView {
         if (count > 0 && restoreY > 0) {
             const y = restoreY;
             restoreY = 0;
-            Qt.callLater(() => root.contentY = root.originY + y);
+            Qt.callLater(() => {
+                scrollHandler.stop();
+                root.contentY = root.originY + y;
+            });
         }
     }
 

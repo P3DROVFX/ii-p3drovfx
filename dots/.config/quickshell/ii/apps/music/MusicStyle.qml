@@ -813,6 +813,46 @@ Singleton {
     readonly property int npCoverVolumeBar: 36
     readonly property int npCoverVolumeMin: 780       // stage width under which the volume card hides
     readonly property int npCoverLabelsMin: 600       // … and the action labels
+    // Clean Now Playing (Tocando agora — limpo): centered Cookie12Sided cover with progress ring,
+    // display title, artist + time, connected transport bar, and clean lyrics panel.
+    readonly property int npCleanRingMax: 440
+    readonly property int npCleanRingMin: 220
+    readonly property real npCleanCoverRatio: 364 / 440
+    readonly property real npCleanGlowOpacity: 0.35
+    readonly property real npCleanGlowScale: 1.25
+    readonly property int npCleanRingStroke: 6
+    readonly property int npCleanKnobRadius: 11
+    readonly property int npCleanKnobStroke: 4
+    readonly property int npCleanChipHeight: 44
+    readonly property int npCleanTopButton: 48
+    readonly property int npCleanCaptionTop: 18
+    readonly property int npCleanCaptionSize: 12
+    readonly property real npCleanCaptionTracking: 1.6
+    readonly property int npCleanTitleSize: 60
+    readonly property int npCleanTitleLine: 62
+    readonly property int npCleanTitleMin: 28
+    readonly property real npCleanTitleTracking: -1.8
+    readonly property int npCleanArtistSize: 18
+    readonly property int npCleanArtistLine: 24
+    readonly property int npCleanTimeSize: 15
+    readonly property int npCleanSideBtn: 52
+    readonly property int npCleanTransportHeight: 64
+    readonly property int npCleanSkipWidth: 72
+    readonly property int npCleanPlayWidth: 104
+    readonly property int npCleanPlayRadius: 22
+    readonly property int npCleanSkipInnerRadius: 12
+    readonly property int npCleanPlayIcon: 34
+    readonly property int npCleanSkipIcon: 30
+    readonly property int npCleanControlsGap: 14
+    readonly property int npCleanControlsBottom: 20
+    readonly property int npCleanPanelWidth: 400
+    readonly property int npCleanPanelPadLeft: 24
+    readonly property int npCleanPanelPad: 18
+    readonly property int npCleanLyricSize: 22
+    readonly property int npCleanLyricLine: 28
+    readonly property int npCleanLyricActiveSize: 34
+    readonly property int npCleanLyricActiveLine: 38
+    readonly property int npCleanLyricGap: 18
     readonly property int dockSearchWidth: 380
     readonly property int dockLogo: 44
     readonly property int heroDockHeight: 372
@@ -971,6 +1011,7 @@ Singleton {
     function heroTracking(size: real): real { return -size / 28; }
 
     readonly property bool animate: !Appearance.reducedMotion
+    readonly property bool scrollBounce: animate && !(Config.options?.appearance?.settingsPerformanceMode ?? false)
     readonly property QtObject motionFast: Appearance.animation.elementMoveFast
     readonly property QtObject motion: Appearance.animation.elementMove
     readonly property QtObject motionSmall: Appearance.animation.elementMoveSmall

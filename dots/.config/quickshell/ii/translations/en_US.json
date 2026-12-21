@@ -18007,7 +18007,7 @@
     "Volume up": "Volume up",
     "What played last": "What played last",
     "What this app uses to talk to the service": "What this app uses to talk to the service",
-    "When the queue ends, continues with similar songs. Only for this session and starts off. The same control is in the Queue.": "When the queue ends, continues with similar songs. Only for this session and starts off. The same control is in the Queue.",
+    "When the queue ends, continues with similar songs. The same control is in the Queue.": "When the queue ends, continues with similar songs. The same control is in the Queue.",
     "When you sign out, library, likes, history and avatar disappear from the screen right away. The current song stops.": "When you sign out, library, likes, history and avatar disappear from the screen right away. The current song stops.",
     "You": "You",
     "You can edit it": "You can edit it",
@@ -18162,5 +18162,8 @@
     "Cover shape beside the title and controls": "Cover shape beside the title and controls",
     "Cover": "Cover",
     "The design of the full player.": "The design of the full player.",
-    "The cover fills the page; the whole app takes its colours": "The cover fills the page; the whole app takes its colours"
+    "The cover fills the page; the whole app takes its colours": "The cover fills the page; the whole app takes its colours",
+    "Translate lyrics": "Translate lyrics",
+    "Translated to %1": "Translated to %1",
+    "Could not translate the lyrics": "Could not translate the lyrics"
 }

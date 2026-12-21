@@ -11,6 +11,15 @@ GridLayout {
     id: root
     property bool narrow: false
     property var liked: MusicStore.taste.liked
+    function likedContinuation() {
+        if (!MusicSources.online || !MusicStore.tasteData.likedHasMore) return null;
+        return {
+            params: { op: "page", section: "liked", limit: 50 },
+            cursor: MusicStore.tasteData.likedCursor || "",
+            hasMore: true,
+            filter: t => MusicStore.likeState(t) !== "no"
+        };
+    }
     // Library playlists minus the liked-songs one (it has its own block).
     readonly property var playlists: (MusicStore.playlists || []).filter(p => p.id && p.id !== "LM")
         .slice(0, MusicStyle.yoursPlaylists)
@@ -84,7 +93,7 @@ GridLayout {
                         font.pixelSize: MusicStyle.textBodySize
                         font.weight: likedName.index === 0 ? Font.DemiBold : Font.Normal
                         HoverHandler { id: likedNameHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: MusicPlayer.playCollection(root.liked, likedName.index, Translation.tr("Liked songs"), "liked", "LM") }
+                        TapHandler { onTapped: MusicPlayer.playCollection(root.liked, likedName.index, Translation.tr("Liked songs"), "liked", "LM", root.likedContinuation()) }
                     }
                 }
                 Flow {
@@ -95,13 +104,13 @@ GridLayout {
                         kind: "filled"
                         symbol: "play_arrow"
                         label: Translation.tr("Play")
-                        onClicked: MusicPlayer.playCollection(root.liked, 0, Translation.tr("Liked songs"), "liked", "LM")
+                        onClicked: MusicPlayer.playCollection(root.liked, 0, Translation.tr("Liked songs"), "liked", "LM", root.likedContinuation())
                     }
                     MusicIconButton {
                         symbol: "shuffle"
                         label: Translation.tr("Shuffle")
                         kind: "tonal"
-                        onClicked: MusicPlayer.playShuffled(root.liked, Translation.tr("Liked songs"), "liked", "LM")
+                        onClicked: MusicPlayer.playShuffled(root.liked, Translation.tr("Liked songs"), "liked", "LM", root.likedContinuation())
                     }
                 }
             }

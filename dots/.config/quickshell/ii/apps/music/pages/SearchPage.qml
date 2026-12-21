@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.services
 import qs.music
-import "SourceHelpers.js" as SH
 
 // 02 Busca (§9.3): hero with the term, exclusive filter chips that keep the term and each
 // tab's position (query cache per q + type), best result only when the service sends it,
@@ -16,17 +15,22 @@ MusicPage {
     property var tabScroll: initialView.tabScroll || ({})
     viewExtras: ({ filter: filter, tabScroll: tabScroll })
     readonly property bool rows: filter === "songs" || filter === "videos"
-    readonly property var sourceTracks: MusicSources.online ? [] : SH.normalizeTracks(MusicSources.tracks, MusicSources.current)
-    readonly property var sourceSearch: MusicSources.online ? ({ items: [], best: null }) : SH.searchCatalog(
-        sourceTracks,
-        SH.albumsFromTracks(sourceTracks, MusicSources.current),
-        SH.artistsFromTracks(sourceTracks, MusicSources.current),
-        SH.playlistsFromSource(MusicSources.playlists, MusicSources.tracksById),
-        term,
-        filter
-    )
+    readonly property var sourceSearch: {
+        if (MusicSources.online) return { items: [], best: null };
+        void MusicCatalogIndex.catalogVersion;
+        if (filter === "playlists")
+            void MusicCatalogIndex.playlistsVersion;
+        return MusicCatalogIndex.searchCatalog(term, filter, 0);
+    }
     readonly property var best: MusicSources.online ? (Array.isArray(query.data) ? null : query.data?.best || null) : sourceSearch.best
     readonly property var results: MusicSources.online ? query.items : sourceSearch.items
+    readonly property bool isServerOffline: MusicSources.currentOffline
+
+    function isTrackPlayable(item) {
+        if (!item || item.available === false) return false;
+        if (!root.isServerOffline) return true;
+        return !!item.localCopy || MusicSources.sourceKindOf(item.videoId) === "local";
+    }
 
     Component.onCompleted: MusicStore.addRecent(term)
 
@@ -56,7 +60,6 @@ MusicPage {
         required property var modelData
         required property int index
         width: root.width
-        opacity: MusicSources.currentOffline ? 0.38 : 1
         sourceComponent: root.rows ? trackRow : cardRow
         Component {
             id: trackRow
@@ -65,8 +68,15 @@ MusicPage {
                 itemIndex: cell.index
                 count: root.results.length
                 showAlbum: root.filter === "songs"
+                badge: cell.modelData?.localCopy ? Translation.tr("Local") : ""
                 current: !!cell.modelData.videoId && cell.modelData.videoId === MusicPlayer.current?.videoId
-                onActivated: MusicStore.activate(cell.modelData, root.results, cell.index, Translation.tr("Search · “%1”").arg(root.term))
+                onActivated: {
+                    if (!root.isTrackPlayable(cell.modelData)) {
+                        MusicStore.toast(Translation.tr("Unavailable while offline"), "cloud_off", "info", "", null);
+                        return;
+                    }
+                    MusicStore.activate(cell.modelData, root.results, cell.index, Translation.tr("Search · “%1”").arg(root.term));
+                }
             }
         }
         Component {
@@ -104,15 +114,26 @@ MusicPage {
                 MusicButton {
                     kind: "onpc"
                     symbol: "play_arrow"
+                    isEnabled: !root.isServerOffline || !root.best?.videoId || root.isTrackPlayable(root.best)
                     label: Translation.tr("Play")
-                    onClicked: MusicStore.activate(root.best, root.best.videoId ? [root.best] : null, 0, "")
+                    onClicked: {
+                        if (root.best?.videoId && !root.isTrackPlayable(root.best)) {
+                            MusicStore.toast(Translation.tr("Unavailable while offline"), "cloud_off", "info", "", null);
+                            return;
+                        }
+                        MusicStore.activate(root.best, root.best.videoId ? [root.best] : null, 0, "");
+                    }
                 }
                 MusicButton {
                     visible: !!root.best?.videoId
                     kind: "onpc-soft"
                     symbol: "radio"
+                    isEnabled: !root.isServerOffline
                     label: Translation.tr("Start radio")
-                    onClicked: MusicStore.startRadio(root.best)
+                    onClicked: {
+                        if (root.isServerOffline) return;
+                        MusicStore.startRadio(root.best);
+                    }
                 }
             }
         }

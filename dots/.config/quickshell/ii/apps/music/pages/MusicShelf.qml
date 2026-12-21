@@ -20,6 +20,11 @@ Column {
     readonly property int card: video ? MusicStyle.videoCardWidth
         : root.cardOverride > 0 ? root.cardOverride
         : width < MusicStyle.narrowBreakpoint ? MusicStyle.cardWidthNarrow : MusicStyle.cardWidth
+    // Deterministic height avoids ListView contentItem.childrenRect.height binding loops.
+    readonly property real shelfHeight: (video ? MusicStyle.videoCardHeight : root.card)
+        + MusicStyle.gapSmall
+        + MusicStyle.textLabelLineHeight
+        + MusicStyle.textSmallLineHeight
     spacing: MusicStyle.sectionHeadGap
     topPadding: MusicStyle.sectionTop - MusicStyle.gapLarge
 
@@ -58,7 +63,7 @@ Column {
     ListView {
         id: cards
         width: parent.width
-        height: contentItem.childrenRect.height || root.card + MusicStyle.trackRowHeight
+        height: root.shelfHeight
         model: root.section.items
         orientation: ListView.Horizontal
         boundsBehavior: Flickable.StopAtBounds

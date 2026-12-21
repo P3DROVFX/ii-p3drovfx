@@ -111,12 +111,15 @@ MusicPage {
         }
     }
 
+    function playContinuation() {
+        return !root.album ? { query: query } : null;
+    }
     function openMore(anchor) {
         const groups = [[
             { icon: "queue_music", label: Translation.tr("Add to queue"), run: () => root.enqueueAll() }
         ]];
         if (root.raw.length > 1 && MusicStore.caps.shuffle) groups[0].push(
-            { icon: "shuffle", label: Translation.tr("Shuffle"), run: () => MusicPlayer.playShuffled(root.tracks, root.title, root.album ? "album" : "playlist", root.collectionId) }
+            { icon: "shuffle", label: Translation.tr("Shuffle"), run: () => MusicPlayer.playShuffled(root.tracks, root.title, root.album ? "album" : "playlist", root.collectionId, root.playContinuation()) }
         );
         if (root.own) groups.push([
             { icon: "delete", label: Translation.tr("Delete playlist"), danger: true, run: () => MusicStore.deletePlaylist(root.collectionId, root.title, query.hasMore ? 0 : root.raw.length) }
@@ -158,7 +161,7 @@ MusicPage {
         badge: root.sort === "order" && root.duplicates[index] ? Translation.tr("Duplicated") : ""
         menuContext: root.own ? "playlistOwn" : "track"
         menuExtra: root.own ? { ownPlaylistId: root.collectionId, ownPlaylistTitle: root.title } : null
-        onActivated: MusicPlayer.playCollection(root.tracks, index, root.title, root.album ? "album" : "playlist", root.collectionId)
+        onActivated: MusicPlayer.playCollection(root.tracks, index, root.title, root.album ? "album" : "playlist", root.collectionId, root.playContinuation())
     }
 
     // Fixed sidebar: parented to the view itself (not its content item), so it stays put.
@@ -318,7 +321,7 @@ MusicPage {
                             iconPx: MusicStyle.iconXL
                             symbol: "play_arrow"
                             label: Translation.tr("Play")
-                            onClicked: MusicPlayer.playCollection(root.tracks, 0, root.title, root.album ? "album" : "playlist", root.collectionId)
+                            onClicked: MusicPlayer.playCollection(root.tracks, 0, root.title, root.album ? "album" : "playlist", root.collectionId, root.playContinuation())
                         }
                         MusicIconButton {
                             visible: root.raw.length > 1 && MusicStore.caps.shuffle
@@ -326,7 +329,7 @@ MusicPage {
                             size: MusicStyle.collectionActionSize
                             symbol: "shuffle"
                             label: Translation.tr("Shuffle")
-                            onClicked: MusicPlayer.playShuffled(root.tracks, root.title, root.album ? "album" : "playlist", root.collectionId)
+                            onClicked: MusicPlayer.playShuffled(root.tracks, root.title, root.album ? "album" : "playlist", root.collectionId, root.playContinuation())
                         }
                         MusicIconButton {
                             visible: root.album && MusicStore.caps.saveAlbum
@@ -397,7 +400,7 @@ MusicPage {
                 size: MusicStyle.heroActionSize
                 symbol: "play_arrow"
                 label: Translation.tr("Play")
-                onClicked: MusicPlayer.playCollection(root.tracks, 0, root.title, root.album ? "album" : "playlist", root.collectionId)
+                onClicked: MusicPlayer.playCollection(root.tracks, 0, root.title, root.album ? "album" : "playlist", root.collectionId, root.playContinuation())
             }
             MusicButton {
                 visible: !hero.narrow && root.album && root.raw.length > 1 && MusicStore.caps.shuffle
@@ -405,7 +408,7 @@ MusicPage {
                 size: MusicStyle.heroActionSize
                 symbol: "shuffle"
                 label: Translation.tr("Shuffle")
-                onClicked: MusicPlayer.playShuffled(root.tracks, root.title, root.album ? "album" : "playlist", root.collectionId)
+                onClicked: MusicPlayer.playShuffled(root.tracks, root.title, root.album ? "album" : "playlist", root.collectionId, root.playContinuation())
             }
             MusicIconButton {
                 visible: (hero.narrow || !root.album) && root.raw.length > 1 && MusicStore.caps.shuffle
@@ -413,7 +416,7 @@ MusicPage {
                 size: MusicStyle.heroActionSize
                 symbol: "shuffle"
                 label: Translation.tr("Shuffle")
-                onClicked: MusicPlayer.playShuffled(root.tracks, root.title, root.album ? "album" : "playlist", root.collectionId)
+                onClicked: MusicPlayer.playShuffled(root.tracks, root.title, root.album ? "album" : "playlist", root.collectionId, root.playContinuation())
             }
             MusicButton {
                 visible: !hero.narrow && root.raw.length > 0 && !root.album

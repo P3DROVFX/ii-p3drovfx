@@ -79,6 +79,7 @@ QtObject {
         switch (code) {
         case "server_offline":
         case "offline":
+        case "network":
         case "network_error":
         case "connection_error":
         case "connection_refused":
@@ -88,6 +89,7 @@ QtObject {
         case "auth_failed":
         case "invalid_credentials":
         case "unauthorized":
+        case "session_expired":
         case "forbidden":
         case "quick_connect_disabled":
         case "quick_pending":
@@ -98,6 +100,7 @@ QtObject {
         case "bad_response":
         case "already_exists":
         case "keyring_unavailable":
+        case "unavailable":
             return code;
         default:
             return errorKind(code);
@@ -228,6 +231,25 @@ QtObject {
         if (fake) {
             if (fake === "loading") return;
             if (fake !== "fixture") {
+                if (fake === "empty") {
+                    const op = params?.op;
+                    if (op === "repeatMode") {
+                        Qt.callLater(() => cb(reply({ mode: params.mode })));
+                        return;
+                    }
+                    if (op === "queueRestore") {
+                        Qt.callLater(() => cb(reply({ ids: params.ids || [], index: params.index ?? 0 })));
+                        return;
+                    }
+                    if (op === "queueReorder") {
+                        Qt.callLater(() => cb(reply({ ok: true })));
+                        return;
+                    }
+                    if (op === "queueSelect") {
+                        Qt.callLater(() => cb(reply({ index: params.index ?? 0, position: params.position ?? 0 })));
+                        return;
+                    }
+                }
                 Qt.callLater(() => cb(reply(null, fake === "expired" ? "expired" : fake === "error" ? "network" : "unavailable")));
                 return;
             }

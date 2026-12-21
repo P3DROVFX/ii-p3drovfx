@@ -187,13 +187,19 @@ Rectangle {
         }
 
         ListView {
+            id: playlistList
             visible: root.showPlaylists
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
             spacing: MusicStyle.rowGap
-            boundsBehavior: Flickable.StopAtBounds
+            boundsBehavior: MusicStyle.scrollBounce ? Flickable.DragOverBounds : Flickable.StopAtBounds
             model: root.activePlaylists
+            TouchpadScrollHandler {
+                flickable: playlistList
+                forceEnabled: true
+                bounce: MusicStyle.scrollBounce
+            }
 
             delegate: RippleButton {
                 id: plBtn

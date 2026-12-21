@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import qs.modules.common.widgets
 import qs.services
 import qs.music
 import qs.modules.ii.contextMenu
@@ -37,50 +38,69 @@ Item {
         if (!it) return [];
         const g1 = [], g2 = [], g3 = [], g4 = [];
         const track = !!it.videoId;
-        const itKind = track ? MusicSources.sourceKindOf(it.videoId) : (MusicSources.online ? "online" : MusicSources.current);
+        const itId = String(it.videoId || it.id || it.browseId || it.playlistId || "");
+        const itKind = (track || itId.startsWith("local:") || itId.startsWith("jf-"))
+            ? MusicSources.sourceKindOf(itId)
+            : (MusicSources.online ? "online" : MusicSources.current);
         const isOnlineItem = itKind === "online";
         const isLocalItem = itKind === "local";
         const isServerItem = !isOnlineItem && !isLocalItem;
         const sameSource = itKind === MusicSources.current;
-        const canStartMix = isServerItem || (isOnlineItem && sameSource);
+        const canRemoteMutate = MusicSources.canRemoteMutate(itKind);
+        const serverOffline = isServerItem && !canRemoteMutate;
+        const itemUnavailable = track && (it.available === false || it.missing === true);
+        const canPlayItem = track
+            ? (it.missing !== true && MusicSources.isTrackPlayable(it))
+            : !serverOffline;
+        const canMutateItem = !itemUnavailable && canRemoteMutate;
+        const canStartMix = canPlayItem && ((isServerItem && canRemoteMutate) || (isOnlineItem && sameSource));
         const radioLabel = isServerItem ? Translation.tr("Instant Mix") : Translation.tr("Start radio");
         const ctx = s.context;
         if (ctx === "queue") {
-            g1.push({ icon: "play_arrow", label: Translation.tr("Play now"), run: () => MusicPlayer.selectTrack(s.index) });
+            if (canPlayItem)
+                g1.push({ icon: "play_arrow", label: Translation.tr("Play now"), run: () => MusicPlayer.selectTrack(s.index) });
             if (canStartMix)
                 g1.push({ icon: "radio", label: radioLabel, run: () => MusicStore.startRadio(it) });
         } else if (track) {
-            g1.push({ icon: "play_arrow", label: Translation.tr("Play"), shortcut: "Enter", run: () => MusicPlayer.playCollection([it], 0, "") });
-            g1.push({ icon: "queue_play_next", label: Translation.tr("Play next"), run: () => MusicPlayer.enqueue(it, true) });
-            g1.push({ icon: "add_to_queue", label: Translation.tr("Add to queue"), run: () => MusicPlayer.enqueue(it, false) });
+            if (canPlayItem) {
+                g1.push({ icon: "play_arrow", label: Translation.tr("Play"), shortcut: "Enter", run: () => MusicPlayer.playCollection([it], 0, "") });
+                g1.push({ icon: "queue_play_next", label: Translation.tr("Play next"), run: () => MusicPlayer.enqueue(it, true) });
+                g1.push({ icon: "add_to_queue", label: Translation.tr("Add to queue"), run: () => MusicPlayer.enqueue(it, false) });
+            }
             if (ctx !== "playlistOwn" && it.type !== "episode" && canStartMix)
                 g1.push({ icon: "radio", label: radioLabel, run: () => MusicStore.startRadio(it) });
         } else {
-            g1.push({ icon: "play_arrow", label: Translation.tr("Play"), run: () => MusicStore.playContainer(it, it.title) });
+            if (canPlayItem)
+                g1.push({ icon: "play_arrow", label: Translation.tr("Play"), run: () => MusicStore.playContainer(it, it.title) });
             g1.push({ icon: "open_in_new", label: Translation.tr("Open"), run: () => MusicStore.activate(it, null, 0, it.title) });
         }
-        if (track && sameSource && (!isOnlineItem || MusicStore.signedIn) && it.type !== "episode")
+        if (track && sameSource && canMutateItem && (!isOnlineItem || MusicStore.signedIn) && it.type !== "episode")
             g2.push({ icon: "playlist_add", label: Translation.tr("Add to playlist"), run: () => MusicStore.openSheet("addToPlaylist", { item: it }) });
-        if (track && sameSource && (isOnlineItem ? MusicStore.caps.like : true)) {
+        if (track && sameSource && canMutateItem && (isOnlineItem ? MusicStore.caps.like : true)) {
             const liked = MusicStore.likeState(it) === "yes";
             g2.push({ icon: liked ? "heart_minus" : "favorite", label: liked ? Translation.tr("Remove like") : Translation.tr("Like"), run: () => MusicStore.toggleLike(it) });
         }
         if (!track && isOnlineItem && sameSource && it.type === "album" && MusicStore.caps.saveAlbum && it.browseId)
             g2.push({ icon: "library_add", label: Translation.tr("Save to library"), run: () => MusicStore.toggleSaved(it.browseId) });
-        if (isOnlineItem && sameSource && MusicStore.caps.dismiss && it.feedbackId)
+        if (isOnlineItem && sameSource && canMutateItem && MusicStore.caps.dismiss && it.feedbackId)
             g2.push({ icon: "thumb_down", label: Translation.tr("Don't recommend"), run: () => MusicStore.dismiss(it) });
-        if (sameSource) {
+        if (sameSource && !itemUnavailable) {
             const artists = artistsOf(it).slice(0, 3);
             for (const a of artists)
                 g3.push({ icon: "person", label: artists.length > 1 ? a.name : Translation.tr("Go to artist"), run: () => MusicNav.openArtist(a.name, a.id) });
             const albumId = it.albumId || it.album?.id;
             if (track && albumId)
                 g3.push({ icon: "album", label: Translation.tr("Go to album"), run: () => MusicNav.openAlbum(it.album?.name || it.album || "", albumId) });
+        } else if (!sameSource && track) {
+            const srcLabel = MusicNav.sourceLabelFor(itKind);
+            if (srcLabel)
+                g3.push({ icon: "open_in_new", label: Translation.tr("Open in %1").arg(srcLabel), run: () => MusicNav.openPlayingSource(it) });
         }
         const ownPid = String(it.ownPlaylistId || "");
-        const isReadOnlyLocalM3u = ownPid.startsWith("m3u:");
+        const isReadOnlyLocalM3u = ownPid.startsWith("m3u:") || ownPid.includes(":m3u:");
         const isSourceOwnPlaylist = ownPid.length > 0 && !isReadOnlyLocalM3u && MusicStore.isSourcePlaylistId(ownPid);
-        if (ctx === "playlistOwn" && ownPid && !isReadOnlyLocalM3u && (it.setVideoId || isSourceOwnPlaylist))
+        const ownPlaylistCanMutate = MusicSources.canRemoteMutate(ownPid ? MusicSources.sourceKindOf(ownPid) : itKind);
+        if (ctx === "playlistOwn" && ownPid && !isReadOnlyLocalM3u && ownPlaylistCanMutate && (it.setVideoId || isSourceOwnPlaylist))
             g3.push({ icon: "playlist_remove", label: Translation.tr("Remove from this playlist"), danger: true, run: () => MusicStore.removeFromPlaylist(it) });
         if (ctx === "queue" && s.index >= 0)
             g3.push({ icon: "remove_circle", label: Translation.tr("Remove from queue"), danger: true, run: () => MusicPlayer.queueRemove(s.index) });
@@ -306,10 +326,15 @@ Item {
             contentWidth: width
             contentHeight: content.implicitHeight
             interactive: contentHeight > height
-            boundsBehavior: Flickable.StopAtBounds
+            boundsBehavior: MusicStyle.scrollBounce ? Flickable.DragOverBounds : Flickable.StopAtBounds
             flickableDirection: Flickable.VerticalFlick
             ScrollBar.vertical: ScrollBar {
                 visible: menuFlick.contentHeight > menuFlick.height
+            }
+            TouchpadScrollHandler {
+                flickable: menuFlick
+                forceEnabled: true
+                bounce: MusicStyle.scrollBounce
             }
 
             ColumnLayout {
@@ -379,6 +404,8 @@ Item {
                                     implicitHeight: MusicStyle.menuItemHeight
                                     leftPadding: MusicStyle.menuItemPadLeft
                                     rightPadding: MusicStyle.menuItemPadRight
+                                    enabled: !modelData.disabled
+                                    opacity: enabled ? 1 : MusicStyle.disabledOpacity
                                     hoverEnabled: true
                                     focusPolicy: Qt.StrongFocus
                                     Accessible.name: modelData.label

@@ -55,7 +55,45 @@ Item {
                 onActivated: MusicPlayer.setVideo(true)
             }
         }
+        MusicButton {
+            id: openSourceChip
+            objectName: "npCoverOpenSourceButton"
+            visible: !root.np.sameSource && root.np.playingId.length > 0 && MusicNav.playingSourceLabel.length > 0
+            size: MusicStyle.npToolbarButton
+            symbol: "open_in_new"
+            label: Translation.tr("Open in %1").arg(MusicNav.playingSourceLabel)
+            tooltip: label
+            colBackground: root.pal.glass
+            colBackgroundHover: Qt.rgba(root.pal.surface.r, root.pal.surface.g, root.pal.surface.b, 0.78)
+            colRipple: Qt.rgba(root.pal.ink.r, root.pal.ink.g, root.pal.ink.b, 0.2)
+            colBackgroundActive: colRipple
+            customContentColor: root.pal.ink
+            onClicked: MusicNav.openPlayingSource()
+        }
         Item { Layout.fillWidth: true }
+        NowPlayingCoverGlass {
+            pal: root.pal
+            readonly property bool on: !!MusicPlayer.shuffled
+            symbol: "shuffle"
+            label: on ? Translation.tr("Shuffle on · restore original order") : Translation.tr("Shuffle queue")
+            lit: on
+            isEnabled: MusicPlayer.queue.count > 1
+            Accessible.checkable: true
+            Accessible.checked: on
+            onClicked: MusicPlayer.toggleShuffle()
+        }
+        NowPlayingCoverGlass {
+            pal: root.pal
+            readonly property string mode: MusicPlayer.repeatMode || "off"
+            symbol: mode === "one" ? "repeat_one" : "repeat"
+            label: mode === "one" ? Translation.tr("Repeat one song")
+                : mode === "all" ? Translation.tr("Repeat queue")
+                : Translation.tr("Repeat off")
+            lit: mode !== "off"
+            Accessible.checkable: true
+            Accessible.checked: mode !== "off"
+            onClicked: MusicPlayer.cycleRepeat()
+        }
         NowPlayingCoverGlass {
             pal: root.pal
             symbol: "queue_music"
@@ -133,6 +171,7 @@ Item {
                 Layout.alignment: Qt.AlignBottom
                 Layout.bottomMargin: 2
                 readonly property bool liked: MusicStore.likeState(root.cur) === "yes"
+                isEnabled: !!root.cur?.videoId && MusicSources.canRemoteMutate(MusicSources.sourceKindOf(root.cur.videoId))
                 symbol: "favorite"
                 label: liked ? Translation.tr("Remove like") : Translation.tr("Like")
                 fillIcon: liked

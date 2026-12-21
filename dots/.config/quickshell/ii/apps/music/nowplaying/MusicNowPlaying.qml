@@ -20,8 +20,9 @@ Rectangle {
     property int shapeIndex: 0
     onCurChanged: if (open && !isSourceTrack && sameSource) MusicStore.loadSongSaved(cur?.videoId || "")
     readonly property var cur: MusicPlayer.current
-    // Design picked in Preferences: classic, or cover (the cover fills the page).
+    // Design picked in Preferences: classic, cover (the cover fills the page), or clean (centered cover + ring).
     readonly property bool coverStyle: MusicStore.npStyle === "cover"
+    readonly property bool cleanStyle: MusicStore.npStyle === "clean"
     // Height of the app header above us: the cover backdrop continues behind it (shell).
     property real headerInset: 0
     // The cover palette, owned by the shell (it also themes the app); required.
@@ -126,13 +127,33 @@ Rectangle {
         progressAnim.easing.bezierCurve = motion.bezierCurve;
         progressAnim.start();
     }
+    function consumeQueuePanelRequest(): void {
+        if (!MusicStore.queuePanelPending || !root.open) return;
+        MusicStore.queuePanelPending = false;
+        MusicStore.nowPlayingTab = "queue";
+        if (root.panelOverlay) root.overlayOpen = true;
+    }
+    Connections {
+        target: MusicStore
+        function onQueuePanelPendingChanged() {
+            if (MusicStore.queuePanelPending && root.open)
+                root.consumeQueuePanelRequest();
+        }
+    }
     onOpenChanged: {
         animateTo(open ? 1 : 0);
-        if (open && !isSourceTrack && sameSource) MusicStore.loadSongSaved(cur?.videoId || "");
+        if (open) {
+            root.consumeQueuePanelRequest();
+            if (!isSourceTrack && sameSource) MusicStore.loadSongSaved(cur?.videoId || "");
+        }
     }
     Component.onCompleted: {
         root.refreshNext();
-        if (open) Qt.callLater(root.animateTo, 1);
+        if (open) {
+            if (root.width > 0) root.consumeQueuePanelRequest();
+            else Qt.callLater(root.consumeQueuePanelRequest);
+            Qt.callLater(root.animateTo, 1);
+        }
     }
     NumberAnimation {
         id: progressAnim
@@ -193,9 +214,12 @@ Rectangle {
     }
 
     // Player (65 %) and side panel (35 %) side by side when wide; the panel overlays below that.
+    // Clean style uses a fixed 400 px lyrics/side panel matching the prototype.
     readonly property bool inlinePanel: !root.panelOverlay && MusicStore.nowPlayingTab !== ""
-    readonly property real panelWidth: Math.max(MusicStyle.npPanelMinWidth,
-        Math.round((root.width - MusicStyle.windowPadding * 2 - MusicStyle.npColumnGap) * MusicStyle.npPanelRatio))
+    readonly property real panelWidth: root.cleanStyle
+        ? Math.min(MusicStyle.npCleanPanelWidth, Math.round((root.width - MusicStyle.windowPadding * 2 - MusicStyle.npColumnGap) * 0.42))
+        : Math.max(MusicStyle.npPanelMinWidth,
+            Math.round((root.width - MusicStyle.windowPadding * 2 - MusicStyle.npColumnGap) * MusicStyle.npPanelRatio))
     // Which panel tab is on screen (inline or overlaid), for the toggles in the actions row.
     readonly property string shownTab: (root.inlinePanel || (root.panelOverlay && root.overlayOpen)) ? (MusicStore.nowPlayingTab || "queue") : ""
 
@@ -223,9 +247,18 @@ Rectangle {
             }
         }
 
+        // Clean design: centered Cookie12Sided cover with progress ring and clean controls.
+        Loader {
+            anchors.fill: parent
+            active: root.cleanStyle
+            sourceComponent: NowPlayingCleanStage {
+                np: root
+            }
+        }
+
         // Centred block: with the panel closed the controls keep a readable width.
         GridLayout {
-            visible: !root.coverStyle
+            visible: !root.coverStyle && !root.cleanStyle
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             anchors.horizontalCenter: parent.horizontalCenter
@@ -428,6 +461,18 @@ Rectangle {
                         }
                     }
                 }
+                MusicButton {
+                    id: npOpenSourceBtn
+                    objectName: "npOpenSourceButton"
+                    Layout.topMargin: MusicStyle.gapSmall
+                    visible: !root.sameSource && root.playingId.length > 0 && MusicNav.playingSourceLabel.length > 0
+                    kind: "tonal"
+                    size: MusicStyle.buttonHeightSmall
+                    symbol: "open_in_new"
+                    label: Translation.tr("Open in %1").arg(MusicNav.playingSourceLabel)
+                    tooltip: label
+                    onClicked: MusicNav.openPlayingSource()
+                }
                 // Playback failure banner (er) inside column 2.
                 Rectangle {
                     Layout.fillWidth: true
@@ -571,6 +616,53 @@ Rectangle {
                                 font.weight: MusicStyle.textLabelWeight
                             }
                         }
+                    }
+                }
+                // Playback modes: shuffle and repeat sit quietly under the seek bar; an active
+                // sleep timer surfaces as a pill that jumps to the queue tab.
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.topMargin: MusicStyle.gapSmall
+                    spacing: MusicStyle.gapSmall
+                    MusicIconButton {
+                        readonly property bool on: !!MusicPlayer.shuffled
+                        symbol: "shuffle"
+                        label: on ? Translation.tr("Shuffle on · restore original order") : Translation.tr("Shuffle queue")
+                        kind: "text-neutral"
+                        pressedState: on
+                        customIconColor: on ? "transparent" : MusicStyle.colPrimary
+                        size: MusicStyle.buttonHeightSmall
+                        iconPx: MusicStyle.iconNormal
+                        isEnabled: MusicPlayer.queue.count > 1
+                        Accessible.checkable: true
+                        Accessible.checked: on
+                        onClicked: MusicPlayer.toggleShuffle()
+                    }
+                    MusicIconButton {
+                        readonly property string mode: MusicPlayer.repeatMode || "off"
+                        symbol: mode === "one" ? "repeat_one" : "repeat"
+                        label: mode === "one" ? Translation.tr("Repeat one song")
+                            : mode === "all" ? Translation.tr("Repeat queue")
+                            : Translation.tr("Repeat off")
+                        kind: "text-neutral"
+                        pressedState: mode !== "off"
+                        customIconColor: mode !== "off" ? "transparent" : MusicStyle.colPrimary
+                        size: MusicStyle.buttonHeightSmall
+                        iconPx: MusicStyle.iconNormal
+                        Accessible.checkable: true
+                        Accessible.checked: mode !== "off"
+                        onClicked: MusicPlayer.cycleRepeat()
+                    }
+                    Item { Layout.fillWidth: true }
+                    MusicButton {
+                        readonly property int mins: Math.max(0, Number(MusicStore.sleepMinutesLeft || 0))
+                        visible: mins > 0
+                        kind: "tonal"
+                        size: MusicStyle.buttonHeightSmall
+                        symbol: "bedtime"
+                        label: Translation.tr("%1m").arg(mins)
+                        tooltip: Translation.tr("Sleep timer · %1 min left").arg(mins)
+                        onClicked: root.showTab("queue")
                     }
                 }
                 // Actions, spread edge to edge; a hidden action takes its gap with it.
@@ -751,12 +843,63 @@ Rectangle {
                     color: root.npPal.panelTint
                 }
             }
+            // In clean style (inline), the stage top bar already holds the Lyrics / Queue / Related chips,
+            // so the side panel header always shows the clean title (+ Synchronized badge on lyrics) + close button.
+            readonly property bool cleanPanelHeader: root.cleanStyle && !root.panelOverlay
+            readonly property bool cleanLyricsTab: cleanPanelHeader && MusicStore.nowPlayingTab === "lyrics"
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: MusicStyle.npPanelPad
-                spacing: MusicStyle.gap
+                anchors.topMargin: panelRect.cleanPanelHeader ? MusicStyle.npCleanPanelPad : MusicStyle.npPanelPad
+                anchors.bottomMargin: panelRect.cleanPanelHeader ? MusicStyle.npCleanPanelPad : MusicStyle.npPanelPad
+                anchors.rightMargin: panelRect.cleanPanelHeader ? MusicStyle.npCleanPanelPad : MusicStyle.npPanelPad
+                anchors.leftMargin: panelRect.cleanLyricsTab ? MusicStyle.npCleanPanelPadLeft : (panelRect.cleanPanelHeader ? MusicStyle.npCleanPanelPad : MusicStyle.npPanelPad)
+                spacing: panelRect.cleanLyricsTab ? MusicStyle.npCleanLyricGap : MusicStyle.gap
+
+                // Clean panel header: title + optional Synchronized badge + close button (no duplicate tab chips).
                 RowLayout {
                     Layout.fillWidth: true
+                    visible: panelRect.cleanPanelHeader
+                    spacing: 10
+                    MusicText {
+                        Layout.fillWidth: true
+                        text: MusicStore.nowPlayingTab === "lyrics" ? Translation.tr("Lyrics")
+                            : MusicStore.nowPlayingTab === "related" ? Translation.tr("Related")
+                            : Translation.tr("Queue")
+                        color: MusicStyle.colOnSurface
+                        font.pixelSize: MusicStyle.sheetTitleSize
+                        font.weight: Font.Bold
+                        lineHeightMode: Text.FixedHeight
+                        lineHeight: MusicStyle.sheetTitleLineHeight
+                    }
+                    Rectangle {
+                        visible: panelRect.cleanLyricsTab && Boolean(panelContentLoader.item && panelContentLoader.item.showSynced)
+                        implicitHeight: 26
+                        implicitWidth: syncBadgeText.implicitWidth + 20
+                        radius: height / 2
+                        color: MusicStyle.colSecondaryContainer
+                        MusicText {
+                            id: syncBadgeText
+                            anchors.centerIn: parent
+                            text: Translation.tr("Synchronized")
+                            color: MusicStyle.colOnSecondaryContainer
+                            font.pixelSize: MusicStyle.textCaptionSize
+                            font.weight: Font.Bold
+                        }
+                    }
+                    MusicIconButton {
+                        symbol: "close"
+                        label: Translation.tr("Close")
+                        kind: "text-surface"
+                        size: MusicStyle.iconButton
+                        iconPx: MusicStyle.iconNormal
+                        onClicked: MusicStore.nowPlayingTab = ""
+                    }
+                }
+
+                // Standard panel header (classic, cover, or narrow overlay where the stage top bar is covered).
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: !panelRect.cleanPanelHeader
                     MusicChipRow {
                         Layout.fillWidth: true
                         scheme: root.panelScheme
@@ -780,6 +923,7 @@ Rectangle {
                     }
                 }
                 Loader {
+                    id: panelContentLoader
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     sourceComponent: MusicStore.nowPlayingTab === "lyrics" ? lyricsTab
@@ -789,6 +933,6 @@ Rectangle {
         }
     }
     Component { id: queueTab; NowPlayingQueue { scheme: root.panelScheme } }
-    Component { id: lyricsTab; NowPlayingLyrics { scheme: root.panelScheme } }
+    Component { id: lyricsTab; NowPlayingLyrics { scheme: root.panelScheme; cleanStyle: root.cleanStyle; fadeColor: root.panelOverlay ? MusicStyle.colFloatingSurface : MusicStyle.colLayer1 } }
     Component { id: relatedTab; NowPlayingRelated { scheme: root.panelScheme } }
 }

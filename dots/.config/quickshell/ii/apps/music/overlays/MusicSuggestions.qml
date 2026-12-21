@@ -75,6 +75,15 @@ Item {
     function activate(row) {
         dismissed = true;
         if (row.kind === "item") {
+            if (!MusicSources.isTrackPlayable(row.item)) {
+                const isExplicitUnavailable = row.item?.available === false;
+                MusicStore.toast(
+                    isExplicitUnavailable
+                        ? Translation.tr("This song is not available")
+                        : Translation.tr("Unavailable while offline"),
+                    isExplicitUnavailable ? "block" : "cloud_off", "info", "", null);
+                return;
+            }
             MusicPlayer.playCollection([row.item], 0, "");
             return;
         }
@@ -175,8 +184,16 @@ Item {
                                 Layout.fillWidth: true
                                 visible: row.isItem && (hasLinks || fallbackText.length > 0)
                                 artists: row.isItem ? MusicNav.artistsOf(row.modelData.item) : []
-                                prefixText: Translation.tr("Song") + " · "
-                                fallbackText: row.isItem ? Translation.tr("Song") : ""
+                                readonly property bool itemPlayable: row.isItem && MusicSources.isTrackPlayable(row.modelData.item)
+                                readonly property string statusLabel: !row.isItem || itemPlayable
+                                    ? ""
+                                    : (row.modelData.item?.available === false ? Translation.tr("Unavailable") : Translation.tr("Offline"))
+                                prefixText: statusLabel.length > 0
+                                    ? statusLabel + " · " + Translation.tr("Song") + " · "
+                                    : Translation.tr("Song") + " · "
+                                fallbackText: row.isItem
+                                    ? (statusLabel.length > 0 ? statusLabel + " · " + Translation.tr("Song") : Translation.tr("Song"))
+                                    : ""
                                 color: MusicStyle.colSubtext
                                 hoverColor: MusicStyle.colPrimary
                                 pixelSize: MusicStyle.textSmallSize

@@ -3,7 +3,6 @@ import QtQuick
 import QtQuick.Layouts
 import qs.services
 import qs.music
-import "SourceHelpers.js" as SH
 
 // 06 Momentos e gêneros (§9.7): one group per service block. The first group uses mood
 // tiles (4 columns); the others are genre tiles (6 columns). Names come from the service.
@@ -12,7 +11,8 @@ MusicPage {
     readonly property bool narrow: width < MusicStyle.narrowBreakpoint
     readonly property var sourceGenreGroups: {
         if (MusicSources.online) return [];
-        const g = SH.genresFromTracks(SH.normalizeTracks(MusicSources.tracks, MusicSources.current));
+        void MusicCatalogIndex.catalogVersion;
+        const g = MusicCatalogIndex.genres();
         if (!g.length) return [];
         return [{ title: Translation.tr("Genres"), items: g.map(x => ({ params: x.title, title: x.title })) }];
     }

@@ -19,6 +19,8 @@ Item {
     property bool spinning: false
     property bool spinPaused: false
     property int spinDuration: MusicStyle.npRotation
+    // Static rotation of the shape outline (the picture stays upright).
+    property real shapeRotation: 0
 
     property bool thumbFailed: false
     onUrlChanged: thumbFailed = false
@@ -106,9 +108,10 @@ Item {
                     implicitSize: root.size
                     shape: mask.getShape(root.shape)
                     color: "black"
+                    rotation: root.shapeRotation
                     NumberAnimation on rotation {
-                        from: 0
-                        to: 360
+                        from: root.shapeRotation
+                        to: root.shapeRotation + 360
                         duration: root.spinDuration
                         loops: Animation.Infinite
                         running: root.spinning

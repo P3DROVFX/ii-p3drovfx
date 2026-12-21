@@ -119,6 +119,47 @@ AbstractButton {
                     Rectangle { x: parent.width * 0.7; width: parent.width * 0.3; height: parent.height; radius: parent.width / 30; color: MusicStyle.colLayer1; opacity: 0.9 }
                 }
             }
+            // Now Playing, clean: centered cover inside progress ring, centered title, pill controls, side lyrics.
+            Item {
+                anchors.centerIn: parent
+                width: Math.min(parent.width, parent.height * MusicStyle.styleMiniAspect) - parent.u
+                height: parent.height - parent.u
+                visible: root.styleId === "np-clean"
+                Rectangle {
+                    x: parent.width * 0.35 - width / 2
+                    y: parent.height * 0.08
+                    width: parent.height * 0.50
+                    height: width
+                    radius: width / 2
+                    color: "transparent"
+                    border.width: 2
+                    border.color: MusicStyle.colPrimary
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: parent.width * 0.76
+                        height: width
+                        radius: width / 3
+                        color: MusicStyle.colTertiaryContainer
+                    }
+                }
+                Rectangle {
+                    x: parent.width * 0.35 - width / 2
+                    y: parent.height * 0.66
+                    width: parent.width * 0.34
+                    height: parent.height * 0.10
+                    radius: height / 2
+                    color: MusicStyle.colOnSecondaryContainer
+                }
+                Row {
+                    x: parent.width * 0.35 - width / 2
+                    y: parent.height * 0.82
+                    spacing: 3
+                    Rectangle { width: parent.parent.height * 0.14; height: parent.parent.height * 0.14; radius: height / 2; color: MusicStyle.colSecondaryContainer }
+                    Rectangle { width: parent.parent.height * 0.24; height: parent.parent.height * 0.14; radius: height / 3; color: MusicStyle.colPrimary }
+                    Rectangle { width: parent.parent.height * 0.14; height: parent.parent.height * 0.14; radius: height / 2; color: MusicStyle.colSecondaryContainer }
+                }
+                Rectangle { x: parent.width * 0.7; width: parent.width * 0.3; height: parent.height; radius: parent.width / 30; color: MusicStyle.colLayer1 }
+            }
         }
         RowLayout {
             spacing: MusicStyle.gap

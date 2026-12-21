@@ -14,16 +14,28 @@ MusicPage {
         return st === "yes" || (st === "unknown" && t.liked);
     })
     readonly property var tracks: MusicSources.online ? query.items.filter(t => MusicStore.likeState(t) !== "no") : sourceTracks
+    readonly property var playableTracks: root.tracks.filter(t => MusicSources.isTrackPlayable(t))
+    function playableIndexFor(trackIndex) {
+        if (trackIndex < 0 || trackIndex >= root.tracks.length) return -1;
+        if (!MusicSources.isTrackPlayable(root.tracks[trackIndex])) return -1;
+        let rel = 0;
+        for (let i = 0; i < trackIndex; i++) {
+            if (MusicSources.isTrackPlayable(root.tracks[i])) rel++;
+        }
+        return rel;
+    }
     MusicQuery {
         id: query
         params: MusicSources.online && MusicStore.signedIn ? { op: "page", section: "liked" } : null
+    }
+    function playContinuation() {
+        return MusicSources.online ? { query: query, filter: t => MusicStore.likeState(t) !== "no" } : null;
     }
     model: (!MusicSources.online || query.ok) ? root.tracks : []
     delegate: MusicTrackRow {
         required property var modelData
         required property int index
         width: root.width
-        opacity: MusicSources.currentOffline ? 0.38 : 1
         item: modelData
         itemIndex: index
         count: root.tracks.length
@@ -31,7 +43,11 @@ MusicPage {
         showCover: true
         showAlbum: true
         badge: MusicStore.likeState(modelData) === "pending" ? Translation.tr("Removing") : ""
-        onActivated: MusicPlayer.playCollection(root.tracks, index, Translation.tr("Liked songs"))
+        onActivated: {
+            const playIdx = root.playableIndexFor(index);
+            if (playIdx < 0) return;
+            MusicPlayer.playCollection(root.playableTracks, playIdx, Translation.tr("Liked songs"), "liked", "LM", root.playContinuation());
+        }
     }
 
     header: Column {
@@ -78,28 +94,31 @@ MusicPage {
             }
             MusicButton {
                 visible: root.tracks.length > 0
+                isEnabled: root.playableTracks.length > 0
                 kind: "filled"
                 size: MusicStyle.heroActionSize
                 symbol: "play_arrow"
                 label: Translation.tr("Play")
-                onClicked: MusicPlayer.playCollection(root.tracks, 0, Translation.tr("Liked songs"))
+                onClicked: MusicPlayer.playCollection(root.playableTracks, 0, Translation.tr("Liked songs"), "liked", "LM", root.playContinuation())
             }
             MusicIconButton {
                 visible: root.tracks.length > 1 && MusicStore.caps.shuffle
+                isEnabled: root.playableTracks.length > 1
                 kind: "tonal"
                 size: MusicStyle.heroActionSize
                 symbol: "shuffle"
                 label: Translation.tr("Shuffle")
-                onClicked: MusicPlayer.playShuffled(root.tracks, Translation.tr("Liked songs"))
+                onClicked: MusicPlayer.playShuffled(root.playableTracks, Translation.tr("Liked songs"), "liked", "LM", root.playContinuation())
             }
             MusicButton {
                 visible: root.tracks.length > 0
+                isEnabled: root.playableTracks.length > 0
                 kind: "tonal"
                 size: MusicStyle.heroActionSize
                 symbol: "queue_music"
                 label: Translation.tr("Add to queue")
                 onClicked: {
-                    for (const t of root.tracks) MusicPlayer.enqueue(t, false);
+                    for (const t of root.playableTracks) MusicPlayer.enqueue(t, false);
                 }
             }
         }
