@@ -7,6 +7,9 @@ BluetoothTab 1.0 BluetoothTab.qml
 BudsLinkBluetoothDeviceCard 1.0 BudsLinkBluetoothDeviceCard.qml
 BudsLinkDeviceSettingsPage 1.0 BudsLinkDeviceSettingsPage.qml
 HotspotTab 1.0 HotspotTab.qml
+NetworkInfoGrid 1.0 NetworkInfoGrid.qml
+NetworkListPane 1.0 NetworkListPane.qml
+NetworkMainPane 1.0 NetworkMainPane.qml
 SavedNetworkRow 1.0 SavedNetworkRow.qml
 WifiNetworkRow 1.0 WifiNetworkRow.qml
 WifiProfileEditor 1.0 WifiProfileEditor.qml

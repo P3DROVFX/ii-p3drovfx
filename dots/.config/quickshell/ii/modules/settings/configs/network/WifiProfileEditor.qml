@@ -229,6 +229,7 @@ ContentPage {
 
     Component.onCompleted: {
         if (root.createMode) {
+            hiddenSwitch.checked = NetworkProfiles.editHidden;
             root.loaded = true;
             return;
         }
