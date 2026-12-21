@@ -36,7 +36,7 @@ Rectangle {
             top: parent.top
             margins: 20
         }
-        spacing: 18
+        spacing: 0
 
         RowLayout {
             Layout.fillWidth: true
@@ -101,10 +101,14 @@ Rectangle {
             }
         }
 
+        // Never hidden itself: visibleChildren (and a layout's implicit size)
+        // only count children that are effectively visible, so a body hidden
+        // for a moment with nothing to show could never come back. With no
+        // content it is simply 0 high and drops its gap.
         ColumnLayout {
             id: body
             Layout.fillWidth: true
-            visible: body.visibleChildren.length > 0
+            Layout.topMargin: body.implicitHeight > 0 ? 18 : 0
             spacing: 10
         }
     }
