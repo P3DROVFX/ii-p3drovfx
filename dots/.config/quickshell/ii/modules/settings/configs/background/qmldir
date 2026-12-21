@@ -14,3 +14,4 @@ BackgroundSubPageHeader 1.0 BackgroundSubPageHeader.qml
 BackgroundWindowShape 1.0 BackgroundWindowShape.qml
 VideoPlayerSetup 1.0 VideoPlayerSetup.qml
 VideoColorFrame 1.0 VideoColorFrame.qml
+SandTransitionSetup 1.0 SandTransitionSetup.qml

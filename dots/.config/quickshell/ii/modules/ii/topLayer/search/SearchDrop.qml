@@ -103,9 +103,12 @@ Item {
     // On the scrolling layouts the scrolloverview plugin's overview stands behind the bar in place of this one.
     readonly property bool overviewWanted: root.queryIdle && !GlobalStates.searchOnlyMode && !Config.options.search.alwaysListApps && !Config.options.search.suggestions.enable && (Config?.options.overview.enable ?? true)
         && !ScrollOverviewPlugin.hosting
+        && !GlobalStates.scrollingLayoutActive
     // The plugin's overview stays up behind the search for as long as it is open,
     // query or not: it goes with the search (an app launched, Esc, Super again).
-    readonly property bool pluginOverviewWanted: root.isOpen && GlobalStates.scrollingLayoutActive
+    // The closed session takes effect before bindings derived from it update.
+    readonly property bool pluginOverviewWanted: GlobalStates.overviewOpen
+        && root.isOpen && GlobalStates.scrollingLayoutActive
         && !GlobalStates.searchOnlyMode && !GlobalStates.panelOpenedDirectly
     onPluginOverviewWantedChanged: {
         if (root.pluginOverviewWanted)
@@ -139,7 +142,7 @@ Item {
 
     onOverviewWantedChanged: root.syncOverviewShown()
     onIsOpenChanged: {
-        Qt.callLater(root._updateBlurExclusion);
+        root.syncDismissal();
         if (!root.isOpen)
             return;
         // Shortcuts queue the prefix before opening; a retained widget does
@@ -376,8 +379,7 @@ Item {
         }
     }
 
-    // The part of the screen the drop covers right now: input mask, blur exclusion,
-    // and the content's clip.
+    // The part of the screen the drop covers right now: content clip.
     Item {
         id: dropContainer
         x: positioner.horizontalCenter - width / 2
@@ -385,11 +387,6 @@ Item {
         width: Math.min(root.dropW, dropSurface.visibleWidth)
         height: dropSurface.visibleHeight
         visible: dropSurface.visible
-
-        onXChanged: root._updateBlurExclusion()
-        onYChanged: root._updateBlurExclusion()
-        onWidthChanged: root._updateBlurExclusion()
-        onHeightChanged: root._updateBlurExclusion()
 
         // ── Content (clipped to the drop's length, never its width) ──────────
         Item {
@@ -447,19 +444,18 @@ Item {
         }
     }
 
-    Connections {
-        target: GlobalStates
-        function onOverviewOpenChanged() {
-            if (root.isOpen) {
-                GlobalFocusGrab.addDismissable(root);
-                if (root.searchWidgetRef) {
-                    Qt.callLater(() => root.searchWidgetRef.focusSearchInput());
-                }
-            } else {
-                GlobalFocusGrab.removeDismissable(root);
-            }
+    function syncDismissal() {
+        if (root.isOpen) {
+            GlobalFocusGrab.addDismissable(root);
+            Qt.callLater(() => root.searchWidgetRef?.focusSearchInput());
+        } else {
+            GlobalFocusGrab.removeDismissable(root);
         }
     }
+
+    // A cold loader can create this item after the first open change was emitted.
+    Component.onCompleted: if (root.isOpen) root.syncDismissal()
+    Component.onDestruction: if (root.isOpen) GlobalFocusGrab.removeDismissable(root)
 
     Connections {
         target: GlobalFocusGrab
@@ -533,28 +529,17 @@ Item {
         }
     }
 
-    readonly property var maskItem: dropContainer
-
-    function _updateBlurExclusion() {
-        var active = root.isOpen && dropContainer.width > 0 && dropContainer.height > 0;
-        var sx = dropContainer.x;
-        var sy = dropContainer.y;
-        var sw = dropContainer.width;
-        var sh = dropContainer.height;
-
-        const topR = dropSurface.liveFillet;
-        const bottomR = dropSurface.liveCornerRadius;
-        if (GlobalStates.searchDropActive !== active || GlobalStates.searchDropExclusionX !== sx || GlobalStates.searchDropExclusionY !== sy || GlobalStates.searchDropExclusionWidth !== sw || GlobalStates.searchDropExclusionHeight !== sh || GlobalStates.searchDropTopRadius !== topR || GlobalStates.searchDropBottomRadius !== bottomR) {
-            GlobalStates.searchDropActive = active;
-            GlobalStates.searchDropExclusionX = sx;
-            GlobalStates.searchDropExclusionY = sy;
-            GlobalStates.searchDropExclusionWidth = sw;
-            GlobalStates.searchDropExclusionHeight = sh;
-            GlobalStates.searchDropTopRadius = topR;
-            GlobalStates.searchDropBottomRadius = bottomR;
-        }
+    // Static target bounds for the Wayland input mask: avoids recalculating the
+    // PanelWindow Region on every frame of the drop's spring and morph clocks.
+    // Collapses to 0x0 while idle because Quickshell Region ignores Item.visible.
+    Item {
+        id: staticMaskBounds
+        visible: false
+        x: positioner.anchorX
+        y: positioner.anchorY
+        width: root.isWidgetActive ? dropState.targetW : 0
+        height: root.isWidgetActive ? dropState.targetH : 0
     }
 
-    onIsOverviewVisibleChanged: Qt.callLater(_updateBlurExclusion)
-    Component.onCompleted: Qt.callLater(_updateBlurExclusion)
+    readonly property var maskItem: staticMaskBounds
 }

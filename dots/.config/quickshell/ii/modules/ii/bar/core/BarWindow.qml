@@ -10,6 +10,7 @@ import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions
 import qs.modules.ii.wrappedFrame
+import qs.modules.ii.bar.registry
 import qs.modules.ii.bar.shared
 import qs.modules.ii.bar
 
@@ -25,45 +26,40 @@ Scope {
 
     readonly property bool isBottom: !root.forceTop && BarPlacement.bottom
     readonly property bool lockUsesFade: Config.options.appearance.fakeScreenRounding === 3
-    readonly property real lockTransitionProgress: GlobalStates.lockBarTransitionProgress
+    readonly property real lockTransitionProgress: GlobalStates.lockBarProgressFor(root.screen ? root.screen.name : "")
     readonly property bool lockTransitionActive: lockTransitionProgress > 0.01
     readonly property real lockSlideDistance: Appearance.sizes.barHeight + Appearance.rounding.screenRounding
     readonly property real lockSlideOffsetY: root.isBottom ? lockSlideDistance : -lockSlideDistance
 
     // ── Space reserver (reserves space so windows don't overlap bar) ──────────
-    PanelWindow {
+    ExclusiveZoneReserver {
         id: barSpaceReserver
         screen: root.screen
-        anchors {
-            top: !root.isBottom
-            bottom: root.isBottom
-            left: true
-            right: true
-        }
+        namespace: "quickshell:barSpaceReserver"
         // The tablet shade covers the bar from the Overlay layer, so the bar only fades — it
         // keeps its surface and its exclusive zone. Releasing the zone while the shade is open
         // let tiled windows expand into the bar's strip and jump back on close.
-        exclusionMode: (Config.ready && Config.options.bar.dynamicIsland.notchMode.enable && Config.options.bar.dynamicIsland.notchMode.overlapApps) ? ExclusionMode.Ignore : ExclusionMode.Normal
+        visible: !(Config.ready && Config.options.bar.dynamicIsland.notchMode.enable && Config.options.bar.dynamicIsland.notchMode.overlapApps)
+        anchorTop: !root.isBottom
+        anchorBottom: root.isBottom
+        anchorLeft: true
+        anchorRight: true
+        fallbackImplicitHeight: Appearance.sizes.barHeight + Appearance.rounding.screenRounding
 
         property real targetZone: Appearance.sizes.baseBarHeight + (BarInteraction.cornerStyle === 1 ? Appearance.sizes.hyprlandGapsOut : 0)
         property real minZone: (Config.options.appearance.fakeScreenRounding === 3) ? Config.options.appearance.wrappedFrameThickness : 0
 
-        exclusiveZone: {
-            if (Config.ready && Config.options.bar.dynamicIsland.notchMode.enable && Config.options.bar.dynamicIsland.notchMode.overlapApps) {
-                return 0;
-            }
-            return (BarInteraction.autoHide && !Config?.options.bar.autoHide.pushWindows) ? minZone : Math.max(minZone, targetZone - barRoot.hiddenAmount);
-        }
-
-        implicitHeight: Appearance.sizes.barHeight + Appearance.rounding.screenRounding
-        color: "transparent"
-        mask: Region {}
+        exclusiveZone: Math.round((BarInteraction.autoHide && !Config?.options.bar.autoHide.pushWindows)
+            ? minZone
+            : Math.max(minZone, targetZone - barRoot.hiddenAmount))
     }
 
     // ── Main bar window ───────────────────────────────────────────────────────
     PanelWindow {
         id: barRoot
         screen: root.screen
+
+        BarStartupFrame {}
 
         property int monitorIndex: root.monitorIndex
         property bool hasActiveWindows: false
@@ -72,10 +68,7 @@ Scope {
         }
         property bool showBarBackground: (hasActiveWindows && Config.options.bar.barBackgroundStyle === 2) || Config.options.bar.barBackgroundStyle === 1 || Config.options.bar.barBackgroundStyle === 3
 
-        BarThemes {
-            id: barThemes
-        }
-        property var activeTheme: barThemes.getTheme(Config.options.bar.expressiveColorTheme)
+        readonly property var activeTheme: BarWidgetRegistry.activeTheme
 
         // The Dynamic Island style reserves the whole strip but draws only a pill
         // centred in it: the dock reads what is really occupied to take the rest.
@@ -99,6 +92,16 @@ Scope {
             onReserveChanged: publish()
             Component.onCompleted: publish()
             Component.onDestruction: GlobalStates.setBarIsland(islandPublisher.screenName, "", 0, 0)
+        }
+
+        QtObject {
+            id: visibleHeightPublisher
+            readonly property string screenName: root.screen ? root.screen.name : ""
+            readonly property real visibleHeight: Math.min(Appearance.sizes.barHeight,
+                Math.max(0, Appearance.sizes.barHeight + (root.isBottom ? barContent.anchors.bottomMargin : barContent.anchors.topMargin)))
+            onVisibleHeightChanged: GlobalStates.setHorizontalBarVisibleHeight(visibleHeightPublisher.screenName, visibleHeightPublisher.visibleHeight)
+            Component.onCompleted: GlobalStates.setHorizontalBarVisibleHeight(visibleHeightPublisher.screenName, visibleHeightPublisher.visibleHeight)
+            Component.onDestruction: GlobalStates.setHorizontalBarVisibleHeight(visibleHeightPublisher.screenName, 0)
         }
 
         // ── Window tracking (for showBarBackground) ──────────────────────────
@@ -168,6 +171,7 @@ Scope {
         // ── Hover delay trigger ───────────────────────────────────────────────
         property bool hoverTriggered: false
         readonly property int hoverDelay: Config?.options.bar.autoHide.hoverDelay ?? 0
+        readonly property bool sidebarKeepsBarVisible: GlobalStates.sidebarKeepsBarVisibleFor(root.screen?.name ?? "", root.isBottom ? "bottom" : "top")
 
         Timer {
             id: hoverOpenTimer
@@ -180,7 +184,7 @@ Scope {
             target: hoverRegion
             function onContainsMouseChanged() {
                 if (hoverRegion.containsMouse) {
-                    if (barRoot.hoverDelay <= 0 || barRoot.hiddenAmount < 1 || barRoot.superShow || GlobalStates.sidebarLeftOpen || GlobalStates.sidebarRightOpen) {
+                    if (barRoot.hoverDelay <= 0 || barRoot.hiddenAmount < 1 || barRoot.superShow || barRoot.sidebarKeepsBarVisible) {
                         barRoot.hoverTriggered = true;
                     } else {
                         hoverOpenTimer.restart();
@@ -193,7 +197,7 @@ Scope {
         }
 
         property bool superShow: false
-        property bool mustShow: hoverTriggered || superShow || GlobalStates.sidebarLeftOpen || GlobalStates.sidebarRightOpen || GlobalStates.editMode || GlobalStates.anyBarPopupOpen
+        property bool mustShow: hoverTriggered || superShow || sidebarKeepsBarVisible || GlobalStates.editMode || GlobalStates.anyBarPopupOpen
         // BarInteraction, not the stored flag: a touch-first family forces auto-hide off
         // without rewriting the preference the user has saved.
         property real hiddenAmount: (BarInteraction.autoHide && !mustShow) ? Appearance.sizes.barHeight : 0
@@ -312,12 +316,12 @@ Scope {
                     topMargin: -barRoot.hiddenAmount
                     rightMargin: (Config.options.interactions.deadPixelWorkaround.enable) * -1
                 }
-                Behavior on anchors.topMargin {
-                    animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
-                }
-                Behavior on anchors.bottomMargin {
-                    animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
-                }
+                // No Behavior on the autohide margins: hiddenAmount is already animated
+                // (elementMoveFast) and WrappedFrameVisuals reads that same animated
+                // value for the ring/bar plate. A second Behavior here chases the
+                // moving target every frame, so the bar opened/closed before the
+                // widgets caught up. Binding straight to hiddenAmount gives the
+                // frame and the widgets one shared clock.
                 states: State {
                     name: "bottom"
                     when: root.isBottom

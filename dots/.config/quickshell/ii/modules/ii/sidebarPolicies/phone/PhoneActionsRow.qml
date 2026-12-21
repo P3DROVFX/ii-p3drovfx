@@ -25,10 +25,10 @@ Item {
 
     property int entranceTrigger: -1
     onEntranceTriggerChanged: {
-        if (entranceTrigger >= 0) {
-            actionsEntranceAnim.stop()
-            actionsEntranceAnim.start()
-        }
+        if (entranceTrigger < 0 || !Config.options.sidebar.dashboardEntranceAnimations)
+            return;
+        actionsEntranceAnim.stop()
+        actionsEntranceAnim.start()
     }
 
     ParallelAnimation {
@@ -108,13 +108,20 @@ Item {
         // Find My Phone
         ActionIconButton {
             id: btn1
-            iconName: "phone_in_talk"
-            toolTipText: Translation.tr("Ring phone")
+            readonly property bool ringing: KdeConnectService.isRinging(root._devId)
+            iconName: ringing ? "notifications_off" : "phone_in_talk"
+            toolTipText: ringing ? Translation.tr("Stop ringing") : Translation.tr("Ring phone")
+            active: ringing
             enabled: root._has("kdeconnect_findmyphone")
             transform: Translate { id: btn1Transform; y: 0 }
             onClicked: {
-                KdeConnectService.findMyPhone(root._devId)
-                root._feedback(Translation.tr("Ringing phone…"), true)
+                if (ringing) {
+                    KdeConnectService.stopRinging(root._devId)
+                    root._feedback(Translation.tr("Stopped ringing"), true)
+                } else {
+                    KdeConnectService.findMyPhone(root._devId)
+                    root._feedback(Translation.tr("Ringing phone…"), true)
+                }
             }
         }
 
@@ -195,8 +202,8 @@ Item {
             enabled: root._has("kdeconnect_sftp")
             transform: Translate { id: btn6Transform; y: 0 }
             onClicked: {
+                root._feedback(KdeConnectService.activeIsIi ? Translation.tr("Opening the phone's files…") : Translation.tr("Mounting SFTP storage…"), true)
                 KdeConnectService.browseFiles(root._devId)
-                root._feedback(Translation.tr("Mounting SFTP storage…"), true)
             }
         }
     }
@@ -207,29 +214,30 @@ Item {
         property string iconName: ""
         property string toolTipText: ""
         property bool feedbackFlash: false
+        property bool active: false
 
         Layout.fillWidth: true
         Layout.preferredWidth: 1
         implicitHeight: 48
         useDynamicRadius: true
-        colBackground: btn.feedbackFlash ? Appearance.colors.colPrimary : Appearance.colors.colSecondaryContainer
-        colBackgroundHover: btn.feedbackFlash ? Appearance.colors.colPrimaryHover : Appearance.colors.colSecondaryContainerHover
-        colRipple: btn.feedbackFlash ? Appearance.colors.colPrimaryActive : Appearance.colors.colSecondaryContainerActive
+        colBackground: (btn.feedbackFlash || btn.active) ? Appearance.colors.colPrimary : Appearance.colors.colSecondaryContainer
+        colBackgroundHover: (btn.feedbackFlash || btn.active) ? Appearance.colors.colPrimaryHover : Appearance.colors.colSecondaryContainerHover
+        colRipple: (btn.feedbackFlash || btn.active) ? Appearance.colors.colPrimaryActive : Appearance.colors.colSecondaryContainerActive
 
         opacity: enabled ? 1.0 : 0.4
         scale: 1.0
 
-        contentItem: MaterialSymbol {
+        contentItem: AnimatedMaterialSymbol {
             anchors.centerIn: parent
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             text: btn.iconName
             iconSize: 22
-            color: btn.feedbackFlash ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSecondaryContainer
+            color: (btn.feedbackFlash || btn.active) ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSecondaryContainer
             // Animate the icon fill (0 -> 1) — Material Symbols supports this
             // natively without needing a `Behavior on text` swap that would
             // leak intermediate non-existent glyph strings during animation.
-            fill: btn.feedbackFlash || btn.hovered ? 1.0 : 0.0
+            fill: btn.feedbackFlash || btn.active || btn.hovered ? 1.0 : 0.0
             animateChange: true
 
             Behavior on fill {

@@ -651,15 +651,9 @@ Item {
                     flickableDirection: Flickable.HorizontalFlick
                     boundsBehavior: Flickable.StopAtBounds
 
-                    MouseArea {
-                        anchors.fill: parent
-                        acceptedButtons: Qt.NoButton
-                        onWheel: wheel => {
-                            const maxX = Math.max(0, chipFlickable.contentWidth - chipFlickable.width);
-                            const delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.angleDelta.x;
-                            chipFlickable.contentX = Math.max(0, Math.min(chipFlickable.contentX - delta / 8, maxX));
-                            wheel.accepted = true;
-                        }
+                    TouchpadScrollHandler {
+                        flickable: chipFlickable
+                        orientation: Qt.Horizontal
                     }
 
                     Row {

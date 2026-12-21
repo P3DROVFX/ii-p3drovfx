@@ -70,9 +70,10 @@ Singleton {
     // its slide (shellEdgeSlide) plus a frame of margin.
     readonly property int barOutMs: Appearance.animation.shellEdgeSlide.enterDuration + 34
     // The widget cascade (WidgetStateManager staggers at 60ms x index).
-    readonly property int widgetsHold: Math.round(460 * root.mult)
-    // The bar's slide back in (shellEdgeSlide.enterDuration is ~420ms).
-    readonly property int barInHold: Math.round(460 * root.mult)
+    // Skipped automatically when the preset did not change desktop widgets.
+    readonly property int widgetsHold: Math.round(360 * root.mult)
+    // The bar's slide back in (tracks shellEdgeSlide.enterDuration without extra padding).
+    readonly property int barInHold: Math.round(Appearance.animation.shellEdgeSlide.enterDuration * root.mult)
     // How long the hold waits for the new palette before moving without it;
     // a late palette still crossfades when it lands.
     readonly property int paletteWaitMs: 1500
@@ -87,9 +88,10 @@ Singleton {
     property double _appliedAt: 0
     property int _serialAtBegin: 0
     property int _paletteSerialAtBegin: 0
+    property int _panelGrantsAtBegin: 0
     property double _lastSettleTick: 0
     property int _quietTicks: 0
-    property bool _collected: false
+    property bool _needsPostGc: false
 
     // Called from PresetStore.applyPreset at click time — the earliest, most
     // reliable trigger. Re-entrant: clicking another preset mid-transition
@@ -99,15 +101,26 @@ Singleton {
             return; // reduced motion: no staging, everything applies at once
         stageTimer.stop();
         settle.stop();
+        postGcTimer.stop();
         safety.restart();
         root._beganAt = Date.now();
         root._appliedAt = 0;
         root._serialAtBegin = Config.externalApplySerial;
         root._paletteSerialAtBegin = MaterialThemeLoader.paletteSerial;
+        root._panelGrantsAtBegin = PanelSchedule.grantSerial;
+        root._needsPostGc = false;
         root.phase = "colors";
         GlobalStates.presetWorkDeferred = true;
         barOutTimer.restart();
         root.started();
+    }
+
+    function _advanceFromColors() {
+        settle.stop();
+        if (Config.lastExternalChangedWidgets)
+            root._advance("widgets", root.widgetsHold);
+        else
+            root._advance("bar", root.barInHold);
     }
 
     function _advance(next, hold) {
@@ -133,6 +146,10 @@ Singleton {
         root.finished();
         root._markSettled();
         idleTimer.restart(); // drop back to idle on the next tick
+        if (root._needsPostGc) {
+            root._needsPostGc = false;
+            postGcTimer.restart();
+        }
     }
 
     // Whether the heavy part of the apply is over: the config has landed in
@@ -150,35 +167,39 @@ Singleton {
 
     // Polls the hold. Its own tick gap doubles as a stall detector: deferred
     // work (deletions, first frames of new windows) still running shows up as
-    // a late tick, and the hold waits for two on-time ticks in a row.
+    // a late tick. Lightweight swaps with zero panel rebuilds need only 1 quiet
+    // tick; heavy swaps wait for 2 quiet ticks and defer gc() until after finish.
     Timer {
         id: settle
-        interval: 50
+        interval: 25
         repeat: true
         onTriggered: {
             const now = Date.now();
-            const onTime = now - root._lastSettleTick < settle.interval + 30;
+            const onTime = now - root._lastSettleTick < settle.interval + 25;
             root._lastSettleTick = now;
             if (now - root._appliedAt >= root.holdCapMs) {
-                root._advance("widgets", root.widgetsHold);
-                settle.stop();
+                root._advanceFromColors();
                 return;
             }
             root._quietTicks = (onTime && root._workDone(now)) ? root._quietTicks + 1 : 0;
-            if (root._quietTicks >= 2 && !root._collected) {
-                // The hold leaves a lot of garbage behind (the old panels, the
-                // staged config). Collect it now, while nothing moves, instead of
-                // letting the collector run through the cascade; the late tick
-                // this causes restarts the quiet count.
-                root._collected = true;
-                root._quietTicks = 0;
+            const panelsRebuilt = PanelSchedule.grantSerial !== root._panelGrantsAtBegin;
+            const requiredTicks = panelsRebuilt ? 2 : 1;
+            if (root._quietTicks >= requiredTicks) {
+                root._needsPostGc = panelsRebuilt;
+                root._advanceFromColors();
+            }
+        }
+    }
+
+    // Deferred GC after heavy panel rebuilds: runs off the critical path once
+    // the bar slide-in and settle signal are already complete.
+    Timer {
+        id: postGcTimer
+        interval: 300
+        repeat: false
+        onTriggered: {
+            if (!root.active)
                 gc();
-                return;
-            }
-            if (root._quietTicks >= 2) {
-                settle.stop();
-                root._advance("widgets", root.widgetsHold);
-            }
         }
     }
 
@@ -236,7 +257,6 @@ Singleton {
             root._appliedAt = Date.now();
             root._lastSettleTick = root._appliedAt;
             root._quietTicks = 0;
-            root._collected = false;
             settle.restart();
         }
     }

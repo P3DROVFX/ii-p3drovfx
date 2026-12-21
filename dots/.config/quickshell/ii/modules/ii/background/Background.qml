@@ -1,47 +1,22 @@
 pragma ComponentBehavior: Bound
 
-import qs
 import QtQuick
 import Quickshell
-import qs.modules.ii.background.widgets
-import qs.modules.ii.background.compositor
 
+// Tablet keeps its combined background and provides its own widget overlay.
 Scope {
-    id: backgroundScope
+    id: root
 
-    /// Passed to every screen's widget surface; see BackgroundWidgetsWindow.canvasOverlay.
     property Component widgetCanvasOverlay: null
+    readonly property int widgetSyncVersion: extras.widgetStateManager.syncVersion
+    readonly property alias widgetStateManager: extras.widgetStateManager
 
-    WidgetStateManager {
-        id: widgetState
+    WallpaperPanel {
+        widgetStateManager: extras.widgetStateManager
     }
 
-    readonly property alias widgetSyncVersion: widgetState.syncVersion
-    readonly property alias widgetStateManager: widgetState
-
-    Variants {
-        id: root
-        model: Quickshell.screens
-
-        BackgroundRoot {
-            widgetStateManager: widgetState
-        }
-    }
-
-    Variants {
-        id: widgetsVariant
-        model: Quickshell.screens
-
-        BackgroundWidgetsWindow {
-            widgetStateManager: widgetState
-            canvasOverlay: backgroundScope.widgetCanvasOverlay
-        }
-    }
-
-    Variants {
-        id: blurOverlayVariant
-        model: Quickshell.screens
-
-        BlurOverlayWindow {}
+    BackgroundExtras {
+        id: extras
+        widgetCanvasOverlay: root.widgetCanvasOverlay
     }
 }

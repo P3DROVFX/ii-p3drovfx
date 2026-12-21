@@ -10,6 +10,12 @@ ListView {
     required property var directory
     property var breadcrumbDirectory: ""
     Component.onCompleted: breadcrumbDirectory = directory;
+
+    TouchpadScrollHandler {
+        flickable: root
+        orientation: Qt.Horizontal
+    }
+
     onDirectoryChanged: {
         breadcrumbDirectory = directory;
     }

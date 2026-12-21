@@ -25,6 +25,19 @@ Item {
     property alias contentY: page.contentY
     property alias activeSubPage: subPageOverlay.activeSubPage
 
+    // Compile the heavy Appearance & style subpage off the main thread once
+    // this page settles, so clicking it only pays for instantiation.
+    property var appearancePageComponent: null
+    Timer {
+        interval: 120
+        running: barConfigRoot.visible && !barConfigRoot.appearancePageComponent
+        repeat: false
+        onTriggered: {
+            if (!barConfigRoot.appearancePageComponent)
+                barConfigRoot.appearancePageComponent = Qt.createComponent(Qt.resolvedUrl("widgets/BarAppearanceConfig.qml"), Component.Asynchronous);
+        }
+    }
+
     readonly property real gap: 12
     readonly property real wideBreak: 620
     readonly property real entryBreak: 720
@@ -109,11 +122,9 @@ Item {
             if (!compInfo)
                 return;
             if (typeof compInfo.pageId !== "undefined") {
-                const win = barConfigRoot.QsWindow.window;
+                const win = barConfigRoot.QsWindow.window?.settingsController;
                 if (win && win.pageIndexById !== undefined) {
-                    if (compInfo.sectionTitle)
-                        win.pendingSectionHighlight = Translation.tr(compInfo.sectionTitle);
-                    win.currentPage = win.pageIndexById(compInfo.pageId);
+                    win.openDestination(win.pageIndexById(compInfo.pageId), "", compInfo.sectionTitle ? Translation.tr(compInfo.sectionTitle) : "");
                 }
             } else if (compInfo.configPage) {
                 barConfigRoot.activeSubPage = Qt.resolvedUrl("widgets/" + compInfo.configPage);
@@ -134,10 +145,12 @@ Item {
                 id: placement
                 Layout.fillWidth: true
 
-                readonly property bool wide: width >= barConfigRoot.wideBreak
+                readonly property bool wide: width >= (barConfigRoot.bar.vertical ? 820 : barConfigRoot.wideBreak)
                 // Position beside the size on a wide page, above it on a narrow one; the
                 // shell mode spans the row under both.
-                readonly property real positionWidth: placement.wide ? Math.round((width - barConfigRoot.gap) * 0.55) : width
+                readonly property real positionWidth: placement.wide
+                    ? Math.round((width - barConfigRoot.gap) * (barConfigRoot.bar.vertical ? 0.44 : 0.55))
+                    : width
                 readonly property real sideX: placement.wide ? placement.positionWidth + barConfigRoot.gap : 0
                 readonly property real sideY: placement.wide ? 0 : positionCard.height + barConfigRoot.gap
                 readonly property real topRowHeight: placement.wide ? Math.max(positionCard.height, dials.height) : placement.sideY + dials.height
@@ -611,8 +624,22 @@ Item {
             }
 
             ConfigSwitch {
+                buttonIcon: "web_asset_off"
+                text: Translation.tr("Disable bar")
+                checked: !barConfigRoot.bar.enable
+                onCheckedChanged: {
+                    if (Config.ready && checked === barConfigRoot.bar.enable)
+                        ShellModePolicy.setBarEnabled(!checked);
+                }
+                StyledToolTip {
+                    text: Translation.tr("Completely unload the bar to save RAM. Also disables Wrapped Frame and Dynamic Island in the bar.")
+                }
+            }
+
+            ConfigSwitch {
                 buttonIcon: "desktop_windows"
                 text: Translation.tr("Only show bar on single monitor")
+                enabled: barConfigRoot.bar.enable
                 checked: barConfigRoot.bar.onlyShowOnSingleMonitor
                 onCheckedChanged: {
                     Config.options.bar.onlyShowOnSingleMonitor = checked;
@@ -620,12 +647,12 @@ Item {
                         Config.options.bar.singleMonitorName = Quickshell.screens[0].name;
                 }
                 StyledToolTip {
-                    text: Translation.tr("Display the bar on only one chosen monitor instead of all monitors")
+                    text: Translation.tr("Display the bar on only one chosen monitor instead of all monitors. Rendering the bar on multiple monitors duplicates all widgets and consumes significantly more RAM.")
                 }
             }
 
             MonitorPicker {
-                visible: barConfigRoot.bar.onlyShowOnSingleMonitor
+                visible: barConfigRoot.bar.enable && barConfigRoot.bar.onlyShowOnSingleMonitor
                 Layout.topMargin: 4
                 currentValue: barConfigRoot.bar.singleMonitorName
                 onSelected: newValue => Config.options.bar.singleMonitorName = newValue

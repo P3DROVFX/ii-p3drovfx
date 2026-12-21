@@ -155,8 +155,8 @@ Kinds and their `data`:
   type or libc (no interpreter on this system) and plugins nothing runnable links
   are not checked. Scanned 10 s after start, after every package transaction and on
   `rescan`; ELF tables are cached per package version.
-- `shellHelper` — id `shellHelper:<name>`; a Rust helper whose binary was built from
-  older sources (`rust-helpers.sh status` says `stale`). `sev` `warning`. `data`:
+- `shellHelper` — id `shellHelper:<name>`; a Rust helper whose binary was built (or
+  downloaded) from older sources (`rust-helpers.sh status` says `stale`). `sev` `warning`. `data`:
   `{name}`. Checked at start, on `rescan` and every 6 h.
 - `shellMemory` — id `shellMemory`; the shell's resident memory above
   `--shell-mem-mb`, or 600 MiB above the highest of its first hour, for 5 minutes.

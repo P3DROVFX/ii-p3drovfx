@@ -12,8 +12,12 @@ MouseArea {
     id: root
     property bool vertical: false
     property bool hovered: false
-    implicitWidth: rowLayout.implicitWidth + 10 * 2.5
-    implicitHeight: rowLayout.implicitHeight + 10 * 2
+    // Tight: the side inset is the bar's (BarWidgetRegistry.widgetInset).
+    implicitWidth: root.vertical ? rowLayout.implicitWidth + 10 * 2.5 : rowLayout.implicitWidth
+    implicitHeight: rowLayout.implicitHeight
+    // Blank ends along a vertical bar (text line spacing above/below the ink).
+    readonly property real barBearingTop: 1
+    readonly property real barBearingBottom: Appearance.font.pixelSize.smaller * 0.2
 
     hoverEnabled: !BarInteraction.clickToShow
 

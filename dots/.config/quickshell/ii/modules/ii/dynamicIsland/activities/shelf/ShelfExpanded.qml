@@ -146,12 +146,17 @@ Item {
 
         // ── ShelfPanel Body (Same as dock popup) ─────────────────────────────
         Flickable {
+            id: shelfFlick
             Layout.fillWidth: true
             implicitHeight: Math.min(380, shelfPanel.implicitHeight)
             contentHeight: shelfPanel.implicitHeight
             contentWidth: width
             clip: true
             boundsBehavior: Flickable.StopAtBounds
+
+            TouchpadScrollHandler {
+                flickable: shelfFlick
+            }
 
             ShelfPanel {
                 id: shelfPanel

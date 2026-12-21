@@ -18,7 +18,8 @@ import "modes/ModeSchema.js" as ModeSchema
  * snapshot.
  *
  * Rules:
- *  - One mode at a time. Starting B reverts A first.
+ *  - One active snapshot. Calendar selections share that snapshot and
+ *    apply their actions in order. Starting another mode reverts it first.
  *  - Manual wins: a hand-started mode (or one a routine started) is never
  *    pre-empted by an automatic one.
  *  - List order is priority among automatic starts.
@@ -42,7 +43,11 @@ Singleton {
     readonly property bool storesReady: Config.ready && Persistent.ready
     // Flips once the persisted state has been reconciled; watchers only start then.
     property bool ready: false
-    readonly property bool enabled: Config.options.modes.enable
+    // II_SANDBOX=1 marks a throwaway shell (scripts/dev previews, the Settings
+    // gallery): its state dir is empty, so every catch-up routine looks missed
+    // and would run the user's real commands. Modes stays off there.
+    readonly property bool sandboxed: Quickshell.env("II_SANDBOX") === "1"
+    readonly property bool enabled: Config.options.modes.enable && !root.sandboxed
     readonly property int graceSec: Config.options.modes.graceSec
 
     // Normalized copies of the definitions. Always JS arrays, replaced only
@@ -84,7 +89,9 @@ Singleton {
 
     readonly property var state: Persistent.states.modes
     readonly property string activeModeId: root.ready ? root.state.activeId : ""
-    readonly property var activeMode: root.modeById(root.activeModeId)
+    readonly property bool calendarActive: root.activeSource === "calendar-space"
+    readonly property var activeIds: root.calendarActive ? Array.from(root.state.calendarModeIds) : (root.activeModeId ? [root.activeModeId] : [])
+    readonly property var activeMode: root.calendarActive ? root.calendarDefinition(root.activeIds) : root.modeById(root.activeModeId)
     readonly property bool active: root.activeModeId.length > 0 && root.activeMode !== null
     readonly property string activeSource: root.state.activeSource
     readonly property bool activeIsManual: root.activeSource === "manual" || root.activeSource === "routine"
@@ -302,7 +309,7 @@ Singleton {
     }
 
     function removeMode(id) {
-        if (root.activeModeId === id)
+        if (root.activeIds.includes(id))
             root.deactivate("deleted");
         root.saveModes(root.modes.filter(m => m.id !== id));
         root.setSuppressed(id, false);
@@ -324,14 +331,14 @@ Singleton {
     // a user-edited preset keeps its edits.
     function seedPresets() {
         const have = root.modes.map(m => m.id);
-        const missing = ModeSchema.presets().filter(p => have.indexOf(p.id) === -1);
+        const missing = ModeSchema.presetsSince(0).filter(p => have.indexOf(p.id) === -1);
         if (missing.length)
             root.saveModes(root.modes.concat(missing));
         return missing.map(p => p.id);
     }
 
     function resetPreset(id) {
-        const preset = ModeSchema.presets().find(p => p.id === id);
+        const preset = ModeSchema.presetsSince(0).find(p => p.id === id);
         if (!preset)
             return false;
         root.upsertMode(preset);
@@ -492,6 +499,7 @@ Singleton {
         failed = failed.slice();
         for (let i = start; i < actions.length; ++i) {
             const action = actions[i];
+            if (action.calendarKey && root.calendarApplied.includes(action.calendarKey)) continue;
             if (action.type === "wait") {
                 const sec = ModeSchema.actionPauseSec(action);
                 return {
@@ -528,6 +536,8 @@ Singleton {
                 } finally {
                     root.applyingOwner = null;
                 }
+                if (action.calendarKey && (!entry.revert || action.revert === false))
+                    root.calendarApplied = root.calendarApplied.concat([action.calendarKey]);
                 snapshot.push({ type: action.type, was: was, set: set, extra: extra, action: action });
                 if (persist)
                     persist(ModeSchema.clone(snapshot));
@@ -566,8 +576,52 @@ Singleton {
         }
     }
 
-    function activate(id, source = "manual") {
-        const def = root.modeById(id);
+    // The engine owns one reversible snapshot. Compose selected modes in order
+    // so that a direct event choice can override a space default.
+    function calendarDefinition(ids) {
+        const defs = ids.map(id => root.modeById(id)).filter(Boolean);
+        if (!defs.length)
+            return null;
+        const actions = [];
+        for (const def of defs) {
+            for (const [index, action] of def.actions.entries()) {
+                const combined = Object.assign({}, action, { calendarKey: def.id + "/" + index });
+                if (!def.end.revert) combined.revert = false;
+                actions.push(combined);
+            }
+        }
+        return Object.assign({}, defs[0], {
+            name: defs.map(def => def.name).join(" + "), actions: actions,
+            end: Object.assign({}, defs[0].end, { autoOffMin: 0, revert: true, strict: false })
+        });
+    }
+
+    property var calendarSuppressed: []
+    // When overlaps change, rebuild reversible settings but avoid launching
+    // the same app, command or other one-shot action a second time.
+    property var calendarApplied: []
+
+    function syncCalendarModes(wanted) {
+        if (!root.ready) return;
+        root.calendarApplied = root.calendarApplied.filter(key => wanted.includes(key.slice(0, key.lastIndexOf("/"))));
+        root.calendarSuppressed = root.calendarSuppressed.filter(id => wanted.includes(id));
+        const ids = wanted.filter(id => root.modeById(id) && !root.calendarSuppressed.includes(id));
+        if (root.activeIsManual || (ids.length && root.calendarActive && ModeSchema.valuesEqual(ids, root.activeIds)))
+            return;
+        if (!ids.length) {
+            if (root.calendarActive) {
+                root.endActive("event ended", true);
+                Qt.callLater(root.reevaluateAll);
+            }
+            return;
+        }
+        if (root.active)
+            root.endActive("calendar change", false);
+        root.activate(ids[0], "calendar-space", ids);
+    }
+
+    function activate(id, source = "manual", calendarIds = []) {
+        const def = source === "calendar-space" ? root.calendarDefinition(calendarIds) : root.modeById(id);
         if (!def) {
             console.warn(`[Modes] activate: unknown mode "${id}"`);
             return false;
@@ -579,6 +633,7 @@ Singleton {
         if (root.active)
             root.endActive(`replaced by ${id}`, false);
 
+        root.state.calendarModeIds = calendarIds;
         root.state.activeId = id;
         root.state.activeSource = source;
         root.state.activeSince = Date.now();
@@ -591,7 +646,9 @@ Singleton {
         root.state.failed = failed;
         root.setStep("mode", id, result.deferred, source, failed);
 
-        if (def.end.autoOffMin > 0) {
+        if (source === "calendar-space") {
+            root.state.activeEndsAt = 0;
+        } else if (def.end.autoOffMin > 0) {
             root.state.activeEndsAt = Date.now() + def.end.autoOffMin * 60000;
         } else {
             const w = root.watcherFor(id);
@@ -627,7 +684,9 @@ Singleton {
     // Reverts the active mode's snapshot and clears the active state.
     function endActive(reason, reevaluate) {
         const id = root.state.activeId;
-        const def = root.modeById(id);
+        const def = root.calendarActive ? root.calendarDefinition(root.activeIds) : root.modeById(id);
+        if (root.calendarActive && reason === "manual")
+            root.calendarSuppressed = Array.from(new Set(root.calendarSuppressed.concat(root.activeIds)));
         const snapshot = ModeSchema.toArray(root.state.snapshot);
         const revertAll = def ? def.end.revert : true;
         const strict = def ? def.end.strict : false;
@@ -645,6 +704,7 @@ Singleton {
         root.setStep("mode", id, null);
         root.state.activeId = "";
         root.state.activeSource = "";
+        root.state.calendarModeIds = [];
         root.state.activeSince = 0;
         root.state.activeEndsAt = 0;
         root.state.snapshot = [];
@@ -657,6 +717,13 @@ Singleton {
     }
 
     function toggle(id) {
+        if (root.calendarActive && root.activeIds.includes(id)) {
+            const ids = root.activeIds.filter(other => other !== id);
+            root.calendarSuppressed = root.calendarSuppressed.concat([id]);
+            if (!ids.length) return root.deactivate("manual");
+            root.syncCalendarModes(ids.concat(root.calendarSuppressed));
+            return true;
+        }
         if (root.activeModeId === id)
             return root.deactivate("manual");
         return root.activate(id, "manual");
@@ -678,10 +745,11 @@ Singleton {
             return false;
         const id = root.activeModeId;
         const source = root.activeSource;
+        const ids = root.activeIds;
         root.quietRestart = true;
         try {
             root.endActive("edited", false);
-            return root.activate(id, source);
+            return root.activate(id, source, source === "calendar-space" ? ids : []);
         } finally {
             root.quietRestart = false;
         }
@@ -695,6 +763,8 @@ Singleton {
         switch (source) {
         case "manual":
             return Translation.tr("by you");
+        case "calendar-space":
+            return Translation.tr("Calendar");
         case "routine":
             return Translation.tr("by a routine");
         case "catch-up":
@@ -757,7 +827,7 @@ Singleton {
     }
 
     function tryAutoStart(id, source) {
-        if (!root.enabled)
+        if (!root.enabled || root.calendarActive)
             return;
         const def = root.modeById(id);
         if (!def || !def.auto)
@@ -789,7 +859,7 @@ Singleton {
         // Triggers went false: the suppression from a manual stop is spent.
         if (root.isSuppressed(id))
             root.setSuppressed(id, false);
-        if (root.activeModeId !== id || root.activeIsManual)
+        if (root.activeModeId !== id || root.activeIsManual || root.calendarActive)
             return;
         const graceMs = Math.max(0, root.graceSec) * 1000;
         graceTimer.modeId = id;
@@ -1085,7 +1155,7 @@ Singleton {
     // anything else has been cleaned up by whoever ended it.
     function resumeStep(step) {
         if (step.kind === "mode") {
-            const def = root.modeById(step.id);
+            const def = root.calendarActive ? root.activeMode : root.modeById(step.id);
             if (!def || root.activeModeId !== step.id)
                 return;
             const result = root.applyActions(step.id, def.actions, snap => { root.state.snapshot = snap; },
@@ -1174,6 +1244,15 @@ Singleton {
         if (!Config.options.modes.presetsSeeded) {
             root.seedPresets();
             Config.options.modes.presetsSeeded = true;
+            Config.options.modes.presetsRevision = ModeSchema.PRESETS_REVISION;
+        } else if (Config.options.modes.presetsRevision < ModeSchema.PRESETS_REVISION) {
+            // Presets shipped after this user was seeded arrive once; one they
+            // delete afterwards stays deleted.
+            const have = root.modes.map(m => m.id);
+            const added = ModeSchema.presetsSince(Config.options.modes.presetsRevision).filter(p => have.indexOf(p.id) === -1);
+            if (added.length)
+                root.saveModes(root.modes.concat(added));
+            Config.options.modes.presetsRevision = ModeSchema.PRESETS_REVISION;
         }
         // Read the definitions straight from Config: the `modes` / `routines`
         // bindings are not guaranteed to have re-evaluated before this runs.
@@ -1287,7 +1366,7 @@ Singleton {
         property string modeId: ""
         repeat: false
         onTriggered: {
-            if (root.activeModeId !== graceTimer.modeId || root.activeIsManual)
+            if (root.activeModeId !== graceTimer.modeId || root.activeIsManual || root.calendarActive)
                 return;
             const w = root.watcherFor(graceTimer.modeId);
             if (w && w.satisfied)
@@ -1374,7 +1453,7 @@ Singleton {
         const w = root.watcherFor(m.id);
         const trig = m.triggers.length ? m.triggers.map(t => t.type).join(",") : "manual";
         const sat = w ? (w.evaluatedOnce ? (w.satisfied ? "on" : "off") : "…") : "-";
-        const mark = m.id === root.activeModeId ? "*" : " ";
+        const mark = root.activeIds.includes(m.id) ? "*" : " ";
         const suffix = flags.length ? ` (${flags.join(", ")})` : "";
         return `${mark} ${m.id.padEnd(14)} ${m.name.padEnd(16)} triggers=${trig} [${sat}] `
             + `actions=${m.actions.length}${suffix}`;

@@ -7,6 +7,7 @@ import qs.modules.common.widgets
 import qs.modules.common.functions
 import qs.modules.common.models
 import qs.services
+import qs.services.desktopTools
 import Quickshell
 import Quickshell.Io
 import Qt.labs.folderlistmodel
@@ -550,6 +551,11 @@ Item {
                             contentHeight: height
                             flickableDirection: Flickable.HorizontalFlick
                             clip: true
+
+                            TouchpadScrollHandler {
+                                flickable: tagFlickable
+                                orientation: Qt.Horizontal
+                            }
 
                             ButtonGroup {
                                 id: tagButtonGroup

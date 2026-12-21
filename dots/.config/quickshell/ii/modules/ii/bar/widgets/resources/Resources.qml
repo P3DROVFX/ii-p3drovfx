@@ -61,6 +61,9 @@ MouseArea {
     }
 
     implicitWidth: rowLayout.implicitWidth
+    // Each readout centres its text in a fixed "100" slot plus 5 px (so the row does not
+    // jitter as numbers change): about 2.5 px of it is blank past the last readout.
+    readonly property real barBearingRight: 2.5
     implicitHeight: Appearance.sizes.baseBarHeight
     hoverEnabled: !BarInteraction.clickToShow
 

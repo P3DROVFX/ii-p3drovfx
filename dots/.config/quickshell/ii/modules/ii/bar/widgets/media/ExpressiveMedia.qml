@@ -20,7 +20,8 @@ Item {
     property bool borderless: Config.options.bar.borderless
     property bool isMaterial: true
     readonly property MprisPlayer activePlayer: MprisController.activePlayer
-    readonly property string cleanedTitle: StringUtils.cleanMusicTitle(activePlayer?.trackTitle) || Translation.tr("No media")
+    readonly property string cleanedTitle: StringUtils.cleanMusicTitle(activePlayer?.trackTitle)
+        || (MprisController.hasRecognizedTrack(activePlayer) ? (activePlayer?.identity || Translation.tr("Unknown Title")) : Translation.tr("No media"))
     property int customSize: Config.options.bar.mediaPlayer.customSize
     property bool useFixedSize: Config.options.bar.mediaPlayer.useFixedSize
 
@@ -36,7 +37,7 @@ Item {
     readonly property string trackArtist: activePlayer?.trackArtist ?? ""
     readonly property bool isPlaying: activePlayer?.isPlaying ?? false
     // Out in a Dynamic Island bubble, the track is shown there and not twice.
-    readonly property bool hasTrack: trackTitle.length > 0 && !IslandGeometry.bubbled("media")
+    readonly property bool hasTrack: MprisController.hasRecognizedTrack(activePlayer) && !IslandGeometry.bubbled("media")
 
     onHasTrackChanged: {
         if (typeof rootItem !== "undefined") {

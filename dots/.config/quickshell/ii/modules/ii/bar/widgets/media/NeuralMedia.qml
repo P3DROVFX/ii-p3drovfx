@@ -29,10 +29,11 @@ Item {
     property bool isMaterial: true
 
     readonly property MprisPlayer activePlayer: MprisController.activePlayer
-    readonly property string cleanedTitle: StringUtils.cleanMusicTitle(activePlayer?.trackTitle) || Translation.tr("No media")
+    readonly property string cleanedTitle: StringUtils.cleanMusicTitle(activePlayer?.trackTitle)
+        || (MprisController.hasRecognizedTrack(activePlayer) ? (activePlayer?.identity || Translation.tr("Unknown Title")) : Translation.tr("No media"))
     readonly property string trackArtist: activePlayer?.trackArtist ?? ""
     // Out in a Dynamic Island bubble, the track is shown there and not twice.
-    readonly property bool hasTrack: (activePlayer?.trackTitle ?? "").length > 0 && !IslandGeometry.bubbled("media")
+    readonly property bool hasTrack: MprisController.hasRecognizedTrack(activePlayer) && !IslandGeometry.bubbled("media")
     readonly property bool playing: activePlayer ? activePlayer.playbackState === MprisPlaybackState.Playing : false
 
     property int customSize: Config.options.bar.mediaPlayer.customSize

@@ -34,6 +34,7 @@ Singleton {
         { id: "policy", group: "chat", icon: "policy", title: Translation.tr("AI policy") },
         { id: "model", group: "chat", icon: "smart_toy", title: Translation.tr("Current model") },
         { id: "ollama", group: "local", icon: "deployed_code", title: Translation.tr("Ollama daemon") },
+        { id: "llamacpp", group: "local", icon: "memory", title: Translation.tr("llama.cpp server") },
         { id: "ocr", group: "local", icon: "text_snippet", title: Translation.tr("Text recognition (OCR)") },
         { id: "voice", group: "local", icon: "mic", title: Translation.tr("Voice input") },
         { id: "rag", group: "local", icon: "manage_search", title: Translation.tr("Local retrieval (RAG)") },
@@ -297,6 +298,8 @@ Singleton {
         const text = String(id ?? "");
         if (text === "ollama")
             return ollamaProbeProc.running;
+        if (text === "llamacpp")
+            return llamaCppProbeProc.running;
         if (text === "ocr")
             return ocrProbeProc.running;
         if (text === "search")
@@ -363,6 +366,8 @@ Singleton {
         const text = String(id ?? "");
         if (text === "ollama")
             return root.probeOllama();
+        if (text === "llamacpp")
+            return root.probeLlamaCpp();
         if (text === "ocr")
             return root.probeOcr();
         if (text === "search")
@@ -389,7 +394,7 @@ Singleton {
 
     /** Runs every check: probes immediately, key tests queued one by one. */
     function runAll() {
-        const order = ["ollama", "ocr", "voice", "rag", "search", "fetch"];
+        const order = ["ollama", "llamacpp", "ocr", "voice", "rag", "search", "fetch"];
         for (let i = 0; i < order.length; i++)
             root.retest(order[i]);
         root.keyQueue = Array.from(root.keyChecks).map(check => check.keyId);
@@ -473,6 +478,56 @@ Singleton {
                 return;
             }
             root.setProbeResult("ollama", "ok", Translation.tr("Reachable in %1 s · %2 models installed.").arg(seconds).arg(String(count)));
+        }
+    }
+
+    // One curl against llama-server's /props endpoint. A model is only
+    // "running" when the server answers with a model path.
+    function probeLlamaCpp(): bool {
+        if (llamaCppProbeProc.running)
+            return false;
+        llamaCppProbeProc.startedAt = Date.now();
+        llamaCppProbeProc.running = true;
+        return true;
+    }
+
+    property Process llamaCppProbeProc: Process {
+        id: llamaCppProbeProc
+
+        property real startedAt: 0
+        property string payload: ""
+
+        command: ["curl", "-sf", "--max-time", "4", "http://127.0.0.1:8080/props"]
+
+        stdout: StdioCollector {
+            onStreamFinished: llamaCppProbeProc.payload = String(text ?? "").trim()
+        }
+
+        onExited: (exitCode, exitStatus) => {
+            root.markRun();
+            if (exitCode !== 0) {
+                root.setProbeResult("llamacpp", "warn", Translation.tr("Not reachable — local llama.cpp models need the llama-server running on port 8080."));
+                return;
+            }
+            let count = -1;
+            try {
+                const props = JSON.parse(llamaCppProbeProc.payload ?? "{}");
+                const paths = Array.isArray(props.model_path) ? props.model_path
+                    : (typeof props.model_path === "string" && props.model_path.length > 0 ? [props.model_path] : []);
+                count = paths.length;
+            } catch (error) {
+                count = -1;
+            }
+            const seconds = ((Date.now() - llamaCppProbeProc.startedAt) / 1000).toFixed(1);
+            if (count < 0) {
+                root.setProbeResult("llamacpp", "warn", Translation.tr("Answered in %1 s, but not with a model list.").arg(seconds));
+                return;
+            }
+            if (count === 0) {
+                root.setProbeResult("llamacpp", "warn", Translation.tr("Reachable in %1 s, but no model is loaded."));
+                return;
+            }
+            root.setProbeResult("llamacpp", "ok", Translation.tr("Reachable in %1 s · %2 model(s) loaded.").arg(seconds).arg(String(count)));
         }
     }
 

@@ -159,7 +159,7 @@ Item {
         root.selectedIndex = targetIndex;
         root.currentToolId = tool.id;
         if (!root.toolOptions[tool.id])
-            root.toolOptions[tool.id] = Object.assign({}, tool.defaultOptions ?? {});
+            root.toolOptions[tool.id] = DevToolsRegistry.defaultOptionsFor(tool);
         root.activeOptions = Object.assign({}, root.toolOptions[tool.id]);
         if (root.toolInputs[tool.id] === undefined) {
             const sample = tool.type !== "generator" ? String(tool.sampleInput ?? "") : "";
@@ -904,6 +904,12 @@ Item {
                         spacing: 6
                         boundsBehavior: Flickable.StopAtBounds
                         model: root.categories
+
+                        TouchpadScrollHandler {
+                            flickable: railCatList
+                            orientation: Qt.Horizontal
+                        }
+
                         delegate: CategoryChip {
                             required property var modelData
                             label: modelData.label
@@ -992,6 +998,12 @@ Item {
                         spacing: 6
                         boundsBehavior: Flickable.StopAtBounds
                         model: root.categories
+
+                        TouchpadScrollHandler {
+                            flickable: stripCatList
+                            orientation: Qt.Horizontal
+                        }
+
                         delegate: CategoryChip {
                             required property var modelData
                             label: modelData.label
@@ -1454,23 +1466,38 @@ Item {
                     }
                 }
 
-                EditorPane {
+                // Output, with the result's picture (QR, swatches, contrast) on top.
+                ColumnLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     Layout.preferredHeight: 1
                     Layout.preferredWidth: 1
                     Layout.minimumHeight: 120
-                    title: root.selectedTool?.type === "analyzer" ? Translation.tr("Analysis") : Translation.tr("Output")
-                    symbol: root.isGenerator ? "wand_stars" : "output"
-                    shape: "SoftBurst"
-                    readOnly: true
-                    rich: root.isDiff && root.outputText.length > 0
-                    text: root.isDiff && root.outputText.length > 0 ? root.diffHtml(root.outputText) : root.outputText
-                    countText: root.textStats(root.outputText)
-                    errorText: root.errorText
-                    emptyText: root.isGenerator
-                        ? Translation.tr("Press Ctrl+R or the refresh button to generate a value")
-                        : Translation.tr("Type or paste something into the input to see the result")
+                    spacing: ClockStyle.paneGap
+
+                    DevToolsVisual {
+                        Layout.fillWidth: true
+                        visual: root.errorText.length === 0 ? (root.outputMeta?.visual ?? null) : null
+                        maxQrSide: 280
+                        onNotice: message => root.showNotice(message)
+                    }
+
+                    EditorPane {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.minimumHeight: 120
+                        title: root.selectedTool?.type === "analyzer" ? Translation.tr("Analysis") : Translation.tr("Output")
+                        symbol: root.isGenerator ? "wand_stars" : "output"
+                        shape: "SoftBurst"
+                        readOnly: true
+                        rich: root.isDiff && root.outputText.length > 0
+                        text: root.isDiff && root.outputText.length > 0 ? root.diffHtml(root.outputText) : root.outputText
+                        countText: root.textStats(root.outputText)
+                        errorText: root.errorText
+                        emptyText: root.isGenerator
+                            ? Translation.tr("Press Ctrl+R or the refresh button to generate a value")
+                            : Translation.tr("Type or paste something into the input to see the result")
+                    }
                 }
             }
 

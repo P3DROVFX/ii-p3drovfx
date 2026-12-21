@@ -959,6 +959,11 @@ Item {
                 && root.query.trim().length === 0
                 && root.availableCategories.length > 1
 
+            TouchpadScrollHandler {
+                flickable: categoryStrip
+                orientation: Qt.Horizontal
+            }
+
             Behavior on Layout.preferredHeight {
                 animation: Appearance.animation.elementMove.numberAnimation.createObject(categoryStrip)
             }

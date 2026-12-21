@@ -25,18 +25,38 @@ import QtQuick
  * time before it passes, so it does not count). The Clock's own notification, when KDE
  * Connect mirrors it, is a second signal — many phones keep the ringing notification
  * "ongoing", which KDE Connect does not forward, so it cannot be the only one.
+ *
+ * With the ii tools app the phone says it itself (`fromLink`, from IiLinkService):
+ * AlarmManager's next alarm clock and its owner, sent on connect and whenever it
+ * changes. From the first such report on, ADB is no longer polled.
  */
 Singleton {
     id: root
 
     readonly property var opts: Config.options?.clockApp?.phoneAlarm ?? null
-    readonly property bool enabled: Config.ready && (root.opts?.enable ?? true) && KdeConnectService.adbPresent
+    /// The ii tools app reports the alarm: no ADB needed, none polled.
+    property bool linkSource: false
+    readonly property bool enabled: Config.ready && (root.opts?.enable ?? true) && (KdeConnectService.adbPresent || root.linkSource)
+    readonly property bool polls: root.enabled && !root.linkSource
     readonly property int pollMs: Math.max(1, root.opts?.pollMinutes ?? 10) * 60000
-    readonly property var clockApps: Array.from(root.opts?.clockApps ?? []).map(app => String(app).toLowerCase())
-    readonly property var ignorePackages: Array.from(root.opts?.ignorePackages ?? []).map(pkg => String(pkg))
+    readonly property bool onlyClockApps: root.opts?.onlyClockApps ?? true
+    readonly property var clockApps: Array.from(root.opts?.clockApps ?? []).map(app => String(app).trim().toLowerCase()).filter(Boolean)
+    readonly property var clockPackages: {
+        const explicit = Array.from(root.opts?.clockPackages ?? []).map(pkg => String(pkg).trim().toLowerCase()).filter(Boolean);
+        const fromClockApps = root.clockApps.filter(app => app.indexOf(".") !== -1);
+        return [...new Set(explicit.concat(fromClockApps))];
+    }
+    readonly property var ignorePackages: Array.from(root.opts?.ignorePackages ?? []).map(pkg => String(pkg).trim().toLowerCase()).filter(Boolean)
 
     /// The phone's next alarm, or null when there is none or the phone is unreachable.
     property var nextAt: null
+    /// Package that owns the accepted next alarm (empty if unknown).
+    property string nextPkg: ""
+    /// Last raw alarm received before filtering (for diagnostics).
+    property real lastRawAt: 0
+    property string lastRawPkg: ""
+    /// Last raw alarm list received from ADB or iiLink, kept so config edits take effect immediately.
+    property var _lastAlarms: []
     /// A device answered the last poll.
     property bool reachable: false
     property real checkedAt: 0
@@ -68,7 +88,7 @@ Singleton {
         + " /^ *Alarm clock:/ { print pkg, when } END { print \"ok\" }'"
 
     function refresh(): void {
-        if (!root.enabled || pollProc.running)
+        if (!root.polls || pollProc.running)
             return;
         pollProc.command = ["adb"].concat(KdeConnectService.adbTargetArgs())
             .concat(["shell", root.listCommand]);
@@ -79,15 +99,53 @@ Singleton {
     property real announcedAt: 0
 
     function parse(text: string): void {
-        const now = Date.now();
-        root.checkedAt = now;
-        root.reachable = /^ok$/m.test(text);
-        const times = text.split("\n")
+        const alarms = text.split("\n")
             .map(line => line.trim().split(/\s+/))
-            .filter(f => f.length === 2 && /^\d{11,}$/.test(f[1]) && root.ignorePackages.indexOf(f[0]) === -1)
-            .map(f => Number(f[1]))
-            .filter(ms => ms > now);
-        const value = times.length > 0 ? new Date(Math.min(...times)) : null;
+            .filter(f => f.length === 2 && /^\d{11,}$/.test(f[1]))
+            .map(f => ({ pkg: f[0], at: Number(f[1]) }));
+        root._apply(alarms, /^ok$/m.test(text));
+    }
+
+    /// From the ii tools app: `alarm` is { at, pkg } or null (no alarm set).
+    function fromLink(alarm): void {
+        root.linkSource = true;
+        root._apply(alarm && Number(alarm.at) > 0 ? [{ pkg: String(alarm.pkg ?? ""), at: Number(alarm.at) }] : [], true);
+    }
+
+    function isAllowedPackage(pkg: string): bool {
+        const norm = String(pkg ?? "").trim().toLowerCase();
+        if (norm.length > 0 && root.ignorePackages.indexOf(norm) !== -1)
+            return false;
+        if (!root.onlyClockApps)
+            return true;
+        return norm.length > 0 && root.clockPackages.indexOf(norm) !== -1;
+    }
+
+    function _apply(alarms, reachable): void {
+        const now = Date.now();
+        root._lastAlarms = Array.isArray(alarms) ? alarms : [];
+        root.checkedAt = now;
+        root.reachable = reachable;
+        const futureAll = root._lastAlarms.filter(a => a.at > now);
+        if (futureAll.length > 0) {
+            futureAll.sort((a, b) => a.at - b.at);
+            root.lastRawAt = futureAll[0].at;
+            root.lastRawPkg = futureAll[0].pkg;
+        } else {
+            root.lastRawAt = 0;
+            root.lastRawPkg = "";
+        }
+        if (!(root.opts?.enable ?? true)) {
+            root.nextPkg = "";
+            if (root.nextAt !== null)
+                root.nextAt = null;
+            root.ringing = false;
+            return;
+        }
+        const candidates = futureAll
+            .filter(a => root.isAllowedPackage(a.pkg));
+        const best = candidates.length > 0 ? candidates[0] : null;
+        const value = best ? new Date(best.at) : null;
         const previous = root.nextAt;
         // The mirrored time came and went, and the phone moved on to its next alarm: it
         // rang. A dismissal ahead of time moves the time before it passes, so it does not
@@ -97,9 +155,15 @@ Singleton {
             root.announcedAt = previous.getTime();
             root.markRang(Translation.tr("Alarm at %1").arg(Qt.formatTime(previous, "HH:mm")));
         }
+        root.nextPkg = best ? best.pkg : "";
         if ((value?.getTime() ?? 0) !== (previous?.getTime() ?? 0))
             root.nextAt = value;
     }
+
+    onOnlyClockAppsChanged: if (root.checkedAt > 0) root._apply(root._lastAlarms, root.reachable)
+    onClockPackagesChanged: if (root.checkedAt > 0) root._apply(root._lastAlarms, root.reachable)
+    onIgnorePackagesChanged: if (root.checkedAt > 0) root._apply(root._lastAlarms, root.reachable)
+    onEnabledChanged: if (root.checkedAt > 0) root._apply(root._lastAlarms, root.reachable)
 
     function markRang(summary: string): void {
         root.ringing = true;
@@ -123,7 +187,7 @@ Singleton {
     Timer {
         interval: root.pollMs
         repeat: true
-        running: root.enabled
+        running: root.polls
         triggeredOnStart: true
         onTriggered: root.refresh()
     }
@@ -132,7 +196,7 @@ Singleton {
     // move is how the ring is noticed, so look soon after.
     Timer {
         interval: Math.max(30000, (root.nextAt?.getTime() ?? 0) - Date.now() + 45000)
-        running: root.enabled && root.nextAt !== null
+        running: root.polls && root.nextAt !== null
         onTriggered: root.refresh()
     }
 
@@ -203,7 +267,12 @@ Singleton {
             return root.nextAt ? Qt.formatDateTime(root.nextAt, "yyyy-MM-dd HH:mm") : "";
         }
         function status(): string {
-            return `next ${root.nextAt ? Qt.formatDateTime(root.nextAt, "HH:mm") : "-"} | reachable ${root.reachable}`
+            const rawStr = root.lastRawAt > 0
+                ? `${Qt.formatDateTime(new Date(root.lastRawAt), "HH:mm")}(${root.lastRawPkg || "?"})`
+                : "-";
+            return `next ${root.nextAt ? Qt.formatDateTime(root.nextAt, "HH:mm") : "-"}`
+                + ` | pkg ${root.nextPkg || "-"} | raw ${rawStr}`
+                + ` | source ${root.linkSource ? "iiLink" : "adb"} | reachable ${root.reachable}`
                 + ` | ringing ${root.ringing} | mismatch ${root.mismatch} | notifications ${KdeConnectService.notificationCount}`
                 + ` | newest ${Array.from(KdeConnectService.notifications ?? []).slice().sort((a, b) => (b.time || 0) - (a.time || 0))
                     .slice(0, 3).map(n => `[${n.appName}: ${n.summary}]`).join(" ")}`;

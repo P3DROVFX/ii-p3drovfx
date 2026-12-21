@@ -14,6 +14,9 @@ import QtQuick.Shapes
 AnimatedIcon {
     id: root
 
+    inkLeft: 1.95
+    inkRight: 22.05
+
     cueChannel: "hotspot"
     stroke: 2.0
 

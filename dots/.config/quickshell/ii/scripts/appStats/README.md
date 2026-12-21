@@ -31,10 +31,9 @@ rather than tracked, and the **udev rule**, which lives outside `$HOME` and need
 Both are below — paste the block, then press **Super + U**.
 
 ```bash
-# 1. Build the sampler. rust is the only build requirement; the first build fetches
-#    libc and serde_json, so it needs network. Result is ~530 KB.
-yay -S --needed rust
-~/.config/quickshell/ii/scripts/rust-helpers.sh build app_stats
+# 1. Install the sampler: the CI's static build of these sources (~530 KB). With no
+#    download for them it is built here instead, which needs rust (yay -S rust).
+~/.config/quickshell/ii/scripts/rust-helpers.sh install app_stats
 
 # 2. Let your own user read the RAPL energy counters. Skip on AMD or in a VM —
 #    there is no intel-rapl there — and set energySource to "battery" instead.
@@ -296,12 +295,15 @@ carrying it — so the rows can add up to more than the interfaces carried. Both
 **Install, once:**
 
 ```bash
+~/.config/quickshell/ii/scripts/rust-helpers.sh install app_stats_net    # download + install
 ~/.config/quickshell/ii/scripts/appStats/install-net-helper.sh            # build + install
 ~/.config/quickshell/ii/scripts/appStats/install-net-helper.sh status
 ~/.config/quickshell/ii/scripts/appStats/install-net-helper.sh uninstall
 ```
 
-Needs `clang` and `libbpf` (headers and library) to build. It installs a root-owned
+The download is built on Arch Linux for x86_64 and links the system's `libbpf`, which
+must be installed; building it here needs `clang` and `libbpf` (headers and library)
+too. App usage's settings offer both. Either way it ends up as a root-owned
 copy at `/usr/local/lib/ii/app_stats_net`, mode `0750` group `wheel`, with file
 capabilities — the helper never runs as root:
 

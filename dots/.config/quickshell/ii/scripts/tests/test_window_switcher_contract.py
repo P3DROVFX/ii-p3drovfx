@@ -22,7 +22,7 @@ PANEL = PANEL_DIR / "WindowSwitcherPanel.qml"
 CARD = PANEL_DIR / "SwitcherCard.qml"
 ISLAND = ROOT / "modules/ii/dynamicIsland"
 ISLAND_FACE = ISLAND / "widgets/IslandWindowSwitcher.qml"
-ISLAND_SOURCE = ISLAND / "core/sources/WindowSwitcherSource.qml"
+ISLAND_SOURCE = ISLAND / "core/sources/CoreSurfaceSources.qml"
 ISLAND_SOURCES = ISLAND / "core/sources/IslandSources.qml"
 REGISTRY = ISLAND / "core/IslandRegistry.qml"
 POLICY = ISLAND / "core/IslandPolicy.qml"
@@ -32,6 +32,7 @@ CONFIG = ROOT / "modules/common/Config.qml"
 APPEARANCE = ROOT / "modules/common/Appearance.qml"
 GLOBAL_STATES = ROOT / "GlobalStates.qml"
 WINDOWS_PAGE = ROOT / "modules/settings/configs/WindowsConfig.qml"
+SWITCHER_PAGE = WINDOWS_PAGE.parent / "widgets/WindowsSwitcherConfig.qml"
 ISLAND_PAGE = ROOT / "modules/settings/configs/DynamicIslandConfig.qml"
 PAGE_REGISTRY = ROOT / "modules/common/SettingsPageRegistry.qml"
 FAMILIES = [ROOT / f"panelFamilies/{name}.qml" for name in ("IllogicalImpulseFamily", "WaffleFamily", "TabletFamily")]
@@ -68,6 +69,21 @@ class KeyTests(unittest.TestCase):
         # down before the submap was entered.
         self.assertRegex(self.service,
             r'hl\.bind\(k, release, \{ release = true, ignore_mods = true, transparent = true')
+        self.assertIn('"ALT_L", "ALT_R", "code:64", "code:108"', self.service)
+        self.assertIn('non_consuming = true', self.service)
+
+    def test_snappy_switch_behaviour(self):
+        self.assertIn('readonly property bool snappySwitch: root.options?.snappySwitch ?? true', self.service)
+        self.assertIn('readonly property int quickTapMs: root.snappySwitch ? 40 : 150', self.service)
+        commit = self.service[self.service.index("function commit"):]
+        commit = commit[:commit.index("\n    }\n")]
+        self.assertIn('if (root.snappySwitch)', commit)
+        self.assertIn('Hyprland.dispatch(`hl.dsp.focus({ window = "address:${entry.address}" })`)', commit)
+        self.assertIn('Quickshell.execDetached(["hyprctl", "eval", root.focusChunk(entry)])', commit)
+        page = read(SWITCHER_PAGE)
+        self.assertIn('symbol: "bolt"', page)
+        self.assertIn('title: Translation.tr("Snappy window switch")', page)
+        self.assertIn('windowsRoot.switcher.snappySwitch', page)
 
     def test_finishing_leaves_the_submap_inside_the_compositor(self):
         self.assertIn('hl.dispatch(hl.dsp.submap("reset")); g(n)', self.service)
@@ -339,8 +355,8 @@ class StructureTests(unittest.TestCase):
         self.assertIn('id: "windowSwitcher"', read(REGISTRY))
         sources = read(ISLAND_SOURCES)
         self.assertIn("windowSwitcher, askpass", sources)
-        self.assertIn("WindowSwitcherSource windowSwitcher", sources)
-        self.assertIn('activityId: "windowSwitcher"', read(ISLAND_SOURCE))
+        self.assertIn("coreSources.states.windowSwitcher", sources)
+        self.assertIn('id: "windowSwitcher", condition: WindowSwitcher.shown', read(ISLAND_SOURCE))
 
     def test_island_switcher_covers_the_face_instead_of_replacing_it(self):
         content = read(NOTCH_CONTENT)
@@ -394,19 +410,27 @@ class SettingsTests(unittest.TestCase):
         block = block[:block.index("}")]
         for key in ("bool enable: true", "bool includeOtherWorkspaces: true", "bool showThumbnails: true",
                     "int peekDelayMs: 600", "bool searchAnywhere: false", "bool currentMonitorOnly: false",
-                    "bool peekWholeWorkspace: false", "bool showKeyHints: true"):
+                    "bool peekWholeWorkspace: false", "bool showKeyHints: true", "bool snappySwitch: true"):
             self.assertIn(key, block)
         # The island toggle needs the legacy key while useModernSchema is false.
         self.assertIn("property bool disableWindowSwitcher: false", config)
 
     def test_settings_entries(self):
-        page = read(WINDOWS_PAGE)
-        for text in ("Enable Alt+Tab window switcher", "Include windows on other workspaces", "Show window thumbnails",
-                     "Only windows on this monitor", "Peek at the whole workspace", "Show key hints",
-                     "Alt+Tab in the island"):
-            self.assertIn(f'text: Translation.tr("{text}")', page)
-        # Every switcher setting is on the Windows page; the island's own toggle stays on its page too.
-        self.assertIn("Config.options.bar.floatingNotch.disableWindowSwitcher = !checked;", page)
+        page = read(SWITCHER_PAGE)
+        self.assertIn('Qt.resolvedUrl("widgets/WindowsSwitcherConfig.qml")', read(WINDOWS_PAGE))
+        self.assertIn('"widgets/WindowsSwitcherConfig.qml"', read(PAGE_REGISTRY))
+        for key, title in (("enable", "Enable Alt+Tab window switcher"),
+                           ("includeOtherWorkspaces", "Every workspace"),
+                           ("showThumbnails", "Live previews"),
+                           ("currentMonitorOnly", "This monitor only"),
+                           ("peekWholeWorkspace", "Peek at the whole workspace"),
+                           ("showKeyHints", "Key hints"),
+                           ("searchAnywhere", "Search windows with Alt+letter anywhere"),
+                           ("peekDelayMs", "Peek after holding")):
+            self.assertIn(f'title: Translation.tr("{title}")', page)
+            self.assertIn(f"windowsRoot.switcher.{key} = ", page)
+        self.assertIn('title: Translation.tr("Island cover flow")', page)
+        self.assertIn("Config.options.bar.floatingNotch.disableWindowSwitcher = !value", page)
         self.assertIn("disableWindowSwitcher", read(ISLAND_PAGE))
         self.assertIn('"Alt+Tab"', read(PAGE_REGISTRY))
         self.assertNotIn("dimmed screen", page)

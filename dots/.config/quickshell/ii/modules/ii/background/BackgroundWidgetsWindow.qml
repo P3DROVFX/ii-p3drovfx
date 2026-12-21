@@ -275,10 +275,7 @@ PanelWindow {
     onIsFullscreenChanged: fullscreenDeferTimer.restart()
 
     readonly property bool isTargetMonitor: {
-        const cfg = Config && Config.options && Config.options.background && Config.options.background.widgets;
-        if (!cfg || !cfg.showOnlyOnSingleMonitor)
-            return true;
-        const target = cfg.targetMonitor ?? "";
+        const target = CF.WidgetPlacement.singleMonitor;
         return target === "" || (modelData && modelData.name === target);
     }
     readonly property bool hasWidgets: widgetStateManager && widgetStateManager.model ? widgetStateManager.model.count > 0 : false
@@ -299,14 +296,16 @@ PanelWindow {
         if (!hasWidgets)
             return false;
         void widgetStateManager.syncVersion; // re-evaluate when the model's roles are rewritten
+        // Only this screen's widgets count: a screen nothing is assigned to
+        // unmaps its surface (swapchain + render thread) entirely.
+        const list = Config.options.background.activeWidgets || [];
+        const screenName = bgWidgetsWindow.editScreenName;
+        const here = list.filter(entry => CF.WidgetPlacement.showsOn(entry, screenName));
+        if (here.length === 0)
+            return false;
         if (GlobalStates.screenLocked || lockAnim.lockAnimationActive)
             return true;
-        const model = widgetStateManager.model;
-        for (let i = 0; i < model.count; i++) {
-            if (model.get(i).lockBehavior !== "lockOnly")
-                return true;
-        }
-        return false;
+        return here.some(entry => (entry.lockBehavior || "hide") !== "lockOnly");
     }
     property bool widgetsNeedSurface: false
     Timer {
@@ -386,7 +385,7 @@ PanelWindow {
         let idx = Math.max(1, Math.min(10, intensity)) - 1;
         return intensitySpans[idx] !== undefined ? intensitySpans[idx] : 10;
     }
-    readonly property bool useWorkspaceMap: Config.options.bar.workspaces.useWorkspaceMap
+    readonly property bool useWorkspaceMap: HyprlandData.workspaceMapActive
     readonly property var workspaceMap: Config.options.bar.workspaces.workspaceMap
     readonly property int monitorIndex: HyprlandData.workspaceMapIndex(modelData.name)
     readonly property int workspaceOffset: useWorkspaceMap ? workspaceMap[monitorIndex] : 0
@@ -794,6 +793,7 @@ PanelWindow {
             visible: depthCutoutLoader.item?.copyActive ?? false
             sourceComponent: DepthWallpaperCopy {
                 plane: DepthEffect.planes[bgWidgetsWindow.editScreenName] ?? null
+                lockLook: GlobalStates.lockLookFor(bgWidgetsWindow.editScreenName)
                 overviewController: bgWidgetsWindow.overviewController
                 containerEditMatrix: bgWidgetsWindow.editMatrix
                 containerScale: transformContainer.scale
@@ -1055,19 +1055,30 @@ PanelWindow {
                 // align bar's 200); at rest it stays under the widgets, so a desktop
                 // icon never covers one the user placed.
                 z: desktopIcons.item?.dialogOpen ? 1000 : 0
-                active: PanelFamily.isIi && !GlobalStates.screenLocked
+                property bool initialized: false
+                Component.onCompleted: initialized = true
+                readonly property bool wanted: initialized && PanelFamily.isIi && !GlobalStates.screenLocked
                     && DesktopShortcuts.itemsFor(bgWidgetsWindow.editScreenName).length > 0
                 visible: !GlobalStates.isMediaModeActiveForScreen(bgWidgetsWindow.editScreenName)
-                sourceComponent: DesktopShortcutsLayer {
-                    screenName: bgWidgetsWindow.editScreenName
-                    // The window's NET content scale (overview + edit
-                    // shrink included), handed in so the modal cards undo
-                    // all of it and draw at exactly 1:1 (their counterScale).
-                    surfaceScale: bgWidgetsWindow.contentScale
-                    // The canvas owns the press on empty desktop (its marquee
-                    // predates the icons); it hands the settled band over so
-                    // one rubber band selects widgets and icons alike.
-                    canvas: widgetCanvas
+                // The lock screen never shows desktop icons, so Edit Mode's Lock
+                // screen and AOD tabs fade them out with the tab's own scalar
+                // (opacity, not `visible`: the canvas can be a layer source under
+                // the AOD) and take them out of the way of the widget drags.
+                opacity: bgWidgetsWindow.isEditMonitor
+                    ? 1 - Math.max(GlobalStates.editTabProgress, GlobalStates.editAodProgress) : 1
+                enabled: !(GlobalStates.editLockLayout && bgWidgetsWindow.isEditMonitor)
+                // Compile icons separately. A missing folder-art dependency must
+                // not prevent the entire desktop and lock widget layer loading.
+                onWantedChanged: {
+                    if (!wanted) {
+                        source = "";
+                        return;
+                    }
+                    setSource(Qt.resolvedUrl("shortcuts/DesktopShortcutsLayer.qml"), {
+                        screenName: Qt.binding(() => bgWidgetsWindow.editScreenName),
+                        surfaceScale: Qt.binding(() => bgWidgetsWindow.contentScale),
+                        canvas: widgetCanvas
+                    });
                 }
             }
 
@@ -1130,15 +1141,23 @@ PanelWindow {
                 readonly property bool settled: bgWidgetsWindow.windowBlurProgress >= 1
                 readonly property real radius: bgWidgetsWindow.windowBlurRadius / 2
                 readonly property int samples: Math.max(3, Math.round(widgetBlurRoot.radius * 2 + 1))
+                readonly property size captureSize: Qt.size(
+                    Math.max(1, Math.round(widgetBlurRoot.width / 2 * bgWidgetsWindow.devicePixelRatio)),
+                    Math.max(1, Math.round(widgetBlurRoot.height / 2 * bgWidgetsWindow.devicePixelRatio)))
                 Item {
                     width: widgetBlurRoot.width / 2
                     height: widgetBlurRoot.height / 2
                     scale: 2
                     transformOrigin: Item.TopLeft
+                    // At this half-size plane's own pixels, the grid the blur passes run on.
+                    // Without a textureSize the capture follows its source, the whole screen
+                    // at native device pixels (19.8 MB at 2880x1800), four times what the
+                    // blur reads from it.
                     ShaderEffectSource {
                         id: widgetBlurSource
                         anchors.fill: parent
                         sourceItem: desktopStack
+                        textureSize: widgetBlurRoot.captureSize
                         live: widgetBlurRoot.settled
                         smooth: true
                         visible: false
@@ -1160,6 +1179,7 @@ PanelWindow {
                                 id: subjectSource
                                 anchors.fill: parent
                                 sourceItem: widgetBlurRoot.subject
+                                textureSize: widgetBlurRoot.captureSize
                                 live: widgetBlurRoot.settled
                                 smooth: true
                                 visible: false

@@ -1,6 +1,7 @@
 import QtQuick
 import qs
 import qs.services
+import qs.services.imageBrowsers
 import qs.modules.common
 import qs.modules.common.widgets
 
@@ -35,7 +36,7 @@ Item {
         }
     }
     Connections {
-        target: root.animeEnabled ? Booru : null
+        target: PanelSchedule.afterFirstPaint && root.animeEnabled ? Booru : null
         function onResponseFinished() {
             if (GlobalStates.sidebarLeftOpen)
                 return;

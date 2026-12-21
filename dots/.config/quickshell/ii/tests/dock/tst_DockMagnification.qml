@@ -202,11 +202,12 @@ TestCase {
     function rowTotal(row, p, useSlots) {
         const r = 66 * 2.35;
         const sp = useSlots ? DockMagnification.toSlotSpace(p, row.items) : p;
+        const peak = DockMagnification.cellAverage(0, 62 / 2, 0, r, "cosine");
         let total = 0;
         for (const it of row.items) {
             const center = useSlots ? it.slotCenter : it.lensCenter;
-            const w = it.wide && useSlots
-                ? DockMagnification.cellWeight(center, it.slotCell / 2, sp, r, "cosine", 1, 1)
+            const w = useSlots
+                ? DockMagnification.cellWeight(center, it.slotCell / 2, sp, r, "cosine", 1, peak)
                 : DockMagnification.weightForDistance(Math.abs(sp - center), r, "cosine", 1);
             total += DockMagnification.layoutExtra(w, 1.5, it.magExtent, it.factor, true);
         }
@@ -224,6 +225,54 @@ TestCase {
         }
         verify(oldHi - oldLo > 15, "old swing " + (oldHi - oldLo));
         verify(newHi - newLo < 4, "new swing " + (newHi - newLo));
+    }
+
+    // A plain row of icons (46 px dock: 39 px icons in 53.4 px slots, 1 px
+    // spacing). Point samples of the field summed to a width that rippled by
+    // half a pixel; the centred tray then snapped a whole pixel sideways each
+    // time that ripple crossed an integer, and its edge flickered.
+    function test_iconRowWidthHoldsStill() {
+        const pitch = 54.4, icon = 39, r = 53.4 * 2.4;
+        const peak = DockMagnification.cellAverage(0, pitch / 2, 0, r, "cosine");
+        let pointLo = 1e9, pointHi = -1e9, cellLo = 1e9, cellHi = -1e9;
+        for (let p = 3 * pitch; p <= 5 * pitch; p += 0.25) {
+            let point = 0, cell = 0;
+            for (let i = 0; i < 8; i++) {
+                const c = pitch * (i + 0.5);
+                point += DockMagnification.layoutExtra(DockMagnification.weightForDistance(Math.abs(p - c), r, "cosine", 1), 1.5, icon, 1, true);
+                cell += DockMagnification.layoutExtra(DockMagnification.cellWeight(c, pitch / 2, p, r, "cosine", 1, peak), 1.5, icon, 1, true);
+            }
+            pointLo = Math.min(pointLo, point); pointHi = Math.max(pointHi, point);
+            cellLo = Math.min(cellLo, cell); cellHi = Math.max(cellHi, cell);
+        }
+        verify(pointHi - pointLo > 0.3, "point swing " + (pointHi - pointLo));
+        verify(cellHi - cellLo < 0.01, "cell swing " + (cellHi - cellLo));
+    }
+
+    // The centre shift keeps the point under the cursor fixed. With the lens
+    // inside the row, half the growth lies on each side of the pointer, so
+    // the dock must not move. Splitting each icon's growth linearly by where
+    // the pointer sat in it slid the whole dock ~0.4 px and back per icon.
+    function test_centerShiftHoldsStillAcrossIcons() {
+        const pitch = 54.4, icon = 39, r = 53.4 * 2.4;
+        const peak = DockMagnification.cellAverage(0, pitch / 2, 0, r, "cosine");
+        let lo = 1e9, hi = -1e9;
+        for (let p = 4 * pitch; p <= 6 * pitch; p += 0.25) {
+            let before = 0, after = 0;
+            for (let i = 0; i < 12; i++) {
+                const start = i * pitch;
+                const extra = DockMagnification.layoutExtra(
+                    DockMagnification.cellWeight(start + pitch / 2, pitch / 2, p, r, "cosine", 1, peak), 1.5, icon, 1, true);
+                const f = DockMagnification.fieldShareBefore(start, start + pitch, p, r, "cosine");
+                before += extra * f;
+                after += extra * (1 - f);
+            }
+            const shift = (after - before) / 2;
+            lo = Math.min(lo, shift); hi = Math.max(hi, shift);
+        }
+        verify(hi - lo < 0.01, "shift swing " + (hi - lo));
+        compare(DockMagnification.fieldShareBefore(0, 10, -1, r, "cosine"), 0);
+        compare(DockMagnification.fieldShareBefore(0, 10, 11, r, "cosine"), 1);
     }
 
     function test_slotSpaceIsContinuousAndMonotonic() {

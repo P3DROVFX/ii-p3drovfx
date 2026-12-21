@@ -24,7 +24,10 @@ MouseArea {
 
     visible: net.shown
     hoverEnabled: true
-    implicitWidth: net.shown ? (root.vertical ? Appearance.sizes.verticalBarWidth : content.implicitWidth + net.tight(10, 4)) : 0
+    implicitWidth: net.shown ? (root.vertical ? Appearance.sizes.verticalBarWidth : content.implicitWidth) : 0
+    // Blank ends along a vertical bar (glyph box and text line spacing), measured.
+    readonly property real barBearingTop: 7
+    readonly property real barBearingBottom: 5
     implicitHeight: !net.shown ? 0 : (root.vertical ? content.implicitHeight + net.tight(10, 4) : Appearance.sizes.baseBarHeight)
     opacity: net.online ? 1 : 0.5
 

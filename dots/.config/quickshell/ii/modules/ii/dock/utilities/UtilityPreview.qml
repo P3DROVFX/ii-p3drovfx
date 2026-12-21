@@ -18,6 +18,7 @@ Item {
     property real buttonSize: Appearance.sizes.dockButtonSize
     property real dotMargin: Math.max(1, Math.round(preview.buttonSize / 0.85 * 0.2) - 2)
     property bool interactive: false
+    property bool asynchronous: true
 
     // Host contract read by UtilityTile.
     readonly property bool isVertical: false
@@ -48,7 +49,7 @@ Item {
     Loader {
         id: tileLoader
         anchors.fill: parent
-        asynchronous: false
+        asynchronous: preview.asynchronous
         enabled: preview.interactive
         function load() {
             if (!preview.info) {

@@ -6,38 +6,9 @@ import qs.modules.common.functions
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
-import qs.modules.ii.bar.widgets.weather
 import qs.modules.ii.bar.shared
 import qs.modules.ii.bar.registry
 import qs.modules.ii.bar.groups
-
-// Widget subdir imports (bar/widgets/<group>/)
-import qs.modules.ii.bar.widgets.workspaces
-import qs.modules.ii.bar.widgets.clock
-import qs.modules.ii.bar.widgets.media
-import qs.modules.ii.bar.widgets.battery
-import qs.modules.ii.bar.widgets.bluetooth
-import qs.modules.ii.bar.widgets.resources
-import qs.modules.ii.bar.widgets.keyboard
-import qs.modules.ii.bar.widgets.tray
-import qs.modules.ii.bar.widgets.sports
-import qs.modules.ii.bar.widgets.activeWindow
-import qs.modules.ii.bar.widgets.dashboard
-import qs.modules.ii.bar.widgets.power
-import qs.modules.ii.bar.widgets.utilButtons
-import qs.modules.ii.bar.widgets.policies
-import qs.modules.ii.bar.widgets.timer
-import qs.modules.ii.bar.widgets.indicators
-import qs.modules.ii.bar.widgets.dockToPanel
-import qs.modules.ii.bar.widgets.portWatcher
-import qs.modules.ii.bar.widgets.passwordManager
-import qs.modules.ii.bar.widgets.networkSpeed
-import qs.modules.ii.bar.widgets.privacy
-import qs.modules.ii.bar.widgets.aiPlanUsage
-import "widgets/search"
-import "widgets/date"
-
-import qs.modules.ii.verticalBar as Vertical
 
 Item {
     id: rootItem
@@ -48,10 +19,27 @@ Item {
     // Edit Mode's drop preview: the room this widget stands aside to open.
     // Margins rather than width, so the space belongs to the gap and not to
     // the widget - nothing inside it moves or restyles while the row parts.
-    Layout.leftMargin: rootItem.vertical ? 0 : rootItem.editGapBefore
-    Layout.rightMargin: rootItem.vertical ? 0 : rootItem.editGapAfter
-    Layout.topMargin: rootItem.vertical ? rootItem.editGapBefore : 0
-    Layout.bottomMargin: rootItem.vertical ? rootItem.editGapAfter : 0
+    Layout.leftMargin: rootItem.vertical ? 0 : rootItem.editGapBefore + rootItem.marginBefore
+    Layout.rightMargin: rootItem.vertical ? 0 : rootItem.editGapAfter + rootItem.marginAfter
+    Layout.topMargin: rootItem.vertical ? rootItem.editGapBefore + rootItem.marginBefore : 0
+    Layout.bottomMargin: rootItem.vertical ? rootItem.editGapAfter + rootItem.marginAfter : 0
+    // Default-style widgets are spaced by their ink (see the wrapper's bearings).
+    readonly property bool inkSpaced: !rootItem.isExpressive && !rootItem.isMaterial
+    readonly property bool platedGroups: rootItem.groupStyle !== 2
+    // Transparent groups: a widget whose wrapper paints a plate (Bluetooth while
+    // connected, anything highlighted) shows that plate's edge instead, so it keeps
+    // the inset outside it.
+    readonly property real plateMargin: (rootItem.inkSpaced && !rootItem.platedGroups && wrapper.colBackground.a > 0.01)
+        ? BarWidgetRegistry.widgetInset : 0
+    // Pill and island groups: two default neighbours are one group, so their plates
+    // close in - each reaches into the gap (padding inside, a negative margin
+    // outside) up to a 2 px seam, and the joined corners take the theme's small radius.
+    readonly property real joinSeam: 2
+    readonly property real joinReach: Math.max(0, Config.options.bar.widgetSpacing - rootItem.joinSeam) / 2
+    readonly property bool joinedBefore: rootItem.inkSpaced && rootItem.platedGroups && rootItem.hasActiveLeftNeighbor && !rootItem.isNotchMode
+    readonly property bool joinedAfter: rootItem.inkSpaced && rootItem.platedGroups && rootItem.hasActiveRightNeighbor && !rootItem.isNotchMode
+    readonly property real marginBefore: rootItem.joinedBefore ? -rootItem.joinReach : rootItem.plateMargin
+    readonly property real marginAfter: rootItem.joinedAfter ? -rootItem.joinReach : rootItem.plateMargin
 
     property int barSection // 0: left, 1: center, 2: right
     property var list
@@ -94,7 +82,32 @@ Item {
     // that only came back when something forced a rebuild.
     property bool isNewWidget: false
 
+    // ── Control center anchor ─────────────────────────────────────────────────
+    // The control center drops from the dashboard button, whichever style draws it.
+    // Only a layer-shell bar publishes (a PanelWindow has `exclusiveZone`): a live
+    // preview of a bar style in a floating window must not steal the anchor.
+    readonly property var hostWindow: rootItem.QsWindow.window ?? null
+    readonly property string dashboardAnchorScreen: {
+        if (modelData?.id !== "dashboard_panel_button")
+            return "";
+        const win = rootItem.hostWindow;
+        if (!win || win.exclusiveZone === undefined)
+            return "";
+        return String(win.screen?.name ?? "");
+    }
+    property string publishedAnchorScreen: ""
+    onDashboardAnchorScreenChanged: rootItem.publishDashboardAnchor()
+    function publishDashboardAnchor() {
+        if (rootItem.publishedAnchorScreen === rootItem.dashboardAnchorScreen)
+            return;
+        GlobalStates.clearDashboardAnchor(rootItem.publishedAnchorScreen, rootItem);
+        rootItem.publishedAnchorScreen = rootItem.dashboardAnchorScreen;
+        GlobalStates.setDashboardAnchor(rootItem.publishedAnchorScreen, rootItem);
+    }
+    Component.onDestruction: GlobalStates.clearDashboardAnchor(rootItem.publishedAnchorScreen, rootItem)
+
     Component.onCompleted: {
+        rootItem.publishDashboardAnchor();
         rootItem.isNewWidget = GlobalStates.isNewBarWidget(modelData ? modelData.id : "");
         // Deferred on purpose: every delegate in this same build must still read
         // `false` and animate in, so the bar keeps its entrance at startup.
@@ -109,10 +122,6 @@ Item {
     resources: [
         Translate {
             id: entryTranslation
-            // Rests at zero. The entry animation declares its own `from: 15`, so
-            // a widget that never animates is simply in place — no binding here
-            // can strand a rebuilt widget 15px off, and nothing outside the
-            // animation can move it.
             x: 0
             y: 0
         },
@@ -120,18 +129,18 @@ Item {
             id: moveTranslation
         },
         Translate {
-            id: verticalTranslation
-            y: 0
-        },
-        Translate {
-            id: dragTranslation
-            x: (!rootItem.vertical && rootItem.isBeingDragged) ? rootItem.dragOffset : 0
-            y: (rootItem.vertical && rootItem.isBeingDragged) ? rootItem.dragOffset : 0
-        },
-        Translate {
-            id: reorderTranslation
-            x: (!rootItem.vertical && !rootItem.isBeingDragged) ? rootItem.reorderShift : 0
-            y: (rootItem.vertical && !rootItem.isBeingDragged) ? rootItem.reorderShift : 0
+            id: offsetTranslation
+            x: rootItem.vertical ? 0 : (rootItem.isBeingDragged ? rootItem.dragOffset : rootItem.reorderShift)
+            y: (rootItem.isNotchMode && !rootItem.isWidgetVisibleInNotch)
+                ? -20
+                : (rootItem.vertical ? (rootItem.isBeingDragged ? rootItem.dragOffset : rootItem.reorderShift) : 0)
+            Behavior on y {
+                enabled: rootItem.isNotchActive
+                NumberAnimation {
+                    duration: rootItem.isNotchMode ? 320 : 0
+                    easing.type: Easing.OutCubic
+                }
+            }
         }
     ]
 
@@ -392,13 +401,16 @@ Item {
     readonly property real targetWidth: (hasLayoutContent && isWidgetVisibleInNotch && wrapper.implicitWidth > 0)
         ? Math.max(wrapper.implicitWidth, rootItem.touchMinimumWidth) : 0
     readonly property bool hasActiveLayoutContent: targetWidth > 0
+    // The same, read from the widget rather than the wrapper: the wrapper's size
+    // follows the joins below, which follow this, so it must not feed back.
+    readonly property bool rendersContent: hasLayoutContent && isWidgetVisibleInNotch
+        && (rootItem.vertical ? itemLoader.implicitHeight : itemLoader.implicitWidth) > 0
 
     // Radius boundaries must follow delegates that currently render content,
     // not the persisted layout flags. A configured widget can stay in the
     // model while its loaded component is invisible (for example, an idle timer).
     readonly property bool hasActiveLeftNeighbor: {
-        console.log("[DEBUG NEIGHBOR]", modelData?.id, "isDefault:", rootItem.isDefault, "hasContent:", rootItem.hasActiveLayoutContent, "parent:", rootItem.parent, "childrenCount:", rootItem.parent?.children?.length);
-        if (!rootItem.isDefault || !rootItem.hasActiveLayoutContent)
+        if (!rootItem.isDefault || !rootItem.rendersContent)
             return false;
 
         const parentItem = rootItem.parent;
@@ -409,7 +421,7 @@ Item {
         for (const sibling of parentItem.children) {
             if (sibling === rootItem)
                 break;
-            if (sibling && sibling.hasOwnProperty("hasActiveLayoutContent") && sibling.hasActiveLayoutContent) {
+            if (sibling && sibling.hasOwnProperty("rendersContent") && sibling.rendersContent) {
                 closestVisibleSibling = sibling;
             }
         }
@@ -421,7 +433,7 @@ Item {
     }
 
     readonly property bool hasActiveRightNeighbor: {
-        if (!rootItem.isDefault || !rootItem.hasActiveLayoutContent)
+        if (!rootItem.isDefault || !rootItem.rendersContent)
             return false;
 
         const parentItem = rootItem.parent;
@@ -435,7 +447,7 @@ Item {
                 afterSelf = true;
                 continue;
             }
-            if (afterSelf && sibling && sibling.hasOwnProperty("hasActiveLayoutContent") && sibling.hasActiveLayoutContent) {
+            if (afterSelf && sibling && sibling.hasOwnProperty("rendersContent") && sibling.rendersContent) {
                 closestVisibleSibling = sibling;
                 break;
             }
@@ -499,184 +511,43 @@ Item {
         }
     }
 
-    opacity: (rootItem.vertical ? (rootItem.hasLayoutContent && wrapper.implicitHeight > 0) : targetWidth > 0)
-        ? (rootItem.isBeingDragged ? 0.94 : 1.0) : 0.0
+    opacity: (rootItem.isNotchMode && !rootItem.isWidgetVisibleInNotch)
+        ? 0.0
+        : ((rootItem.vertical ? (rootItem.hasLayoutContent && wrapper.implicitHeight > 0) : targetWidth > 0)
+            ? (rootItem.isBeingDragged ? 0.94 : 1.0) : 0.0)
     Behavior on opacity {
-        enabled: !Appearance.reducedMotion && GlobalStates.editMode && !rootItem.isNotchMode
-        animation: Appearance.animation.barResize.numberAnimation.createObject(rootItem)
+        enabled: !Appearance.reducedMotion && (GlobalStates.editMode || rootItem.isNotchActive)
+        NumberAnimation {
+            duration: rootItem.isNotchMode ? 280 : Appearance.animation.barResize.duration
+            easing.type: rootItem.isNotchMode ? Easing.OutQuad : Appearance.animation.barResize.type
+            easing.bezierCurve: rootItem.isNotchMode ? [] : Appearance.animation.barResize.bezierCurve
+        }
     }
-    visible: !rootItem.layoutReady || (hasLayoutContent && (!isNotchMode || opacity > 0.01))
+    // A widget with nothing to draw (a hidden privacy pill, an idle timer) still had
+    // hasLayoutContent and stayed visible at zero width, and the section's RowLayout
+    // spaced around it: an extra gap wherever one sat. It takes part in the layout
+    // only while its wrapper has a size (or the edit placeholder stands in).
+    readonly property bool occupiesSpace: rootItem.editPlaceholderShown
+        || (rootItem.vertical ? wrapper.implicitHeight > 0 : wrapper.implicitWidth > 0)
+    visible: !rootItem.layoutReady || (hasLayoutContent && rootItem.occupiesSpace && (!isNotchMode || opacity > 0.01))
 
     readonly property bool isNotchMode: isNotchActive && !isNotchExpanded
-
-    states: [
-        State {
-            name: "visible"
-            when: rootItem.isNotchMode && rootItem.isWidgetVisibleInNotch
-            PropertyChanges {
-                target: verticalTranslation
-                y: 0
-            }
-            PropertyChanges {
-                target: rootItem
-                opacity: 1.0
-            }
-        },
-        State {
-            name: "hidden"
-            when: rootItem.isNotchMode && !rootItem.isWidgetVisibleInNotch
-            PropertyChanges {
-                target: verticalTranslation
-                y: -20
-            }
-            PropertyChanges {
-                target: rootItem
-                opacity: 0.0
-            }
-        }
-    ]
-
-    transitions: [
-        Transition {
-            from: "hidden"
-            to: "visible"
-            ParallelAnimation {
-                NumberAnimation {
-                    target: verticalTranslation
-                    property: "y"
-                    duration: rootItem.isNotchMode ? 350 : 0
-                    easing.type: Easing.OutCubic
-                }
-                NumberAnimation {
-                    target: rootItem
-                    property: "opacity"
-                    duration: rootItem.isNotchMode ? 300 : 150
-                    easing.type: Easing.OutQuad
-                }
-            }
-        },
-        Transition {
-            from: "visible"
-            to: "hidden"
-            ParallelAnimation {
-                NumberAnimation {
-                    target: verticalTranslation
-                    property: "y"
-                    duration: rootItem.isNotchMode ? 300 : 0
-                    easing.type: Easing.OutCubic
-                }
-                NumberAnimation {
-                    target: rootItem
-                    property: "opacity"
-                    duration: rootItem.isNotchMode ? 250 : 150
-                    easing.type: Easing.OutQuad
-                }
-            }
-        }
-    ]
     // ─────────────────────────────────────────────────────────────────────────
 
-    // ── Registry ──────────────────────────────────────────────────────────────
-    BarWidgetRegistry {
-        id: registry
-    }
-
-    // Widget style resolution — single source of truth
-    readonly property string widgetStyle: registry.getStyle(modelData.id)
+    // Widget style resolution — shared BarWidgetRegistry singleton
+    readonly property string widgetStyle: BarWidgetRegistry.getStyle(modelData.id)
     readonly property bool isExpressiveFromRegistry: widgetStyle === "expressive"
     readonly property bool isMinimal: widgetStyle === "minimal"
-
-    // ── Explicit style checks (HEAD) – keep them for maximum compatibility ──
-    readonly property bool isMaterial: {
-        if (modelData.id === "clock" && Config.options.bar.styles.clock === "material") {
-            return true;
-        }
-        if (modelData.id === "keyboard_layout" && Config.options.bar.styles.keyboard === "material") {
-            return true;
-        }
-        if (modelData.id === "battery" && Config.options.bar.styles.battery === "material") {
-            return true;
-        }
-        return false;
-    }
-    readonly property bool isExpressive: {
-        if (modelData.id === "clock" && Config.options.bar.styles.clock === "expressive")
-            return true;
-        if (modelData.id === "music_player" && ["expressive", "neural", "ring", "tonal"].includes(Config.options.bar.styles.media))
-            return true;
-        if (modelData.id === "workspaces" && Config.options.bar.styles.workspaces === "expressive")
-            return true;
-        if (modelData.id === "utility_buttons" && Config.options.bar.styles.utilButtons !== "default")
-            return true;
-        if (modelData.id === "weather" && (Config.options.bar.styles.weather === "expressive" || Config.options.bar.styles.weather === "horizon" || Config.options.bar.styles.weather === "tessera" || Config.options.bar.styles.weather === "sculpt"))
-            return true;
-        if (modelData.id === "dashboard_panel_button" && Config.options.bar.styles.dashboard !== "default")
-            return true;
-        if (modelData.id === "system_monitor" && (Config.options.bar.styles.resources === "expressive" || Config.options.bar.styles.resources === "sculpt"))
-            return true;
-        if (modelData.id === "policies_panel_button" && Config.options.bar.styles.policies !== "default")
-            return true;
-        if (modelData.id === "power" && Config.options.bar.styles.power !== "default")
-            return true;
-        if (modelData.id === "battery" && Config.options.bar.styles.battery === "expressive")
-            return true;
-        if (modelData.id === "system_tray" && Config.options.bar.styles.systray === "expressive")
-            return true;
-        if (modelData.id === "bluetooth_devices" && (Config.options.bar.styles.bluetooth === "expressive" || Config.options.bar.styles.bluetooth === "sculpt"))
-            return true;
-        if (modelData.id === "keyboard_layout" && (Config.options.bar.styles.keyboard === "expressive" || Config.options.bar.styles.keyboard === "sculpt"))
-            return true;
-        if (modelData.id === "sports" && Config.options.bar.styles.sports === "expressive")
-            return true;
-        if (modelData.id === "active_window" && Config.options.bar.styles.activeWindow === "expressive")
-            return true;
-        // Only the two families that paint their own surface go bare. The
-        // default one is a plain bar widget and wants the group chip, exactly
-        // like the clock or the weather.
-        if (modelData.id === "record_indicator" && Config.options.bar.styles.recordIndicator !== "default")
-            return true;
-        if (modelData.id === "dictation_indicator")
-            return true;
-        if (modelData.id === "phone_scrcpy_indicator")
-            return true;
-        if (modelData.id === "shell_update_indicator")
-            return true;
-        if (modelData.id === "mode_indicator")
-            return true;
-        if (modelData.id === "easyeffects_indicator")
-            return true;
-        if (modelData.id === "port_watcher" && Config.options.bar.styles.portWatcher === "expressive")
-            return true;
-        if (modelData.id === "password_manager" && Config.options.bar.styles.passwordManager === "expressive")
-            return true;
-        if (modelData.id === "ai_plan_usage" && Config.options.bar.styles.aiPlanUsage === "expressive")
-            return true;
-        if (modelData.id === "network_speed" && Config.options.bar.styles.networkSpeed === "expressive")
-            return true;
-        if (modelData.id === "search" && ["expressive", "neural", "sculpt"].includes(Config.options.bar.styles.search))
-            return true;
-        if (modelData.id === "date" && (Config.options.bar.styles.date === "expressive" || Config.options.bar.styles.date === "neural"))
-            return true;
-        if (modelData.id === "timer" && (Config.options.bar.styles.timer === "expressive" || Config.options.bar.styles.timer === "sculpt"))
-            return true;
-        if (modelData.id === "clock" && (Config.options.bar.styles.clock === "neural" || Config.options.bar.styles.clock === "relief"))
-            return true;
-        // Bare indicator: no group chip, no padding around it.
-        if (modelData.id === "privacy_pill")
-            return true;
-        return false;
-    }
+    readonly property bool isMaterial: BarWidgetRegistry.isMaterial(modelData.id)
+    readonly property bool isExpressive: BarWidgetRegistry.isExpressive(modelData.id)
     readonly property bool isDefault: !rootItem.isExpressive && !rootItem.isMaterial && !rootItem.isMinimal && (rootItem.widgetStyle === "default" || rootItem.widgetStyle === "classic")
 
     // ── Radius convenience aliases (from upstream/dev) ──────────────────────
     property real startRadius: groupTheme.startRadius
     property real endRadius: groupTheme.endRadius
 
-    // ── Theme ─────────────────────────────────────────────────────────────────
-    BarThemes {
-        id: barThemes
-    }
-    property var activeTheme: barThemes.themes[Config.options.bar.expressiveColorTheme] || barThemes.themes["content"]
+    // ── Theme (shared singleton) ──────────────────────────────────────────────
+    readonly property var activeTheme: BarWidgetRegistry.activeTheme
 
     // ── BarGroup wrapper ──────────────────────────────────────────────────────
     BarGroup {
@@ -698,11 +569,44 @@ Item {
 
         x: rootItem.isNotchMode ? (rootItem.parent ? (rootItem.parent.width / 2 - rootItem.x - wrapper.implicitWidth / 2) : 0) : 0
 
-        transform: [entryTranslation, moveTranslation, verticalTranslation, dragTranslation, reorderTranslation]
+        transform: [entryTranslation, moveTranslation, offsetTranslation]
 
         readonly property bool itemIsVisible: rootItem.selfVisibleOrEditing && rootItem.loadedItemVisible
-        readonly property bool paddingless: !itemIsVisible || registry.isPaddingless(modelData.id, rootItem.isExpressive) || rootItem.isMaterial || (modelData.id === "music_player" && rootItem.widgetStyle === "neural" && rootItem.vertical)
+        readonly property bool paddingless: !itemIsVisible || BarWidgetRegistry.isPaddingless(modelData.id, rootItem.isExpressive) || rootItem.isMaterial || (modelData.id === "music_player" && rootItem.widgetStyle === "neural" && rootItem.vertical)
         padding: paddingless ? 0 : 5
+        // Along the bar (horizontal), every default-style widget gets the same inset.
+        // A surface-filling widget (paddingless) on a pill plate keeps 0 so it fills
+        // the plate; on the transparent style its surface is just content, so it gets
+        // the inset like the rest.
+        readonly property real sidePadding: {
+            if (rootItem.vertical || rootItem.isExpressive || rootItem.isMaterial || !itemIsVisible)
+                return paddingless ? 0 : padding;
+            return axisPadding;
+        }
+        // The inset along the bar's axis - x on a horizontal bar, y on a vertical one.
+        readonly property real axisPadding: {
+            if (rootItem.isExpressive || rootItem.isMaterial || !itemIsVisible)
+                return paddingless ? 0 : padding;
+            if (paddingless && !rootItem.inkSpaced)
+                return 0;
+            return BarWidgetRegistry.widgetInset;
+        }
+        // Ink is spaced on every side. On a plate, both ends sit the same distance from
+        // the ink - the joined side's (inset + reach) - so a group's first and last
+        // widgets stay centred on their plate; only joined sides also give the reach
+        // back as a negative margin.
+        readonly property bool inkBefore: rootItem.inkSpaced
+        readonly property bool inkAfter: rootItem.inkSpaced
+        readonly property real reachBefore: (rootItem.inkSpaced && rootItem.platedGroups && itemIsVisible) ? rootItem.joinReach : 0
+        readonly property real reachAfter: reachBefore
+        // Transparent groups: what the eye spaces is the ink, so a widget's own blank
+        // edge (a round button around a small icon, a hover pill around its label) is
+        // declared as `barBearingLeft`/`barBearingRight` and taken off the inset; the
+        // hover surface then reaches into the gap instead of widening it.
+        readonly property real bearingLeft: (inkBefore && !rootItem.vertical) ? Math.max(0, Number(itemLoader.item?.barBearingLeft ?? 0)) : 0
+        readonly property real bearingRight: (inkAfter && !rootItem.vertical) ? Math.max(0, Number(itemLoader.item?.barBearingRight ?? 0)) : 0
+        readonly property real bearingTop: (inkBefore && rootItem.vertical) ? Math.max(-BarWidgetRegistry.widgetInset, Number(itemLoader.item?.barBearingTop ?? 0)) : 0
+        readonly property real bearingBottom: (inkAfter && rootItem.vertical) ? Math.max(-BarWidgetRegistry.widgetInset, Number(itemLoader.item?.barBearingBottom ?? 0)) : 0
         // A touch-first bar widens anything narrower than its plate. The widget itself
         // keeps its size and the grid lays it out from the left, so all of that extra
         // width used to land on its right and read as a margin on one side. It is split
@@ -710,14 +614,27 @@ Item {
         // is the bar's edge gap and the whole extra goes inward. Measured from the loaded
         // item, not the wrapper: the wrapper's width already includes these paddings.
         readonly property real touchExtra: rootItem.touchMinimumWidth > 0
-            ? Math.max(0, rootItem.touchMinimumWidth - itemLoader.implicitWidth - (paddingless ? 0 : padding * 2))
+            ? Math.max(0, rootItem.touchMinimumWidth - itemLoader.implicitWidth - sidePadding * 2)
             : 0
-        leftPadding: (paddingless ? 0 : padding)
+        leftPadding: sidePadding - bearingLeft + (rootItem.vertical ? 0 : reachBefore)
             + (rootItem.atBarStart ? 0 : (rootItem.atBarEnd ? touchExtra : touchExtra / 2))
-        rightPadding: (paddingless ? 0 : padding)
+        readonly property real rightPaddingRaw: sidePadding - bearingRight + (rootItem.vertical ? 0 : reachAfter)
             + (rootItem.atBarEnd ? 0 : (rootItem.atBarStart ? touchExtra : touchExtra / 2))
-        topPadding: rootItem.vertical ? (paddingless ? 0 : padding) : 0
-        bottomPadding: rootItem.vertical ? (paddingless ? 0 : padding) : 0
+        readonly property real bottomPaddingRaw: rootItem.vertical ? axisPadding - bearingBottom + reachAfter : 0
+        // Joined plates must butt on whole pixels: the layout rounds positions, so a
+        // fractional width leaves a 1 px slit of bar between two plates.
+        readonly property bool snapsAxis: rootItem.joinedBefore || rootItem.joinedAfter
+        readonly property real axisSnap: {
+            if (!snapsAxis)
+                return 0;
+            const w = rootItem.vertical
+                ? itemLoader.implicitHeight + topPadding + bottomPaddingRaw
+                : itemLoader.implicitWidth + leftPadding + rightPaddingRaw;
+            return Math.ceil(w - 0.001) - w;
+        }
+        rightPadding: rightPaddingRaw + (rootItem.vertical ? 0 : axisSnap)
+        topPadding: rootItem.vertical ? axisPadding - bearingTop + reachBefore : 0
+        bottomPadding: bottomPaddingRaw + (rootItem.vertical ? axisSnap : 0)
 
         startRadius: rootItem.startRadius
         endRadius: rootItem.endRadius
@@ -726,7 +643,10 @@ Item {
         Loader {
             id: itemLoader
             active: true
-            sourceComponent: resolveComponent(modelData.id, rootItem.vertical, rootItem.widgetStyle)
+            Component.onCompleted: {
+                rootItem._itemLoaderReady = true;
+                rootItem.syncItemLoader();
+            }
             onItemChanged: Qt.callLater(rootItem.syncLoadedItemVisible)
             onLoaded: {
                 if (item) {
@@ -786,185 +706,57 @@ Item {
             active: rootItem.editPlaceholderShown
             visible: rootItem.editPlaceholderShown
             Layout.alignment: rootItem.vertical ? Qt.AlignHCenter : Qt.AlignVCenter
-            sourceComponent: BarEditPlaceholder {
-                vertical: rootItem.vertical
-                widgetId: modelData.id
+            function syncSource() {
+                if (active && source.toString() === "") {
+                    setSource(Qt.resolvedUrl("BarEditPlaceholder.qml"), {
+                        vertical: Qt.binding(() => rootItem.vertical),
+                        widgetId: Qt.binding(() => modelData.id)
+                    });
+                }
             }
+            Component.onCompleted: syncSource()
+            onActiveChanged: syncSource()
         }
     }
 
     // ── Component resolution ──────────────────────────────────────────────────
-    // Replaces compMap JS object. Adding a new widget: add one case here +
-    // add the Component definition below + add getStyle() entry in registry.
-    function resolveComponent(id, isVert, style) {
-        const isExp = style === "expressive";
-        const isMin = style === "minimal";
-        switch (id) {
-        case "workspaces":
-            if (isMin)
-                return workspaceCompMinimal;
-            if (isExp)
-                return workspaceCompExpressive;
-            if (style === "dock")
-                return workspaceCompDock;
-            if (style === "index")
-                return workspaceCompIndex;
-            if (style === "pills")
-                return workspaceCompPills;
-            return workspaceComp;
-        case "music_player":
-            if (isExp)
-                return musicPlayerCompExpressive;
-            if (style === "neural")
-                return isVert ? neuralMediaCompVert : neuralMediaComp;
-            if (style === "ring")
-                return ringMediaComp;
-            if (style === "tonal")
-                return tonalMediaComp;
-            return isVert ? musicPlayerCompVert : musicPlayerComp;
-        case "system_monitor":
-            if (isExp)
-                return systemMonitorCompExpressive;
-            if (style === "sculpt")
-                return systemMonitorCompSculpt;
-            return isVert ? systemMonitorCompVert : systemMonitorComp;
-        case "clock":
-            if (isExp)
-                return clockCompExpressive;
-            if (style === "neural")
-                return clockCompNeural;
-            if (style === "relief")
-                return clockCompRelief;
-            return isVert ? clockCompVert : clockComp;
-        case "battery":
-            if (isExp)
-                return batteryCompExpressive;
-            return isVert ? batteryCompVert : batteryComp;
-        case "keyboard_layout":
-            if (isExp)
-                return keyboardCompExpressive;
-            if (style === "sculpt")
-                return keyboardCompSculpt;
-            return isVert ? keyboardCompVert : keyboardComp;
-        case "utility_buttons":
-            if (style === "segments")
-                return utilityButtonsCompSegments;
-            if (style === "sculpt")
-                return utilityButtonsCompSculpt;
-            if (isExp)
-                return utilityButtonsCompExpressive;
-            return utilityButtonsComp;
-        case "system_tray":
-            if (isExp)
-                return systemTrayCompExpressive;
-            return systemTrayComp;
-        case "active_window":
-            if (isExp)
-                return activeWindowCompExpressive;
-            return activeWindowComp;
-        case "weather":
-            if (isExp)
-                return weatherCompExpressive;
-            if (style === "horizon")
-                return weatherCompHorizon;
-            if (style === "tessera")
-                return weatherCompTessera;
-            if (style === "sculpt")
-                return weatherCompSculpt;
-            return weatherComp;
-        case "policies_panel_button":
-            if (style === "outline")
-                return policiesPanelButtonOutline;
-            if (isExp)
-                return policiesPanelButtonExpressive;
-            return policiesPanelButton;
-        case "dashboard_panel_button":
-            if (style === "orbs")
-                return isVert ? dashboardPanelButtonOrbsVert : dashboardPanelButtonOrbs;
-            if (style === "sculpt")
-                return isVert ? dashboardPanelButtonSculptVert : dashboardPanelButtonSculpt;
-            if (isExp)
-                return isVert ? dashboardPanelButtonExpressiveVert : dashboardPanelButtonExpressive;
-            return isVert ? dashboardPanelButtonVert : dashboardPanelButton;
-        case "bluetooth_devices":
-            if (isExp)
-                return bluetoothCompExpressive;
-            if (style === "sculpt")
-                return bluetoothCompSculpt;
-            return isVert ? bluetoothCompVert : bluetoothComp;
-        case "sports":
-            if (isExp)
-                return sportsCompExpressive;
-            return sportsComp;
-        case "power":
-            if (style === "solid")
-                return powerCompSolid;
-            if (style === "dot")
-                return powerCompDot;
-            if (isExp)
-                return powerCompExpressive;
-            return powerComp;
-        case "network_speed":
-            if (isExp)
-                return networkSpeedCompExpressive;
-            return networkSpeedComp;
-        case "date":
-            if (isExp)
-                return dateCompExpressive;
-            if (style === "neural")
-                return dateCompNeural;
-            return dateComp;
-        case "timer":
-            if (isExp)
-                return timerCompExpressive;
-            if (style === "sculpt")
-                return timerCompSculpt;
-            return isVert ? timerCompVert : timerComp;
-        case "record_indicator":
-            return recordIndicatorComp;
-        case "dictation_indicator":
-            return dictationIndicatorComp;
-        case "phone_scrcpy_indicator":
-            return phoneScrcpyIndicatorComp;
-        case "shell_update_indicator":
-            return shellUpdateIndicatorComp;
-        case "mode_indicator":
-            return modeIndicatorComp;
-        case "easyeffects_indicator":
-            return easyEffectsIndicatorComp;
-        case "screen_share_indicator":
-            return screenshareIndicatorComp;
-        case "dock_to_panel":
-            return dockToPanelComp;
-        case "port_watcher":
-            if (isExp)
-                return portWatcherCompExpressive;
-            return portWatcherComp;
-        case "password_manager":
-            if (isExp)
-                return passwordManagerCompExpressive;
-            return passwordManagerComp;
-        case "ai_plan_usage":
-            if (isExp)
-                return aiPlanUsageCompExpressive;
-            return aiPlanUsageComp;
-        case "privacy_pill":
-            return privacyPillComp;
-        case "search":
-            if (isExp)
-                return searchCompExpressive;
-            if (style === "neural")
-                return searchCompNeural;
-            if (style === "sculpt")
-                return searchCompSculpt;
-            return searchComp;
-        default:
-            return null;
+    // Resolves each widget slot via the shared BarWidgetRegistry singleton so
+    // Loader.setSource only compiles and instantiates the active widget.
+    readonly property var resolvedSpec: BarWidgetRegistry.resolveWidgetSpec(modelData?.id ?? "", rootItem.vertical, rootItem.widgetStyle)
+    property string _loadedWidgetUrl: ""
+    property bool _itemLoaderReady: false
+
+    onResolvedSpecChanged: rootItem.syncItemLoader()
+
+    function syncItemLoader() {
+        if (!rootItem._itemLoaderReady)
+            return;
+        const spec = rootItem.resolvedSpec;
+        if (!spec || !spec.url) {
+            if (rootItem._loadedWidgetUrl !== "") {
+                rootItem._loadedWidgetUrl = "";
+                itemLoader.source = "";
+            }
+            return;
         }
+        if (spec.url === rootItem._loadedWidgetUrl)
+            return;
+        rootItem._loadedWidgetUrl = spec.url;
+        const props = {};
+        if (spec.props === "vertical" || spec.props === "verticalAndRadii")
+            props.vertical = Qt.binding(() => rootItem.vertical);
+        if (spec.props === "radii" || spec.props === "verticalAndRadii") {
+            props.startRadius = Qt.binding(() => rootItem.startRadius);
+            props.endRadius = Qt.binding(() => rootItem.endRadius);
+        }
+        itemLoader.setSource(Qt.resolvedUrl(spec.url), props);
     }
 
     function toggleVisible(visibility) {
         rootItem.widgetSelfVisible = visibility;
+        if (visibility)
+            rootItem.unlatchLayout();
+        Qt.callLater(rootItem.syncLoadedItemVisible);
         // Widgets call this from Component.onCompleted, i.e. while the style's
         // Repeater is still building from the layout list. Re-assigning that list
         // right away re-runs the list binding mid-build (a binding loop), so the
@@ -1033,7 +825,11 @@ Item {
     property real reorderShift: rootItem.reorderShiftTarget
     Behavior on reorderShift {
         enabled: !Appearance.reducedMotion && GlobalStates.editMode
-        animation: Appearance.animation.barResize.numberAnimation.createObject(rootItem)
+        NumberAnimation {
+            duration: Appearance.animation.barResize.duration
+            easing.type: Appearance.animation.barResize.type
+            easing.bezierCurve: Appearance.animation.barResize.bezierCurve
+        }
     }
 
     readonly property real dragOffset: rootItem.isBeingDragged && rootItem.editController
@@ -1046,13 +842,21 @@ Item {
         ? rootItem.editController.gapAfter(rootItem.barSection, rootItem.originalIndex) : 0
     property real editGapBefore: rootItem.editGapBeforeTarget
     Behavior on editGapBefore {
-        enabled: !Appearance.reducedMotion
-        animation: Appearance.animation.barResize.numberAnimation.createObject(rootItem)
+        enabled: !Appearance.reducedMotion && GlobalStates.editMode
+        NumberAnimation {
+            duration: Appearance.animation.barResize.duration
+            easing.type: Appearance.animation.barResize.type
+            easing.bezierCurve: Appearance.animation.barResize.bezierCurve
+        }
     }
     property real editGapAfter: rootItem.editGapAfterTarget
     Behavior on editGapAfter {
-        enabled: !Appearance.reducedMotion
-        animation: Appearance.animation.barResize.numberAnimation.createObject(rootItem)
+        enabled: !Appearance.reducedMotion && GlobalStates.editMode
+        NumberAnimation {
+            duration: Appearance.animation.barResize.duration
+            easing.type: Appearance.animation.barResize.type
+            easing.bezierCurve: Appearance.animation.barResize.bezierCurve
+        }
     }
 
     readonly property bool editLifted: false
@@ -1062,18 +866,24 @@ Item {
         anchors.fill: parent
         z: 5
         active: GlobalStates.editMode && (GlobalStates.editProgress > 0.85 || Appearance.reducedMotion) && rootItem.hasLayoutContent && rootItem.editController !== null
-        sourceComponent: BarEditSlot {
-            controller: rootItem.editController
-            bucket: rootItem.barSection
-            storedIndex: rootItem.originalIndex
-            widgetId: modelData.id
-            barComponent: rootItem
-            // The hole beside this widget AS IT IS RIGHT NOW. The controller
-            // draws the drop indicator in it and cannot see the animated
-            // margin from where it sits, so the widget hands it over.
-            gapBefore: rootItem.editGapBefore
-            gapAfter: rootItem.editGapAfter
+        function syncSource() {
+            if (active && source.toString() === "") {
+                setSource(Qt.resolvedUrl("BarEditSlot.qml"), {
+                    controller: Qt.binding(() => rootItem.editController),
+                    bucket: Qt.binding(() => rootItem.barSection),
+                    storedIndex: Qt.binding(() => rootItem.originalIndex),
+                    widgetId: Qt.binding(() => modelData.id),
+                    barComponent: rootItem,
+                    // The hole beside this widget AS IT IS RIGHT NOW. The controller
+                    // draws the drop indicator in it and cannot see the animated
+                    // margin from where it sits, so the widget hands it over.
+                    gapBefore: Qt.binding(() => rootItem.editGapBefore),
+                    gapAfter: Qt.binding(() => rootItem.editGapAfter)
+                });
+            }
         }
+        Component.onCompleted: syncSource()
+        onActiveChanged: syncSource()
     }
 
     function toggleHighlight(highlight) {
@@ -1095,533 +905,5 @@ Item {
         hasActiveLeftNeighbor: rootItem.hasActiveLeftNeighbor
         hasActiveRightNeighbor: rootItem.hasActiveRightNeighbor
         isDefault: rootItem.isDefault
-    }
-
-    // ── Widget Components ─────────────────────────────────────────────────────
-    // Default variants
-    Component {
-        id: weatherComp
-        WeatherBar {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: timerComp
-        TimerWidget {}
-    }
-    Component {
-        id: timerCompExpressive
-        ExpressiveTimerWidget {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: timerCompVert
-        Vertical.VerticalTimerWidget {}
-    }
-    Component {
-        id: screenshareIndicatorComp
-        ScreenShareIndicator {}
-    }
-    Component {
-        id: recordIndicatorComp
-        RecordIndicator {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: dictationIndicatorComp
-        DictationIndicator {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: phoneScrcpyIndicatorComp
-        PhoneScrcpyIndicator {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: shellUpdateIndicatorComp
-        ShellUpdateIndicator {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: modeIndicatorComp
-        ModeIndicator {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: easyEffectsIndicatorComp
-        EasyEffectsIndicator {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: activeWindowComp
-        ActiveWindow {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: systemMonitorComp
-        Resources {}
-    }
-    Component {
-        id: systemMonitorCompVert
-        Vertical.Resources {}
-    }
-    Component {
-        id: musicPlayerCompVert
-        Vertical.VerticalMedia {}
-    }
-    Component {
-        id: musicPlayerComp
-        Media {}
-    }
-    Component {
-        id: neuralMediaComp
-        NeuralMedia {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: neuralMediaCompVert
-        Vertical.VerticalNeuralMedia {}
-    }
-    Component {
-        id: ringMediaComp
-        RingMedia {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: tonalMediaComp
-        TonalMedia {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: utilityButtonsComp
-        UtilButtons {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: batteryComp
-        BatteryIndicator {}
-    }
-    Component {
-        id: batteryCompVert
-        Vertical.BatteryIndicator {}
-    }
-    Component {
-        id: clockCompVert
-        Vertical.VerticalClockWidget {}
-    }
-    Component {
-        id: clockComp
-        ClockWidget {}
-    }
-    Component {
-        id: systemTrayComp
-        SysTray {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: dateComp
-        DateWidget {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: dateCompExpressive
-        ExpressiveDateWidget {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: dateCompNeural
-        NeuralDateWidget {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: workspaceComp
-        Workspaces {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: policiesPanelButton
-        PoliciesPanelButton {
-            startRadius: rootItem.startRadius
-            endRadius: rootItem.endRadius
-        }
-    }
-    Component {
-        id: dashboardPanelButton
-        DashboardPanelButton {
-            startRadius: rootItem.startRadius
-            endRadius: rootItem.endRadius
-        }
-    }
-    Component {
-        id: dashboardPanelButtonVert
-        VerticalDashboardPanelButton {
-            startRadius: rootItem.startRadius
-            endRadius: rootItem.endRadius
-        }
-    }
-    Component {
-        id: bluetoothComp
-        BluetoothDevicesWidget {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: bluetoothCompVert
-        Vertical.VerticalBluetoothDevicesWidget {}
-    }
-    Component {
-        id: keyboardComp
-        KeyboardLayoutWidget {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: keyboardCompVert
-        Vertical.VerticalKeyboardLayoutWidget {}
-    }
-    Component {
-        id: sportsComp
-        Sports {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: powerComp
-        PowerButton {
-            vertical: rootItem.vertical
-            startRadius: rootItem.startRadius
-            endRadius: rootItem.endRadius
-        }
-    }
-    Component {
-        id: dockToPanelComp
-        DockToPanel {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: portWatcherComp
-        PortWatcherWidget {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: portWatcherCompExpressive
-        ExpressivePortWatcher {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: passwordManagerComp
-        PasswordManagerWidget {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: passwordManagerCompExpressive
-        ExpressivePasswordManager {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: networkSpeedComp
-        NetworkSpeedWidget {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: networkSpeedCompExpressive
-        ExpressiveNetworkSpeed {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: aiPlanUsageComp
-        AiPlanUsageWidget {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: aiPlanUsageCompExpressive
-        ExpressiveAiPlanUsage {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: privacyPillComp
-        PrivacyPill {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: searchComp
-        SearchBarWidget {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: searchCompExpressive
-        ExpressiveSearchBarWidget {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: searchCompNeural
-        NeuralSearchBarWidget {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: searchCompSculpt
-        SculptSearchBarWidget {
-            vertical: rootItem.vertical
-        }
-    }
-
-    // Expressive variants
-    Component {
-        id: weatherCompExpressive
-        ExpressiveWeatherBar {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: weatherCompHorizon
-        HorizonWeatherWidget {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: weatherCompTessera
-        TesseraWeatherWidget {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: weatherCompSculpt
-        SculptWeatherWidget {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: timerCompSculpt
-        SculptTimerWidget {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: systemMonitorCompSculpt
-        SculptResources {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: musicPlayerCompExpressive
-        ExpressiveMedia {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: utilityButtonsCompExpressive
-        ExpressiveUtilButtons {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: clockCompExpressive
-        ExpressiveClockWidget {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: clockCompNeural
-        NeuralClockWidget {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: clockCompRelief
-        ReliefClockWidget {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: workspaceCompMinimal
-        MinimalWorkspaces {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: workspaceCompExpressive
-        ExpressiveWorkspaces {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: workspaceCompDock
-        DockWorkspaces {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: workspaceCompIndex
-        IndexWorkspaces {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: workspaceCompPills
-        PillsWorkspaces {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: systemMonitorCompExpressive
-        ExpressiveResources {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: policiesPanelButtonExpressive
-        ExpressivePoliciesPanelButton {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: dashboardPanelButtonExpressive
-        ExpressiveDashboardPanelButton {
-            vertical: false
-        }
-    }
-    Component {
-        id: dashboardPanelButtonExpressiveVert
-        ExpressiveDashboardPanelButton {
-            vertical: true
-        }
-    }
-    Component {
-        id: dashboardPanelButtonOrbs
-        OrbsDashboardPanelButton {
-            vertical: false
-        }
-    }
-    Component {
-        id: dashboardPanelButtonOrbsVert
-        OrbsDashboardPanelButton {
-            vertical: true
-        }
-    }
-    Component {
-        id: dashboardPanelButtonSculpt
-        SculptDashboardPanelButton {
-            vertical: false
-        }
-    }
-    Component {
-        id: dashboardPanelButtonSculptVert
-        SculptDashboardPanelButton {
-            vertical: true
-        }
-    }
-    Component {
-        id: policiesPanelButtonOutline
-        OutlinePoliciesPanelButton {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: utilityButtonsCompSegments
-        SegmentedUtilButtons {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: utilityButtonsCompSculpt
-        SculptUtilButtons {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: powerCompSolid
-        SolidPowerButton {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: powerCompDot
-        DotPowerButton {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: powerCompExpressive
-        ExpressivePowerButton {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: batteryCompExpressive
-        ExpressiveBattery {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: systemTrayCompExpressive
-        ExpressiveSystemTray {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: bluetoothCompExpressive
-        ExpressiveBluetoothDevices {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: keyboardCompExpressive
-        ExpressiveKeyboardLayout {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: keyboardCompSculpt
-        SculptKeyboardLayout {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: bluetoothCompSculpt
-        SculptBluetoothDevices {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: sportsCompExpressive
-        ExpressiveSports {
-            vertical: rootItem.vertical
-        }
-    }
-    Component {
-        id: activeWindowCompExpressive
-        ExpressiveActiveWindow {
-            vertical: rootItem.vertical
-        }
     }
 }

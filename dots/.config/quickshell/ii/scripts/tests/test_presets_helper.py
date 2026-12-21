@@ -565,6 +565,7 @@ class TestPersonalDataStripping(unittest.TestCase):
                     "useWireless": True,
                     "autoWirelessIp": False,
                     "pinAdbPort": True,
+                    "manageAdbConnection": False,
                     "autoResume": False,
                     "embed": {"enabled": False},
                     "recording": {"folder": "/custom/recordings"},
@@ -598,6 +599,7 @@ class TestPersonalDataStripping(unittest.TestCase):
         self.assertNotIn("useWireless", sanitized["phone"]["scrcpy"])
         self.assertNotIn("autoWirelessIp", sanitized["phone"]["scrcpy"])
         self.assertNotIn("pinAdbPort", sanitized["phone"]["scrcpy"])
+        self.assertNotIn("manageAdbConnection", sanitized["phone"]["scrcpy"])
         self.assertNotIn("autoResume", sanitized["phone"]["scrcpy"])
         self.assertNotIn("enabled", sanitized["phone"]["scrcpy"]["embed"])
         self.assertNotIn("folder", sanitized["phone"]["scrcpy"]["recording"])
@@ -630,6 +632,7 @@ class TestPersonalDataStripping(unittest.TestCase):
                     "useWireless": False,
                     "autoWirelessIp": True,
                     "pinAdbPort": False,
+                    "manageAdbConnection": True,
                     "autoResume": True,
                     "embed": {"enabled": True},
                     "recording": {"folder": "/home/importer/Videos"},
@@ -650,6 +653,7 @@ class TestPersonalDataStripping(unittest.TestCase):
         self.assertFalse(merged["phone"]["scrcpy"]["useWireless"])
         self.assertTrue(merged["phone"]["scrcpy"]["autoWirelessIp"])
         self.assertFalse(merged["phone"]["scrcpy"]["pinAdbPort"])
+        self.assertTrue(merged["phone"]["scrcpy"]["manageAdbConnection"])
         self.assertTrue(merged["phone"]["scrcpy"]["autoResume"])
         self.assertTrue(merged["phone"]["scrcpy"]["embed"]["enabled"])
         self.assertEqual(merged["phone"]["scrcpy"]["recording"]["folder"], "/home/importer/Videos")
@@ -987,6 +991,44 @@ class TestPresetMerge(unittest.TestCase):
         self.assertEqual(merged["appearance"]["palette"], "nord")
         self.assertEqual(merged["dock"]["dockStyle"], "islands")
         self.assertEqual(merged["search"]["positionStyle"], "center")
+
+
+class TestWidgetPlacementsFollowScreens(unittest.TestCase):
+    """A preset's per-monitor widget layout is mapped onto the importer's screens."""
+
+    def preset(self, fork):
+        return {"background": {
+            "referenceResolution": {"width": 1920, "height": 1080},
+            "activeWidgets": [{"id": "clock_1", "x": 1000, "y": 500, "scale": 1.5,
+                               "positions": {"eDP-1": fork}}]}}
+
+    def test_old_preset_preserves_coordinates_for_runtime_mapping(self):
+        preset = self.preset({"x": 1000, "y": 500, "scale": 1.5})
+        entry = preset["background"]["activeWidgets"][0]
+        entry["lockPositions"] = {"HDMI-A-1": {"x": 50, "y": 30}}
+        merged = merge_preset_into_config(preset, {})
+        entry = merged["background"]["activeWidgets"][0]
+        for placement in (entry, entry["positions"]["eDP-1"], entry["lockPositions"]["HDMI-A-1"]):
+            self.assertEqual((placement["refWidth"], placement["refHeight"]), (1920, 1080))
+        fork = entry["positions"]["eDP-1"]
+        self.assertEqual((fork["x"], fork["y"], fork["scale"]), (1000, 500, 1.5))
+        self.assertNotIn("scale", entry["lockPositions"]["HDMI-A-1"])
+
+    def test_reexport_preserves_author_stamp_and_inherited_scale(self):
+        original = {"x": 3200, "y": 720, "refWidth": 3440, "refHeight": 1440}
+        preset = self.preset(original.copy())
+        presets_helper.preserve_widget_references(preset)
+        presets_helper.stamp_widget_forks(preset, {"eDP-1": {"width": 1366, "height": 768}})
+        presets_helper.normalize_active_widgets(preset)
+        entry = preset["background"]["activeWidgets"][0]
+        self.assertEqual(entry["positions"]["eDP-1"], original)
+        self.assertEqual((entry["refWidth"], entry["refHeight"], entry["scale"]), (3440, 1440, 1.5))
+
+    def test_export_stamps_forks_with_logical_size(self):
+        data = self.preset({"x": 10, "y": 20})
+        presets_helper.stamp_widget_forks(data, {"eDP-1": {"width": 1536, "height": 864}})
+        fork = data["background"]["activeWidgets"][0]["positions"]["eDP-1"]
+        self.assertEqual((fork["refWidth"], fork["refHeight"]), (1536, 864))
 
 
 class TestScreenAndVideoWallpapers(unittest.TestCase):
@@ -1752,6 +1794,25 @@ class TestModesStayLocal(unittest.TestCase):
         merged = {"modes": {"enable": False, "modes": [self.MODE]}}
         presets_helper.restore_local_only(merged, current)
         self.assertEqual(merged["modes"], current["modes"])
+
+
+class TestWorkspaceHomesStayLocal(unittest.TestCase):
+    """Home workspaces never leave a machine in a preset, nor overwrite the importer's."""
+
+    HOME = {"apps": [{"name": "Discord", "icon": "discord", "windowClass": "discord"}],
+            "slot": 1, "screen": "", "modes": [], "enabled": True}
+
+    def test_homes_stripped_on_export(self):
+        data = {"bar": {"workspaces": {"shown": 10, "homes": [self.HOME]}}}
+        sanitized = presets_helper.sanitize_data(copy.deepcopy(data), "/home/testuser")
+        self.assertNotIn("homes", sanitized["bar"]["workspaces"])
+        self.assertEqual(sanitized["bar"]["workspaces"]["shown"], 10)
+
+    def test_restore_local_only_hands_back_homes(self):
+        current = {"bar": {"workspaces": {"homes": []}}}
+        merged = {"bar": {"workspaces": {"homes": [self.HOME]}}}
+        presets_helper.restore_local_only(merged, current)
+        self.assertEqual(merged["bar"]["workspaces"]["homes"], [])
 
 
 class TestClockAndIntrusiveModeStayLocal(unittest.TestCase):

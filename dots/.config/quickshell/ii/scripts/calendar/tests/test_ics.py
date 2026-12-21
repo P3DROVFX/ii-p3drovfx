@@ -294,6 +294,47 @@ class IcsHelperTests(unittest.TestCase):
         second = self.request({"op": "importIcs", "contentsBase64": payload})
         self.assertEqual(second, {"ok": True, "imported": 0, "skipped": 1})
 
+    def test_timeline_reads_exclusive_ranges_and_recurs_by_original_identity(self) -> None:
+        created = self.request({"op": "save", "calendar": "work", "event": self.event(
+            uid="overnight", start="2026-09-15T23:00:00", end="2026-09-16T01:00:00",
+            recurrence={"freq": "DAILY", "count": 2},
+        )})
+        self.assertTrue(created["ok"])
+        self.assertTrue(self.request({"op": "save", "calendar": "work", "event": self.event(
+            uid="all-day", allDay=True, start="2026-09-15", end="2026-09-17", recurrence=None,
+        )})["ok"])
+        query = {"op": "listOccurrences", "from": "2026-09-15", "to": "2026-09-18"}
+        rows = self.request(query)["events"]
+        all_day = next(event for event in rows if event["uid"] == "all-day")
+        self.assertEqual((all_day["start"], all_day["end"]), ("2026-09-15", "2026-09-17"))
+        first = min((event for event in rows if event["uid"] == "overnight"), key=lambda event: event["start"])
+        self.assertEqual(first["start"][:19], "2026-09-15T23:00:00")
+        self.assertEqual(first["end"][:19], "2026-09-16T01:00:00")
+        request = {"op": "overrideOccurrence", "calendar": "work", "uid": first["uid"],
+                   "recurrenceId": first["recurrenceId"]}
+        for hour in (2, 3):
+            request["fields"] = {"start": f"2026-09-16T0{hour}:00:00", "end": f"2026-09-16T0{hour}:30:00"}
+            self.assertTrue(self.request(request)["ok"])
+        rows = self.request(query)["events"]
+        occurrence = [event for event in rows if event["recurrenceId"] == first["recurrenceId"]]
+        self.assertEqual(len(occurrence), 1)
+        self.assertEqual(occurrence[0]["start"][:19], "2026-09-16T03:00:00")
+        self.assertTrue(self.request({**request, "op": "deleteOccurrence"})["ok"])
+        rows = self.request(query)["events"]
+        self.assertFalse(any(event["recurrenceId"] == first["recurrenceId"] for event in rows))
+
+    def test_event_links_survive_updates_and_keep_their_calendar_identity(self) -> None:
+        links = [{"type": "task", "id": "t1"}, {"type": "kanban-card", "id": "c1"}]
+        uid = "linked"
+        self.assertTrue(self.request({"op": "save", "calendar": "work", "event": self.event(uid=uid, links=links)})["ok"])
+        self.assertFalse(self.request({"op": "save", "calendar": "work", "sourceCalendar": "readonly",
+                                       "event": {"uid": uid, "summary": "Wrong collection"}})["ok"])
+        self.assertTrue(self.request({"op": "save", "calendar": "work", "sourceCalendar": "work",
+                                      "event": {"uid": uid, "summary": "Renamed"}})["ok"])
+        event = self.request({"op": "read", "uid": uid, "calendar": "work"})["event"]
+        self.assertEqual(event["summary"], "Renamed")
+        self.assertEqual(event["links"], links)
+
     def test_occurrence_operations_and_read_only_guard(self) -> None:
         created = self.request({"op": "save", "calendar": "work", "event": self.event()})
         uid = created["uid"]

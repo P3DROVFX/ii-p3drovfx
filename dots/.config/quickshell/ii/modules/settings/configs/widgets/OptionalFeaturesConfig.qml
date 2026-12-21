@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import qs.services
+import qs.services.maintenance
 import qs.modules.common
 import qs.modules.common.widgets
 

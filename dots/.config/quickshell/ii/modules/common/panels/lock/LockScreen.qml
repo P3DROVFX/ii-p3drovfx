@@ -142,7 +142,7 @@ Scope {
     function unlockKeyring() {
         unlockKeyringProc.exec({
             environment: ({
-                    "UNLOCK_PASSWORD": lockContext.currentText
+                    "UNLOCK_PASSWORD": lockContext._remotePassword.length > 0 ? lockContext._remotePassword : lockContext.currentText
                 }),
             command: ["bash", "-c", Quickshell.shellPath("scripts/keyring/unlock.sh")]
         });
@@ -209,9 +209,24 @@ Scope {
         id: lock
         locked: GlobalStates.screenLocked
         surface: root.sessionLockSurface
+        // logind's LockedHint is how anything outside the shell tells the session is locked.
+        // `secure` rather than `locked`: true only once the compositor confirms every screen is
+        // covered, false on unlock and when the compositor ends the lock itself.
+        onSecureChanged: lockedHintProc.exec(["busctl", "--system", "call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto", "org.freedesktop.login1.Session", "SetLockedHint", "b", lock.secure ? "true" : "false"])
     }
 
-    function lock() {
+    Process {
+        id: lockedHintProc
+        stderr: StdioCollector {
+            onStreamFinished: {
+                if (text.length > 0)
+                    console.warn(`[Lock] could not set logind's LockedHint: ${text.trim()}`);
+            }
+        }
+    }
+
+    function lock(source) {
+        GlobalStates.noteLock(source ?? "lock screen");
         if (Config.options.lock.useHyprlock) {
             Quickshell.execDetached(["bash", "-c", "pidof hyprlock || hyprlock"]);
             return;
@@ -245,7 +260,7 @@ Scope {
     function completeSleepLock() {
         sleepLockFailsafeTimer.stop();
         root.sleepLockPending = false;
-        root.lock();
+        root.lock("before sleep (hypridle)");
     }
     Timer {
         id: sleepLockFailsafeTimer
@@ -257,7 +272,7 @@ Scope {
         target: "lock"
 
         function activate(): void {
-            root.lock();
+            root.lock("IPC lock activate (Super+L, a script, KDE Connect run command)");
         }
         function sleep(): void {
             root.lockForSleep();
@@ -276,7 +291,7 @@ Scope {
         description: "Locks the screen"
 
         onPressed: {
-            root.lock();
+            root.lock("global shortcut quickshell:lock (hypridle lock_cmd after loginctl lock-session, or a keybind)");
         }
     }
 
@@ -303,13 +318,20 @@ Scope {
         if (!Config.ready || !Persistent.ready)
             return;
         if (Config.options.lock.launchOnStartup && Persistent.isNewHyprlandInstance) {
-            root.lock();
+            root.lock("launch on startup");
         } else {
             KeyringStorage.fetchKeyringData();
         }
     }
 
-    Component.onCompleted: initIfReady()
+    Component.onCompleted: {
+        GlobalStates.activeLockContext = lockContext;
+        initIfReady();
+    }
+    Component.onDestruction: {
+        if (GlobalStates.activeLockContext === lockContext)
+            GlobalStates.activeLockContext = null;
+    }
 
     Connections {
         target: Config

@@ -987,6 +987,15 @@ Singleton {
             if (item)
                 root.fire(item);
         }
+        function callJson(payload: string): void {
+            let parsed = null;
+            try { parsed = JSON.parse(String(payload ?? "")); } catch (e) { return; }
+            const method = String(parsed?.m ?? "");
+            const args = Array.isArray(parsed?.a) ? parsed.a : [];
+            const fn = root[method];
+            if (typeof fn === "function")
+                fn.apply(root, args);
+        }
         function ringing(): string {
             return root.ringingId.length > 0 ? `${root.ringingId} ${root.ringingLevel} | queued ${root.ringQueue.length}` : "-";
         }

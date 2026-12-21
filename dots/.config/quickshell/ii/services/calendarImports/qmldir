@@ -1,0 +1,5 @@
+module qs.services.calendarImports
+singleton CalendarSubscriptions 1.0 CalendarSubscriptions.qml
+singleton GmailCalendarImport 1.0 GmailCalendarImport.qml
+singleton OutlookCalendarImport 1.0 OutlookCalendarImport.qml
+singleton OutlookIcsImport 1.0 OutlookIcsImport.qml

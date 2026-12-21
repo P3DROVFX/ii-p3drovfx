@@ -557,6 +557,34 @@ ContentPage {
             ]
         }
 
+        ContentSubsection {
+            title: Translation.tr("Icon Merge")
+            icon: "dashboard"
+            Layout.fillWidth: true
+            visible: tab.engine === "scrolling"
+
+            ConfigSelectionArray {
+                currentValue: Config.options.hyprland.layout?.scrolling?.workspace?.columnIcons ?? "none"
+                onSelected: newValue => {
+                    Config.options.hyprland.layout.scrolling.workspace.columnIcons = newValue;
+                }
+                options: [
+                    {
+                        "displayName": Translation.tr("Merge icon in column"),
+                        "icon": "join",
+                        "tooltip": Translation.tr("Stacked windows in one scrolling column share one split workspace icon."),
+                        "value": "merge"
+                    },
+                    {
+                        "displayName": Translation.tr("Do not merge"),
+                        "icon": "visibility_off",
+                        "tooltip": Translation.tr("Show one normal icon per window, as before column merging."),
+                        "value": "none"
+                    }
+                ]
+            }
+        }
+
         HyprNavRow {
             visible: tab.advanced
             buttonIcon: "tune"

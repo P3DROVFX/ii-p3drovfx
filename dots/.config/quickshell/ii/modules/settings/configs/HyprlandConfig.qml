@@ -86,9 +86,8 @@ Item {
             hubRoot.currentTab = 0;
     }
 
-    // Only the selected tab owns a tree. Delay its first construction until
-    // the placeholder has a frame and the managed values are available.
-    property bool tabLoadArmed: false
+    // Resolve the pending tab before starting its compilation.
+    property bool initialized: false
     readonly property bool tabBarReady: tabBar.count === hubRoot.tabs.length
     /// The tab this page is showing. The bar and the page load both read this one source of
     /// truth; indexes emitted while the bar fills are the bar's, not the user's.
@@ -107,17 +106,6 @@ Item {
     }
 
     onTabBarReadyChanged: hubRoot.syncTabBar()
-
-    Timer {
-        id: tabActivation
-        interval: 16
-        onTriggered: hubRoot.tabLoadArmed = true
-    }
-
-    function scheduleTab() {
-        hubRoot.tabLoadArmed = false;
-        tabActivation.restart();
-    }
 
     /// A settings search result knows the file its section was indexed from, not the tab. Map
     /// it back, otherwise every hit on this page would land on whichever tab happened to be open.
@@ -175,7 +163,7 @@ Item {
         hubRoot.syncSubscription();
         hubRoot.takePendingTab();
         hubRoot.syncTabBar();
-        hubRoot.scheduleTab();
+        hubRoot.initialized = true;
     }
     Component.onDestruction: {
         if (hubRoot.subscribed) {
@@ -276,15 +264,13 @@ Item {
 
                 anchors.fill: parent
 
-                readonly property bool armed: hubRoot.tabBarReady && hubRoot.tabLoadArmed
-                    && HyprlandGui.ready
-
-                active: armed && hubRoot.currentTab >= 0
-                    && hubRoot.currentTab < hubRoot.tabs.length
-                asynchronous: true
-                source: active
-                    ? Qt.resolvedUrl(hubRoot.tabs[hubRoot.currentTab].file) : ""
-
+                // Compile the tab while the service reads the managed files.
+                // Instantiate controls only once their initial values are known.
+                readonly property var tab: hubRoot.tabs[hubRoot.currentTab]
+                readonly property Component compiled: hubRoot.initialized && tab
+                    ? Qt.createComponent(Qt.resolvedUrl(tab.file), Component.Asynchronous) : null
+                active: hubRoot.tabBarReady && HyprlandGui.ready
+                sourceComponent: compiled?.status === Component.Ready ? compiled : null
                 onLoaded: hubRoot.pushContentY()
             }
 

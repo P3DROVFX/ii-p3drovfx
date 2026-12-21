@@ -28,6 +28,19 @@ Item {
     property alias contentY: page.contentY
     property alias activeSubPage: subPageOverlay.activeSubPage
 
+    // Compile the Widgets & buttons subpage off the main thread once this page
+    // settles, so opening it skips QML compilation on the click path.
+    property var utilitiesPageComponent: null
+    Timer {
+        interval: 120
+        running: dockConfigRoot.visible && !dockConfigRoot.utilitiesPageComponent
+        repeat: false
+        onTriggered: {
+            if (!dockConfigRoot.utilitiesPageComponent)
+                dockConfigRoot.utilitiesPageComponent = Qt.createComponent(Qt.resolvedUrl("widgets/DockUtilitiesConfig.qml"), Component.Asynchronous);
+        }
+    }
+
     readonly property var dock: Config.options.dock
     readonly property bool dockOn: Config.options.dock.enable
 
@@ -605,6 +618,20 @@ Item {
 
                 ConfigRow {
                     uniform: true
+                    visible: Config.options.dock.enable && !Config.options.dock.pinnedOnStartup
+                    ConfigSwitch {
+                        buttonIcon: "visibility_off"
+                        text: Translation.tr("Hide on empty workspace")
+                        checked: Config.options.dock.hideOnEmptyWorkspace
+                        onCheckedChanged: Config.options.dock.hideOnEmptyWorkspace = checked
+                        StyledToolTip {
+                            text: Translation.tr("Keep the dock hidden on the desktop as well instead of showing it automatically when a workspace has no windows")
+                        }
+                    }
+                }
+
+                ConfigRow {
+                    uniform: true
                     visible: Config.options.dock.enable
                     ConfigSwitch {
                         buttonIcon: "mouse"
@@ -637,6 +664,7 @@ Item {
                         onCheckedChanged: Config.options.dock.isolateMonitors = checked
                     }
                     ConfigSwitch {
+                        enabled: Config.options.dock.pinnedOnStartup || !Config.options.dock.hideOnEmptyWorkspace
                         buttonIcon: "center_focus_strong"
                         text: Translation.tr("Show only on focused monitor")
                         checked: Config.options.dock.showOnlyOnFocusedMonitor
@@ -781,14 +809,27 @@ Item {
                     title: Translation.tr("Show on")
                     icon: "desktop_windows"
                     Layout.fillWidth: true
-                    tooltip: Translation.tr("The monitor the dock lives on. If it is disconnected, the dock shows on every monitor.")
+                    tooltip: Translation.tr("The monitor the dock lives on. Showing on all monitors duplicates the dock window and increases RAM usage.")
 
                     ConfigSelectionArray {
                         currentValue: {
+                            const single = Config.options.dock.onlyShowOnSingleMonitor ?? true;
+                            if (!single)
+                                return "";
                             const wanted = Config.options.dock.monitor ?? "";
-                            return Quickshell.screens.some(screen => screen.name === wanted) ? wanted : "";
+                            if (wanted.length > 0 && Quickshell.screens.some(screen => screen.name === wanted))
+                                return wanted;
+                            return Quickshell.screens.length > 0 ? Quickshell.screens[0].name : "";
                         }
-                        onSelected: newValue => Config.options.dock.monitor = newValue
+                        onSelected: newValue => {
+                            if (newValue === "") {
+                                Config.options.dock.onlyShowOnSingleMonitor = false;
+                                Config.options.dock.monitor = "";
+                            } else {
+                                Config.options.dock.onlyShowOnSingleMonitor = true;
+                                Config.options.dock.monitor = newValue;
+                            }
+                        }
                         options: [{
                             "displayName": Translation.tr("All monitors"),
                             "icon": "select_all",

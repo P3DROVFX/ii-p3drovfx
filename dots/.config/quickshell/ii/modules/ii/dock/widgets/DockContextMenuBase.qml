@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.functions
@@ -24,6 +25,7 @@ Loader {
     // inner icon rather than themselves point this at the icon.
     property Item geometryItem: anchorItem
     property bool isClosing: false
+    property bool _closeAfterDrag: false
     property string headerText: ""
     property string headerSubtitle: ""
     property string headerSymbol: ""
@@ -90,6 +92,10 @@ Loader {
         compact: root.dense
         closing: root.isClosing
         onExitFinished: {
+            if (GlobalStates.fileDragActive) {
+                root._closeAfterDrag = true;
+                return;
+            }
             root.active = false;
             root.isClosing = false;
         }
@@ -165,6 +171,7 @@ Loader {
     signal closed()
 
     function open() {
+        root._closeAfterDrag = false
         if (active && !isClosing) return
         const reopening = active && isClosing
         isClosing = false
@@ -178,6 +185,10 @@ Loader {
 
     function close() {
         if (!active || isClosing) return
+        if (GlobalStates.fileDragActive) {
+            root._closeAfterDrag = true
+            return
+        }
         isClosing = true
     }
     // A workspace change closes every menu and its focus grab
@@ -186,9 +197,22 @@ Loader {
         target: ContextMenus
         function onDismissAllRequested() { root.close(); }
     }
+    // Defer tearing down the popup until an in-flight QDrag returns: destroying
+    // the PopupWindow inside QDrag's nested event loop aborts Qt because
+    // FileDragArea's onPositionChanged handler is still on the stack.
+    Connections {
+        target: GlobalStates
+        function onFileDragActiveChanged() {
+            if (!GlobalStates.fileDragActive && root._closeAfterDrag) {
+                root._closeAfterDrag = false;
+                root.close();
+            }
+        }
+    }
 
     onActiveChanged: {
         if (!root.active) {
+            root._closeAfterDrag = false
             root.menuOpen = false
             motion.stop()
             root.pointerInsidePopup = false
@@ -324,9 +348,12 @@ Loader {
         onImplicitHeightChanged: requestAnchorUpdate()
 
         HyprlandFocusGrab {
-            active: root.active && !root.isClosing
+            active: root.active && !root.isClosing && !GlobalStates.fileDragActive
             windows: [popupWindow]
-            onCleared: root.close()
+            onCleared: {
+                if (!GlobalStates.fileDragActive)
+                    root.close()
+            }
         }
 
         // The extra transparent envelope lets a folder icon leave its surface

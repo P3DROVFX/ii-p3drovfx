@@ -14,7 +14,7 @@ TIMETABLE = ROOT / "modules" / "ii" / "cheatsheet" / "timetable"
 class TimetableImportContractTests(unittest.TestCase):
     def test_sources_are_opt_in_and_available_from_each_timetable_view(self) -> None:
         config = (ROOT / "modules" / "common" / "Config.qml").read_text(encoding="utf-8")
-        subscriptions = (ROOT / "services" / "CalendarSubscriptions.qml").read_text(encoding="utf-8")
+        subscriptions = (ROOT / "services" / "calendarImports" / "CalendarSubscriptions.qml").read_text(encoding="utf-8")
         host = (ROOT / "modules" / "ii" / "cheatsheet" / "CheatsheetTimetable.qml").read_text(encoding="utf-8")
         week = (TIMETABLE / "WeekView.qml").read_text(encoding="utf-8")
         month = (TIMETABLE / "MonthView.qml").read_text(encoding="utf-8")

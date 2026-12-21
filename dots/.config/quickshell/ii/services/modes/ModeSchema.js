@@ -16,6 +16,7 @@ var HISTORY_MAX = 200;
 var CONDITION_SOURCES = {
     schedule: "conditions/ScheduleCondition.qml",
     app: "conditions/AppCondition.qml",
+    process: "conditions/ProcessCondition.qml",
     game: "conditions/GameCondition.qml",
     battery: "conditions/BatteryCondition.qml",
     wifi: "conditions/WifiCondition.qml",
@@ -46,7 +47,10 @@ var CONDITION_SOURCES = {
     timerDone: "conditions/TimerDoneCondition.qml",
     phoneAlarm: "conditions/PhoneAlarmCondition.qml",
     pomodoroLap: "conditions/PomodoroLapCondition.qml",
-    shortcut: "conditions/ShortcutCondition.qml"
+    shortcut: "conditions/ShortcutCondition.qml",
+    vitalsSleep: "conditions/VitalsSleepCondition.qml",
+    vitalsEnergy: "conditions/VitalsEnergyCondition.qml",
+    vitalsStepGoal: "conditions/VitalsStepGoalCondition.qml"
 };
 
 // Milliseconds a trigger's verdict must hold before the watcher commits it.
@@ -87,6 +91,7 @@ function settleMs(type) {
 // delay (`offSec`, gameOffSec()).
 var GRACE_TYPES = {
     app: true,
+    process: true,
     fullscreen: true,
     workspace: true,
     media: true,
@@ -122,6 +127,7 @@ var TRIGGER_TYPES = {
     alarmSoon: { label: "Alarm coming up", icon: "alarm", editor: "alarmSoon", group: "time" },
     bedtime: { label: "Bedtime", icon: "bedtime", editor: "bedtime", group: "time" },
     app: { label: "App", icon: "apps", editor: "app", group: "windows" },
+    process: { label: "Program running", icon: "terminal", editor: "process", group: "windows" },
     game: { label: "Game", icon: "sports_esports", editor: "game", group: "windows" },
     fullscreen: { label: "Fullscreen window", icon: "fullscreen", editor: "none", group: "windows" },
     workspace: { label: "Workspace", icon: "grid_view", editor: "workspace", group: "windows" },
@@ -132,6 +138,10 @@ var TRIGGER_TYPES = {
     deviceInUse: { label: "Mic, camera or screen in use", icon: "videocam", editor: "deviceInUse", group: "you" },
     discordVoice: { label: "Discord voice call", icon: "headset_mic", editor: "none", group: "you" },
     pomodoro: { label: "Pomodoro timer", icon: "timer", editor: "pomodoro", group: "you" },
+    // ii Vitals, read after the fact from what the phone synced (every 10 min).
+    vitalsSleep: { label: "Last night's sleep", icon: "bedtime", editor: "vitals", group: "you" },
+    vitalsEnergy: { label: "Energy score", icon: "bolt", editor: "vitals", group: "you" },
+    vitalsStepGoal: { label: "Step goal reached", icon: "directions_walk", editor: "vitals", group: "you" },
     battery: { label: "Battery", icon: "battery_5_bar", editor: "battery", group: "system" },
     resource: { label: "CPU, GPU, memory or disk", icon: "memory", editor: "resource", group: "system" },
     keyboardLayout: { label: "Keyboard layout", icon: "keyboard", editor: "keyboardLayout", group: "system" },
@@ -348,6 +358,9 @@ function normalizeTrigger(raw) {
         t.title = typeof t.title === "string" ? t.title.trim() : "";
         t.when = t.when === "focused" ? "focused" : "running";
         break;
+    case "process":
+        t.names = stringList(t.names);
+        break;
     case "game":
         t.when = t.when === "focused" ? "focused" : "running";
         // Seconds it keeps counting after the game is gone (null: the default).
@@ -399,6 +412,13 @@ function normalizeTrigger(raw) {
     case "phone":
         t.reachable = t.reachable !== false;
         t.batteryBelow = optionalInt(t.batteryBelow, 1, 100);
+        t.batteryAbove = optionalInt(t.batteryAbove, 0, 99);
+        // What the phone itself reports over ii tools; "any" ignores it.
+        t.charging = ["any", "yes", "no"].indexOf(t.charging) !== -1 ? t.charging : "any";
+        t.dnd = ["any", "on", "off"].indexOf(t.dnd) !== -1 ? t.dnd : "any";
+        t.call = ["any", "yes", "no"].indexOf(t.call) !== -1 ? t.call : "any";
+        t.ringer = ["any", "normal", "vibrate", "silent"].indexOf(t.ringer) !== -1 ? t.ringer : "any";
+        t.net = ["any", "wifi", "cellular", "none"].indexOf(t.net) !== -1 ? t.net : "any";
         break;
     case "pomodoro":
         t.phase = ["focus", "break", "any"].indexOf(t.phase) !== -1 ? t.phase : "any";
@@ -450,6 +470,20 @@ function normalizeTrigger(raw) {
         break;
     case "shortcut":
         t.name = typeof t.name === "string" && t.name.trim().length ? slugify(t.name) : "";
+        break;
+    case "vitalsSleep":
+        // `below` / `above` are minutes for the duration, points for the score.
+        t.metric = t.metric === "score" ? "score" : "duration";
+        t.below = optionalInt(t.below, 0, t.metric === "score" ? 100 : 1440);
+        t.above = optionalInt(t.above, 0, t.metric === "score" ? 100 : 1440);
+        if (t.below === null && t.above === null)
+            t.below = t.metric === "score" ? 60 : 360;
+        break;
+    case "vitalsEnergy":
+        t.below = optionalInt(t.below, 0, 100);
+        t.above = optionalInt(t.above, 0, 100);
+        if (t.below === null && t.above === null)
+            t.below = 50;
         break;
     }
     // A pulse is a moment; holding it for a while makes no sense.
@@ -830,8 +864,136 @@ function presets() {
                 { type: "brightness", value: 50 }
             ],
             end: { revert: true, strict: false, autoOffMin: 0, notify: true }
+        },
+        {
+            id: "study", name: "Study", icon: "menu_book", since: 2,
+            color: "", preset: true, auto: false, match: "any",
+            triggers: [],
+            actions: [
+                // No "media: pause": the guard pauses what is not allowed and, unlike
+                // it, is not re-applied over the ambient sound after a shell reload.
+                { type: "dnd", value: true },
+                { type: "blockApps", value: { apps: DEFAULT_BLOCKED_APPS.slice(), allowOnly: false, allow: [], strict: false } },
+                { type: "blockSites", value: { sites: DEFAULT_BLOCKED_SITES.slice(), allow: [], strict: false } },
+                { type: "mediaGuard", value: { allowPlayers: DEFAULT_ALLOWED_PLAYERS.slice(), allowTitles: [] } },
+                { type: "browserExtension", value: focusExtensionValue("leechblock") },
+                { type: "ambientSound", value: ambientSoundValue(DEFAULT_AMBIENT_SOUND, "browser") },
+                { type: "pomodoro", value: "start" }
+            ],
+            end: { revert: true, strict: false, autoOffMin: 0, notify: true }
         }
     ];
+}
+
+// Bumped when a preset is added after release. Users who were already seeded
+// get the presets whose `since` is above the revision they saw, once.
+var PRESETS_REVISION = 2;
+
+// Presets added after `revision`, without the bookkeeping field.
+function presetsSince(revision) {
+    return presets().filter(function (p) { return (p.since || 1) > revision; })
+        .map(function (p) { var c = clone(p); delete c.since; return c; });
+}
+
+// ---------------------------------------------------------------- focus
+
+// Window classes the Study preset blocks out of the box.
+var DEFAULT_BLOCKED_APPS = ["discord", "vesktop", "steam", "org.telegram.desktop", "org.vinegarhq.Sober"];
+
+// Site names matched against browser window titles. A plain word matches a
+// title segment ("Home / X") or, from four letters, a whole word anywhere;
+// /…/ is a case-insensitive regular expression.
+var DEFAULT_BLOCKED_SITES = ["Instagram", "TikTok", "Facebook", "Reddit", "X", "Twitch", "Netflix"];
+
+// MPRIS players (identity or desktop entry, substring) the media guard leaves alone.
+var DEFAULT_ALLOWED_PLAYERS = ["Spotify", "YouTube Music", "Cider", "Tidal", "Deezer"];
+
+// Ambient tracks offered by the ambientSound editor. Every one is an existing
+// YouTube video or live stream: nothing is stored or redistributed here.
+// `title` is the track title MPRIS reports, so the media guard can tell the
+// ambient sound from a distraction playing in the same browser.
+var DEFAULT_AMBIENT_SOUND = "delta-tremolo";
+var AMBIENT_SOUNDS = [
+    { id: "delta-tremolo", group: "binaural", label: "Delta waves", icon: "graphic_eq",
+      title: "Delta Wave with Full Tremolo", url: "https://music.youtube.com/watch?v=yCASmyTcceA" },
+    { id: "alpha-binaural", group: "binaural", label: "Alpha waves", icon: "graphic_eq",
+      title: "Focus Music: Binaural Beats Alpha Waves", url: "https://www.youtube.com/watch?v=LXsfShblX-8" },
+    { id: "gamma-40hz", group: "binaural", label: "40 Hz gamma", icon: "graphic_eq",
+      title: "40Hz Binaural Gamma Waves", url: "https://www.youtube.com/watch?v=FtukH_bCDHg" },
+    { id: "rain", group: "nature", label: "Rain", icon: "rainy",
+      title: "10 Hours of Rain Sound Relaxation", url: "https://www.youtube.com/watch?v=8plwv25NYRo" },
+    { id: "ocean", group: "nature", label: "Ocean waves", icon: "waves",
+      title: "Ocean Waves Relaxation 10 Hours", url: "https://www.youtube.com/watch?v=WHPEKLQID4U" },
+    { id: "forest", group: "nature", label: "Forest", icon: "forest",
+      title: "Forest Sounds | Woodland Ambience, Bird Song", url: "https://www.youtube.com/watch?v=xNN7iTA57jM" },
+    { id: "fireplace", group: "nature", label: "Fireplace", icon: "fireplace",
+      title: "Fireplace 10 Hours", url: "https://www.youtube.com/watch?v=cdKop6aixVE" },
+    { id: "brown-noise", group: "noise", label: "Brown noise", icon: "blur_on",
+      title: "Deep Layered Brown Noise", url: "https://www.youtube.com/watch?v=GrwTSN2Saak" },
+    { id: "white-noise", group: "noise", label: "White noise", icon: "blur_on",
+      title: "White Noise Black Screen", url: "https://www.youtube.com/watch?v=nMfPqeZjc2c" },
+    { id: "cafe", group: "music", label: "Coffee shop", icon: "local_cafe",
+      title: "Cozy Fall Coffee Shop Ambience", url: "https://www.youtube.com/watch?v=VMAPTo7RVCo" },
+    { id: "lofi", group: "music", label: "Lofi radio", icon: "headphones",
+      title: "lofi hip hop radio", url: "https://www.youtube.com/watch?v=rFZHOHl-L8A" },
+    { id: "jazz-lofi", group: "music", label: "Jazz lofi radio", icon: "piano",
+      title: "jazz lofi radio", url: "https://www.youtube.com/watch?v=E2vONfzoyRI" },
+    { id: "synthwave", group: "music", label: "Synthwave radio", icon: "nightlife",
+      title: "synthwave radio", url: "https://www.youtube.com/watch?v=4xDzrJKXOOY" }
+];
+
+var AMBIENT_GROUPS = ["binaural", "nature", "noise", "music"];
+
+function ambientSoundById(id) {
+    for (var i = 0; i < AMBIENT_SOUNDS.length; ++i) {
+        if (AMBIENT_SOUNDS[i].id === id)
+            return AMBIENT_SOUNDS[i];
+    }
+    return null;
+}
+
+// The stored value of an ambientSound action: the catalog entry is copied in,
+// so a catalog change never moves what a user already picked.
+function ambientSoundValue(id, player) {
+    var s = ambientSoundById(id);
+    return {
+        id: s ? s.id : "custom", label: s ? s.label : "", url: s ? s.url : "",
+        title: s ? s.title : "", player: player === "audio" ? "audio" : "browser"
+    };
+}
+
+// Browser extensions a mode can ask for. The shell cannot switch one on: it
+// checks the default browser has it and offers a button that opens `page`
+// (or the store page when missing). `page` empty = the extension is always on.
+var FOCUS_EXTENSIONS = [
+    { id: "leechblock", name: "LeechBlock NG", page: "lockdown.html",
+      note: "Blocks sites on schedules; the button opens its Lockdown page.",
+      firefoxId: "leechblockng@proginosko.com", chromeId: "blaaajhemilngeeffpbfkdjjoefldkok",
+      firefoxUrl: "https://addons.mozilla.org/firefox/addon/leechblock-ng/",
+      chromeUrl: "https://chromewebstore.google.com/detail/blaaajhemilngeeffpbfkdjjoefldkok" },
+    { id: "unhook", name: "Unhook", page: "",
+      note: "Hides YouTube recommendations, Shorts and comments. Always on.",
+      firefoxId: "myallychou@gmail.com", chromeId: "khncfooichmfjbepaaaebmommgaepoid",
+      firefoxUrl: "https://addons.mozilla.org/firefox/addon/youtube-recommended-videos/",
+      chromeUrl: "https://chromewebstore.google.com/detail/khncfooichmfjbepaaaebmommgaepoid" },
+    { id: "news-feed-eradicator", name: "News Feed Eradicator", page: "",
+      note: "Replaces social media feeds with a quote. Always on.",
+      firefoxId: "@news-feed-eradicator", chromeId: "fjcldmjmjhkklehbacihaiopjklihlgg",
+      firefoxUrl: "https://addons.mozilla.org/firefox/addon/news-feed-eradicator/",
+      chromeUrl: "https://chromewebstore.google.com/detail/fjcldmjmjhkklehbacihaiopjklihlgg" }
+];
+
+function focusExtensionById(id) {
+    for (var i = 0; i < FOCUS_EXTENSIONS.length; ++i) {
+        if (FOCUS_EXTENSIONS[i].id === id)
+            return FOCUS_EXTENSIONS[i];
+    }
+    return null;
+}
+
+function focusExtensionValue(id) {
+    var e = focusExtensionById(id);
+    return e ? clone(e) : { id: "custom", name: "", page: "", note: "", firefoxId: "", chromeId: "", firefoxUrl: "", chromeUrl: "" };
 }
 
 // Ready-made routines offered in the editor's Templates group (Samsung's

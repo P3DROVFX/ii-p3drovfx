@@ -7,6 +7,9 @@ import qs.modules.common.functions as CF
 
 Item {
     id: lockBlurRoot
+    // The lock's look on this screen (GlobalStates.lockLookFor), handed in by
+    // the wallpaper that owns this treatment.
+    property bool lockLook: GlobalStates.lockLookActive
 
     required property var sourceItem
     // False until the wallpaper plane has its final size and the image has decoded. Do not build
@@ -21,7 +24,7 @@ Item {
     property bool suppressed: false
 
     property bool wallpaperIsVideo: false
-    // The blur radius is animated independently from the layer opacity. This keeps the lock
+    // The blurred copy fades in independently from the layer opacity. This keeps the lock
     // entrance progressive even though the Gaussian effect is created lazily.
     property real blurProgress: 0.0
 
@@ -29,7 +32,7 @@ Item {
     readonly property real sourceHeight: sourceItem ? sourceItem.height : 0
     readonly property real configuredBlurRadius: Math.max(0, Math.min(50, Config.options.lock.blur.radius ?? 40))
 
-    readonly property bool blurWanted: GlobalStates.lockLookActive || GlobalStates.scratchpadEmptyOverlayActive
+    readonly property bool blurWanted: lockBlurRoot.lockLook || GlobalStates.scratchpadEmptyOverlayActive
 
     function startBlurEntrance() {
         blurInAnimation.stop();
@@ -75,15 +78,10 @@ Item {
         easing.type: Easing.OutCubic
     }
 
-    Connections {
-        target: GlobalStates
-        function onLockLookActiveChanged() {
-            lockBlurRoot.syncBlurWanted();
-        }
-        function onScratchpadEmptyOverlayActiveChanged() {
-            lockBlurRoot.syncBlurWanted();
-        }
-    }
+    // React to blurWanted itself, not to GlobalStates.lockLookActive: lockLook is a per-screen
+    // binding updated after that signal, so a handler on it read the old value and ran the
+    // exit animation on lock - the blur loaded at radius 0 and the wallpaper stayed sharp.
+    onBlurWantedChanged: lockBlurRoot.syncBlurWanted()
 
     Component.onCompleted: {
         if (lockBlurRoot.blurWanted && sourceReady)
@@ -149,10 +147,13 @@ Item {
             GaussianBlur {
                 anchors.fill: blurSource
                 source: blurSource
-                radius: lockBlurRoot.configuredBlurRadius * lockBlurRoot.blurProgress
-                // Keep the kernel quality stable while radius animates, avoiding shader churn
-                // and preserving smooth intermediate values throughout the lock transition.
+                // Never animate the radius: Qt5Compat writes the Gaussian weights into the shader
+                // source, so every radius value is a new shader, and the wallpaper window keeps a
+                // GL pipeline for each until it closes (~35 MiB per lock/unlock). The entrance
+                // fades this blurred copy in over the sharp wallpaper instead.
+                radius: lockBlurRoot.configuredBlurRadius
                 samples: Math.max(3, Math.round(lockBlurRoot.configuredBlurRadius * 2 + 1))
+                opacity: lockBlurRoot.blurProgress
                 transparentBorder: false
             }
 

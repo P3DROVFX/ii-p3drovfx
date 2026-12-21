@@ -19,7 +19,10 @@ QtObject {
         ? (Config.options.sidebar.sidebarStyle || "default")
         : "default"
 
+    readonly property bool barEnabled: !Config.ready || (Config.options.bar.enable ?? true)
+
     readonly property bool barCenterActive: Config.ready
+        && root.barEnabled
         && Config.options.bar.floatingNotch.centerInBar
     readonly property bool floatingNotchActive: Config.ready
         && Config.options.bar.floatingNotch.enable
@@ -29,6 +32,7 @@ QtObject {
         && Config.options.appearance.fakeScreenRounding === 4
 
     readonly property bool dynamicIslandHorizontal: Config.ready
+        && root.barEnabled
         && Config.options.bar.cornerStyle === 3
         && !Config.options.bar.vertical
 
@@ -58,12 +62,16 @@ QtObject {
     readonly property var centerInBarStyles: root.islandShape === "island"
         ? [0, 1, 2, 3] : root.centerInBarNotchStyles
     readonly property bool centerInBarStyleSupported: Config.ready
+        && root.barEnabled
         && root.centerInBarStyles.indexOf(Config.options.bar.cornerStyle) !== -1
     readonly property bool centerInBarActive: Config.ready
+        && root.barEnabled
         && Config.options.bar.floatingNotch.centerInBar
-    readonly property string centerInBarBlockedReasonKey: root.centerInBarStyleSupported
-        ? ""
-        : "Dynamic Island in bar center needs the Hug or Dynamic Island bar style, or the Island shape to sit in a Float or Rect bar."
+    readonly property string centerInBarBlockedReasonKey: !root.barEnabled
+        ? "Dynamic Island in bar center requires the bar to be enabled."
+        : (root.centerInBarStyleSupported
+            ? ""
+            : "Dynamic Island in bar center needs the Hug or Dynamic Island bar style, or the Island shape to sit in a Float or Rect bar.")
     readonly property string barStyleBlockedByCenterInBarReasonKey:
         (root.centerInBarActive && root.islandShape !== "island")
         ? "Float and Rect are unavailable while Dynamic Island in bar center is on. Switch the island's shape to Island to use them."
@@ -86,6 +94,7 @@ QtObject {
     readonly property bool floatStyleActive: Config.ready
         && Config.options.bar.cornerStyle === 1
     readonly property bool wrappedFrameActive: Config.ready
+        && root.barEnabled
         && Config.options.appearance.fakeScreenRounding === 3
 
     // Top and bottom Dynamic Island bars share the top-layer space Connect
@@ -127,9 +136,30 @@ QtObject {
     readonly property string floatStyleBlockedReasonKey: root.wrappedFrameActive
         ? "Float cannot be combined with the Wrapped Frame. Turn the frame off to float the bar."
         : ""
-    readonly property string wrappedFrameBlockedReasonKey: root.floatStyleActive
-        ? "The Wrapped Frame cannot be combined with the Float corner style. Change the corner style to use it."
-        : ""
+    readonly property string wrappedFrameBlockedReasonKey: !root.barEnabled
+        ? "The Wrapped Frame requires the bar to be enabled."
+        : (root.floatStyleActive
+            ? "The Wrapped Frame cannot be combined with the Float corner style. Change the corner style to use it."
+            : "")
+
+    function setBarEnabled(enabled: bool): bool {
+        if (!Config.ready)
+            return false;
+        if (!enabled) {
+            if (Config.options.appearance.fakeScreenRounding === 3)
+                Config.options.appearance.fakeScreenRounding = 1;
+            if (Config.options.bar.floatingNotch.centerInBar) {
+                Config.options.bar.floatingNotch.centerInBar = false;
+                const stash = Persistent.states.bar.centerStash;
+                const current = Config.options.bar.layouts.center;
+                if (stash && stash.length > 0 && (!current || current.length === 0))
+                    Config.options.bar.layouts.center = stash;
+                Persistent.states.bar.centerStash = [];
+            }
+        }
+        Config.options.bar.enable = enabled;
+        return true;
+    }
 
     function setMode(mode: string): bool {
         if (!Config.ready || (mode !== "default" && mode !== "connect"))

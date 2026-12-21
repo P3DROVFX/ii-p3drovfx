@@ -12,6 +12,18 @@ import qs.modules.common.widgets
 Item {
     id: sysTrayRoot
     implicitWidth: hasItems ? gridLayout.implicitWidth : 0
+    // Blank sides at rest, for the bar to space the ink: the overflow chevron is 12 of
+    // its glyph's 24 units inside a wider button; a circled item has 3 px around a 20 px icon.
+    readonly property real _chevronBearing: trayOverflowButton.visible
+        ? (trayOverflowButton.width - Appearance.font.pixelSize.larger * 12 / 24) / 2 : 0
+    readonly property real _itemBearing: sysTrayRoot.circleItems ? 3 : 0
+    readonly property real barBearingLeft: trayOverflowButton.visible && !sysTrayRoot.invertSide ? _chevronBearing : _itemBearing
+    readonly property real barBearingRight: trayOverflowButton.visible && (sysTrayRoot.invertSide || sysTrayRoot.pinnedItems.length === 0) ? _chevronBearing : _itemBearing
+    // Vertical: the chevron is turned a quarter, so its 12 units run along the bar.
+    readonly property real _chevronBearingV: trayOverflowButton.visible
+        ? (trayOverflowButton.height - Appearance.font.pixelSize.larger * 12 / 24) / 2 : 0
+    readonly property real barBearingTop: trayOverflowButton.visible && !sysTrayRoot.invertSide ? _chevronBearingV : _itemBearing
+    readonly property real barBearingBottom: trayOverflowButton.visible && (sysTrayRoot.invertSide || sysTrayRoot.pinnedItems.length === 0) ? _chevronBearingV : _itemBearing
     implicitHeight: hasItems ? gridLayout.implicitHeight : 0
     property bool vertical: false
     property bool invertSide: false
@@ -31,7 +43,9 @@ Item {
             closeOverflowMenu();
     }
 
-    readonly property var overflowWindow: overflowPopup.item ?? (trayOverflowLayout.QsWindow ? trayOverflowLayout.QsWindow.window : null)
+    readonly property var overflowWindow: overflowPopupLoader.item?.item ?? null
+    // overflowPopup's id lives inside the Loader's component, out of scope here.
+    readonly property bool overflowIpcActive: overflowPopupLoader.item?._ipcActive ?? false
 
     function grabFocus() {
         focusGrab.wanted = true;
@@ -66,12 +80,12 @@ Item {
     onTrayOverflowOpenChanged: {
         if (sysTrayRoot.trayOverflowOpen) {
             sysTrayRoot.grabFocus();
-            if (overflowPopup)
-                overflowPopup._clickActive = true;
+            if (overflowPopupLoader.item)
+                overflowPopupLoader.item._clickActive = true;
         } else {
             sysTrayRoot.closeActiveMenu();
-            if (overflowPopup)
-                overflowPopup.close();
+            if (overflowPopupLoader.item)
+                overflowPopupLoader.item.close();
             if (GlobalStates.isBarPopupOpen("tray"))
                 GlobalStates.closeBarPopup("tray");
             focusGrab.wanted = false;
@@ -96,12 +110,12 @@ Item {
         // The popup window only exists a moment after trayOverflowOpen flips, so grabbing
         // eagerly would start a grab with no windows in it — Hyprland clears those
         // immediately and the popup would snap shut before it finished opening.
-        active: wanted && !overflowPopup._ipcActive && (sysTrayRoot.overflowWindow !== null || sysTrayRoot.activeMenu !== null)
+        active: wanted && !sysTrayRoot.overflowIpcActive && (sysTrayRoot.overflowWindow !== null || sysTrayRoot.activeMenu !== null)
         // A menu's cascaded submenus are popups of their own; a click in one
         // must not read as a click away from the menu.
         windows: [sysTrayRoot.overflowWindow, sysTrayRoot.activeMenu].concat(sysTrayRoot.activeMenu?.cascadeWindows ?? [])
         onCleared: {
-            if (overflowPopup._ipcActive)
+            if (sysTrayRoot.overflowIpcActive)
                 return;
             // Close the menu before collapsing the overflow popup: the menu window is
             // anchored to an item living inside that popup, so tearing the popup down
@@ -147,35 +161,39 @@ Item {
                 }
             }
 
-            StyledPopup {
-                id: overflowPopup
-                popupId: "tray"
-                hoverTarget: trayOverflowButton
-                forceClick: true
-                touchToggle: false
-                selfDismiss: false
-                _clickActive: sysTrayRoot.trayOverflowOpen || _ipcActive
-                active: sysTrayRoot.unpinnedItems.length > 0 && (_computedActive || _isClosing)
+            Loader {
+                id: overflowPopupLoader
+                active: sysTrayRoot.unpinnedItems.length > 0 && (sysTrayRoot.trayOverflowOpen || GlobalStates.isBarPopupOpen("tray") || (item?.active ?? false))
+                sourceComponent: StyledPopup {
+                    id: overflowPopup
+                    popupId: "tray"
+                    hoverTarget: trayOverflowButton
+                    forceClick: true
+                    touchToggle: false
+                    selfDismiss: false
+                    _clickActive: sysTrayRoot.trayOverflowOpen || _ipcActive
+                    active: sysTrayRoot.unpinnedItems.length > 0 && (_computedActive || _isClosing)
 
-                GridLayout {
-                    id: trayOverflowLayout
-                    anchors.centerIn: parent
-                    columns: Math.ceil(Math.sqrt(sysTrayRoot.unpinnedItems.length))
-                    columnSpacing: 10
-                    rowSpacing: 10
+                    GridLayout {
+                        id: trayOverflowLayout
+                        anchors.centerIn: parent
+                        columns: Math.ceil(Math.sqrt(sysTrayRoot.unpinnedItems.length))
+                        columnSpacing: 10
+                        rowSpacing: 10
 
-                    Repeater {
-                        model: ScriptModel {
-                            values: sysTrayRoot.unpinnedItems
-                        }
+                        Repeater {
+                            model: ScriptModel {
+                                values: sysTrayRoot.unpinnedItems
+                            }
 
-                        delegate: SysTrayItem {
-                            required property SystemTrayItem modelData
-                            item: modelData
-                            Layout.fillHeight: !sysTrayRoot.vertical
-                            Layout.fillWidth: sysTrayRoot.vertical
-                            onMenuClosed: sysTrayRoot.releaseFocus()
-                            onMenuOpened: qsWindow => sysTrayRoot.setExtraWindowAndGrabFocus(qsWindow)
+                            delegate: SysTrayItem {
+                                required property SystemTrayItem modelData
+                                item: modelData
+                                Layout.fillHeight: !sysTrayRoot.vertical
+                                Layout.fillWidth: sysTrayRoot.vertical
+                                onMenuClosed: sysTrayRoot.releaseFocus()
+                                onMenuOpened: qsWindow => sysTrayRoot.setExtraWindowAndGrabFocus(qsWindow)
+                            }
                         }
                     }
                 }

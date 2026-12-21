@@ -117,7 +117,10 @@ Singleton {
         HyprlandData.monitorHasFullscreenWindow(Hyprland.focusedMonitor?.name ?? "")
 
     readonly property bool autoSilent: (Config?.options.notifications.autoDndFullscreen ?? true) && focusedWindowFullscreen
-    readonly property bool effectiveSilent: silent || autoSilent
+    // Session overrides are transient. Keep the user's current settings intact.
+    readonly property var spaceSession: Persistent.states.timer.spaceSession
+    readonly property bool inSession: !!root.spaceSession && !root.spaceSession.end
+    readonly property bool effectiveSilent: silent || autoSilent || (root.inSession && !!root.spaceSession.dnd)
     property int unread: 0
     property var filePath: Directories.notificationsPath
     // Keep the list typed to the stable Qt base class. A list<Notif> retains the
@@ -126,7 +129,7 @@ Singleton {
     // null entries ("Cannot append Notif(...) to a QML list").
     property list<QtObject> list: []
     property var popupList: list.filter((notif) => notif && notif.popup);
-    property bool popupInhibited: (GlobalStates?.sidebarRightOpen ?? false) || effectiveSilent
+    property bool popupInhibited: (GlobalStates?.sidebarRightOpen ?? false) || effectiveSilent || (root.inSession && root.spaceSession.profile === "noPopups")
     property var latestTimeForApp: ({})
     // Notification history is useful context, but retaining every wrapper and
     // image reference for the lifetime of the shell is not. Keep the newest
@@ -253,9 +256,11 @@ Singleton {
 
     // Phone notifications are routed to the Phone tab only when the user opted out of
     // mirroring them here and a phone is actually there to show them.
-    readonly property bool hidePhoneNotifications: KdeConnectService._enabled
+    readonly property bool hidePhoneNotifications: (KdeConnectService._enabled
         && KdeConnectService.activeReachable
-        && !(Config.options?.phone?.mirrorNotificationsToDesktop ?? true)
+        && !(Config.options?.phone?.mirrorNotificationsToDesktop ?? true))
+        // The ii tools app mirrors them over ii link: KDE Connect's copy would be a double.
+        || IiLinkService.mirrorsNotifications
 
     function isKdeConnectAppName(appName) {
         const appNameLower = String(appName || "").toLowerCase();
@@ -396,7 +401,7 @@ Singleton {
     // Follows the fdo notification spec: apps can suppress the sound or request
     // a specific one via hints. Do-not-disturb (silent) mutes everything.
     function playNotificationSound(notification) {
-        if (root.effectiveSilent) return;
+        if (root.effectiveSilent || (root.inSession && root.spaceSession.profile === "quiet")) return;
         const hints = notification.hints ?? {};
         if (hints["suppress-sound"] || notification.expireTimeout === 0) return;
         if (root.soundPolicyFor(notification.appName) === "mute") return;
@@ -489,6 +494,7 @@ Singleton {
             "internal": true,
             "appName": appName,
             "appIcon": String(options?.appIcon ?? ""),
+            "image": String(options?.image ?? ""),
             "summary": String(options?.summary ?? ""),
             "body": String(options?.body ?? ""),
             "urgency": String(options?.urgency ?? "normal"),
@@ -503,6 +509,7 @@ Singleton {
         });
         notifObject.internalActionPayload = options?.actionPayload ?? ({});
         notifObject.live = options?.live === true;
+        notifObject.phone = options?.phone === true;
         notifObject.liveData = options?.liveData ?? null;
         root._pendingNotifications.push(notifObject);
         batchNotificationTimer.restart();
@@ -691,7 +698,7 @@ Singleton {
     // Execute a QML-handled notification action (identified by "__qs_" prefix).
     function executeShellAction(notifObj, identifier) {
         if (String(identifier).startsWith("__qs_calendar_") || String(identifier).startsWith("__qs_reminder_")
-                || String(identifier).startsWith("__qs_health_")) {
+                || String(identifier).startsWith("__qs_health_") || String(identifier).startsWith("__qs_qtrebuild_")) {
             root.internalActionInvoked(identifier, notifObj?.notificationId ?? 0, notifObj?.internalActionPayload ?? ({}));
             return;
         }
@@ -717,6 +724,9 @@ Singleton {
 
         var filePath = notifObj._qsFilePath || "";
         if (!filePath) return;
+
+        if (identifier === "__qs_open_file" || identifier === "__qs_open_folder")
+            WorkspaceHomes.markIntent(); // Opens an app: a deliberate launch for the home workspaces
 
         if (identifier === "__qs_open_file") {
             Quickshell.execDetached(["bash", "-c", 'xdg-open "$1"', "_", filePath]);
@@ -842,6 +852,8 @@ Singleton {
             const notifServerNotif = notifServer.trackedNotifications.values[notifServerIndex];
             const action = notifServerNotif.actions.find((action) => action.identifier === notifIdentifier);
             // console.log("Action found: " + JSON.stringify(action));
+            // The app may open a window for it: a deliberate launch for the home workspaces.
+            WorkspaceHomes.markIntent();
             action.invoke()
         } 
         else {

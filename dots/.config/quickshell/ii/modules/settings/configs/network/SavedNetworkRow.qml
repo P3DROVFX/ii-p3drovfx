@@ -228,6 +228,10 @@ Rectangle {
                         RippleButtonWithIcon {
                             materialIcon: "delete"
                             mainText: Translation.tr("Forget")
+                            colBackground: Appearance.colors.colErrorContainer
+                            colBackgroundHover: Appearance.colors.colErrorContainerHover
+                            colRipple: Appearance.colors.colErrorContainerActive
+                            colText: Appearance.colors.colOnErrorContainer
                             onClicked: NetworkProfiles.forget(root.uuid)
                         }
 

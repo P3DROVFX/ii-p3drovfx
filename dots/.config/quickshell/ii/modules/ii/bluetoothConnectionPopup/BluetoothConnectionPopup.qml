@@ -2,6 +2,7 @@ import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.ii.dynamicIsland.core
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
@@ -11,11 +12,13 @@ import Quickshell.Hyprland
 Scope {
     id: root
 
+    readonly property bool ownedByIsland: PanelFamily.isIi && IslandPolicy.ownsBluetoothPopup
+
     // Listen for new connections
     Connections {
         target: BluetoothStatus
         function onDeviceConnected(device) {
-            if (Config.options.bar.tooltips.enablePopups && Config.options.bar.tooltips.enableBluetoothConnectionPopup) {
+            if (!root.ownedByIsland && Config.options.bar.tooltips.enablePopups && Config.options.bar.tooltips.enableBluetoothConnectionPopup) {
                 GlobalStates.bluetoothConnectionPopupDevice = device;
                 GlobalStates.bluetoothConnectionPopupOpen = true;
             }
@@ -54,7 +57,8 @@ Scope {
 
     LazyLoader {
         id: popupLoader
-        active: GlobalStates.bluetoothConnectionPopupOpen
+        active: !root.ownedByIsland
+            && GlobalStates.bluetoothConnectionPopupOpen
             && Config.options.bar.tooltips.enablePopups
             && Config.options.bar.tooltips.enableBluetoothConnectionPopup
 
@@ -95,29 +99,31 @@ Scope {
             readonly property int leftFrameThickness: (!BarPlacement.vertical || BarPlacement.bottom) ? frameThickness : 0
             readonly property int rightFrameThickness: (!BarPlacement.vertical || !BarPlacement.bottom) ? frameThickness : 0
             readonly property int barGaps: (BarInteraction.cornerStyle !== 0) ? Appearance.sizes.hyprlandGapsOut : 0
+            readonly property real liveBarHeight: GlobalStates.horizontalBarVisibleHeightFor(popupWindow.screen?.name ?? "")
+            readonly property real liveVerticalBarWidth: GlobalStates.verticalBarVisibleWidthFor(popupWindow.screen?.name ?? "")
 
             margins {
                 top: {
                     if (BarPlacement.vertical) {
                         return topFrameThickness;
                     }
-                    return BarPlacement.bottom ? 0 : Appearance.sizes.barHeight + topFrameThickness;
+                    return BarPlacement.bottom ? 0 : popupWindow.liveBarHeight + topFrameThickness;
                 }
                 bottom: {
                     if (BarPlacement.vertical) {
                         return bottomFrameThickness;
                     }
-                    return BarPlacement.bottom ? Appearance.sizes.barHeight + bottomFrameThickness : 0;
+                    return BarPlacement.bottom ? popupWindow.liveBarHeight + bottomFrameThickness : 0;
                 }
                 left: {
                     if (BarPlacement.vertical) {
-                        return (BarPlacement.bottom ? leftFrameThickness : Appearance.sizes.verticalBarWindowWidth + leftFrameThickness) + popupWindow.sidebarPush;
+                        return (BarPlacement.bottom ? leftFrameThickness : popupWindow.liveVerticalBarWidth + leftFrameThickness) + popupWindow.sidebarPush;
                     }
                     return leftFrameThickness + popupWindow.sidebarPush;
                 }
                 right: {
                     if (BarPlacement.vertical) {
-                        return (BarPlacement.bottom ? Appearance.sizes.verticalBarWindowWidth + rightFrameThickness : rightFrameThickness) + popupWindow.sidebarPush;
+                        return (BarPlacement.bottom ? popupWindow.liveVerticalBarWidth + rightFrameThickness : rightFrameThickness) + popupWindow.sidebarPush;
                     }
                     return barGaps + 4 + rightFrameThickness + popupWindow.sidebarPush;
                 }

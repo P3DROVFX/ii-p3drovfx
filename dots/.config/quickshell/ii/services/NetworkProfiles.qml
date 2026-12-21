@@ -23,6 +23,9 @@ Singleton {
     // Which profile the editor sub-page opens on. Empty means it is creating a
     // new one, since a sub-page URL cannot carry an argument.
     property string editUuid: ""
+    // A new profile opens with "This network is hidden" already on, for the Wi-Fi tab's
+    // Hidden network tile.
+    property bool editHidden: false
 
     readonly property var wifiProfiles: root.profiles.filter(entry => entry.type === "802-11-wireless")
     readonly property var wiredProfiles: root.profiles.filter(entry => entry.type === "802-3-ethernet")

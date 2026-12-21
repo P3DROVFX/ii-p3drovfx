@@ -480,9 +480,9 @@ Singleton {
         }
         case "shellHelper":
             return root.plain(
-                Translation.tr("%1 is a small helper program of this shell, compiled on this computer. The shell was updated, but the helper still runs its older version.").arg(d.name ?? ""),
-                Translation.tr("The feature it powers may misbehave until it is rebuilt."),
-                Translation.tr("Press Rebuild. It takes about a minute and needs nothing from you."));
+                Translation.tr("%1 is a small helper program of this shell. The shell was updated, but the helper still runs its older version.").arg(d.name ?? ""),
+                Translation.tr("The feature it powers may misbehave until it is updated."),
+                Translation.tr("Press Update. It downloads the matching version in a terminal, or compiles it there if it was built on this computer."));
         case "shellMemory":
             return root.plain(
                 [Translation.tr("The shell (bar, panels and these apps) is using %1 of memory.").arg(root.bytes(Number(d.rssMb ?? 0) * 1048576)),

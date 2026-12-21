@@ -23,6 +23,8 @@ end
 safe_require("hyprland.execs")
 safe_require("hyprland.general")
 safe_require("hyprland.rules")
+-- Before the keybinds: it wraps hl.dsp.exec_cmd, which they capture when they are built.
+safe_require("hyprland.homes")
 safe_require("hyprland.colors")
 safe_require("hyprland.keybinds")
 -- zscroll (lua:zscroll): before custom/ so general:layout can name it and custom binds win

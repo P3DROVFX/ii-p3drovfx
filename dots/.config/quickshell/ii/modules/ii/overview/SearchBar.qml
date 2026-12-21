@@ -417,23 +417,9 @@ RowLayout {
                 root.sendMessage();
                 return;
             }
-            if (root.activePanelMode) {
-                root.activate();
+            if (!root.activePanelMode && !root.clipboardMode && searchInput.text !== LauncherSearch.query)
                 return;
-            }
-            if (root.clipboardMode) {
-                root.activate();
-                return;
-            }
-            if (appResults.count > 0) {
-                // The delegate became a Loader when settings results joined the
-                // list, so the row that answers to `clicked` is one level down.
-                // Enter stopped opening anything and only the mouse worked.
-                const delegate = appResults.itemAtIndex(appResults.currentIndex);
-                const row = delegate?.item ?? delegate;
-                if (row && typeof row.clicked === "function")
-                    row.clicked();
-            }
+            root.activate();
         }
 
         Keys.onPressed: event => {
@@ -746,49 +732,4 @@ RowLayout {
             }
         }
     }
-
-    RippleButton {
-        id: categoryFilterChip
-        visible: false // moved inline to section caption row
-        Layout.alignment: Qt.AlignVCenter
-        implicitWidth: categoryFilterContent.implicitWidth + Appearance.sizes.elevationMargin * 2
-        implicitHeight: searchInput.implicitHeight
-        buttonRadius: Appearance.rounding.full
-        colBackground: Appearance.colors.colSecondaryContainer
-        colBackgroundHover: Appearance.colors.colSecondaryContainerHover
-        colRipple: Appearance.colors.colSecondaryContainerActive
-        onClicked: root.cycleCategoryFilter(1)
-
-        contentItem: RowLayout {
-            id: categoryFilterContent
-            anchors.centerIn: parent
-            spacing: Appearance.sizes.elevationMargin / 2
-
-            MaterialSymbol {
-                text: root.categoryFilterIcon
-                iconSize: Appearance.font.pixelSize.normal
-                color: Appearance.colors.colOnSecondaryContainer
-            }
-
-            StyledText {
-                text: root.categoryFilterLabel
-                color: Appearance.colors.colOnSecondaryContainer
-                font.pixelSize: Appearance.font.pixelSize.small
-                font.weight: Font.Medium
-            }
-
-            KeyHint {
-                visible: Config.options.search.appearance.showKeyHints
-                keys: ["Tab"]
-                surface: Appearance.colors.colSecondaryContainer
-                onSurface: Appearance.colors.colOnSecondaryContainer
-            }
-        }
-
-        StyledToolTip {
-            text: Translation.tr("Filter result category · Tab")
-        }
-    }
-
-
 }

@@ -12,10 +12,10 @@ import Quickshell.Widgets
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.ii.bar.shared
+import qs.modules.ii.bar.registry
 import qs.modules.ii.dynamicIsland.core
 import qs.modules.ii.dynamicIsland.dashboard
 import qs.modules.ii.dynamicIsland.bubble
-import qs.modules.ii.overview
 
 /**
  * The notch: one surface hanging from the top edge, driven by the engine.
@@ -33,6 +33,7 @@ import qs.modules.ii.overview
 Scope {
     id: root
 
+    readonly property alias panelWindow: win
     readonly property HyprlandMonitor hyprMonitor: Hyprland.monitorFor(win.screen)
 
     // ── What to show ─────────────────────────────────────────────────────────
@@ -136,7 +137,7 @@ Scope {
      * moment, and the resting face with its side widgets comes back after. An
      * agent asking for approval is not a side glance and takes the island.
      */
-    readonly property var sideActivities: ["media", "ai", "recording", "timer", "mode", "update", "earbuds", "weather", "batteryGlance",
+    readonly property var sideActivities: ["media", "ai", "recording", "timer", "mode", "update", "earbuds", "weather", "batteryGlance", "date",
         "reminderSoon", "privacy", "discordVoice", "phoneMirror", "phoneLink", "phoneCall", "sports", "phoneLive", "systemTray", "easyEffects"]
 
     /** The resting face's height: what the clock face is sized to, never the live height. */
@@ -283,6 +284,14 @@ Scope {
      * it off.
      */
     readonly property bool holdToReveal: IslandPolicy.holdToReveal && !root.clickToExpand
+        && !root.clickOpensDashboard
+        // A popup with buttons opens on the plain hover delay; see IslandRegistry.skipsHoldReveal.
+        && !IslandRegistry.skipsHoldReveal(root.pagedId)
+    /**
+     * The dashboard only opens on a left click; see IslandPolicy.clickToOpenDashboard.
+     * Click to expand already makes every expansion a click, so it takes precedence.
+     */
+    readonly property bool clickOpensDashboard: IslandPolicy.clickToOpenDashboard && !root.clickToExpand
     readonly property int holdRevealMs: IslandPolicy.holdToRevealMs
     /**
      * How much bigger the island gets by the end of the hold. A face that expands in
@@ -415,41 +424,12 @@ Scope {
     }
 
     Connections {
-        target: controller.sources.search
-        function onActiveChanged() {
+        target: controller.sources.core
+        function onActivityChanged(activityId, active) {
+            if (["search", "wallpaper", "session", "askpass"].indexOf(activityId) === -1)
+                return;
             root.forceCollapse();
-            if (!controller.sources.search.active && !root.explicitSurfaceActive && !hoverIntent.hovered)
-                root.expandSuppressed = false;
-        }
-    }
-
-    // The wallpaper browser is the same kind of request: the user asked for it by name,
-    // so it takes the surface from whatever was expanded rather than queueing behind it.
-    Connections {
-        target: controller.sources.wallpaper
-        function onActiveChanged() {
-            root.forceCollapse();
-            if (!controller.sources.wallpaper.active && !root.explicitSurfaceActive && !hoverIntent.hovered)
-                root.expandSuppressed = false;
-        }
-    }
-
-    Connections {
-        target: controller.sources.session
-        function onActiveChanged() {
-            root.forceCollapse();
-            if (!controller.sources.session.active && !root.explicitSurfaceActive && !hoverIntent.hovered)
-                root.expandSuppressed = false;
-        }
-    }
-
-    // A password prompt is a question the user did not ask for, so it takes the surface
-    // from whatever was expanded - and from the dashboard - and gives it back after.
-    Connections {
-        target: controller.sources.askpass
-        function onActiveChanged() {
-            root.forceCollapse();
-            if (!controller.sources.askpass.active && !root.explicitSurfaceActive && !hoverIntent.hovered)
+            if (!active && !root.explicitSurfaceActive && !hoverIntent.hovered)
                 root.expandSuppressed = false;
         }
     }
@@ -545,6 +525,9 @@ Scope {
         // The island's own pointer only: a bubble expands itself, never the island.
         hovered: containerHover.hovered && root.pointerOnBody
         blocked: root.explicitSurfaceActive || root.expandSuppressed || root.faceClosedUnderPointer
+            // Click to open the dashboard: a hover only expands a face that has an
+            // expanded card; over anything else it would have been the dashboard.
+            || (root.clickOpensDashboard && !root.hasExpanded)
             // A face made of buttons: the pointer is there to press one.
             || IslandRegistry.isInteractive(root.pagedId)
         // `velocity.length` is a *method* on the vector, not a number: assigning it
@@ -717,8 +700,10 @@ Scope {
         && (Config.options.overview.enable ?? true)
         // On the scrolling layouts the scrolloverview plugin stands behind the search.
         && !ScrollOverviewPlugin.hosting
-    // The plugin's overview stays up behind the island's search from open to close.
-    readonly property bool pluginOverviewWanted: root.searchActive && GlobalStates.islandOwnsSearch
+        && !GlobalStates.scrollingLayoutActive
+    // The island can still show the search face while the launcher is closing.
+    readonly property bool pluginOverviewWanted: GlobalStates.overviewOpen
+        && root.searchActive && GlobalStates.islandOwnsSearch
         && GlobalStates.scrollingLayoutActive
         && !GlobalStates.searchOnlyMode && !GlobalStates.panelOpenedDirectly
     onPluginOverviewWantedChanged: {
@@ -1261,7 +1246,7 @@ Scope {
         // island out — over a fullscreen window included, because presenting from
         // the island is exactly what a fullscreen recording looks like. Its own
         // `holdVisible` switch decides, and a text drag hovering the drop area.
-        if (controller.sources.teleprompter.holdsSurface)
+        if (controller.sources.teleprompter?.holdsSurface ?? false)
             return false;
         // A text drag heading for the island must find the island: no hover
         // signal fires mid-drag, so the panel's own drag flag reveals it.
@@ -1424,6 +1409,47 @@ Scope {
     /** One entry per slot, "" for a hole. The index fixes the side and the chain. */
     readonly property int bubbleSlotCount: IslandPolicy.bubbleActivities.length
     property var bubbleSlots: []
+    // Keep the logical slot number even when the opposite side has no bubble.
+    // ListModel updates preserve existing delegates and their animation clocks.
+    property ListModel bubbleDelegateModel: ListModel {}
+
+    function bubbleAtSlot(slotNumber) {
+        for (let i = 0; i < bubbleDelegateModel.count; ++i) {
+            if (bubbleDelegateModel.get(i).slotNumber === slotNumber)
+                return bubbleRepeater.itemAt(i);
+        }
+        return null;
+    }
+
+    function syncBubbleDelegates() {
+        for (let i = bubbleDelegateModel.count - 1; i >= 0; --i) {
+            const slotNumber = bubbleDelegateModel.get(i).slotNumber;
+            const bubble = bubbleRepeater.itemAt(i);
+            // An outer bubble still returning needs its inner anchor even after
+            // that anchor itself has reached zero.
+            let hasOuterBubble = false;
+            for (let j = i + 1; j < bubbleDelegateModel.count; ++j) {
+                const other = bubbleDelegateModel.get(j).slotNumber;
+                if (other > slotNumber && other % 2 === slotNumber % 2) {
+                    hasOuterBubble = true;
+                    break;
+                }
+            }
+            if (!(root.bubbleSlots[slotNumber] ?? "") && !hasOuterBubble
+                    && (!bubble || bubble.progress <= 0.001))
+                bubbleDelegateModel.remove(i);
+        }
+        for (let slotNumber = 0; slotNumber < root.bubbleSlots.length; ++slotNumber) {
+            if (!root.bubbleSlots[slotNumber])
+                continue;
+            let at = 0;
+            while (at < bubbleDelegateModel.count && bubbleDelegateModel.get(at).slotNumber < slotNumber)
+                ++at;
+            if (at === bubbleDelegateModel.count || bubbleDelegateModel.get(at).slotNumber !== slotNumber)
+                bubbleDelegateModel.insert(at, { slotNumber: slotNumber });
+        }
+    }
+    onBubbleSlotsChanged: Qt.callLater(root.syncBubbleDelegates)
     /**
      * Seated activities holding the island's centre for the moment (a turn announced, an
      * agent asking): their bubble goes in, but they keep their place in the chain.
@@ -1998,12 +2024,12 @@ Scope {
             Loader {
                 anchors.fill: parent
                 active: root.realGnome
-                sourceComponent: RealGnomeWindowPicker {
-                    screenName: root.targetScreen?.name ?? ""
-                    shown: GlobalStates.overviewOpen && root.realGnomeSearchOpen
+                Component.onCompleted: setSource(Quickshell.shellPath("modules/ii/overview/RealGnomeWindowPicker.qml"), {
+                    screenName: Qt.binding(() => root.targetScreen?.name ?? ""),
+                    shown: Qt.binding(() => GlobalStates.overviewOpen && root.realGnomeSearchOpen
                         && GlobalStates.activeSearchQuery === "" && !GlobalStates.searchPanelActive
-                        && !!root.realGnomeController && root.realGnomeController.progress > 0.9
-                }
+                        && !!root.realGnomeController && root.realGnomeController.progress > 0.9)
+                })
             }
 
             Loader {
@@ -2011,12 +2037,12 @@ Scope {
                 readonly property var reserved: HyprlandData.monitors.find(m => m.name === (root.targetScreen?.name ?? ""))?.reserved ?? [0, 0, 0, 0]
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: parent.height - reserved[3] - root.realGnomeIndicatorRoom / 2 - (item ? item.height / 2 : 0)
-                sourceComponent: RealGnomeWorkspaceIndicator {
-                    screenName: root.targetScreen?.name ?? ""
-                    shown: GlobalStates.overviewOpen && root.realGnomeSearchOpen
+                Component.onCompleted: setSource(Quickshell.shellPath("modules/ii/overview/RealGnomeWorkspaceIndicator.qml"), {
+                    screenName: Qt.binding(() => root.targetScreen?.name ?? ""),
+                    shown: Qt.binding(() => GlobalStates.overviewOpen && root.realGnomeSearchOpen
                         && GlobalStates.activeSearchQuery === "" && !GlobalStates.searchPanelActive
-                        && !!root.realGnomeController && root.realGnomeController.progress > 0.6
-                }
+                        && !!root.realGnomeController && root.realGnomeController.progress > 0.6)
+                })
             }
         }
 
@@ -2169,15 +2195,16 @@ Scope {
         // is the island's own, so the surfaces read as one body pulling apart.
         Repeater {
             id: bubbleRepeater
-            model: root.bubbleSlotCount
+            model: root.bubbleDelegateModel
             AuxiliaryBubble {
-                side: index % 2 === 0 ? "right" : "left"
+                required property int slotNumber
+                side: slotNumber % 2 === 0 ? "right" : "left"
                 // Faded, not hidden: a bubble keeps its place and its hover.
                 opacity: root.oledFade
                 // Index 2 and beyond chain out of the bubble two places back.
-                parentBubble: index < 2 ? null : bubbleRepeater.itemAt(index - 2)
-                activityId: root.bubbleSlots[index] ?? ""
-                away: root.bubbleAway.indexOf(root.bubbleSlots[index] ?? "") !== -1
+                parentBubble: slotNumber < 2 ? null : root.bubbleAtSlot(slotNumber - 2)
+                activityId: root.bubbleSlots[slotNumber] ?? ""
+                away: root.bubbleAway.indexOf(root.bubbleSlots[slotNumber] ?? "") !== -1
                 enabledState: root.bubbleEnabled
                 islandHidden: root.hidden || root.fullscreenOsdOnly
                 expanded: root.expanded
@@ -2217,10 +2244,14 @@ Scope {
                 cutAtEdge: root.sculptedFlare
                 onExpandRequested: activityId => root.requestBubbleExpand(activityId)
                 onCollapseRequested: activityId => root.requestBubbleCollapse(activityId)
-                onPointerChanged: over => root.noteBubblePointer(index, over)
-                onReachChanged: (right, left) => root.noteBubbleReach(index, right, left)
+                onPointerChanged: over => root.noteBubblePointer(slotNumber, over)
+                onReachChanged: (right, left) => root.noteBubbleReach(slotNumber, right, left)
                 onWeightChanged: (activityId, width) =>
                     root.noteBubbleWeight(activityId, width, progress < 0.1)
+                onProgressChanged: {
+                    if (progress <= 0.001 && activityId === "")
+                        Qt.callLater(root.syncBubbleDelegates);
+                }
             }
         }
 
@@ -2588,7 +2619,7 @@ Scope {
 
                 color: Config.options.bar.amoledBackground ? "#000000"
                     : Config.options.bar.expressiveColors
-                    ? barThemes.getTheme(Config.options.bar.expressiveColorTheme).barBackground
+                    ? BarWidgetRegistry.getTheme(Config.options.bar.expressiveColorTheme).barBackground
                     : Appearance.colors.colLayer0
 
                 layer.enabled: (Config.options.bar.floatingNotch.dropShadow ?? false) && !root.hidden
@@ -2718,6 +2749,20 @@ Scope {
                 }
             }
 
+            // Click to open the dashboard: a left click anywhere on the body that is not
+            // already an expanded card (that one has its own handler below) opens it. It
+            // stays until a click lands outside, like a dashboard asked for over IPC.
+            TapHandler {
+                acceptedButtons: Qt.LeftButton
+                enabled: root.clickOpensDashboard && !root.dashboardActive && !root.inBodyExpanded
+                    && !root.explicitSurfaceActive && !root.expandSuppressed && !root.faceClosedUnderPointer
+                    && !IslandRegistry.isInteractive(root.pagedId) && root.pointerOnBody
+                onTapped: {
+                    if (!notchContent.faceControlHovered)
+                        root.openDashboard();
+                }
+            }
+
             // A hovered card opens the dashboard on a click; its buttons take their own.
             // The handler sees their clicks as well (it only watches the press), so a
             // click on one is skipped here.
@@ -2726,17 +2771,29 @@ Scope {
                 enabled: !root.clickToExpand && root.inBodyExpanded && !root.dashboardActive
                     && IslandRegistry.bodyClickOpensDashboard(root.pagedId) && root.pointerOnBody
                 onTapped: {
-                    if (!notchContent.faceControlHovered)
-                        root.dashboardClicked = true;
+                    if (notchContent.faceControlHovered)
+                        return;
+                    root.dashboardClicked = true;
+                    // Click to open the dashboard: hold it past the pointer leaving.
+                    if (root.clickOpensDashboard)
+                        root.openDashboard();
                 }
             }
+
+            // Large faces (dashboard, search, wallpaper, session, window switcher) have
+            // internal padding and rounded content, so rectangular `clip: true` suffices
+            // without allocating two giant offscreen FBOs (contentShape + contentClip).
+            readonly property bool needsShapeMask: !root.hidden && !root.dashboardActive
+                && !root.searchActive && !root.wallpaperActive && !root.sessionActive
+                && !root.windowSwitcherActive && notchContent.dashboardReveal <= 0.001
+                && !(root.restingFace && !root.expanded && notchContent.morphBlur <= 0.001)
 
             // The body's silhouette, rendered only as the content's mask.
             Item {
                 id: contentShape
                 anchors.fill: contentClip
                 visible: false
-                layer.enabled: true
+                layer.enabled: container.needsShapeMask
 
                 // The silhouette itself, in every shell: one item that only changes its
                 // properties. Two children swapped by `visible` under this hidden layer
@@ -2770,14 +2827,11 @@ Scope {
                 clip: true
 
                 /**
-                 * Clipped to the body's *shape*, not its bounding box.
-                 *
-                 * `clip` is rectangular, so anything a face drew near its bottom edge
-                 * - a background, a row, a fading icon - showed in the triangles
-                 * outside the rounded corners, most visibly while the surface was
-                 * resizing and the content had not settled into it yet.
+                 * Clipped to the body's *shape*, not its bounding box, while compact/card
+                 * faces are active. Large padded faces (dashboard, search, etc.) drop the
+                 * offscreen MultiEffect mask so Qt does not retain giant FBOs in memory.
                  */
-                layer.enabled: true
+                layer.enabled: container.needsShapeMask
                 layer.effect: MultiEffect {
                     maskEnabled: true
                     maskSource: contentShape
@@ -2857,14 +2911,14 @@ Scope {
                 }
             ]
 
-            sourceComponent: OverviewWidget {
-                panelWindow: win
-                monitorIndex: Quickshell.screens.indexOf(win.screen)
-                gridRows: root.integratedOverview ? root.overviewRows : Config.options.overview.rows
-                gridColumns: root.integratedOverview ? root.overviewColumns : Config.options.overview.columns
-                fixedScale: root.integratedOverview ? root.overviewScale : 0
-                suppressEntrance: root.integratedOverview
-            }
+            Component.onCompleted: setSource(Quickshell.shellPath("modules/ii/overview/OverviewWidget.qml"), {
+                panelWindow: win,
+                monitorIndex: Qt.binding(() => Quickshell.screens.indexOf(win.screen)),
+                gridRows: Qt.binding(() => root.integratedOverview ? root.overviewRows : Config.options.overview.rows),
+                gridColumns: Qt.binding(() => root.integratedOverview ? root.overviewColumns : Config.options.overview.columns),
+                fixedScale: Qt.binding(() => root.integratedOverview ? root.overviewScale : 0),
+                suppressEntrance: Qt.binding(() => root.integratedOverview)
+            })
         }
 
         // Reveals the notch again after it slid away, and the only thing the window
@@ -2894,7 +2948,4 @@ Scope {
         }
     }
 
-    BarThemes {
-        id: barThemes
-    }
 }

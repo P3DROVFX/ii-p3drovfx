@@ -1,0 +1,2 @@
+module qs.modules.common.startup
+DeferredServices 1.0 DeferredServices.qml

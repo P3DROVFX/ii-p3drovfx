@@ -27,12 +27,30 @@ GridLayout {
 
     readonly property date now: DateTime.clock.date
 
+    // Freeze the Repeater model while a QDrag is in flight so a background
+    // update (e.g. phone sync) cannot destroy the active FileDragArea delegate
+    // inside QDrag's nested event loop.
+    property var _shownFiles: []
+    function _syncShownFiles() {
+        if (!GlobalStates.fileDragActive)
+            grid._shownFiles = grid.files;
+    }
+    onFilesChanged: grid._syncShownFiles()
+    Component.onCompleted: grid._syncShownFiles()
+    Connections {
+        target: GlobalStates
+        function onFileDragActiveChanged() {
+            if (!GlobalStates.fileDragActive)
+                grid._syncShownFiles();
+        }
+    }
+
     columns: grid.columnsWanted
     columnSpacing: 6
     rowSpacing: 6
 
     Repeater {
-        model: grid.files
+        model: grid._shownFiles
         delegate: Rectangle {
             id: card
             required property var modelData
@@ -70,7 +88,7 @@ GridLayout {
                 spacing: 0
                 StyledText {
                     Layout.fillWidth: true
-                    text: card.modelData.name ?? UtilityFiles.baseName(card.path)
+                    text: card.modelData.name ?? FileShelf.name(card.path)
                     color: ClockStyle.colOnSurface
                     font.pixelSize: ClockStyle.textSmall
                     font.weight: Font.DemiBold
@@ -78,8 +96,9 @@ GridLayout {
                 }
                 StyledText {
                     Layout.fillWidth: true
-                    visible: grid.showAge && (card.modelData.modified ?? 0) > 0
-                    text: UtilityFiles.age(card.modelData.modified ?? 0, grid.now.getTime(), s => Translation.tr(s))
+                    readonly property string fromPc: FileShelf.isPc(card.path) ? FileShelf.pcName(card.path) : ""
+                    visible: fromPc !== "" || (grid.showAge && (card.modelData.modified ?? 0) > 0)
+                    text: fromPc !== "" ? Translation.tr("On %1").arg(fromPc) : UtilityFiles.age(card.modelData.modified ?? 0, grid.now.getTime(), s => Translation.tr(s))
                     color: ClockStyle.colOnSurfaceVariant
                     font.pixelSize: Appearance.font.pixelSize.smallest
                     elide: Text.ElideRight
@@ -89,8 +108,8 @@ GridLayout {
             FileDragArea {
                 anchors.fill: parent
                 paths: [card.path]
-                dragIcon: UtilityFiles.isImage(card.path) ? "image-x-generic" : "text-x-generic"
-                onClicked: Quickshell.execDetached(["xdg-open", card.path])
+                dragIcon: FileShelf.isImage(card.path) ? "image-x-generic" : "text-x-generic"
+                onClicked: FileShelf.open(card.path)
                 onDragFinished: grid.dragged(card.path)
             }
 

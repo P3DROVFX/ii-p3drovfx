@@ -1,6 +1,7 @@
 import qs
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.ii.dynamicIsland.core
 import qs.services
 import QtQuick
 import QtQuick.Controls
@@ -11,32 +12,40 @@ import Quickshell.Hyprland
 Scope {
     id: notificationPopup
 
-    PanelWindow {
-        id: root
-        property bool active: (Notifications.popupList.length > 0) && !Notifications.effectiveSilent
-        property bool keepVisible: false
+    readonly property bool ownedByIsland: PanelFamily.isIi && IslandPolicy.ownsNotifications
+    readonly property bool active: !notificationPopup.ownedByIsland && (Notifications.popupList.length > 0) && !Notifications.effectiveSilent
+    property bool keepVisible: false
 
-        visible: keepVisible && !GlobalStates.screenLocked && !Notifications.effectiveSilent
+    Component.onCompleted: {
+        keepVisible = active;
+    }
 
-        Component.onCompleted: {
-            keepVisible = active;
+    onActiveChanged: {
+        if (active) {
+            hideTimer.stop();
+            keepVisible = true;
+        } else if (notificationPopup.ownedByIsland) {
+            hideTimer.stop();
+            keepVisible = false;
+        } else {
+            hideTimer.start();
         }
+    }
 
-        onActiveChanged: {
-            if (active) {
-                hideTimer.stop();
-                keepVisible = true;
-            } else {
-                hideTimer.start();
-            }
-        }
+    Timer {
+        id: hideTimer
+        interval: (Appearance?.animation?.elementMove?.duration ?? 500) + 50
+        running: false
+        onTriggered: notificationPopup.keepVisible = false
+    }
 
-        Timer {
-            id: hideTimer
-            interval: (Appearance?.animation?.elementMove?.duration ?? 500) + 50
-            running: false
-            onTriggered: root.keepVisible = false
-        }
+    LazyLoader {
+        id: windowLoader
+        active: !notificationPopup.ownedByIsland && notificationPopup.keepVisible && !GlobalStates.screenLocked && !Notifications.effectiveSilent
+
+        component: PanelWindow {
+            id: root
+            visible: true
 
         screen: Quickshell.screens.find(s => Config.options.notifications.monitor.enable ? s.name === Config.options.notifications.monitor.name : s.name === Hyprland.focusedMonitor?.name) ?? null
 
@@ -72,8 +81,8 @@ Scope {
             ? (Config.options.bar.bottom ? "right" : "left")
             : (Config.options.bar.bottom ? "bottom" : "top")
         readonly property real barThickness: root.barVertical
-            ? (Config.options.bar.sizes.width ?? Appearance.sizes.verticalBarWidth)
-            : (Config.options.bar.sizes.height ?? Appearance.sizes.barHeight)
+            ? GlobalStates.verticalBarVisibleWidthFor(root.screenName)
+            : GlobalStates.horizontalBarVisibleHeightFor(root.screenName)
         // Read the animated widths, not only the open flags: an opening sidebar clears the
         // card immediately and a closing one only releases it once it is actually gone.
         readonly property real leftSidebarInset: (GlobalStates.effectiveLeftMonitor === root.screenName && root.screenName !== "")
@@ -174,6 +183,7 @@ Scope {
                     }
                 }
             ]
+        }
         }
     }
 }

@@ -212,5 +212,214 @@ class HelperTests(unittest.TestCase):
         self.assertFalse(self.mod.has_control_chars("pässwörd!"))
 
 
+class QuickUnlockPinTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.runtime = root / "run"
+        self.runtime.mkdir(mode=0o700)
+        self.state_dir = root / "state"
+        self.state_dir.mkdir(mode=0o700)
+        self.env = dict(
+            os.environ,
+            XDG_RUNTIME_DIR=str(self.runtime),
+            II_PASSWORDS_STATE_DIR=str(self.state_dir),
+        )
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def call(self, *args, stdin=None):
+        result = subprocess.run([sys.executable, str(SCRIPT), *args],
+                                input=stdin, capture_output=True, text=True, env=self.env,
+                                timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout), result.stdout
+
+    def test_pin_lifecycle_and_hashed_storage(self):
+        out, _ = self.call("pin-status")
+        self.assertTrue(out["ok"])
+        self.assertFalse(out["configured"])
+
+        out, _ = self.call("pin-set", stdin="123\n")
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["code"], "invalid")
+
+        out, raw = self.call("pin-set", stdin="482910\n")
+        self.assertTrue(out["ok"], out)
+        self.assertTrue(out["configured"])
+        self.assertNotIn("482910", raw)
+
+        pin_file = self.state_dir / "pin.json"
+        self.assertEqual(stat.S_IMODE(pin_file.stat().st_mode), 0o600)
+        disk = pin_file.read_text()
+        self.assertNotIn("482910", disk)
+        self.assertIn("pbkdf2_hmac_sha256", disk)
+
+        detect, _ = self.call("detect")
+        self.assertTrue(detect["pinConfigured"])
+
+        ok_verify, _ = self.call("pin-verify", stdin="482910\n")
+        self.assertTrue(ok_verify["ok"], ok_verify)
+
+        out, _ = self.call("pin-clear")
+        self.assertTrue(out["ok"])
+        self.assertFalse(out["configured"])
+        self.assertFalse(pin_file.exists())
+
+    def test_pin_lockout_triggers_hard_lock_after_five_failures(self):
+        self.call("pin-set", stdin="998877\n")
+        for expected_left in (4, 3, 2, 1):
+            out, _ = self.call("pin-verify", stdin="000000\n")
+            self.assertFalse(out["ok"])
+            self.assertEqual(out["code"], "auth")
+            self.assertEqual(out["attemptsLeft"], expected_left)
+        out, _ = self.call("pin-verify", stdin="000000\n")
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["code"], "hard_lock")
+
+    def test_symlink_pin_file_is_refused(self):
+        target = Path(self.tmp.name) / "decoy.json"
+        target.write_text('{"salt":"aa","hash":"bb","iterations":600000}')
+        (self.state_dir / "pin.json").symlink_to(target)
+        out, _ = self.call("pin-status")
+        self.assertTrue(out["ok"])
+        self.assertFalse(out["configured"])
+
+
+FAKE_WL_COPY_PERSISTENT = textwrap.dedent(r'''
+    #!/usr/bin/env python3
+    import json, os, signal, sys, time
+    state_dir = os.environ["FAKE_STATE"]
+    log_path = os.path.join(state_dir, "wl_copy.log")
+    clip_path = os.path.join(state_dir, "current_clip")
+    argv = sys.argv[1:]
+    if "--clear" in argv:
+        with open(log_path, "a") as f:
+            f.write(json.dumps({"argv": argv, "data": None}) + "\n")
+        if os.environ.get("SIMULATE_PERSIST") != "1":
+            try:
+                os.remove(clip_path)
+            except FileNotFoundError:
+                pass
+        sys.exit(0)
+    data = sys.stdin.read()
+    with open(log_path, "a") as f:
+        f.write(json.dumps({"argv": argv, "data": data}) + "\n")
+    with open(clip_path, "w") as f:
+        f.write(data)
+    if "--foreground" in argv and os.environ.get("EXIT_EARLY") != "1":
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+        time.sleep(30)
+''').lstrip()
+
+FAKE_WL_PASTE = textwrap.dedent(r'''
+    #!/usr/bin/env python3
+    import os, sys
+    clip_path = os.path.join(os.environ["FAKE_STATE"], "current_clip")
+    if not os.path.exists(clip_path):
+        sys.stderr.write("Nothing is copied\n")
+        sys.exit(1)
+    sys.stdout.write(open(clip_path).read())
+''').lstrip()
+
+
+class ClipboardAutoClearTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.bin = root / "bin"
+        self.bin.mkdir()
+        self.state = root / "state"
+        self.state.mkdir()
+        self.runtime = root / "run"
+        self.runtime.mkdir(mode=0o700)
+        write_exec(self.bin / "bw", FAKE_BW)
+        write_exec(self.bin / "wl-copy", FAKE_WL_COPY_PERSISTENT)
+        write_exec(self.bin / "wl-paste", FAKE_WL_PASTE)
+        self.env = dict(
+            os.environ,
+            PATH=f"{self.bin}:/usr/bin:/bin",
+            FAKE_STATE=str(self.state),
+            XDG_RUNTIME_DIR=str(self.runtime),
+        )
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _call(self, *args, stdin=None, extra_env=None):
+        env = dict(self.env, **(extra_env or {}))
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), *args, "--provider", "bitwarden"],
+            input=stdin, capture_output=True, text=True, env=env, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def _read_log(self):
+        path = self.state / "wl_copy.log"
+        if not path.exists():
+            return []
+        return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+    def _wait_for_log_count(self, count, timeout=5.0):
+        deadline = __import__("time").monotonic() + timeout
+        while __import__("time").monotonic() < deadline:
+            entries = self._read_log()
+            if len(entries) >= count:
+                return entries
+            __import__("time").sleep(0.05)
+        return self._read_log()
+
+    def test_timer_overwrites_empty_and_clears_clipboard(self):
+        self._call("unlock", stdin="correct horse\n")
+        out = self._call("copy", "--id", "a1", "--field", "password", "--clear", "1")
+        self.assertTrue(out["ok"])
+        entries = self._wait_for_log_count(3, timeout=4.0)
+        self.assertGreaterEqual(len(entries), 3, entries)
+        self.assertEqual(entries[0]["data"], "hunter2")
+        self.assertEqual(entries[1]["data"], "")
+        self.assertIn("--sensitive", entries[1]["argv"])
+        self.assertIn("--clear", entries[2]["argv"])
+        self.assertFalse((self.state / "current_clip").exists())
+
+    def test_clears_even_when_persistence_daemon_holds_secret(self):
+        # Simulates wl-clip-persist: wl-copy exits early, --clear alone does not
+        # remove current_clip, so only the empty overwrite flushes the secret.
+        extra = {"EXIT_EARLY": "1", "SIMULATE_PERSIST": "1"}
+        self._call("unlock", stdin="correct horse\n", extra_env=extra)
+        out = self._call("copy", "--id", "a1", "--field", "password", "--clear", "1", extra_env=extra)
+        self.assertTrue(out["ok"])
+        entries = self._wait_for_log_count(3, timeout=4.0)
+        self.assertGreaterEqual(len(entries), 3, entries)
+        self.assertEqual((self.state / "current_clip").read_text(), "")
+
+    def test_does_not_clear_user_replacement_copy(self):
+        extra = {"EXIT_EARLY": "1"}
+        self._call("unlock", stdin="correct horse\n", extra_env=extra)
+        out = self._call("copy", "--id", "a1", "--field", "password", "--clear", "1", extra_env=extra)
+        self.assertTrue(out["ok"])
+        self._wait_for_log_count(1, timeout=2.0)
+        # User copies something else right away.
+        (self.state / "current_clip").write_text("user text")
+        __import__("time").sleep(1.4)
+        self.assertEqual((self.state / "current_clip").read_text(), "user text")
+        self.assertEqual(len(self._read_log()), 1)
+
+    def test_newer_copy_cancels_older_timer(self):
+        self._call("unlock", stdin="correct horse\n")
+        self._call("copy", "--id", "a1", "--field", "password", "--clear", "1")
+        self._wait_for_log_count(1, timeout=2.0)
+        # Second copy with a longer timer supersedes the 1s timer.
+        self._call("copy", "--id", "b2", "--field", "password", "--clear", "3")
+        self._wait_for_log_count(2, timeout=2.0)
+        __import__("time").sleep(1.4)
+        # After 1.4s the first timer expired, but the second secret must still be intact.
+        self.assertEqual((self.state / "current_clip").read_text(), "s3cret")
+        # Wait for the second timer (3s) to clear it.
+        entries = self._wait_for_log_count(4, timeout=4.0)
+        self.assertIn("--clear", entries[-1]["argv"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -82,7 +82,7 @@ Singleton {
             "subPages": ["widgets/CustomFontsConfig.qml"],
             "searchComponent": false,
             "searchSources": ["sections/InterfaceFontsOptionsSection.qml"],
-            "aliases": ["Base Icon Themes", "Decorative Options", "Shell family", "Panel family", "Tablet mode", "Waffle", "illogical-impulse", "Switch shell"]
+            "aliases": ["Base Icon Themes", "Decorative Options", "Shell family", "Panel family", "Tablet mode", "Waffle", "illogical-impulse", "Switch shell", "QR code", "QR style"]
         },
         {
             "id": "presets",
@@ -191,7 +191,8 @@ Singleton {
             "aliases": ["Overlays & OSD", "System Overlays", "Media overlay", "Game overlay", "Performance HUD", "FPS counter", "MangoHud", "RivaTuner",
                 "OSD", "On-screen display", "On-screen keyboard", "Notes app", "Clock app", "EasyEffects app", "Live draw",
                 "App Usage", "Usage stats", "Screen time", "Digital wellbeing", "Sampler",
-                "Modes & Routines", "Modes", "Routines", "Automation", "Focus mode"]
+                "Modes & Routines", "Modes", "Routines", "Automation", "Focus mode",
+                "System Health", "Health", "ii Vitals", "Vitals"]
         },
         {
             "id": "modes",
@@ -269,7 +270,7 @@ Singleton {
             "name": "Windows",
             "icon": "rule",
             "component": "modules/settings/configs/WindowsConfig.qml",
-            "subPages": ["widgets/WindowsBlurConfig.qml"],
+            "subPages": ["widgets/WindowsBlurConfig.qml", "widgets/WindowsMotionConfig.qml", "widgets/WindowsLiquidGlassConfig.qml", "widgets/WindowsSwitcherConfig.qml"],
             "aliases": ["Hyprland Rules", "Transparency", "Blur", "Advanced blur", "Gaps", "Borders", "Animations", "Alt+Tab", "Window switcher", "Task switcher"]
         },
         {
@@ -335,7 +336,7 @@ Singleton {
             "icon": "translate",
             "component": "modules/settings/configs/LanguageTimeConfig.qml",
             "subPages": ["widgets/TimeDateFormatsConfig.qml"],
-            "aliases": ["Core Services", "Language & Translation", "Time & Date", "World Clocks", "Alarms", "Translator", "Date format", "Clock format", "Custom format strings"]
+            "aliases": ["Core Services", "Language & Translation", "Translate with AI", "AI translation", "Interface language", "Time & Date", "World Clocks", "Alarms", "Translator", "Date format", "Clock format", "Custom format strings"]
         },
         {
             "id": "apis",
@@ -394,7 +395,7 @@ Singleton {
             "name": "Sound & Alerts",
             "icon": "volume_up",
             "component": "modules/settings/configs/SoundAlertsConfig.qml",
-            "subPages": ["widgets/SoundEventsConfig.qml", "widgets/CustomSoundsConfig.qml", "widgets/AlarmAudioConfig.qml", "widgets/AudioProtectionConfig.qml"],
+            "subPages": ["widgets/AppSoundRulesConfig.qml", "widgets/CustomSoundsConfig.qml", "widgets/AlarmAudioConfig.qml", "widgets/AudioProtectionConfig.qml"],
             "aliases": ["Core Services", "Audio Controls", "Earbang protection", "Interactive Alerts", "Battery sound", "Pomodoro sound"]
         },
         {
@@ -428,8 +429,8 @@ Singleton {
             "icon": "wifi",
             "component": "modules/settings/configs/NetworkConfig.qml",
             "subPages": [],
-            "searchSources": ["network/WifiTab.qml", "network/BluetoothTab.qml", "network/HotspotTab.qml",
-                "network/WiredTab.qml"],
+            "searchSources": ["sections/NetworkTogglesSection.qml", "network/WifiTab.qml", "network/BluetoothTab.qml",
+                "network/HotspotTab.qml", "network/WiredTab.qml"],
             "aliases": ["Wi-Fi", "WiFi", "Wireless", "Bluetooth", "Pairing", "Hotspot", "Tethering", "Access point", "Ethernet", "Wired", "802.1X", "Enterprise Wi-Fi", "Hidden network", "NetworkManager", "IP address", "DNS"]
         },
         {
@@ -437,9 +438,20 @@ Singleton {
             "name": "Devices & Phone",
             "icon": "smartphone",
             "component": "modules/settings/configs/DevicesPhoneConfig.qml",
+            "subPages": ["devices/IiToolsConfig.qml"],
+            "searchSources": ["sections/PhoneBluetoothImagesSection.qml", "devices/LocalSendSection.qml"],
+            "aliases": ["Core Services", "Bluetooth Device Images", "LocalSend", "Phone", "KDE Connect", "File Sharing", "Share files", "ii tools", "ii link", "Companion app", "Pair phone", "Remote control", "Live updates"]
+        },
+        {
+            "id": "iiTools",
+            "movedTo": "devicesPhone",
+            "hidden": true,
+            "searchable": false,
+            "name": "ii tools",
+            "icon": "phonelink",
+            "component": "modules/settings/configs/devices/IiToolsConfig.qml",
             "subPages": [],
-            "searchSources": ["sections/PhoneBluetoothImagesSection.qml"],
-            "aliases": ["Core Services", "Bluetooth Device Images", "LocalSend", "Phone", "KDE Connect", "File Sharing", "Share files"]
+            "aliases": ["Android", "Phone app", "Companion app", "Pair phone", "Remote control", "Live updates", "ii link"]
         },
         {
             "id": "privacy",

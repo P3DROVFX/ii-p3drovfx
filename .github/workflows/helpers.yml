@@ -1,0 +1,324 @@
+# Prebuilt native helpers (scripts/rust-helpers.sh, scripts/cpp-helpers.sh): one
+# GitHub pre-release per helper and source hash, so the updater and the shell
+# download exactly the build of the sources they have, and nobody needs a Rust
+# toolchain or a C++ compiler to install or update the shell.
+#
+# Tag <prefix>-<first 16 hex of the source hash>; assets <name>-<arch> and
+# SHA256SUMS. Tags and hashes are asked of the two scripts (`tag`, `hash`), and the
+# C++ helpers are built by cpp-helpers.sh itself, so the CI and a local check can
+# never disagree; a fork with other sources simply finds no release and builds
+# locally.
+#   - Rust: static musl through cargo-zigbuild, x86_64 and aarch64, any distro.
+#   - app_stats_net (links the system's libbpf) and the C++ helpers: built in an
+#     Arch Linux container, x86_64 only.
+#
+# A push builds the helpers whose release does not exist yet. A push when the last
+# full rebuild is a week old or more rebuilds every helper instead, and replaces
+# the assets of the releases that exist: the C++ hash cannot see Arch's library
+# updates, and a download linked against a soname that is gone stays broken until
+# it is rebuilt. No pushes, no rebuild. The record of the last full rebuild is the
+# releases themselves: each publish (re)uploads its SHA256SUMS, so the oldest
+# SHA256SUMS among the head's releases dates the last time all of them were built.
+#
+# Once a day, helper pre-releases older than 30 days whose tag is not that of the
+# main or dev head are deleted, and by a manual run given prune. Other releases
+# are never touched.
+name: Native helpers
+
+on:
+  push:
+    branches: [main, dev]
+    paths:
+      - "dots/.config/quickshell/ii/scripts/**/*_src/**"
+      - "dots/.config/quickshell/ii/**/*.cpp"
+      - "dots/.config/quickshell/ii/scripts/cpp-helpers.sh"
+      - "dots/.config/quickshell/ii/scripts/rust-helpers.sh"
+      - ".github/workflows/helpers.yml"
+  workflow_dispatch:
+    inputs:
+      prune:
+        description: Also delete old helper releases, as the daily run does
+        type: boolean
+        default: false
+  schedule:
+    - cron: "40 4 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: helpers-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  II: dots/.config/quickshell/ii
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  plan:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    outputs:
+      static: ${{ steps.plan.outputs.static }}
+      arch: ${{ steps.plan.outputs.arch }}
+      publish: ${{ steps.plan.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Decide what to build
+        id: plan
+        run: |
+          rust="$II/scripts/rust-helpers.sh" cpp="$II/scripts/cpp-helpers.sh"
+          # "<script> <name> <kind>": static Rust, or built in the Arch container.
+          helpers=()
+          while read -r name; do
+            kind=static
+            # Links the system's libbpf: see the libbpf-sys features in its Cargo.toml.
+            [[ "$name" == app_stats_net ]] && kind=arch
+            helpers+=("$rust $name $kind")
+          done < <(bash "$rust" prebuilt)
+          while read -r name; do helpers+=("$cpp $name arch"); done < <(bash "$cpp" list)
+
+          now="$(date +%s)" oldest="$(date +%s)"
+          declare -A exists=()
+          for h in "${helpers[@]}"; do
+            read -r script name kind <<<"$h"
+            tag="$(bash "$script" tag "$name")"
+            at="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets \
+              --jq '.assets[] | select(.name == "SHA256SUMS") | .createdAt' 2>/dev/null || true)"
+            [[ -n "$at" ]] || continue
+            exists[$tag]=1
+            t="$(date -d "$at" +%s)"
+            ((t < oldest)) && oldest=$t
+          done
+          full=false
+          if ((now - oldest >= 7 * 86400)); then
+            full=true
+            echo "The last full rebuild is $(((now - oldest) / 86400)) days old: rebuilding every helper."
+          fi
+
+          : >static.jsonl
+          : >arch.jsonl
+          : >publish.jsonl
+          for h in "${helpers[@]}"; do
+            read -r script name kind <<<"$h"
+            tag="$(bash "$script" tag "$name")"
+            hash="$(bash "$script" hash "$name")"
+            if [[ -n "${exists[$tag]:-}" && "$full" != true ]]; then
+              echo "$tag exists: these sources are built already."
+              continue
+            fi
+            if [[ "$kind" == static ]]; then
+              arches="x86_64 aarch64"
+              for arch in $arches; do
+                jq -nc --arg name "$name" --arg tag "$tag" --arg arch "$arch" \
+                  '{name: $name, tag: $tag, arch: $arch, target: "\($arch)-unknown-linux-musl"}' >>static.jsonl
+              done
+            else
+              arches="x86_64"
+              jq -nc --arg name "$name" --arg tag "$tag" --arg lang "${script##*/}" \
+                '{name: $name, tag: $tag, arch: "x86_64", script: $lang}' >>arch.jsonl
+            fi
+            jq -nc --arg name "$name" --arg tag "$tag" --arg hash "$hash" --arg arches "$arches" \
+              --arg script "${script##*/}" --argjson exists "$([[ -n "${exists[$tag]:-}" ]] && echo true || echo false)" \
+              '{name: $name, tag: $tag, hash: $hash, arches: $arches, script: $script, exists: $exists}' >>publish.jsonl
+          done
+          for list in static arch publish; do
+            echo "$list=$(jq -cs . "$list.jsonl")" >>"$GITHUB_OUTPUT"
+          done
+          echo "To build: $(jq -r .tag publish.jsonl | tr '\n' ' ')"
+
+  # Zig as the C compiler and linker for both musl targets (ring has C in it).
+  build-static:
+    needs: plan
+    if: needs.plan.outputs.static != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.static) }}
+    env:
+      NAME: ${{ matrix.name }}
+      ARCH: ${{ matrix.arch }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add "$TARGET"
+          pip install --user cargo-zigbuild
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Build
+        run: |
+          src="$(bash "$II/scripts/rust-helpers.sh" dir "$NAME")/${NAME}_src"
+          mkdir -p out
+          (cd "$src" && cargo zigbuild --release --target "$TARGET")
+          cp "$src/target/$TARGET/release/$NAME" "out/$NAME-$ARCH"
+          file "out/$NAME-$ARCH"
+
+      - name: Static?
+        run: |
+          # A program interpreter would tie the download to one distribution's loader.
+          if readelf -l "out/$NAME-$ARCH" | grep -q 'program interpreter'; then
+            echo "::error::$NAME-$ARCH is dynamically linked"
+            exit 1
+          fi
+
+      - name: Smoke test (ii_link, x86_64)
+        if: matrix.name == 'ii_link' && matrix.arch == 'x86_64'
+        run: |
+          state="$(mktemp -d)"
+          # Starts, binds, announces itself, and exits when stdin closes.
+          out="$(timeout 10 "out/$NAME-$ARCH" --state-dir "$state" --port 47999 --name ci < /dev/null || true)"
+          echo "$out" | grep -q '"ev":"ready"'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.tag }}-${{ matrix.arch }}
+          path: out/${{ matrix.name }}-${{ matrix.arch }}
+          if-no-files-found: error
+          retention-days: 3
+
+  # Dynamically linked, so built against the libraries an Arch user has today.
+  build-arch:
+    needs: plan
+    if: needs.plan.outputs.arch != '[]'
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.arch) }}
+    env:
+      NAME: ${{ matrix.name }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - name: Packages
+        run: |
+          # Every library a helper links, headers included (Arch ships them in the package).
+          pacman -Syu --noconfirm --needed git glib2 libxkbcommon qt6-base rust clang libbpf
+
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: |
+          mkdir -p out
+          if [[ "${{ matrix.script }}" == cpp-helpers.sh ]]; then
+            # The script's own recipe, so the binary is what a local build would be.
+            bash "$II/scripts/cpp-helpers.sh" --out-dir "$PWD/stage" build "$NAME"
+            cp "stage/$(bash "$II/scripts/cpp-helpers.sh" path "$NAME")" "out/$NAME-$ARCH"
+          else
+            src="$(bash "$II/scripts/rust-helpers.sh" dir "$NAME")/${NAME}_src"
+            (cd "$src" && cargo build --release)
+            cp "$src/target/release/$NAME" "out/$NAME-$ARCH"
+          fi
+
+      - name: Loads?
+        run: |
+          # The probe native_or_python.sh makes: the loader resolves everything, main never runs.
+          out="$(LD_TRACE_LOADED_OBJECTS=1 "out/$NAME-$ARCH" </dev/null 2>&1)"
+          echo "$out"
+          if grep -q 'not found' <<<"$out"; then
+            echo "::error::$NAME-$ARCH does not load"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.tag }}-${{ matrix.arch }}
+          path: out/${{ matrix.name }}-${{ matrix.arch }}
+          if-no-files-found: error
+          retention-days: 3
+
+  # One per helper, once every build job is done: a release goes up with all its
+  # arches or not at all, since a download 404s on a missing one.
+  publish:
+    needs: [plan, build-static, build-arch]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.publish != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.publish) }}
+    env:
+      NAME: ${{ matrix.name }}
+      TAG: ${{ matrix.tag }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bin-${{ matrix.tag }}-*
+          path: out
+          merge-multiple: true
+
+      - name: Publish
+        run: |
+          cd out 2>/dev/null || { echo "::error::nothing built for $TAG"; exit 1; }
+          files=()
+          for arch in ${{ matrix.arches }}; do
+            [[ -f "$NAME-$arch" ]] || {
+              echo "::error::$NAME-$arch did not build: $TAG not published"
+              exit 1
+            }
+            files+=("$NAME-$arch")
+          done
+          sha256sum "${files[@]}" > SHA256SUMS
+          cat SHA256SUMS
+          if [[ "${{ matrix.exists }}" == true ]]; then
+            # A full rebuild: the same sources, against today's toolchain and libraries.
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "${files[@]}" SHA256SUMS
+          elif ! gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "$NAME $TAG" \
+            --notes "Prebuilt $NAME for the sources with hash ${{ matrix.hash }} (commit $GITHUB_SHA). Downloaded by scripts/${{ matrix.script }}; not a shell release." \
+            --prerelease --latest=false \
+            "${files[@]}" SHA256SUMS; then
+            # main and dev with the same sources race to publish the same tag.
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null || exit 1
+            echo "$TAG was published meanwhile."
+          fi
+
+  prune:
+    if: github.event_name == 'schedule' || inputs.prune
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: main
+      - uses: actions/checkout@v4
+        with:
+          ref: dev
+          path: dev
+
+      - name: Delete old helper releases
+        run: |
+          keep=()
+          for tree in main dev; do
+            rust="$tree/$II/scripts/rust-helpers.sh" cpp="$tree/$II/scripts/cpp-helpers.sh"
+            # A head from before prebuilt helpers prints its usage here and builds
+            # everything locally, so it has no release to keep.
+            names="$(bash "$rust" prebuilt 2>/dev/null)" || {
+              echo "$tree predates prebuilt helpers: nothing to keep for it."
+              continue
+            }
+            while read -r name; do keep+=("$(bash "$rust" tag "$name")"); done <<<"$names"
+            while read -r name; do keep+=("$(bash "$cpp" tag "$name")"); done < <(bash "$cpp" list)
+          done
+          # A helper release is a pre-release tagged <prefix>-<16 hex> with a prefix
+          # one of the heads uses; anything else is not ours to delete.
+          prefixes="$(printf '%s\n' "${keep[@]%-*}" | sort -u)"
+          cutoff="$(date -d '30 days ago' +%s)"
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName,createdAt,isPrerelease \
+            --jq '.[] | select(.isPrerelease) | "\(.tagName) \(.createdAt)"' |
+            while read -r tag at; do
+              [[ "$tag" =~ ^(.+)-[0-9a-f]{16}$ ]] || continue
+              grep -qxF "${BASH_REMATCH[1]}" <<<"$prefixes" || continue
+              printf '%s\n' "${keep[@]}" | grep -qxF "$tag" && continue
+              (($(date -d "$at" +%s) < cutoff)) || continue
+              echo "Deleting $tag ($at)"
+              gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+            done

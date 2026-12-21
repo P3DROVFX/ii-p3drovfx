@@ -33,7 +33,11 @@ StyledFlickable {
         { "displayName": Translation.tr("Analog"), "value": "analog", "icon": "schedule",
           "blurb": Translation.tr("Two hands on an outlined shape that changes every hour.") },
         { "displayName": Translation.tr("Info"), "value": "info", "icon": "notifications",
-          "blurb": Translation.tr("Battery, next alarm, weather and the apps waiting for you.") }
+          "blurb": Translation.tr("Battery, next alarm, weather and the apps waiting for you.") },
+        { "displayName": Translation.tr("Almanac"), "value": "almanac", "icon": "calendar_month",
+          "blurb": Translation.tr("Monthly calendar, notification count, now playing and device status.") },
+        { "displayName": Translation.tr("Petal"), "value": "petal", "icon": "local_florist",
+          "blurb": Translation.tr("Hours above minutes, with the date inside a flower.") }
     ]
     readonly property var current: root.styles.find(s => s.value === root.style) ?? root.styles[0]
 

@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Layouts
 import Quickshell
 import qs
 import qs.services
@@ -28,7 +29,7 @@ ExpressiveCardWidget {
     readonly property bool wide: root.footprint === "2x1"
     readonly property bool tall: root.footprint === "1x2"
     // Empty, every footprint is the header over one big drop target.
-    readonly property bool sideBySide: root.wide && root.count > 0
+    readonly property bool sideBySide: root.wide && root.entryCount > 0
 
     designWidth: root.wide ? 492 : 240
     designHeight: root.tall ? 492 : 240
@@ -38,13 +39,28 @@ ExpressiveCardWidget {
 
     readonly property var items: FileShelf.items
     readonly property int count: FileShelf.count
-    // Newest first, the way the files are shown.
-    readonly property var newestFirst: root.items.slice().reverse()
+    // What the list shows, newest first: the phone's recents (they stay on the phone until
+    // dragged), then the files left on the shelf. The deck above is only the shelf's own.
+    readonly property var newestFirst: FileShelf.entries
+    readonly property int entryCount: FileShelf.entryCount
+
+    // The phone's recents are watched only while a real card is showing.
+    property bool _watching: false
+    Component.onCompleted: {
+        if (!root.isPreview) {
+            root._watching = true;
+            FileShelf.watchPhone(true);
+        }
+    }
+    Component.onDestruction: {
+        if (root._watching)
+            FileShelf.watchPhone(false);
+    }
     property bool dragOver: false
 
     function open(path) {
         if (root.actionsEnabled)
-            Quickshell.execDetached(["xdg-open", path]);
+            FileShelf.open(path);
     }
 
     DropArea {
@@ -60,7 +76,7 @@ ExpressiveCardWidget {
         }
     }
 
-    // ── Header: glyph, name, count, clear ──
+    // ── Header: glyph, name, count, phone toggle, clear ──
     Item {
         id: header
         x: root.sideBySide ? deckBlock.x + deckBlock.width + 12 : root.padding
@@ -72,69 +88,107 @@ ExpressiveCardWidget {
             animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
         }
 
-        MaterialShape {
-            id: glyphShape
-            anchors.verticalCenter: parent.verticalCenter
-            width: 36
-            height: 36
-            shape: MaterialShape.Shape.Cookie7Sided
-            color: WidgetColorScheme.pillFillColor
-        }
-        MaterialSymbol {
-            anchors.centerIn: glyphShape
-            text: "shelves"
-            iconSize: 20
-            fill: 1
-            color: WidgetColorScheme.textColorOnPillFill
-        }
+        RowLayout {
+            anchors.fill: parent
+            spacing: 6
 
-        StyledText {
-            id: titleText
-            anchors.left: glyphShape.right
-            anchors.leftMargin: 8
-            anchors.verticalCenter: parent.verticalCenter
-            text: Translation.tr("Shelf")
-            color: WidgetColorScheme.textColorOnBg
-            font.family: Appearance.font.family.main
-            font.pixelSize: Appearance.font.pixelSize.larger
-            font.variableAxes: ({ "wght": 700, "wdth": 100, "ROND": 100 })
-        }
+            Item {
+                Layout.preferredWidth: 36
+                Layout.preferredHeight: 36
+                Layout.alignment: Qt.AlignVCenter
 
-        Rectangle {
-            visible: root.count > 0
-            anchors.left: titleText.right
-            anchors.leftMargin: 6
-            anchors.verticalCenter: parent.verticalCenter
-            width: Math.max(height, countText.implicitWidth + 14)
-            height: 22
-            radius: root.pill(height)
-            color: WidgetColorScheme.accentColor
+                MaterialShape {
+                    id: glyphShape
+                    anchors.fill: parent
+                    shape: MaterialShape.Shape.Cookie7Sided
+                    color: WidgetColorScheme.pillFillColor
+                }
+                MaterialSymbol {
+                    anchors.centerIn: glyphShape
+                    text: "shelves"
+                    iconSize: 20
+                    fill: 1
+                    color: WidgetColorScheme.textColorOnPillFill
+                }
+            }
 
             StyledText {
-                id: countText
-                anchors.centerIn: parent
-                text: String(root.count)
-                color: WidgetColorScheme.onAccentColor
+                id: titleText
+                Layout.leftMargin: 2
+                Layout.fillWidth: true
+                Layout.maximumWidth: implicitWidth
+                Layout.alignment: Qt.AlignVCenter
+                elide: Text.ElideRight
+                text: Translation.tr("Shelf")
+                color: WidgetColorScheme.textColorOnBg
                 font.family: Appearance.font.family.main
-                font.pixelSize: Appearance.font.pixelSize.smaller
-                font.variableAxes: ({ "wght": 750, "wdth": 100, "ROND": 100 })
+                font.pixelSize: Appearance.font.pixelSize.larger
+                font.variableAxes: ({ "wght": 700, "wdth": 100, "ROND": 100 })
             }
-        }
 
-        WidgetButton {
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            visible: root.count > 0
-            width: 36
-            height: 36
-            symbol: "clear_all"
-            symbolSize: 20
-            colFill: WidgetColorScheme.pillBgColor
-            colContent: WidgetColorScheme.textColorOnBg
-            onClicked: if (root.actionsEnabled) FileShelf.clear()
+            Rectangle {
+                id: countBadge
+                visible: root.count > 0
+                Layout.preferredWidth: Math.max(height, countText.implicitWidth + 14)
+                Layout.preferredHeight: 22
+                Layout.alignment: Qt.AlignVCenter
+                radius: root.pill(height)
+                color: WidgetColorScheme.accentColor
 
-            StyledToolTip {
-                text: Translation.tr("Clear shelf")
+                StyledText {
+                    id: countText
+                    anchors.centerIn: parent
+                    text: String(root.count)
+                    color: WidgetColorScheme.onAccentColor
+                    font.family: Appearance.font.family.main
+                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    font.variableAxes: ({ "wght": 750, "wdth": 100, "ROND": 100 })
+                }
+            }
+
+            Item {
+                Layout.fillWidth: true
+            }
+
+            WidgetButton {
+                id: phoneToggleBtn
+                visible: FileShelf.phoneAvailable
+                Layout.preferredWidth: 36
+                Layout.preferredHeight: 36
+                Layout.alignment: Qt.AlignVCenter
+                symbol: FileShelf.phoneEnabled ? "smartphone" : "mobile_off"
+                symbolFilled: FileShelf.phoneEnabled
+                symbolSize: 18
+                restRadius: FileShelf.phoneEnabled ? Appearance.rounding.small : width / 2
+                colFill: FileShelf.phoneEnabled ? WidgetColorScheme.accentColor : WidgetColorScheme.pillBgColor
+                colContent: FileShelf.phoneEnabled ? WidgetColorScheme.onAccentColor : WidgetColorScheme.subtextColorOnBg
+                onClicked: if (root.actionsEnabled) FileShelf.togglePhoneEnabled()
+
+                Behavior on restRadius {
+                    animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+                }
+
+                StyledToolTip {
+                    text: FileShelf.phoneEnabled
+                        ? Translation.tr("Phone media: on (click to hide)")
+                        : Translation.tr("Phone media: off (click to show)")
+                }
+            }
+
+            WidgetButton {
+                visible: root.count > 0
+                Layout.preferredWidth: 36
+                Layout.preferredHeight: 36
+                Layout.alignment: Qt.AlignVCenter
+                symbol: "clear_all"
+                symbolSize: 20
+                colFill: WidgetColorScheme.pillBgColor
+                colContent: WidgetColorScheme.textColorOnBg
+                onClicked: if (root.actionsEnabled) FileShelf.clear()
+
+                StyledToolTip {
+                    text: Translation.tr("Clear shelf")
+                }
             }
         }
     }
@@ -146,7 +200,7 @@ ExpressiveCardWidget {
         y: root.sideBySide ? root.padding : header.y + header.height + 8
         width: root.sideBySide ? 200 : root.designWidth - root.padding * 2
         height: root.sideBySide ? root.designHeight - root.padding * 2
-            : root.tall && root.count > 0 ? 190 : root.designHeight - deckBlock.y - root.padding
+            : root.tall && root.entryCount > 0 ? 190 : root.designHeight - deckBlock.y - root.padding
         radius: Appearance.rounding.large
         color: allDrag.containsMouse && root.count > 0
             ? ColorUtils.mix(WidgetColorScheme.textColorOnBg, WidgetColorScheme.pillBgColor, 0.06)
@@ -283,7 +337,7 @@ ExpressiveCardWidget {
             anchors.right: parent.right
             anchors.rightMargin: 40
             anchors.verticalCenter: parent.verticalCenter
-            text: UtilityFiles.baseName(cell.path)
+            text: FileShelf.name(cell.path)
             elide: Text.ElideMiddle
             color: WidgetColorScheme.textColorOnBg
             font.pixelSize: Appearance.font.pixelSize.small
@@ -295,7 +349,7 @@ ExpressiveCardWidget {
             anchors.fill: parent
             enabled: root.actionsEnabled
             paths: [cell.path]
-            dragIcon: UtilityFiles.isImage(cell.path) ? "image-x-generic" : "text-x-generic"
+            dragIcon: FileShelf.isImage(cell.path) ? "image-x-generic" : "text-x-generic"
             onClicked: root.open(cell.path)
             onDragFinished: FileShelf.dragged([cell.path])
         }
@@ -319,7 +373,7 @@ ExpressiveCardWidget {
         }
 
         StyledToolTip {
-            text: UtilityFiles.baseName(cell.path)
+            text: FileShelf.name(cell.path)
             extraVisibleCondition: !cell.showName && cellDrag.containsMouse
         }
     }
@@ -327,7 +381,7 @@ ExpressiveCardWidget {
     // ── 2x1: the files in a grid beside the deck; 1x2: listed under it ──
     Flickable {
         id: listFlick
-        visible: (root.wide || root.tall) && root.count > 0
+        visible: (root.wide || root.tall) && root.entryCount > 0
         x: root.sideBySide ? deckBlock.x + deckBlock.width + 12 : root.padding
         y: root.sideBySide ? header.y + header.height + 8 : deckBlock.y + deckBlock.height + 10
         width: root.designWidth - listFlick.x - root.padding
@@ -338,6 +392,11 @@ ExpressiveCardWidget {
         boundsBehavior: Flickable.StopAtBounds
         interactive: contentHeight > height
         opacity: root.dragOver ? 0 : 1
+
+        TouchpadScrollHandler {
+            flickable: listFlick
+        }
+
         Behavior on opacity {
             animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
         }

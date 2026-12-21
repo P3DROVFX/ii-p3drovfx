@@ -7,8 +7,6 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.widgets
-import qs.modules.common.panels.lock
-import qs.modules.ii.lock
 import "LockLook.js" as LockLook
 
 /**
@@ -62,28 +60,6 @@ ClippingRectangle {
         vignette: root.lookOverride ? root.lookOverride.vignette : LockLook.valueOf(root.lock, "vignette")
     }
 
-    readonly property var sampleNotifications: {
-        const now = Date.now();
-        const make = (index, appName, summary, body) => ({
-            "notificationId": -1 - index,
-            "appName": appName,
-            "appIcon": "",
-            "image": "",
-            "summary": summary,
-            "body": body,
-            "time": now - index * 7 * 60000,
-            "urgency": "normal",
-            "isTransient": false
-        });
-        return [
-            make(0, Translation.tr("Messages"), Translation.tr("Ana"), Translation.tr("Are we still on for tonight?")),
-            make(1, Translation.tr("Calendar"), Translation.tr("Team sync in 15 minutes"), Translation.tr("Video call")),
-            make(2, Translation.tr("Mail"), Translation.tr("Your order has shipped"), Translation.tr("Arrives on Thursday")),
-            make(3, Translation.tr("Messages"), Translation.tr("Leo"), Translation.tr("Sent a photo")),
-            make(4, Translation.tr("System"), Translation.tr("Updates available"), Translation.tr("12 packages can be upgraded"))
-        ];
-    }
-
     // Built at the monitor's size and scaled down as one piece, so the widgets and the
     // surface keep the lock's own geometry. The surface and some widgets carry Qt5Compat
     // effects, whose hidden sources must not outlive the Settings window (see
@@ -102,23 +78,8 @@ ClippingRectangle {
             animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
         }
 
-        sourceComponent: Item {
-            LockWidgetLayer {
-                anchors.fill: parent
-                monitorName: root.monitor?.name ?? ""
-            }
-
-            LockSurface {
-                anchors.fill: parent
-                interactive: false
-                sampleNotifications: root.sampleNotifications
-                context: LockPreviewContext {
-                    id: previewContext
-                }
-                // A few typed characters, so the field shows the characters' look.
-                Component.onCompleted: previewContext.currentText = "preview"
-            }
-        }
+        source: Qt.resolvedUrl("LockLiveSurface.qml")
+        onLoaded: item.monitorName = Qt.binding(() => root.monitor?.name ?? "")
     }
 
     // ── Where the notifications go ──────────────────────────────────────

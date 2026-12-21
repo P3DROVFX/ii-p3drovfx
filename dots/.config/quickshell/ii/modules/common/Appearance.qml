@@ -25,8 +25,10 @@ Singleton {
         return Math.round(18 * rv / 24.0);
     }
 
+    readonly property bool _isSettingsApp: Quickshell.env("II_SETTINGS_APP") === "1"
+
     onWindowRoundingChanged: {
-        if (Config.ready) {
+        if (Config.ready && !root._isSettingsApp) {
             Quickshell.execDetached(["hyprctl", "eval", "hl.config({ decoration = { rounding = " + windowRounding + " } })"]);
         }
     }
@@ -272,20 +274,52 @@ Singleton {
         return colors.colPrimary;
     }
 
+    function _hexRgb(colorValue): string {
+        let colorStr = colorValue ? colorValue.toString() : "";
+        if (!colorStr.startsWith("#"))
+            return "";
+        let hex = colorStr.substring(1);
+        return hex.length === 8 ? hex.substring(2) : hex;
+    }
+
     function pushBorderColor(): void {
-        let colorStr = root.activeBorderColor.toString();
-        let rgb = "";
-        if (colorStr.startsWith("#")) {
-            let hex = colorStr.substring(1);
-            rgb = hex.length === 8 ? hex.substring(2) : hex;
+        let activeRgb = root._hexRgb(root.activeBorderColor);
+        let inactiveRgb = root._hexRgb(colors.colOutlineVariant);
+        let bgRgb = root._hexRgb(m3colors.m3surface);
+        let pinnedRgb = root._hexRgb(colors.colPrimary);
+
+        let generalParts = [];
+        let configParts = [];
+        if (activeRgb !== "") {
+            let hyprActive = "rgba(" + activeRgb + "AA)";
+            generalParts.push("['col.active_border'] = '" + hyprActive + "'");
+            configParts.push("group = { ['col.border_active'] = '" + hyprActive + "', groupbar = { ['col.active'] = '" + hyprActive + "' } }");
         }
-        if (rgb === "")
+        if (inactiveRgb !== "") {
+            generalParts.push("['col.inactive_border'] = 'rgba(" + inactiveRgb + "55)'");
+        }
+        if (generalParts.length > 0) {
+            configParts.unshift("general = { " + generalParts.join(", ") + " }");
+        }
+        if (bgRgb !== "") {
+            configParts.push("misc = { background_color = 'rgba(" + bgRgb + "FF)' }");
+        }
+
+        let script = "";
+        if (configParts.length > 0) {
+            script += "hl.config({ " + configParts.join(", ") + " }) ";
+        }
+        if (pinnedRgb !== "") {
+            script += "hl.window_rule({ name = 'ii:colors:pinned-border', match = { pin = true }, border_color = 'rgba(" + pinnedRgb + "AA) rgba(" + pinnedRgb + "77)' })";
+        }
+        if (script === "" || root._isSettingsApp)
             return;
-        let hyprColor = "rgba(" + rgb + "AA)";
-        Quickshell.execDetached(["hyprctl", "eval", "hl.config({ general = { ['col.active_border'] = '" + hyprColor + "' }, group = { ['col.border_active'] = '" + hyprColor + "', groupbar = { ['col.active'] = '" + hyprColor + "' } } })"]);
+        Quickshell.execDetached(["hyprctl", "eval", script]);
     }
 
     function pushBorderSize(): void {
+        if (root._isSettingsApp)
+            return;
         Quickshell.execDetached(["hyprctl", "eval", "hl.config({ general = { border_size = " + (root.borderless ? "0" : root.borderWidth) + " } })"]);
     }
 
@@ -300,7 +334,8 @@ Singleton {
         }
     }
 
-    onActiveBorderColorChanged: {
+    readonly property string hyprlandColorsKey: `${root.activeBorderColor}|${colors.colOutlineVariant}|${m3colors.m3surface}|${colors.colPrimary}`
+    onHyprlandColorsKeyChanged: {
         if (Config.ready) {
             hyprctlBorderTimer.restart();
         }
@@ -320,8 +355,21 @@ Singleton {
         }
     }
     property int blurSize: Config.options.appearance.blurSize ?? 8
-    readonly property string blurConfigScript: HyprlandBlur.buildScript(root.blurSize, Config.options.appearance.blur)
+    readonly property string _liquidGlassClassesKey: (Config.options.appearance.liquidGlass?.windowClasses ?? []).join(",")
+    readonly property string blurConfigScript: {
+        void root._liquidGlassClassesKey;
+        return HyprlandBlur.buildScript(root.blurSize, Config.options.appearance.blur, Config.options.appearance.liquidGlass);
+    }
     onBlurConfigScriptChanged: root.scheduleBlurUpdate()
+    property bool _liquidGlassAutoloaded: false
+    Process {
+        id: liquidGlassAutoloadProcess
+        command: ["bash", FileUtils.trimFileProtocol(`${Directories.scriptPath}/hyprglass/build-hyprglass-plugin.sh`), "--autoload"]
+        onExited: (exitCode) => {
+            if (exitCode === 0 && Config.ready)
+                root.scheduleBlurUpdate();
+        }
+    }
     // Compositor blur for windows and shell surfaces (Settings > Windows): "live", "xray"
     // (only the cached wallpaper is blurred) or "off". "off" travels in blurConfigScript, so
     // every config reload (Game Mode, routines) re-applies it; the other modes leave
@@ -330,18 +378,21 @@ Singleton {
     readonly property string compositorBlurMode: Config.options.appearance.blur?.mode ?? "live"
     readonly property bool compositorBlurOff: root.compositorBlurMode === "off"
     onCompositorBlurOffChanged: {
-        if (Config.ready && !root.compositorBlurOff)
+        if (Config.ready && !root.compositorBlurOff && !root._isSettingsApp)
             Quickshell.execDetached(["sh", "-c", "hyprctl getoption animations:enabled -j | grep -qE '\"(int|bool)\": *(0|false)' "
                 + "|| hyprctl eval 'hl.config({ decoration = { blur = { enabled = true } } })'"]);
     }
     onCompositorBlurModeChanged: root.pushHyprlandLayerRules()
     readonly property bool opaqueWindows: Config.options.appearance.blur?.opaqueWindows ?? false
     onOpaqueWindowsChanged: root.pushHyprlandLayerRules()
+    readonly property bool appWindowBlur: Config.options.appearance.blur?.appWindows ?? true
+    onAppWindowBlurChanged: root.pushHyprlandLayerRules()
+    onShellTransparentChanged: root.pushHyprlandLayerRules()
     property bool _blurUpdatePending: false
     property bool _blurLayerRulesPending: false
 
     function scheduleBlurUpdate() {
-        if (!Config.ready)
+        if (!Config.ready || root._isSettingsApp)
             return;
         root._blurUpdatePending = true;
         if (!hyprlandBlurTimer.running && !hyprlandBlurProcess.running)
@@ -357,6 +408,14 @@ Singleton {
         onTriggered: {
             if (!Config.ready || (!root._blurUpdatePending && !root._blurLayerRulesPending) || hyprlandBlurProcess.running)
                 return;
+            // Wait until an external config batch (preset apply) finishes so
+            // Hyprland never receives a transient `blur = false` while
+            // `appearance.transparency` and `background.widgets.tintOpacity`
+            // are half-applied.
+            if (Config.applyingExternal) {
+                hyprlandBlurTimer.restart();
+                return;
+            }
             const script = (root._blurUpdatePending ? root.blurConfigScript : "")
                 + (root._blurLayerRulesPending ? " " + root.getLayerRulesScript() : "");
             root._blurUpdatePending = false;
@@ -496,6 +555,13 @@ Singleton {
         // xray is explicit: rules.lua turns it off for every shell layer.
         const xray = root.compositorBlurMode === "xray" ? "true" : "false";
         script += "hl.layer_rule({ name = 'ii:appearance:layers', match = { namespace = 'quickshell.*' }, blur = true, blur_popups = true, xray = " + xray + ", ignore_alpha = " + a + " }) ";
+        // The always-mapped panels (bar, dock, island, sidebars, the fullscreen topLayer that
+        // hosts them) paint opaque pixels under a solid shell, so blur there is invisible -
+        // and a commit on topLayer damages the whole monitor, so every bar update re-blurred
+        // the screen. Surfaces that blur on purpose (session, task view, workspace overlay,
+        // media mode, desktop widgets) keep their own rules.
+        const panelBlur = root.shellTransparent ? "true" : "false";
+        script += "hl.layer_rule({ name = 'ii:appearance:panels', match = { namespace = '^quickshell:(topLayer|verticalBar)$' }, blur = " + panelBlur + " }) ";
         if (root.popupBlurEnabled) {
             var popupA = root.popupIgnoreAlpha;
             script += "hl.layer_rule({ name = 'ii:appearance:popup-family', match = { namespace = 'quickshell:.*[pP]opup' }, blur = true, blur_popups = true, ignore_alpha = " + popupA + " }) ";
@@ -504,12 +570,12 @@ Singleton {
             script += "hl.layer_rule({ name = 'ii:appearance:popup-family', match = { namespace = 'quickshell:.*[pP]opup' }, blur = false, blur_popups = false, ignore_alpha = 0.5 }) ";
             script += "hl.layer_rule({ name = 'ii:appearance:popup', match = { namespace = 'quickshell:popup' }, blur = false, blur_popups = false, ignore_alpha = 0.5 }) ";
         }
-        script += "hl.layer_rule({ name = 'ii:appearance:bar', match = { namespace = 'quickshell:bar' }, blur = true, xray = " + xray + ", ignore_alpha = " + barA + " }) ";
-        script += "hl.layer_rule({ name = 'ii:appearance:dock', match = { namespace = 'quickshell:dock' }, blur = true, xray = " + xray + ", ignore_alpha = " + root.dockIgnoreAlpha + " }) ";
-        script += "hl.layer_rule({ name = 'ii:appearance:island', match = { namespace = 'quickshell:floatingNotch' }, blur = true, xray = " + xray + ", ignore_alpha = " + root.islandIgnoreAlpha + " }) ";
+        script += "hl.layer_rule({ name = 'ii:appearance:bar', match = { namespace = 'quickshell:bar' }, blur = " + panelBlur + ", xray = " + xray + ", ignore_alpha = " + barA + " }) ";
+        script += "hl.layer_rule({ name = 'ii:appearance:dock', match = { namespace = 'quickshell:dock' }, blur = " + panelBlur + ", xray = " + xray + ", ignore_alpha = " + root.dockIgnoreAlpha + " }) ";
+        script += "hl.layer_rule({ name = 'ii:appearance:island', match = { namespace = 'quickshell:floatingNotch' }, blur = " + panelBlur + ", xray = " + xray + ", ignore_alpha = " + root.islandIgnoreAlpha + " }) ";
         // The sidebars' body is colLayer0 too: the island's threshold keeps their
         // antialiased edges from blurring into a 1px ring.
-        script += "hl.layer_rule({ name = 'ii:appearance:sidebars', match = { namespace = '^quickshell:sidebar(Left|Right)$' }, blur = true, xray = " + xray + ", ignore_alpha = " + root.islandIgnoreAlpha + " }) ";
+        script += "hl.layer_rule({ name = 'ii:appearance:sidebars', match = { namespace = '^quickshell:sidebar(Left|Right)$' }, blur = " + panelBlur + ", xray = " + xray + ", ignore_alpha = " + root.islandIgnoreAlpha + " }) ";
         script += "hl.layer_rule({ name = 'ii:appearance:background', match = { namespace = 'quickshell:background' }, blur = false }) ";
         // The idle dim scrim's 50% black sits above every ignore_alpha, so the
         // quickshell.* rule above would blur the screen behind it (with xray: down
@@ -523,7 +589,7 @@ Singleton {
         // compositor blur would hit only the pixels above ignore_alpha and carve
         // sharp holes into it. So blur follows the design that is selected.
         script += "hl.layer_rule({ name = 'ii:appearance:media-mode', match = { namespace = 'quickshell:mediaMode' }, blur = " + (root.mediaModeImmersive ? "false" : "true") + " }) ";
-        script += "hl.layer_rule({ name = 'ii:appearance:corners', match = { namespace = 'quickshell:screenCorners' }, order = 10 }) ";
+        script += "hl.layer_rule({ name = 'ii:appearance:corners', match = { namespace = 'quickshell:screenCorners' }, order = 10, animation = 'fade' }) ";
         script += "hl.layer_rule({ name = 'ii:appearance:session', match = { namespace = 'quickshell:session' }, blur = true, ignore_alpha = 0.0 }) ";
         script += "hl.layer_rule({ name = 'ii:appearance:task-view', match = { namespace = 'quickshell:wTaskView' }, blur = true, ignore_alpha = 0.0 }) ";
         script += "hl.layer_rule({ name = 'ii:appearance:overview-transition', match = { namespace = 'quickshell:overviewWindowTransition' }, blur = false }) ";
@@ -542,11 +608,16 @@ Singleton {
             : "hl.window_rule({ name = 'ii:appearance:opaque-windows', match = { class = '^ii-no-window-has-this-class$' } }) ";
         // ignore_alpha is a layer effect, not a supported window-rule field.
         script += "hl.window_rule({ name = 'ii:appearance:settings', match = { title = '^(illogical-impulse Settings)$' }, no_blur = false }) ";
+        // Blur behind app windows (Settings > Windows). Declared after the Settings rule so
+        // turning it off reaches every window; re-declared with a dead match to turn it on.
+        script += root.appWindowBlur
+            ? "hl.window_rule({ name = 'ii:appearance:no-window-blur', match = { class = '^ii-no-window-has-this-class$' } }) "
+            : "hl.window_rule({ name = 'ii:appearance:no-window-blur', match = { class = '.*' }, no_blur = true }) ";
         return script;
     }
 
     function pushHyprlandLayerRules() {
-        if (Config.ready) {
+        if (Config.ready && !root._isSettingsApp) {
             root._blurLayerRulesPending = true;
             if (!hyprlandBlurTimer.running && !hyprlandBlurProcess.running)
                 hyprlandBlurTimer.start();
@@ -623,12 +694,16 @@ Singleton {
     }
 
     function applyHyprlandRules() {
-        if (!Config.ready || root._isApplyingRules)
+        if (!Config.ready || root._isApplyingRules || root._isSettingsApp)
             return;
         root._isApplyingRules = true;
         hyprlandRuleCooldownTimer.restart();
 
         Quickshell.execDetached(["hyprctl", "eval", "hl.config({ decoration = { rounding = " + root.windowRounding + " } })"]);
+        if (!root._liquidGlassAutoloaded && (Config.options.appearance.liquidGlass?.enable ?? false)) {
+            root._liquidGlassAutoloaded = true;
+            liquidGlassAutoloadProcess.running = true;
+        }
         root.scheduleBlurUpdate();
         root.pushHyprlandLayerRules();
 
@@ -660,7 +735,7 @@ Singleton {
     Timer {
         id: startupRoundingTimer
         interval: 1500
-        running: Config.ready
+        running: Config.ready && !root._isSettingsApp
         repeat: false
         onTriggered: {
             root.applyHyprlandRules();
@@ -676,14 +751,14 @@ Singleton {
             + Math.max(0, Config.options?.tablet?.windows?.splitHandleSpacing ?? 4))
         : root.gapsIn
     onEffectiveGapsInChanged: {
-        if (Config.ready) {
+        if (Config.ready && !root._isSettingsApp) {
             Quickshell.execDetached(["hyprctl", "eval", "hl.config({ general = { gaps_in = '" + root.effectiveGapsIn + "' } })"]);
         }
     }
 
     property int gapsOut: Config.options.appearance.gapsOut ?? 5
     onGapsOutChanged: {
-        if (Config.ready) {
+        if (Config.ready && !root._isSettingsApp) {
             Quickshell.execDetached(["hyprctl", "eval", "hl.config({ general = { gaps_out = '" + gapsOut + "' } })"]);
         }
     }
@@ -948,12 +1023,12 @@ Singleton {
         // duration and one curve. A widget that animates its own implicitWidth
         // faster than the island around it makes the island look like it is
         // chasing the content (and vice versa).
-        // 280ms is the duration the Dynamic Island already used; the fast
-        // spatial curve keeps its slight overshoot without the OutBack tail.
+        // 280ms is the duration the Dynamic Island already used. The curve must not
+        // overshoot: a resize that pushes its neighbours would otherwise wobble them.
         property QtObject barResize: QtObject {
             property int duration: Math.round(280 * root.animMultiplier)
             property int type: Easing.BezierSpline
-            property list<real> bezierCurve: animationCurves.expressiveFastSpatial
+            property list<real> bezierCurve: animationCurves.emphasizedDecel
             property Component numberAnimation: Component {
                 NumberAnimation {
                     duration: root.animation.barResize.duration

@@ -51,6 +51,8 @@ Item {
 
     readonly property string stateDetail: {
         const d = root.formatDuration(root.remainingSeconds);
+        if (Battery.chargeLimitHeldBelow)
+            return Translation.tr("Charging on hold below %1 %").arg(Battery.chargeLimit);
         if (Battery.chargeLimitReached)
             return Translation.tr("Kept at %1 % to spare the cells").arg(Battery.chargeLimit);
         if (Battery.isCharging)

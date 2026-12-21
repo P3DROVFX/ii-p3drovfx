@@ -1,0 +1,477 @@
+diff --git a/src/core/generation.cpp b/src/core/generation.cpp
+index d8be1ec..9fc2bae 100644
+--- a/src/core/generation.cpp
++++ b/src/core/generation.cpp
+@@ -35,11 +35,14 @@
+ #include "paths.hpp"
+ #include <qbytearray.h>
+ #include <qfile.h>
++#include <qfileinfo.h>
+ #include <qqml.h>
+ #include <qset.h>
++#include <qstandardpaths.h>
+ #include <qstringview.h>
+ #include <qtenvironmentvariables.h>
+ #include <qstringbuilder.h>
++#include <unistd.h>
+ 
+ namespace {
+ QS_LOGGING_CATEGORY(logScene, "scene");
+@@ -48,6 +51,36 @@ QS_LOGGING_CATEGORY(logScene, "scene");
+ 
+ namespace {
+ 
++void writeFileIfChanged(const QString& path, const QByteArray& bytes) {
++	const QFileInfo fi(path);
++	if (!fi.isSymLink() && fi.isFile() && fi.size() == bytes.size()) {
++		QFile existing(path);
++		if (existing.open(QFile::ReadOnly) && existing.readAll() == bytes) return;
++	}
++	if (fi.isDir() && !fi.isSymLink()) QDir(path).removeRecursively();
++	else if (fi.exists() || fi.isSymLink()) QFile::remove(path);
++	QFile f(path);
++	if (f.open(QFile::WriteOnly)) f.write(bytes);
++}
++
++void ensureSymlink(const QString& src, const QString& dst) {
++	const auto dstUtf8 = QFile::encodeName(dst);
++	const auto srcUtf8 = QFile::encodeName(src);
++	char buf[4096];
++	const ssize_t n = ::readlink(dstUtf8.constData(), buf, sizeof(buf) - 1);
++	if (n >= 0) {
++		if (srcUtf8 == QByteArrayView(buf, n)) return;
++		QFile::remove(dst);
++	} else {
++		const QFileInfo fi(dst);
++		if (fi.isDir() && !fi.isSymLink()) QDir(dst).removeRecursively();
++		else if (fi.exists() || fi.isSymLink()) QFile::remove(dst);
++	}
++	if (::symlink(srcUtf8.constData(), dstUtf8.constData()) != 0) {
++		QFile::link(src, dst);
++	}
++}
++
+ void mirrorConfigDir(
+     const QString& src,
+     const QString& dst,
+@@ -58,33 +91,35 @@ void mirrorConfigDir(
+ 	QDir().mkpath(dst);
+ 	constexpr auto filter = QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System;
+ 
+-	for (const auto& e: QDir(dst).entryInfoList(filter)) {
+-		if (e.isSymLink() || !e.isDir()) QFile::remove(e.filePath());
+-		else if (!qmlDirs.contains(rel.isEmpty() ? e.fileName() : rel % '/' % e.fileName())) {
+-			QDir(e.filePath()).removeRecursively();
+-		}
+-	}
+-
++	QSet<QString> expected;
+ 	for (const auto& e: QDir(src).entryInfoList(filter)) {
+ 		const auto name = e.fileName();
++		expected.insert(name);
+ 		const auto childRel = rel.isEmpty() ? name : rel % '/' % name;
+ 		const auto s = src % '/' % name;
+ 		const auto t = dst % '/' % name;
+ 
+ 		if (e.isDir() && qmlDirs.contains(childRel)) {
++			const QFileInfo tfi(t);
++			if (tfi.isSymLink() || (tfi.exists() && !tfi.isDir())) QFile::remove(t);
+ 			mirrorConfigDir(s, t, childRel, qmlDirs, intercepts);
+ 		} else if (auto it = intercepts.constFind(s); it != intercepts.cend()) {
+-			QFile f(t);
+-			if (f.open(QFile::WriteOnly)) f.write(it->toUtf8());
++			writeFileIfChanged(t, it->toUtf8());
+ 		} else {
+-			QFile::link(s, t);
++			ensureSymlink(s, t);
+ 		}
+ 	}
+ 
+ 	const auto qmldir = src % "/qmldir";
+ 	if (auto it = intercepts.constFind(qmldir); it != intercepts.cend() && !QFileInfo::exists(qmldir)) {
+-		QFile f(dst % "/qmldir");
+-		if (f.open(QFile::WriteOnly)) f.write(it->toUtf8());
++		expected.insert(QStringLiteral("qmldir"));
++		writeFileIfChanged(dst % "/qmldir", it->toUtf8());
++	}
++
++	for (const auto& e: QDir(dst).entryInfoList(filter)) {
++		if (expected.contains(e.fileName())) continue;
++		if (e.isSymLink() || !e.isDir()) QFile::remove(e.filePath());
++		else QDir(e.filePath()).removeRecursively();
+ 	}
+ }
+ 
+@@ -110,7 +145,10 @@ QString buildFileVfs(const QDir& rootPath, const QmlScanner& scanner) {
+ 		addDirOf(it.key());
+ 	}
+ 
+-	const auto out = vfs->filePath("filevfs");
++	const auto cacheBase = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation);
++	const auto out = !cacheBase.isEmpty()
++	                     ? (cacheBase % "/quickshell/filevfs/" % vfs->dirName())
++	                     : vfs->filePath("filevfs");
+ 	mirrorConfigDir(root, out % "/qs", QString(), qmlDirs, scanner.fileIntercepts);
+ 	return out;
+ }
+diff --git a/src/core/scan.cpp b/src/core/scan.cpp
+index 3c8f75e..b37d4fb 100644
+--- a/src/core/scan.cpp
++++ b/src/core/scan.cpp
+@@ -4,6 +4,8 @@
+ 
+ #include <qcontainerfwd.h>
+ #include <qcryptographichash.h>
++#include <qdatastream.h>
++#include <qdatetime.h>
+ #include <qdir.h>
+ #include <qfileinfo.h>
+ #include <qjsengine.h>
+@@ -14,7 +16,10 @@
+ #include <qlogging.h>
+ #include <qloggingcategory.h>
+ #include <qpair.h>
++#include <qsavefile.h>
++#include <qstandardpaths.h>
+ #include <qstring.h>
++#include <qtenvironmentvariables.h>
+ #include <qtextstream.h>
+ 
+ #include "logcat.hpp"
+@@ -135,115 +140,148 @@ bool QmlScanner::scanQmlFile(const QString& path, bool& singleton, bool& interna
+ 
+ 	qCDebug(logQmlScanner) << "Scanning qml file" << path;
+ 
+-	QByteArray fileData;
+-	if (!this->readAndHashFile(path, fileData)) {
+-		qCWarning(logQmlScanner) << "Failed to open file" << path;
+-		return false;
+-	}
+-
+-	auto stream = QTextStream(&fileData);
+ 	auto imports = QVector<QString>();
++	const QFileInfo fi(path);
++	const qint64 mtimeMs = fi.lastModified().toMSecsSinceEpoch();
++	const qint64 fileSize = fi.size();
++
++	if (auto it = this->scanCache.constFind(path);
++	    it != this->scanCache.constEnd() && it->mtimeMs == mtimeMs && it->size == fileSize)
++	{
++		singleton = it->singleton;
++		internal = it->internal;
++		this->fileHashes.insert(path, it->md5);
++		imports = it->imports;
++	} else {
++		QByteArray fileData;
++		if (!this->readAndHashFile(path, fileData)) {
++			qCWarning(logQmlScanner) << "Failed to open file" << path;
++			return false;
++		}
+ 
+-	bool inHeader = true;
+-	auto ifScopes = QVector<bool>();
+-	bool sourceMasked = false;
+-	int lineNum = 0;
+-	QString overrideText;
+-	bool isOverridden = false;
+-
+-	auto& pragmaEngine = *QmlScanner::preprocEngine();
+-
+-	auto postError = [&, this](QString error) {
+-		this->scanErrors.append({.file = path, .message = std::move(error), .line = lineNum});
+-	};
+-
+-	while (!stream.atEnd()) {
+-		++lineNum;
+-		bool hideMask = false;
+-		auto rawLine = stream.readLine();
+-		auto line = rawLine.trimmed();
+-		if (!sourceMasked && inHeader) {
+-			if (!singleton && line == "pragma Singleton") {
+-				singleton = true;
+-			} else if (line.startsWith("import")) {
+-				// we don't care about "import qs" as we always load the root folder
+-				if (auto importCursor = line.indexOf(" qs."); importCursor != -1) {
+-					importCursor += 4;
+-					QString path;
+-
+-					while (importCursor != line.length()) {
+-						auto c = line.at(importCursor);
+-						if (c == '.') c = '/';
+-						else if (c == ' ') break;
+-						else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+-						         || c == '_')
+-						{
+-						} else {
+-							qCWarning(logQmlScanner) << "Import line contains invalid characters: " << line;
+-							goto next;
++		const bool hasPreproc =
++		    fileData.contains("//@ if ") || fileData.contains("//@ endif");
++
++		auto stream = QTextStream(&fileData);
++		bool inHeader = true;
++		auto ifScopes = QVector<bool>();
++		bool sourceMasked = false;
++		int lineNum = 0;
++		QString overrideText;
++		bool isOverridden = false;
++		const auto errorsBefore = this->scanErrors.size();
++
++		QJSEngine* pragmaEngine = hasPreproc ? QmlScanner::preprocEngine() : nullptr;
++
++		auto postError = [&, this](QString error) {
++			this->scanErrors.append({.file = path, .message = std::move(error), .line = lineNum});
++		};
++
++		while (!stream.atEnd()) {
++			++lineNum;
++			bool hideMask = false;
++			auto rawLine = stream.readLine();
++			auto line = rawLine.trimmed();
++			if (!sourceMasked && inHeader) {
++				if (!singleton && line == "pragma Singleton") {
++					singleton = true;
++				} else if (line.startsWith("import")) {
++					// we don't care about "import qs" as we always load the root folder
++					if (auto importCursor = line.indexOf(" qs."); importCursor != -1) {
++						importCursor += 4;
++						QString importPath;
++
++						while (importCursor != line.length()) {
++							auto c = line.at(importCursor);
++							if (c == '.') c = '/';
++							else if (c == ' ') break;
++							else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
++							         || (c >= '0' && c <= '9') || c == '_')
++							{
++							} else {
++								qCWarning(logQmlScanner)
++								    << "Import line contains invalid characters: " << line;
++								goto next;
++							}
++
++							importPath.append(c);
++							importCursor += 1;
+ 						}
+ 
+-						path.append(c);
+-						importCursor += 1;
+-					}
+-
+-					imports.append(this->rootPath.filePath(path));
+-				} else if (auto startQuot = line.indexOf('"');
+-				           startQuot != -1 && line.length() >= startQuot + 3)
+-				{
+-					auto endQuot = line.indexOf('"', startQuot + 1);
+-					if (endQuot == -1) continue;
++						imports.append(this->rootPath.filePath(importPath));
++					} else if (auto startQuot = line.indexOf('"');
++					           startQuot != -1 && line.length() >= startQuot + 3)
++					{
++						auto endQuot = line.indexOf('"', startQuot + 1);
++						if (endQuot == -1) continue;
+ 
+-					auto name = line.sliced(startQuot + 1, endQuot - startQuot - 1);
+-					imports.push_back(name);
++						auto name = line.sliced(startQuot + 1, endQuot - startQuot - 1);
++						imports.push_back(name);
++					}
++				} else if (!internal && line == "//@ pragma Internal") {
++					internal = true;
++				} else if (line.contains('{')) {
++					inHeader = false;
++					if (!hasPreproc) break;
+ 				}
+-			} else if (!internal && line == "//@ pragma Internal") {
+-				internal = true;
+-			} else if (line.contains('{')) {
+-				inHeader = false;
+ 			}
+-		}
+ 
+-		if (line.startsWith("//@ if ")) {
+-			auto code = line.sliced(7);
+-			auto value = pragmaEngine.evaluate(code, path, 1234);
+-			bool mask = true;
+-
+-			if (value.isError()) {
+-				postError(QString("Evaluating if: %0").arg(value.toString()));
+-			} else if (!value.isBool()) {
+-				postError(QString("If expression \"%0\" is not a boolean").arg(value.toString()));
+-			} else if (value.toBool()) {
+-				mask = false;
+-			}
+-			if (!sourceMasked && mask) hideMask = true;
+-			mask = sourceMasked || mask; // can't unmask if a nested if passes
+-			ifScopes.append(mask);
+-			if (mask) isOverridden = true;
+-			sourceMasked = mask;
+-		} else if (line.startsWith("//@ endif")) {
+-			if (ifScopes.isEmpty()) {
+-				postError("endif without matching if");
+-			} else {
+-				ifScopes.pop_back();
++			if (hasPreproc) {
++				if (line.startsWith("//@ if ")) {
++					auto code = line.sliced(7);
++					auto value = pragmaEngine->evaluate(code, path, 1234);
++					bool mask = true;
++
++					if (value.isError()) {
++						postError(QString("Evaluating if: %0").arg(value.toString()));
++					} else if (!value.isBool()) {
++						postError(QString("If expression \"%0\" is not a boolean").arg(value.toString()));
++					} else if (value.toBool()) {
++						mask = false;
++					}
++					if (!sourceMasked && mask) hideMask = true;
++					mask = sourceMasked || mask; // can't unmask if a nested if passes
++					ifScopes.append(mask);
++					if (mask) isOverridden = true;
++					sourceMasked = mask;
++				} else if (line.startsWith("//@ endif")) {
++					if (ifScopes.isEmpty()) {
++						postError("endif without matching if");
++					} else {
++						ifScopes.pop_back();
++
++						if (ifScopes.isEmpty()) sourceMasked = false;
++						else sourceMasked = ifScopes.last();
++					}
++				}
+ 
+-				if (ifScopes.isEmpty()) sourceMasked = false;
+-				else sourceMasked = ifScopes.last();
++				if (!hideMask && sourceMasked) overrideText.append("// MASKED: " % rawLine % '\n');
++				else overrideText.append(rawLine % '\n');
+ 			}
+-		}
+-
+-		if (!hideMask && sourceMasked) overrideText.append("// MASKED: " % rawLine % '\n');
+-		else overrideText.append(rawLine % '\n');
+ 
+-	next:;
+-	}
++		next:;
++		}
+ 
+-	if (!ifScopes.isEmpty()) {
+-		postError("unclosed preprocessor if block");
+-	}
++		if (!ifScopes.isEmpty()) {
++			postError("unclosed preprocessor if block");
++		}
+ 
+-	if (isOverridden) {
+-		this->fileIntercepts.insert(path, overrideText);
++		if (isOverridden) {
++			this->fileIntercepts.insert(path, overrideText);
++		} else if (!hasPreproc && this->scanErrors.size() == errorsBefore && !this->scanCachePath.isEmpty()) {
++			this->scanCache.insert(
++			    path,
++			    CachedFileScan{
++			        .mtimeMs = mtimeMs,
++			        .size = fileSize,
++			        .singleton = singleton,
++			        .internal = internal,
++			        .md5 = this->fileHashes.value(path),
++			        .imports = imports,
++			    }
++			);
++			this->scanCacheDirty = true;
++		}
+ 	}
+ 
+ 	if (logQmlScanner().isDebugEnabled() && !imports.isEmpty()) {
+@@ -288,10 +326,64 @@ bool QmlScanner::scanQmlFile(const QString& path, bool& singleton, bool& interna
+ 	return true;
+ }
+ 
++void QmlScanner::loadScanCache() {
++	if (qEnvironmentVariableIsSet("QS_NO_SCAN_CACHE")) return;
++	const auto cacheBase = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation);
++	if (cacheBase.isEmpty()) return;
++
++	const auto key =
++	    QCryptographicHash::hash(this->rootPath.path().toUtf8(), QCryptographicHash::Sha256)
++	        .toHex()
++	        .left(16);
++	this->scanCachePath = cacheBase % "/quickshell/scancache-" % QString::fromLatin1(key) % ".dat";
++
++	QFile f(this->scanCachePath);
++	if (!f.open(QFile::ReadOnly)) return;
++
++	QDataStream ds(&f);
++	ds.setVersion(QDataStream::Qt_6_5);
++	quint32 magic = 0;
++	quint32 version = 0;
++	qint32 count = 0;
++	ds >> magic >> version >> count;
++	if (magic != 0x51534331u || version != 1u || count < 0 || count > 200000) return;
++
++	this->scanCache.reserve(count);
++	for (qint32 i = 0; i < count && ds.status() == QDataStream::Ok; ++i) {
++		QString filePath;
++		CachedFileScan entry;
++		ds >> filePath >> entry.mtimeMs >> entry.size >> entry.singleton >> entry.internal >> entry.md5
++		    >> entry.imports;
++		if (ds.status() == QDataStream::Ok) {
++			this->scanCache.insert(std::move(filePath), std::move(entry));
++		}
++	}
++}
++
++void QmlScanner::saveScanCache() {
++	if (!this->scanCacheDirty || this->scanCachePath.isEmpty()) return;
++	QDir().mkpath(QFileInfo(this->scanCachePath).absolutePath());
++	QSaveFile f(this->scanCachePath);
++	if (!f.open(QFile::WriteOnly)) return;
++
++	QDataStream ds(&f);
++	ds.setVersion(QDataStream::Qt_6_5);
++	ds << static_cast<quint32>(0x51534331u) << static_cast<quint32>(1u)
++	   << static_cast<qint32>(this->scanCache.size());
++	for (auto it = this->scanCache.constBegin(); it != this->scanCache.constEnd(); ++it) {
++		ds << it.key() << it->mtimeMs << it->size << it->singleton << it->internal << it->md5
++		   << it->imports;
++	}
++	f.commit();
++	this->scanCacheDirty = false;
++}
++
+ void QmlScanner::scanQmlRoot(const QString& path) {
++	this->loadScanCache();
+ 	bool singleton = false;
+ 	bool internal = false;
+ 	this->scanQmlFile(path, singleton, internal);
++	this->saveScanCache();
+ }
+ 
+ bool QmlScanner::scanQmlJson(const QString& path) {
+diff --git a/src/core/scan.hpp b/src/core/scan.hpp
+index ae1a8bf..a877c21 100644
+--- a/src/core/scan.hpp
++++ b/src/core/scan.hpp
+@@ -41,8 +41,22 @@ public:
+ 	[[nodiscard]] bool hasFileContentChanged(const QString& path) const;
+ 
+ private:
++	struct CachedFileScan {
++		qint64 mtimeMs = 0;
++		qint64 size = 0;
++		bool singleton = false;
++		bool internal = false;
++		QByteArray md5;
++		QVector<QString> imports;
++	};
++
+ 	QDir rootPath;
++	QHash<QString, CachedFileScan> scanCache;
++	QString scanCachePath;
++	bool scanCacheDirty = false;
+ 
++	void loadScanCache();
++	void saveScanCache();
+ 	bool scanQmlFile(const QString& path, bool& singleton, bool& internal);
+ 	bool scanQmlJson(const QString& path);
+ 	[[nodiscard]] static QPair<QString, QString> jsonToQml(const QJsonValue& value, int indent = 0);

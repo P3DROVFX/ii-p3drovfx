@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 import copy
+import hashlib
 import json
 import os
+import subprocess
 import sys
 import glob
 import re
@@ -117,6 +119,7 @@ PERSONAL_PATHS = (
     "dock.utilities.favorites.sites",
     "soundcore.macAddress",
     # Phone & LocalSend services and toggles (Devices & Phone / Phone settings)
+    "phone.service",
     "phone.kdeconnectEnabled",
     "phone.remoteCommands",
     "phone.mirrorNotificationsToDesktop",
@@ -129,6 +132,7 @@ PERSONAL_PATHS = (
     "phone.scrcpy.useWireless",
     "phone.scrcpy.autoWirelessIp",
     "phone.scrcpy.pinAdbPort",
+    "phone.scrcpy.manageAdbConnection",
     "phone.scrcpy.autoResume",
     "phone.scrcpy.embed.enabled",
     "phone.scrcpy.recording.folder",
@@ -217,6 +221,12 @@ LOCAL_PREFERENCE_PATHS = (
     # What each touchpad swipe does is a habit of the hand, and a list written for
     # another laptop's touchpad. A theme that rebinds it is a theme nobody can use.
     "interactions.touchpadGestures",
+    # RAM-for-latency trade-offs sized to the author's machine. An author who
+    # turned one off to save memory handed every importer a cold dashboard whose
+    # tiles incubate one by one on the first open.
+    "dynamicIsland.behavior.keepDashboardLoaded",
+    "sidebar.keepRightSidebarLoaded",
+    "sidebar.keepLeftSidebarLoaded",
 ) + SEARCH_LOCAL_PREFERENCE_PATHS
 
 # Daily limits and the usage tracker they count from. A limit on someone else's
@@ -235,6 +245,12 @@ MODES_PATHS = (
     "modes",
 )
 
+# Home workspaces move the importer's windows onto workspaces picked for the
+# author's apps, and name Modes that only exist on the author's machine.
+WORKSPACE_HOMES_PATHS = (
+    "bar.workspaces.homes",
+)
+
 # The Clock app and its shared time/alarm/timer/pomodoro/world-clock settings.
 # Bedtime (including intrusive mode's forced shutdown), alarms, reminders,
 # timers, world clocks and clock format belong to the user, not a theme.
@@ -246,7 +262,7 @@ CLOCK_PATHS = (
 # Everything merge() hands back to the importer.
 LOCAL_ONLY_PATHS = (
     MONITOR_BINDING_PATHS + PERSONAL_PATHS + LOCAL_FOLDER_PATHS + LOCAL_PREFERENCE_PATHS
-    + SCREEN_TIME_PATHS + MODES_PATHS + CLOCK_PATHS
+    + SCREEN_TIME_PATHS + MODES_PATHS + WORKSPACE_HOMES_PATHS + CLOCK_PATHS
 )
 # The shell keeps a durable mirror of every path here (plus the dock/search
 # keys above and the blacklisted root sections) in
@@ -1222,20 +1238,101 @@ def reset_monitor_bindings(data):
         notifications['monitor']['enable'] = False
         notifications['monitor']['name'] = ''
 
-def detect_display_resolution():
+def detect_monitor_sizes():
+    """Each connected monitor's logical size, by connector name.
+
+    Logical, not physical: widget coordinates live in the shell's screen space,
+    which is the mode divided by the monitor's scale (and turned for a rotated
+    one). A 1920x1080 panel at 1.25 is a 1536x864 desktop to every widget.
+    Empty when Hyprland cannot be asked (tests, a TTY).
+    """
     try:
         import subprocess
         out = subprocess.check_output(['hyprctl', 'monitors', '-j'], timeout=1, stderr=subprocess.DEVNULL)
         monitors = json.loads(out.decode('utf-8'))
-        if isinstance(monitors, list) and monitors:
-            focused = next((m for m in monitors if m.get('focused')), monitors[0])
-            w = focused.get('width')
-            h = focused.get('height')
-            if isinstance(w, (int, float)) and isinstance(h, (int, float)) and w > 0 and h > 0:
-                return {'width': int(w), 'height': int(h)}
     except Exception:
-        pass
+        return {}
+    sizes = {}
+    if not isinstance(monitors, list):
+        return sizes
+    for monitor in monitors:
+        if not isinstance(monitor, dict):
+            continue
+        name = monitor.get('name')
+        w, h = monitor.get('width'), monitor.get('height')
+        scale = monitor.get('scale') or 1
+        if not isinstance(name, str) or not all(isinstance(v, (int, float)) and v > 0 for v in (w, h, scale)):
+            continue
+        lw, lh = int(round(w / scale)), int(round(h / scale))
+        if int(monitor.get('transform') or 0) % 2 == 1:
+            lw, lh = lh, lw
+        sizes[name] = {'width': lw, 'height': lh, 'focused': bool(monitor.get('focused'))}
+    return sizes
+
+
+def detect_display_resolution(monitor_sizes=None):
+    sizes = detect_monitor_sizes() if monitor_sizes is None else monitor_sizes
+    if sizes:
+        focused = next((m for m in sizes.values() if m.get('focused')), next(iter(sizes.values())))
+        return {'width': focused['width'], 'height': focused['height']}
     return {'width': 1920, 'height': 1080}
+
+
+def stamp_widget_forks(data, monitor_sizes):
+    """Record the screen each per-monitor placement was laid out on.
+
+    A fork is keyed by connector name, and connector names repeat across
+    machines: an author's eDP-1 fork lands on every importer's eDP-1, whatever
+    its resolution, and a 1920x1080 layout on a 1536x864 laptop piles up. The
+    stamp lets WidgetPlacement.resolve map it over once the widget loads.
+    """
+    background = data.get('background')
+    if not isinstance(background, dict) or not monitor_sizes:
+        return
+    for entry in background.get('activeWidgets') or []:
+        if not isinstance(entry, dict):
+            continue
+        for key in ('positions', 'lockPositions'):
+            forks = entry.get(key)
+            if not isinstance(forks, dict):
+                continue
+            for name, forked in forks.items():
+                size = monitor_sizes.get(name)
+                if isinstance(forked, dict) and size and 'refWidth' not in forked:
+                    forked['refWidth'] = size['width']
+                    forked['refHeight'] = size['height']
+
+
+def preserve_widget_references(preset):
+    """Keep source coordinates until QML can measure the actual widget.
+
+    Stamp older presets too, even for matching connectors. Otherwise a local
+    fork bypasses adaptation, or a later export labels it with the wrong size.
+    """
+    background = preset.get('background')
+    if not isinstance(background, dict) or not isinstance(background.get('activeWidgets'), list):
+        return
+    ref = background.get('referenceResolution')
+
+    def stamp(placement, fallback):
+        for key, axis, default in (('refWidth', 'width', 1920), ('refHeight', 'height', 1080)):
+            value = fallback.get(axis) if isinstance(fallback, dict) else None
+            current = placement.get(key)
+            if isinstance(current, (int, float)) and current > 0:
+                continue
+            placement[key] = value if isinstance(value, (int, float)) and value > 0 else default
+
+    for entry in background['activeWidgets']:
+        if not isinstance(entry, dict):
+            continue
+        stamp(entry, ref)
+        for key in ('positions', 'lockPositions'):
+            forks = entry.get(key)
+            if isinstance(forks, dict):
+                for fork in forks.values():
+                    if isinstance(fork, dict):
+                        stamp(fork, ref or {'width': entry['refWidth'], 'height': entry['refHeight']})
+
 
 def normalize_active_widgets(data):
     background = data.get('background')
@@ -1259,6 +1356,10 @@ def normalize_active_widgets(data):
                     entry['y'] = forked['y']
                 if 'scale' in forked:
                     entry['scale'] = forked['scale']
+                # The legacy values now carry that monitor's coordinates.
+                if 'refWidth' in forked and 'refHeight' in forked:
+                    entry['refWidth'] = forked['refWidth']
+                    entry['refHeight'] = forked['refHeight']
 
         lock_positions = entry.get('lockPositions')
         if isinstance(lock_positions, dict) and lock_positions:
@@ -1277,6 +1378,7 @@ def sanitize_data(data, home_dir, snapshot=False):
     # dropped rather than blanked so that applying the preset falls through to
     # whatever the importer already had.
     strip_paths(data, PERSONAL_PATHS)
+    strip_paths(data, WORKSPACE_HOMES_PATHS)
 
     if 'appearance' in data and isinstance(data['appearance'], dict):
         icons = data['appearance'].get('icons')
@@ -1309,8 +1411,10 @@ def sanitize_data(data, home_dir, snapshot=False):
         background.pop('videoPlaybackPath', None)
 
     if 'background' in data and isinstance(data['background'], dict):
+        monitor_sizes = detect_monitor_sizes()
         if 'referenceResolution' not in data['background']:
-            data['background']['referenceResolution'] = detect_display_resolution()
+            data['background']['referenceResolution'] = detect_display_resolution(monitor_sizes)
+        stamp_widget_forks(data, monitor_sizes)
         normalize_active_widgets(data)
 
     return data
@@ -1392,6 +1496,7 @@ def merge(preset_path, config_path, out_path, presets_dir=None, preset_name=None
     # them; it is the hand-edited and pre-blacklist files that need it, and
     # an apply is the last moment anything can still be dropped silently.
     preset = remove_secrets_and_userdata(preset)
+    preserve_widget_references(preset)
     merged = deep_merge(current, preset)
     restore_local_only(merged, current)
     restore_local_preferences(merged, load_local_preferences(config_path))
@@ -1606,31 +1711,91 @@ def find_banner_fallback(presets_dir, preset_name):
             return filepath
     return None
 
+def _preset_thumbs_dir():
+    cache_home = os.environ.get('XDG_CACHE_HOME') or os.path.join(os.path.expanduser('~'), '.cache')
+    return os.path.join(cache_home, 'illogical-impulse', 'preset-thumbs')
+
+
+def preset_thumb_path(wall_path):
+    """Return the deterministic cached JPEG thumbnail path for a wallpaper file, or ''."""
+    if not wall_path:
+        return ''
+    try:
+        st = os.stat(wall_path)
+    except OSError:
+        return ''
+    key = hashlib.sha256(f"{wall_path}|{st.st_mtime_ns}|{st.st_size}".encode('utf-8', 'surrogateescape')).hexdigest()[:16]
+    return os.path.join(_preset_thumbs_dir(), f"{key}.jpg")
+
+
+def generate_thumbnail(src_path, dst_path=None):
+    """Create a compact (~25 KB, <=560px) JPEG thumbnail atomically."""
+    if not dst_path:
+        dst_path = preset_thumb_path(src_path)
+    if not dst_path or os.path.exists(dst_path):
+        return dst_path
+    os.makedirs(os.path.dirname(dst_path), exist_ok=True)
+    tmp_path = f"{dst_path}.{os.getpid()}.{os.urandom(4).hex()}.tmp"
+    try:
+        from PIL import Image, ImageOps
+        with Image.open(src_path) as im:
+            im = ImageOps.exif_transpose(im)
+            im.thumbnail((560, 560), Image.Resampling.LANCZOS)
+            if im.mode != 'RGB':
+                im = im.convert('RGB')
+            im.save(tmp_path, format='JPEG', quality=84, optimize=True)
+        os.replace(tmp_path, dst_path)
+        return dst_path
+    except Exception:
+        try:
+            if os.path.exists(tmp_path):
+                os.unlink(tmp_path)
+        except OSError:
+            pass
+        return ''
+
+
+def warm_thumbs(paths):
+    """Generate missing preset thumbnails in parallel."""
+    from concurrent.futures import ThreadPoolExecutor
+    seen = set()
+    unique = []
+    for p in paths:
+        if p and p not in seen and os.path.isfile(p):
+            seen.add(p)
+            unique.append(p)
+    if not unique:
+        return
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(generate_thumbnail, unique))
+
+
 def list_presets(presets_dir):
     home_dir = os.environ.get('HOME', '')
     if home_dir.endswith('/'):
         home_dir = home_dir[:-1]
-        
+
     pattern = os.path.join(presets_dir, "*.json")
     # Sort presets by name case-insensitively
     preset_files = sorted(glob.glob(pattern), key=lambda x: os.path.basename(x).lower())
+    missing_thumbs = []
     for json_path in preset_files:
         filename = os.path.basename(json_path)
         preset_name = os.path.splitext(filename)[0]
-        
+
         try:
             with open(json_path, 'r', encoding='utf-8') as f:
                 data = json.load(f)
         except Exception:
             continue
-            
+
         bg = data.get('background', {})
         wall_path = ''
         if isinstance(bg, dict):
             wall_path = bg.get('wallpaperPath', '')
             if wall_path:
                 wall_path = wall_path.replace('$HOME', home_dir)
-                
+
         original = wall_path
         if not wall_path or not os.path.exists(wall_path):
             fallback = find_wallpaper_fallback(presets_dir, preset_name)
@@ -1656,9 +1821,32 @@ def list_presets(presets_dir):
             modified = int(os.path.getmtime(json_path))
         except OSError:
             modified = 0
+
+        thumb_path = preset_thumb_path(wall_path) if wall_path else ''
+        if thumb_path and os.path.exists(thumb_path):
+            thumbnail = thumb_path
+        else:
+            thumbnail = ''
+            if wall_path:
+                missing_thumbs.append(wall_path)
+
         print(json.dumps({"name": preset_name, "wallpaper": wall_path,
+                          "thumbnail": thumbnail,
                           "configVersion": version, "video": video,
                           "screenWallpapers": screens, "modified": modified}))
+
+    sys.stdout.flush()
+    if missing_thumbs:
+        try:
+            subprocess.Popen(
+                [sys.executable, os.path.abspath(__file__), 'warm-thumbs', *missing_thumbs],
+                start_new_session=True,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except Exception:
+            pass
 
 def main():
     if len(sys.argv) < 2:
@@ -1716,6 +1904,8 @@ def main():
         if len(sys.argv) < 3:
             sys.exit(1)
         list_presets(sys.argv[2])
+    elif action == 'warm-thumbs':
+        warm_thumbs(sys.argv[2:])
     else:
         sys.exit(1)
 

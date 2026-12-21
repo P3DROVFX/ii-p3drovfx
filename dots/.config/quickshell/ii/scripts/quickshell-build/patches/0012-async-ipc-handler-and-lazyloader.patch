@@ -1,0 +1,267 @@
+diff --git a/src/core/generation.cpp b/src/core/generation.cpp
+index 1444324..d8be1ec 100644
+--- a/src/core/generation.cpp
++++ b/src/core/generation.cpp
+@@ -402,6 +402,7 @@ void EngineGeneration::postReload() {
+ 
+ 	QsEnginePlugin::runOnReload();
+ 
++	this->postReloadComplete = true;
+ 	emit this->firePostReload();
+ 	QObject::disconnect(this, &EngineGeneration::firePostReload, nullptr, nullptr);
+ }
+diff --git a/src/core/generation.hpp b/src/core/generation.hpp
+index 4543408..ce015fc 100644
+--- a/src/core/generation.hpp
++++ b/src/core/generation.hpp
+@@ -67,6 +67,7 @@ public:
+ 	QVector<QString> extraWatchedFiles;
+ 	QsIncubationController incubationController;
+ 	bool reloadComplete = false;
++	bool postReloadComplete = false;
+ 	QuickshellGlobal* qsgInstance = nullptr;
+ 
+ 	void destroy();
+diff --git a/src/core/lazyloader.cpp b/src/core/lazyloader.cpp
+index be0eb78..d9fcc30 100644
+--- a/src/core/lazyloader.cpp
++++ b/src/core/lazyloader.cpp
+@@ -12,6 +12,17 @@
+ #include "incubator.hpp"
+ #include "reload.hpp"
+ 
++LazyLoader::~LazyLoader() { this->cancelIncubation(); }
++
++void LazyLoader::cancelIncubation() {
++	if (this->incubator == nullptr) return;
++	auto* inc = this->incubator;
++	this->incubator = nullptr;
++	QObject::disconnect(inc, nullptr, this, nullptr);
++	inc->clear();
++	inc->deleteLater();
++}
++
+ void LazyLoader::onReload(QObject* oldInstance) {
+ 	auto* old = qobject_cast<LazyLoader*>(oldInstance);
+ 
+@@ -57,24 +68,30 @@ void LazyLoader::setItem(QObject* item) {
+ bool LazyLoader::isLoading() const { return this->incubator != nullptr; }
+ 
+ void LazyLoader::setLoading(bool loading) {
+-	if (loading == this->targetLoading || this->isActive()) return;
++	if (loading == this->targetLoading || (loading && this->isActive())) return;
+ 	this->targetLoading = loading;
+ 
+ 	if (loading) {
+ 		this->incubateIfReady();
+ 	} else if (this->mItem != nullptr) {
+-		this->mItem->deleteLater();
+-		this->mItem = nullptr;
++		this->setItem(nullptr);
+ 	} else if (this->incubator != nullptr) {
+-		delete this->incubator;
+-		this->incubator = nullptr;
++		this->cancelIncubation();
++		emit this->loadingChanged();
+ 	}
+ }
+ 
+ bool LazyLoader::isActive() const { return this->mItem != nullptr; }
+ 
+ void LazyLoader::setActive(bool active) {
+-	if (active == this->targetActive) return;
++	if (active == this->targetActive) {
++		if (!active && this->incubator != nullptr) {
++			this->targetLoading = false;
++			this->cancelIncubation();
++			emit this->loadingChanged();
++		}
++		return;
++	}
+ 	this->targetActive = active;
+ 
+ 	if (active) {
+@@ -83,15 +100,26 @@ void LazyLoader::setActive(bool active) {
+ 		} else if (!this->isActive()) {
+ 			this->incubateIfReady();
+ 		}
+-	} else if (this->isActive()) {
+-		this->setItem(nullptr);
++	} else {
++		if (this->incubator != nullptr) {
++			this->targetLoading = false;
++			this->cancelIncubation();
++			emit this->loadingChanged();
++		}
++		if (this->isActive()) {
++			this->setItem(nullptr);
++		}
+ 	}
+ }
+ 
+ void LazyLoader::setActiveAsync(bool active) {
+ 	if (active == (this->targetActive || this->targetLoading)) return;
+-	if (active) this->setLoading(true);
+-	else this->setActive(false);
++	if (active) {
++		this->setLoading(true);
++	} else {
++		this->setLoading(false);
++		this->setActive(false);
++	}
+ }
+ 
+ QQmlComponent* LazyLoader::component() const {
+@@ -101,6 +129,11 @@ QQmlComponent* LazyLoader::component() const {
+ void LazyLoader::setComponent(QQmlComponent* component) {
+ 	if (this->cleanupComponent) this->setSource(nullptr);
+ 	if (component == this->mComponent) return;
++	if (this->incubator != nullptr) {
++		this->targetLoading = false;
++		this->cancelIncubation();
++		emit this->loadingChanged();
++	}
+ 	this->cleanupComponent = false;
+ 
+ 	if (this->mComponent != nullptr) {
+@@ -122,8 +155,12 @@ void LazyLoader::setComponent(QQmlComponent* component) {
+ }
+ 
+ void LazyLoader::onComponentDestroyed() {
++	if (this->incubator != nullptr) {
++		this->targetLoading = false;
++		this->cancelIncubation();
++		emit this->loadingChanged();
++	}
+ 	this->mComponent = nullptr;
+-	// todo: figure out what happens to the incubator
+ }
+ 
+ QString LazyLoader::source() const { return this->mSource; }
+@@ -131,6 +168,11 @@ QString LazyLoader::source() const { return this->mSource; }
+ void LazyLoader::setSource(QString source) {
+ 	if (!this->cleanupComponent) this->setComponent(nullptr);
+ 	if (source == this->mSource) return;
++	if (this->incubator != nullptr) {
++		this->targetLoading = false;
++		this->cancelIncubation();
++		emit this->loadingChanged();
++	}
+ 	this->cleanupComponent = true;
+ 
+ 	this->mSource = std::move(source);
+@@ -174,27 +216,42 @@ void LazyLoader::incubateIfReady(bool overrideReloadCheck) {
+ 
+ 	emit this->loadingChanged();
+ 
+-	this->mComponent->create(*this->incubator, QQmlEngine::contextForObject(this->mComponent));
++	auto* creationContext = QQmlEngine::contextForObject(this->mComponent);
++	if (!creationContext) creationContext = QQmlEngine::contextForObject(this);
++	this->mComponent->create(*this->incubator, creationContext);
+ }
+ 
+ void LazyLoader::onIncubationCompleted() {
+-	this->setItem(this->incubator->object());
+-	// The incubator is not necessarily inert at the time of this callback,
+-	// so deleteLater is required.
+-	this->incubator->deleteLater();
++	auto* inc = this->incubator;
+ 	this->incubator = nullptr;
+ 	this->targetLoading = false;
++
++	auto* obj = inc ? inc->object() : nullptr;
++	if (inc) {
++		QObject::disconnect(inc, nullptr, this, nullptr);
++		// The incubator is not necessarily inert at the time of this callback,
++		// so deleteLater is required.
++		inc->deleteLater();
++	}
++
++	this->setItem(obj);
+ 	emit this->loadingChanged();
+ }
+ 
+ void LazyLoader::onIncubationFailed() {
+ 	qWarning() << "Failed to create LazyLoader component";
+ 
+-	for (auto& error: this->incubator->errors()) {
+-		qWarning() << error;
++	auto* inc = this->incubator;
++	this->incubator = nullptr;
++	this->targetLoading = false;
++
++	if (inc) {
++		for (auto& error: inc->errors()) {
++			qWarning() << error;
++		}
++		QObject::disconnect(inc, nullptr, this, nullptr);
++		inc->deleteLater();
+ 	}
+ 
+-	delete this->incubator;
+-	this->targetLoading = false;
+ 	emit this->loadingChanged();
+ }
+diff --git a/src/core/lazyloader.hpp b/src/core/lazyloader.hpp
+index 56cc964..788540c 100644
+--- a/src/core/lazyloader.hpp
++++ b/src/core/lazyloader.hpp
+@@ -126,6 +126,8 @@ class LazyLoader: public Reloadable {
+ 	QML_ELEMENT;
+ 
+ public:
++	~LazyLoader() override;
++
+ 	void onReload(QObject* oldInstance) override;
+ 
+ 	[[nodiscard]] bool isActive() const;
+@@ -158,6 +160,7 @@ private slots:
+ 
+ private:
+ 	void incubateIfReady(bool overrideReloadCheck = false);
++	void cancelIncubation();
+ 	void waitForObjectCreation();
+ 
+ 	bool targetLoading = false;
+diff --git a/src/core/reload.cpp b/src/core/reload.cpp
+index 4349a14..0721c32 100644
+--- a/src/core/reload.cpp
++++ b/src/core/reload.cpp
+@@ -128,8 +128,11 @@ QObject* Reloadable::getChildByReloadId(QObject* parent, const QString& reloadId
+ 
+ void PostReloadHook::componentComplete() {
+ 	auto* engineGeneration = EngineGeneration::findObjectGeneration(this);
+-	if (!engineGeneration || engineGeneration->reloadComplete) this->postReload();
+-	else {
++	if (!engineGeneration || engineGeneration->postReloadComplete) {
++		// Defer out of QQmlParserStatus::componentComplete() so asynchronous incubation
++		// finishes finalizing and parenting the object tree before onPostReload() runs.
++		QTimer::singleShot(0, this, &PostReloadHook::postReload);
++	} else {
+ 		// disconnected by EngineGeneration::postReload
+ 		QObject::connect(
+ 		    engineGeneration,
+@@ -141,6 +144,7 @@ void PostReloadHook::componentComplete() {
+ }
+ 
+ void PostReloadHook::postReload() {
++	if (this->isPostReload) return;
+ 	this->isPostReload = true;
+ 	this->onPostReload();
+ }
+diff --git a/src/io/ipchandler.cpp b/src/io/ipchandler.cpp
+index bf9aa77..a58e0e2 100644
+--- a/src/io/ipchandler.cpp
++++ b/src/io/ipchandler.cpp
+@@ -227,8 +227,11 @@ IpcHandler::~IpcHandler() {
+ }
+ 
+ void IpcHandler::onPostReload() {
++	if (this->complete) return;
++
+ 	const auto& smeta = IpcHandler::staticMetaObject;
+ 	const auto* meta = this->metaObject();
++	if (!meta) return;
+ 
+ 	// Start at the first function following IpcHandler's slots,
+ 	// which should handle inheritance on the qml side.

@@ -31,7 +31,7 @@ Item {
     readonly property string phase: root.source ? root.source.phase : PhoneCallService.callState
     readonly property bool ringing: root.phase === "ringing"
     /** Without ADB the buttons cannot reach the phone; say so instead of pretending. */
-    readonly property bool canAct: root.sample !== null || PhoneCallService.adbLive || PhoneCallService._simulated
+    readonly property bool canAct: root.sample !== null || PhoneCallService.controllable || PhoneCallService._simulated
     /** Example data from the Settings preview (IslandPreviewStage); null on the island. */
     property var sample: null
     readonly property string callerName: root.sample ? root.sample.displayName : PhoneCallService.displayName
@@ -83,7 +83,8 @@ Item {
                 anchors.fill: parent
                 radius: width / 2
                 visible: false
-                layer.enabled: avatar.status === Image.Ready
+                // Not "=== Ready": a scale change reloads the image, and dropping the layer then segfaults Qt.
+                layer.enabled: avatar.status !== Image.Null
             }
 
             MultiEffect {

@@ -48,6 +48,7 @@ hl.bind("SUPER + CTRL + E", hl.dsp.global("quickshell:easyEffectsToggle"), { des
 hl.bind("SUPER + U", hl.dsp.global("quickshell:usageToggle"), { description = "Shell: Toggle app usage stats" })
 hl.bind("SUPER + Y", hl.dsp.global("quickshell:modesToggle"), { description = "Shell: Toggle modes & routines" })
 hl.bind("SUPER + CTRL + H", hl.dsp.global("quickshell:healthToggle"), { description = "Shell: Toggle System Health" })
+hl.bind("SUPER + H", hl.dsp.global("quickshell:vitalsToggle"), { description = "Shell: Toggle ii Vitals" })
 --##! Screen & input
 hl.bind("SUPER + K", hl.dsp.global("quickshell:oskToggle"), { description = "Shell: Toggle on-screen keyboard" })
 hl.bind("SUPER + SHIFT + D", hl.dsp.global("quickshell:dictationToggle"), { description = "Shell: Toggle dictation" })
@@ -236,6 +237,7 @@ hl.bind("SUPER + SHIFT + CTRL + Q", hl.dsp.global("quickshell:reopenClosedWindow
 --#/# binde = SUPER, ;/',, # Adjust split ratio
 hl.bind("SUPER + Semicolon", hl.dsp.layout("splitratio -0.1"), { repeating = true })
 hl.bind("SUPER + Apostrophe", hl.dsp.layout("splitratio +0.1"), { repeating = true })
+hl.bind("SUPER + dead_acute", hl.dsp.layout("splitratio +0.1"), { repeating = true })
 --# Positioning mode
 hl.bind("SUPER + ALT + Space", hl.dsp.window.float({ action = "toggle" }), { description = "Window: Float/Tile" })
 hl.bind("SUPER + D", hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle" }),
@@ -256,8 +258,7 @@ for i = 1, 10 do
         hl.dispatch(
             hl.dsp.window.move({
                 workspace = workspace_in_group(i),
-                follow = false,
-                silent = true
+                follow = false
             })
         )
     end)
@@ -270,8 +271,7 @@ for i = 1, 10 do
         hl.dispatch(
             hl.dsp.window.move({
                 workspace = workspace_in_group(i),
-                follow = false,
-                silent = true
+                follow = false
             })
         )
     end)
@@ -337,10 +337,10 @@ hl.bind("SUPER + ALT + S", function()
             end
             
             if target_ws then
-                hl.dispatch(hl.dsp.window.move({ workspace = target_ws, silent = false }))
+                hl.dispatch(hl.dsp.window.move({ workspace = target_ws }))
             end
         else
-            hl.dispatch(hl.dsp.window.move({ workspace = "special:special", silent = true }))
+            hl.dispatch(hl.dsp.window.move({ workspace = "special:special", follow = false }))
         end
     end)
     if not ok then
@@ -393,6 +393,7 @@ end
 --## Special
 hl.bind("SUPER + S", hl.dsp.workspace.toggle_special("special"), { description = "Workspace: Toggle scratchpad" })
 hl.bind("SUPER + mouse:275", hl.dsp.workspace.toggle_special("special"))
+hl.bind("CTRL + SHIFT + SUPER + P", hl.dsp.global("quickshell:workspaceHomeEdit"), { description = "Workspace: Give the focused app a home workspace" })
 for i = 1, 4 do
     local key = { "BracketLeft", "BracketRight", "Up", "Down" }
     local prefix = { "-1", "+1", "r-" .. tostring(workspaceGroupSize), "r+" .. tostring(workspaceGroupSize) }

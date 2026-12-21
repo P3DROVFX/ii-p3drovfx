@@ -18,6 +18,8 @@ Rectangle {
     property bool isLast: false
     property bool expanded: false
 
+    signal openHardwareSettings()
+
     readonly property string deviceName: {
         const name = root.device?.name ?? "";
         if (name.length > 0)
@@ -35,7 +37,24 @@ Rectangle {
     readonly property var batteryData: EarbudsControlService.batteryInfo(root.device)
     readonly property var noiseData: EarbudsControlService.noiseControl(root.device)
     readonly property var caData: EarbudsControlService.conversationAwareness(root.device)
+    readonly property var hwData: EarbudsControlService.deviceSettings(root.device)
+    readonly property bool hasHwSettings: Boolean(root.hwData && root.hwData.available)
+    readonly property var hwFeatures: (root.hwData && root.hwData.features) ? root.hwData.features : ({})
+    readonly property var hwRaw: (root.hwData && root.hwData.settings) ? root.hwData.settings : ({})
     readonly property bool hasSettingsBtn: EarbudsControlService.supports(root.device, "deviceSettings")
+
+    component QuickHwSwitch: ConfigSwitch {
+        id: qSwitch
+        required property string settingKey
+        readonly property bool currentValue: Boolean(root.hwRaw[qSwitch.settingKey])
+        checked: qSwitch.currentValue
+        onCheckedChanged: {
+            if (checked === qSwitch.currentValue)
+                return;
+            EarbudsControlService.setDeviceSetting(root.device, qSwitch.settingKey, checked);
+            checked = Qt.binding(() => qSwitch.currentValue);
+        }
+    }
 
     readonly property real outerRadius: Appearance.rounding.normal
     readonly property real innerRadius: Appearance.rounding.verysmall
@@ -271,15 +290,72 @@ Rectangle {
                     device: root.device
                 }
 
-                // 5. Open Full BudsLink Settings Window
+                // 4b. Quick Hardware Toggles (BudsLink Galaxy Buds settings)
+                ColumnLayout {
+                    visible: root.hasHwSettings
+                    Layout.fillWidth: true
+                    spacing: 2
+
+                    StyledText {
+                        Layout.bottomMargin: 4
+                        text: Translation.tr("Quick controls")
+                        font.pixelSize: Appearance.font.pixelSize.smaller
+                        font.weight: Font.DemiBold
+                        color: Appearance.colors.colOnSecondaryContainer
+                    }
+
+                    QuickHwSwitch {
+                        settingKey: "tp-enabled"
+                        buttonIcon: "touch_app"
+                        text: Boolean(root.hwFeatures.advancedTouchIsPinch)
+                            ? Translation.tr("Media controls (pinch and swipe)")
+                            : Translation.tr("Enable touch controls")
+                    }
+
+                    QuickHwSwitch {
+                        visible: Boolean(root.hwFeatures.noiseControlsWithOneEarbud)
+                        settingKey: "nc-one"
+                        buttonIcon: "noise_control_on"
+                        text: Translation.tr("Noise controls with one earbud")
+                    }
+
+                    QuickHwSwitch {
+                        visible: Boolean(root.hwFeatures.ambientSidetone)
+                        settingKey: "sidetone"
+                        buttonIcon: "phone_in_talk"
+                        text: Translation.tr("Ambient sound during calls")
+                    }
+
+                    QuickHwSwitch {
+                        visible: Boolean(root.hwFeatures.ambientCustomize)
+                        settingKey: "amb-enable"
+                        buttonIcon: "surround_sound"
+                        text: Translation.tr("Customize ambient sound")
+                    }
+                }
+
+                // 5. Open Native Earbud Settings / BudsLink App
                 RowLayout {
-                    visible: root.hasSettingsBtn
+                    visible: root.hasHwSettings || root.hasSettingsBtn
                     Layout.fillWidth: true
                     spacing: 8
 
                     RippleButtonWithIcon {
+                        visible: root.hasHwSettings
                         materialIcon: "tune"
-                        mainText: Translation.tr("Device settings")
+                        mainText: Translation.tr("All earbud settings")
+                        colBackground: Appearance.colors.colPrimary
+                        colBackgroundHover: Appearance.colors.colPrimaryHover
+                        colText: Appearance.colors.colOnPrimary
+                        onClicked: root.openHardwareSettings()
+                    }
+
+                    RippleButtonWithIcon {
+                        visible: root.hasSettingsBtn
+                        materialIcon: root.hasHwSettings ? "open_in_new" : "tune"
+                        mainText: root.hasHwSettings
+                            ? Translation.tr("BudsLink app")
+                            : Translation.tr("Device settings")
                         colBackground: Appearance.colors.colSurfaceContainerHighest
                         colText: Appearance.colors.colOnSurface
                         onClicked: {

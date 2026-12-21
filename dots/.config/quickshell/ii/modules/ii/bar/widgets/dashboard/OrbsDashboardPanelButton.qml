@@ -205,7 +205,7 @@ Item {
                     visible: iconDriver.shownNetworkKind === "hotspot"
                     iconSize: root.iconPixelSize
                     color: root.colInk
-                    active: NetworkState.accessPointMode
+                    active: Hotspot.running
                 }
 
                 WifiIcon {

@@ -7,6 +7,7 @@ import Quickshell
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.services
+import qs.services.desktopTools
 import Qt5Compat.GraphicalEffects
 
 /**
@@ -386,6 +387,11 @@ Item {
 
                         property color leftFadeColor: showLeftFade ? "transparent" : "white"
                         property color rightFadeColor: showRightFade ? "transparent" : "white"
+
+                        TouchpadScrollHandler {
+                            flickable: chipsFlickable
+                            orientation: Qt.Horizontal
+                        }
 
                         Behavior on leftFadeColor {
                             ColorAnimation {

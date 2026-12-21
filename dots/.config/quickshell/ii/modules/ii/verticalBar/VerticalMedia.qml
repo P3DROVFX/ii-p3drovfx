@@ -54,7 +54,8 @@ MouseArea {
     }
 
     Layout.fillHeight: true
-    implicitHeight: hasTrack ? (mediaCircProg.implicitHeight + 10) : 0
+    // Tight along the bar: the inset is the bar's (BarWidgetRegistry.widgetInset).
+    implicitHeight: hasTrack ? mediaCircProg.implicitHeight : 0
     implicitWidth: hasTrack ? Appearance.sizes.verticalBarWidth : 0
 
     Timer {

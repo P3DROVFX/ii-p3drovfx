@@ -16,9 +16,8 @@ code_magenta = "#AB47BC"
 input_path = '~/.config/matugen/templates/colors.json'
 output_path = '~/.local/state/quickshell/user/generated/colors.json'
 
-[templates.hyprland]
-input_path = '~/.config/matugen/templates/hyprland/colors.conf'
-output_path = '~/.config/hypr/hyprland/colors.conf'
+# Hyprland border/background colors are pushed live by Quickshell (Appearance.qml)
+# via `hyprctl eval` from colors.json, avoiding config reloads on wallpaper change.
 
 [templates.hyprlock]
 input_path = '~/.config/matugen/templates/hyprland/hyprlock-colors.conf'
@@ -48,9 +47,17 @@ output_path = '~/.local/state/quickshell/user/generated/wallpaper/path.txt'
 input_path = '~/.config/matugen/templates/vscode/ii-material-you.json'
 output_path = '~/.local/state/quickshell/user/generated/vscode/theme.json'
 
+[templates.lazygit]
+input_path = '~/.config/matugen/templates/lazygit/theme.yml'
+output_path = '~/.config/lazygit/theme.yml'
+
 [templates.vesktop]
 input_path = '~/.config/matugen/templates/vesktop/Material-Discord.theme.css'
 output_path = '~/.config/vesktop/themes/Material-Discord.theme.css'
+
+[templates.mpv]
+input_path = '~/.config/matugen/templates/mpv/ii-colors.conf'
+output_path = '~/.config/mpv/ii-colors.conf'
 
 # Kvantum theme for Qt apps (Dolphin); rebuild the templates with
 # quickshell/ii/scripts/kvantum/build_m3e_theme.py. Running apps keep the old

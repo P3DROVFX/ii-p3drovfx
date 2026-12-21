@@ -58,7 +58,7 @@ class BrowserSitesSearchIntegrationTests(unittest.TestCase):
             "function createAppResultObject", 1
         )[0]
 
-        self.assertIn("readonly property int browserSitesRevision: BrowserSites.revision", launcher)
+        self.assertIn("readonly property int browserSitesRevision: root.watchBrowserSites ? BrowserSites.revision : 0", launcher)
         self.assertIn("onBrowserSitesRevisionChanged: root._scheduleResultsUpdate()", launcher)
         self.assertIn('key: "site:" + url', factory)
         self.assertIn("name: title", factory)
@@ -129,7 +129,7 @@ class BrowserSitesSearchIntegrationTests(unittest.TestCase):
         )[0]
 
         self.assertIn("const queryHasPrefix = root.queryUsesPrefix(root.query);", compute)
-        self.assertIn("const browserSiteSearchActive = !queryHasPrefix;", compute)
+        self.assertIn("const browserSiteSearchActive = !queryHasPrefix", compute)
         self.assertIn("BrowserSites.matchSites(root.query)", compute)
         self.assertIn("root.createBrowserSiteResult(site)", compute)
         apps = compute.index("result = result.concat(appResultObjects)")

@@ -19,7 +19,19 @@ import qs
 Singleton {
     id: root
 
-    readonly property string current: Config.options?.panelFamily ?? "ii"
+    /// Persisted family in Config.options.panelFamily.
+    readonly property string persisted: Config.options?.panelFamily ?? "ii"
+    /// In-memory session override (e.g. temporary Tablet mode during phone mirror).
+    /// Never written to config, so a shell restart naturally returns to [persisted].
+    property string sessionOverride: ""
+    readonly property bool hasSessionOverride: root.sessionOverride !== ""
+    readonly property string current: root.sessionOverride !== "" ? root.sessionOverride : root.persisted
+
+    onPersistedChanged: {
+        // Any external/manual config edit ends the temporary session override.
+        if (root.sessionOverride !== "")
+            root.sessionOverride = "";
+    }
 
     readonly property bool isIi: root.current === "ii"
     readonly property bool isTablet: root.current === "tablet"
@@ -107,10 +119,36 @@ Singleton {
     /// Switching families rebuilds every surface, so doing it when nothing would change is
     /// pure cost. Nothing else here writes config — this is the one setter, and it must stay
     /// the only key it touches: a family may not rewrite a stored preference.
+    /// Manual selection always clears any active session override.
     function select(familyId) {
-        if (!root.entry(familyId) || familyId === root.current)
+        if (!root.entry(familyId))
             return;
-        Config.options.panelFamily = familyId;
+        if (root.sessionOverride !== "")
+            root.sessionOverride = "";
+        if (Config.options.panelFamily !== familyId)
+            Config.options.panelFamily = familyId;
+    }
+
+    /// Temporary in-memory family override for a live session (e.g. phone mirror).
+    /// Returns true if the effective family changed or an override was updated.
+    function setSessionOverride(familyId) {
+        if (!root.entry(familyId))
+            return false;
+        if (familyId === root.persisted) {
+            if (root.sessionOverride === "")
+                return false;
+            root.sessionOverride = "";
+            return true;
+        }
+        if (root.sessionOverride === familyId)
+            return false;
+        root.sessionOverride = familyId;
+        return true;
+    }
+
+    function clearSessionOverride() {
+        if (root.sessionOverride !== "")
+            root.sessionOverride = "";
     }
 
     function cycle() {

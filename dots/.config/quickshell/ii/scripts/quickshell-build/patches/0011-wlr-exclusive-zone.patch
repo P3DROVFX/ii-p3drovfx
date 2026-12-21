@@ -1,0 +1,472 @@
+diff --git a/src/wayland/wlr_layershell/CMakeLists.txt b/src/wayland/wlr_layershell/CMakeLists.txt
+index d25b9e0..57cc777 100644
+--- a/src/wayland/wlr_layershell/CMakeLists.txt
++++ b/src/wayland/wlr_layershell/CMakeLists.txt
+@@ -2,6 +2,7 @@ qt_add_library(quickshell-wayland-layershell STATIC
+ 	wlr_layershell.cpp
+ 	shell_integration.cpp
+ 	surface.cpp
++	exclusive_zone.cpp
+ )
+ 
+ qt_add_qml_module(quickshell-wayland-layershell
+diff --git a/src/wayland/wlr_layershell/exclusive_zone.cpp b/src/wayland/wlr_layershell/exclusive_zone.cpp
+new file mode 100644
+index 0000000..c378296
+--- /dev/null
++++ b/src/wayland/wlr_layershell/exclusive_zone.cpp
+@@ -0,0 +1,352 @@
++#include "exclusive_zone.hpp"
++
++#include <private/qhighdpiscaling_p.h>
++#include <private/qwaylanddisplay_p.h>
++#include <private/qwaylandintegration_p.h>
++#include <private/qwaylandscreen_p.h>
++#include <private/qwaylandshmbackingstore_p.h>
++#include <qimage.h>
++#include <qlogging.h>
++#include <qloggingcategory.h>
++#include <qmetaobject.h>
++#include <qnamespace.h>
++#include <qscreen.h>
++#include <qsize.h>
++#include <qwayland-wlr-layer-shell-unstable-v1.h>
++#include <qwaylandclientextension.h>
++#include <wayland-client-protocol.h>
++
++#include "../../core/logcat.hpp"
++
++namespace qs::wayland::layershell {
++
++namespace {
++
++QS_LOGGING_CATEGORY(logExclusiveZone, "quickshell.wayland.layershell.exclusivezone", QtWarningMsg);
++
++[[nodiscard]] QtWayland::zwlr_layer_shell_v1::layer
++toWaylandLayer(const WlrLayer::Enum& layer) noexcept {
++	switch (layer) {
++	case WlrLayer::Background: return QtWayland::zwlr_layer_shell_v1::layer_background;
++	case WlrLayer::Bottom: return QtWayland::zwlr_layer_shell_v1::layer_bottom;
++	case WlrLayer::Top: return QtWayland::zwlr_layer_shell_v1::layer_top;
++	case WlrLayer::Overlay: return QtWayland::zwlr_layer_shell_v1::layer_overlay;
++	}
++	return QtWayland::zwlr_layer_shell_v1::layer_top;
++}
++
++[[nodiscard]] quint32 toWaylandAnchors(const Anchors& anchors) noexcept {
++	quint32 wl = 0;
++	if (anchors.mLeft) wl |= QtWayland::zwlr_layer_surface_v1::anchor_left;
++	if (anchors.mRight) wl |= QtWayland::zwlr_layer_surface_v1::anchor_right;
++	if (anchors.mTop) wl |= QtWayland::zwlr_layer_surface_v1::anchor_top;
++	if (anchors.mBottom) wl |= QtWayland::zwlr_layer_surface_v1::anchor_bottom;
++	return wl;
++}
++
++[[nodiscard]] qint32 scaleValue(qint32 val, QScreen* screen) {
++	return screen ? QHighDpi::toNativePixels(val, screen) : val;
++}
++
++class ExclusiveZoneGlobal
++    : public QWaylandClientExtensionTemplate<ExclusiveZoneGlobal>
++    , public QtWayland::zwlr_layer_shell_v1 {
++public:
++	ExclusiveZoneGlobal(): QWaylandClientExtensionTemplate<ExclusiveZoneGlobal>(4) {
++		this->initialize();
++	}
++
++	~ExclusiveZoneGlobal() override {
++		if (this->isInitialized()) {
++			this->destroy();
++		}
++	}
++
++	static ExclusiveZoneGlobal* instance() {
++		static auto* global = new ExclusiveZoneGlobal(); // NOLINT
++		return global->isInitialized() ? global : nullptr;
++	}
++
++	static wl_buffer* transparentPixelBuffer(QtWaylandClient::QWaylandDisplay* display) {
++		// Intentionally leaked at process exit (matching ExclusiveZoneGlobal and
++		// LayerShellIntegration): destroying a QWaylandShmBuffer from __run_exit_handlers
++		// after QGuiApplication disconnects wl_display segfaults inside libwayland-client.
++		static QtWaylandClient::QWaylandShmBuffer* sharedBuf = nullptr; // NOLINT
++		if (!sharedBuf && display) {
++			sharedBuf = new QtWaylandClient::QWaylandShmBuffer(
++			    display,
++			    QSize(1, 1),
++			    QImage::Format_ARGB32_Premultiplied
++			);
++			if (sharedBuf && sharedBuf->image()) {
++				sharedBuf->image()->fill(Qt::transparent);
++			}
++		}
++		return sharedBuf ? sharedBuf->buffer() : nullptr;
++	}
++};
++
++} // namespace
++
++class ExclusiveZoneSurface: public QtWayland::zwlr_layer_surface_v1 {
++public:
++	ExclusiveZoneSurface(
++	    WlrExclusiveZone* owner,
++	    QtWaylandClient::QWaylandDisplay* display,
++	    ExclusiveZoneGlobal* global,
++	    QScreen* qscreen
++	)
++	    : owner(owner)
++	    , display(display)
++	    , qscreen(qscreen) {
++		this->wlSurface = display->compositor()->create_surface();
++		if (!this->wlSurface) {
++			qCWarning(logExclusiveZone) << "Failed to create wl_surface for WlrExclusiveZone";
++			return;
++		}
++
++		// Empty input region so the reserver never intercepts pointer/touch events.
++		auto* region = display->compositor()->create_region();
++		if (region) {
++			wl_surface_set_input_region(this->wlSurface, region);
++			wl_region_destroy(region);
++		}
++
++		wl_output* output = nullptr;
++		if (qscreen) {
++			auto* waylandScreen = dynamic_cast<QtWaylandClient::QWaylandScreen*>(qscreen->handle());
++			if (waylandScreen && !waylandScreen->isPlaceholder() && waylandScreen->output()) {
++				output = waylandScreen->output();
++			}
++		}
++
++		this->init(global->get_layer_surface(
++		    this->wlSurface,
++		    output,
++		    toWaylandLayer(owner->layer()),
++		    owner->ns()
++		));
++
++		this->applyState(true);
++		wl_surface_commit(this->wlSurface);
++	}
++
++	~ExclusiveZoneSurface() override {
++		if (this->isInitialized()) {
++			this->destroy();
++		}
++		if (this->wlSurface) {
++			wl_surface_destroy(this->wlSurface);
++			this->wlSurface = nullptr;
++		}
++	}
++
++	Q_DISABLE_COPY_MOVE(ExclusiveZoneSurface);
++
++	void applyState(bool initial = false) {
++		if (!this->isInitialized() || !this->wlSurface) return;
++
++		const auto anchors = this->owner->anchors();
++		const auto margins = this->owner->margins();
++		const auto zone = this->owner->exclusiveZone();
++		const auto layer = this->owner->layer();
++
++		if (initial || anchors != this->committedAnchors) {
++			this->set_anchor(toWaylandAnchors(anchors));
++			const quint32 w = anchors.horizontalConstraint() ? 0 : 1;
++			const quint32 h = anchors.verticalConstraint() ? 0 : 1;
++			this->set_size(w, h);
++			this->committedAnchors = anchors;
++		}
++
++		if (initial || margins != this->committedMargins) {
++			this->set_margin(
++			    scaleValue(margins.top, this->qscreen),
++			    scaleValue(margins.right, this->qscreen),
++			    scaleValue(margins.bottom, this->qscreen),
++			    scaleValue(margins.left, this->qscreen)
++			);
++			this->committedMargins = margins;
++		}
++
++		if (initial || layer != this->committedLayer) {
++			if (!initial) {
++				this->set_layer(toWaylandLayer(layer));
++			}
++			this->committedLayer = layer;
++		}
++
++		if (initial || zone != this->committedZone) {
++			this->set_exclusive_zone(scaleValue(zone, this->qscreen));
++			this->committedZone = zone;
++		}
++
++		if (initial) {
++			this->set_keyboard_interactivity(keyboard_interactivity_none);
++		} else {
++			wl_surface_commit(this->wlSurface);
++		}
++	}
++
++protected:
++	void zwlr_layer_surface_v1_configure(uint32_t serial, uint32_t /*width*/, uint32_t /*height*/) override {
++		this->ack_configure(serial);
++
++		if (!this->configured && this->wlSurface) {
++			this->configured = true;
++			if (auto* buf = ExclusiveZoneGlobal::transparentPixelBuffer(this->display)) {
++				wl_surface_attach(this->wlSurface, buf, 0, 0);
++				wl_surface_damage_buffer(this->wlSurface, 0, 0, 1, 1);
++			}
++			wl_surface_commit(this->wlSurface);
++		} else if (this->wlSurface) {
++			wl_surface_commit(this->wlSurface);
++		}
++	}
++
++	void zwlr_layer_surface_v1_closed() override {
++		if (this->owner) {
++			this->owner->onSurfaceClosed();
++		}
++	}
++
++private:
++	WlrExclusiveZone* owner = nullptr;
++	QtWaylandClient::QWaylandDisplay* display = nullptr;
++	QScreen* qscreen = nullptr;
++	wl_surface* wlSurface = nullptr;
++	bool configured = false;
++
++	Anchors committedAnchors;
++	Margins committedMargins;
++	qint32 committedZone = 0;
++	WlrLayer::Enum committedLayer = WlrLayer::Top;
++};
++
++WlrExclusiveZone::~WlrExclusiveZone() { this->destroySurface(); }
++
++void WlrExclusiveZone::onReload(QObject* /*oldInstance*/) {
++	this->mReady = true;
++	this->syncSurface(true);
++}
++
++void WlrExclusiveZone::setScreen(QuickshellScreenInfo* screen) {
++	if (this->mScreen == screen) return;
++
++	if (this->mScreen) {
++		QObject::disconnect(this->mScreen, &QObject::destroyed, this, &WlrExclusiveZone::onScreenDestroyed);
++	}
++
++	this->mScreen = screen;
++
++	if (this->mScreen) {
++		QObject::connect(this->mScreen, &QObject::destroyed, this, &WlrExclusiveZone::onScreenDestroyed);
++	}
++
++	emit this->screenChanged();
++	if (this->mReady) {
++		this->mRecreatePending = true;
++		this->scheduleCommit();
++	}
++}
++
++void WlrExclusiveZone::onScreenDestroyed() {
++	this->mScreen = nullptr;
++	emit this->screenChanged();
++	this->destroySurface();
++}
++
++void WlrExclusiveZone::setAnchors(Anchors anchors) {
++	if (this->mAnchors == anchors) return;
++	this->mAnchors = anchors;
++	emit this->anchorsChanged();
++	this->scheduleCommit();
++}
++
++void WlrExclusiveZone::setMargins(Margins margins) {
++	if (this->mMargins == margins) return;
++	this->mMargins = margins;
++	emit this->marginsChanged();
++	this->scheduleCommit();
++}
++
++void WlrExclusiveZone::setExclusiveZone(qint32 exclusiveZone) {
++	if (this->mExclusiveZone == exclusiveZone) return;
++	this->mExclusiveZone = exclusiveZone;
++	emit this->exclusiveZoneChanged();
++	this->scheduleCommit();
++}
++
++void WlrExclusiveZone::setLayer(WlrLayer::Enum layer) {
++	if (this->mLayer == layer) return;
++	this->mLayer = layer;
++	emit this->layerChanged();
++	this->scheduleCommit();
++}
++
++void WlrExclusiveZone::setNamespace(const QString& ns) {
++	if (this->mNamespace == ns) return;
++	this->mNamespace = ns;
++	emit this->namespaceChanged();
++	if (this->mReady) {
++		this->mRecreatePending = true;
++		this->scheduleCommit();
++	}
++}
++
++void WlrExclusiveZone::setVisible(bool visible) {
++	if (this->mVisible == visible) return;
++	this->mVisible = visible;
++	emit this->visibleChanged();
++	if (this->mReady) {
++		this->syncSurface(false);
++	}
++}
++
++void WlrExclusiveZone::onSurfaceClosed() { this->destroySurface(); }
++
++void WlrExclusiveZone::scheduleCommit() {
++	if (!this->mReady || this->mCommitPending) return;
++	this->mCommitPending = true;
++	QMetaObject::invokeMethod(this, &WlrExclusiveZone::flushCommit, Qt::QueuedConnection);
++}
++
++void WlrExclusiveZone::flushCommit() {
++	this->mCommitPending = false;
++	const bool recreate = this->mRecreatePending;
++	this->mRecreatePending = false;
++	this->syncSurface(recreate);
++}
++
++void WlrExclusiveZone::syncSurface(bool forceRecreate) {
++	if (!this->mVisible) {
++		this->destroySurface();
++		return;
++	}
++
++	if (forceRecreate && this->mSurface) {
++		this->destroySurface();
++	}
++
++	if (!this->mSurface) {
++		auto* integration = QtWaylandClient::QWaylandIntegration::instance();
++		if (!integration) return;
++		auto* display = integration->display();
++		auto* global = ExclusiveZoneGlobal::instance();
++		if (!display || !global) {
++			qCWarning(logExclusiveZone) << "Wayland display or wlr-layer-shell global unavailable";
++			return;
++		}
++		QScreen* qscreen = this->mScreen ? this->mScreen->screen : nullptr;
++		this->mSurface = new ExclusiveZoneSurface(this, display, global, qscreen);
++	} else {
++		this->mSurface->applyState(false);
++	}
++}
++
++void WlrExclusiveZone::destroySurface() {
++	delete this->mSurface;
++	this->mSurface = nullptr;
++}
++
++} // namespace qs::wayland::layershell
+diff --git a/src/wayland/wlr_layershell/exclusive_zone.hpp b/src/wayland/wlr_layershell/exclusive_zone.hpp
+new file mode 100644
+index 0000000..23bc13a
+--- /dev/null
++++ b/src/wayland/wlr_layershell/exclusive_zone.hpp
+@@ -0,0 +1,96 @@
++#pragma once
++
++#include <qobject.h>
++#include <qpointer.h>
++#include <qqmlintegration.h>
++#include <qstring.h>
++#include <qtmetamacros.h>
++#include <qtypes.h>
++
++#include "../../core/qmlscreen.hpp"
++#include "../../core/reload.hpp"
++#include "../../core/types.hpp"
++#include "../../window/panelinterface.hpp"
++#include "wlr_layershell.hpp"
++
++namespace qs::wayland::layershell {
++
++class ExclusiveZoneSurface;
++
++///! Lightweight Wayland layer-shell exclusive zone reserver without a QQuickWindow or GL context.
++/// Creates only a bare `wl_surface` + `zwlr_layer_surface_v1` with a shared 1x1 transparent
++/// `wl_shm` buffer and an empty input region, solely to reserve exclusive space on a screen edge.
++class WlrExclusiveZone: public Reloadable {
++	Q_OBJECT;
++	Q_PROPERTY(QuickshellScreenInfo* screen READ screen WRITE setScreen NOTIFY screenChanged);
++	Q_PROPERTY(Anchors anchors READ anchors WRITE setAnchors NOTIFY anchorsChanged);
++	Q_PROPERTY(Margins margins READ margins WRITE setMargins NOTIFY marginsChanged);
++	Q_PROPERTY(qint32 exclusiveZone READ exclusiveZone WRITE setExclusiveZone NOTIFY exclusiveZoneChanged);
++	Q_PROPERTY(qs::wayland::layershell::WlrLayer::Enum layer READ layer WRITE setLayer NOTIFY layerChanged);
++	Q_PROPERTY(QString namespace READ ns WRITE setNamespace NOTIFY namespaceChanged);
++	Q_PROPERTY(bool visible READ visible WRITE setVisible NOTIFY visibleChanged);
++	QML_ELEMENT;
++
++public:
++	explicit WlrExclusiveZone(QObject* parent = nullptr): Reloadable(parent) {}
++	~WlrExclusiveZone() override;
++	Q_DISABLE_COPY_MOVE(WlrExclusiveZone);
++
++	void onReload(QObject* oldInstance) override;
++
++	[[nodiscard]] QuickshellScreenInfo* screen() const { return this->mScreen.data(); }
++	void setScreen(QuickshellScreenInfo* screen);
++
++	[[nodiscard]] Anchors anchors() const { return this->mAnchors; }
++	void setAnchors(Anchors anchors);
++
++	[[nodiscard]] Margins margins() const { return this->mMargins; }
++	void setMargins(Margins margins);
++
++	[[nodiscard]] qint32 exclusiveZone() const { return this->mExclusiveZone; }
++	void setExclusiveZone(qint32 exclusiveZone);
++
++	[[nodiscard]] WlrLayer::Enum layer() const { return this->mLayer; }
++	void setLayer(WlrLayer::Enum layer);
++
++	[[nodiscard]] QString ns() const { return this->mNamespace; }
++	void setNamespace(const QString& ns);
++
++	[[nodiscard]] bool visible() const { return this->mVisible; }
++	void setVisible(bool visible);
++
++	void onSurfaceClosed();
++
++signals:
++	void screenChanged();
++	void anchorsChanged();
++	void marginsChanged();
++	void exclusiveZoneChanged();
++	void layerChanged();
++	void namespaceChanged();
++	void visibleChanged();
++
++private slots:
++	void onScreenDestroyed();
++	void flushCommit();
++
++private:
++	void syncSurface(bool forceRecreate = false);
++	void destroySurface();
++	void scheduleCommit();
++
++	QPointer<QuickshellScreenInfo> mScreen;
++	Anchors mAnchors;
++	Margins mMargins;
++	qint32 mExclusiveZone = 0;
++	WlrLayer::Enum mLayer = WlrLayer::Top;
++	QString mNamespace = QStringLiteral("quickshell:exclusive-zone");
++	bool mVisible = true;
++	bool mReady = false;
++	bool mCommitPending = false;
++	bool mRecreatePending = false;
++
++	ExclusiveZoneSurface* mSurface = nullptr;
++};
++
++} // namespace qs::wayland::layershell

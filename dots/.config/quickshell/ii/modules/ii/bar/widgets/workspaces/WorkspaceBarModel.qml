@@ -7,6 +7,7 @@ import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.functions
+import "../../../../common/functions/WorkspaceNumerals.js" as Numerals
 
 /**
  * Everything a bar workspace widget knows about Hyprland, for one screen.
@@ -29,7 +30,9 @@ QtObject {
     // Window data is only built for styles that draw it.
     property bool trackWindows: false
     property bool includeFloating: true
-    // Windows kept per workspace, leftmost first. `windowCounts` is never capped.
+    // Merge stacked windows in the same Hyprland scrolling column into one slot.
+    property bool mergeScrollingColumns: false
+    // Icon slots kept per workspace, leftmost first. `windowCounts` is never capped.
     property int windowLimit: 3
 
     readonly property var cfg: Config.options.bar.workspaces
@@ -48,7 +51,7 @@ QtObject {
     // ── The range of workspace ids this bar owns ──────────────────────────
     // With a workspace map, each monitor owns the ids after its own entry and
     // up to the next monitor's; the last one owns everything after its start.
-    readonly property bool useMap: model.cfg.useWorkspaceMap
+    readonly property bool useMap: HyprlandData.workspaceMapActive
     readonly property int offset: {
         if (!model.useMap)
             return 0;
@@ -119,6 +122,17 @@ QtObject {
         // Re-resolve every icon when the icon theme regenerates.
         void TaskbarApps.iconThemeRevision;
 
+        const mergeColumns = model.mergeScrollingColumns;
+        const layoutByWs = {};
+        if (mergeColumns) {
+            // Scrolling-layout columns share an x position. Workspaces say which
+            // layout owns them, so read the list as a dependency too: changing a
+            // workspace's layout has to re-group its icons.
+            void HyprlandData.workspaces;
+            for (const ws of HyprlandData.workspaces ?? [])
+                layoutByWs[ws.id] = ws.tiledLayout;
+        }
+
         const monitorId = model.monitorData?.id;
         const list = HyprlandData.windowList.filter(win => win.monitor === monitorId
             && (win.workspace?.id ?? 0) >= 1
@@ -128,16 +142,46 @@ QtObject {
         const iconByClass = {};
         const windows = {};
         const counts = {};
+        // wsId -> { columnX -> slot entry } so stacked windows in one scrolling
+        // column merge into one slot before `windowLimit` is applied, without
+        // leaking pixel x coordinates into the memoized result.
+        const slotsByColumn = {};
         for (const win of list) {
             const wsId = win.workspace.id;
             counts[wsId] = (counts[wsId] ?? 0) + 1;
+
             if (!windows[wsId])
                 windows[wsId] = [];
+
+            const colKey = mergeColumns && !win.floating && layoutByWs[wsId] === "scrolling" && win.at
+                ? Math.round(win.at[0])
+                : null;
+            const wsCols = colKey !== null ? (slotsByColumn[wsId] ?? (slotsByColumn[wsId] = {})) : null;
+            const existing = wsCols ? wsCols[colKey] : null;
+            if (existing) {
+                if (existing.secondIcon === "") {
+                    if (!(win.class in iconByClass))
+                        iconByClass[win.class] = Quickshell.iconPath(AppSearch.guessIcon(win.class), "image-missing");
+                    existing.secondIcon = iconByClass[win.class];
+                } else {
+                    existing.extraCount += 1;
+                }
+                continue;
+            }
+
             if (windows[wsId].length >= model.windowLimit)
                 continue;
+
             if (!(win.class in iconByClass))
                 iconByClass[win.class] = Quickshell.iconPath(AppSearch.guessIcon(win.class), "image-missing");
-            windows[wsId].push({ "icon": iconByClass[win.class] });
+            const entry = {
+                "icon": iconByClass[win.class],
+                "secondIcon": "",
+                "extraCount": 0
+            };
+            windows[wsId].push(entry);
+            if (wsCols)
+                wsCols[colKey] = entry;
         }
         // Per workspace, so a window moving on one workspace leaves the
         // others' icon rows alone.
@@ -155,8 +199,7 @@ QtObject {
 
     // ── Labels ────────────────────────────────────────────────────────────
     function labelFor(id) {
-        const map = model.cfg?.numberMap ?? [];
-        return String(map[id - 1] || id);
+        return Numerals.label(id, model.cfg?.numberMap ?? []);
     }
 
     // Numbers show while Super is held (after a short delay) or always.

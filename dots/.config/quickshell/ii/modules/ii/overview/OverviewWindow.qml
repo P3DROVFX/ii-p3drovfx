@@ -315,7 +315,7 @@ Item { // Window
             animation: OverviewStyle.motionFast.numberAnimation.createObject(this)
         }
 
-        layer.enabled: true
+        layer.enabled: root.visible
         layer.effect: OpacityMask {
             maskSource: Rectangle {
                 width: card.width

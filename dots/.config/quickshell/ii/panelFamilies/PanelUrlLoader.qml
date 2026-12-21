@@ -24,7 +24,25 @@ PanelLoader {
     required property string panelUrl
 
     readonly property bool slotReady: root.wanted && root.granted
+    // Keep the URL bound once first compiled so toggling a panel off and back on
+    // during preset switches reuses Qt's compiled QQmlComponent instead of
+    // recompiling from source over the uncached `qs:` scheme.
+    property bool _loadedOnce: false
 
-    source: root.slotReady ? root.panelUrl : ""
-    active: root.slotReady && root.source !== ""
+    onSlotReadyChanged: {
+        if (root.slotReady && !root._loadedOnce)
+            root._loadedOnce = true;
+    }
+    Component.onCompleted: {
+        if (root.slotReady)
+            root._loadedOnce = true;
+    }
+
+    source: root._loadedOnce ? root.panelUrl : ""
+    onSourceChanged: {
+        if (root.source !== "" && root.startupSurface === "wallpaper"
+                && PanelSchedule.traceStartup && !PanelSchedule.bootSettled)
+            console.info("II_BOOT wallpaper source compiled");
+    }
+    _shouldLoad: root.slotReady && root.source !== ""
 }

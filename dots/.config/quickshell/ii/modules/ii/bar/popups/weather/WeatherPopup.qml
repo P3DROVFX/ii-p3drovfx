@@ -1,3 +1,4 @@
+import qs
 import qs.modules.ii.bar.shared
 import qs.services
 import qs.modules.common
@@ -296,6 +297,42 @@ StyledPopup {
                     NumberAnimation { target: inDayForecast; property: "opacity"; to: 1.0; duration: 300 }
                     NumberAnimation { target: inDayForecast; property: "scale"; to: 1.0; duration: 380; easing.type: Easing.OutBack }
                     NumberAnimation { target: inDayForecastTransform; property: "y"; to: 0; duration: 380; easing.type: Easing.OutCubic }
+                }
+            }
+        }
+
+        RippleButton {
+            visible: Config.options.weatherApp?.enable ?? true
+            Layout.fillWidth: true
+            implicitHeight: 40
+            buttonRadius: Appearance.rounding.full
+            buttonRadiusPressed: Appearance.rounding.small
+            colBackground: Appearance.colors.colSecondaryContainer
+            colBackgroundHover: Appearance.colors.colSecondaryContainerHover
+            colRipple: Appearance.colors.colSecondaryContainerActive
+            onClicked: {
+                GlobalStates.openWeatherApp("overview");
+            }
+
+            contentItem: Item {
+                RowLayout {
+                    anchors.centerIn: parent
+                    spacing: 8
+
+                    MaterialSymbol {
+                        Layout.alignment: Qt.AlignVCenter
+                        text: "partly_cloudy_day"
+                        iconSize: 18
+                        color: Appearance.colors.colOnSecondaryContainer
+                    }
+
+                    StyledText {
+                        Layout.alignment: Qt.AlignVCenter
+                        text: Translation.tr("Open Weather")
+                        font.pixelSize: Appearance.font.pixelSize.small
+                        font.weight: Font.DemiBold
+                        color: Appearance.colors.colOnSecondaryContainer
+                    }
                 }
             }
         }

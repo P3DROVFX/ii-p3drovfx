@@ -21,6 +21,9 @@ RippleButton { // Right sidebar button
     bottomRightRadius: endRadius
 
     implicitHeight: Math.max(0, indicatorsColumnLayout.implicitHeight - indicatorsColumnLayout.realSpacing) + 8 * 2
+    // The hover pill's ends are blank at rest: space the icons, not the pill.
+    readonly property real barBearingTop: 11
+    readonly property real barBearingBottom: 9
     // At least the group's plate (bar width less its 4px margins).
     implicitWidth: Math.max(Math.max(indicatorsColumnLayout.implicitWidth, Appearance.font.pixelSize.larger) + 12, Appearance.sizes.baseVerticalBarWidth - 8)
 
@@ -63,7 +66,8 @@ RippleButton { // Right sidebar button
     ColumnLayout {
         id: indicatorsColumnLayout
         anchors.centerIn: parent
-        property real realSpacing: 6
+        // The same setting as the horizontal row; glyph boxes, not ink, vertically.
+        property real realSpacing: Math.max(0, Config.options.bar.dashboardButton.iconSpacing ?? 6)
         spacing: 0
 
         DashboardIconRevealer {
@@ -80,7 +84,7 @@ RippleButton { // Right sidebar button
         }
         DashboardIconRevealer {
             vertical: true
-            reveal: Audio.sink?.audio?.muted ?? false
+            reveal: Config.options.bar.dashboardButton.showVolume
             layoutSpacing: indicatorsColumnLayout.realSpacing
             Layout.fillWidth: true
             VolumeIcon {
@@ -91,7 +95,7 @@ RippleButton { // Right sidebar button
         }
         DashboardIconRevealer {
             vertical: true
-            reveal: Audio.source?.audio?.muted ?? false
+            reveal: Config.options.bar.dashboardButton.showMic && (Audio.source?.audio?.muted ?? false)
             layoutSpacing: indicatorsColumnLayout.realSpacing
             Layout.fillWidth: true
             MicIcon {
@@ -131,7 +135,7 @@ RippleButton { // Right sidebar button
         }
         DashboardIconRevealer {
             vertical: true
-            reveal: Notifications.silent || Notifications.unread > 0
+            reveal: Config.options.bar.dashboardButton.showNotifications && (Notifications.silent || Notifications.unread > 0)
             layoutSpacing: indicatorsColumnLayout.realSpacing
             Layout.fillWidth: true
             Loader {
@@ -149,7 +153,7 @@ RippleButton { // Right sidebar button
         }
         DashboardIconRevealer {
             vertical: true
-            reveal: true
+            reveal: Config.options.bar.dashboardButton.showNetwork
             layoutSpacing: indicatorsColumnLayout.realSpacing
 
             Item {
@@ -171,7 +175,7 @@ RippleButton { // Right sidebar button
                     visible: iconDriver.shownNetworkKind === "hotspot"
                     iconSize: rightSidebarButton.iconPixelSize
                     color: rightSidebarButton.colText
-                    active: NetworkState.accessPointMode
+                    active: Hotspot.running
                 }
 
                 WifiIcon {
@@ -193,7 +197,7 @@ RippleButton { // Right sidebar button
         }
         DashboardIconRevealer {
             vertical: true
-            reveal: BluetoothStatus.available
+            reveal: Config.options.bar.dashboardButton.showBluetooth && BluetoothStatus.available
             layoutSpacing: indicatorsColumnLayout.realSpacing
             BluetoothIcon {
                 id: bluetoothIcon

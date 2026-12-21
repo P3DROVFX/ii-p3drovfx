@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <filter id="gal-lift" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#000" flood-opacity=".22"/>
+    </filter>
+    <clipPath id="gal-frame">
+      <rect x="34" y="48" width="188" height="176" rx="44"/>
+    </clipPath>
+    <mask id="gal-back-cut">
+      <rect width="256" height="256" fill="#ffffff"/>
+      <rect x="24" y="38" width="208" height="196" rx="52" fill="#000000"/>
+    </mask>
+  </defs>
+  <!-- Peeking back photo card -->
+  <g mask="url(#gal-back-cut)">
+    <rect x="52" y="24" width="152" height="120" rx="34" fill="#7a65b2"/>
+  </g>
+  <!-- Main M3E squircle photo frame with minimalist landscape -->
+  <g filter="url(#gal-lift)">
+    <g clip-path="url(#gal-frame)">
+      <rect x="34" y="48" width="188" height="176" rx="44" fill="#4a3381"/>
+      <path d="M 110 228 L 110 162 Q 168 112 228 160 L 228 228 Z" fill="#bba3f9"/>
+      <path d="M 28 228 L 28 164 Q 88 106 144 166 Q 164 188 188 176 Q 208 166 228 182 L 228 228 Z" fill="#eee4ff"/>
+      <circle cx="173" cy="98" r="19" fill="#eee4ff"/>
+    </g>
+  </g>
+</svg>

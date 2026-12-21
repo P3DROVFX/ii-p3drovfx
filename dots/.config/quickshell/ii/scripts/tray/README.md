@@ -63,9 +63,13 @@ is lost.
 
 ## Building
 
+Installs and updates download the CI's static build of these sources, so nothing is
+needed. By hand:
+
 ```bash
-~/.config/quickshell/ii/scripts/rust-helpers.sh build sni_watcher
+~/.config/quickshell/ii/scripts/rust-helpers.sh install sni_watcher   # download
+~/.config/quickshell/ii/scripts/rust-helpers.sh build sni_watcher     # compile here
 ```
 
-Pure Rust (`zbus`), so there is nothing to install beyond a Rust toolchain.
+Pure Rust (`zbus`), so building needs nothing beyond a Rust toolchain.
 Costs about 4 MB of RAM and no CPU at all while nothing changes.

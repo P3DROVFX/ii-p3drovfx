@@ -5,11 +5,10 @@ hl.on("hyprland.start", function()
     -- tray icons survive one. Started before the shell, which then uses it
     -- instead of registering a watcher of its own. See
     -- ~/.config/quickshell/ii/scripts/tray/README.md; a no-op until the helper
-    -- is built (scripts/rust-helpers.sh build sni_watcher).
+    -- is installed (scripts/rust-helpers.sh install sni_watcher).
     hl.exec_cmd("$HOME/.config/quickshell/$qsConfig/scripts/tray/sni_watcher")
 
     -- Bar, wallpaper
-    hl.exec_cmd("$HOME/.config/hypr/hyprland/scripts/start_geoclue_agent.sh")
     -- jemalloc defaults to 4 arenas per CPU, and the shell's ~50 threads each leave
     -- half-filled pages in their own: one arena measured ~100 MB less RAM with no
     -- change in startup time. It is read before main(), so it has to be in the
@@ -23,6 +22,7 @@ hl.on("hyprland.start", function()
         .. "if [ -x \"$g\" ]; then MALLOC_CONF=narenas:1 exec \"$g\" -c $qsConfig; "
         .. "else MALLOC_CONF=narenas:1 exec qs -c $qsConfig; fi")
     hl.exec_cmd("$HOME/.config/hypr/custom/scripts/__restore_video_wallpaper.sh")
+    hl.exec_cmd("sleep 1.5 && exec \"$HOME/.config/hypr/hyprland/scripts/start_geoclue_agent.sh\"")
 
     -- Core components (authentication, lock screen, notification daemon)
     hl.exec_cmd("gnome-keyring-daemon --start --components=secrets")
@@ -35,10 +35,12 @@ hl.on("hyprland.start", function()
 
 
     -- Audio (wait for Quickshell's tray watcher so EasyEffects registers its tray icon successfully).
+    -- Then 10 s more: the Flatpak reads ~340 MB off a cold disk, and at login that
+    -- starved the shell while it built its screen corners and desktop widgets.
     -- Which build runs follows Settings > Overlays (easyEffects.preferFlatpak), as in
     -- services/EasyEffects.qml: the Flatpak when asked for or when it is the only one.
     hl.exec_cmd(
-        "until busctl --user status org.kde.StatusNotifierWatcher >/dev/null 2>&1; do sleep 0.2; done; "
+        "until busctl --user status org.kde.StatusNotifierWatcher >/dev/null 2>&1; do sleep 0.2; done; sleep 10; "
         .. "pf=$(jq -r '.easyEffects.preferFlatpak // false' ~/.config/illogical-impulse/config.json 2>/dev/null); "
         .. "if flatpak info com.github.wwmm.easyeffects >/dev/null 2>&1 && { [ \"$pf\" = true ] || ! command -v easyeffects >/dev/null 2>&1; }; "
         .. "then flatpak run --env=TMPDIR=$XDG_RUNTIME_DIR/app/com.github.wwmm.easyeffects com.github.wwmm.easyeffects --hide-window --service-mode; "
@@ -47,8 +49,12 @@ hl.on("hyprland.start", function()
     -- Clipboard: history
     -- Kill existing instances
     hl.exec_cmd("killall wl-paste wl-clip-persist 2>/dev/null")
-    -- Start wl-clip-persist to retain clipboard contents after apps exit (with delay for Wayland display readiness)
-    hl.exec_cmd("sleep 1.5 && wl-clip-persist --clipboard both")
+    -- Start wl-clip-persist to retain clipboard contents after apps exit (with delay for Wayland display readiness).
+    -- Ignore selections carrying x-kde-passwordManagerHint so password managers can auto-clear copied secrets.
+    hl.exec_cmd(
+        "sleep 1.5 && if wl-clip-persist --help 2>&1 | grep -q -- '--all-mime-type-regex'; then "
+        .. "wl-clip-persist --clipboard both --all-mime-type-regex '^(?!x-kde-passwordManagerHint).+'; "
+        .. "else wl-clip-persist --clipboard both; fi")
     -- Start cliphist watchers with quickshell integration
     hl.exec_cmd(
         "sleep 1.5 && wl-paste --type text --watch bash -c 'cliphist store && qs -c $qsConfig ipc call cliphistService update'")
@@ -60,6 +66,16 @@ hl.on("hyprland.start", function()
     -- Cursor: reapply the theme and size env.lua exported, so a size saved in Settings survives a relogin
     hl.exec_cmd(
         'hyprctl setcursor "${HYPRCURSOR_THEME:-${XCURSOR_THEME:-Bibata-Modern-Classic}}" "${HYPRCURSOR_SIZE:-${XCURSOR_SIZE:-24}}"')
+
+    -- Optional ii Liquid Glass plugin autoload (no-op unless built & enabled in Settings).
+    local homeDir = os.getenv("HOME") or ""
+    local dataRoot = os.getenv("XDG_DATA_HOME") or (homeDir .. "/.local/share")
+    local configRoot = os.getenv("XDG_CONFIG_HOME") or (homeDir .. "/.config")
+    local enabledMarker = dataRoot .. "/ii/hyprglass/enabled"
+    local glassScript = configRoot .. "/quickshell/ii/scripts/hyprglass/build-hyprglass-plugin.sh"
+    if is_file_exists(enabledMarker) and is_file_exists(glassScript) then
+        hl.exec_cmd("sleep 2 && exec bash '" .. glassScript .. "' --autoload")
+    end
 end)
 
 hl.on("hyprland.shutdown", function()

@@ -1,0 +1,13 @@
+module qs.camera
+singleton CameraStyle 1.0 CameraStyle.qml
+CameraStore 1.0 CameraStore.qml
+CameraPhoneBridge 1.0 CameraPhoneBridge.qml
+CameraAppBar 1.0 CameraAppBar.qml
+CameraViewfinder 1.0 CameraViewfinder.qml
+CameraQuickBar 1.0 CameraQuickBar.qml
+CameraInfoPills 1.0 CameraInfoPills.qml
+CameraZoomPill 1.0 CameraZoomPill.qml
+CameraFilterStrip 1.0 CameraFilterStrip.qml
+CameraDock 1.0 CameraDock.qml
+CameraSettingsSheet 1.0 CameraSettingsSheet.qml
+CameraEmptyState 1.0 CameraEmptyState.qml

@@ -16,6 +16,7 @@ import argparse
 import base64
 import copy
 import hashlib
+from itertools import chain
 import json
 import os
 import re
@@ -31,6 +32,7 @@ from typing import Any
 from dateutil.rrule import rrulestr
 from configobj import ConfigObj
 from icalendar import Alarm, Calendar, Event
+from khal.cli_utils import build_collection
 from khal.settings import get_config
 from khal.settings.settings import find_configuration_file
 
@@ -72,6 +74,7 @@ class StoredEvent:
 class CalendarStore:
     def __init__(self, config_path: str | None = None) -> None:
         config = get_config(config_path)
+        self.config = config
         self.config_path = config_path or find_configuration_file()
         self.default_calendar = str(config.get("default_calendar") or "")
         self.calendars: dict[str, CalendarInfo] = {}
@@ -107,11 +110,12 @@ class CalendarStore:
             return []
         return sorted(calendar.path.rglob("*.ics"))
 
-    def find(self, uid: str) -> StoredEvent | None:
+    def find(self, uid: str, calendar_name: str = "") -> StoredEvent | None:
         needle = str(uid or "")
         if not needle:
             return None
-        for calendar in self.calendars.values():
+        calendars = [self.calendar_for(calendar_name)] if calendar_name else self.calendars.values()
+        for calendar in calendars:
             for path in self.paths_for(calendar):
                 try:
                     container = Calendar.from_ical(path.read_bytes())
@@ -314,6 +318,21 @@ def _touch(component: Event, existing: bool) -> None:
     _set(component, "SEQUENCE", sequence + 1 if existing else sequence)
 
 
+def _in_zone(value: datetime, zone: Any) -> datetime:
+    if value.tzinfo is not None:
+        return value.astimezone(zone)
+    if hasattr(zone, "localize"):
+        return zone.localize(value)
+    return value.replace(tzinfo=zone)
+
+
+def _shift_time(value: date | datetime, minutes: int) -> date | datetime:
+    delta = timedelta(minutes=minutes)
+    if isinstance(value, datetime) and value.tzinfo is not None:
+        return _in_zone(value.replace(tzinfo=None) + delta, value.tzinfo)
+    return value + delta
+
+
 def _ensure_times(component: Event, event: dict[str, Any], existing: bool) -> bool:
     all_day = bool(event.get("allDay")) if "allDay" in event else isinstance(_decoded(component, "DTSTART"), date) and not isinstance(_decoded(component, "DTSTART"), datetime)
     if "start" in event:
@@ -332,6 +351,7 @@ def _ensure_times(component: Event, event: dict[str, Any], existing: bool) -> bo
         if end_date <= start_date:
             end_date = start_date + timedelta(days=1)
         _set(component, "DTSTART", start_date)
+        _remove(component, "DURATION")
         _set(component, "DTEND", end_date)
         return True
     start_dt = _as_datetime(start)
@@ -343,15 +363,25 @@ def _ensure_times(component: Event, event: dict[str, Any], existing: bool) -> bo
             end_dt = _as_datetime(current_end)
         else:
             end_dt = start_dt + timedelta(hours=1)
+    previous_start = _decoded(component, "DTSTART")
+    if isinstance(previous_start, datetime) and previous_start.tzinfo is not None:
+        zone = previous_start.tzinfo
+        start_dt = _in_zone(start_dt, zone)
+        end_dt = _in_zone(end_dt, zone)
     if end_dt <= start_dt:
         raise CalendarError("Event end must be after its start.")
     _set(component, "DTSTART", start_dt)
+    _remove(component, "DURATION")
     _set(component, "DTEND", end_dt)
     return False
 
 
 def _apply_event(component: Event, event: dict[str, Any], existing: bool) -> None:
-    all_day = _ensure_times(component, event, existing)
+    if existing and not {"allDay", "start", "end"} & event.keys():
+        start = _decoded(component, "DTSTART")
+        all_day = isinstance(start, date) and not isinstance(start, datetime)
+    else:
+        all_day = _ensure_times(component, event, existing)
     field_map = {
         "summary": "SUMMARY",
         "description": "DESCRIPTION",
@@ -373,7 +403,82 @@ def _apply_event(component: Event, event: dict[str, Any], existing: bool) -> Non
         _apply_exdates(component, event.get("exdates"))
     if "alarms" in event:
         _apply_alarms(component, event.get("alarms"))
+    if "links" in event:
+        links = _event_links(event["links"])
+        _set(component, LINKS_PROPERTY, json.dumps(links, ensure_ascii=False) if links else None)
     _touch(component, existing)
+
+
+def _event_end(component: Event) -> date | datetime:
+    start = _decoded(component, "DTSTART")
+    end = _decoded(component, "DTEND")
+    if end is not None:
+        return end
+    default_duration = timedelta(0) if isinstance(start, datetime) else timedelta(days=1)
+    return start + (_decoded(component, "DURATION") or default_duration)
+
+
+LINKS_PROPERTY = "X-II-RELATED-ITEMS"
+
+
+def _event_links(value: object) -> list[dict[str, str]]:
+    if not isinstance(value, list):
+        raise CalendarError("Event links must be a list.")
+    links = []
+    for link in value:
+        if not isinstance(link, dict):
+            raise CalendarError("An event link must name a type and an ID.")
+        kind, identity = (str(link.get(field) or "").strip() for field in ("type", "id"))
+        if not kind or not identity:
+            raise CalendarError("An event link must name a type and an ID.")
+        item = {"type": kind, "id": identity}
+        if item not in links:
+            links.append(item)
+    return links
+
+
+def _read_links(component: Event) -> list[dict[str, str]]:
+    try:
+        return _event_links(json.loads(str(component.get(LINKS_PROPERTY) or "[]")))
+    except (ValueError, CalendarError):
+        return []
+
+
+def _list_occurrences(store: CalendarStore, request: dict[str, Any]) -> dict[str, Any]:
+    start = datetime.combine(date.fromisoformat(request["from"]), datetime.min.time())
+    end = datetime.combine(date.fromisoformat(request["to"]), datetime.min.time())
+    localize = store.config["locale"]["local_timezone"].localize
+    collection = build_collection(store.config, None)
+    events = []
+    seen = set()
+    for event in chain(collection.get_localized(localize(start), localize(end)),
+                       collection.get_floating(start, end)):
+        calendar = store.calendars[event.calendar]
+        recurrence_id = event.recurrence_id
+        zoned = not event.allday and event.start.tzinfo is not None
+        if isinstance(recurrence_id, datetime):
+            if event.allday:
+                recurrence_id = recurrence_id.date()
+            elif not zoned:
+                recurrence_id = recurrence_id.replace(tzinfo=None)
+        key = (calendar.name, event.uid, recurrence_id)
+        if key in seen:
+            continue
+        seen.add(key)
+        # Khal exposes an inclusive all-day end. The app uses half-open ranges.
+        begin = event.start if event.allday else event.start_local
+        finish = event.end + timedelta(days=1) if event.allday else event.end_local
+        events.append({
+            "uid": event.uid, "calendar": calendar.name,
+            "readOnly": calendar.read_only, "calendarColor": calendar.color,
+            "recurrenceId": _as_iso(recurrence_id) if event.recurring else "",
+            "zoned": zoned, "start": _as_iso(begin), "end": _as_iso(finish), "allDay": event.allday,
+            "summary": event.summary, "description": event.description,
+            "location": event.location, "url": event.url, "status": event.status,
+            "organizer": event.organizer, "categories": event.categories,
+            "repeatSymbol": "↻" if event.recurring else "",
+        })
+    return {"ok": True, "events": events}
 
 
 def _event_dto(component: Event, calendar: CalendarInfo) -> dict[str, Any]:
@@ -403,6 +508,7 @@ def _event_dto(component: Event, calendar: CalendarInfo) -> dict[str, Any]:
         "allDay": all_day,
         "start": _as_iso(start),
         "end": _as_iso(end),
+        "links": _read_links(component),
         "timezone": str(getattr(start, "tzinfo", "") or ""),
         "status": str(component.get("STATUS") or "CONFIRMED"),
         "categories": categories,
@@ -536,12 +642,24 @@ def _delete_storage(stored: StoredEvent) -> None:
     _write_in_place(stored)
 
 
+def _shift_weekdays(component: Event, before: date | datetime, after: date | datetime) -> None:
+    rule = component.get("RRULE")
+    if not rule or str((rule.get("FREQ") or [""])[0]) != "WEEKLY" or not rule.get("BYDAY"):
+        return
+    weekdays = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
+    delta = after.weekday() - before.weekday()
+    rule["BYDAY"] = [weekdays[(weekdays.index(str(day)) + delta) % 7] for day in rule["BYDAY"]]
+
+
 def _save(store: CalendarStore, request: dict[str, Any]) -> dict[str, Any]:
     event = request.get("event")
     if not isinstance(event, dict):
         raise CalendarError("save requires an event object.")
     uid = str(event.get("uid") or "")
-    stored = store.find(uid) if uid else None
+    source = str(request.get("sourceCalendar") or "")
+    stored = store.find(uid, source) if uid else None
+    if source and stored is None:
+        raise CalendarError("Event UID was not found in this calendar.")
     target = store.calendar_for(request.get("calendar") or event.get("calendar") or (stored.calendar.name if stored else ""))
     if target.read_only:
         raise CalendarError(f'Calendar "{target.name}" is read-only.')
@@ -557,6 +675,25 @@ def _save(store: CalendarStore, request: dict[str, Any]) -> dict[str, Any]:
         component = Event()
         component.add("UID", uid or str(uuid.uuid4()))
         container.add_component(component)
+    if stored and request.get("timingDelta"):
+        event = dict(event)
+        original_start = _decoded(component, "DTSTART")
+        start_delta = int(request["timingDelta"]["start"])
+        end_delta = int(request["timingDelta"]["end"])
+        new_start = _shift_time(original_start, start_delta)
+        event["start"] = _as_iso(new_start)
+        event["end"] = _as_iso(_shift_time(_event_end(component), end_delta))
+        _shift_weekdays(component, original_start, new_start)
+        exceptions = [_date_or_datetime(value) for value in _exdates(component)]
+        if start_delta and exceptions:
+            _apply_exdates(component, [_as_iso(_shift_time(value, start_delta)) for value in exceptions])
+        for override in stored.container.walk("VEVENT"):
+            if str(override.get("UID") or "") != uid or not override.get("RECURRENCE-ID"):
+                continue
+            for prop, delta in (("RECURRENCE-ID", start_delta), ("DTSTART", start_delta), ("DTEND", end_delta)):
+                value = _decoded(override, prop)
+                if value is not None and delta:
+                    _set(override, prop, _shift_time(value, delta))
     _apply_event(component, event, stored is not None)
     if stored and stored.calendar.name == target.name:
         _write_in_place(stored)
@@ -568,14 +705,14 @@ def _save(store: CalendarStore, request: dict[str, Any]) -> dict[str, Any]:
 
 
 def _read(store: CalendarStore, request: dict[str, Any]) -> dict[str, Any]:
-    stored = store.find(str(request.get("uid") or ""))
+    stored = store.find(str(request.get("uid") or ""), str(request.get("calendar") or ""))
     if stored is None:
         raise CalendarError("Event UID was not found.")
     return {"ok": True, "event": _event_dto(stored.component, stored.calendar)}
 
 
 def _delete_series(store: CalendarStore, request: dict[str, Any]) -> dict[str, Any]:
-    stored = store.find(str(request.get("uid") or ""))
+    stored = store.find(str(request.get("uid") or ""), str(request.get("calendar") or ""))
     if stored is None:
         raise CalendarError("Event UID was not found.")
     if stored.calendar.read_only:
@@ -585,20 +722,31 @@ def _delete_series(store: CalendarStore, request: dict[str, Any]) -> dict[str, A
 
 
 def _delete_occurrence(store: CalendarStore, request: dict[str, Any]) -> dict[str, Any]:
-    stored = store.find(str(request.get("uid") or ""))
+    stored = store.find(str(request.get("uid") or ""), str(request.get("calendar") or ""))
     if stored is None:
         raise CalendarError("Event UID was not found.")
     if stored.calendar.read_only:
         raise CalendarError(f'Calendar "{stored.calendar.name}" is read-only.')
     recurrence_id = _date_or_datetime(request.get("recurrenceId"))
-    stored.component.add("EXDATE", recurrence_id)
+    for override in _matching_overrides(stored, recurrence_id):
+        stored.container.subcomponents.remove(override)
+    if _as_iso(recurrence_id) not in _exdates(stored.component):
+        stored.component.add("EXDATE", recurrence_id)
     _touch(stored.component, True)
     _write_in_place(stored)
     return {"ok": True}
 
 
+def _matching_overrides(stored: StoredEvent, recurrence_id: date | datetime) -> list[Event]:
+    return [
+        component for component in stored.container.walk("VEVENT")
+        if str(component.get("UID") or "") == str(stored.component["UID"])
+        and _decoded(component, "RECURRENCE-ID") == recurrence_id
+    ]
+
+
 def _override_occurrence(store: CalendarStore, request: dict[str, Any]) -> dict[str, Any]:
-    stored = store.find(str(request.get("uid") or ""))
+    stored = store.find(str(request.get("uid") or ""), str(request.get("calendar") or ""))
     if stored is None:
         raise CalendarError("Event UID was not found.")
     if stored.calendar.read_only:
@@ -607,16 +755,20 @@ def _override_occurrence(store: CalendarStore, request: dict[str, Any]) -> dict[
     if not isinstance(fields, dict):
         raise CalendarError("overrideOccurrence requires fields.")
     recurrence_id = _date_or_datetime(request.get("recurrenceId"))
-    override = copy.deepcopy(stored.component)
+    previous = _matching_overrides(stored, recurrence_id)
+    override = copy.deepcopy(previous[0] if previous else stored.component)
     _remove(override, "RRULE")
     _remove(override, "EXDATE")
     _remove(override, "RECURRENCE-ID")
     override.add("RECURRENCE-ID", recurrence_id)
-    duration = _as_datetime(_decoded(stored.component, "DTEND")) - _as_datetime(_decoded(stored.component, "DTSTART"))
     fields = dict(fields)
-    fields.setdefault("start", _as_iso(recurrence_id))
-    fields.setdefault("end", _as_iso(_as_datetime(recurrence_id) + duration))
+    if not previous:
+        duration = _as_datetime(_event_end(stored.component)) - _as_datetime(_decoded(stored.component, "DTSTART"))
+        fields.setdefault("start", _as_iso(recurrence_id))
+        fields.setdefault("end", _as_iso(recurrence_id + duration))
     _apply_event(override, fields, True)
+    for component in previous:
+        stored.container.subcomponents.remove(component)
     stored.container.add_component(override)
     _write_in_place(stored)
     return {"ok": True}
@@ -631,28 +783,46 @@ def _end_series_before(component: Event, recurrence_id: date | datetime) -> None
     # UNTIL gives the correct cutoff for weekly rules with multiple BYDAY values.
     # COUNT cannot express that cutoff without expanding every prior occurrence.
     old_rule.pop("COUNT", None)
-    old_rule["UNTIL"] = [recurrence_id - (timedelta(days=1) if isinstance(recurrence_id, date) and not isinstance(recurrence_id, datetime) else timedelta(seconds=1))]
+    if isinstance(recurrence_id, datetime) and recurrence_id.tzinfo is not None:
+        recurrence_id = recurrence_id.astimezone(timezone.utc)
+    step = timedelta(seconds=1) if isinstance(recurrence_id, datetime) else timedelta(days=1)
+    old_rule["UNTIL"] = [recurrence_id - step]
     component.add("RRULE", old_rule)
     _touch(component, True)
 
 
+def _future_overrides(stored: StoredEvent, cutoff: date | datetime) -> list[Event]:
+    return [
+        component for component in stored.container.walk("VEVENT")
+        if str(component.get("UID") or "") == str(stored.component["UID"])
+        and (identity := _decoded(component, "RECURRENCE-ID")) is not None
+        and _as_datetime(identity) >= _as_datetime(cutoff)
+    ]
+
+
 def _truncate_series(store: CalendarStore, request: dict[str, Any]) -> dict[str, Any]:
     """Delete an occurrence and all following occurrences without touching the past."""
-    stored = store.find(str(request.get("uid") or ""))
+    stored = store.find(str(request.get("uid") or ""), str(request.get("calendar") or ""))
     if stored is None:
         raise CalendarError("Event UID was not found.")
     if stored.calendar.read_only:
         raise CalendarError(f'Calendar "{stored.calendar.name}" is read-only.')
     if not stored.component.get("RRULE"):
         raise CalendarError("This and future requires a recurring event.")
-    _end_series_before(stored.component, _date_or_datetime(request.get("recurrenceId")))
-    _write_in_place(stored)
+    cutoff = _date_or_datetime(request.get("recurrenceId"))
+    if cutoff <= _decoded(stored.component, "DTSTART"):
+        _delete_storage(stored)
+    else:
+        _end_series_before(stored.component, cutoff)
+        for component in _future_overrides(stored, cutoff):
+            stored.container.subcomponents.remove(component)
+        _write_in_place(stored)
     return {"ok": True}
 
 
 def _split_series(store: CalendarStore, request: dict[str, Any]) -> dict[str, Any]:
     """End a master immediately before one occurrence and start a new UID."""
-    stored = store.find(str(request.get("uid") or ""))
+    stored = store.find(str(request.get("uid") or ""), str(request.get("calendar") or ""))
     if stored is None:
         raise CalendarError("Event UID was not found.")
     if stored.calendar.read_only:
@@ -662,6 +832,21 @@ def _split_series(store: CalendarStore, request: dict[str, Any]) -> dict[str, An
     if not isinstance(fields, dict) or not stored.component.get("RRULE"):
         raise CalendarError("This and future requires a recurring event and fields.")
     original_rule = copy.deepcopy(stored.component.get("RRULE"))
+    original_start = _decoded(stored.component, "DTSTART")
+    if isinstance(original_start, datetime) and original_start.tzinfo is not None:
+        recurrence_id = _in_zone(_as_datetime(recurrence_id), original_start.tzinfo)
+    if recurrence_id <= original_start:
+        return _save(store, {
+            "calendar": stored.calendar.name, "sourceCalendar": stored.calendar.name,
+            "event": {**fields, "uid": str(stored.component["UID"])},
+        })
+    count = int((original_rule.get("COUNT") or [0])[0])
+    if count:
+        rule = rrulestr(original_rule.to_ical().decode(), dtstart=_as_datetime(original_start))
+        elapsed = sum(1 for occurrence in rule if occurrence < _as_datetime(recurrence_id))
+        original_rule["COUNT"] = [max(1, count - elapsed)]
+    future_overrides = _future_overrides(stored, recurrence_id)
+    exceptions = [_date_or_datetime(value) for value in _exdates(stored.component)]
     _end_series_before(stored.component, recurrence_id)
 
     followup = copy.deepcopy(stored.component)
@@ -670,23 +855,53 @@ def _split_series(store: CalendarStore, request: dict[str, Any]) -> dict[str, An
     _remove(followup, "RRULE")
     _remove(followup, "EXDATE")
     followup.add("RRULE", original_rule)
-    duration = _as_datetime(_decoded(stored.component, "DTEND")) - _as_datetime(_decoded(stored.component, "DTSTART"))
+    duration = _as_datetime(_event_end(stored.component)) - _as_datetime(_decoded(stored.component, "DTSTART"))
     next_fields = dict(fields)
     next_fields.pop("uid", None)
     next_fields.setdefault("start", _as_iso(recurrence_id))
-    next_fields.setdefault("end", _as_iso(_as_datetime(recurrence_id) + duration))
+    next_fields.setdefault("end", _as_iso(recurrence_id + duration))
     _apply_event(followup, next_fields, False)
+    new_start = _decoded(followup, "DTSTART")
+    start_delta = _as_datetime(new_start).replace(tzinfo=None) - _as_datetime(recurrence_id).replace(tzinfo=None)
+    minutes = int(start_delta.total_seconds() / 60)
+    dates_differ = (new_start.date() if isinstance(new_start, datetime) else new_start) != (
+        recurrence_id.date() if isinstance(recurrence_id, datetime) else recurrence_id
+    )
+    if dates_differ and "recurrence" not in fields:
+        _shift_weekdays(followup, recurrence_id, new_start)
+    for exception in exceptions:
+        if exception >= recurrence_id:
+            followup.add("EXDATE", _shift_time(exception, minutes))
     new_container = Calendar()
     new_container.add("VERSION", "2.0")
     new_container.add("PRODID", "-//ii Quickshell//Timetable//EN")
     new_container.add_component(followup)
-    _write_in_place(stored)
+    for component in future_overrides:
+        stored.container.subcomponents.remove(component)
+        identity = _decoded(component, "RECURRENCE-ID")
+        if identity == recurrence_id:
+            continue
+        _set(component, "UID", str(followup["UID"]))
+        for prop in ("RECURRENCE-ID", "DTSTART", "DTEND"):
+            value = _decoded(component, prop)
+            if value is not None:
+                _set(component, prop, _shift_time(value, minutes))
+        new_container.add_component(component)
+    # Stage the new event before changing the master. A failed import leaves
+    # the existing calendar untouched.
     _import(store, stored.calendar, new_container)
+    try:
+        _write_in_place(stored)
+    except Exception:
+        created = store.find(str(followup["UID"]), stored.calendar.name)
+        if created is not None:
+            _delete_storage(created)
+        raise
     return {"ok": True, "uid": str(followup.get("UID"))}
 
 
 def _expand(store: CalendarStore, request: dict[str, Any]) -> dict[str, Any]:
-    stored = store.find(str(request.get("uid") or ""))
+    stored = store.find(str(request.get("uid") or ""), str(request.get("calendar") or ""))
     if stored is None:
         raise CalendarError("Event UID was not found.")
     start_bound = _as_datetime(_date_or_datetime(request.get("from")))
@@ -752,6 +967,7 @@ def _set_calendar_color(store: CalendarStore, request: dict[str, Any]) -> dict[s
 def handle(store: CalendarStore, request: dict[str, Any]) -> dict[str, Any]:
     operations = {
         "read": _read,
+        "listOccurrences": _list_occurrences,
         "save": _save,
         "deleteSeries": _delete_series,
         "deleteOccurrence": _delete_occurrence,
@@ -773,12 +989,20 @@ def handle(store: CalendarStore, request: dict[str, Any]) -> dict[str, Any]:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", default=None, help="khal config file (used by isolated tests)")
+    parser.add_argument("--range", nargs=2, metavar=("FROM", "TO"))
     args = parser.parse_args()
     try:
         store = CalendarStore(args.config)
     except Exception as error:
         print(json.dumps({"ok": False, "error": str(error)}), flush=True)
         return 0
+    if args.range:
+        try:
+            reply = _list_occurrences(store, {"from": args.range[0], "to": args.range[1]})
+        except Exception as error:
+            reply = {"ok": False, "error": str(error)}
+        print(json.dumps(reply), flush=True)
+        return 0 if reply["ok"] else 1
     for line in sys.stdin:
         try:
             request = json.loads(line)

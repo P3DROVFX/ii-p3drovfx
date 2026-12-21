@@ -2,6 +2,7 @@ import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.ii.dynamicIsland.core
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
@@ -15,7 +16,8 @@ import Quickshell.Hyprland
 Scope {
     id: root
 
-    readonly property bool isOpen: GlobalStates.modeFlashActive && GlobalStates.modeFlashPayload !== null
+    readonly property bool ownedByIsland: PanelFamily.isIi && IslandPolicy.ownsModeFlash
+    readonly property bool isOpen: !root.ownedByIsland && GlobalStates.modeFlashActive && GlobalStates.modeFlashPayload !== null
 
     LazyLoader {
         active: root.isOpen
@@ -43,8 +45,10 @@ Scope {
 
             // Below a top bar, else a sleek margin from the edge.
             readonly property int topMarginValue: {
-                if (!Config.options.bar.vertical && !Config.options.bar.bottom)
-                    return Appearance.sizes.barHeight + 12;
+                if (!Config.options.bar.vertical && !Config.options.bar.bottom) {
+                    const barH = GlobalStates.horizontalBarVisibleHeightFor(popupWindow.screen?.name ?? "");
+                    return Math.max(24, Math.round(barH) + 12);
+                }
                 return 24;
             }
 

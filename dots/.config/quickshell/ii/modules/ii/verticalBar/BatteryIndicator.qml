@@ -68,7 +68,10 @@ MouseArea {
     }
 
     implicitWidth: Battery.available ? Appearance.sizes.baseVerticalBarWidth : 0
-    implicitHeight: Battery.available ? ((colLoader.item ? colLoader.item.implicitHeight : 0) + (root.isMaterial ? 0 : 12)) : 0
+    // Tight along the bar: the inset is the bar's (BarWidgetRegistry.widgetInset).
+    implicitHeight: Battery.available ? (colLoader.item ? colLoader.item.implicitHeight : 0) : 0
+    // android16: the charging bolt hangs ~3 px past the pill's top end; ask the bar for that room.
+    readonly property real barBearingTop: (!root.isMaterial && Config.options.battery.style === "android16" && (root.isCharging || root.isPluggedIn)) ? -3 : 0
 
     hoverEnabled: !BarInteraction.clickToShow
 

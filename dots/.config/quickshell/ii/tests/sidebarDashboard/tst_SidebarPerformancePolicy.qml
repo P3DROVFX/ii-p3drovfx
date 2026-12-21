@@ -55,4 +55,11 @@ TestCase {
         compare(PerformancePolicy.canTriggerEntranceAnimations(false, true, true, false), false);
         compare(PerformancePolicy.canTriggerEntranceAnimations(true, true, true, false), true);
     }
+
+    function test_settled_activation_creates_synchronously() {
+        compare(PerformancePolicy.shouldCreateSynchronouslyWhenSettled(true, true, false), true);
+        compare(PerformancePolicy.shouldCreateSynchronouslyWhenSettled(true, true, true), false);
+        compare(PerformancePolicy.shouldCreateSynchronouslyWhenSettled(true, false, false), false);
+        compare(PerformancePolicy.shouldCreateSynchronouslyWhenSettled(false, true, false), false);
+    }
 }

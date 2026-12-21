@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 
+import Qt5Compat.GraphicalEffects
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
@@ -33,6 +34,11 @@ RippleButton {
     property int secondaryLimit: 4
 
     signal resultExecuted(string feedbackText)
+    signal aliasRequested
+    signal actionModeClosed
+
+    property bool actionMode: false
+    property int actionIndex: 0
 
     readonly property bool isSelected: root.listIndex === root.listCurrentIndex
     readonly property string itemName: entry?.name ?? ""
@@ -51,10 +57,15 @@ RippleButton {
      * named verb next to Enter, so the chips start after it.
      */
     readonly property var actionItems: SearchResultActions.build(root.entry, {
-        onDone: function () {},
-        onExecuted: feedbackText => root.resultExecuted(feedbackText)
+        onDone: () => root.closeActionMode(),
+        onExecuted: feedbackText => root.resultExecuted(feedbackText),
+        onCaptureAlias: root.actionMode ? () => {
+            root.actionMode = false;
+            root.aliasRequested();
+        } : null
     })
     readonly property var secondaryActions: root.actionItems.slice(1, 1 + Math.max(0, root.secondaryLimit))
+    readonly property var chipActions: root.actionMode ? root.actionItems.slice(1) : root.secondaryActions
     readonly property int hiddenActionCount: Math.max(0, root.actionItems.length - 1 - root.secondaryActions.length)
 
     readonly property int contentPadding: 16
@@ -79,6 +90,41 @@ RippleButton {
             action.execute();
     }
 
+    function resetTransientState(): void {
+        root.actionMode = false;
+        root.actionIndex = 0;
+    }
+
+    function closeActionMode(): void {
+        if (!root.actionMode)
+            return;
+        root.resetTransientState();
+        root.actionModeClosed();
+    }
+
+    onEntryChanged: root.resetTransientState()
+    onIsSelectedChanged: {
+        if (!root.isSelected)
+            root.closeActionMode();
+    }
+
+    Keys.onPressed: event => {
+        if (!root.actionMode)
+            return;
+        if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
+            const step = event.key === Qt.Key_Left ? -1 : 1;
+            root.actionIndex = Math.max(0, Math.min(root.actionItems.length - 1, root.actionIndex + step));
+        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+            root.actionItems[root.actionIndex]?.execute();
+        } else if (event.key === Qt.Key_Escape || event.key === Qt.Key_Up || event.key === Qt.Key_Down
+                || (event.key === Qt.Key_K && (event.modifiers & Qt.ControlModifier))) {
+            root.closeActionMode();
+        } else {
+            return;
+        }
+        event.accepted = true;
+    }
+
     implicitHeight: contentColumn.implicitHeight + root.contentPadding * 2
     buttonRadius: Appearance.rounding.large
     colBackground: root.isSelected ? Appearance.colors.colPrimaryContainer : Appearance.colors.colSurfaceContainerHigh
@@ -98,7 +144,7 @@ RippleButton {
         anchors.verticalCenter: parent.verticalCenter
         anchors.leftMargin: root.contentPadding
         anchors.rightMargin: root.contentPadding
-        spacing: root.secondaryActions.length > 0 ? 12 : 0
+        spacing: root.chipActions.length > 0 ? 12 : 0
 
         RowLayout {
             Layout.fillWidth: true
@@ -124,20 +170,34 @@ RippleButton {
                 }
 
                 ClippingRectangle {
+                    id: bestMatchImageFrame
+                    readonly property string iconSource: String(root.entry?.iconName ?? "")
+                    readonly property bool isShellLogoImage: root.entry?.iconType === LauncherSearchResult.IconType.Image
+                        && (String(root.entry?.id ?? "").startsWith("shell:")
+                            || String(root.entry?.key ?? "").startsWith("shell:")
+                            || iconSource.includes("/generated/apps/ii-")
+                            || iconSource.includes("/assets/icons/ii-"))
+                    readonly property bool isShellMonoLogo: isShellLogoImage
+                        && (iconSource.includes("-mono.") || iconSource.includes("-symbolic."))
                     anchors.fill: parent
+                    anchors.margins: bestMatchImageFrame.isShellLogoImage ? 8 : 0
                     visible: root.entry?.iconType === LauncherSearchResult.IconType.Image && heroImage.status === Image.Ready
                     color: "transparent"
-                    radius: Appearance.rounding.small
+                    radius: bestMatchImageFrame.isShellLogoImage ? 0 : Appearance.rounding.small
 
                     StyledImage {
                         id: heroImage
                         anchors.fill: parent
                         sourceSize.width: 88
                         sourceSize.height: 88
-                        source: root.entry?.iconType === LauncherSearchResult.IconType.Image ? (root.entry?.iconName ?? "") : ""
-                        fillMode: Image.PreserveAspectCrop
+                        source: root.entry?.iconType === LauncherSearchResult.IconType.Image ? bestMatchImageFrame.iconSource : ""
+                        fillMode: bestMatchImageFrame.isShellLogoImage ? Image.PreserveAspectFit : Image.PreserveAspectCrop
                         asynchronous: true
-                        cache: true
+                        cache: !bestMatchImageFrame.isShellLogoImage
+                        layer.enabled: bestMatchImageFrame.isShellMonoLogo && root.isSelected
+                        layer.effect: ColorOverlay {
+                            color: Appearance.colors.colOnPrimary
+                        }
                     }
                 }
 
@@ -201,8 +261,10 @@ RippleButton {
 
                 KeyHint {
                     keys: ["↵"]
-                    surface: root.isSelected ? Appearance.colors.colPrimary : Appearance.colors.colSurfaceContainerHighest
-                    onSurface: root.isSelected ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurface
+                    surface: root.isSelected && (!root.actionMode || root.actionIndex === 0)
+                        ? Appearance.colors.colPrimary : Appearance.colors.colSurfaceContainerHighest
+                    onSurface: root.isSelected && (!root.actionMode || root.actionIndex === 0)
+                        ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurface
                 }
             }
         }
@@ -217,26 +279,28 @@ RippleButton {
             // A Flow derives its height from the width it is given, so the
             // column has to be told to reserve the wrapped height.
             Layout.preferredHeight: actionFlow.implicitHeight
-            visible: root.secondaryActions.length > 0
+            visible: root.chipActions.length > 0
             spacing: 8
 
             Repeater {
-                model: root.secondaryActions
+                model: root.chipActions
 
                 delegate: RippleButton {
                     id: actionChip
                     required property var modelData
                     required property int index
+                    readonly property bool actionHighlighted: root.isSelected
+                        && (!root.actionMode || root.actionIndex === index + 1)
 
                     implicitHeight: 34
                     implicitWidth: chipContent.implicitWidth + 24
                     buttonRadius: Appearance.rounding.full
-                    colBackground: root.isSelected ? Appearance.colors.colPrimary : Appearance.colors.colSurfaceContainerHighest
+                    colBackground: actionHighlighted ? Appearance.colors.colPrimary : Appearance.colors.colSurfaceContainerHighest
                     colBackgroundHover: Appearance.colors.colSecondaryContainerHover
                     colRipple: Appearance.colors.colSecondaryContainerActive
 
                     PointingHandInteraction {}
-                    onClicked: root.runSecondary(actionChip.index)
+                    onClicked: actionChip.modelData.execute()
 
                     RowLayout {
                         id: chipContent
@@ -259,7 +323,7 @@ RippleButton {
                             visible: actionChip.modelData?.nativeIcon !== true && text.length > 0
                             text: actionChip.modelData?.icon ?? ""
                             iconSize: Appearance.font.pixelSize.normal
-                            color: root.isSelected ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurface
+                            color: actionChip.actionHighlighted ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurface
                         }
 
                         StyledText {
@@ -268,7 +332,7 @@ RippleButton {
                             Layout.maximumWidth: 150
                             elide: Text.ElideRight
                             text: actionChip.modelData?.name ?? ""
-                            color: root.isSelected ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurface
+                            color: actionChip.actionHighlighted ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurface
                             font.pixelSize: Appearance.font.pixelSize.smaller
                             font.weight: Font.Medium
                         }
@@ -277,6 +341,7 @@ RippleButton {
                             // Alt+n rather than a bare digit: the field keeps
                             // every plain key for the query itself.
                             keys: ["Alt", String(actionChip.index + 1)]
+                            visible: !root.actionMode
                             surface: root.isSelected ? Appearance.colors.colPrimary : Appearance.colors.colSurfaceContainerHigh
                             onSurface: root.isSelected ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurface
                         }
@@ -289,7 +354,7 @@ RippleButton {
             Item {
                 width: moreRow.implicitWidth
                 height: 34
-                visible: root.hiddenActionCount > 0
+                visible: !root.actionMode && root.hiddenActionCount > 0
 
                 RowLayout {
                     id: moreRow

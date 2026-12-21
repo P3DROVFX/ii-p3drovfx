@@ -15,7 +15,6 @@
 // only batches small images; 1024x1024 holds everything up to 512 px and costs 4 MB.
 //@ pragma Env QSG_ATLAS_WIDTH=1024
 //@ pragma Env QSG_ATLAS_HEIGHT=1024
-//@ pragma Env MALLOC_CONF=dirty_decay_ms:1000,muzzy_decay_ms:1000,background_thread:true
 // FFmpeg's hardware decoders on NVIDIA create a CUDA context on the first sound of a session
 // (~40 MB that is never released). The shell only plays short sounds and two optional videos
 // (lock screen wallpaper, video editor preview), so software decoding is enough.
@@ -24,8 +23,8 @@
 // Qt falls back to the basic render loop on NVIDIA's Wayland EGL, which renders every window in
 // turn on the GUI thread. When the GPU has clocked down after a while idle, the driver spin-waits
 // there for 50-200 ms and every GUI-driven animation (the overview's opening zoom first) jumps.
-// Threaded gives each window its own render thread and keeps the GUI thread's clock at 120 Hz.
-//@ pragma Env QSG_RENDER_LOOP=threaded
+// Applied conditionally in hyprland/env.lua instead of `//@ pragma Env` so non-NVIDIA setups and
+// explicit `QSG_RENDER_LOOP` overrides in custom/env.lua are not overwritten via qputenv().
 
 import "modules/common"
 import "services"

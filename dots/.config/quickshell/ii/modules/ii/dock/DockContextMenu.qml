@@ -96,9 +96,9 @@ DockContextMenuBase {
             Notifications.discardMultipleNotifications(root.appNotifications.map(n => n.notificationId));
         } else if (actionId.startsWith("desktopAction:")) {
             const action = (root.desktopEntry?.actions ?? [])[parseInt(actionId.substring(14))];
-            action?.execute();
+            GlobalStates.launchDesktopEntry(action);
         } else if (actionId === "launch") {
-            root.desktopEntry?.execute();
+            GlobalStates.launchDesktopEntry(root.desktopEntry);
         } else if (actionId === "livePreview") {
             Config.options.dock.enableLivePreviewWidget = true;
             DockLivePreviewService.selectApp(root.appToplevel.appId);

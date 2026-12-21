@@ -346,6 +346,11 @@ Item {
                 clip: true
                 model: root.openWindows
 
+                TouchpadScrollHandler {
+                    flickable: targetStrip
+                    orientation: Qt.Horizontal
+                }
+
                 delegate: RippleButton {
                     required property int index
                     required property var modelData

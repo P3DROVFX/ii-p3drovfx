@@ -18,9 +18,9 @@ MouseArea {
     hoverEnabled: !BarInteraction.clickToShow
     implicitWidth: !root.shown ? 0 : (root.vertical
         ? Appearance.sizes.verticalBarWidth
-        : quotaContent.implicitWidth + 12)
+        : quotaContent.implicitWidth)
     implicitHeight: !root.shown ? 0 : (root.vertical
-        ? quotaContent.implicitHeight + 12
+        ? quotaContent.implicitHeight
         : Appearance.sizes.baseBarHeight)
 
     Behavior on implicitWidth {

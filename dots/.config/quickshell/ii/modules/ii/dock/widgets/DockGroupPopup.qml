@@ -67,7 +67,7 @@ DockContextMenuBase {
         }
 
         const desktopEntry = TaskbarApps.getCachedDesktopEntry(appData.appId ?? "")
-        desktopEntry?.execute()
+        GlobalStates.launchDesktopEntry(desktopEntry, root.dockContent?.screenName ?? "")
     }
 
     function removeDraggedApp(appData) {

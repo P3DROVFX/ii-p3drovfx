@@ -27,6 +27,21 @@ Item {
         return node && node.controller ? node.controller.sources.sports : null;
     }
     readonly property var game: root.source ? root.source.liveGame : null
+    readonly property bool isLeaderboard: Boolean(root.game?.isLeaderboard)
+    readonly property string leaderboardLine: {
+        const list = root.game?.leaders ?? [];
+        if (list.length === 0)
+            return root.game?.lastPlay || root.game?.status || "";
+        const parts = [];
+        for (let i = 0; i < Math.min(3, list.length); i++) {
+            const entry = list[i];
+            const pos = entry.pos || (i + 1);
+            const name = entry.shortName || entry.name || "";
+            const score = entry.score ? ` (${entry.score})` : "";
+            parts.push(`${pos}. ${name}${score}`);
+        }
+        return parts.join("  ·  ");
+    }
 
     RowLayout {
         anchors.fill: parent
@@ -35,10 +50,13 @@ Item {
         spacing: 10
 
         Crest {
-            logo: root.game?.home?.logo ?? ""
+            logo: root.isLeaderboard
+                ? (root.game?.leagueLogo || root.game?.leaders?.[0]?.logo || "")
+                : (root.game?.home?.logo ?? "")
         }
 
         StyledText {
+            visible: !root.isLeaderboard
             Layout.alignment: Qt.AlignVCenter
             text: (root.game?.home?.score ?? "") + " – " + (root.game?.away?.score ?? "")
             font.family: Appearance.font.family.title
@@ -49,6 +67,7 @@ Item {
         }
 
         Crest {
+            visible: !root.isLeaderboard
             logo: root.game?.away?.logo ?? ""
         }
 
@@ -59,7 +78,9 @@ Item {
 
             StyledText {
                 Layout.fillWidth: true
-                text: (root.game?.home?.name ?? "") + " · " + (root.game?.away?.name ?? "")
+                text: root.isLeaderboard
+                    ? [root.game?.name || root.game?.league || "", root.game?.status || ""].filter(s => s.length > 0).join(" · ")
+                    : ((root.game?.home?.name ?? "") + " · " + (root.game?.away?.name ?? ""))
                 elide: Text.ElideRight
                 font.pixelSize: Appearance.font.pixelSize.smaller
                 font.weight: Font.DemiBold
@@ -68,7 +89,9 @@ Item {
 
             StyledText {
                 Layout.fillWidth: true
-                text: root.game?.lastPlay || root.game?.status || ""
+                text: root.isLeaderboard
+                    ? root.leaderboardLine
+                    : (root.game?.lastPlay || root.game?.status || "")
                 elide: Text.ElideRight
                 font.pixelSize: Appearance.font.pixelSize.smallest
                 color: Appearance.colors.colSubtext

@@ -39,6 +39,7 @@ Scope {
                 active: Config.ready && (Config.options?.tablet?.windows?.touchControls ?? true)
                 sourceComponent: PanelWindow {
                     id: controlsWindow
+                    screen: screenScope.modelData
 
                     readonly property string screenName: controlsWindow.screen?.name ?? ""
                     readonly property var settings: Config.options?.tablet?.windows

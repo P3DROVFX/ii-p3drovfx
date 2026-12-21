@@ -47,6 +47,13 @@ Singleton {
             icon: "stars"
         },
         {
+            // Shell's own apps (Gallery, Clock, Notes, Calendar, Email, EasyEffects...)
+            // sit above general desktop applications by default.
+            id: "shellApps",
+            title: qsTr("Shell apps"),
+            icon: "deployed_code"
+        },
+        {
             id: "apps",
             title: qsTr("Applications"),
             icon: "apps"
@@ -57,6 +64,13 @@ Singleton {
             id: "tools",
             title: qsTr("Search tools"),
             icon: "widgets"
+        },
+        {
+            // Android apps of the connected phone, opened through scrcpy. Below
+            // the PC's own programs and tools, above sites.
+            id: "phoneApps",
+            title: qsTr("Phone apps"),
+            icon: "smartphone"
         },
         {
             id: "sites",

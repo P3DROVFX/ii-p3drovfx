@@ -77,6 +77,10 @@ ColumnLayout {
             visible: root.isPaired && !root.isPairing
             materialIcon: "delete"
             mainText: Translation.tr("Forget")
+            colBackground: Appearance.colors.colErrorContainer
+            colBackgroundHover: Appearance.colors.colErrorContainerHover
+            colRipple: Appearance.colors.colErrorContainerActive
+            colText: Appearance.colors.colOnErrorContainer
             onClicked: root.device?.forget()
         }
 

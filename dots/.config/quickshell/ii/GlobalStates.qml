@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import qs.modules.common
 import qs.modules.common.functions
 import qs.services
+import qs.services.notes
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
@@ -48,6 +49,13 @@ Singleton {
     // Immersive Media Mode's player options sheet; a global flag so IPC can open it for testing.
     property bool mediaModeImmersiveOptionsOpen: false
     property int widgetReStackTrigger: 0
+
+    /// Every lock says where it came from, with the QML call stack: an unexpected lock is
+    /// then traceable in the log (`qs log -c ii --log-times | grep -A12 "\[Lock\]"`).
+    function noteLock(source: string): void {
+        console.info(`[Lock] locking: ${source}`);
+        console.trace();
+    }
 
     function requestMediaMode(action = "toggle") {
         if (action !== "toggle" && action !== "open" && action !== "close")
@@ -107,9 +115,38 @@ Singleton {
     /// is closed is not lost.
     property string notesAppPendingNote: ""
 
-    function openNotes(noteId = "") {
-        root.notesAppPendingNote = String(noteId ?? "");
-        root.notesAppOpen = true;
+    /// Standalone Notes app (apps/notes.qml). Runs in its own qs -p process so closing it
+    /// returns 100% of its memory to the OS while NotesService stays active in the shell
+    /// for desktop widgets, overlay, search, reminders, IPC capture/trash/list, and AI.
+    function openNotes(noteId = ""): void {
+        if (!(Config.options?.notes?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/notes.qml");
+        const cleanNote = String(noteId ?? "").trim();
+        const floating = Config.options?.notes?.openFloating ?? true;
+        const launchScript = floating
+            ? "hyprctl dispatch \"hl.dsp.exec_cmd(\\\"[float; center] env II_NOTES_INITIAL_NOTE=$NOTE qs -p $ENTRY\\\")\" 2>/dev/null | grep -qi '^ok' || hyprctl dispatch exec \"[float; center] env II_NOTES_INITIAL_NOTE=$NOTE qs -p $ENTRY\" 2>/dev/null | grep -qi '^ok' || II_NOTES_INITIAL_NOTE=\"$NOTE\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null"
+            : "II_NOTES_INITIAL_NOTE=\"$NOTE\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; NOTE=\"$2\"; qs -p \"$ENTRY\" ipc call notes open \"$NOTE\" >/dev/null 2>&1 || { " + launchScript + "; }",
+            "--", entry, cleanNote
+        ]);
+    }
+
+    function closeNotesApp(): void {
+        Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/notes.qml"), "ipc", "call", "notes", "quit"]);
+    }
+
+    function toggleNotesApp(): void {
+        if (!(Config.options?.notes?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/notes.qml");
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; qs -p \"$ENTRY\" ipc call notes quit >/dev/null 2>&1 || qs -c ii ipc call notes open >/dev/null 2>&1",
+            "--", entry
+        ]);
     }
 
     /// The clock app window. Built on demand and destroyed on close, like the notes app.
@@ -120,9 +157,35 @@ Singleton {
     /// A reminder the Reminders tab should open in its editor, consumed on arrival.
     property string reminderToOpen: ""
 
+    /// Standalone Clock app (apps/clock.qml). Runs in its own qs -p process so closing it
+    /// returns 100% of its memory to the OS while alarms/timers keep running in the shell.
     function openClockApp(tab = ""): void {
-        root.clockAppPendingTab = String(tab ?? "");
-        root.clockAppOpen = true;
+        if (!(Config.options?.clockApp?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/clock.qml");
+        const cleanTab = String(tab ?? "").trim();
+        const floating = Config.options?.clockApp?.openFloating ?? true;
+        const launchScript = floating
+            ? "hyprctl dispatch \"hl.dsp.exec_cmd(\\\"[float; center] env II_CLOCK_INITIAL_TAB=$TAB qs -p $ENTRY\\\")\" 2>/dev/null | grep -qi '^ok' || hyprctl dispatch exec \"[float; center] env II_CLOCK_INITIAL_TAB=$TAB qs -p $ENTRY\" 2>/dev/null | grep -qi '^ok' || II_CLOCK_INITIAL_TAB=\"$TAB\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null"
+            : "II_CLOCK_INITIAL_TAB=\"$TAB\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; TAB=\"$2\"; qs -p \"$ENTRY\" ipc call clock open \"$TAB\" >/dev/null 2>&1 || { " + launchScript + "; }",
+            "--", entry, cleanTab
+        ]);
+    }
+
+    function closeClockApp(): void {
+        Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/clock.qml"), "ipc", "call", "clock", "quit"]);
+    }
+
+    function toggleClockApp(): void {
+        const entry = Quickshell.shellPath("apps/clock.qml");
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; qs -p \"$ENTRY\" ipc call clock quit >/dev/null 2>&1 || qs -c ii ipc call clock open >/dev/null 2>&1",
+            "--", entry
+        ]);
     }
 
     /// The EasyEffects app window, built on demand like the clock app.
@@ -157,15 +220,297 @@ Singleton {
 
     /// The System Health window (Ctrl+Super+H), built on demand like the clock app.
     property bool healthAppOpen: false
+    onHealthAppOpenChanged: {
+        if (healthAppOpen && !(Config.options?.health?.enable ?? true))
+            healthAppOpen = false;
+    }
     /// A tab the health app should land on when it opens, consumed on arrival.
     property string healthAppPendingTab: ""
     /// A finding the health app should open in its sheet on arrival ("unit:user:x.service").
     property string healthAppPendingFinding: ""
 
     function openHealthApp(tab = "", findingId = ""): void {
+        if (!(Config.options?.health?.enable ?? true))
+            return;
         root.healthAppPendingTab = String(tab ?? "");
         root.healthAppPendingFinding = String(findingId ?? "");
         root.healthAppOpen = true;
+    }
+
+    /// Standalone Email app (apps/email.qml). Runs in its own qs -p process so closing it
+    /// returns 100% of its memory to the OS; reuses the running instance via IPC when open.
+    function openEmailApp(tab = "", composeTo = "", composeSubject = ""): void {
+        if (!(Config.options?.emailApp?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/email.qml");
+        const cleanTab = String(tab ?? "").trim();
+        const cleanTo = String(composeTo ?? "").trim();
+        const cleanSubject = String(composeSubject ?? "").trim();
+        const floating = Config.options?.emailApp?.openFloating ?? true;
+        const launchScript = floating
+            ? "hyprctl dispatch \"hl.dsp.exec_cmd(\\\"[float; center] env II_EMAIL_INITIAL_TAB=$TAB qs -p $ENTRY\\\")\" 2>/dev/null | grep -qi '^ok' || hyprctl dispatch exec \"[float; center] env II_EMAIL_INITIAL_TAB=$TAB qs -p $ENTRY\" 2>/dev/null | grep -qi '^ok' || II_EMAIL_INITIAL_TAB=\"$TAB\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null"
+            : "II_EMAIL_INITIAL_TAB=\"$TAB\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
+        if (cleanTo.length > 0 || cleanSubject.length > 0) {
+            Quickshell.execDetached([
+                "bash", "-c",
+                "ENTRY=\"$1\"; TAB=compose; qs -p \"$ENTRY\" ipc call email compose \"$2\" \"$3\" >/dev/null 2>&1 || { " + launchScript + "; }",
+                "--", entry, cleanTo, cleanSubject
+            ]);
+            return;
+        }
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; TAB=\"$2\"; qs -p \"$ENTRY\" ipc call email open \"$TAB\" >/dev/null 2>&1 || { " + launchScript + "; }",
+            "--", entry, cleanTab
+        ]);
+    }
+
+    function openEmailMessage(account = "", messageId = ""): void {
+        if (!(Config.options?.emailApp?.enable ?? true))
+            return;
+        // Reuse a running window; otherwise launch it, then deliver the
+        // message once its IPC answers (up to ~6 s).
+        root.openEmailApp("");
+        Quickshell.execDetached([
+            "bash", "-c",
+            "for i in $(seq 1 24); do qs -p \"$1\" ipc call email openMessage \"$2\" \"$3\" >/dev/null 2>&1 && exit 0; sleep 0.25; done",
+            "--", Quickshell.shellPath("apps/email.qml"), String(account ?? ""), String(messageId ?? "")
+        ]);
+    }
+
+    /// Standalone Calendar app (apps/calendar.qml). Runs in its own qs -p process so closing it
+    /// returns 100% of its memory to the OS; reuses the running instance via IPC when open.
+    function openCalendarApp(dateStr = "", mode = ""): void {
+        if (!(Config.options?.calendarApp?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/calendar.qml");
+        const cleanDate = String(dateStr ?? "").trim();
+        const cleanMode = String(mode ?? "").trim();
+        const floating = Config.options?.calendarApp?.openFloating ?? true;
+        const launchScript = floating
+            ? "hyprctl dispatch \"hl.dsp.exec_cmd(\\\"[float; center] env II_CALENDAR_INITIAL_DATE=$DATE II_CALENDAR_INITIAL_MODE=$MODE qs -p $ENTRY\\\")\" 2>/dev/null | grep -qi '^ok' || hyprctl dispatch exec \"[float; center] env II_CALENDAR_INITIAL_DATE=$DATE II_CALENDAR_INITIAL_MODE=$MODE qs -p $ENTRY\" 2>/dev/null | grep -qi '^ok' || II_CALENDAR_INITIAL_DATE=\"$DATE\" II_CALENDAR_INITIAL_MODE=\"$MODE\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null"
+            : "II_CALENDAR_INITIAL_DATE=\"$DATE\" II_CALENDAR_INITIAL_MODE=\"$MODE\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
+        if (cleanDate.length > 0) {
+            Quickshell.execDetached([
+                "bash", "-c",
+                "ENTRY=\"$1\"; DATE=\"$2\"; MODE=\"$3\"; qs -p \"$ENTRY\" ipc call calendar openDate \"$DATE\" >/dev/null 2>&1 || { " + launchScript + "; }",
+                "--", entry, cleanDate, cleanMode
+            ]);
+            return;
+        }
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; DATE=\"\"; MODE=\"$2\"; qs -p \"$ENTRY\" ipc call calendar open \"$MODE\" >/dev/null 2>&1 || { " + launchScript + "; }",
+            "--", entry, cleanMode
+        ]);
+    }
+
+    /// The calendar app's Dashboard section. `fn` is the app's IPC function
+    /// (openDashboard | openSpace | openTask | openHabit) and `arg` its argument;
+    /// a cold start carries the same target in II_CALENDAR_DASHBOARD.
+    function openCalendarDashboard(fn = "openDashboard", arg = ""): void {
+        if (!(Config.options?.calendarApp?.enable ?? true))
+            return;
+        const functions = { openDashboard: "", openSpace: "space:", openTask: "task:", openHabit: "habit:" };
+        const cleanFn = Object.prototype.hasOwnProperty.call(functions, fn) ? fn : "openDashboard";
+        const cleanArg = String(arg ?? "").trim();
+        const target = cleanFn === "openDashboard" ? (cleanArg || "overview") : functions[cleanFn] + cleanArg;
+        const entry = Quickshell.shellPath("apps/calendar.qml");
+        const floating = Config.options?.calendarApp?.openFloating ?? true;
+        const launchScript = floating
+            ? "hyprctl dispatch \"hl.dsp.exec_cmd(\\\"[float; center] env II_CALENDAR_INITIAL_MODE=dashboard II_CALENDAR_DASHBOARD=$TARGET qs -p $ENTRY\\\")\" 2>/dev/null | grep -qi '^ok' || hyprctl dispatch exec \"[float; center] env II_CALENDAR_INITIAL_MODE=dashboard II_CALENDAR_DASHBOARD=$TARGET qs -p $ENTRY\" 2>/dev/null | grep -qi '^ok' || II_CALENDAR_INITIAL_MODE=dashboard II_CALENDAR_DASHBOARD=\"$TARGET\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null"
+            : "II_CALENDAR_INITIAL_MODE=dashboard II_CALENDAR_DASHBOARD=\"$TARGET\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; FN=\"$2\"; ARG=\"$3\"; TARGET=\"$4\"; qs -p \"$ENTRY\" ipc call calendar \"$FN\" \"$ARG\" >/dev/null 2>&1 || { " + launchScript + "; }",
+            "--", entry, cleanFn, cleanArg, target
+        ]);
+    }
+
+    /// Standalone Gallery app (apps/gallery.qml). Runs in its own qs -p process so closing it
+    /// returns 100% of its memory to the OS; reuses the running instance via IPC when open.
+    function openGalleryApp(tab = "", path = ""): void {
+        if (!(Config.options?.galleryApp?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/gallery.qml");
+        const cleanTab = String(tab ?? "").trim();
+        const cleanPath = String(path ?? "").trim();
+        const floating = Config.options?.galleryApp?.openFloating ?? true;
+        const launchScript = floating
+            ? "hyprctl dispatch \"hl.dsp.exec_cmd(\\\"[float; center] env II_GALLERY_INITIAL_TAB=$TAB qs -p $ENTRY\\\")\" 2>/dev/null | grep -qi '^ok' || hyprctl dispatch exec \"[float; center] env II_GALLERY_INITIAL_TAB=$TAB qs -p $ENTRY\" 2>/dev/null | grep -qi '^ok' || II_GALLERY_INITIAL_TAB=\"$TAB\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null"
+            : "II_GALLERY_INITIAL_TAB=\"$TAB\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
+        if (cleanPath.length > 0) {
+            Quickshell.execDetached([
+                "bash", "-c",
+                "ENTRY=\"$1\"; TAB=\"$2\"; FILE=\"$3\"; qs -p \"$ENTRY\" ipc call gallery openPath \"$FILE\" >/dev/null 2>&1 || { " + launchScript + "; }",
+                "--", entry, cleanTab, cleanPath
+            ]);
+            return;
+        }
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; TAB=\"$2\"; qs -p \"$ENTRY\" ipc call gallery open \"$TAB\" >/dev/null 2>&1 || { " + launchScript + "; }",
+            "--", entry, cleanTab
+        ]);
+    }
+
+    /// Standalone Camera app (apps/camera.qml). Runs in its own qs -p process so
+    /// QtMultimedia's FFmpeg backend and capture buffers never cost memory in the shell.
+    function openCameraApp(): void {
+        if (!(Config.options?.cameraApp?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/camera.qml");
+        const floating = Config.options?.cameraApp?.openFloating ?? true;
+        const launchScript = floating
+            ? "hyprctl dispatch exec \"[float; center] qs -p $ENTRY\" 2>/dev/null | grep -qi '^ok' || setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null"
+            : "setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
+        Quickshell.execDetached(["bash", "-c",
+            "ENTRY=\"$1\"; qs -p \"$ENTRY\" ipc call camera open >/dev/null 2>&1 || { " + launchScript + "; }",
+            "--", entry]);
+    }
+
+    /// Standalone File Manager app (apps/filemanager.qml). Runs in its own qs -p process so closing
+    /// it returns 100% of its memory to the OS; allows multiple simultaneous windows and respects
+    /// `fileManagerApp.openFloating` from Settings -> Apps & overlays.
+    function openFileManagerApp(path = "", newTab = false): void {
+        if (!(Config.options?.fileManagerApp?.enable ?? true))
+            return;
+        const launcher = Quickshell.shellPath("scripts/filemanager/launch.sh");
+        const cleanPath = String(path ?? "").trim();
+        const floating = Config.options?.fileManagerApp?.openFloating ?? true;
+        const args = [launcher, floating ? "--floating" : "--tiling"];
+        if (newTab)
+            args.push("--new-tab");
+        else
+            args.push("--new-window");
+        if (cleanPath.length > 0)
+            args.push(cleanPath);
+        Quickshell.execDetached(args);
+    }
+
+    /// Standalone ii Text Editor app (apps/texteditor.qml). Runs in its own qs -p process so closing
+    /// it returns 100% of its memory to the OS; single-instance via IPC and respects
+    /// `textEditorApp.openFloating` from Settings -> Apps & overlays.
+    function openTextEditorApp(path = ""): void {
+        if (!(Config.options?.textEditorApp?.enable ?? true))
+            return;
+        const launcher = Quickshell.shellPath("scripts/texteditor/launch.sh");
+        const cleanPath = String(path ?? "").trim();
+        const floating = Config.options?.textEditorApp?.openFloating ?? true;
+        const args = [launcher, floating ? "--floating" : "--tiling"];
+        if (cleanPath.length > 0)
+            args.push(cleanPath);
+        Quickshell.execDetached(args);
+    }
+
+    /// Standalone ii Vitals app (apps/vitals.qml). Runs in its own qs -p process so closing it
+    /// returns 100% of its memory to the OS while VitalsService keeps syncing in the shell.
+    property bool vitalsAppOpen: false
+    property string vitalsAppPendingPage: ""
+
+    function openVitalsApp(page = ""): void {
+        if (!(Config.options?.vitals?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/vitals.qml");
+        const cleanPage = String(page ?? "").trim();
+        const floating = Config.options?.vitals?.openFloating ?? true;
+        const launchScript = floating
+            ? "hyprctl dispatch \"hl.dsp.exec_cmd(\\\"[float; center] env II_VITALS_INITIAL_PAGE=$PAGE qs -p $ENTRY\\\")\" 2>/dev/null | grep -qi '^ok' || hyprctl dispatch exec \"[float; center] env II_VITALS_INITIAL_PAGE=$PAGE qs -p $ENTRY\" 2>/dev/null | grep -qi '^ok' || II_VITALS_INITIAL_PAGE=\"$PAGE\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null"
+            : "II_VITALS_INITIAL_PAGE=\"$PAGE\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; PAGE=\"$2\"; qs -p \"$ENTRY\" ipc call vitals open \"$PAGE\" >/dev/null 2>&1 || { " + launchScript + "; }",
+            "--", entry, cleanPage
+        ]);
+    }
+
+    function closeVitalsApp(): void {
+        Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/vitals.qml"), "ipc", "call", "vitals", "quit"]);
+    }
+
+    function toggleVitalsApp(): void {
+        if (!(Config.options?.vitals?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/vitals.qml");
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; qs -p \"$ENTRY\" ipc call vitals quit >/dev/null 2>&1 || qs -c ii ipc call vitals open >/dev/null 2>&1",
+            "--", entry
+        ]);
+    }
+
+    /// Standalone ii Calculator app (apps/calculator.qml). Runs in its own qs -p process so closing it
+    /// returns 100% of its memory to the OS.
+    property bool calculatorAppOpen: false
+    property string calculatorAppPendingPage: ""
+
+    function openCalculatorApp(page = "", expression = ""): void {
+        if (!(Config.options?.calculatorApp?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/calculator.qml");
+        const cleanPage = ["calc", "history", "convert", "settings"].includes(page) ? page : "";
+        // Pass only encoded data through the compositor's command string.
+        const encoded = encodeURIComponent(expression).replace(/[!'()*]/g, c => "%" + c.charCodeAt(0).toString(16));
+        const floating = Config.options?.calculatorApp?.openFloating ?? true;
+        const launchScript = floating
+            ? "hyprctl dispatch \"hl.dsp.exec_cmd(\\\"[float; center; size 420 820] env II_CALCULATOR_EXPR=$3 II_CALCULATOR_INITIAL_PAGE=$PAGE qs -p $ENTRY\\\")\" 2>/dev/null | grep -qi '^ok' || hyprctl dispatch exec \"[float; center; size 420 820] env II_CALCULATOR_EXPR=$3 II_CALCULATOR_INITIAL_PAGE=$PAGE qs -p $ENTRY\" 2>/dev/null | grep -qi '^ok' || II_CALCULATOR_EXPR=$3 II_CALCULATOR_INITIAL_PAGE=\"$PAGE\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null"
+            : "II_CALCULATOR_EXPR=$3 II_CALCULATOR_INITIAL_PAGE=\"$PAGE\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; PAGE=\"$2\"; qs -p \"$ENTRY\" ipc call calculator \"$4\" \"$5\" >/dev/null 2>&1 || { " + launchScript + "; }",
+            "--", entry, cleanPage, encoded, expression ? "openExpr" : "open", expression || cleanPage
+        ]);
+    }
+
+    function closeCalculatorApp(): void {
+        Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/calculator.qml"), "ipc", "call", "calculator", "quit"]);
+    }
+
+    function toggleCalculatorApp(): void {
+        if (!(Config.options?.calculatorApp?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/calculator.qml");
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; qs -p \"$ENTRY\" ipc call calculator quit >/dev/null 2>&1 || qs -c ii ipc call calculatorApp open >/dev/null 2>&1",
+            "--", entry
+        ]);
+    }
+
+    /// Standalone ii Weather app (apps/weather.qml). Runs in its own qs -p process so closing it
+    /// returns 100% of its memory to the OS.
+    property bool weatherAppOpen: false
+    property string weatherAppPendingPage: ""
+
+    function openWeatherApp(page = ""): void {
+        if (!(Config.options?.weatherApp?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/weather.qml");
+        const cleanPage = String(page ?? "").trim();
+        const floating = Config.options?.weatherApp?.openFloating ?? true;
+        const launchScript = floating
+            ? "hyprctl dispatch \"hl.dsp.exec_cmd(\\\"[float; center] env II_WEATHER_INITIAL_PAGE=$PAGE qs -p $ENTRY\\\")\" 2>/dev/null | grep -qi '^ok' || hyprctl dispatch exec \"[float; center] env II_WEATHER_INITIAL_PAGE=$PAGE qs -p $ENTRY\" 2>/dev/null | grep -qi '^ok' || II_WEATHER_INITIAL_PAGE=\"$PAGE\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null"
+            : "II_WEATHER_INITIAL_PAGE=\"$PAGE\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; PAGE=\"$2\"; qs -p \"$ENTRY\" ipc call weather open \"$PAGE\" >/dev/null 2>&1 || { " + launchScript + "; }",
+            "--", entry, cleanPage
+        ]);
+    }
+
+    function closeWeatherApp(): void {
+        Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/weather.qml"), "ipc", "call", "weather", "quit"]);
+    }
+
+    function toggleWeatherApp(): void {
+        if (!(Config.options?.weatherApp?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/weather.qml");
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; qs -p \"$ENTRY\" ipc call weather quit >/dev/null 2>&1 || qs -c ii ipc call weatherApp open >/dev/null 2>&1",
+            "--", entry
+        ]);
     }
 
     property bool mediaControlsOpen: false
@@ -186,7 +531,7 @@ Singleton {
         root.oledSaverMonitors = [];
     }
     // The AOD draws one of its own clocks (AodClockFace) instead of the lock's widgets.
-    readonly property bool aodUsesClockFace: ["flip", "dial", "expressive", "dots", "analog", "info"].includes(Config.options?.oledSaver?.clockStyle ?? "widgets")
+    readonly property bool aodUsesClockFace: ["flip", "dial", "expressive", "dots", "analog", "info", "almanac", "petal"].includes(Config.options?.oledSaver?.clockStyle ?? "widgets")
     // Anti burn-in pixel shift for Always On Display (OLED saver).
     // Shifts widgets every minute to a nearby position to prevent OLED burn-in.
     property real aodBurnInShiftX: 0
@@ -231,6 +576,9 @@ Singleton {
     property var islandWindow: null
     property bool osdBrightnessOpen: false
     property bool osdVolumeOpen: false
+    // True while the interactive Android-style OSD window is active, so bar/corner
+    // scroll areas do not dismiss it when the pointer moves toward the OSD.
+    property bool osdInteractiveActive: false
     property bool oskOpen: false
     property bool overlayOpen: false
     property bool overviewOpen: false
@@ -271,9 +619,18 @@ Singleton {
     }
 
     function openTimetableAt(dateValue): void {
-        const text = String(dateValue ?? "").trim();
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(text))
+        let text = "";
+        if (dateValue instanceof Date && !isNaN(dateValue.getTime()))
+            text = Qt.formatDate(dateValue, "yyyy-MM-dd");
+        else
+            text = String(dateValue ?? "").trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+            if (PanelFamily.nativeAppWindows)
+                root.openTabletApp("timetable");
+            else
+                root.openCalendarApp("");
             return;
+        }
         const parts = text.split("-").map(Number);
         const date = new Date(parts[0], parts[1] - 1, parts[2]);
         if (Qt.formatDate(date, "yyyy-MM-dd") !== text)
@@ -283,7 +640,7 @@ Singleton {
         if (PanelFamily.nativeAppWindows)
             root.openTabletApp("timetable");
         else
-            root.cheatsheetOpen = true;
+            root.openCalendarApp(text, "month");
     }
 
     // Legacy Gnome-like window transition state.  These values intentionally
@@ -477,6 +834,10 @@ Singleton {
     property bool capsLockActive: false
     property bool screenLockContainsCharacters: false
     property bool screenUnlockFailed: false
+    // Active LockScreen's LockContext while mounted, so IiLinkService can verify
+    // a remote unlock password through the lock screen's own PAM flow.
+    property var activeLockContext: null
+    signal remoteUnlockFinished(bool ok, string code)
     property bool screenTranslatorOpen: false
     // Ripple signal: emitted by LockSurface on click, received by Background.qml
     // (WlSessionLock and WlrLayershell panels can't directly share children)
@@ -851,12 +1212,85 @@ Singleton {
     // it. The one derivation the theme sites are meant to read, so the preview
     // can never show the lock's wallpaper under the desktop's palette.
     readonly property bool lockLookActive: root.screenLocked || root.editLockLayout
+    // The lock's look on ONE screen. The real lock is every screen; Edit
+    // Mode's preview is only the screen being edited. Read globally, the
+    // other monitor ran the lock's blur, vignette, widget layout and bar
+    // transition for a tab it does not show - every window on both screens
+    // redrew on each tab switch. Theme sites stay on lockLookActive: there is
+    // one palette.
+    function lockLookFor(screenName) {
+        return root.screenLocked || (root.editLockLayout && root.editModeMonitor === screenName);
+    }
+    // The bars' lock transition per screen. The progress is one animated
+    // scalar, so the screen a preview belongs to is latched while it runs and
+    // kept until the bars are back: unlatched the moment the tab flips, the
+    // other screens would snap to the progress mid-fade.
+    property string _lockBarPreviewScreen: ""
+    function _latchLockBarPreviewScreen() {
+        if (root.editLockLayout && !root.screenLocked)
+            root._lockBarPreviewScreen = root.editModeMonitor;
+    }
+    onEditLockLayoutChanged: root._latchLockBarPreviewScreen()
+    onEditModeMonitorChanged: root._latchLockBarPreviewScreen()
+    onLockBarTransitionProgressChanged: {
+        if (root.lockBarTransitionProgress === 0 && !root.editLockLayout)
+            root._lockBarPreviewScreen = "";
+    }
+    function lockBarProgressFor(screenName) {
+        if (root._lockBarPreviewScreen !== "" && screenName !== root._lockBarPreviewScreen)
+            return 0;
+        return root.lockBarTransitionProgress;
+    }
 
     // The edge each dock occupies, published by the dock window itself
     // (screen name -> { side, thickness }). The dock is the one place that
     // knows its padding and style, so the mode's viewport reads this rather
     // than deriving the dock's size a second time.
     property var dockInsets: ({})
+    // Live visible width of the vertical bar per monitor (0 when auto-hidden,
+    // Appearance.sizes.verticalBarWindowWidth when revealed). Sidebars on the
+    // same edge follow this live so they sit at the screen edge while the bar
+    // is hidden and slide aside as it reveals.
+    property var verticalBarVisibleWidths: ({})
+    function setVerticalBarVisibleWidth(screenName, width) {
+        if (!screenName)
+            return;
+        const clamped = Math.max(0, width || 0);
+        if (root.verticalBarVisibleWidths[screenName] === clamped)
+            return;
+        const next = Object.assign({}, root.verticalBarVisibleWidths);
+        next[screenName] = clamped;
+        root.verticalBarVisibleWidths = next;
+    }
+    function verticalBarVisibleWidthFor(screenName) {
+        if (!BarPlacement.vertical || !root.barOpen)
+            return 0;
+        if (screenName && root.verticalBarVisibleWidths[screenName] !== undefined)
+            return root.verticalBarVisibleWidths[screenName];
+        return Config.options?.bar?.autoHide?.enable ? 0 : Appearance.sizes.verticalBarWindowWidth;
+    }
+    // Live visible height of the horizontal bar per monitor (0 when auto-hidden,
+    // Appearance.sizes.barHeight when revealed). Popups and notifications follow
+    // this live so they sit at the screen edge while the bar is hidden and slide
+    // aside as it reveals.
+    property var horizontalBarVisibleHeights: ({})
+    function setHorizontalBarVisibleHeight(screenName, height) {
+        if (!screenName)
+            return;
+        const clamped = Math.max(0, height || 0);
+        if (root.horizontalBarVisibleHeights[screenName] === clamped)
+            return;
+        const next = Object.assign({}, root.horizontalBarVisibleHeights);
+        next[screenName] = clamped;
+        root.horizontalBarVisibleHeights = next;
+    }
+    function horizontalBarVisibleHeightFor(screenName) {
+        if (BarPlacement.vertical || !root.barOpen)
+            return 0;
+        if (screenName && root.horizontalBarVisibleHeights[screenName] !== undefined)
+            return root.horizontalBarVisibleHeights[screenName];
+        return BarInteraction.autoHide ? 0 : Appearance.sizes.barHeight;
+    }
     // `reserved` is the exclusive zone the dock holds for windows right now: its
     // thickness while pinned and revealed, 0 otherwise. A surface that ignores the
     // compositor's zones reads it to stay clear of the dock the way zone-respecting
@@ -1011,6 +1445,11 @@ Singleton {
     // parking away from it takes the guide off the screen it is guiding.
     property bool _editKeepWorkspace: false
 
+    // Emitted just before `editMode` turns true, so work that has to be done
+    // before the mode's entrance animation starts (the chrome compiling its
+    // surface on the first entry) runs ahead of `editProgress` moving.
+    signal editModeOpening()
+
     function openEditMode(monitor = "", keepWorkspace = false) {
         if (root.editMode)
             return;
@@ -1026,6 +1465,7 @@ Singleton {
         root.editModeMonitor = monitor !== "" ? monitor
             : (Hyprland.focusedMonitor?.name ?? Quickshell.primaryScreen?.name ?? "");
         root._editKeepWorkspace = keepWorkspace;
+        root.editModeOpening();
         root.editMode = true;
     }
 
@@ -1040,7 +1480,7 @@ Singleton {
             return;
         // The bar and the dock are no part of the lock's face: asking for one
         // of them from the lock preview means the desktop.
-        if (root.editLockPreview && section !== "widgets" && section !== "lock" && section !== "style" && section !== "wallpaper")
+        if (root.editLockPreview && section !== "widgets" && section !== "lock")
             root.editTab = EditModeLogic.desktopTab;
         if (root.editAodPreview && section !== "widgets" && section !== "aod")
             root.editTab = EditModeLogic.desktopTab;
@@ -1197,7 +1637,7 @@ Singleton {
                     }],
                     windowList: HyprlandData.windowList || [],
                     allMonitors: HyprlandData.monitors || [],
-                    useWorkspaceMap: Config.options?.bar?.workspaces?.useWorkspaceMap ?? false,
+                    useWorkspaceMap: HyprlandData.workspaceMapActive,
                     workspaceMap: Config.options?.bar?.workspaces?.workspaceMap ?? [],
                     workspacesShown: Config.options?.bar?.workspaces?.shown || 10
                 });
@@ -1252,6 +1692,7 @@ Singleton {
             // never reaches the workspaceNumber shortcut and superDown latches.
             root.superDown = false;
             if (root.screenLocked) {
+                root._lockBarPreviewScreen = "";
                 root.editMode = false;
                 return;
             }
@@ -1280,8 +1721,19 @@ Singleton {
         }
 
         function onConnectModeActiveChanged() {
-            if (root.connectModeActive)
+            if (root.connectModeActive) {
+                if (PresetTransition.active || Config.applyingExternal) {
+                    // Switching to a Connect-mode preset while in Edit Mode:
+                    // keep Edit Mode open so the session is not dropped mid-swap
+                    // (which also avoids tearing down EditModeChromeSurface and
+                    // running workspace restore right next to TopLayer creation).
+                    root.editBarMenuOpen = false;
+                    root.editBarDragActive = false;
+                    root.clearEditBarHover(null);
+                    return;
+                }
                 root.editMode = false;
+            }
         }
     }
 
@@ -1414,12 +1866,15 @@ Singleton {
     }
 
     function isScreenAllowedForBar(screen) {
-        if (!screen)
+        if (!screen || !root.barEnabled)
             return false;
         if (!Config.ready)
             return true;
         if (Config.options.bar.onlyShowOnSingleMonitor) {
-            return screen.name === Config.options.bar.singleMonitorName;
+            const target = Config.options.bar.singleMonitorName;
+            if (!target || !Quickshell.screens.some(s => s.name === target))
+                return Quickshell.screens.length > 0 && screen.name === Quickshell.screens[0].name;
+            return screen.name === target;
         }
         const list = Config.options.bar.screenList;
         if (list && list.length > 0) {
@@ -1663,6 +2118,8 @@ Singleton {
 
     // LocalSend transfer popup
     property bool localSendPopupOpen: false
+    /** A file arriving from the ii tools app ("Send to PC"); IiLinkService.transfer has it. */
+    property bool phoneFilePopupOpen: false
     property var localSendPopupTransfer: null
     // Search's "Send with LocalSend" asks the dashboard to show its dialog. A
     // flag rather than a signal: the dashboard content may not exist until the
@@ -1925,42 +2382,45 @@ Singleton {
         onPressed: root.toggleRecordingToolbar()
     }
 
-    function toggleSettings() {
-        root.settingsOpen = !root.settingsOpen;
+    function _launchSettingsApp(pageId = "", subPageId = "", sectionId = ""): void {
+        const launcher = Quickshell.shellPath("scripts/apps/launch-settings.sh");
+        const p = String(pageId ?? "").trim();
+        const sp = String(subPageId ?? "").trim();
+        const sec = String(sectionId ?? "").trim();
+        Quickshell.execDetached(["bash", launcher, "open", p, sp, sec]);
     }
 
-    function openSettings() {
-        root.settingsOpen = true;
+    function toggleSettings(): void {
+        const launcher = Quickshell.shellPath("scripts/apps/launch-settings.sh");
+        Quickshell.execDetached(["bash", launcher, "toggle"]);
+    }
+
+    function openSettings(): void {
+        root._launchSettingsApp("", "", "");
+    }
+
+    function closeSettings(): void {
+        const launcher = Quickshell.shellPath("scripts/apps/launch-settings.sh");
+        Quickshell.execDetached(["bash", launcher, "quit"]);
     }
 
     /**
-     * Opens the settings window at a page, and optionally at a sub-page and a
-     * section within it.
-     *
-     * `sectionId` is the section's title, which is what the window already
-     * highlights by when a link inside settings points at one. It used to be
-     * accepted here and dropped on the floor, so every caller outside the
-     * settings window could only reach the top of a page.
+     * Opens the standalone settings app at a page, and optionally at a sub-page
+     * and a section within it.
      */
-    function openSettingsPage(pageId, subPageId, sectionId) {
-        const targetSubPage = subPageId || "";
-        const targetSection = sectionId || "";
-        if (!pageId || pageId === "") {
-            root.settingsPendingPageName = "";
-            root.settingsPendingSubPage = targetSubPage;
-            root.settingsPendingSection = targetSection;
-            root.settingsOpen = true;
+    function openSettingsPage(pageId, subPageId, sectionId): void {
+        const targetPage = String(pageId ?? "").trim();
+        const targetSubPage = String(subPageId ?? "").trim();
+        const targetSection = String(sectionId ?? "").trim();
+        if (targetPage === "") {
+            root._launchSettingsApp("", targetSubPage, targetSection);
             return;
         }
-
-        if (SettingsPageRegistry.pageIndexById(pageId) < 0)
+        if (targetPage !== "clipboard" && targetPage !== "iiTools"
+                && SettingsPageRegistry.pageIndexById(targetPage) < 0)
             return;
 
-        root.settingsPendingPageName = pageId;
-        root.settingsPendingSubPage = targetSubPage;
-        root.settingsPendingSection = targetSection;
-        root.settingsNavigationRequest += 1;
-        root.settingsOpen = true;
+        root._launchSettingsApp(targetPage, targetSubPage, targetSection);
     }
 
     function consumePendingSettingsPage() {
@@ -2005,7 +2465,7 @@ Singleton {
             }],
             windowList: HyprlandData.windowList || [],
             allMonitors: HyprlandData.monitors || [],
-            useWorkspaceMap: Config.options?.bar?.workspaces?.useWorkspaceMap ?? false,
+            useWorkspaceMap: HyprlandData.workspaceMapActive,
             workspaceMap: Config.options?.bar?.workspaces?.workspaceMap ?? [],
             workspacesShown: Config.options?.bar?.workspaces?.shown || 10
         });
@@ -2075,6 +2535,14 @@ Singleton {
 
     function openCheatsheet(tabId) {
         const requestedTab = String(tabId ?? "").trim();
+        if (requestedTab === "email") {
+            root.openEmailApp("");
+            return;
+        }
+        if (requestedTab === "timetable" || requestedTab === "calendar") {
+            root.openCalendarApp("");
+            return;
+        }
         if (PanelFamily.nativeAppWindows) {
             root.openTabletApp(requestedTab.length > 0 ? requestedTab : "keybinds");
             return;
@@ -2117,6 +2585,60 @@ Singleton {
             root.openSettingsPage(pageId, subPage || "");
         }
 
+        function close(): void {
+            root.closeSettings();
+        }
+
+        // Lifecycle notifications & shell-side bridges from standalone apps/settingsApp/settings.qml
+        function notifyOpen(): void {
+            root.settingsOpen = true;
+        }
+
+        function notifyClosed(): void {
+            root.settingsOpen = false;
+        }
+
+        function setEditTab(tab: string): void {
+            if (root.editMode)
+                root.editTab = tab;
+        }
+
+        function setHubModePreview(enabled: string): void {
+            root.hubModePreview = (enabled === "true" || enabled === "1");
+        }
+
+        function toggleOledSaver(monitor: string): void {
+            root.toggleOledSaver(monitor || "");
+        }
+
+        function setOskOpen(enabled: string): void {
+            root.oskOpen = (enabled === "true" || enabled === "1");
+        }
+
+        function toggleSearchOnly(): void {
+            root.toggleSearchOnly();
+        }
+
+        function openEasyEffects(tab: string): void {
+            root.openEasyEffectsApp(tab || "");
+        }
+
+        function openUsage(tab: string): void {
+            root.openUsageApp(tab || "");
+        }
+
+        function openModes(tab: string): void {
+            root.openModesApp(tab || "");
+        }
+
+        function openHealth(tab: string): void {
+            root.openHealthApp(tab || "");
+        }
+
+        function openVitals(page: string): void {
+            root.openVitalsApp(page || "");
+        }
+
     }
     IpcHandler {
         target: "welcome"
@@ -2152,6 +2674,479 @@ Singleton {
         function close(): void {
             root.closeCheatsheet();
         }
+    }
+
+    IpcHandler {
+        target: "email"
+
+        function open(): void {
+            root.openEmailApp("");
+        }
+
+        function openTab(tab: string): void {
+            root.openEmailApp(tab);
+        }
+
+        function compose(to: string, subject: string): void {
+            root.openEmailApp("compose", to, subject);
+        }
+
+        // One message by id; used by the calendar dashboard's email links.
+        function openMessage(account: string, messageId: string): void {
+            root.openEmailMessage(account, messageId);
+        }
+
+        function quit(): void {
+            Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/email.qml"), "ipc", "call", "email", "quit"]);
+        }
+    }
+
+    GlobalShortcut {
+        name: "emailOpen"
+        description: "Opens the standalone Email app"
+        onPressed: root.openEmailApp("")
+    }
+
+    GlobalShortcut {
+        name: "calendarOpen"
+        description: "Opens the standalone Calendar app"
+        onPressed: root.openCalendarApp("")
+    }
+
+    IpcHandler {
+        target: "clock"
+
+        function open(): void {
+            root.openClockApp("");
+        }
+
+        function openTab(tab: string): void {
+            root.openClockApp(String(tab ?? ""));
+        }
+
+        function close(): void {
+            root.closeClockApp();
+        }
+
+        function quit(): void {
+            root.closeClockApp();
+        }
+
+        function toggle(): void {
+            root.toggleClockApp();
+        }
+    }
+
+    GlobalShortcut {
+        name: "clockOpen"
+        description: "Opens the standalone Clock app"
+        onPressed: root.openClockApp("")
+    }
+
+    GlobalShortcut {
+        name: "clockToggle"
+        description: "Toggles the standalone Clock app"
+        onPressed: root.toggleClockApp()
+    }
+
+    GlobalShortcut {
+        name: "clockClose"
+        description: "Closes the standalone Clock app"
+        onPressed: root.closeClockApp()
+    }
+
+    IpcHandler {
+        target: "vitals"
+
+        function open(): void {
+            root.openVitalsApp("");
+        }
+
+        function openPage(page: string): void {
+            root.openVitalsApp(String(page ?? ""));
+        }
+
+        function close(): void {
+            root.closeVitalsApp();
+        }
+
+        function quit(): void {
+            root.closeVitalsApp();
+        }
+
+        function toggle(): void {
+            root.toggleVitalsApp();
+        }
+
+        function syncNow(): void {
+            if (Config.options?.iiTools?.vitals?.enable ?? false)
+                VitalsService.syncNow();
+        }
+
+        function setStepsFrom(v: string): void {
+            VitalsService.setStepsFrom(String(v ?? ""));
+        }
+
+        function setRetention(days: int): void {
+            VitalsService.setRetention(days);
+        }
+
+        function deleteLocalCopy(): void {
+            VitalsService.deleteLocalCopy();
+        }
+
+        function requestRoute(id: string): void {
+            const clean = String(id ?? "").trim();
+            if (clean.length > 0 && (Config.options?.iiTools?.vitals?.enable ?? false))
+                VitalsService.route(clean);
+        }
+
+        function setConfig(path: string, valueJson: string): void {
+            if (!Config.ready)
+                return;
+            let val;
+            try {
+                val = JSON.parse(valueJson);
+            } catch (e) {
+                return;
+            }
+            const clean = String(path ?? "").trim();
+            if (clean === "iiTools.vitals.enable" && Config.options?.iiTools?.vitals)
+                Config.options.iiTools.vitals.enable = Boolean(val);
+            else if (clean === "vitals.bedtime.enable" && Config.options?.vitals?.bedtime)
+                Config.options.vitals.bedtime.enable = Boolean(val);
+            else if (clean === "vitals.assistant.enable" && Config.options?.vitals?.assistant)
+                Config.options.vitals.assistant.enable = Boolean(val);
+            else if (clean === "vitals.stepsFrom" && Config.options?.vitals)
+                VitalsService.setStepsFrom(String(val ?? ""));
+            else if (clean === "vitals.retentionDays" && Config.options?.vitals)
+                VitalsService.setRetention(Number(val) || 0);
+        }
+
+        function setState(key: string, valueJson: string): void {
+            const clean = String(key ?? "").trim();
+            if (!clean || !Persistent.ready || !Persistent.states.vitalsApp)
+                return;
+            let val;
+            try {
+                val = JSON.parse(valueJson);
+            } catch (e) {
+                return;
+            }
+            if (clean === "page")
+                Persistent.states.vitalsApp.page = String(val ?? "today");
+            else if (clean === "railExpanded")
+                Persistent.states.vitalsApp.railExpanded = Boolean(val);
+        }
+
+        function status(): string {
+            const phoneConnected = IiLinkService.phoneConnected;
+            const hasPeers = IiLinkService.hasPeers;
+            const enabled = Config.options?.iiTools?.vitals?.enable ?? false;
+            if (!enabled) {
+                return JSON.stringify({
+                    linked: false,
+                    phoneConnected: phoneConnected,
+                    hasPeers: hasPeers,
+                    syncing: false,
+                    progress: 0,
+                    lastError: ""
+                });
+            }
+            return JSON.stringify({
+                linked: VitalsService.linked,
+                phoneConnected: phoneConnected,
+                hasPeers: hasPeers,
+                syncing: VitalsService.syncing,
+                progress: VitalsService.progress,
+                lastError: VitalsService.lastError
+            });
+        }
+    }
+
+    GlobalShortcut {
+        name: "vitalsOpen"
+        description: "Opens the standalone ii Vitals app"
+        onPressed: root.openVitalsApp("")
+    }
+
+    GlobalShortcut {
+        name: "vitalsToggle"
+        description: "Toggles the standalone ii Vitals app"
+        onPressed: root.toggleVitalsApp()
+    }
+
+    IpcHandler {
+        target: "calculatorApp"
+
+        function open(): void {
+            root.openCalculatorApp("");
+        }
+
+        function openPage(page: string): void {
+            root.openCalculatorApp(String(page ?? ""));
+        }
+
+        function close(): void {
+            root.closeCalculatorApp();
+        }
+
+        function quit(): void {
+            root.closeCalculatorApp();
+        }
+
+        function toggle(): void {
+            root.toggleCalculatorApp();
+        }
+    }
+
+    GlobalShortcut {
+        name: "calculatorAppOpen"
+        description: "Opens the standalone ii Calculator app"
+        onPressed: root.openCalculatorApp("")
+    }
+
+    GlobalShortcut {
+        name: "calculatorAppToggle"
+        description: "Toggles the standalone ii Calculator app"
+        onPressed: root.toggleCalculatorApp()
+    }
+
+    IpcHandler {
+        target: "weatherApp"
+
+        function open(): void {
+            root.openWeatherApp("");
+        }
+
+        function openPage(page: string): void {
+            root.openWeatherApp(String(page ?? ""));
+        }
+
+        function close(): void {
+            root.closeWeatherApp();
+        }
+
+        function quit(): void {
+            root.closeWeatherApp();
+        }
+
+        function toggle(): void {
+            root.toggleWeatherApp();
+        }
+    }
+
+    GlobalShortcut {
+        name: "weatherAppOpen"
+        description: "Opens the standalone ii Weather app"
+        onPressed: root.openWeatherApp("")
+    }
+
+    GlobalShortcut {
+        name: "weatherAppToggle"
+        description: "Toggles the standalone ii Weather app"
+        onPressed: root.toggleWeatherApp()
+    }
+
+    IpcHandler {
+        target: "notes"
+
+        function open(): void {
+            root.openNotes("");
+        }
+
+        function openNote(noteId: string): void {
+            root.openNotes(String(noteId ?? ""));
+        }
+
+        function close(): void {
+            root.closeNotesApp();
+        }
+
+        function quit(): void {
+            root.closeNotesApp();
+        }
+
+        function toggle(): void {
+            root.toggleNotesApp();
+        }
+
+        function capture(text: string): string {
+            const result = NotesService.create("", String(text ?? ""), null);
+            return result.ok ? "ok" : String(result.error ?? "failed");
+        }
+
+        function trash(noteId: string): string {
+            return NotesService.deleteNote(String(noteId ?? "")) ? "ok" : "unknownNote";
+        }
+
+        function list(): string {
+            return NotesService.notes
+                .map(note => `${note.id}\t${note.title}`)
+                .join("\n");
+        }
+
+        function setState(key: string, valueJson: string): void {
+            const clean = String(key ?? "").trim();
+            if (!clean || !Persistent.ready || !Persistent.states.notes)
+                return;
+            let val;
+            try {
+                val = JSON.parse(valueJson);
+            } catch (e) {
+                return;
+            }
+            if (Persistent.states.notes[clean] !== undefined)
+                Persistent.states.notes[clean] = val;
+        }
+
+        function toggleDriveBackup(): void {
+            NotesSync.toggleDriveBackup();
+        }
+
+        function toggleDictation(): void {
+            DictationService.toggle();
+        }
+    }
+
+    IpcHandler {
+        target: "aiTask"
+
+        function info(): string {
+            return Ai.aiTaskInfo();
+        }
+
+        function start(taskId: string, specPath: string): string {
+            return Ai.startBridgeTask(String(taskId ?? ""), String(specPath ?? ""));
+        }
+
+        function cancel(taskId: string): string {
+            return Ai.cancelBridgeTask(String(taskId ?? ""));
+        }
+    }
+
+    GlobalShortcut {
+        name: "notesOpen"
+        description: "Opens the standalone Notes app"
+        onPressed: root.openNotes("")
+    }
+
+    GlobalShortcut {
+        name: "notesToggle"
+        description: "Toggles the standalone Notes app"
+        onPressed: root.toggleNotesApp()
+    }
+
+    GlobalShortcut {
+        name: "notesClose"
+        description: "Closes the standalone Notes app"
+        onPressed: root.closeNotesApp()
+    }
+
+    IpcHandler {
+        target: "gallery"
+
+        function open(): void {
+            root.openGalleryApp("");
+        }
+
+        function openTab(tab: string): void {
+            root.openGalleryApp(tab);
+        }
+
+        function openPath(path: string): void {
+            root.openGalleryApp("", path);
+        }
+
+        function quit(): void {
+            Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/gallery.qml"), "ipc", "call", "gallery", "quit"]);
+        }
+
+        function setAvatar(path: string): void {
+            const src = String(path ?? "").trim();
+            if (!src || !Config.ready || !Config.options?.userProfile)
+                return;
+            const extMatch = /\.([a-zA-Z0-9]+)$/.exec(src);
+            const ext = extMatch ? extMatch[1].toLowerCase() : "png";
+            const dest = `${Directories.shellConfig}/profile.${ext}`;
+            const pngDest = `${Directories.shellConfig}/profile.png`;
+            Quickshell.execDetached([
+                "sh", "-c",
+                'mkdir -p "$1" && cp -f -- "$2" "$3" && cp -f -- "$2" "$4" && cp -f -- "$2" "$HOME/.face" 2>/dev/null || true',
+                "sh", Directories.shellConfig, src, dest, pngDest
+            ]);
+            Config.options.userProfile.imageStyle = "custom";
+            Config.options.userProfile.imagePath = "";
+            Config.options.userProfile.imagePath = dest;
+        }
+    }
+
+    GlobalShortcut {
+        name: "galleryOpen"
+        description: "Opens the standalone Gallery app"
+        onPressed: root.openGalleryApp("")
+    }
+
+    IpcHandler {
+        target: "camera"
+
+        function open(): void {
+            root.openCameraApp();
+        }
+
+        function quit(): void {
+            Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/camera.qml"), "ipc", "call", "camera", "quit"]);
+        }
+    }
+
+    GlobalShortcut {
+        name: "cameraOpen"
+        description: "Opens the standalone Camera app"
+        onPressed: root.openCameraApp()
+    }
+
+    IpcHandler {
+        target: "filemanager"
+
+        function open(): void {
+            root.openFileManagerApp("");
+        }
+
+        function openPath(path: string): void {
+            root.openFileManagerApp(String(path ?? ""), false);
+        }
+
+        function openTab(path: string): void {
+            root.openFileManagerApp(String(path ?? ""), true);
+        }
+
+        function quit(): void {
+            Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/filemanager.qml"), "ipc", "call", "filemanager", "quit"]);
+        }
+    }
+
+    GlobalShortcut {
+        name: "fileManagerOpen"
+        description: "Opens the standalone File Manager app"
+        onPressed: root.openFileManagerApp("")
+    }
+
+    IpcHandler {
+        target: "texteditor"
+
+        function open(path: string): void {
+            root.openTextEditorApp(String(path ?? ""));
+        }
+
+        function quit(): void {
+            Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/texteditor.qml"), "ipc", "call", "texteditor", "quit"]);
+        }
+    }
+
+    GlobalShortcut {
+        name: "textEditorOpen"
+        description: "Opens the standalone Text Editor"
+        onPressed: root.openTextEditorApp("")
     }
 
     IpcHandler {
@@ -2400,7 +3395,55 @@ Singleton {
         return Appearance.sizes.sidebarWidth + Math.max(0, activeCount - minTabs) * perTabWidth;
     }
 
-    readonly property real dashboardWidth: Appearance.sizes.sidebarWidth
+    // Whether each sidebar exists at all. Off, its panel is never loaded and its open flag
+    // is refused (onDashboardPanelOpenChanged / onPoliciesPanelOpenChanged), so keybinds,
+    // IPC and buttons open nothing instead of an empty window. Policies has no switch of
+    // its own: it is off when none of its tabs is (mirrors SidebarPoliciesContent.tabs).
+    // ii family only: the tablet drives its own shade through the same flags.
+    readonly property bool barEnabled: !Config.ready || !PanelFamily.isIi || (Config.options.bar.enable ?? true)
+    readonly property bool dashboardEnabled: !Config.ready || !PanelFamily.isIi || (Config.options.sidebar.dashboardEnabled ?? true)
+    readonly property bool policiesEnabled: {
+        if (!Config.ready || !PanelFamily.isIi)
+            return true;
+        const p = Config.options.policies;
+        return SearchPanelRegistry.aiPolicyEnabled || p.translator !== 0 || p.player !== 0
+            || p.wallpapers !== 0 || (p.weeb !== 0 && p.weeb !== 2) || p.anki !== 0 || p.phone !== 0;
+    }
+    onDashboardEnabledChanged: if (!dashboardEnabled) dashboardPanelOpen = false
+    onPoliciesEnabledChanged: if (!policiesEnabled) policiesPanelOpen = false
+
+    // The control center: in the Default shell mode the dashboard can open as a floating
+    // card by the bar's dashboard button instead of the sidebar. It keeps dashboardPanelOpen
+    // as its open flag (keybinds, IPC and every button already drive it) but takes no screen
+    // edge: no sidebar width for the frame/popups to make room for, and no wallpaper parallax.
+    readonly property bool controlCenterActive: Config.ready && PanelFamily.isIi && root.dashboardEnabled
+        && Config.options.sidebar.dashboardStyle === "controlCenter"
+        && !root.connectModeActive
+
+    readonly property real dashboardWidth: root.controlCenterActive ? 0 : Appearance.sizes.sidebarWidth
+
+    // Where the control center drops from: the bar's dashboard button on each screen,
+    // published by BarComponent. Items, not rects: the card maps them when it opens.
+    property var dashboardAnchorItems: ({})
+    property int dashboardAnchorRevision: 0
+
+    function setDashboardAnchor(screenName, item) {
+        if (!screenName)
+            return;
+        const next = Object.assign({}, root.dashboardAnchorItems);
+        next[screenName] = item;
+        root.dashboardAnchorItems = next;
+        root.dashboardAnchorRevision++;
+    }
+
+    function clearDashboardAnchor(screenName, item) {
+        if (!screenName || root.dashboardAnchorItems[screenName] !== item)
+            return;
+        const next = Object.assign({}, root.dashboardAnchorItems);
+        delete next[screenName];
+        root.dashboardAnchorItems = next;
+        root.dashboardAnchorRevision++;
+    }
 
     readonly property real leftSidebarTargetWidth: {
         if (!effectiveLeftOpen)
@@ -2438,6 +3481,15 @@ Singleton {
         default:
             return dashboardWidth;
         }
+    }
+
+    function sidebarKeepsBarVisibleFor(screenName: string, barEdge: string): bool {
+        if (!screenName)
+            return false;
+        // The target widths follow open state and physical side, including
+        // in inverted layouts. Floating panels have no sidebar target width.
+        return (barEdge !== "right" && root.effectiveLeftMonitor === screenName && root.leftSidebarTargetWidth > 0)
+            || (barEdge !== "left" && root.effectiveRightMonitor === screenName && root.rightSidebarTargetWidth > 0);
     }
 
     property real animatedLeftSidebarWidth: 0
@@ -2526,7 +3578,7 @@ Singleton {
     // and stop as hard as the sidebar; a Behavior chasing the open flags in the wallpaper
     // itself would stack on the workspace chase. Consumers turn their own x Behaviors off
     // while this runs, so nothing smooths it twice.
-    property real dashboardParallaxProgress: dashboardPanelOpen ? 1 : 0
+    property real dashboardParallaxProgress: (dashboardPanelOpen && !controlCenterActive) ? 1 : 0
     property real policiesParallaxProgress: policiesPanelOpen ? 1 : 0
 
     Behavior on dashboardParallaxProgress {
@@ -2842,6 +3894,44 @@ Singleton {
     property var isAppOnHomeScreenHandler: null
     property var clearHomeScreenAppsHandler: null
     property int homeScreenAppsRevision: 0
+
+    /// Launches a DesktopEntry (or DesktopAction) through Hyprland's exec
+    /// dispatcher pinned to the active workspace at launch time so switching
+    /// workspaces while the app starts keeps the new window on its origin
+    /// workspace. Falls back to `entry.execute()` when no command is exposed.
+    function launchDesktopEntry(entry, monitorName = ""): bool {
+        if (!entry)
+            return false;
+        const rawCmd = entry.command;
+        const cmdList = rawCmd ? Array.from(rawCmd).map(a => String(a)).filter(a => a.length > 0) : [];
+        if (cmdList.length === 0) {
+            entry.execute();
+            return true;
+        }
+        const quoteSh = s => "'" + String(s).replace(/'/g, "'\\''") + "'";
+        const hasEnvPrefix = /^[A-Za-z_][A-Za-z0-9_]*=/.test(cmdList[0]);
+        const quotedArgs = (hasEnvPrefix ? ["env"].concat(cmdList) : cmdList).map(quoteSh).join(" ");
+        const runInTerminal = Boolean(entry.runInTerminal);
+        let shellCmd = runInTerminal
+            ? `exec ${Config.options.apps.terminal} -e ${quotedArgs}`
+            : `exec ${quotedArgs}`;
+        const workDir = String(entry.workingDirectory ?? "").trim();
+        if (workDir.length > 0)
+            shellCmd = `cd ${quoteSh(workDir)} && ${shellCmd}`;
+
+        const mon = monitorName
+            ? Hyprland.monitors.values.find(m => m.name === monitorName)
+            : Hyprland.focusedMonitor;
+        const wsId = mon?.activeWorkspace?.id ?? 0;
+        const rulePrefix = wsId > 0 ? `[workspace ${wsId} silent] ` : "";
+        const luaArg = (rulePrefix + shellCmd)
+            .replace(/\\/g, "\\\\")
+            .replace(/"/g, '\\"')
+            .replace(/\n/g, "\\n")
+            .replace(/\r/g, "\\r");
+        Hyprland.dispatch(`hl.dsp.exec_cmd("${luaArg}")`);
+        return true;
+    }
 
     function toggleLeftSidebar(monitorName) {
         if (PanelFamily.nativeAppWindows) {
@@ -3361,6 +4451,10 @@ Singleton {
             policiesPanelOpen = false;
             return;
         }
+        if (policiesPanelOpen && !root.policiesEnabled) {
+            policiesPanelOpen = false;
+            return;
+        }
         if (policiesPanelOpen) {
             if (root.activeLeftSidebarMonitor === "") {
                 root.activeLeftSidebarMonitor = Hyprland.focusedMonitor?.name ?? "";
@@ -3375,6 +4469,10 @@ Singleton {
         // Before the notification sweep, not after: a refused open must not
         // count as the user having read what it would have shown them.
         if (dashboardPanelOpen && root.editMode) {
+            dashboardPanelOpen = false;
+            return;
+        }
+        if (dashboardPanelOpen && !root.dashboardEnabled) {
             dashboardPanelOpen = false;
             return;
         }

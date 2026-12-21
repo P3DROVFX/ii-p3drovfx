@@ -252,9 +252,21 @@
         {
             "id": "rust-helpers",
             "tier": "optional",
-            "label": "Rust helpers",
-            "description": "Compiling the gesture, tray, keyboard and workspace helpers.",
+            "label": "Rust helpers from source",
+            "description": "Building the gesture, tray, keyboard and workspace helpers here instead of downloading them.",
             "packages": [{ "arch": "rust", "fedora": "cargo", "bin": "cargo" }]
+        },
+        {
+            "id": "cpp-helpers",
+            "tier": "optional",
+            "label": "C++ helpers from source",
+            "description": "Building the Bluetooth, KDE Connect, keypress, privacy and other C++ helpers here instead of downloading them.",
+            "packages": [
+                { "arch": "gcc", "fedora": "gcc-c++", "bin": ["g++", "clang++"] },
+                { "arch": "pkgconf", "fedora": "pkgconf-pkg-config", "bin": "pkg-config" },
+                { "arch": "glib2", "fedora": "glib2-devel" },
+                { "arch": "libxkbcommon", "fedora": "libxkbcommon-devel" }
+            ]
         },
         {
             "id": "preset-signin",

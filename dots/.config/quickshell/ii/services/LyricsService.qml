@@ -120,8 +120,11 @@ Singleton {
     // Single source of truth for "where the lyrics think we are": player
     // position corrected by the user's sync offset. Used by the sync itself and
     // by anything that has to reason about gaps between lines.
+    // MPRIS players are read through the shell's track clock, never the raw
+    // `position`: browsers answer a track change with the previous song's time,
+    // which put the lyrics minutes ahead (MprisController.trackClocks).
     readonly property real syncPosition: Math.max(0,
-        (root.activePlayer?.position ?? 0)
+        (root.activePlayer ? MprisController.trackPositionOf(root.activePlayer) : 0)
         + ((Config.options.background.mediaMode.lyricsOffsetMs ?? 0) / 1000))
 
     // LRCLib flags a track as instrumental. That is a real answer, not a
@@ -486,12 +489,15 @@ Singleton {
         }
     }
 
-    // Called from MediaMode to sync shell theme colors with the album artwork
+    // Called from MediaMode to sync shell theme colors with the album artwork.
+    // Pass --colors-only so song changes only recolor the shell palette and do not
+    // rebuild DynamicTheme or spam org.kde.KIconLoader.iconChanged (which triggers
+    // a KIconTheme::_theme use-after-free in libKF6IconThemes under qt6ct).
     function changeShellColor(color, force = false) {
         if (mediaModeOpenCount <= 0) return;
         const colorStr = String(color ?? "").trim();
         if (!colorStr || (colorStr === lastAppliedShellColor && !force)) return;
-        Quickshell.execDetached([`${Directories.wallpaperSwitchScriptPath}`, "--noswitch", "--color", colorStr]);
+        Quickshell.execDetached([`${Directories.wallpaperSwitchScriptPath}`, "--noswitch", "--colors-only", "--color", colorStr]);
         lastAppliedShellColor = colorStr;
         shellColorChanged = true;
     }

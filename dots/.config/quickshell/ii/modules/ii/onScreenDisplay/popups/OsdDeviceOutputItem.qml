@@ -60,6 +60,7 @@ RippleButton {
 
     onClicked: {
         Audio.setDefaultSink(node);
+        GlobalStates.osdInteraction();
     }
 
     StyledToolTip {

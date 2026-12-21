@@ -28,8 +28,74 @@ Item {
     property real renderScale: 1
     property real iconOpacity: isRunning ? 1.0 : (Config.options.dock.dimInactiveIcons ? 0.55 : 1.0)
 
+    readonly property bool isShellApp: root.desktopEntry?.isShellApp === true
+    readonly property string shellMaterialIcon: String(root.desktopEntry?.materialIcon ?? "")
+    readonly property bool usesIiIconPack: {
+        const theme = String(Config.options?.appearance?.iconTheme ?? Config.options?.appearance?.icons?.iconTheme ?? "");
+        return theme === "ii-icon-pack";
+    }
+    readonly property bool usesIiPackComposite: root.isShellApp
+        && root.usesIiIconPack
+        && String(root.desktopEntry?.customIiPackLogo ?? "").length > 0
+    readonly property string shellCustomLogo: {
+        if (root.usesIiPackComposite)
+            return String(root.desktopEntry.customIiPackLogo);
+        if (root.usesIiIconPack && String(root.desktopEntry?.customMonoLogo ?? "").length > 0)
+            return String(root.desktopEntry.customMonoLogo);
+        return String(root.desktopEntry?.customLogo ?? "");
+    }
+    readonly property string shellCustomLogoFallback: {
+        if (root.usesIiIconPack && String(root.desktopEntry?.customMonoLogoFallback ?? "").length > 0)
+            return String(root.desktopEntry.customMonoLogoFallback);
+        return String(root.desktopEntry?.customLogoFallback ?? "");
+    }
+    readonly property bool hasShellCustomLogo: root.isShellApp && (root.shellCustomLogo.length > 0 || root.shellCustomLogoFallback.length > 0)
+
+    // Match the active ii-icon-pack plate shape when ii-icon-pack is in use;
+    // otherwise respect dock.shapeMask (when enabled) or fall back to Circle.
+    readonly property string resolvedShellShape: {
+        if (Config.options.dock.enableShapeMask)
+            return Config.options.dock.shapeMask;
+        const theme = String(Config.options?.appearance?.iconTheme ?? Config.options?.appearance?.icons?.iconTheme ?? "");
+        const usesIiPack = theme === "ii-icon-pack" || theme === "DynamicTheme" || IiIconPack.installed;
+        const raw = usesIiPack ? String(Config.options?.appearance?.icons?.iiPack?.shape ?? "").trim().toLowerCase() : "";
+        if (!raw)
+            return "Circle";
+        const entry = (IiIconPack.shapes ?? []).find(s => String(s?.key ?? "").toLowerCase() === raw);
+        if (entry && entry.materialShape)
+            return String(entry.materialShape);
+        const map = {
+            "circle": "Circle",
+            "squircle": "Square",
+            "square": "Square",
+            "teardrop": "Arch",
+            "arch": "Arch",
+            "slanted": "Slanted",
+            "cookie4": "Cookie4Sided",
+            "cookie6": "Cookie6Sided",
+            "cookie7": "Cookie7Sided",
+            "cookie9": "Cookie9Sided",
+            "cookie12": "Cookie12Sided",
+            "clover4": "Clover4Leaf",
+            "clover8": "Clover8Leaf",
+            "sunny": "Sunny",
+            "verysunny": "VerySunny",
+            "flower": "Flower",
+            "gem": "Gem",
+            "pentagon": "Pentagon",
+            "diamond": "Diamond",
+            "puffy": "Puffy",
+            "burst": "Burst",
+            "softburst": "SoftBurst",
+            "heart": "Heart"
+        };
+        return map[raw] ?? "Circle";
+    }
+
     readonly property string iconPath: {
         const _ = TaskbarApps.iconThemeRevision;
+        if (root.isShellApp)
+            return "";
 
         if (root.desktopEntry && root.desktopEntry.icon) {
             let path = Quickshell.iconPath(root.desktopEntry.icon, true).toString();
@@ -68,21 +134,59 @@ Item {
         return path.includes("Mkos-Big-Sur");
     }
 
-    MaterialShape {
-        id: adaptiveBackground
+    Loader {
+        id: adaptiveBackgroundLoader
         anchors.fill: parent
-        shapeString: Config.options.dock.shapeMask
-        visible: Config.options.dock.enableShapeMask && !root.isThemedIcon
-        // The plate is the app's identity, the same whether it runs or not.
-        // Dimming an unlaunched app is the glyph's job (iconOpacity and the
-        // desaturated copy below); a see-through plate made the shape read as
-        // a different, disabled kind of icon.
-        color: Appearance.colors.colPrimaryContainer
+        active: (Config.options.dock.enableShapeMask || root.isShellApp) && !root.usesIiPackComposite
+        sourceComponent: MaterialShape {
+            anchors.fill: parent
+            shapeString: root.isShellApp ? root.resolvedShellShape : Config.options.dock.shapeMask
+            visible: root.isShellApp || !root.isThemedIcon
+            color: Appearance.colors.colPrimaryContainer
+            opacity: root.iconOpacity
+        }
+    }
+
+    MaterialSymbol {
+        visible: root.isShellApp && !root.hasShellCustomLogo && root.shellMaterialIcon.length > 0
+        anchors.centerIn: parent
+        text: root.shellMaterialIcon
+        iconSize: Math.round(Math.min(root.width, root.height) * 0.54)
+        color: Config.options.dock.monochromeIcons
+            ? Appearance.colors.colPrimary
+            : Appearance.colors.colOnPrimaryContainer
+        opacity: root.iconOpacity
+    }
+
+    Image {
+        id: shellLogoImg
+        visible: root.hasShellCustomLogo
+        anchors.centerIn: parent
+        width: root.usesIiPackComposite ? root.width : Math.round(Math.min(root.width, root.height) * 0.64)
+        height: root.usesIiPackComposite ? root.height : width
+        source: root.hasShellCustomLogo
+            ? (root.shellCustomLogo.length > 0 ? root.shellCustomLogo : root.shellCustomLogoFallback)
+            : ""
+        sourceSize: Qt.size(
+            Math.max(64, Math.ceil(width * root.renderScale)) + TaskbarApps.iconThemeRevision,
+            Math.max(64, Math.ceil(height * root.renderScale)) + TaskbarApps.iconThemeRevision
+        )
+        fillMode: Image.PreserveAspectFit
+        asynchronous: true
+        cache: false
+        smooth: true
+        mipmap: true
+        opacity: root.iconOpacity
+        onStatusChanged: {
+            if (status === Image.Error && root.shellCustomLogoFallback.length > 0 && source.toString() !== root.shellCustomLogoFallback)
+                source = root.shellCustomLogoFallback;
+        }
     }
 
     Item {
         id: iconContent
         anchors.fill: parent
+        visible: !root.isShellApp
         readonly property real adaptiveMargin: Config.options.dock.enableShapeMask && !root.isThemedIcon
             ? root.width * 0.18 : 0
         anchors.margins: adaptiveMargin
@@ -99,10 +203,10 @@ Item {
                 Math.ceil(parent.height * root.renderScale) + TaskbarApps.iconThemeRevision)
             backer.mipmap: root.renderScale > 1
 
-            layer.enabled: Config.options.dock.enableShapeMask && root.isThemedIcon
+            layer.enabled: Config.options.dock.enableShapeMask && root.isThemedIcon && adaptiveBackgroundLoader.item !== null
             layer.textureSize: Qt.size(Math.ceil(width * root.renderScale), Math.ceil(height * root.renderScale))
             layer.effect: OpacityMask {
-                maskSource: adaptiveBackground
+                maskSource: adaptiveBackgroundLoader.item
             }
 
             Behavior on opacity {
@@ -110,32 +214,27 @@ Item {
             }
         }
 
-        Desaturate {
+        Loader {
             anchors.fill: parent
-            source: baseIcon
-            desaturation: 0.8
-            visible: !root.isRunning && !Config.options.dock.monochromeIcons && Config.options.dock.dimInactiveIcons
-            opacity: baseIcon.opacity
+            active: !root.isRunning && !Config.options.dock.monochromeIcons && Config.options.dock.dimInactiveIcons
+            sourceComponent: MultiEffect {
+                anchors.fill: parent
+                source: baseIcon
+                saturation: -0.8
+                opacity: baseIcon.opacity
+            }
         }
     }
 
     Loader {
-        active: Config.options.dock.monochromeIcons
+        active: Config.options.dock.monochromeIcons && !root.isShellApp
         anchors.fill: iconContent
-        sourceComponent: Item {
-            Desaturate {
-                id: monochromeSource
-                anchors.fill: parent
-                source: baseIcon
-                desaturation: 0.8
-                visible: false
-            }
-            ColorOverlay {
-                anchors.fill: parent
-                source: monochromeSource
-                color: ColorUtils.transparentize(Appearance.colors.colPrimary,
-                    Config.options.appearance.iconTintPercentage)
-            }
+        sourceComponent: MultiEffect {
+            anchors.fill: parent
+            source: baseIcon
+            saturation: -0.8
+            colorization: 1.0 - Config.options.appearance.iconTintPercentage
+            colorizationColor: Appearance.colors.colPrimary
         }
     }
 }

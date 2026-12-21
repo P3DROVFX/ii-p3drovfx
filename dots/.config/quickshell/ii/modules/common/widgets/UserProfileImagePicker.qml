@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 
+import QtQuick
 import Quickshell.Io
 import qs.modules.common
 import qs.services
@@ -28,9 +29,12 @@ Process {
             if (!text.trim())
                 return;
             const targetPath = JSON.parse(text);
-            // Clear first to reload even when the filename has not changed.
+            // Clear first and restore on the next event-loop turn so Image/AnimatedImage
+            // actually sees a source transition even when targetPath is unchanged (e.g. profile.jpg).
             Config.options.userProfile.imagePath = "";
-            Config.options.userProfile.imagePath = targetPath;
+            Qt.callLater(() => {
+                Config.options.userProfile.imagePath = targetPath;
+            });
         }
     }
 }

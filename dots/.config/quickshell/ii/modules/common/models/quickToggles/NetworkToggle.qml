@@ -9,7 +9,7 @@ QuickToggleModel {
     // what a cable without a named profile used to show. Every state says what
     // the connection is instead.
     readonly property string connectionStatus: {
-        if (NetworkState.accessPointMode)
+        if (Hotspot.running)
             return Translation.tr("Hotspot");
         if (Network.ethernet)
             return Network.networkName || Translation.tr("Ethernet");
@@ -38,7 +38,7 @@ QuickToggleModel {
     icon: Network.materialSymbol
 
     // A cable or a running hotspot is a live connection even with the Wi-Fi radio off.
-    toggled: Network.ethernet || NetworkState.accessPointMode || Network.wifiStatus !== "disabled"
+    toggled: Network.ethernet || Hotspot.running || Network.wifiStatus !== "disabled"
     mainAction: () => Network.toggleWifi()
     hasMenu: true
 }

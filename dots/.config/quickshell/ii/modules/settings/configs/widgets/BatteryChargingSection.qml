@@ -20,6 +20,8 @@ ContentSection {
             return Translation.tr("This machine does not expose a charge limit");
         if (!Battery.chargeLimitActive)
             return Translation.tr("No charge limit — charges to 100 %");
+        if (Battery.chargeLimitHeldBelow)
+            return Translation.tr("Charging on hold below %1 %").arg(Battery.chargeLimit);
         if (Battery.chargeLimitReached)
             return Translation.tr("Holding at %1 %").arg(Battery.chargeLimit);
         return Translation.tr("Charging stops at %1 %").arg(Battery.chargeLimit);

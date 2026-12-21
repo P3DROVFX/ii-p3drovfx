@@ -19,7 +19,13 @@ RippleButton {
     readonly property real plate: root.vertical
         ? Appearance.sizes.baseVerticalBarWidth - 8
         : Appearance.sizes.baseBarHeight - 8
-    readonly property real length: Math.round(42 * root.contentScale)
+    // Round. Its blank sides are declared, so the bar spaces the glyph, not the circle
+    // (the power glyph's ink is 20 of its 24-unit box).
+    readonly property real length: root.vertical ? Math.round(42 * root.contentScale) : root.plate
+    readonly property real barBearingLeft: (root.width - Math.round(Appearance.font.pixelSize.larger * root.contentScale) * 20 / 24) / 2
+    readonly property real barBearingRight: barBearingLeft
+    readonly property real barBearingTop: (root.height - Math.round(Appearance.font.pixelSize.larger * root.contentScale) * 20 / 24) / 2
+    readonly property real barBearingBottom: barBearingTop
     implicitWidth: root.vertical ? root.plate : root.length
     implicitHeight: root.vertical ? root.length : root.plate
 

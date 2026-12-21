@@ -189,6 +189,7 @@ Item {
         // Twenty-two of these do not fit at any window width worth having, so the row scrolls
         // rather than wrapping into four lines of chips above a short list.
         Flickable {
+            id: chipFlick
             Layout.fillWidth: true
             implicitHeight: 34
             contentWidth: chipStrip.implicitWidth
@@ -196,6 +197,11 @@ Item {
             flickableDirection: Flickable.HorizontalFlick
             boundsBehavior: Flickable.StopAtBounds
             clip: true
+
+            TouchpadScrollHandler {
+                flickable: chipFlick
+                orientation: Qt.Horizontal
+            }
 
             Row {
                 id: chipStrip

@@ -18,6 +18,7 @@ Item {
     property color surfaceActiveColor: Appearance.colors.colLayer2Active
     property color onSurfaceColor: Appearance.colors.colOnLayer2
     property real fontScale: 1
+    readonly property var translations: LyricsTranslation.hasTranslations ? LyricsTranslation.translations : null
 
     readonly property bool providerAllowsSynced: Config.options.lyricsService.lyricsProvider === "auto"
                                                  || Config.options.lyricsService.lyricsProvider === "betterlyrics"
@@ -85,6 +86,9 @@ Item {
         sourceComponent: LyricsFlickable {
             anchors.fill: parent
             player: root.context.player
+            hasSyncedLines: false
+            translations: root.translations
+            translationColor: root.subtextColor
             textColor: root.textColor
             fontPixelSize: Appearance.font.pixelSize.hugeass * 1.2 * root.context.lyricsScaleMultiplier
                            * root.fontScale
@@ -132,6 +136,7 @@ Item {
         anchors.fill: parent
         sourceComponent: MediaModeLyrics {
             anchors.fill: parent
+            translations: root.translations
             player: root.context.player
             // Resting size; the centred line renders at
             // focusedFontSizeMultiplier times this.

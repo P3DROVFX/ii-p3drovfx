@@ -9,6 +9,7 @@ import QtQuick
 import Quickshell
 
 Singleton {
+    readonly property bool _isSettingsApp: Quickshell.env("II_SETTINGS_APP") === "1"
     // XDG Dirs, with "file://"
     readonly property string home: StandardPaths.standardLocations(StandardPaths.HomeLocation)[0] || ""
     readonly property string config: StandardPaths.standardLocations(StandardPaths.ConfigLocation)[0] || ""
@@ -75,6 +76,10 @@ Singleton {
     property string welcomeRequestPath: FileUtils.trimFileProtocol(`${Directories.state}/user/welcome_pending`)
     property string todoPath: FileUtils.trimFileProtocol(`${Directories.state}/user/todo.json`)
     property string todoDoneHistoryPath: FileUtils.trimFileProtocol(`${Directories.state}/user/todo_done.json`)
+    // Calendar dashboard store (spaces, habits, boards, links); read by StudyAutomations.
+    property string studyPath: FileUtils.trimFileProtocol(`${Directories.state}/user/study.json`)
+    // Snapshot of a remote task provider's list, for standalone apps that cannot reach it.
+    property string todoRemoteCachePath: FileUtils.trimFileProtocol(`${Directories.state}/user/generated/todo_remote.json`)
     property string remindersPath: FileUtils.trimFileProtocol(`${Directories.state}/user/reminders.json`)
     // Images attached to reminders are copied here, so a moved or deleted original
     // doesn't leave a broken thumbnail behind.
@@ -207,6 +212,8 @@ Singleton {
 
     // Cleanup on init
     Component.onCompleted: {
+        if (_isSettingsApp)
+            return;
         Quickshell.execDetached(["mkdir", "-p", `${desktopPath}`]);
         Quickshell.execDetached(["mkdir", "-p", `${shellConfig}`]);
         Quickshell.execDetached(["mkdir", "-p", `${favicons}`]);
@@ -234,5 +241,9 @@ Singleton {
     // a session it is still the placeholder and every /tmp path above points
     // at a folder for a user who does not exist. The pass above therefore made
     // the wrong folder; this one makes the right one as soon as the name lands.
-    onCliphistDecodeChanged: Quickshell.execDetached(["bash", "-c", `rm -rf '${cliphistDecode}'; mkdir -p '${cliphistDecode}'`])
+    onCliphistDecodeChanged: {
+        if (_isSettingsApp)
+            return;
+        Quickshell.execDetached(["bash", "-c", `rm -rf '${cliphistDecode}'; mkdir -p '${cliphistDecode}'`]);
+    }
 }

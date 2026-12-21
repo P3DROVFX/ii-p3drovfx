@@ -38,7 +38,7 @@ ContentPage {
         }
 
         StyledText {
-            text: Translation.tr("Alarm & Audio Controls")
+            text: Translation.tr("Alarm")
             font.pixelSize: Appearance.font.pixelSize.large
             font.family: Appearance.font.family.title
             color: Appearance.colors.colOnLayer0
@@ -47,6 +47,51 @@ ContentPage {
 
     ContentSection {
         icon: "alarm"
+        title: Translation.tr("Alarm sound")
+
+        ConfigSwitch {
+            buttonIcon: "alarm"
+            text: Translation.tr("Alarm ring")
+            checked: Config.options.sounds.alarm
+            onCheckedChanged: {
+                Config.options.sounds.alarm = checked;
+            }
+
+            StyledToolTip {
+                text: Translation.tr("Rings even when system sounds are disabled, so the master switch can't silence your alarm.")
+            }
+        }
+
+        ConfigSwitch {
+            buttonIcon: "waves"
+            text: Translation.tr("Gentle wake (alarm fade-in)")
+            enabled: Config.options.sounds.alarm
+            checked: Config.options.sounds.alarmFadeIn
+            onCheckedChanged: {
+                Config.options.sounds.alarmFadeIn = checked;
+            }
+
+            StyledToolTip {
+                text: Translation.tr("The alarm starts silent and ramps up to full volume instead of blasting instantly.")
+            }
+        }
+
+        ConfigSpinBox {
+            visible: Config.options.sounds.alarm && Config.options.sounds.alarmFadeIn
+            icon: "schedule"
+            text: Translation.tr("Fade-in duration (seconds)")
+            value: Config.options.sounds.alarmFadeInSeconds
+            from: 5
+            to: 120
+            stepSize: 5
+            onValueChanged: {
+                Config.options.sounds.alarmFadeInSeconds = value;
+            }
+        }
+    }
+
+    ContentSection {
+        icon: "fullscreen"
         title: Translation.tr("Alarm Ringing & Display")
 
         ConfigSwitch {

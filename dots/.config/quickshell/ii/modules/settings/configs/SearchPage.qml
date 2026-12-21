@@ -9,21 +9,25 @@ ContentPage {
 
     property string queryString: SearchRegistry.query
     property var results: []
+    property bool initialized: false
     // Sections are live QML compiled from source, so a broad query ("show":
     // 69 sections, 156 controls) blocked the window for ~1 s when built in one
     // pass. They are built best-first in slices of at most `buildBudgetMs`,
     // letting frames render between slices.
-    readonly property int buildBudgetMs: 12
-    // One slot per result, in rank order, and the slots by result key. Results
-    // follow typing, and one more letter mostly re-ranks the same cards: a
-    // slot whose result is still there is moved, not compiled again.
-    property var slots: []
+    readonly property int buildBudgetMs: 6
+    property int nextSlot: 0
+    // Keep a screenful ahead of the scroll position. Broad queries may
+    // contain hundreds of live controls the user never scrolls to.
+    readonly property bool needsMore: flickable.contentHeight <= flickable.contentY + 2 * flickable.height
+    onNeedsMoreChanged: {
+        if (initialized && needsMore && nextSlot < results.length)
+            buildSliceTimer.start();
+    }
+    // Only materialized results own a layout. Reuse controls by key while
+    // typing, but keep them out of contentHeight until their rank is reached.
     property var slotsByKey: ({})
 
-    onQueryStringChanged: {
-        results = SearchRegistry.getDynamicSearchResults(queryString);
-        buildResults();
-    }
+    onQueryStringChanged: if (initialized) buildResults()
 
     ColumnLayout {
         id: dynamicContainer
@@ -40,11 +44,6 @@ ContentPage {
     Component {
         id: slotComponent
         ColumnLayout {
-            property string resultKey: ""
-            property var result: null
-            property bool built: false
-            // An empty slot would still take the container's spacing.
-            visible: built
             Layout.fillWidth: true
             spacing: 0
         }
@@ -98,47 +97,51 @@ ContentPage {
 
     function buildResults() {
         buildSliceTimer.stop();
-        let next = [];
-        let nextByKey = {};
-        for (let r of results) {
-            const key = resultKey(r);
-            if (nextByKey[key])
+        const next = [];
+        const reusable = {};
+        for (const result of SearchRegistry.getDynamicSearchResults(queryString)) {
+            const key = resultKey(result);
+            if (key in reusable)
                 continue;
-            let slot = slotsByKey[key];
-            if (!slot)
-                slot = slotComponent.createObject(slotParking, { resultKey: key, result: r });
-            nextByKey[key] = slot;
-            next.push(slot);
+            const slot = slotsByKey[key] ?? null;
+            if (slot)
+                slot.parent = slotParking;
+            reusable[key] = slot;
+            next.push({key, result});
         }
-        for (let slot of slots)
-            if (nextByKey[slot.resultKey] !== slot)
+        for (const key in slotsByKey) {
+            const slot = slotsByKey[key];
+            if (slot && !reusable[key])
                 slot.destroy();
-        // Re-adding every slot in order is what orders a layout's children.
-        for (let slot of next)
-            slot.parent = slotParking;
-        for (let slot of next)
-            slot.parent = dynamicContainer;
-        slots = next;
-        slotsByKey = nextByKey;
+        }
 
-        // Let deferred destroy() calls finish before compiling new results;
-        // otherwise both queries coexist at peak memory.
-        if (next.some(slot => !slot.built))
+        slotsByKey = reusable;
+        results = next;
+        nextSlot = 0;
+        flickable.contentY = flickable.originY;
+        // Let deferred destroy() calls finish before compiling new results.
+        if (next.length)
             buildSliceTimer.restart();
     }
 
     function buildSlice() {
+        if (!needsMore)
+            return;
         const deadline = Date.now() + buildBudgetMs;
-        for (let i = 0; i < slots.length; i++) {
-            const slot = slots[i];
-            if (slot.built)
-                continue;
-            buildSection(slot.result, i, slot);
-            slot.built = true;
+        while (nextSlot < results.length) {
+            const i = nextSlot++;
+            const entry = results[i];
+            let slot = slotsByKey[entry.key];
+            if (!slot) {
+                slot = slotComponent.createObject(slotParking);
+                slotsByKey[entry.key] = slot;
+                buildSection(entry.result, i, slot);
+            }
+            slot.parent = dynamicContainer;
             if (Date.now() >= deadline)
                 break;
         }
-        if (slots.some(slot => !slot.built))
+        if (nextSlot < results.length)
             buildSliceTimer.restart();
     }
 
@@ -268,9 +271,7 @@ ContentPage {
     }
     
     Component.onCompleted: {
-        if (queryString !== "") {
-            results = SearchRegistry.getDynamicSearchResults(queryString);
-            buildResults();
-        }
+        initialized = true;
+        buildResults();
     }
 }

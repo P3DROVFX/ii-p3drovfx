@@ -12,6 +12,18 @@ Item {
     property alias contentY: page.contentY
     property alias activeSubPage: subPageOverlay.activeSubPage
 
+    // Compile Search modules off the main thread once this page settles.
+    property var modulesPageComponent: null
+    Timer {
+        interval: 120
+        running: launcherRoot.visible && !launcherRoot.modulesPageComponent
+        repeat: false
+        onTriggered: {
+            if (!launcherRoot.modulesPageComponent)
+                launcherRoot.modulesPageComponent = Qt.createComponent(Qt.resolvedUrl("widgets/LauncherModulesConfig.qml"), Component.Asynchronous);
+        }
+    }
+
     ContentPage {
         id: page
         anchors.fill: parent

@@ -22,6 +22,9 @@ Item {
 
     implicitWidth: root.iconSize
     implicitHeight: root.iconSize
+    // The bell's ink, for a row that spaces glyphs by what they draw.
+    readonly property real inkLeft: bell.inkLeft
+    readonly property real inkRight: bell.inkRight
 
     function play(cue: string): void {
         bell.play(cue);

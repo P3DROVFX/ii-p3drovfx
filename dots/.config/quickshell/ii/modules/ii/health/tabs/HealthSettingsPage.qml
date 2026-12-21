@@ -261,20 +261,36 @@ Rectangle {
                 symbol: "build"
 
                 ClockSettingsRow {
+                    id: helperRow
                     first: true
                     symbol: "deployed_code"
                     title: "health_watch"
-                    description: HealthService.helperBuild.building ? (HealthService.helperBuild.progressText || Translation.tr("Building…"))
-                        : HealthService.helperBuild.buildResult === "failed" ? Translation.tr("The build failed: %1").arg(HealthService.helperBuild.failureSummary?.(HealthService.helperBuild.buildOutput.split("\n")) ?? "")
-                        : !HealthService.binaryPresent ? Translation.tr("Not built yet")
-                        : HealthService.helperBuild.outdated ? Translation.tr("Built from older sources; rebuild to get the fixes")
+                    readonly property var hb: HealthService.helperBuild
+                    readonly property bool needsAction: helperRow.hb.outdated || !HealthService.binaryPresent
+                        || helperRow.hb.buildResult === "failed" || helperRow.hb.fetchResult === "failed"
+                    description: helperRow.hb.fetching ? Translation.tr("Downloading…")
+                        : helperRow.hb.building ? (helperRow.hb.progressText || Translation.tr("Building…"))
+                        : helperRow.hb.buildResult === "failed" ? Translation.tr("The build failed: %1").arg(helperRow.hb.failureSummary?.(helperRow.hb.buildOutput.split("\n")) ?? "")
+                        : helperRow.hb.fetchResult === "failed" ? Translation.tr("Download failed: %1").arg(helperRow.hb.fetchOutput || Translation.tr("no connection"))
+                        : !HealthService.binaryPresent ? Translation.tr("Not installed")
+                        : helperRow.hb.outdated ? Translation.tr("Older than its sources: download or rebuild it to get the fixes")
                         : HealthService.running ? Translation.tr("Running") : Translation.tr("Stopped")
+                    // Not offered over a helper compiled here: install() would compile it
+                    // again, which is the other button's job.
                     ClockButton {
-                        visible: HealthService.helperBuild.cargoAvailable && (HealthService.helperBuild.outdated || !HealthService.binaryPresent || HealthService.helperBuild.buildResult === "failed")
-                        enabled: !HealthService.helperBuild.building
-                        label: HealthService.binaryPresent ? Translation.tr("Rebuild") : Translation.tr("Build")
+                        visible: helperRow.hb.prebuilt && !helperRow.hb.builtHere && helperRow.needsAction
+                        enabled: !helperRow.hb.busy
+                        label: Translation.tr("Download")
+                        symbol: "download"
+                        onClicked: helperRow.hb.install()
+                    }
+                    ClockButton {
+                        visible: helperRow.hb.cargoAvailable && helperRow.needsAction
+                        enabled: !helperRow.hb.busy
+                        variant: helperRow.hb.prebuilt && !helperRow.hb.builtHere ? "text" : "tonal"
+                        label: HealthService.binaryPresent ? Translation.tr("Rebuild") : Translation.tr("Build here")
                         symbol: "build"
-                        onClicked: HealthService.helperBuild.build()
+                        onClicked: helperRow.hb.build()
                     }
                 }
                 ClockSettingsRow {
@@ -403,9 +419,9 @@ Rectangle {
                     description: HealthService.qtHookBusy ? Translation.tr("Waiting for the password…")
                         : HealthService.qtHookError === "cancelled" ? Translation.tr("The password prompt was dismissed; nothing changed.")
                         : HealthService.qtHookError.length > 0 ? Translation.tr("It did not work: %1").arg(HealthService.qtHookError)
-                        : HealthService.qtHookStatus === "installed" ? Translation.tr("A pacman hook checks Quickshell after every Qt update and says so in the update and on screen.")
+                        : HealthService.qtHookStatus === "installed" ? Translation.tr("A pacman hook checks Quickshell after every Qt update, says so in the update and offers the rebuild on screen.")
                         : HealthService.qtHookStatus === "outdated" ? Translation.tr("The pacman hook is from an older version of ii.")
-                        : Translation.tr("Recommended. A pacman hook would say so during the update itself, while the shell still runs.")
+                        : Translation.tr("Recommended. A pacman hook would say so during the update itself and offer the rebuild, while the shell still runs.")
                     ClockButton {
                         enabled: !HealthService.qtHookBusy
                         label: HealthService.qtHookStatus === "installed" ? Translation.tr("Remove")

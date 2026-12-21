@@ -52,7 +52,7 @@ Item {
             "symbol": e.symbol,
             "title": Translation.tr(e.title),
             "submenu": e.submenu === true,
-            "destructive": e.id === "remove" || e.id === "close" || e.id === "kill" || e.id === "empty" || e.id === "__remove"
+            "destructive": e.id === "remove" || e.id === "close" || e.id === "kill" || e.id === "empty" || e.id === "__remove" || e.id === "deleteForever"
         })
     readonly property var arranged: ContextMenus.arrange(root.menuId, root.liveEntries)
     readonly property var firstSubmenu: root.arranged.rows.find(e => e.submenu) ?? null

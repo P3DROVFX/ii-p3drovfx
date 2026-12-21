@@ -1,7 +1,7 @@
 groups=(illogical-impulse)
 pkgname=illogical-impulse-phone
 pkgver=2.0
-pkgrel=1
+pkgrel=2
 pkgdesc='Illogical Impulse Phone Integration Dependencies (KDE Connect + scrcpy + DroidCam)'
 arch=(any)
 license=(None)
@@ -28,6 +28,8 @@ depends=(
   wl-clipboard
   # ── Notifications (notify-send for battery alerts) ───────
   libnotify
+  # ── Phone storage (gallery videos, file manager browsing) ─
+  sshfs
   # ── File manager (gio open for SFTP browse fallback) ─────
   # glib2 provides gio; installed as part of the base system
 )
@@ -41,8 +43,6 @@ optdepends=(
   'v4l2loopback-utils: dedicated DroidCam device when another app owns the loopback one'
   # ── Preview window for webcam ─────────────────────────────
   'mpv: low-latency webcam preview window'
-  # ── SFTP file browsing fallback ───────────────────────────
-  'sshfs: mount phone filesystem via SFTP'
   # ── Window management fallback ────────────────────────────
   'wmctrl: focus scrcpy window (fallback to hyprctl)'
 )

@@ -1,0 +1,112 @@
+diff --git a/src/core/generation.cpp b/src/core/generation.cpp
+index 9fc2bae..5a45467 100644
+--- a/src/core/generation.cpp
++++ b/src/core/generation.cpp
+@@ -4,6 +4,10 @@
+ 
+ #include <dlfcn.h>
+ #include <private/qqmlimport_p.h>
++#include <private/qqmltypeloader_p.h>
++#include <private/qqmltypeloaderdata_p.h>
++#include <private/qv4engine_p.h>
++#include <qdirlisting.h>
+ #include <qcontainerfwd.h>
+ #include <qcoreapplication.h>
+ #include <qdebug.h>
+@@ -214,6 +218,80 @@ QSet<QString> upperIdentifiersOf(const QByteArray& src) {
+ 	return ids;
+ }
+ 
++// QQmlTypeLoader::m_data and its m_sharedData are private. An explicit
++// instantiation may name them (access checks do not apply there) and hands the
++// pointer-to-member to its friend.
++using TypeLoaderDataMember = QQmlTypeLoaderLockedData QQmlTypeLoader::*;
++using SharedDataMember = QQmlTypeLoaderSharedData QQmlTypeLoaderLockedData::*;
++TypeLoaderDataMember typeLoaderData();
++SharedDataMember sharedData();
++template <TypeLoaderDataMember M>
++struct TypeLoaderDataAccess {
++	friend TypeLoaderDataMember typeLoaderData() { return M; }
++};
++template <SharedDataMember M>
++struct SharedDataAccess {
++	friend SharedDataMember sharedData() { return M; }
++};
++template struct TypeLoaderDataAccess<&QQmlTypeLoader::m_data>;
++template struct SharedDataAccess<&QQmlTypeLoaderLockedData::m_sharedData>;
++
++// Qt caches the file names of each import directory in a QCache of the default
++// size: 100 names per directory, 100 directories. A larger directory never caches
++// whole, so each name missing from its cache lists the directory again (a
++// QDirListing filtered by a regex): qs/services, ~230 entries, was listed ~190
++// times per start and the executable's directory (an import path) ~30 times. Seed
++// a complete set, sized to its entries, for every such directory, and lift the
++// directory count so the seeds are not evicted. Qt itself lists a directory once
++// per engine as well, so a seed taken at engine creation is no staler.
++void seedImportDirCache(QQmlEngine* engine, const QStringList& trees) {
++	constexpr qsizetype qtDefaultCost = 100;
++	constexpr auto flags = QDirListing::IteratorFlag::CaseSensitive | QDirListing::IteratorFlag::IncludeHidden;
++	QHash<QString, QStringList> dirs;
++	auto list = [&](const QString& dir) {
++		if (dirs.contains(dir)) return;
++		QStringList names;
++		for (const auto& e: QDirListing(dir, flags)) names.append(e.fileName());
++		dirs.insert(dir, std::move(names));
++	};
++
++	// The import paths themselves (the executable's directory among them); trees
++	// we own are walked whole. Symlinked directories are not followed: mirrors and
++	// the config itself link out to trees Qt never imports from.
++	for (const auto& path: engine->importPathList()) {
++		if (path.startsWith(':') || path.contains(QLatin1StringView(":/"))) continue;
++		if (QFileInfo(path).isDir()) list(QDir::cleanPath(path));
++	}
++	for (const auto& tree: trees) {
++		const auto root = QDir::cleanPath(tree);
++		if (!QFileInfo(root).isDir()) continue;
++		list(root);
++		for (const auto& e: QDirListing(root, flags | QDirListing::IteratorFlag::Recursive)) {
++			if (e.isDir() && !e.isSymLink()) list(e.filePath());
++		}
++	}
++
++	// Qt's lock for this data (QQmlThread::lock) is not exported. The loader thread
++	// starts with the first load, so before it exists nothing else can touch it.
++	auto& locked = QQmlTypeLoader::get(engine)->*typeLoaderData();
++	if (locked.thread() != nullptr) {
++		qCDebug(logScene) << "Import directory cache not seeded: the type loader is already running";
++		return;
++	}
++	auto& cache = (locked.*sharedData()).importDirCache;
++	cache.setMaxCost(qMax(cache.maxCost(), 8192));
++	qsizetype seeded = 0;
++	for (auto it = dirs.cbegin(); it != dirs.cend(); ++it) {
++		if (it->size() < qtDefaultCost || cache.contains(it.key())) continue;
++		auto* set = new QCache<QString, bool>(it->size() + 1); // below maxCost reads as complete
++		for (const auto& name: *it) set->insert(name, new bool(true));
++		cache.insert(it.key(), set);
++		++seeded;
++	}
++	qCDebug(logScene) << "Seeded the import directory cache with" << seeded << "of" << dirs.size()
++	                  << "directories";
++}
++
+ } // namespace
+ 
+ // Interpose QQmlImports::resolvedCompositeSingletons() so each QML document
+@@ -312,6 +390,15 @@ EngineGeneration::EngineGeneration(const QDir& rootPath, QmlScanner scanner)
+ 
+ 	registerSynthesizedModules(this->scanner.fileIntercepts);
+ 
++	{
++		QStringList trees;
++		if (!this->urlInterceptor.fileVfsRoot.isEmpty()) trees.append(this->urlInterceptor.fileVfsRoot);
++		for (const auto& path: qEnvironmentVariable("QML2_IMPORT_PATH").split(':', Qt::SkipEmptyParts)) {
++			trees.append(path);
++		}
++		seedImportDirCache(this->engine, trees);
++	}
++
+ 	this->engine->setNetworkAccessManagerFactory(&this->interceptNetFactory);
+ 	this->incubationController.initLoop();
+ 	this->engine->setIncubationController(&this->incubationController);

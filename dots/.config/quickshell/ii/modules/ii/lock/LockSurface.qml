@@ -242,6 +242,7 @@ MouseArea {
 
     // Notifications (read-only)
     Loader {
+        id: lockNotificationsLoader
         readonly property bool notifsOnTop: Config.options.lock.notifications.position.startsWith("top")
         readonly property bool notifsOnLeft: Config.options.lock.notifications.position.endsWith("left")
         // Placed by x/y, not by switching anchors: on a change of corner the new anchor
@@ -564,7 +565,7 @@ MouseArea {
                 }
 
                 // Home Team Score (outer side)
-                StyledText {
+                AnimatedStyledText {
                     Layout.alignment: Qt.AlignVCenter
                     Layout.leftMargin: 2
                     Layout.rightMargin: 2
@@ -593,7 +594,7 @@ MouseArea {
                         ColorAnimation { duration: 200 }
                     }
 
-                    StyledText {
+                    AnimatedStyledText {
                         id: timerText
                         anchors.centerIn: parent
                         text: {
@@ -615,7 +616,7 @@ MouseArea {
                 }
 
                 // Away Team Score (outer side)
-                StyledText {
+                AnimatedStyledText {
                     Layout.alignment: Qt.AlignVCenter
                     Layout.leftMargin: 2
                     Layout.rightMargin: 2
@@ -1536,7 +1537,7 @@ MouseArea {
         Layout.rightMargin: 10
         
 
-        MaterialSymbol {
+        AnimatedMaterialSymbol {
             anchors.verticalCenter: parent.verticalCenter
             fill: 1
             text: parent.icon
@@ -1677,6 +1678,7 @@ MouseArea {
         z: 55
         active: GlobalStates.aodUsesClockFace && root.aodProgress > 0
         sourceComponent: AodClockFace {
+            notificationCount: lockNotificationsLoader.item?.filtered.length ?? -1
             running: root.aodActive
             opacity: root.aodProgress
         }

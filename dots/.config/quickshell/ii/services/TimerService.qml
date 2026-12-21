@@ -21,14 +21,29 @@ Singleton {
 
     property bool pomodoroRunning: Persistent.states.timer.pomodoro.running
     property bool pomodoroBreak: Persistent.states.timer.pomodoro.isBreak
-    property bool pomodoroLongBreak: Persistent.states.timer.pomodoro.isBreak && (pomodoroCycle + 1 == cyclesBeforeLongBreak);
-    property int pomodoroLapDuration: pomodoroLongBreak ? longBreakTime : pomodoroBreak ? breakTime : focusTime // This is a binding that's to be kept
+    property bool pomodoroLongBreak: Persistent.states.timer.pomodoro.isBreak && (pomodoroCycle + 1 == cyclesBeforeLongBreak) && !root.focusSessionActive;
+    readonly property var focusSession: Persistent.states.timer.pomodoro.session
+    readonly property bool focusSessionActive: (root.focusSession?.cycles ?? 0) > 0
+    property int pomodoroLapDuration: root.focusSessionActive
+        ? (pomodoroBreak ? root.focusSession.break : root.focusSession.focus)
+        : pomodoroLongBreak ? longBreakTime : pomodoroBreak ? breakTime : focusTime // This is a binding that's to be kept
     property int pomodoroSecondsLeft: pomodoroLapDuration // Reasonable init value, to be changed
     property int pomodoroCycle: Persistent.states.timer.pomodoro.cycle
 
     property bool stopwatchRunning: Persistent.states.timer.stopwatch.running
-    property int stopwatchTime: 0
-    property int stopwatchStart: Persistent.states.timer.stopwatch.start
+    readonly property real stopwatchTime: stopwatchRunning && stopwatchStart > 0
+        ? Math.max(0, stopwatchNow - stopwatchStart)
+        : Persistent.states.timer.stopwatch.elapsed
+    readonly property real stopwatchStart: {
+        const start = Persistent.states.timer.stopwatch.start;
+        if (start === 0 || start > 0x7fffffff)
+            return start;
+
+        // Old states.json files stored the epoch in a signed 32-bit int.
+        const now = getCurrentTimeIn10ms();
+        return now - ((now - start) >>> 0);
+    }
+    property real stopwatchNow: getCurrentTimeIn10ms()
     property var stopwatchLaps: Persistent.states.timer.stopwatch.laps
     readonly property var countdowns: Persistent.states.timer.countdowns
     // Shared display clock for every countdown consumer. The list stores an
@@ -38,12 +53,6 @@ Singleton {
     // Monotonic suffix for timer ids: two timers created in the same
     // millisecond would otherwise share one id and be cancelled together.
     property int countdownSerial: 0
-
-    // General
-    Component.onCompleted: {
-        if (!stopwatchRunning)
-            stopwatchReset();
-    }
 
     function getCurrentTimeInSeconds() {  // Pomodoro uses Seconds
         return Math.floor(Date.now() / 1000);
@@ -279,16 +288,39 @@ Singleton {
     }
 
     // Pomodoro
-    function refreshPomodoro() {
+    function refreshPomodoro(skipped = false) {
         // Work <-> break ?
         if (getCurrentTimeInSeconds() >= Persistent.states.timer.pomodoro.start + pomodoroLapDuration) {
             // Reset counts
             Persistent.states.timer.pomodoro.isBreak = !Persistent.states.timer.pomodoro.isBreak;
             Persistent.states.timer.pomodoro.start = getCurrentTimeInSeconds();
 
+            // A dashboard focus session counts its focus phases and ends
+            // after its last one.
+            if (root.focusSessionActive && Persistent.states.timer.pomodoro.isBreak) {
+                const session = Object.assign({}, root.focusSession);
+                session.done = (session.done ?? 0) + 1;
+                root.appendFocusSession(session, skipped ? "skipped" : "completed");
+                if (session.done >= session.cycles) {
+                    if (!skipped && (Config.options.time.pomodoro.notify ?? true))
+                        Quickshell.execDetached(["notify-send", "Pomodoro", Translation.tr("%1 · focus done").arg(session.label), "-a", "Shell", "--hint=boolean:suppress-sound:true"]);
+                    if (!skipped) {
+                        SoundService.playEvent("pomodoro", "alarm-clock-elapsed");
+                        root.recordPomodoroFocusDone();
+                    }
+                    root.resetPomodoro(true);
+                    return;
+                }
+                Persistent.states.timer.pomodoro.session = session;
+            }
+
             // Send notification
             let notificationMessage;
-            if (Persistent.states.timer.pomodoro.isBreak && (pomodoroCycle + 1 == cyclesBeforeLongBreak)) {
+            if (root.focusSessionActive) {
+                notificationMessage = Persistent.states.timer.pomodoro.isBreak
+                    ? Translation.tr("%1 · break %2 min").arg(root.focusSession.label).arg(Math.floor(root.focusSession.break / 60))
+                    : Translation.tr("%1 · focus %2/%3").arg(root.focusSession.label).arg((root.focusSession.done ?? 0) + 1).arg(root.focusSession.cycles);
+            } else if (Persistent.states.timer.pomodoro.isBreak && (pomodoroCycle + 1 == cyclesBeforeLongBreak)) {
                 notificationMessage = Translation.tr(`🌿 Long break: %1 minutes`).arg(Math.floor(longBreakTime / 60));
             } else if (Persistent.states.timer.pomodoro.isBreak) {
                 notificationMessage = Translation.tr(`☕ Break: %1 minutes`).arg(Math.floor(breakTime / 60));
@@ -300,17 +332,17 @@ Singleton {
                 Quickshell.execDetached(["notify-send", "Pomodoro", notificationMessage, "-a", "Shell", "--hint=boolean:suppress-sound:true"]);
             SoundService.playEvent("pomodoro", "alarm-clock-elapsed");
 
-            const long = pomodoroBreak && (pomodoroCycle + 1 == cyclesBeforeLongBreak);
+            const long = pomodoroLongBreak;
             root.alert = {
                 kind: long ? "longBreak" : pomodoroBreak ? "break" : "focus",
-                label: "Pomodoro",
-                minutes: Math.floor((long ? longBreakTime : pomodoroBreak ? breakTime : focusTime) / 60)
+                label: root.focusSessionActive ? root.focusSession.label : "Pomodoro",
+                minutes: Math.floor(pomodoroLapDuration / 60)
             };
 
             if (!pomodoroBreak) {
-                Persistent.states.timer.pomodoro.cycle = (Persistent.states.timer.pomodoro.cycle + 1) % root.cyclesBeforeLongBreak;
+                Persistent.states.timer.pomodoro.cycle = (Persistent.states.timer.pomodoro.cycle + 1) % (root.focusSessionActive ? root.focusSession.cycles : root.cyclesBeforeLongBreak);
             }
-            if (Persistent.states.timer.pomodoro.isBreak)
+            if (!skipped && Persistent.states.timer.pomodoro.isBreak)
                 root.recordPomodoroFocusDone();
         }
 
@@ -333,7 +365,62 @@ Singleton {
         }
     }
 
-    function resetPomodoro() {
+    /**
+     * Starts a labelled focus session now: `cycles` focus phases of
+     * `focusSec` with `breakSec` breaks, overriding the configured durations
+     * until it ends or the pomodoro is reset. `link` ({type, id} or its JSON)
+     * is written with each finished phase to study.json › focusSessions.
+     */
+    function startFocusSession(label, focusSec, breakSec, cycles, link, spaceSessionId = "") {
+        let ref = link ?? null;
+        if (typeof ref === "string") {
+            try { ref = ref.length > 0 ? JSON.parse(ref) : null; } catch (e) { ref = null; }
+        }
+        Persistent.states.timer.pomodoro.session = {
+            spaceSessionId,
+            label: String(label || Translation.tr("Focus")),
+            focus: Math.max(60, Math.round(Number(focusSec) || root.focusTime)),
+            break: Math.max(60, Math.round(Number(breakSec) || root.breakTime)),
+            cycles: Math.max(1, Math.round(Number(cycles) || 1)),
+            done: 0,
+            link: ref && ref.type && ref.id ? { type: String(ref.type), id: String(ref.id) } : null,
+            startedAt: new Date().toISOString()
+        };
+        Persistent.states.timer.pomodoro.isBreak = false;
+        Persistent.states.timer.pomodoro.cycle = 0;
+        Persistent.states.timer.pomodoro.start = getCurrentTimeInSeconds();
+        Persistent.states.timer.pomodoro.running = true;
+        pomodoroSecondsLeft = pomodoroLapDuration;
+        if (Config.options.time.pomodoro.notify ?? true)
+            Quickshell.execDetached(["notify-send", "Pomodoro", Translation.tr("%1 · focus 1/%2").arg(root.focusSession.label).arg(root.focusSession.cycles), "-a", "Shell", "--hint=boolean:suppress-sound:true"]);
+    }
+
+    // One finished focus phase → study.json › focusSessions. Read-modify-write
+    // in a separate process with an atomic rename, so the calendar app's own
+    // writes are never clobbered by a stale copy held here.
+    function appendFocusSession(session, status) {
+        const entry = {
+            at: new Date().toISOString(),
+            minutes: status === "completed" ? Math.round(session.focus / 60) : 0,
+            status,
+            planned: Math.round(session.focus / 60),
+            label: session.label,
+            link: session.link ?? null
+        };
+        Quickshell.execDetached(["python3", "-c",
+            "import json,os,sys\n"
+            + "path,entry=sys.argv[1],json.loads(sys.argv[2])\n"
+            + "try:\n data=json.load(open(path))\nexcept FileNotFoundError:\n data={'version':1}\nexcept Exception:\n sys.exit(0)\n"
+            + "data.setdefault('focusSessions',[]).append(entry)\n"
+            + "os.makedirs(os.path.dirname(path),exist_ok=True)\n"
+            + "tmp=path+'.tmp'\njson.dump(data,open(tmp,'w'),ensure_ascii=False,indent=1)\nos.replace(tmp,path)",
+            Directories.studyPath, JSON.stringify(entry)]);
+    }
+
+    function resetPomodoro(finished = false) {
+        if (!finished && root.focusSessionActive && !root.pomodoroBreak)
+            root.appendFocusSession(root.focusSession, "interrupted");
+        Persistent.states.timer.pomodoro.session = null;
         Persistent.states.timer.pomodoro.running = false;
         Persistent.states.timer.pomodoro.isBreak = false;
         Persistent.states.timer.pomodoro.start = getCurrentTimeInSeconds();
@@ -344,7 +431,7 @@ Singleton {
     /** Ends the current phase now: focus goes to its break, a break back to focus. */
     function skipPomodoroPhase() {
         Persistent.states.timer.pomodoro.start = getCurrentTimeInSeconds() - pomodoroLapDuration;
-        refreshPomodoro();
+        refreshPomodoro(true);
         if (!pomodoroRunning)
             pomodoroSecondsLeft = pomodoroLapDuration;
     }
@@ -397,7 +484,7 @@ Singleton {
 
     // Stopwatch
     function refreshStopwatch() {  // Stopwatch stores time in 10ms
-        stopwatchTime = getCurrentTimeIn10ms() - stopwatchStart;
+        stopwatchNow = getCurrentTimeIn10ms();
     }
 
     Timer {
@@ -416,22 +503,48 @@ Singleton {
     }
 
     function stopwatchPause() {
-        Persistent.states.timer.stopwatch.running = false;
+        const state = Persistent.states.timer.stopwatch;
+        if (!state.running)
+            return;
+
+        refreshStopwatch();
+        state.elapsed = stopwatchTime;
+        state.running = false;
     }
 
     function stopwatchResume() {
-        if (stopwatchTime === 0) Persistent.states.timer.stopwatch.laps = [];
-        Persistent.states.timer.stopwatch.running = true;
-        Persistent.states.timer.stopwatch.start = getCurrentTimeIn10ms() - stopwatchTime;
+        const state = Persistent.states.timer.stopwatch;
+        if (state.running)
+            return;
+
+        refreshStopwatch();
+        state.start = stopwatchNow - state.elapsed;
+        state.running = true;
     }
 
     function stopwatchReset() {
-        stopwatchTime = 0;
-        Persistent.states.timer.stopwatch.laps = [];
-        Persistent.states.timer.stopwatch.running = false;
+        const state = Persistent.states.timer.stopwatch;
+        state.elapsed = 0;
+        state.running = false;
+        state.start = 0;
+        state.laps = [];
     }
 
     function stopwatchRecordLap() {
         Persistent.states.timer.stopwatch.laps = Array.from(Persistent.states.timer.stopwatch.laps ?? []).concat([stopwatchTime]);
+    }
+
+    IpcHandler {
+        target: "timerService"
+
+        function callJson(payload: string): void {
+            let parsed = null;
+            try { parsed = JSON.parse(String(payload ?? "")); } catch (e) { return; }
+            const method = String(parsed?.m ?? "");
+            const args = Array.isArray(parsed?.a) ? parsed.a : [];
+            const fn = root[method];
+            if (typeof fn === "function")
+                fn.apply(root, args);
+        }
     }
 }

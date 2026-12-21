@@ -17,6 +17,7 @@ Singleton {
     }
 
     function lock() {
+        GlobalStates.noteLock("session menu");
         Quickshell.execDetached(["loginctl", "lock-session"]);
         if (Config.options.lock.useHyprlock) {
             Quickshell.execDetached(["bash", "-c", "pidof hyprlock || hyprlock"]);

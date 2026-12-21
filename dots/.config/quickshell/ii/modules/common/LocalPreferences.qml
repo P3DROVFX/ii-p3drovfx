@@ -74,6 +74,8 @@ Singleton {
         "appStats",
         // Modes & Routines (presets_helper.py MODES_PATHS).
         "modes",
+        // Home workspaces (presets_helper.py WORKSPACE_HOMES_PATHS).
+        "bar.workspaces.homes",
         // The Clock app, bedtime (and intrusive mode), reminders, alarms, timers,
         // pomodoro, world clocks and time format (presets_helper.py CLOCK_PATHS).
         "clockApp",
@@ -82,6 +84,10 @@ Singleton {
         "policies",
         "workSafety",
         "interactions.touchpadGestures",
+        // RAM-for-latency trade-offs (presets_helper.py LOCAL_PREFERENCE_PATHS).
+        "dynamicIsland.behavior.keepDashboardLoaded",
+        "sidebar.keepRightSidebarLoaded",
+        "sidebar.keepLeftSidebarLoaded",
         // Downloaded models are this machine's (presets_helper.py PERSONAL_PATHS).
         "background.depthEffect",
         // Monitor bindings.
@@ -90,9 +96,13 @@ Singleton {
         "bar.screenList",
         "bar.floatingNotch.onlyShowOnSingleMonitor",
         "bar.floatingNotch.singleMonitorName",
+        "dock.onlyShowOnSingleMonitor",
+        "dock.monitor",
         "background.widgets.showOnlyOnSingleMonitor",
         "background.widgets.targetMonitor",
-        "background.monitorWallpapers",
+        // background.monitorWallpapers is NOT protected: presets_helper.py lets a preset
+        // carry it, and restoring a saved copy over a preset's empty list kept a dead
+        // wallpaper from an older preset on screen after every preset switch.
         "interactions.touchGestures.targetMonitor",
         "notifications.monitor.enable",
         "notifications.monitor.name",
@@ -106,6 +116,7 @@ Singleton {
         "bluetoothDeviceImages",
         "soundcore.macAddress",
         // Phone & LocalSend services and toggles (Devices & Phone / Phone settings)
+        "phone.service",
         "phone.kdeconnectEnabled",
         "phone.remoteCommands",
         "phone.mirrorNotificationsToDesktop",
@@ -385,12 +396,12 @@ Singleton {
     FileView {
         id: localPreferencesFileView
         path: root.filePath
-        // Written only by this singleton; no external editor or script owns
-        // it, so there is nothing to watch, and skipping the watcher is one
-        // less inotify registration on a file nobody else touches.
-        watchChanges: false
+        // Watched so the main shell picks up changes written by the standalone
+        // Settings app before reconcile() runs on the accompanying config.json reload.
+        watchChanges: true
         atomicWrites: true
         printErrors: false
+        onFileChanged: localPreferencesFileView.reload()
         onLoaded: {
             root.loadSaved();
             root.ready = true;

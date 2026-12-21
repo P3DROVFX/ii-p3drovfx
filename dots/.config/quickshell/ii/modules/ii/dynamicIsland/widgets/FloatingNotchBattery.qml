@@ -19,7 +19,8 @@ Item {
 
 
     readonly property string statusText: {
-        if (Battery.chargeLimitReached) return Translation.tr("Held at %1%").arg(Battery.chargeLimit);
+        if (Battery.chargeLimitReached) return Battery.chargeLimitHeldBelow
+            ? Translation.tr("Charging on hold") : Translation.tr("Held at %1%").arg(Battery.chargeLimit);
         if (isFull) return Translation.tr("Fully Charged");
         if (isCharging) return Translation.tr("Charging");
         if (isPluggedIn) return Translation.tr("Plugged In");

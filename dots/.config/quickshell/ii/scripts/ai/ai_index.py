@@ -4,6 +4,7 @@
 Returns a single JSON document combining:
 
   - installed local Ollama models (if `ollama` is reachable)
+  - models loaded on the local llama.cpp server (if reachable)
   - default prompt file names (.md/.txt) under the repo's defaults/ai/prompts
   - user prompt file names (.md/.txt) under the user's ai/prompts
 
@@ -16,6 +17,7 @@ Usage:
 Output (one JSON object on stdout):
     {
         "ollama_models": ["llama3.1:8b", "qwen:7b", ...],
+        "llamacpp_models": [{"value": "qwen4", ...}, ...],
         "default_prompts": ["/abs/path/p1.md", ...],
         "user_prompts":    ["/abs/path/u1.md", ...]
     }
@@ -110,6 +112,48 @@ def list_ollama_models() -> list[dict]:
         return []
 
 
+def list_llamacpp_models() -> list[dict]:
+    # llama-server exposes /props on its loopback port; the model_alias is
+    # what the user sees in the UI, model_path/n_ctx describe the load.
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:8080/props", timeout=2) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except (urllib.error.URLError, ValueError, OSError):
+        return []
+    if not isinstance(payload, dict):
+        return []
+
+    def as_list(value):
+        if isinstance(value, list):
+            return value
+        if value in (None, ""):
+            return []
+        return [value]
+
+    paths = as_list(payload.get("model_path"))
+    aliases = as_list(payload.get("model_alias"))
+    # n_ctx lives under default_generation_settings in current llama-server.
+    generation = payload.get("default_generation_settings")
+    contexts = as_list(generation.get("n_ctx")) if isinstance(generation, dict) else as_list(payload.get("n_ctx"))
+    models: list[dict] = []
+    for index, path in enumerate(paths):
+        alias = aliases[index] if index < len(aliases) else ""
+        name = str(alias or path).strip()
+        if not name:
+            continue
+        try:
+            ctx = int(contexts[index]) if index < len(contexts) else 0
+        except (TypeError, ValueError):
+            ctx = 0
+        models.append({
+            "value": name,
+            "description": "Local llama.cpp model | %s" % name,
+            "contextWindow": ctx if ctx > 0 else 0,
+            "capabilitySource": "detected",
+        })
+    return models
+
+
 def main() -> int:
     argv = sys.argv[1:]
 
@@ -118,6 +162,7 @@ def main() -> int:
             json.dumps(
                 {
                     "ollama_models": [],
+                    "llamacpp_models": [],
                     "default_prompts": [],
                     "user_prompts": [],
                 }
@@ -128,6 +173,7 @@ def main() -> int:
     default_dir, user_dir = argv[0], argv[1]
     payload = {
         "ollama_models": list_ollama_models(),
+        "llamacpp_models": list_llamacpp_models(),
         "default_prompts": list_files(default_dir, (".md", ".txt")),
         "user_prompts": list_files(user_dir, (".md", ".txt")),
     }

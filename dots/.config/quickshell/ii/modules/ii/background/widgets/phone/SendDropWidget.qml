@@ -243,6 +243,10 @@ ExpressiveCardWidget {
         boundsBehavior: Flickable.StopAtBounds
         interactive: contentHeight > height
 
+        TouchpadScrollHandler {
+            flickable: devicesFlick
+        }
+
         Flow {
             id: chips
             width: devicesFlick.width
@@ -306,7 +310,7 @@ ExpressiveCardWidget {
             y: root.localSend && LocalSend.available ? 44 : 0
             text: root.localSend
                 ? (LocalSend.available ? Translation.tr("No devices found yet.") : Translation.tr("Install LocalSend in Settings → Devices & phone."))
-                : Translation.tr("No paired phones. Pair one in KDE Connect.")
+                : Translation.tr("No paired phones. Pair one in Settings → ii tools.")
             color: WidgetColorScheme.subtextColorOnBg
             font.pixelSize: Appearance.font.pixelSize.small
         }

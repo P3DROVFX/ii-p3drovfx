@@ -64,9 +64,9 @@ class ResultKeybindContracts(unittest.TestCase):
         self.assertIn("event.key >= Qt.Key_A && event.key <= Qt.Key_Z && root.capturedLetter.length === 0", block)
         self.assertIn('text: Translation.tr("Clear")', self.item)
         self.assertIn('text: Translation.tr("Done")', self.item)
-        widget = source("modules/ii/overview/SearchWidget.qml")
-        self.assertIn("if (searchItem.keybindCaptureOpen || searchItem.aliasCaptureOpen)\n                                        return;", widget)
-        self.assertIn("onKeybindCaptureFinished: root.focusSearchInput()", widget)
+        row = source("modules/ii/overview/resultRows/NormalSearchItem.qml")
+        self.assertIn("if (searchItem.keybindCaptureOpen || searchItem.aliasCaptureOpen)\n            return;", row)
+        self.assertIn("onKeybindCaptureFinished: host.focusSearchInput()", row)
         self.assertEqual(self.item.count("onIsSelectedChanged"), 1)
 
     def test_bindings_resolve_without_the_original_row(self):

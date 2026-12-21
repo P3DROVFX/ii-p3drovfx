@@ -187,9 +187,14 @@ Item {
                                 color: Appearance.colors.colOnLayer2
                                 text: "refresh"
                             }
-                            onClicked: LyricsService.initiliazeLyrics()
+                            onClicked: {
+                                LyricsService.initiliazeLyrics();
+                                if (LyricsTranslation.failed)
+                                    LyricsTranslation.retry();
+                            }
                             StyledToolTip {
-                                text: Translation.tr("Reload Lyrics")
+                                text: LyricsTranslation.failed ? Translation.tr("Translation unavailable. Retry")
+                                                               : Translation.tr("Reload Lyrics")
                             }
                         }
                     }

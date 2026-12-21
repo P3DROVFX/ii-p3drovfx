@@ -43,6 +43,8 @@ quickshell, home_attrs, ... }:
       ## inetutils: provides hostname, ifconfig, ping, etc.
       ## libnotify: provides notify-send
       inetutils libnotify
+      ## sshfs: mounts the phone's storage (ii tools gallery / file manager)
+      sshfs
 
       ##### Other MISC #####
       dbus xorg.xlsclients # some basic things

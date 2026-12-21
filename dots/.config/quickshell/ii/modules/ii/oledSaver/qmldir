@@ -7,3 +7,5 @@ AodExpressiveClock 1.0 AodExpressiveClock.qml
 AodDotMatrixClock 1.0 AodDotMatrixClock.qml
 AodShapeAnalogClock 1.0 AodShapeAnalogClock.qml
 AodInfoClock 1.0 AodInfoClock.qml
+AodAlmanacClock 1.0 AodAlmanacClock.qml
+AodPetalClock 1.0 AodPetalClock.qml

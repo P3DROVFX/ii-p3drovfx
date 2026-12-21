@@ -210,7 +210,9 @@ packages = [
 packages = [
   "mpvpaper",
   "plasma-systemmonitor",
-  "unzip"
+  "unzip",
+  # Phone storage over SFTP (ii tools gallery / file manager)
+  "fuse-sshfs"
 ]
 install_opts = ["--setopt=install_weak_deps=False"]
 

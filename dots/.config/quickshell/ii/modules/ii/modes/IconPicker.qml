@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import qs.services
 import qs.modules.common
+import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.modules.ii.clock.components
 import QtQuick
@@ -45,21 +46,7 @@ ClockSheet {
             return root.shelf;
         if (!root.loaded)
             return root.shelf.filter(n => n.indexOf(q) !== -1);
-        const starts = [];
-        const contains = [];
-        const tagged = [];
-        for (const icon of root.allIcons) {
-            const n = icon.n;
-            if (n.startsWith(q))
-                starts.push(n);
-            else if (n.indexOf(q) !== -1)
-                contains.push(n);
-            else if (Array.isArray(icon.t) && icon.t.some(t => t.toLowerCase().startsWith(q)))
-                tagged.push(n);
-            if (starts.length + contains.length + tagged.length >= 240)
-                break;
-        }
-        return starts.concat(contains, tagged).slice(0, 240);
+        return SymbolSearch.rank(root.allIcons, q, 240);
     }
 
     function choose(name: string): void {
@@ -84,7 +71,7 @@ ClockSheet {
         id: symbolsFile
         // Bound to nothing until the first search, so the 1.7 MB catalogue is never read
         // for a user who only picks from the shelf.
-        path: root.wantLoad ? Directories.assetsPath + "/data/material_symbols.json" : ""
+        path: root.wantLoad ? Directories.assetsPath + SymbolSearch.catalogue : ""
         onLoaded: {
             try {
                 const data = JSON.parse(symbolsFile.text());

@@ -51,10 +51,10 @@ class GmailIcsAttachmentTests(unittest.TestCase):
     def test_gmail_ics_import_is_opt_in_and_persistently_deduplicated(self) -> None:
         config = (ROOT / "modules" / "common" / "Config.qml").read_text(encoding="utf-8")
         persistent = (ROOT / "modules" / "common" / "Persistent.qml").read_text(encoding="utf-8")
-        service = (ROOT / "services" / "GmailCalendarImport.qml").read_text(encoding="utf-8")
+        service = (ROOT / "services" / "calendarImports" / "GmailCalendarImport.qml").read_text(encoding="utf-8")
         calendar = (ROOT / "services" / "CalendarService.qml").read_text(encoding="utf-8")
         sidebar = (ROOT / "modules" / "ii" / "cheatsheet" / "timetable" / "EventSidebar.qml").read_text(encoding="utf-8")
-        shell = (ROOT / "shell.qml").read_text(encoding="utf-8")
+        deferred_services = (ROOT / "modules/common/startup/DeferredServices.qml").read_text(encoding="utf-8")
 
         self.assertIn("property JsonObject gmailIcs: JsonObject", config)
         self.assertIn("property bool enable: false", config)
@@ -64,7 +64,7 @@ class GmailIcsAttachmentTests(unittest.TestCase):
         self.assertIn("function scanNow()", service)
         self.assertIn("function importIcsBase64", calendar)
         self.assertIn('text: Translation.tr("Import ICS attachments from Gmail")', sidebar)
-        self.assertIn("GmailCalendarImport.enabled", shell)
+        self.assertIn("GmailCalendarImport.enabled", deferred_services)
 
 
 if __name__ == "__main__":

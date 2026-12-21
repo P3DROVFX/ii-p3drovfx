@@ -2,6 +2,7 @@ import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.ii.dynamicIsland.core
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
@@ -11,6 +12,7 @@ import Quickshell.Hyprland
 Scope {
     id: root
 
+    readonly property bool ownedByIsland: PanelFamily.isIi && IslandPolicy.ownsKeyboardPopup
     property bool isOpen: false
     property string _prevLayout: ""
 
@@ -18,7 +20,7 @@ Scope {
     Connections {
         target: HyprlandXkb
         function onCurrentLayoutNameChanged() {
-            if (root._prevLayout !== "" && root._prevLayout !== HyprlandXkb.currentLayoutName && HyprlandXkb.layoutCodes.length > 1 && Config.options.bar.tooltips.enablePopups && Config.options.bar.tooltips.enableKeyboardLayoutTransitionPopup) {
+            if (!root.ownedByIsland && root._prevLayout !== "" && root._prevLayout !== HyprlandXkb.currentLayoutName && HyprlandXkb.layoutCodes.length > 1 && Config.options.bar.tooltips.enablePopups && Config.options.bar.tooltips.enableKeyboardLayoutTransitionPopup) {
                 root.isOpen = true;
                 hideTimer.restart();
             }
@@ -49,10 +51,11 @@ Scope {
     }
 
     LazyLoader {
-        active: (root.isOpen
+        active: !root.ownedByIsland
+            && ((root.isOpen
                 && Config.options.bar.tooltips.enablePopups
                 && Config.options.bar.tooltips.enableKeyboardLayoutTransitionPopup)
-            || (typeof popupContent !== "undefined" && popupContent ? popupContent.isExitAnimRunning : false)
+            || (typeof popupContent !== "undefined" && popupContent ? popupContent.isExitAnimRunning : false))
 
         component: PanelWindow {
             id: popupWindow
@@ -79,8 +82,8 @@ Scope {
             // Responsive top margin - offset from top bar (if active at the top) to avoid overlaps
             readonly property int topMarginValue: {
                 if (!BarPlacement.vertical && !BarPlacement.bottom) {
-                    // Bar is active at the top
-                    return Appearance.sizes.barHeight + 12;
+                    const barH = GlobalStates.horizontalBarVisibleHeightFor(popupWindow.screen?.name ?? "");
+                    return Math.max(24, Math.round(barH) + 12);
                 }
                 return 24; // Standard sleek top margin if bar is on the bottom or side
             }

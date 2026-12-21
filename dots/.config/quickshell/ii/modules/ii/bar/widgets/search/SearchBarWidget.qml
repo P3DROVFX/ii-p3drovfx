@@ -6,6 +6,7 @@ import Quickshell
 import qs
 import qs.services
 import qs.modules.common
+import qs.modules.ii.bar.registry
 import qs.modules.common.widgets
 
 RippleButton {
@@ -35,7 +36,13 @@ RippleButton {
 
     implicitWidth: root.vertical
         ? root.thickness
-        : Math.max(root.thickness, content.implicitWidth + 10)
+        : Math.max(root.thickness, content.implicitWidth + BarWidgetRegistry.widgetInset * 2)
+    // The hover pill's sides are blank at rest, and the search glyph starts 3 units into
+    // its 24-unit box: the bar spaces the ink, not the pill.
+    readonly property real barBearingLeft: (width - content.implicitWidth) / 2 + Appearance.font.pixelSize.larger * 3 / 24
+    readonly property real barBearingRight: (width - content.implicitWidth) / 2
+    readonly property real barBearingTop: (height - content.implicitHeight) / 2 + Appearance.font.pixelSize.larger * 5 / 24
+    readonly property real barBearingBottom: (height - content.implicitHeight) / 2 + 1
     implicitHeight: root.vertical
         ? Math.max(root.thickness, content.implicitHeight + 10)
         : root.thickness

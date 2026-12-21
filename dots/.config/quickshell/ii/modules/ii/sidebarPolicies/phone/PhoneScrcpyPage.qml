@@ -106,7 +106,7 @@ ContentPage {
                 anchors.centerIn: parent
                 spacing: 5
 
-                MaterialSymbol {
+                AnimatedMaterialSymbol {
                     Layout.alignment: Qt.AlignVCenter
                     text: "smart_display"
                     iconSize: 16
@@ -145,7 +145,7 @@ ContentPage {
                     : "phonelink_off"
         text: !KdeConnectService.scrcpyAvailable
             ? Translation.tr("scrcpy is not installed. Install scrcpy and android-tools to mirror your phone screen.")
-            : Translation.tr("No reachable KDE Connect device. Pair a device first.")
+            : Translation.tr("No reachable phone. Pair one first.")
 
         RippleButton {
             visible: !KdeConnectService.scrcpyAvailable
@@ -236,14 +236,16 @@ ContentPage {
             }
         }
 
-        // Quick actions row
-        RowLayout {
+        // Quick actions, wrapping when the sidebar is too narrow
+        Flow {
             Layout.fillWidth: true
             spacing: 8
 
             RippleButton {
-                Layout.preferredHeight: 44
-                Layout.fillWidth: true
+                implicitHeight: 44
+                leftPadding: 14
+                rightPadding: 14
+                implicitWidth: contentItem.implicitWidth + leftPadding + rightPadding
                 buttonRadius: Appearance.rounding.normal
                 colBackground: Appearance.colors.colLayer2
                 colBackgroundHover: Appearance.colors.colLayer2Hover
@@ -272,8 +274,10 @@ ContentPage {
             }
 
             RippleButton {
-                Layout.preferredHeight: 44
-                Layout.fillWidth: true
+                implicitHeight: 44
+                leftPadding: 14
+                rightPadding: 14
+                implicitWidth: contentItem.implicitWidth + leftPadding + rightPadding
                 buttonRadius: Appearance.rounding.normal
                 colBackground: Appearance.colors.colLayer2
                 colBackgroundHover: Appearance.colors.colLayer2Hover
@@ -304,8 +308,10 @@ ContentPage {
             }
 
             RippleButton {
-                Layout.preferredHeight: 44
-                Layout.fillWidth: true
+                implicitHeight: 44
+                leftPadding: 14
+                rightPadding: 14
+                implicitWidth: contentItem.implicitWidth + leftPadding + rightPadding
                 buttonRadius: Appearance.rounding.normal
                 colBackground: Appearance.colors.colLayer2
                 colBackgroundHover: Appearance.colors.colLayer2Hover
@@ -364,7 +370,7 @@ ContentPage {
         ConfigTextField {
             text: Translation.tr("Bitrate")
             icon: "network_check"
-            placeholderText: "8M"
+            placeholderText: "20M"
             inputText: Config.options.phone.scrcpy.bitRate
             textField.onEditingFinished: Config.options.phone.scrcpy.bitRate = textField.text.trim()
         }
@@ -467,6 +473,7 @@ ContentPage {
                 colBackground: Appearance.colors.colLayer2
                 colBackgroundHover: Appearance.colors.colLayer2Hover
                 enabled: KdeConnectService.activeReachable && KdeConnectService.adbReachable
+                    && KdeConnectService.manageAdbConnection
                 opacity: enabled ? 1.0 : 0.5
                 contentItem: RowLayout {
                     spacing: 6
@@ -542,7 +549,7 @@ ContentPage {
         ConfigSwitch {
             visible: Config.options.phone.scrcpy.useWireless
             buttonIcon: "sync_alt"
-            text: Translation.tr("Auto-detect IP (KDE Connect)")
+            text: Translation.tr("Auto-detect IP")
             checked: Config.options.phone.scrcpy.autoWirelessIp
             onCheckedChanged: Config.options.phone.scrcpy.autoWirelessIp = checked
         }
@@ -578,7 +585,7 @@ ContentPage {
                     Layout.fillWidth: true
                     text: KdeConnectService.resolvedWirelessHost !== ""
                         ? Translation.tr("Will connect to %1").arg(KdeConnectService.resolvedWirelessHost)
-                        : Translation.tr("Waiting for KDE Connect to report the phone's IP…")
+                        : Translation.tr("Waiting for the phone's IP…")
                     font.pixelSize: Appearance.font.pixelSize.small
                     font.weight: Font.DemiBold
                     color: KdeConnectService.resolvedWirelessHost !== ""

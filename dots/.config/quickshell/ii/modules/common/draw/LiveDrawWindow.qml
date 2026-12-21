@@ -85,7 +85,8 @@ PanelWindow {
     // stroke would land wherever the animation happened to have put the canvas.
     readonly property bool drawing: root.active && (LiveDraw.drawing || root.boardHere) && !root.sliding
         && !root.presenting
-    readonly property bool shown: (root.active || root.hasInk || root.sliding || root.presenting || root.boardHere)
+    readonly property bool shown: (root.active || (LiveDraw.inkVisible && (root.hasInk || root.sliding))
+        || root.presenting || root.boardHere)
         && !root.coveredByShell
 
     // ── Sliding between workspaces ──────────────────────────────────────────
@@ -135,7 +136,7 @@ PanelWindow {
         // Sheets that do not belong to a workspace do not travel with one.
         if (root.specialName.length > 0 || LiveDraw.boardOn || LiveDraw.sheetMode === "screen")
             return;
-        if (!root.parallaxEnabled || !LiveDraw.workspaceSlideEnabled)
+        if (!LiveDraw.inkVisible || !root.parallaxEnabled || !LiveDraw.workspaceSlideEnabled)
             return;
 
         const previous = LiveDraw.strokesFor(`${root.screenName}:${from}`);
@@ -381,6 +382,40 @@ PanelWindow {
         function onCommand(action, argument) {
             if (root.focusedHere)
                 root.run(action, argument);
+        }
+    }
+
+    // The phone as a drawing pad: its points go through this screen's own surface, so
+    // smoothing, tools, the eraser and undo are the ones the mouse and the pen get.
+    Connections {
+        target: LiveDraw
+        function onRemoteStroke(phase, points) {
+            if (!root.focusedHere || !Array.isArray(points))
+                return;
+            const w = inkSurface.width;
+            const h = inkSurface.height;
+            const at = q => ({ x: Number(q[0]) * w, y: Number(q[1]) * h, p: Math.max(0.05, Math.min(1, Number(q[2] ?? 1))) });
+            if (LiveDraw.eraser) {
+                for (const q of points) {
+                    const pt = at(q);
+                    LiveDraw.eraseAt(root.sheetKey, pt.x, pt.y, inkSurface.eraserRadius);
+                }
+                return;
+            }
+            let rest = points;
+            if (phase === "down") {
+                if (points.length === 0)
+                    return;
+                const first = at(points[0]);
+                inkSurface.beginStroke(first.x, first.y, first.p, false);
+                rest = points.slice(1);
+            }
+            for (const q of rest) {
+                const pt = at(q);
+                inkSurface.extendStroke(pt.x, pt.y, pt.p);
+            }
+            if (phase === "up")
+                inkSurface.endStroke();
         }
     }
 
@@ -662,7 +697,7 @@ PanelWindow {
     /// The sheet being left behind, painted only for the length of the transition.
     Loader {
         anchors.fill: parent
-        active: root.sliding && root.outgoingStrokes.length > 0
+        active: LiveDraw.inkVisible && root.sliding && root.outgoingStrokes.length > 0
 
         sourceComponent: DrawCanvas {
             strokes: root.outgoingStrokes
@@ -677,6 +712,7 @@ PanelWindow {
     DrawSurface {
         id: inkSurface
         anchors.fill: parent
+        visible: LiveDraw.inkVisible
 
         opacity: root.sliding && LiveDraw.workspaceSlideFade ? root.slideProgress : 1
         transform: Translate {

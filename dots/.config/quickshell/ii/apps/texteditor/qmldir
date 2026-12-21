@@ -1,0 +1,32 @@
+module qs.texteditor
+singleton TeStyle 1.0 TeStyle.qml
+TeStore 1.0 TeStore.qml
+TeDocument 1.0 TeDocument.qml
+TeSettings 1.0 TeSettings.qml
+TeSession 1.0 TeSession.qml
+TeRecovery 1.0 TeRecovery.qml
+TeSystemIntegration 1.0 TeSystemIntegration.qml
+TeIconButton 1.0 components/TeIconButton.qml
+TeButton 1.0 components/TeButton.qml
+TeButtonGroup 1.0 components/TeButtonGroup.qml
+TeSegmented 1.0 components/TeSegmented.qml
+TeSplitButton 1.0 components/TeSplitButton.qml
+TeChip 1.0 components/TeChip.qml
+TeSwitchRow 1.0 components/TeSwitchRow.qml
+TeShapeBadge 1.0 components/TeShapeBadge.qml
+TeTabBar 1.0 chrome/TeTabBar.qml
+TeToolbar 1.0 chrome/TeToolbar.qml
+TePathPill 1.0 chrome/TePathPill.qml
+TeMoreMenu 1.0 chrome/TeMoreMenu.qml
+TeFindBar 1.0 chrome/TeFindBar.qml
+TeBanner 1.0 chrome/TeBanner.qml
+TeStatusPill 1.0 chrome/TeStatusPill.qml
+TeEditorHost 1.0 editor/TeEditorHost.qml
+TeSourceEditor 1.0 editor/TeSourceEditor.qml
+TePreview 1.0 editor/TePreview.qml
+TeGoTo 1.0 overlays/TeGoTo.qml
+TeSheetHost 1.0 sheets/TeSheetHost.qml
+TeSaveAsSheet 1.0 sheets/TeSaveAsSheet.qml
+TeUnsavedSheet 1.0 sheets/TeUnsavedSheet.qml
+TeEmptyState 1.0 pages/TeEmptyState.qml
+TeSettingsPage 1.0 pages/TeSettingsPage.qml

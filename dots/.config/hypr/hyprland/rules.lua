@@ -16,10 +16,10 @@ hl.window_rule({match = {class = "^()$", title = "^()$" },                   no_
 hl.window_rule({match = {title = "^(Open File)(.*)$" },                      center = true})
 -- The notes app is a real toplevel, not a layer surface: it belongs to a workspace
 -- and a click elsewhere must not dismiss it. Floated and centred so it opens as a
--- document window rather than taking over the tile layout.
+-- document window rather than taking over the tile layout. No size rule: the window
+-- sizes itself to the screen (NotesAppWindow), and a fixed one overflowed small screens.
 hl.window_rule({match = {title = "^(ii Notes)$" },                           float = true})
 hl.window_rule({match = {title = "^(ii Notes)$" },                           center = true})
-hl.window_rule({match = {title = "^(ii Notes)$" },                           size = "1500 940"})
 -- The clock app, like the notes app: a real toplevel that floats, centred. Usage, Modes
 -- and EasyEffects are built from the clock's parts and open at its size, so the
 -- whole-app windows read as one family.
@@ -33,11 +33,21 @@ hl.window_rule({match = {title = "^(ii Modes)$" },                           flo
 hl.window_rule({match = {title = "^(ii Modes)$" },                           center = true})
 hl.window_rule({match = {title = "^(ii System Health)$" },                   float = true})
 hl.window_rule({match = {title = "^(ii System Health)$" },                   center = true})
+hl.window_rule({match = {title = "^(ii Vitals)$" },                          float = true})
+hl.window_rule({match = {title = "^(ii Vitals)$" },                          center = true})
 -- The throwaway mirror the shell opens only so a phone's lockscreen can be
 -- dismissed from here. It lives for a few seconds, so it must not be tiled
 -- into the current layout.
 hl.window_rule({match = {title = "^(ii-phone-unlock)$" },                    float = true})
 hl.window_rule({match = {title = "^(ii-phone-unlock)$" },                    center = true})
+-- The phone's own windows (the mirror and app windows) open floating and centred, wherever
+-- they were asked for from: the controls overlay sizes them to the phone afterwards, but
+-- left to it the window first lands in the tiling layout, and from some entry points stays there.
+-- (Flex display, which is meant to tile, is put back by the controls overlay.)
+hl.window_rule({match = {title = "^(ii-phone-mirror-)(.*)$" },              float = true})
+hl.window_rule({match = {title = "^(ii-phone-mirror-)(.*)$" },              center = true})
+hl.window_rule({match = {title = "^(ii-phone-app-)(.*)$" },                 float = true})
+hl.window_rule({match = {title = "^(ii-phone-app-)(.*)$" },                 center = true})
 -- The scrcpy window the Phone sidebar embeds. It is a real window kept exactly
 -- under a cut-out in the panel's input region, which is what makes touches and
 -- the keyboard reach the phone natively; the panel paints the captured picture
@@ -199,7 +209,7 @@ hl.layer_rule({ match = { namespace = "quickshell:notes" }, blur = true})
 hl.layer_rule({ match = { namespace = "quickshell:notes" }, ignore_alpha = 0.6})
 hl.layer_rule({ match = { namespace = "quickshell:notes" }, animation = "slide bottom"})
 hl.layer_rule({ match = { namespace = "quickshell:dock" }, animation = "slide bottom"})
-hl.layer_rule({ match = { namespace = "quickshell:screenCorners" }, animation = "popin 120%", order = 10})
+hl.layer_rule({ match = { namespace = "quickshell:screenCorners" }, animation = "fade", order = 10})
 hl.layer_rule({ match = { namespace = "quickshell:lockWindowPusher" }, no_anim = true})
 -- Lower order is drawn on top: keeps the popup over the dock, bar and corner surfaces during its slide.
 hl.layer_rule({ match = { namespace = "quickshell:notificationPopup" }, animation = "fade", order = -2})
@@ -219,6 +229,11 @@ hl.layer_rule({ match = { namespace = "quickshell:overviewWindowTransition" }, n
 hl.layer_rule({ match = { namespace = "quickshell:overviewWindowTransition" }, xray = false})
 hl.layer_rule({ match = { namespace = "quickshell:overviewWindowTransition" }, blur = false})
 hl.layer_rule({ match = { namespace = "quickshell:overviewWindowTransition" }, ignore_alpha = 0.0})
+-- editMode: a screen-sized chrome whose only opaque pixels are its toolbar and panel.
+-- Under the blanket `quickshell.*` rule its shadows and translucent edges were blurred,
+-- and re-blurred on every frame the toolbar or the panel moved. Blur the opaque body only.
+hl.layer_rule({ match = { namespace = "quickshell:editMode" }, no_anim = true})
+hl.layer_rule({ match = { namespace = "quickshell:editMode" }, ignore_alpha = 1})
 
 hl.layer_rule({ match = { namespace = "quickshell:osk" }, animation = "slide bottom"})
 hl.layer_rule({ match = { namespace = "quickshell:polkit" }, no_anim = true})
@@ -254,6 +269,8 @@ hl.layer_rule({ match = { namespace = "ii-alt-tab-catcher" }, order = 1})
 -- parallax can follow the same curve; a compositor slide on top would move them twice.
 hl.layer_rule({ match = { namespace = "quickshell:sidebarRight" }, no_anim = true, order = 5})
 hl.layer_rule({ match = { namespace = "quickshell:sidebarLeft" }, no_anim = true, order = 5})
+-- The control center drops itself from the bar (and stays mapped, empty, while closed).
+hl.layer_rule({ match = { namespace = "quickshell:controlCenter" }, no_anim = true})
 -- Tablet shade. Compositor blur is deliberately off: a layer rule can only switch blur on or
 -- off, and its strength is the layer's own fade alpha, which the client cannot drive per frame.
 -- The shade blurs a frozen screencopy of the desktop itself so the strength can follow the drag.

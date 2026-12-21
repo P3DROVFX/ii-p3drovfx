@@ -24,7 +24,8 @@ Singleton {
     property int missingFileRetryInterval: 1500
     // Same write guard as Config.qml — prevents hot-reload race condition.
     // Increased from 3000 to 5000 to match Config.qml.
-    property int writeGuardDelay: 5000
+    readonly property bool _isSettingsApp: Quickshell.env("II_SETTINGS_APP") === "1"
+    property int writeGuardDelay: _isSettingsApp ? 150 : 5000
 
     property bool applyingPersistentState: false
 
@@ -165,6 +166,15 @@ Singleton {
         }
     }
 
+    function flushPendingWrites(): void {
+        if (!fileWriteTimer.running)
+            return;
+        fileWriteTimer.stop();
+        if (root.blockWrites || !root.ready)
+            return;
+        persistentStatesFileView.writeAdapter();
+    }
+
     Timer {
         id: fileWriteTimer
         interval: 100
@@ -247,6 +257,7 @@ Singleton {
             property JsonObject search: JsonObject {
                 property list<var> aliases: []
                 property list<string> recentEmojis: []
+                property list<string> recentSymbols: []
                 property list<string> recentQueries: []
                 property list<string> pinnedEntries: []
                 property list<var> panelUsage: []
@@ -405,6 +416,10 @@ Singleton {
                 /// The recommended pacman hook offer was answered.
                 property bool qtHookAsked: false
             }
+            property JsonObject vitalsApp: JsonObject {
+                property string page: "today"
+                property bool railExpanded: true
+            }
             property JsonObject notes: JsonObject {
                 property real width: 1500
                 property real height: 940
@@ -464,6 +479,11 @@ Singleton {
                 // `occurrence-ms|uid|offset` and daily-summary keys. Pruned by
                 // CalendarNotifier so notifications do not repeat after reload.
                 property list<string> timetableNotified: []
+                // `uid|startMs` of events whose dashboard focus already started,
+                // and `habitId|yyyy-MM-dd` of habit reminders already created.
+                // Pruned by StudyAutomations.
+                property list<string> studyFocusFired: []
+                property list<string> studyHabitReminders: []
                 // Pending calendar reminder snoozes. Each DTO is reconstructed
                 // by CalendarNotifier; no CalendarService object crosses disk.
                 property list<var> timetableSnoozes: []
@@ -537,6 +557,7 @@ Singleton {
                             property string cachedNotificationsJson: ""
                             property JsonObject scrcpy: JsonObject {
                                 property list<string> recentPackages: []
+                                property string hevcEncodersJson: "{}"
                             }
                             // Mirror / Webcam / Microphone group at the bottom of the tab
                             property JsonObject peripherals: JsonObject {
@@ -599,6 +620,7 @@ Singleton {
             // to put back when it ends. Definitions are in Config.
             property JsonObject modes: JsonObject {
                 property string activeId: ""
+                property list<string> calendarModeIds: []
                 property string activeSource: "" // manual | schedule | app | game | …
                 property real activeSince: 0 // Epoch ms; must be real
                 property real activeEndsAt: 0 // Epoch ms, 0 = open-ended
@@ -760,6 +782,7 @@ Singleton {
             }
 
             property JsonObject timer: JsonObject {
+                property var spaceSession: null
                 property JsonObject pomodoro: JsonObject {
                     property bool running: false
                     property int start: 0
@@ -768,10 +791,16 @@ Singleton {
                     // Focus sessions finished today (the dock tile marks them).
                     property string todayDate: ""
                     property int todayCount: 0
+                    // A focus session started by the calendar dashboard or its
+                    // automations: {label, focus, break, cycles, done, link,
+                    // startedAt}; overrides the configured durations until
+                    // its cycles are done or the pomodoro is reset.
+                    property var session: null
                 }
                 property JsonObject stopwatch: JsonObject {
                     property bool running: false
-                    property int start: 0
+                    property real start: 0
+                    property real elapsed: 0
                     property list<var> laps: []
                 }
                 property list<var> countdowns: []
@@ -829,6 +858,7 @@ Singleton {
             property JsonObject wallpaper: JsonObject {
                 property list<string> favourites: []
                 property list<string> favouriteDirectories: []
+                property var dimensions: ({})
             }
         }
     }

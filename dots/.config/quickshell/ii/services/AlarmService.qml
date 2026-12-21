@@ -760,6 +760,15 @@ Singleton {
         function wake(): string {
             return root.wakeScheduledFor ? Qt.formatDateTime(root.wakeScheduledFor, "yyyy-MM-dd HH:mm:ss") : "";
         }
+        function callJson(payload: string): void {
+            let parsed = null;
+            try { parsed = JSON.parse(String(payload ?? "")); } catch (e) { return; }
+            const method = String(parsed?.m ?? "");
+            const args = Array.isArray(parsed?.a) ? parsed.a : [];
+            const fn = root[method];
+            if (typeof fn === "function")
+                fn.apply(root, args);
+        }
     }
 
     Component.onCompleted: {

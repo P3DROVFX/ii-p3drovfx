@@ -5,6 +5,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Networking as QNet
 import qs.modules.common
+import qs.services
 
 /**
  * Live NetworkManager state, straight from Quickshell's native D-Bus backend.
@@ -56,10 +57,10 @@ Singleton {
      * enumerated no adapter for it but NetworkManager has one. See
      * NetworkFallback for what puts a machine in that state.
      */
-    readonly property bool wifiFromNmcli: root.wifiDevices.length === 0 && NetworkFallback.hasWifiDevice
+    readonly property bool wifiFromNmcli: root.clientWifiDevices.length === 0 && NetworkFallback.hasWifiDevice
     readonly property bool wiredFromNmcli: root.wiredDevices.length === 0 && NetworkFallback.hasWiredDevice
 
-    readonly property bool hasWifiDevice: root.wifiDevices.length > 0 || NetworkFallback.hasWifiDevice
+    readonly property bool hasWifiDevice: root.clientWifiDevices.length > 0 || NetworkFallback.hasWifiDevice
     // Deliberately not merged: this gates the settings tab that lists ports one
     // by one, and those rows are backend device objects with switches bound
     // straight to them. A tab of controls with nothing to control is worse than
@@ -67,7 +68,11 @@ Singleton {
     // — which is what the bar and the connection indicator read — and not here.
     readonly property bool hasWiredDevice: root.wiredDevices.length > 0
 
-    readonly property var wifiDevice: root.wifiDevices.find(d => d.connected) ?? (root.wifiDevices[0] ?? null)
+    readonly property var clientWifiDevices: root.wifiDevices.filter(d => d.name !== NetworkCommands.hotspotInterface)
+    readonly property var connectedAccessPoint: root.wifiDevices.find(d => d.connected
+        && d.mode === QNet.WifiDeviceMode.AccessPoint) ?? null
+    readonly property var wifiDevice: root.clientWifiDevices.find(d => d.connected && d.mode !== QNet.WifiDeviceMode.AccessPoint)
+        ?? root.clientWifiDevices.find(d => d.connected) ?? (root.clientWifiDevices[0] ?? null)
     readonly property var wiredDevice: root.wiredDevices.find(d => d.connected) ?? (root.wiredDevices[0] ?? null)
     readonly property string wifiInterface: root.wifiFromNmcli ? NetworkFallback.wifiInterface : (root.wifiDevice?.name ?? "")
     readonly property string wiredInterface: root.wiredFromNmcli ? NetworkFallback.wiredInterface : (root.wiredDevice?.name ?? "")

@@ -295,15 +295,22 @@ Item {
     }
 
     /// One live vector stroke.
+    ///
+    /// Semi-transparent strokes (the highlighter) are painted opaque into an offscreen
+    /// layer and composited once at `strokeAlpha`: passing alpha directly to ShapePath's
+    /// strokeColor causes CurveRenderer's overlapping join/curve triangles to alpha-blend
+    /// over themselves, leaving bright radial strips while drawing until committed.
     component LiveShape: Shape {
         id: liveShape
         property bool filled: false
         property color ink: "transparent"
+        property real strokeAlpha: 1
         property real lineWidth: 1
 
         function show(stroke, svg, alpha) {
             liveShape.filled = svg.filled;
-            liveShape.ink = Qt.alpha(stroke.color, alpha);
+            liveShape.strokeAlpha = alpha;
+            liveShape.ink = Qt.alpha(stroke.color, 1);
             liveShape.lineWidth = StrokeGeometry.drawnWidth(stroke);
             livePath.path = svg.d;
             liveShape.visible = true;
@@ -311,11 +318,14 @@ Item {
 
         function hide() {
             liveShape.visible = false;
+            liveShape.strokeAlpha = 1;
             livePath.path = "";
         }
 
         anchors.fill: parent
         visible: false
+        opacity: liveShape.strokeAlpha
+        layer.enabled: liveShape.visible && liveShape.strokeAlpha < 0.999
         preferredRendererType: Shape.CurveRenderer
 
         ShapePath {

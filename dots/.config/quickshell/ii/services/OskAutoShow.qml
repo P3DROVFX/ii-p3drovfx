@@ -137,6 +137,34 @@ Singleton {
         root.helperBuild.build();
     }
 
+    // ── Downloading it instead ──────────────────────────────────────────────
+    /// The CI publishes the build of exactly these sources, and this helper was not
+    /// compiled here — so installing it means downloading it, with no toolchain.
+    readonly property bool downloadable: root.helperBuild.prebuilt && !root.helperBuild.builtHere
+    readonly property bool fetching: root.helperBuild.fetching
+    readonly property string fetchResult: root.helperBuild.fetchResult
+    readonly property string fetchOutput: root.helperBuild.fetchOutput
+
+    /// The download, or a compile when there is none (or it fails and cargo is here).
+    function installHelper() {
+        root.helperBuild.install();
+    }
+
+    // A missing helper is downloaded as soon as something wants it: nobody should have to
+    // find a button for a feature that is already switched on, least of all on a device
+    // with no keyboard. Once per shell start; a failure stays in Settings with its
+    // buttons. A helper compiled here is left to the updater, which rebuilds it.
+    property bool _autoInstalled: false
+    readonly property bool _helperNeedsInstall: root.wanted && root.downloadable
+        && root.helperBuild.state === "missing"
+    on_HelperNeedsInstallChanged: {
+        if (!root._helperNeedsInstall || root._autoInstalled)
+            return;
+        root._autoInstalled = true;
+        console.info("[OskAutoShow] the helper is missing: downloading it");
+        root.installHelper();
+    }
+
     // Keyboard bounds in 0..1 screen coordinates, published by OnScreenKeyboard.qml.
     // Normalized so it can be compared against helper coordinates without knowing
     // which output the touchscreen is mapped to.

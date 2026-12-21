@@ -42,29 +42,29 @@ Scope {
 
                 property HyprlandMonitor hyprMonitor: Hyprland.monitorFor(barLoader.modelData)
 
-                PanelWindow {
+                ExclusiveZoneReserver {
                     id: barSpaceReserver
                     screen: barLoader.modelData
-                    anchors {
-                        left: !Config.options.bar.bottom
-                        right: Config.options.bar.bottom
-                        top: true
-                        bottom: true
-                    }
-                    exclusionMode: ExclusionMode.Normal
+                    namespace: "quickshell:verticalBarSpaceReserver"
+                    anchorLeft: !Config.options.bar.bottom
+                    anchorRight: Config.options.bar.bottom
+                    anchorTop: true
+                    anchorBottom: true
+                    fallbackImplicitWidth: Appearance.sizes.verticalBarWindowWidth + Appearance.rounding.screenRounding
 
                     property real targetZone: Appearance.sizes.baseVerticalBarWidth + (BarInteraction.cornerStyle === 1 ? Appearance.sizes.hyprlandGapsOut : 0)
                     property real minZone: Config.options.appearance.fakeScreenRounding === 3 ? Config.options.appearance.wrappedFrameThickness : 0
 
-                    exclusiveZone: (Config.options.bar.autoHide.enable && !Config.options.bar.autoHide.pushWindows) ? minZone : Math.max(minZone, targetZone - (barRoot ? barRoot.hiddenAmount : 0))
-
-                    implicitWidth: Appearance.sizes.verticalBarWindowWidth + Appearance.rounding.screenRounding
-                    color: "transparent"
-                    mask: Region {}
+                    exclusiveZone: Math.round((Config.options.bar.autoHide.enable && !Config.options.bar.autoHide.pushWindows)
+                        ? minZone
+                        : Math.max(minZone, targetZone - (barRoot ? barRoot.hiddenAmount : 0)))
                 }
 
                 PanelWindow { // Bar window
                     id: barRoot
+                    // Per screen: Edit Mode's lock preview moves only the edited screen's bar.
+                    readonly property real lockTransitionProgress: GlobalStates.lockBarProgressFor(barLoader.modelData ? barLoader.modelData.name : "")
+                    readonly property bool lockTransitionActive: lockTransitionProgress > 0.01
                     screen: barLoader.modelData
                     // Fullscreen windows naturally cover the bar via the Wayland compositor
                     // (Hyprland places fullscreen windows above WlrLayer.Top). No QML
@@ -105,6 +105,16 @@ Scope {
                         onReserveChanged: publish()
                         Component.onCompleted: publish()
                         Component.onDestruction: GlobalStates.setBarIsland(islandPublisher.screenName, "", 0, 0)
+                    }
+
+                    QtObject {
+                        id: visibleWidthPublisher
+                        readonly property string screenName: barLoader.modelData ? barLoader.modelData.name : ""
+                        readonly property real visibleWidth: Math.max(0, Appearance.sizes.verticalBarWindowWidth
+                            + (Config.options.bar.bottom ? barContent.anchors.rightMargin : barContent.anchors.leftMargin))
+                        onVisibleWidthChanged: GlobalStates.setVerticalBarVisibleWidth(visibleWidthPublisher.screenName, visibleWidthPublisher.visibleWidth)
+                        Component.onCompleted: GlobalStates.setVerticalBarVisibleWidth(visibleWidthPublisher.screenName, visibleWidthPublisher.visibleWidth)
+                        Component.onDestruction: GlobalStates.setVerticalBarVisibleWidth(visibleWidthPublisher.screenName, 0)
                     }
 
                     property int monitorIndex: barLoader.monitorIndex
@@ -164,6 +174,7 @@ Scope {
                     // ── Hover delay trigger ───────────────────────────────────────
                     property bool hoverTriggered: false
                     readonly property int hoverDelay: Config.options.bar.autoHide.hoverDelay ?? 0
+                    readonly property bool sidebarKeepsBarVisible: GlobalStates.sidebarKeepsBarVisibleFor(barRoot.screen?.name ?? "", BarPlacement.bottom ? "right" : "left")
 
                     Timer {
                         id: hoverOpenTimer
@@ -176,7 +187,7 @@ Scope {
                         target: hoverRegion
                         function onContainsMouseChanged() {
                             if (hoverRegion.containsMouse) {
-                                if (barRoot.hoverDelay <= 0 || barRoot.hiddenAmount < 1 || barRoot.superShow || GlobalStates.sidebarLeftOpen || GlobalStates.sidebarRightOpen) {
+                                if (barRoot.hoverDelay <= 0 || barRoot.hiddenAmount < 1 || barRoot.superShow || barRoot.sidebarKeepsBarVisible) {
                                     barRoot.hoverTriggered = true;
                                 } else {
                                     hoverOpenTimer.restart();
@@ -189,7 +200,7 @@ Scope {
                     }
 
                     property bool superShow: false
-                    property bool mustShow: hoverTriggered || superShow || GlobalStates.sidebarLeftOpen || GlobalStates.sidebarRightOpen || GlobalStates.editMode || GlobalStates.anyBarPopupOpen
+                    property bool mustShow: hoverTriggered || superShow || sidebarKeepsBarVisible || GlobalStates.editMode || GlobalStates.anyBarPopupOpen
                     property real hiddenAmount: (Config.options.bar.autoHide.enable && !mustShow) ? Appearance.sizes.verticalBarWindowWidth : 0
                     Behavior on hiddenAmount {
                         animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(barRoot)
@@ -198,10 +209,12 @@ Scope {
                     exclusionMode: ExclusionMode.Ignore
                     exclusiveZone: 0
                     WlrLayershell.namespace: "quickshell:verticalBar"
+
+                    BarStartupFrame {}
                     // WlrLayershell.layer: WlrLayer.Overlay // TODO: enable this when bar can reliably hide when fullscreen without crashing
 
                     mask: Region {
-                        item: bar.lockTransitionActive ? null : hoverMaskRegion
+                        item: barRoot.lockTransitionActive ? null : hoverMaskRegion
                     }
                     color: "transparent"
 
@@ -228,7 +241,7 @@ Scope {
                         active: Config.options.appearance.fakeScreenRounding == 3
                         anchors.fill: parent
                         visible: barRoot.shellSeated
-                        opacity: bar.lockUsesFade ? 1.0 - bar.lockTransitionProgress : 1.0
+                        opacity: bar.lockUsesFade ? 1.0 - barRoot.lockTransitionProgress : 1.0
                         sourceComponent: Component {
                             Item {
                                 anchors.fill: parent
@@ -247,9 +260,9 @@ Scope {
                         hoverEnabled: true
                         anchors.fill: parent
                         visible: barRoot.shellSeated
-                        opacity: bar.lockUsesFade ? 1.0 - bar.lockTransitionProgress : 1.0
+                        opacity: bar.lockUsesFade ? 1.0 - barRoot.lockTransitionProgress : 1.0
                         transform: Translate {
-                            x: (bar.lockUsesFade ? 0 : bar.lockSlideOffsetX * bar.lockTransitionProgress) + barRoot.shellSlideX
+                            x: (bar.lockUsesFade ? 0 : bar.lockSlideOffsetX * barRoot.lockTransitionProgress) + barRoot.shellSlideX
                         }
 
                         Item {
@@ -275,13 +288,12 @@ Scope {
                                 leftMargin: -barRoot.hiddenAmount
                                 rightMargin: 0
                             }
-                            Behavior on anchors.leftMargin {
-                                animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
-                            }
-                            Behavior on anchors.rightMargin {
-                                animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
-                            }
-
+                            // No Behavior on the autohide margins: hiddenAmount is already
+                            // animated (elementMoveFast) and WrappedFrameVisuals reads that
+                            // same animated value for the ring/bar plate. A second Behavior
+                            // here chases the moving target every frame, so the bar opened/
+                            // closed before the widgets caught up. Sharing hiddenAmount
+                            // keeps the frame and the widgets on one clock.
                             states: State {
                                 name: "right"
                                 when: Config.options.bar.bottom

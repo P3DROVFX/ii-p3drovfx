@@ -81,7 +81,10 @@ QtObject {
         notification: "app: app name; text: body substring; routines with kind 'once' only",
         alarm: "routines with kind 'once' only",
         pomodoroLap: "lap: 'focusEnd' | 'breakEnd' | 'any'; routines with kind 'once' only",
-        shortcut: "name: the shortcut name to bind; routines with kind 'once' only"
+        shortcut: "name: the shortcut name to bind; routines with kind 'once' only",
+        vitalsSleep: "metric: 'duration' | 'score'; below,above: minutes for duration, 0-100 for score (the night that ended today)",
+        vitalsEnergy: "below,above: 0-100 (today's energy score; false until the phone has it)",
+        vitalsStepGoal: "no parameters; true from the moment today's steps reach the phone's step goal until midnight"
     })
 
     /** Value shapes per action type; same honesty rule as `triggerDocs`. */
@@ -126,6 +129,11 @@ QtObject {
         closeApps: "['class', …] — graceful close, never a kill",
         workspaceProfile: "profile slug from the live choices in this catalogue's workspaceProfile line",
         openUrl: "https URL",
+        blockApps: "{ apps: ['class', …], allowOnly: bool, allow: ['class', …], strict: bool } — block screen over these apps while the mode is on",
+        blockSites: "{ sites: ['Instagram', 'X', '/regex/', …], allow: [...], strict: bool } — matched against browser window titles",
+        mediaGuard: "{ allowPlayers: ['Spotify', …], allowTitles: [...] } — pauses any other player while on",
+        ambientSound: "{ id: catalog id (delta-tremolo, alpha-binaural, gamma-40hz, rain, ocean, forest, fireplace, brown-noise, white-noise, cafe, lofi, jazz-lofi, synthwave) or 'custom', url, title, player: 'browser'|'audio' }",
+        browserExtension: "{ id: 'leechblock'|'unhook'|'news-feed-eradicator'|'custom', name, firefoxId, chromeId, firefoxUrl, chromeUrl, page } — notification offering to open/install it",
         wifi: "bool",
         bluetooth: "bool",
         vpn: "bool",

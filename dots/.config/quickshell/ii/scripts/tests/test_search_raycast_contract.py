@@ -374,9 +374,10 @@ class SearchRaycastContractTests(unittest.TestCase):
 
         # Captions recede, long distinguishing suffixes survive, and fuzzy
         # highlighting creates at most one rich-text emphasis run.
-        self.assertIn("color: Appearance.colors.colOutline", widget)
-        self.assertIn("readonly property real topGap", widget)
-        self.assertIn("Appearance.sizes.elevationMargin * (root.expressiveResults ? 0.8 : 0.4)", widget)
+        caption = source("modules/ii/overview/resultRows/SectionCaption.qml")
+        self.assertIn("color: Appearance.colors.colOutline", caption)
+        self.assertIn("readonly property real topGap", caption)
+        self.assertIn("Appearance.sizes.elevationMargin * (host.expressiveResults ? 0.8 : 0.4)", caption)
         self.assertIn("spacing: 2", widget)
         self.assertIn("Text.ElideMiddle", item)
         highlight = item.split("function highlightContent(content, query)", 1)[1].split("property string displayContent", 1)[0]
@@ -753,7 +754,7 @@ class SearchRaycastContractTests(unittest.TestCase):
         self.assertNotIn("alwaysRunToEnd: true\n                            duration: Appearance.animation.scroll", widget)
         # 3.9 / 3.10 — shaders that ran on the frames that could least afford them.
         self.assertNotIn("MultiEffect", widget)
-        self.assertIn("&& (root.activePanelUsesHost || root.isAiMode)", widget)
+        self.assertNotIn("OpacityMask", widget)
 
     def test_close_animation_does_not_collapse_the_widget_mid_exit(self):
         widget = source("modules/ii/overview/SearchWidget.qml")
@@ -800,7 +801,7 @@ class SearchRaycastContractTests(unittest.TestCase):
         self.assertIn("const heroActive = (root.bestMatchActive || root.expressiveResults) && query.length > 0", widget)
         # And the captions the prominent row replaces go away with it.
         self.assertIn("!(heroActive && root.bestMatchUniformList)", widget)
-        self.assertIn('if (resultDelegate.modelData.isHero === true)', widget)
+        self.assertIn('if (row.isHero === true)', widget)
 
         # Actions that used to exist only behind Ctrl+K are on the row, and
         # reachable without the mouse.

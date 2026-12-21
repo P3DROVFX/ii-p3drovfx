@@ -145,122 +145,124 @@ ColumnLayout {
             color: Appearance.colors.colSubtext
         }
 
-        StyledFlickable {
-            id: flick
+        ListView {
+            id: list
             anchors.fill: parent
             topMargin: well.inset
             bottomMargin: well.inset
-            contentHeight: list.implicitHeight
+            leftMargin: well.inset
+            rightMargin: well.inset
+            spacing: 6
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            cacheBuffer: 420
+            model: root.orderedPresets
 
-            ColumnLayout {
-                id: list
-                x: well.inset
-                width: flick.width - well.inset * 2
-                spacing: 6
+            delegate: Rectangle {
+                id: presetCard
+                required property var modelData
+                readonly property string presetName: String(modelData.name ?? "")
+                readonly property string wallpaper: String(modelData.wallpaper ?? "")
+                readonly property string thumbnail: String(modelData.thumbnail ?? "")
+                readonly property bool active: root.activePreset === presetCard.presetName
+                readonly property bool busy: PresetStore.busyFor(presetCard.presetName)
+                readonly property bool hovered: cardMouse.containsMouse && !presetCard.active
 
-                Repeater {
-                    model: root.orderedPresets
+                width: list.width - well.inset * 2
+                height: 140
+                radius: Math.max(Appearance.rounding.verysmall, well.radius - well.inset)
+                color: "transparent"
+                border.width: presetCard.active ? 2 : 0
+                border.color: Appearance.colors.colPrimary
+                opacity: presetCard.busy ? 0.5 : 1
+                scale: cardMouse.pressed && !presetCard.active ? 0.98 : 1
 
-                    delegate: Rectangle {
-                        id: presetCard
-                        required property var modelData
-                        readonly property string presetName: String(modelData.name ?? "")
-                        readonly property string wallpaper: String(modelData.wallpaper ?? "")
-                        readonly property bool active: root.activePreset === presetCard.presetName
-                        readonly property bool busy: PresetStore.busyFor(presetCard.presetName)
-                        readonly property bool hovered: cardMouse.containsMouse && !presetCard.active
+                Behavior on scale {
+                    enabled: !Appearance.reducedMotion
+                    animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(presetCard)
+                }
 
-                        Layout.fillWidth: true
-                        implicitHeight: 140
-                        radius: Math.max(Appearance.rounding.verysmall, well.radius - well.inset)
-                        color: "transparent"
-                        border.width: presetCard.active ? 2 : 0
-                        border.color: Appearance.colors.colPrimary
-                        opacity: presetCard.busy ? 0.5 : 1
-                        scale: cardMouse.pressed && !presetCard.active ? 0.98 : 1
+                ClippingRectangle {
+                    id: imageClip
+                    anchors.fill: parent
+                    anchors.margins: presetCard.active ? 4 : 0
+                    radius: presetCard.active ? Math.max(Appearance.rounding.verysmall, presetCard.radius - 4) : presetCard.radius
+                    color: Appearance.colors.colLayer3
 
+                    StyledImage {
+                        anchors.fill: parent
+                        cache: true
+                        sourceSize: Qt.size(440, 260)
+                        source: presetCard.thumbnail !== ""
+                            ? presetCard.thumbnail
+                            : (presetCard.wallpaper !== ""
+                                ? presetCard.wallpaper
+                                : `${Directories.assetsPath}/images/default_wallpaper.png`)
+                        fallbacks: presetCard.wallpaper !== ""
+                            ? [presetCard.wallpaper, `${Directories.assetsPath}/images/default_wallpaper.png`]
+                            : [`${Directories.assetsPath}/images/default_wallpaper.png`]
+                        fillMode: Image.PreserveAspectCrop
+                        // The hover: a small push into the picture.
+                        scale: presetCard.hovered ? 1.06 : 1
                         Behavior on scale {
                             enabled: !Appearance.reducedMotion
-                            animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(presetCard)
-                        }
-
-                        ClippingRectangle {
-                            id: imageClip
-                            anchors.fill: parent
-                            anchors.margins: presetCard.active ? 4 : 0
-                            radius: presetCard.active ? Math.max(Appearance.rounding.verysmall, presetCard.radius - 4) : presetCard.radius
-                            color: Appearance.colors.colLayer3
-
-                            StyledImage {
-                                anchors.fill: parent
-                                sourceSize: Qt.size(520, 300)
-                                source: presetCard.wallpaper !== ""
-                                    ? presetCard.wallpaper
-                                    : `${Directories.assetsPath}/images/default_wallpaper.png`
-                                fillMode: Image.PreserveAspectCrop
-                                // The hover: a small push into the picture.
-                                scale: presetCard.hovered ? 1.06 : 1
-                                Behavior on scale {
-                                    enabled: !Appearance.reducedMotion
-                                    animation: Appearance.animation.elementMove.numberAnimation.createObject(imageClip)
-                                }
-                            }
-
-                            // ...and a wash of the accent over it.
-                            Rectangle {
-                                anchors.fill: parent
-                                color: Appearance.colors.colPrimary
-                                opacity: presetCard.hovered ? 0.18 : 0
-                                Behavior on opacity {
-                                    enabled: !Appearance.reducedMotion
-                                    animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(imageClip)
-                                }
-                            }
-
-                            // The name, on a chip over the picture.
-                            Rectangle {
-                                anchors.left: parent.left
-                                anchors.bottom: parent.bottom
-                                anchors.margins: 8
-                                width: Math.min(nameRow.implicitWidth + 20, parent.width - 16)
-                                height: 30
-                                radius: height / 2
-                                color: presetCard.active ? Appearance.colors.colPrimary : Appearance.colors.colSurfaceContainerHigh
-
-                                RowLayout {
-                                    id: nameRow
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 10
-                                    anchors.rightMargin: 10
-                                    spacing: 4
-
-                                    MaterialSymbol {
-                                        visible: presetCard.active
-                                        text: "check"
-                                        iconSize: Appearance.font.pixelSize.normal
-                                        color: Appearance.colors.colOnPrimary
-                                    }
-                                    StyledText {
-                                        Layout.fillWidth: true
-                                        text: presetCard.presetName
-                                        font.pixelSize: Appearance.font.pixelSize.small
-                                        font.weight: Font.Medium
-                                        color: presetCard.active ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurface
-                                        elide: Text.ElideRight
-                                    }
-                                }
-                            }
-                        }
-
-                        MouseArea {
-                            id: cardMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            enabled: !presetCard.busy
-                            cursorShape: presetCard.active ? Qt.ArrowCursor : Qt.PointingHandCursor
-                            onClicked: root.apply(presetCard.presetName)
+                            animation: Appearance.animation.elementMove.numberAnimation.createObject(imageClip)
                         }
                     }
+
+                    // ...and a wash of the accent over it.
+                    Rectangle {
+                        anchors.fill: parent
+                        color: Appearance.colors.colPrimary
+                        opacity: presetCard.hovered ? 0.18 : 0
+                        Behavior on opacity {
+                            enabled: !Appearance.reducedMotion
+                            animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(imageClip)
+                        }
+                    }
+
+                    // The name, on a chip over the picture.
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.bottom: parent.bottom
+                        anchors.margins: 8
+                        width: Math.min(nameRow.implicitWidth + 20, parent.width - 16)
+                        height: 30
+                        radius: height / 2
+                        color: presetCard.active ? Appearance.colors.colPrimary : Appearance.colors.colSurfaceContainerHigh
+
+                        RowLayout {
+                            id: nameRow
+                            anchors.fill: parent
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 10
+                            spacing: 4
+
+                            MaterialSymbol {
+                                visible: presetCard.active
+                                text: "check"
+                                iconSize: Appearance.font.pixelSize.normal
+                                color: Appearance.colors.colOnPrimary
+                            }
+                            StyledText {
+                                Layout.fillWidth: true
+                                text: presetCard.presetName
+                                font.pixelSize: Appearance.font.pixelSize.small
+                                font.weight: Font.Medium
+                                color: presetCard.active ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurface
+                                elide: Text.ElideRight
+                            }
+                        }
+                    }
+                }
+
+                MouseArea {
+                    id: cardMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    enabled: !presetCard.busy
+                    cursorShape: presetCard.active ? Qt.ArrowCursor : Qt.PointingHandCursor
+                    onClicked: root.apply(presetCard.presetName)
                 }
             }
         }

@@ -1,0 +1,116 @@
+diff --git a/src/core/memorytrim.cpp b/src/core/memorytrim.cpp
+index c832a90..7520042 100644
+--- a/src/core/memorytrim.cpp
++++ b/src/core/memorytrim.cpp
+@@ -6,6 +6,7 @@
+ #include <cstring>
+ 
+ #include <dlfcn.h>
++#include <sys/mman.h>
+ #ifdef __GLIBC__
+ #include <malloc.h>
+ #endif
+@@ -164,6 +165,48 @@ void ensureInputWatcher() {
+ 	QCoreApplication::instance()->installEventFilter(gInput);
+ }
+ 
++
++// Clean file pages the shell maps but rarely reads again: the compiled QML units (.qmlc, one
++// per type ever loaded, and the kernel's fault-around makes each file almost wholly resident)
++// and the font files FreeType reads glyph outlines from. Both are read-only file mappings, so
++// MADV_DONTNEED only drops them from this process's page tables: the data stays in the page
++// cache and comes back with a minor fault when a type is instantiated again or a new glyph is
++// rasterised. Nothing is lost and system memory does not change; RSS/PSS stop counting pages
++// the shell is not using. MADV_RANDOM then keeps read-ahead from refilling whole files.
++// QS_NO_FILE_PAGE_RELEASE=1 turns it off.
++qint64 releaseFilePages() {
++	static const bool disabled = qEnvironmentVariableIntValue("QS_NO_FILE_PAGE_RELEASE") == 1;
++	if (disabled) return 0;
++	QFile maps(QStringLiteral("/proc/self/maps"));
++	if (!maps.open(QIODevice::ReadOnly)) return 0;
++	qint64 released = 0;
++	const auto data = maps.readAll();
++	for (const auto& line: data.split('\n')) {
++		// start-end perms offset dev inode path
++		const auto slash = line.indexOf('/');
++		if (slash < 0) continue;
++		const auto path = line.mid(slash);
++		const auto lower = path.toLower();
++		const bool wanted = lower.endsWith(".qmlc") || lower.endsWith(".ttf") || lower.endsWith(".otf")
++		                 || lower.endsWith(".ttc") || lower.endsWith(".otc");
++		if (!wanted) continue;
++		const auto space = line.indexOf(' ');
++		if (space < 0 || line.size() < space + 3) continue;
++		if (line.at(space + 2) == 'w') continue; // only read-only mappings: nothing private to lose
++		const auto dash = line.indexOf('-');
++		if (dash < 0 || dash > space) continue;
++		bool ok1 = false, ok2 = false;
++		const auto start = line.left(dash).toULongLong(&ok1, 16);
++		const auto end = line.mid(dash + 1, space - dash - 1).toULongLong(&ok2, 16);
++		if (!ok1 || !ok2 || end <= start) continue;
++		auto* addr = reinterpret_cast<void*>(start); // NOLINT
++		const auto len = static_cast<size_t>(end - start);
++		if (madvise(addr, len, MADV_DONTNEED) == 0) released += static_cast<qint64>(len);
++		madvise(addr, len, MADV_RANDOM);
++	}
++	return released;
++}
++
+ class Trimmer: public QObject {
+ public:
+ 	explicit Trimmer(int delayMs, bool trimComponents)
+@@ -173,6 +216,14 @@ public:
+ 		QObject::connect(&this->timer, &QTimer::timeout, this, &Trimmer::onTimeout);
+ 	}
+ 
++	// Arms the trim as a burst would, without counting as one.
++	void armOnce() {
++		if (this->timer.isActive()) return;
++		auto wait = static_cast<qint64>(this->delayMs);
++		if (this->lastTrim.isValid()) wait = qMax(wait, MIN_INTERVAL_MS - this->lastTrim.elapsed());
++		this->timer.start(static_cast<int>(wait));
++	}
++
+ 	// A destruction burst (queued from the hook): wait for the shell to go quiet again.
+ 	void onBurst() {
+ 		gPosted.store(false, std::memory_order_relaxed);
+@@ -234,6 +285,10 @@ private:
+ 		}
+ 		const auto releaseMs = t.elapsed();
+ 
++		t.restart();
++		const auto filePages = releaseFilePages();
++		const auto fileMs = t.elapsed();
++
+ 		++this->trims;
+ 
+ 		if (!debug) return;
+@@ -242,7 +297,8 @@ private:
+ 
+ 		qCDebug(logMemTrim).nospace() << "trim #" << this->trims << ": gc " << this->gcMs
+ 		                              << " ms, components " << componentsMs << " ms, release "
+-		                              << releaseMs << " ms, rss " << rssBefore
++		                              << releaseMs << " ms, file pages " << filePages / (1024 * 1024)
++		                              << " MiB mapped in " << fileMs << " ms, rss " << rssBefore
+ 		                              << " -> " << rssAfter << " MiB, jemalloc resident "
+ 		                              << jeBefore / (1024 * 1024) << " -> "
+ 		                              << jeAfter / (1024 * 1024) << " MiB";
+@@ -559,8 +615,12 @@ void install() {
+ 	const auto trimComponents = qEnvironmentVariableIntValue("QS_IDLE_TRIM_COMPONENTS") == 1;
+ 
+ 	// Intentionally leaked: the hook can still fire during static destruction.
+-	gTrimmer.store(new Trimmer(delayMs, trimComponents), std::memory_order_release);
++	auto* trimmer = new Trimmer(delayMs, trimComponents);
++	gTrimmer.store(trimmer, std::memory_order_release);
+ 	ensureInputWatcher();
++	// Boot maps every compiled unit and font the first panels use, but builds rather than
++	// destroys, so no burst arms a trim: give it one once startup has settled.
++	QTimer::singleShot(45000, trimmer, [trimmer]() { trimmer->armOnce(); });
+ 
+ 	gPrevHook.store(
+ 	    reinterpret_cast<QHooks::RemoveQObjectCallback>(qtHookData[QHooks::RemoveQObject]),
+@@ -585,3 +645,4 @@ void install() {
+ }
+ 
+ } // namespace qs::memtrim
++

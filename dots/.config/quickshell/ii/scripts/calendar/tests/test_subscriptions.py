@@ -165,7 +165,7 @@ class SubscriptionBridgeTests(unittest.TestCase):
         self.assertTrue((mirror / "event.ics").is_file())
 
     def test_the_service_reports_every_configured_url_not_only_the_enabled_ones(self) -> None:
-        service = (ROOT / "services" / "CalendarSubscriptions.qml").read_text(encoding="utf-8")
+        service = (ROOT / "services" / "calendarImports" / "CalendarSubscriptions.qml").read_text(encoding="utf-8")
         self.assertIn('"knownSubscriptions": root.subscriptionUrls()', service)
         self.assertIn('"subscriptions": root.effectiveSubscriptionUrls()', service)
 

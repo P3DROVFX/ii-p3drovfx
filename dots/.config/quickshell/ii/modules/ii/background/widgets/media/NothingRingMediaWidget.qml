@@ -18,7 +18,7 @@ AbstractBackgroundWidget {
     readonly property color accentColor: WidgetColorScheme.accentColor
     // Media State
     readonly property var player: MprisController.activePlayer
-    readonly property bool hasMedia: player !== null && (player.trackTitle || "").length > 0
+    readonly property bool hasMedia: MprisController.hasRecognizedTrack(player)
     readonly property bool isPlaying: MprisController.isPlaying
     readonly property real position: player ? (player.position ?? 0) : 0
     readonly property real length: MprisController.trackLengthOf(player)

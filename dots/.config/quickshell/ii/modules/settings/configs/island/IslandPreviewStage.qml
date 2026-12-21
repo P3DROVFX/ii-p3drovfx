@@ -13,9 +13,6 @@ import qs.modules.ii.bar.shared
 import qs.modules.ii.dynamicIsland.core
 import qs.modules.ii.dynamicIsland.bubble
 import qs.modules.ii.dynamicIsland.styles.notch
-import qs.modules.ii.dynamicIsland.widgets
-import qs.modules.ii.overview
-import qs.modules.ii.wallpaperSelector
 import qs.modules.settings.configs.colors
 import "IslandCatalog.js" as Catalog
 import "../../../../services/windowSwitcher/WindowSwitcherLogic.js" as SwitcherLogic
@@ -324,7 +321,7 @@ Item {
      * froze the page for the first frames of a hover. Asynchronous loading is only safe
      * because nothing is ever swapped or torn down mid-build: the source never changes,
      * and a slot stays active until its build finishes (a cancelled incubation crashed
-     * the shell in QQmlConnections, see AGENTS.md). Kept for 30 s after the pointer
+     * the shell in QQmlConnections, see AGENTS.md). Kept for 3 s after the pointer
      * leaves, so going back to a tile shows it at once; hidden meanwhile, so nothing
      * of it is drawn.
      */
@@ -353,7 +350,7 @@ Item {
         }
         Timer {
             id: retainTimer
-            interval: 30000
+            interval: 3000
             onTriggered: slot.retained = false
         }
         // Laid out only while on show: a hidden one keeps its last box.
@@ -368,77 +365,6 @@ Item {
             property: "height"
             value: root.hostHeight
             when: slot.wanted
-        }
-    }
-
-    Component {
-        id: sessionHost
-        IslandSessionMenu {
-            active: true
-        }
-    }
-    Component {
-        id: askpassHost
-        IslandAskpassCard {
-            request: root.askpassRequest
-            style: root.hostProps?.style ?? "card"
-            shown: true
-            focused: false
-        }
-    }
-    Component {
-        id: switcherHost
-        IslandWindowSwitcher {
-            // Live window captures only while on show, not while kept.
-            shown: switcherSlot.wanted
-            previewEntries: root.switcherEntries
-            coverWidth: root.switcherCoverWidth
-            coverHeight: root.switcherCoverHeight
-            topPadding: 16
-            titleGap: 10
-            titleHeight: 22
-            hintsHeight: 0
-        }
-    }
-    Component {
-        id: wallpaperHost
-        WallpaperSelectorContent {
-            compact: true
-            compactStyle: root.hostProps?.style ?? Config.options.bar.floatingNotch.wallpaperBrowserStyle
-            screenAspect: Screen.height > 0 ? Screen.width / Screen.height : 16 / 10
-            active: wallpaperSlot.wanted
-        }
-    }
-    Component {
-        id: overviewHost
-        Item {
-            id: overviewFace
-            readonly property real searchHeight: 54
-            readonly property real gap: 8
-            readonly property real contentTargetWidth: Math.max(Config.options.search.baseWidth ?? 440, grid.implicitWidth)
-            readonly property real contentTargetHeight: overviewFace.searchHeight + overviewFace.gap + grid.implicitHeight
-
-            SearchBar {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.leftMargin: 10
-                anchors.rightMargin: 10
-                y: 4
-                height: overviewFace.searchHeight - 8
-                searchingText: ""
-            }
-            OverviewWidget {
-                id: grid
-                anchors.horizontalCenter: parent.horizontalCenter
-                y: overviewFace.searchHeight + overviewFace.gap
-                hosted: true
-                panelWindow: root.QsWindow.window
-                monitorIndex: Math.max(0, Quickshell.screens.indexOf(root.QsWindow.window?.screen ?? null))
-                gridRows: 2
-                gridColumns: 3
-                fixedScale: 0.15
-                suppressEntrance: true
-            }
         }
     }
 
@@ -685,27 +611,48 @@ Item {
                             HostSlot {
                                 id: sessionSlot
                                 host: "session"
-                                sourceComponent: sessionHost
+                                source: active ? Quickshell.shellPath("modules/ii/dynamicIsland/widgets/IslandSessionMenu.qml") : ""
+                                Binding { target: sessionSlot.item; property: "active"; value: true; when: sessionSlot.item !== null }
                             }
                             HostSlot {
                                 id: askpassSlot
                                 host: "askpass"
-                                sourceComponent: askpassHost
+                                source: active ? Quickshell.shellPath("modules/ii/dynamicIsland/widgets/IslandAskpassCard.qml") : ""
+                                Binding { target: askpassSlot.item; property: "request"; value: root.askpassRequest; when: askpassSlot.item !== null }
+                                Binding { target: askpassSlot.item; property: "style"; value: root.hostProps?.style ?? "card"; when: askpassSlot.item !== null }
+                                Binding { target: askpassSlot.item; property: "shown"; value: true; when: askpassSlot.item !== null }
+                                Binding { target: askpassSlot.item; property: "focused"; value: false; when: askpassSlot.item !== null }
                             }
                             HostSlot {
                                 id: switcherSlot
                                 host: "switcher"
-                                sourceComponent: switcherHost
+                                source: active ? Quickshell.shellPath("modules/ii/dynamicIsland/widgets/IslandWindowSwitcher.qml") : ""
+                                // Live window captures only while on show, not while kept.
+                                Binding { target: switcherSlot.item; property: "shown"; value: switcherSlot.wanted; when: switcherSlot.item !== null }
+                                Binding { target: switcherSlot.item; property: "previewEntries"; value: root.switcherEntries; when: switcherSlot.item !== null }
+                                Binding { target: switcherSlot.item; property: "coverWidth"; value: root.switcherCoverWidth; when: switcherSlot.item !== null }
+                                Binding { target: switcherSlot.item; property: "coverHeight"; value: root.switcherCoverHeight; when: switcherSlot.item !== null }
+                                Binding { target: switcherSlot.item; property: "topPadding"; value: 16; when: switcherSlot.item !== null }
+                                Binding { target: switcherSlot.item; property: "titleGap"; value: 10; when: switcherSlot.item !== null }
+                                Binding { target: switcherSlot.item; property: "titleHeight"; value: 22; when: switcherSlot.item !== null }
+                                Binding { target: switcherSlot.item; property: "hintsHeight"; value: 0; when: switcherSlot.item !== null }
                             }
                             HostSlot {
                                 id: wallpaperSlot
                                 host: "wallpaper"
-                                sourceComponent: wallpaperHost
+                                source: active ? Qt.resolvedUrl("IslandWallpaperPreview.qml") : ""
+                                Binding { target: wallpaperSlot.item; property: "active"; value: wallpaperSlot.wanted; when: wallpaperSlot.item !== null }
+                                Binding {
+                                    target: wallpaperSlot.item
+                                    property: "compactStyle"
+                                    value: root.hostProps?.style ?? Config.options.bar.floatingNotch.wallpaperBrowserStyle
+                                    when: wallpaperSlot.item !== null
+                                }
                             }
                             HostSlot {
                                 id: overviewSlot
                                 host: "overview"
-                                sourceComponent: overviewHost
+                                source: active ? Qt.resolvedUrl("IslandOverviewPreview.qml") : ""
                             }
                         }
 

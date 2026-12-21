@@ -360,8 +360,22 @@ ColumnLayout {
             }
 
             ConfigSwitch {
+                buttonIcon: "web_asset_off"
+                text: Translation.tr("Disable bar")
+                checked: !Config.options.bar.enable
+                onCheckedChanged: {
+                    if (Config.ready && checked === Config.options.bar.enable)
+                        ShellModePolicy.setBarEnabled(!checked);
+                }
+                StyledToolTip {
+                    text: Translation.tr("Completely unload the bar to save RAM. Also disables Wrapped Frame and Dynamic Island in the bar.")
+                }
+            }
+
+            ConfigSwitch {
                 buttonIcon: "desktop_windows"
                 text: Translation.tr("Only show bar on single monitor")
+                enabled: Config.options.bar.enable
                 checked: Config.options.bar.onlyShowOnSingleMonitor
                 onCheckedChanged: {
                     Config.options.bar.onlyShowOnSingleMonitor = checked;
@@ -369,14 +383,14 @@ ColumnLayout {
                         Config.options.bar.singleMonitorName = Quickshell.screens[0].name;
                 }
                 StyledToolTip {
-                    text: Translation.tr("Display the bar on only one chosen monitor instead of all monitors")
+                    text: Translation.tr("Display the bar on only one chosen monitor instead of all monitors. Rendering the bar on multiple monitors duplicates all widgets and consumes significantly more RAM.")
                 }
             }
 
             ContentSubsection {
                 title: Translation.tr("Selected Monitor")
                 icon: "settings_input_hdmi"
-                visible: Config.options.bar.onlyShowOnSingleMonitor
+                visible: Config.options.bar.enable && Config.options.bar.onlyShowOnSingleMonitor
 
                 MonitorPicker {
                     currentValue: Config.options.bar.singleMonitorName

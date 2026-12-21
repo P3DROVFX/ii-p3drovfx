@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQml
 import QtQuick
 import Quickshell.Io
+import qs.modules.common
 import qs.services
 import "../"
 
@@ -10,6 +11,7 @@ NestableObject {
     property var monitors: []
     property var profiles: []
     readonly property int activeMonitorCount: monitors ? monitors.filter(m => m && !m.disabled).length : 0
+    readonly property string hyprmonDescScript: `${Directories.scriptPath}/hyprland/hyprmon_use_desc.py`
 
     Component.onCompleted: {
         Qt.callLater(() => {
@@ -66,9 +68,22 @@ NestableObject {
             return;
         }
 
+        // The phone as a monitor is not hyprmon's: its output lives only while the phone
+        // streams. Changes to it go to PhoneScreenService, which applies them live.
+        const phone = root.monitors.find(m => m && m.name === PhoneScreenService.headlessName);
+        if (phone)
+            PhoneScreenService.adjust(phone);
+
         const jsonStr = buildProfileJson("__quickshell_live__");
 
-        saveProc.command = ["bash", "-c", "mkdir -p ~/.config/hyprmon/profiles && cat << 'EOF' > ~/.config/hyprmon/profiles/__quickshell_live__.json\n" + jsonStr + "\nEOF\nhyprmon -profile __quickshell_live__ && mkdir -p ~/.config/hypr/hyprmon_backups && mv ~/.config/hypr/*.bak.* ~/.config/hypr/hyprmon_backups/ 2>/dev/null || true; ls -t ~/.config/hypr/hyprmon_backups/*.bak.* 2>/dev/null | tail -n +21 | xargs rm -f 2>/dev/null || true"];
+        saveProc.command = [
+            "bash",
+            "-c",
+            "mkdir -p ~/.config/hyprmon/profiles && printf '%s\\n' \"$1\" > ~/.config/hyprmon/profiles/__quickshell_live__.json && hyprmon -profile __quickshell_live__ && python3 \"$2\" && { mkdir -p ~/.config/hypr/hyprmon_backups && mv ~/.config/hypr/*.bak.* ~/.config/hypr/hyprmon_backups/ 2>/dev/null || true; ls -t ~/.config/hypr/hyprmon_backups/*.bak.* 2>/dev/null | tail -n +21 | xargs rm -f 2>/dev/null || true; }",
+            "--",
+            jsonStr,
+            root.hyprmonDescScript
+        ];
         saveProc.running = true;
     }
 
@@ -93,7 +108,14 @@ NestableObject {
     }
 
     function applyProfile(name) {
-        applyProfileProc.command = ["bash", "-c", "hyprmon -profile \"$1\" && mkdir -p ~/.config/hypr/hyprmon_backups && mv ~/.config/hypr/*.bak.* ~/.config/hypr/hyprmon_backups/ 2>/dev/null || true; ls -t ~/.config/hypr/hyprmon_backups/*.bak.* 2>/dev/null | tail -n +21 | xargs rm -f 2>/dev/null || true", "--", name];
+        applyProfileProc.command = [
+            "bash",
+            "-c",
+            "hyprmon -profile \"$1\" && python3 \"$2\" && { mkdir -p ~/.config/hypr/hyprmon_backups && mv ~/.config/hypr/*.bak.* ~/.config/hypr/hyprmon_backups/ 2>/dev/null || true; ls -t ~/.config/hypr/hyprmon_backups/*.bak.* 2>/dev/null | tail -n +21 | xargs rm -f 2>/dev/null || true; }",
+            "--",
+            name,
+            root.hyprmonDescScript
+        ];
         applyProfileProc.running = true;
     }
 
@@ -116,9 +138,17 @@ NestableObject {
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
-                    root.monitors = JSON.parse(text).map(m => ({
+                    root.monitors = JSON.parse(text).map(m => {
+                        // A custom mode (a headless output's, like the phone as a monitor)
+                        // is not among the modes the output lists: offer it too.
+                        const current = `${m.width}x${m.height}@${m.refreshRate.toFixed(2)}Hz`;
+                        const modes = m.availableModes ?? [];
+                        return {
                                 name: m.name,
                                 description: m.description,
+                                make: m.make || "",
+                                model: m.model || "",
+                                serial: m.serial || "",
                                 width: m.width,
                                 height: m.height,
                                 refreshRate: m.refreshRate,
@@ -127,15 +157,16 @@ NestableObject {
                                 scale: m.scale,
                                 transform: (m.transform !== undefined && m.transform !== null) ? m.transform : 0,
                                 disabled: m.disabled,
-                                availableModes: m.availableModes,
-                                currentMode: `${m.width}x${m.height}@${m.refreshRate.toFixed(2)}Hz`,
+                                availableModes: modes.includes(current) ? modes : [current].concat(modes),
+                                currentMode: current,
                                 mirrorOf: m.mirrorOf || "none",
                                 bitDepth: (m.currentFormat && m.currentFormat.indexOf("2101010") !== -1) ? 10 : 8,
                                 colorManagementPreset: m.colorManagementPreset || "srgb",
                                 sdrBrightness: m.sdrBrightness !== undefined ? m.sdrBrightness : 1.0,
                                 sdrSaturation: m.sdrSaturation !== undefined ? m.sdrSaturation : 1.0,
                                 vrr: m.vrr ? 1 : 0
-                            }));
+                            };
+                    });
                 } catch (e) {
                     console.log("[MonitorConfigOption] Error:", e);
                 }
@@ -210,14 +241,25 @@ NestableObject {
         delayFetchTimer.restart();
     }
 
+    function buildHardwareId(m) {
+        const make = (m && m.make ? String(m.make) : "").trim();
+        const model = (m && m.model ? String(m.model) : "").trim();
+        const serial = (m && m.serial ? String(m.serial) : "").trim();
+        if (!make && !model)
+            return "";
+        return serial ? `${make}/${model}/${serial}` : `${make}/${model}`;
+    }
+
     function buildProfileJson(name) {
         const profile = {
             name: name,
-            monitors: root.monitors.map(m => {
-                return {
+            monitors: root.monitors.filter(m => m.name !== PhoneScreenService.headlessName).map(m => {
+                const hardwareId = buildHardwareId(m);
+                const entry = {
                     name: m.name,
-                    make: "",
-                    model: m.description || "",
+                    make: m.make || "",
+                    model: m.model || m.description || "",
+                    serial: m.serial || "",
                     PxW: m.width,
                     PxH: m.height,
                     Hz: m.refreshRate,
@@ -234,6 +276,9 @@ NestableObject {
                     IsMirrored: m.mirrorOf && m.mirrorOf !== "none",
                     MirrorSource: m.mirrorOf && m.mirrorOf !== "none" ? m.mirrorOf : ""
                 };
+                if (hardwareId)
+                    entry.hardware_id = hardwareId;
+                return entry;
             }),
             created_at: new Date().toISOString(),
             updated_at: new Date().toISOString()
@@ -256,7 +301,15 @@ NestableObject {
         const liveJson = buildProfileJson("__quickshell_live__");
         const defaultJson = buildProfileJson("default");
 
-        saveToHyprlandProc.command = ["bash", "-c", "mkdir -p ~/.config/hyprmon/profiles && cat << 'EOF' > ~/.config/hyprmon/profiles/__quickshell_live__.json\n" + liveJson + "\nEOF\ncat << 'EOF' > ~/.config/hyprmon/profiles/default.json\n" + defaultJson + "\nEOF\nhyprmon -profile default && notify-send 'Monitors' 'Saved permanently to Hyprland via Hyprmon!' -t 3000"];
+        saveToHyprlandProc.command = [
+            "bash",
+            "-c",
+            "mkdir -p ~/.config/hyprmon/profiles && printf '%s\\n' \"$1\" > ~/.config/hyprmon/profiles/__quickshell_live__.json && printf '%s\\n' \"$2\" > ~/.config/hyprmon/profiles/default.json && hyprmon -profile default && python3 \"$3\" && { mkdir -p ~/.config/hypr/hyprmon_backups && mv ~/.config/hypr/*.bak.* ~/.config/hypr/hyprmon_backups/ 2>/dev/null || true; ls -t ~/.config/hypr/hyprmon_backups/*.bak.* 2>/dev/null | tail -n +21 | xargs rm -f 2>/dev/null || true; } && notify-send 'Monitors' 'Saved permanently to Hyprland via Hyprmon!' -t 3000",
+            "--",
+            liveJson,
+            defaultJson,
+            root.hyprmonDescScript
+        ];
         saveToHyprlandProc.running = true;
     }
 

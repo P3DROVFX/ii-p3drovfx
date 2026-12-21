@@ -388,6 +388,10 @@ Rectangle {
                             visible: root.isSaved
                             materialIcon: "delete"
                             mainText: Translation.tr("Forget")
+                            colBackground: Appearance.colors.colErrorContainer
+                            colBackgroundHover: Appearance.colors.colErrorContainerHover
+                            colRipple: Appearance.colors.colErrorContainerActive
+                            colText: Appearance.colors.colOnErrorContainer
                             onClicked: Network.forgetWifiNetwork(root.ssid)
                         }
 

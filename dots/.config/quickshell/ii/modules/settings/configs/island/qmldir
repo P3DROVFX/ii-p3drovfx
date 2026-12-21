@@ -5,3 +5,5 @@ IslandActivityTile 1.0 IslandActivityTile.qml
 IslandSegmentedToggle 1.0 IslandSegmentedToggle.qml
 IslandModeCard 1.0 IslandModeCard.qml
 IslandShapePicker 1.0 IslandShapePicker.qml
+IslandOverviewPreview 1.0 IslandOverviewPreview.qml
+IslandWallpaperPreview 1.0 IslandWallpaperPreview.qml

@@ -64,7 +64,7 @@ ColumnLayout {
     EditMenuPageHeader {
         dense: ContextMenus.compact
         showBack: !ContextMenus.cascade
-        title: Translation.tr("Desktop icons")
+        title: Translation.tr("Icons & widgets")
         actionSymbol: DesktopShortcuts.canUndo ? "undo" : ""
         actionTooltip: Translation.tr("Undo (Ctrl+Z)")
         onActionRequested: DesktopShortcuts.undo()
@@ -89,7 +89,31 @@ ColumnLayout {
             width: flick.width
             spacing: 3
 
+            // The desktop's two locks, together and first: widget positions
+            // and icon positions.
             MenuRow {
+                readonly property bool locked: Config.options.background.widgets.lockWidgetPositions ?? false
+                first: true
+                last: false
+                symbol: locked ? "lock" : "lock_open"
+                title: Translation.tr("Lock widgets")
+                trailingKind: "switch"
+                switchChecked: locked
+                onActivated: Config.options.background.widgets.lockWidgetPositions = !locked
+            }
+            MenuRow {
+                readonly property bool locked: Config.options.background.desktopIconsLocked ?? false
+                first: false
+                last: true
+                symbol: locked ? "lock" : "lock_open"
+                title: Translation.tr("Lock icons")
+                trailingKind: "switch"
+                switchChecked: locked
+                onActivated: Config.options.background.desktopIconsLocked = !locked
+            }
+
+            MenuRow {
+                Layout.topMargin: 6
                 first: true
                 last: true
                 symbol: DesktopShortcuts.hidden ? "visibility_off" : "visibility"
@@ -187,16 +211,6 @@ ColumnLayout {
                     stepUpEnabled: DesktopShortcuts.iconScale < DesktopShortcuts.iconSteps[DesktopShortcuts.iconSteps.length - 1]
                     onStepUp: DesktopShortcuts.stepIconScale(1)
                     onStepDown: DesktopShortcuts.stepIconScale(-1)
-                }
-                MenuRow {
-                    readonly property bool locked: Config.options.background.desktopIconsLocked ?? false
-                    first: false
-                    last: false
-                    symbol: locked ? "lock" : "lock_open"
-                    title: Translation.tr("Lock icons")
-                    trailingKind: "switch"
-                    switchChecked: locked
-                    onActivated: Config.options.background.desktopIconsLocked = !locked
                 }
                 MenuRow {
                     first: false

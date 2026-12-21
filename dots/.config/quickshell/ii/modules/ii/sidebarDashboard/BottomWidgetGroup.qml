@@ -51,7 +51,6 @@ Rectangle {
     property int entranceTrigger: -1
     property int contentEntranceTrigger: -1
     readonly property bool entranceAnimationsEnabled: Config.options.sidebar.dashboardEntranceAnimations
-    signal collapseRequested(bool shouldCollapse)
 
     readonly property bool showNotesTab: Config.ready && (Config.options.sidebar?.bottomGroup?.notesTab ?? true) && (Config.options.notes?.enable ?? true)
     property var tabs: {
@@ -60,19 +59,22 @@ Rectangle {
                 "type": "calendar",
                 "name": Translation.tr("Calendar"),
                 "icon": "calendar_month",
-                "widget": calendarWidgetComponent
+                "url": Qt.resolvedUrl("../../common/dashboardWidgets/calendar/CalendarWidget.qml"),
+                "hasShortcutHints": true
             },
             {
                 "type": "todo",
                 "name": Translation.tr("To Do"),
                 "icon": "check_circle",
-                "widget": todoWidgetComponent
+                "url": Qt.resolvedUrl("../../common/dashboardWidgets/todo/TodoWidget.qml"),
+                "hasShortcutHints": false
             },
             {
                 "type": "timer",
                 "name": Translation.tr("Timer"),
                 "icon": "schedule",
-                "widget": timerWidgetComponent
+                "url": Qt.resolvedUrl("../../common/dashboardWidgets/timer/PomodoroWidget.qml"),
+                "hasShortcutHints": true
             }
         ];
         if (root.showNotesTab) {
@@ -80,46 +82,16 @@ Rectangle {
                 "type": "notes",
                 "name": Translation.tr("Notes"),
                 "icon": "note_stack",
-                "widget": notesWidgetComponent
+                "url": Qt.resolvedUrl("../../common/dashboardWidgets/notes/NotesDashboardWidget.qml"),
+                "hasShortcutHints": true
             });
         }
         return list;
     }
 
-    Component {
-        id: calendarWidgetComponent
-        CalendarWidget {
-            entranceTrigger: root.contentEntranceTrigger
-            keyboardEnabled: root.keyboardEnabled && !root.effectivelyCollapsed
-                && root.tabs[root.selectedTab]?.type === "calendar"
-            showShortcutHints: root.hintVisible
-        }
-    }
-    Component {
-        id: todoWidgetComponent
-        TodoWidget {
-            entranceTrigger: root.contentEntranceTrigger
-            keyboardEnabled: root.keyboardEnabled && !root.effectivelyCollapsed
-                && root.tabs[root.selectedTab]?.type === "todo"
-        }
-    }
-    Component {
-        id: timerWidgetComponent
-        PomodoroWidget {
-            entranceTrigger: root.contentEntranceTrigger
-            keyboardEnabled: root.keyboardEnabled && !root.effectivelyCollapsed
-                && root.tabs[root.selectedTab]?.type === "timer"
-            showShortcutHints: root.hintVisible
-        }
-    }
-    Component {
-        id: notesWidgetComponent
-        NotesDashboardWidget {
-            entranceTrigger: root.contentEntranceTrigger
-            keyboardEnabled: root.keyboardEnabled && !root.effectivelyCollapsed
-                && root.tabs[root.selectedTab]?.type === "notes"
-            showShortcutHints: root.hintVisible
-        }
+    readonly property var currentTabMeta: {
+        const idx = Math.max(0, Math.min(root.selectedTab, root.tabs.length - 1));
+        return root.tabs[idx];
     }
 
     // A retained dashboard loads the selected widget while hidden. A cold
@@ -129,7 +101,23 @@ Rectangle {
     property bool outerSidebarAnimating: GlobalStates.rightSidebarAnimating
     property bool entrancePending: false
 
+    // Armed when the group collapses while the sidebar is settled, and on tab
+    // switches while settled: the next activation then creates the widget
+    // synchronously (one pass) instead of incubating it over several frames.
+    // Cold opens and activations during the sidebar slide stay asynchronous.
+    property bool syncCreationArmed: false
+    readonly property bool syncWidgetCreation: !root.effectivelyCollapsed
+        && PerformancePolicy.shouldCreateSynchronouslyWhenSettled(
+            root.syncCreationArmed, GlobalStates.sidebarRightOpen, root.outerSidebarAnimating)
+
+    /// The control center hosts the dashboard without this group: never build its content.
+    property bool suppressed: false
+
     function activateContentWhenSafe() {
+        if (root.suppressed) {
+            contentActivated = false;
+            return;
+        }
         contentActivated = PerformancePolicy.nextDeferredContentReady(
             contentActivated,
             GlobalStates.sidebarRightOpen,
@@ -150,8 +138,11 @@ Rectangle {
     Component.onCompleted: root.activateContentWhenSafe()
 
     onEffectivelyCollapsedChanged: {
-        if (!effectivelyCollapsed)
+        if (effectivelyCollapsed) {
+            root.syncCreationArmed = GlobalStates.sidebarRightOpen && !root.outerSidebarAnimating;
+        } else {
             root.activateContentWhenSafe();
+        }
     }
 
     function triggerContentEntrance() {
@@ -167,7 +158,6 @@ Rectangle {
 
     function setCollapsed(state) {
         Persistent.states.sidebar.bottomGroup.collapsed = state;
-        root.collapseRequested(state);
     }
 
     state: effectivelyCollapsed ? "collapsed" : "expanded"
@@ -467,12 +457,48 @@ Rectangle {
             Loader {
                 id: tabStack
                 anchors.fill: parent
-                active: root.contentActivated
-                asynchronous: true
+                // Declared before active so this binding settles first when an
+                // expand activates the loader in the same cascade.
+                asynchronous: !root.syncWidgetCreation
+                // Unload the active bottom widget when collapsed so collapsing
+                // the bottom group actually frees its RAM.
+                active: root.contentActivated && !root.effectivelyCollapsed
+
+                property url pendingUrl: root.currentTabMeta.url
+                source: pendingUrl
+
+                // Push properties imperatively instead of QQmlBind on tabStack.item:
+                // Qt 6.11's QQmlBind::setObject() segfaults in QQmlPropertyPrivate::setBinding
+                // when QQuickLoader::setActive() tears down its item.
+                function syncTabProps() {
+                    const it = tabStack.item;
+                    if (!it)
+                        return;
+                    if (it.hasOwnProperty("entranceTrigger"))
+                        it.entranceTrigger = root.contentEntranceTrigger;
+                    if (it.hasOwnProperty("keyboardEnabled"))
+                        it.keyboardEnabled = root.keyboardEnabled && !root.effectivelyCollapsed;
+                    if (tabStack.source.toString().indexOf("TodoWidget") === -1
+                            && it.hasOwnProperty("showShortcutHints"))
+                        it.showShortcutHints = root.hintVisible;
+                }
+
+                onLoaded: {
+                    root.syncCreationArmed = false;
+                    tabStack.syncTabProps();
+                }
+
+                Connections {
+                    target: root
+                    function onContentEntranceTriggerChanged() { tabStack.syncTabProps(); }
+                    function onKeyboardEnabledChanged() { tabStack.syncTabProps(); }
+                    function onEffectivelyCollapsedChanged() { tabStack.syncTabProps(); }
+                    function onHintVisibleChanged() { tabStack.syncTabProps(); }
+                }
 
                 Component.onCompleted: {
                     const idx = Math.max(0, Math.min(root.selectedTab, root.tabs.length - 1));
-                    tabStack.sourceComponent = root.tabs[idx].widget;
+                    tabStack.pendingUrl = root.tabs[idx].url;
                     root.previousIndex = idx;
                 }
 
@@ -480,11 +506,12 @@ Rectangle {
                     target: root
                     function onSelectedTabChanged() {
                         const idx = Math.max(0, Math.min(root.selectedTab, root.tabs.length - 1));
-                        if (!root.contentActivated || !tabStack.item) {
-                            tabStack.sourceComponent = root.tabs[idx].widget;
+                        if (!root.contentActivated || root.effectivelyCollapsed || !tabStack.item) {
+                            tabStack.pendingUrl = root.tabs[idx].url;
                             root.previousIndex = idx;
                             return;
                         }
+                        root.syncCreationArmed = GlobalStates.sidebarRightOpen && !root.outerSidebarAnimating;
                         if (root.selectedTab > root.previousIndex)
                             tabSwitchAnimation.down = true;
                         else if (root.selectedTab < root.previousIndex)
@@ -524,8 +551,8 @@ Rectangle {
         }
         PropertyAction {
             target: tabStack
-            property: "sourceComponent"
-            value: root.tabs[Math.max(0, Math.min(root.selectedTab, root.tabs.length - 1))].widget
+            property: "pendingUrl"
+            value: root.tabs[Math.max(0, Math.min(root.selectedTab, root.tabs.length - 1))].url
         } // The source change happens here
         ParallelAnimation {
             PropertyAnimation {

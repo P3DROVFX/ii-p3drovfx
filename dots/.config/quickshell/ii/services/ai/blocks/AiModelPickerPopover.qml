@@ -24,6 +24,7 @@ Item {
     property string query: ""
     property bool openRouterModelsOpen: false
     property bool ollamaModelsOpen: false
+    property bool llamaCppModelsOpen: false
     // Canvas hosts already provide the title and back action. OpenRouter also
     // receives the canvas refresh action; other hosts retain a standalone
     // catalogue header by default.
@@ -48,17 +49,29 @@ Item {
         Ai.refreshOllamaModels();
     }
 
-    readonly property bool modelCatalogueOpen: root.openRouterModelsOpen || root.ollamaModelsOpen
+    function closeLlamaCppModels() {
+        root.llamaCppModelsOpen = false;
+    }
+
+    function refreshLlamaCppModels() {
+        LlamaCppCatalog.refreshRunningModels();
+    }
+
+    readonly property bool modelCatalogueOpen: root.openRouterModelsOpen || root.ollamaModelsOpen || root.llamaCppModelsOpen
     readonly property bool modelCatalogueCanRefresh: root.openRouterModelsOpen
     readonly property string modelCatalogueTitle: root.openRouterModelsOpen
         ? Translation.tr("OpenRouter models")
-        : Translation.tr("Ollama models")
+        : root.ollamaModelsOpen
+            ? Translation.tr("Ollama models")
+            : Translation.tr("llama.cpp models")
 
     function closeModelCatalogue() {
         if (root.openRouterModelsOpen)
             root.closeOpenRouterModels();
         else if (root.ollamaModelsOpen)
             root.closeOllamaModels();
+        else if (root.llamaCppModelsOpen)
+            root.closeLlamaCppModels();
     }
 
     function refreshModelCatalogue() {
@@ -66,6 +79,8 @@ Item {
             root.refreshOpenRouterModels();
         else if (root.ollamaModelsOpen)
             root.refreshOllamaModels();
+        else if (root.llamaCppModelsOpen)
+            root.refreshLlamaCppModels();
     }
 
     readonly property var badgeDefs: [
@@ -219,7 +234,7 @@ Item {
                 continue;
             const models = Array.from(provider.models).filter(model =>
                 !pinnedIds.includes(model.id) && root.matches(model, provider, needle));
-            const hasCatalogueEntry = providerIds[i] === "openrouter" || providerIds[i] === "ollama";
+            const hasCatalogueEntry = providerIds[i] === "openrouter" || providerIds[i] === "ollama" || providerIds[i] === "llamacpp";
             // A fresh Ollama install has no local models yet; keeping the
             // provider visible is what makes its first pull discoverable.
             if (models.length === 0 && !hasCatalogueEntry)
@@ -250,6 +265,11 @@ Item {
                     kind: "ollama-catalog"
                 });
             }
+            if (providerIds[i] === "llamacpp" && !providerFolded) {
+                rows.push({
+                    kind: "llamacpp-catalog"
+                });
+            }
         }
         return rows;
     }
@@ -258,7 +278,9 @@ Item {
     // implicit height is only the fallback for a host that has none. The old
     // 340px cap was a panel's worth of room, not a view's.
     implicitHeight: root.modelCatalogueOpen
-        ? (root.openRouterModelsOpen ? openRouterModelsPage.implicitHeight : ollamaModelsPage.implicitHeight)
+        ? (root.openRouterModelsOpen ? openRouterModelsPage.implicitHeight
+            : root.ollamaModelsOpen ? ollamaModelsPage.implicitHeight
+            : llamaCppModelsPage.implicitHeight)
         : searchBox.implicitHeight + root.gap + Math.max(root.rowHeight, modelListView.contentHeight)
 
     readonly property real rowHeight: Math.round(Appearance.font.pixelSize.huge * 2.5)
@@ -291,6 +313,18 @@ Item {
         showHeader: !root.hostOwnsCatalogueHeader
         fillAvailableHeight: root.fillOpenRouterAvailableHeight
         onBackRequested: root.closeOllamaModels()
+    }
+
+    AiLlamaCppModelsPage {
+        id: llamaCppModelsPage
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        visible: root.llamaCppModelsOpen
+        active: root.llamaCppModelsOpen
+        showHeader: !root.hostOwnsCatalogueHeader
+        fillAvailableHeight: root.fillOpenRouterAvailableHeight
+        onBackRequested: root.closeLlamaCppModels()
     }
 
     component CapabilityBadge: Item {
@@ -424,6 +458,7 @@ Item {
             implicitHeight: rowItem.modelData.kind === "header" ? headerLoader.implicitHeight
                 : rowItem.modelData.kind === "openrouter-catalog" ? catalogLoader.implicitHeight
                 : rowItem.modelData.kind === "ollama-catalog" ? ollamaCatalogLoader.implicitHeight
+                : rowItem.modelData.kind === "llamacpp-catalog" ? llamaCppCatalogLoader.implicitHeight
                 : modelLoader.implicitHeight
 
             Loader {
@@ -796,6 +831,51 @@ Item {
                         StyledText {
                             Layout.fillWidth: true
                             text: Translation.tr("Browse and pull Ollama models")
+                            font.pixelSize: Appearance.font.pixelSize.normal
+                            font.bold: true
+                            color: Appearance.colors.colOnLayer2
+                        }
+
+                        MaterialSymbol {
+                            text: "chevron_right"
+                            iconSize: Appearance.font.pixelSize.large
+                            color: Appearance.colors.colSubtext
+                        }
+                    }
+                }
+            }
+
+            Loader {
+                id: llamaCppCatalogLoader
+                anchors.left: parent.left
+                anchors.right: parent.right
+                active: rowItem.modelData.kind === "llamacpp-catalog"
+                visible: active
+
+                sourceComponent: RippleButton {
+                    id: llamaCppCatalogButton
+                    implicitHeight: root.rowHeight
+                    buttonRadius: Appearance.rounding.large
+                    colBackground: Appearance.colors.colLayer2
+                    colBackgroundHover: Appearance.colors.colLayer2Hover
+                    colRipple: Appearance.colors.colLayer2Active
+                    onClicked: root.llamaCppModelsOpen = true
+
+                    Accessible.name: Translation.tr("Browse llama.cpp models")
+
+                    contentItem: RowLayout {
+                        spacing: root.gap
+
+                        MaterialSymbol {
+                            text: "memory"
+                            fill: 1
+                            iconSize: Appearance.font.pixelSize.larger
+                            color: Appearance.colors.colPrimary
+                        }
+
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: Translation.tr("View models running on llama.cpp")
                             font.pixelSize: Appearance.font.pixelSize.normal
                             font.bold: true
                             color: Appearance.colors.colOnLayer2

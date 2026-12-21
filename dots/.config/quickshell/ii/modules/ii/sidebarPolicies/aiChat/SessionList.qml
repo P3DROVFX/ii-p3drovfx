@@ -357,16 +357,9 @@ Item {
                 animation: Appearance.animation.elementResize.numberAnimation.createObject(this)
             }
 
-            MouseArea {
-                anchors.fill: parent
-                acceptedButtons: Qt.NoButton
-                enabled: tagStrip.interactive
-                onWheel: wheel => {
-                    const delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.angleDelta.x;
-                    const limit = tagStrip.contentWidth - tagStrip.width;
-                    tagStrip.contentX = Math.max(0, Math.min(limit, tagStrip.contentX - delta));
-                    wheel.accepted = true;
-                }
+            TouchpadScrollHandler {
+                flickable: tagStrip
+                orientation: Qt.Horizontal
             }
 
             Row {
@@ -721,20 +714,9 @@ Item {
                                     interactive: actionsFlick.contentWidth > actionsFlick.width
                                     clip: true
 
-                                    MouseArea {
-                                        // Most mice only send a vertical wheel,
-                                        // so it is turned sideways here. Left
-                                        // alone when everything already fits,
-                                        // where the list below should get it.
-                                        anchors.fill: parent
-                                        acceptedButtons: Qt.NoButton
-                                        enabled: actionsFlick.interactive
-                                        onWheel: wheel => {
-                                            const delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.angleDelta.x;
-                                            const limit = actionsFlick.contentWidth - actionsFlick.width;
-                                            actionsFlick.contentX = Math.max(0, Math.min(limit, actionsFlick.contentX - delta));
-                                            wheel.accepted = true;
-                                        }
+                                    TouchpadScrollHandler {
+                                        flickable: actionsFlick
+                                        orientation: Qt.Horizontal
                                     }
 
                                     Row {

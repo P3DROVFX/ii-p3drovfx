@@ -426,16 +426,9 @@ Rectangle {
                     boundsBehavior: Flickable.DragOverBounds
                     maximumFlickVelocity: 3500
 
-                    WheelHandler {
-                        enabled: Config?.options.interactions.scrolling.fasterTouchpadScroll ?? false
-                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                        onWheel: event => {
-                            const horizontal = event.angleDelta.x !== 0;
-                            const step = ScrollWheel.step(horizontal ? event.angleDelta.x : event.angleDelta.y,
-                                horizontal ? event.pixelDelta.x : event.pixelDelta.y, Config.options.interactions.scrolling);
-                            const maxX = Math.max(0, favFlickable.contentWidth - favFlickable.width);
-                            favFlickable.contentX = Math.max(0, Math.min(favFlickable.contentX - step, maxX));
-                        }
+                    TouchpadScrollHandler {
+                        flickable: favFlickable
+                        orientation: Qt.Horizontal
                     }
 
                     Row {
@@ -572,7 +565,7 @@ Rectangle {
                                 colBackground: "transparent"
                                 colBackgroundHover: Appearance.colors.colLayer3Hover
 
-                                contentItem: MaterialSymbol {
+                                contentItem: AnimatedMaterialSymbol {
                                     anchors.centerIn: parent
                                     text: PhoneScrcpyService.isAppFavorite(modelData.package) ? "star" : "star_outline"
                                     iconSize: 18

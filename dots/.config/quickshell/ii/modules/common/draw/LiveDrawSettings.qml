@@ -377,6 +377,20 @@ Rectangle {
                 }
 
                 SettingRow {
+                    symbol: "visibility_off"
+                    shape: MaterialShape.Shape.Cookie7Sided
+                    label: Translation.tr("Hide drawings when closing")
+                    detail: Translation.tr("Drawings reappear when you reopen Live Draw")
+                    on: LiveDraw.hideInkOnClose
+
+                    StyledSwitch {
+                        focusPolicy: Qt.NoFocus
+                        checked: LiveDraw.hideInkOnClose
+                        onClicked: root.setDraw("hideInkOnClose", !LiveDraw.hideInkOnClose)
+                    }
+                }
+
+                SettingRow {
                     visible: LiveDraw.sheetMode === "workspace"
                     symbol: "view_carousel"
                     shape: MaterialShape.Shape.Pill

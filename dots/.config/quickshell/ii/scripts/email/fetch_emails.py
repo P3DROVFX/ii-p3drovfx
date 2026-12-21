@@ -5,6 +5,7 @@ Outputs JSON array of message objects to stdout.
 """
 import sys, json, urllib.request, urllib.parse, concurrent.futures, re
 import gmail_config
+import triage_parser
 
 def api_get(url, token):
     try:
@@ -15,7 +16,18 @@ def api_get(url, token):
         return {}
 
 def fetch_detail(msg_id, token):
-    url = f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{msg_id}?format=metadata&metadataHeaders=Subject&metadataHeaders=From&metadataHeaders=Date"
+    url = (
+        f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{msg_id}"
+        "?format=metadata"
+        "&metadataHeaders=Subject"
+        "&metadataHeaders=From"
+        "&metadataHeaders=Date"
+        "&metadataHeaders=Reply-To"
+        "&metadataHeaders=List-ID"
+        "&metadataHeaders=X-GitHub-Reason"
+        "&metadataHeaders=X-GitHub-Sender"
+        "&metadataHeaders=Message-ID"
+    )
     detail = api_get(url, token)
     if not detail or "id" not in detail:
         return None
@@ -24,6 +36,12 @@ def fetch_detail(msg_id, token):
     subject = headers.get("Subject", "")
     sender  = headers.get("From", "")
     snippet = detail.get("snippet", "")
+    triage = triage_parser.classify_metadata({
+        "subject": subject,
+        "from": sender,
+        "snippet": snippet,
+        "headers": headers,
+    })
     return {
         "id":       detail["id"],
         "threadId": detail.get("threadId", ""),
@@ -34,7 +52,13 @@ def fetch_detail(msg_id, token):
         "unread":   "UNREAD" in label_ids,
         "starred":  "STARRED" in label_ids,
         "labels":   label_ids,
-        "timestamp": int(detail.get("internalDate", 0)) // 1000
+        "timestamp": int(detail.get("internalDate", 0)) // 1000,
+        "triageServiceId": triage["serviceId"],
+        "triageServiceName": triage["serviceName"],
+        "triageServiceIcon": triage["serviceIcon"],
+        "triageKind": triage["kind"],
+        "triageBadge": triage["badge"],
+        "triageShortTitle": triage["shortTitle"],
     }
 
 def main():
@@ -101,11 +125,11 @@ def main():
     if label_upper == "INBOX":
         if flags_arg and "," in flags_arg:
             flags = flags_arg.split(",")
-            # If all categories are allowed (1,1,1) or all 0, fetch regular INBOX
-            if len(flags) == 3 and ((flags[0] == "1" and flags[1] == "1" and flags[2] == "1") or (flags[0] == "0" and flags[1] == "0" and flags[2] == "0")):
+            # Only fetch unfiltered INBOX when all 3 categories are enabled (1,1,1).
+            # When all 3 are disabled (0,0,0), exclude all 3 so only Primary/personal emails remain.
+            if len(flags) == 3 and flags[0] == "1" and flags[1] == "1" and flags[2] == "1":
                 query_params = f"labelIds=INBOX&maxResults={max_results}"
             elif len(flags) == 3:
-                # Build negative category exclusions so regular/uncategorized emails are preserved
                 excludes = []
                 if flags[0] == "0": excludes.append("-category:updates")
                 if flags[1] == "0": excludes.append("-category:promotions")
@@ -135,20 +159,6 @@ def main():
 
     messages = listing.get("messages", [])
     next_page_token = listing.get("nextPageToken", "")
-
-    # Fallback: If INBOX returned no messages with search query, fall back to plain labelIds=INBOX
-    # to guarantee inbox is never empty due to category filtering mismatches
-    if not messages and label_upper == "INBOX" and "q=" in query_params:
-        fallback_params = f"labelIds=INBOX&maxResults={max_results}"
-        if page_token:
-            fallback_params += f"&pageToken={urllib.parse.quote(page_token)}"
-        fallback_listing = api_get(
-            f"https://gmail.googleapis.com/gmail/v1/users/me/messages?{fallback_params}",
-            token
-        )
-        if fallback_listing and fallback_listing.get("messages"):
-            messages = fallback_listing.get("messages", [])
-            next_page_token = fallback_listing.get("nextPageToken", "")
 
     if not messages:
         print(json.dumps({

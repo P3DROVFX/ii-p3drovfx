@@ -10,17 +10,15 @@ import Quickshell
 import Quickshell.Widgets
 import qs.services
 import qs.modules.common
-import qs.modules.common.functions as CF
 import qs.modules.common.widgets
 import Qt5Compat.GraphicalEffects
 import "modules/settings"
 
-FloatingWindow {
+Item {
     id: root
-    property string firstRunFilePath: CF.FileUtils.trimFileProtocol(`${Directories.state}/user/first_run.txt`)
-    property string firstRunFileContent: "This file is just here to confirm you've been greeted :>"
+    required property FloatingWindow hostWindow
+    property bool _destroying: false
     property real contentPadding: 8
-    property bool showNextTime: false
 
     property int currentPage: 0
     property real scrollPos: 0
@@ -51,8 +49,6 @@ FloatingWindow {
             root.acceptSearch(root.typedSearch, false);
         }
     }
-
-    readonly property bool settingsPerformanceMode: Config.options?.appearance?.settingsPerformanceMode ?? false
 
     property string pendingSectionHighlight: ""
     property string pendingSubPage: ""
@@ -108,7 +104,7 @@ FloatingWindow {
         if (host && host.navigationPath !== undefined)
             return host.navigationPath.map(value => value.toString());
 
-        if (!pageLoader.item || pageLoader.item.activeSubPage === undefined)
+        if (!pageLoader.current || !pageLoader.item || pageLoader.item.activeSubPage === undefined)
             return [];
         const url = pageLoader.item.activeSubPage.toString();
         return url === "" ? [] : [url];
@@ -119,7 +115,7 @@ FloatingWindow {
         return path.length > 0 ? JSON.stringify(path) : "";
     }
 
-    readonly property var activeNavigationHost: root.findSubPageHost(pageLoader.item)
+    readonly property var activeNavigationHost: pageLoader.current ? root.findSubPageHost(pageLoader.item) : null
 
     function subPagePathFromState(state) {
         if (!state || !state.subPage)
@@ -150,6 +146,8 @@ FloatingWindow {
     }
 
     function restoreSubPagePath(encodedPath) {
+        if (!pageLoader.current || pageLoader.status !== Loader.Ready)
+            return false;
         const path = encodedPath ? root.subPagePathFromState({ subPage: encodedPath }) : [];
         // A page with no nested pages may still take a deep link - a tab name,
         // say. It reads the raw id: resolved, "store" would be a file that
@@ -255,6 +253,10 @@ FloatingWindow {
     }
 
     function handleObservedSubPageChanged() {
+        // A page switch can detach the old host before the page-change
+        // handler has saved its path.
+        if (root.observedHistoryPage !== root.currentPage)
+            return;
         const nextSubPage = root.currentSubPageUrl();
         if (!root.navigationHistoryActive) {
             root.observedHistorySubPage = nextSubPage;
@@ -294,7 +296,11 @@ FloatingWindow {
         root.pendingNavigationRestore = null;
         root.observedHistoryPage = root.currentPage;
         root.observedHistorySubPage = root.currentSubPageUrl();
-        Qt.callLater(() => root.restoringNavigation = false);
+        Qt.callLater(() => {
+            if (!root || root._destroying)
+                return;
+            root.restoringNavigation = false;
+        });
     }
 
     function restoreNavigationState(target) {
@@ -359,7 +365,7 @@ FloatingWindow {
     // still its index, so deep links and pageIndexById() do not move between families.
     property var pages: SettingsPageRegistry.pages.map(p => ({
                 id: p.id,
-                name: Translation.tr(p.name),
+                name: p.name,
                 icon: p.icon,
                 component: p.component,
                 hidden: p.hidden === true
@@ -368,7 +374,6 @@ FloatingWindow {
 
     // Hidden pages sit at the end of the list; nav pages come first. A family-restricted
     // page can sit anywhere, so cycling walks the visible indices rather than counting them.
-    readonly property int navPageCount: pages.filter(p => !p.hidden).length
 
     readonly property var navPageIndices: {
         const visible = [];
@@ -383,23 +388,6 @@ FloatingWindow {
         // A page folded into another (registry `movedTo`) opens its new home
         const moved = SettingsPageRegistry.pageById(id)?.movedTo;
         return SettingsPageRegistry.pageIndexById(moved ?? id);
-    }
-
-    /**
-     * Shows the section a deep link asked for, once its page is up.
-     *
-     * The highlight used to be started only from the page loader's `onLoaded`,
-     * which is fine for a link followed from inside the window — that always
-     * changes page. A link from outside often does not: the window may already
-     * be showing that page, and then nothing loads and nothing ever fires. So
-     * a page that is already up is handled here, and one that is still loading
-     * is left to `onLoaded`.
-     */
-    function applyPendingSectionHighlight() {
-        if (root.pendingSectionHighlight === "")
-            return;
-        if (pageLoader.status === Loader.Ready)
-            pendingHighlightTimer.restart();
     }
 
     /*
@@ -482,16 +470,20 @@ FloatingWindow {
     }
 
     function flashItem(target) {
+        // The page's own flickable: the first ancestor that scrolls, or the
+        // outermost one while the page is still too short to scroll at all.
+        let flick = null;
         let p = target.parent;
         while (p) {
-            if (p.contentY !== undefined && p.contentItem !== undefined
-                    && p.contentHeight > p.height + 1) {
-                const y = p.contentItem.mapFromItem(target, 0, 0).y - 100;
-                p.contentY = Math.max(0, Math.min(y, p.contentHeight - p.height));
-                break;
+            if (p.contentY !== undefined && p.contentItem !== undefined) {
+                flick = p;
+                if (p.contentHeight > p.height + 1)
+                    break;
             }
             p = p.parent;
         }
+        if (flick)
+            landmarkKeeper.keep(flick, target);
         // A label stretched across its row is flashed where its words are.
         let x = 0;
         let width = target.width;
@@ -508,6 +500,42 @@ FloatingWindow {
             width: width + 12,
             height: target.height + 12
         });
+    }
+
+    function scrollToItem(flick, target) {
+        const y = flick.contentItem.mapFromItem(target, 0, 0).y - 100;
+        flick.contentY = Math.max(0, Math.min(y, flick.contentHeight - flick.height));
+        return flick.contentY;
+    }
+
+    // Pages keep filling in after a deep link lands (a Wi-Fi scan adds rows
+    // seconds later), which pushes the item out of view again. Hold it in place
+    // until the page settles, or until the user scrolls away themselves.
+    Timer {
+        id: landmarkKeeper
+        property Item flick: null
+        property Item target: null
+        property real placedY: 0
+        property int ticks: 0
+        interval: 100
+        repeat: true
+
+        function keep(flickable, item) {
+            flick = flickable;
+            target = item;
+            ticks = 0;
+            placedY = root.scrollToItem(flickable, item);
+            restart();
+        }
+
+        onTriggered: {
+            if (!flick || !target || !target.visible || ++ticks > 100
+                    || Math.abs(flick.contentY - placedY) > 0.5) {
+                stop();
+                return;
+            }
+            placedY = root.scrollToItem(flick, target);
+        }
     }
 
     Component {
@@ -532,54 +560,38 @@ FloatingWindow {
         }
     }
 
+    function openDestination(index, subPage, section) {
+        if (index < 0 || index >= root.pages.length)
+            return;
+        root.currentPage = index;
+        root.pendingSubPage = subPage || "";
+        root.pendingSectionHighlight = section || "";
+        if (pageLoader.current && pageLoader.status === Loader.Ready) {
+            pageLoader.applyDestination();
+        } else if (pageLoader.failed) {
+            pageLoader.component = null;
+            root.ensurePageReady();
+        }
+    }
+
     function consumePendingSettingsPage() {
         const pending = GlobalStates.consumePendingSettingsPage();
-        root.pendingSubPage = GlobalStates.settingsPendingSubPage || "";
+        const subPage = GlobalStates.settingsPendingSubPage;
+        const section = GlobalStates.settingsPendingSection;
         GlobalStates.settingsPendingSubPage = "";
-        if ((GlobalStates.settingsPendingSection || "") !== "") {
-            root.pendingSectionHighlight = GlobalStates.settingsPendingSection;
-            GlobalStates.settingsPendingSection = "";
-            // After the page switch below has been processed: if it changed
-            // page, the loader takes it; if it did not, this does.
-            Qt.callLater(() => root.applyPendingSectionHighlight());
-        }
-        if (!pending || pending === "")
+        GlobalStates.settingsPendingSection = "";
+        if (!pending && !subPage && !section)
             return;
 
-        if (pending === "clipboard") {
-            const launcherIndex = root.pageIndexById("launcher");
-            if (launcherIndex >= 0) {
-                root.currentPage = launcherIndex;
-                const targetSubPage = "ClipboardConfig.qml";
-                if (pageLoader.status === Loader.Ready) {
-                    Qt.callLater(() => root.restoreSubPagePath(targetSubPage));
-                } else {
-                    root.pendingSubPage = targetSubPage;
-                }
-                return;
-            }
-        }
+        if (pending === "clipboard")
+            return root.openDestination(root.pageIndexById("launcher"), "ClipboardConfig.qml", section);
+        if (pending === "iiTools")
+            return root.openDestination(root.pageIndexById("devicesPhone"), "devices/IiToolsConfig.qml", section);
 
-        const directIndex = root.pageIndexById(pending);
-        if (directIndex >= 0) {
-            const samePage = root.currentPage === directIndex;
-            root.currentPage = directIndex;
-            if (samePage && root.pendingSubPage !== ""
-                    && pageLoader.status === Loader.Ready) {
-                const targetSubPage = root.pendingSubPage;
-                root.pendingSubPage = "";
-                Qt.callLater(() => root.restoreSubPagePath(targetSubPage));
-            }
-            return;
-        }
-
-        // Keep compatibility with older callers that passed a component name.
-        for (let i = 0; i < root.pages.length; i++) {
-            if (root.pages[i].component.indexOf(pending) !== -1) {
-                root.currentPage = i;
-                break;
-            }
-        }
+        let index = pending ? root.pageIndexById(pending) : root.currentPage;
+        if (index < 0)
+            index = root.pages.findIndex(page => page.component.includes(pending));
+        root.openDestination(index, subPage, section);
     }
 
     /// Ctrl+PageUp/PageDown: same visible order as cycling, but stops at the ends.
@@ -616,41 +628,25 @@ FloatingWindow {
     // over nothing, so it drops out too.
     property var pageGroups: SettingsPageRegistry.groups.map(g => ({
                 id: g.id,
-                name: Translation.tr(g.name),
+                name: g.name,
                 pages: g.pageIds
                     .map(id => SettingsPageRegistry.pageIndexById(id))
                     .filter(i => i !== -1 && !root.pages[i].hidden)
                     .map(i => ({
-                        name: Translation.tr(SettingsPageRegistry.pages[i].name),
-                        icon: SettingsPageRegistry.pages[i].icon,
+                        name: root.pages[i].name,
+                        icon: root.pages[i].icon,
                         pageIndex: i
                     }))
             })).filter(g => g.pages.length > 0)
 
-    // Whether pages should be built: the window may still be hidden while
-    // its first content comes in, and hidden-while-open must not stop that.
+    // Whether pages should be built: hidden-while-open (a screenshot) must
+    // not stop the page that is coming in.
     readonly property bool pageWanted: GlobalStates.settingsOpen && !GlobalStates.settingsSuspendedForScreenshot
-
-    // Map the window once its sidebar is complete; a rebuilt group list is
-    // created asynchronously and would otherwise land group by group. The
-    // page loads after and is revealed whole (see pageLoader).
-    readonly property bool readyToShow: sidebarV2.built
-
-    onReadyToShowChanged: {
-        if (root.readyToShow && GlobalStates.settingsOpen && !root.visible)
-            root.visible = true;
-    }
-
-    title: "illogical-impulse Settings"
-    implicitWidth: 1100
-    implicitHeight: 750
-    minimumSize: Qt.size(750, 500)
-    color: "transparent"
 
     Connections {
         target: GlobalStates
         function onSettingsOpenChanged() {
-            root.visible = GlobalStates.settingsOpen && root.readyToShow;
+            root.hostWindow.visible = GlobalStates.settingsOpen;
             if (GlobalStates.settingsOpen) {
                 if (GlobalStates.settingsSuspendedForScreenshot) {
                     GlobalStates.settingsSuspendedForScreenshot = false;
@@ -660,8 +656,20 @@ FloatingWindow {
                 SearchRegistry.setSettingsActive(true);
                 settingsSearchBar.forceFocus();
                 root.consumePendingSettingsPage();
-                Qt.callLater(() => root.beginNavigationSession());
-                Qt.callLater(() => root.ensurePageReady());
+                // Compile while Config and the first layout are still settling.
+                // Only ensurePageReady may instantiate a page.
+                if (!pageLoader.component)
+                    pageLoader.prepare(root.currentPage);
+                Qt.callLater(() => {
+                    if (!root || root._destroying || !GlobalStates.settingsOpen)
+                        return;
+                    root.beginNavigationSession();
+                });
+                Qt.callLater(() => {
+                    if (!root || root._destroying || !root.pageWanted)
+                        return;
+                    root.ensurePageReady();
+                });
             } else {
                 root.pendingSearchText = "";
                 SearchRegistry.setSettingsActive(false);
@@ -674,7 +682,7 @@ FloatingWindow {
     Connections {
         target: GlobalStates
         function onSettingsNavigationRequestChanged() {
-            if (!GlobalStates.settingsOpen || !root.visible)
+            if (!GlobalStates.settingsOpen || !root.hostWindow.visible)
                 return;
             root.consumePendingSettingsPage();
             settingsSearchBar.forceFocus();
@@ -684,7 +692,7 @@ FloatingWindow {
     Connections {
         target: SearchRegistry
         function onIndexReady() {
-            if (!root.visible)
+            if (!root.hostWindow.visible)
                 return;
             if (root.pendingSearchText === "") {
                 root.ensurePageReady();
@@ -698,37 +706,41 @@ FloatingWindow {
         }
     }
 
-    onVisibleChanged: {
-        if (!visible) {
-            root.pendingSearchText = "";
-            SearchRegistry.setSettingsActive(false);
-            if (!GlobalStates.settingsSuspendedForScreenshot)
-                root.endNavigationSession();
-            if (GlobalStates.settingsOpen && !GlobalStates.settingsSuspendedForScreenshot)
-                GlobalStates.settingsOpen = false;
-        } else if (GlobalStates.settingsOpen) {
-            SearchRegistry.setSettingsActive(true);
-            if (!GlobalStates.settingsSuspendedForScreenshot)
-                Qt.callLater(() => root.ensurePageReady());
+    Connections {
+        target: root.hostWindow
+        function onVisibleChanged() {
+            if (!root.hostWindow.visible) {
+                root.pendingSearchText = "";
+                SearchRegistry.setSettingsActive(false);
+                if (!GlobalStates.settingsSuspendedForScreenshot)
+                    root.endNavigationSession();
+                if (GlobalStates.settingsOpen && !GlobalStates.settingsSuspendedForScreenshot)
+                    GlobalStates.settingsOpen = false;
+            } else if (GlobalStates.settingsOpen) {
+                SearchRegistry.setSettingsActive(true);
+                if (!GlobalStates.settingsSuspendedForScreenshot)
+                    Qt.callLater(() => {
+                        if (!root || root._destroying || !root.pageWanted)
+                            return;
+                        root.ensurePageReady();
+                    });
+            }
         }
     }
 
     Component.onCompleted: {
-        root.visible = GlobalStates.settingsOpen && root.readyToShow;
         if (GlobalStates.settingsOpen) {
-            // The deep link that opened this window fired before the window
-            // existed: the loader below shell.qml only starts building it when
-            // `settingsOpen` turns true, so both Connections above missed the
-            // signal that carried the destination. A warm window has them and
-            // navigates; a cold one used to land on whatever page was last
-            // shown and drop the request on the floor.
+            // The session can receive its initial destination before this
+            // component connects to GlobalStates.
             root.consumePendingSettingsPage();
             Qt.callLater(() => {
+                if (!root || root._destroying || !GlobalStates.settingsOpen)
+                    return;
                 SearchRegistry.setSettingsActive(true);
                 root.beginNavigationSession();
             });
         }
-        MaterialThemeLoader.reapplyTheme();
+        MaterialThemeLoader.loadInitialTheme();
         // Re-apply ignore alpha rule: Settings is lazy-loaded, so the rule fired
         // in Appearance.onIgnoreAlphaChanged before this window existed. Re-send
         // now that the xdg-toplevel is mapped and Hyprland can match it.
@@ -738,6 +750,7 @@ FloatingWindow {
     }
 
     Component.onDestruction: {
+        root._destroying = true;
         if (!GlobalStates.settingsOpen)
             SearchRegistry.setSettingsActive(false);
     }
@@ -789,24 +802,36 @@ FloatingWindow {
         root.currentPage = root.pageIndexById("search");
     }
 
+    // Config reads asynchronously. A late first read must wake the loader
+    // even when the user never touches the sidebar.
+    Connections {
+        target: Config
+        function onReadyChanged() {
+            if (Config.ready)
+                Qt.callLater(root.ensurePageReady);
+        }
+    }
+
     function ensurePageReady() {
-        if (!root.pageWanted || !Config.ready)
+        if (root._destroying || !root.pageWanted || !Config.ready || pageLoader.component !== null)
             return;
         if (root.currentPage === root.pageIndexById("search") && !SearchRegistry.indexed) {
             SearchRegistry.ensureIndexing();
             return;
         }
-        if (pageLoader.status === Loader.Loading || pageLoader.status === Loader.Ready)
-            return;
-        pageLoader.beginGatedLoad(root.pages[root.currentPage].component);
+        const page = root.pages[root.currentPage];
+        if (page?.component) {
+            pageLoader.assignedPage = root.currentPage;
+            pageLoader.prepare(root.currentPage);
+            pageLoader.component = pageLoader.prepared;
+            pageLoader.prepared = null;
+        }
     }
 
     Rectangle {
         anchors.fill: parent
         color: Appearance.colors.colLayer0
         radius: Appearance.windowRounding
-        border.width: 1
-        border.color: Appearance.colors.colLayer0Border
     }
 
     ColumnLayout {
@@ -918,6 +943,10 @@ FloatingWindow {
                 currentPage: root.currentPage
                 groups: root.pageGroups
 
+                onPagePressed: idx => {
+                    if (idx !== root.currentPage)
+                        pageLoader.prepare(idx);
+                }
                 onPageSelected: idx => {
                     if (root.guardLeave(() => root.currentPage = idx))
                         return;
@@ -950,73 +979,40 @@ FloatingWindow {
                     id: pageLoader
                     width: parent.width
                     height: parent.height
-                    opacity: 1.0
-                    transformOrigin: Item.Left
+                    // Compile during the press, without instantiating services
+                    // or controls. Only one pending component is retained.
+                    property Component prepared: null
+                    property int preparedIndex: -1
+                    property Component component: null
+                    property int assignedPage: -1
+                    readonly property bool current: assignedPage === root.currentPage
+                    readonly property bool failed: component?.status === Component.Error || status === Loader.Error
+                    readonly property bool compiling: component?.status === Component.Loading
 
-                    active: Config.ready && pageLoadArmed
-                    // Built whole inside one frame when the window is on screen:
-                    // incubating asynchronously there gets a few ms per frame while
-                    // anything animates, which made a page take 3-4x longer to show.
-                    // Hidden (the first page, built while the window maps) stays async.
-                    asynchronous: !root.visible
-                    // An incubating page is parented as soon as it exists and
-                    // would be drawn piece by piece. Show it once it is whole.
-                    visible: status === Loader.Ready
-
-                    property bool pageLoadArmed: false
-                    property bool _skeletonGateActive: false
-
-                    Component.onCompleted: {
-                        Qt.callLater(() => root.ensurePageReady());
-                    }
-
-                    property bool _waitingForLoad: false
-
-                    function beginGatedLoad(nextSource) {
-                        if (!root.pageWanted || !nextSource || nextSource === "")
+                    function prepare(index) {
+                        if (prepared && preparedIndex === index)
                             return;
-
-                        pageActivationTimer.stop();
-                        pendingHighlightTimer.stop();
-                        scrollTimer.stop();
-                        switchAnimIncoming.stop();
-                        pageLoadArmed = false;
-                        source = "";
-                        _skeletonGateActive = true;
-                        _waitingForLoad = true;
-                        // The skeleton is a fallback for pages slow enough that
-                        // an empty pane would look broken. Revealing it on every
-                        // switch made the fast pages - which is most of them -
-                        // flash three grey cards for a couple of frames.
-                        pageSkeleton.revealed = false;
-                        skeletonDelayTimer.restart();
-                        source = nextSource;
-                        pageActivationTimer.restart();
+                        preparedIndex = index;
+                        prepared = Qt.createComponent(Qt.resolvedUrl(root.pages[index].component), Component.Asynchronous);
                     }
 
-                    function resetPageSkeleton() {
-                        skeletonDelayTimer.stop();
-                        pageSkeleton.revealed = false;
-                    }
+                    // Qt gives asynchronous object creation only a small
+                    // fraction of each animated frame. Build the visible page
+                    // together once compiled; LazyBlock handles lower sections.
+                    sourceComponent: component?.status === Component.Ready ? component : null
+                    asynchronous: false
+                    visible: current && status === Loader.Ready
 
-                    function handlePageLoadStarted() {
-                        if (_skeletonGateActive)
+                    function releaseStalePage() {
+                        if (assignedPage === root.currentPage)
                             return;
-                        pageSkeleton.revealed = false;
-                        skeletonDelayTimer.restart();
+                        component = null;
+                        Qt.callLater(root.ensurePageReady);
                     }
 
-                    function handlePageLoadFailed() {
-                        _skeletonGateActive = false;
-                        pageLoadArmed = false;
-                        resetPageSkeleton();
-                        _waitingForLoad = false;
-                    }
+                    Component.onCompleted: Qt.callLater(root.ensurePageReady)
 
-                    onLoaded: {
-                        _skeletonGateActive = false;
-                        skeletonDelayTimer.stop();
-                        pageSkeleton.revealed = false;
+                    function applyDestination() {
                         if (root.pendingSectionHighlight !== "") {
                             pendingHighlightTimer.restart();
                         }
@@ -1025,50 +1021,24 @@ FloatingWindow {
                             root.pendingSubPage = "";
                             root.restoreSubPagePath(targetSub);
                         }
-                        if (_waitingForLoad) {
-                            _waitingForLoad = false;
-                            if (root.settingsPerformanceMode) {
-                                pageLoader.opacity = 1;
-                                pageLoader.scale = 1;
-                            } else {
-                                switchAnimIncoming.start();
-                            }
-                        }
+                    }
+
+                    onLoaded: {
+                        if (!current)
+                            return;
+                        applyDestination();
                         if (root.restoringNavigation && root.pendingNavigationRestore
                                 && root.pendingNavigationRestore.page === root.currentPage) {
                             const targetSubPage = root.pendingNavigationRestore.subPage;
-                            if (!root.restoreSubPagePath(targetSubPage))
+                            if (!root.restoreSubPagePath(targetSubPage) || targetSubPage === root.currentSubPageUrl())
                                 root.finishNavigationRestore();
                         }
                     }
 
-                    onStatusChanged: {
-                        if (status === Loader.Loading) {
-                            handlePageLoadStarted();
-                        } else if (status === Loader.Error) {
-                            handlePageLoadFailed();
-                        }
-                    }
-
-                    onSourceChanged: {
-                        if (source !== "")
-                            handlePageLoadStarted();
-                    }
-
-                    Timer {
-                        id: pageActivationTimer
-                        // Only needs to give the outgoing page its own frame to
-                        // be torn down in; it used to sit for a third of the
-                        // whole page-switch budget doing nothing.
-                        interval: 16
-                        repeat: false
-                        onTriggered: {
-                            // No gc() here: a forced full collection stalled
-                            // every page switch by ~30 ms on a slow CPU. The
-                            // engine collects on its own, and closing Settings
-                            // still collects (shell.qml).
-                            if (root.pageWanted && Config.ready)
-                                pageLoader.pageLoadArmed = true;
+                    onFailedChanged: {
+                        if (failed && current) {
+                            console.error("[Settings] cannot load page", root.pages[assignedPage].component, component?.errorString());
+                            root.finishNavigationRestore();
                         }
                     }
 
@@ -1086,37 +1056,34 @@ FloatingWindow {
 
                     Timer {
                         id: skeletonDelayTimer
-                        // Covers pageActivationTimer plus the build time of a
-                        // typical page, so only the genuinely heavy ones ever
-                        // reach the skeleton.
-                        interval: 200
-                        repeat: false
-                        onTriggered: {
-                            if (pageLoader.status === Loader.Loading || pageLoader._waitingForLoad)
-                                pageSkeleton.revealed = true;
-                        }
+                        interval: 160
+                        running: pageLoader.compiling
+                        onTriggered: pageSkeleton.revealed = true
                     }
 
                     Connections {
                         target: root
                         function onCurrentPageChanged() {
                             root.handleObservedPageChanged();
-                            const leavingSearch = pageLoader.source.toString().endsWith("/SearchPage.qml");
-                            pageLoader.pageLoadArmed = false;
-                            pageLoader.source = "";
-                            pageActivationTimer.stop();
+                            root.pendingSubPage = "";
+                            root.pendingSectionHighlight = "";
                             pendingHighlightTimer.stop();
                             scrollTimer.stop();
-                            switchAnimIncoming.stop();
-                            pageLoader._waitingForLoad = false;
-                            pageLoader.resetPageSkeleton();
-                            if (leavingSearch) {
+                            landmarkLocator.stop();
+                            pageSkeleton.revealed = false;
+                            pageLoader.releaseStalePage();
+                            if (root.pendingNavigationRestore && root.pendingNavigationRestore.page !== root.currentPage)
+                                root.finishNavigationRestore();
+                            if (root.currentPage !== root.pageIndexById("search")) {
+                                liveSearchTimer.stop();
+                                root.pendingSearchText = "";
+                                root.pendingSearchAccepted = false;
                                 root.activeSearchQuery = "";
                                 root.resultsCount = 0;
                                 root.lastSearchIndex = -1;
-                                SearchRegistry.clearIndex();
+                                if (SearchRegistry.indexing || SearchRegistry.indexed)
+                                    SearchRegistry.clearIndex();
                             }
-                            root.ensurePageReady();
                         }
                         function onScrollPosChanged() {
                             if (root.scrollPos == -1)
@@ -1136,36 +1103,19 @@ FloatingWindow {
                     }
 
 
-                    // Animating opacity/scale over a whole page makes the
-                    // renderer rebuild every merged batch each frame; a layer
-                    // turns it into one textured quad for the fade.
-                    layer.enabled: switchAnimIncoming.running
-                    layer.smooth: true
-
-                    SequentialAnimation {
-                        id: switchAnimIncoming
-
-                        ParallelAnimation {
-                            NumberAnimation {
-                                target: pageLoader
-                                property: "opacity"
-                                from: 0
-                                to: 1
-                                duration: 180
-                                easing.type: Easing.OutCubic
-                            }
-                            NumberAnimation {
-                                target: pageLoader
-                                property: "scale"
-                                from: 0.97
-                                to: 1
-                                duration: 180
-                                easing.type: Easing.OutCubic
-                            }
-                        }
-                    }
-
+                    onCompilingChanged: if (!compiling) pageSkeleton.revealed = false
                 } // closes Loader
+
+                RippleButtonWithIcon {
+                    anchors.centerIn: parent
+                    visible: pageLoader.current && pageLoader.failed
+                    materialIcon: "refresh"
+                    mainText: Translation.tr("Retry")
+                    onClicked: {
+                        pageLoader.component = null;
+                        root.ensurePageReady();
+                    }
+                }
 
                 SettingsPageSkeleton {
                     id: pageSkeleton

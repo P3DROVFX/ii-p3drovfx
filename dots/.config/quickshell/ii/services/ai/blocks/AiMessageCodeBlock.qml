@@ -230,6 +230,11 @@ ColumnLayout {
                             segmentContent = text
                         }
 
+                        TouchpadScrollHandler {
+                            flickable: codeScrollView.contentItem
+                            orientation: Qt.Horizontal
+                        }
+
                         Keys.onPressed: (event) => {
                             if (event.key === Qt.Key_Tab) {
                                 // Insert 4 spaces at cursor

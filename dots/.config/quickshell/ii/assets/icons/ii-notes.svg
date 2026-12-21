@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <filter id="notes-lift" x="-20%" y="-25%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="4" stdDeviation="4.5" flood-color="#000" flood-opacity=".24"/>
+    </filter>
+    <filter id="notes-soft" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="2.5" stdDeviation="3" flood-color="#000" flood-opacity=".20"/>
+    </filter>
+    <clipPath id="notes-sheet">
+      <path d="M52 68a32 32 0 0 1 32-32h110a32 32 0 0 1 32 32v94c0 9-3.5 17-10 23.5l-36 36c-6.5 6.5-14.5 10-23.5 10H84a32 32 0 0 1-32-32Z"/>
+    </clipPath>
+  </defs>
+  <rect x="58" y="44" width="168" height="190" rx="32" fill="#4f3886"/>
+  <g filter="url(#notes-lift)">
+    <g clip-path="url(#notes-sheet)">
+      <rect x="52" y="36" width="174" height="196" fill="#f8f1ff"/>
+      <rect x="52" y="36" width="32" height="196" fill="#e9ddfc"/>
+    </g>
+    <circle cx="70" cy="82" r="10" fill="#4f3886"/>
+    <circle cx="70" cy="132" r="10" fill="#4f3886"/>
+    <circle cx="70" cy="182" r="10" fill="#4f3886"/>
+    <g filter="url(#notes-soft)">
+      <rect x="28" y="73" width="44" height="18" rx="9" fill="#cfbcfd"/>
+      <rect x="28" y="123" width="44" height="18" rx="9" fill="#cfbcfd"/>
+      <rect x="28" y="173" width="44" height="18" rx="9" fill="#cfbcfd"/>
+    </g>
+    <rect x="98" y="72" width="84" height="18" rx="9" fill="#af7e8d"/>
+    <rect x="98" y="110" width="98" height="12" rx="6" fill="#6b56a4"/>
+    <rect x="98" y="138" width="82" height="12" rx="6" fill="#d8ccf0"/>
+    <rect x="98" y="166" width="54" height="12" rx="6" fill="#d8ccf0"/>
+    <path filter="url(#notes-soft)" d="M162 231 L226 167 H186 a24 24 0 0 0 -24 24 Z" fill="#cfbcfd"/>
+  </g>
+</svg>

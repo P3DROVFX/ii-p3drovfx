@@ -261,6 +261,7 @@ Item {
     function scrollTo(x, animated) {
         const target = Math.max(0, Math.min(root.maxContentX, x));
         scrollAnim.stop();
+        wheelScroll.stop();
         if (animated === false) {
             flickable.contentX = target;
             return;
@@ -362,21 +363,11 @@ Item {
             endAlpha: 1 - flickable.rightFade
         }
 
-        WheelHandler {
-            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-            onWheel: event => {
-                const pixel = event.pixelDelta.x !== 0 ? -event.pixelDelta.x : -event.pixelDelta.y;
-                if (pixel !== 0) {
-                    scrollAnim.stop();
-                    flickable.contentX = Math.max(0, Math.min(root.maxContentX, flickable.contentX + pixel));
-                    return;
-                }
-                const angle = event.angleDelta.x !== 0 ? event.angleDelta.x : event.angleDelta.y;
-                if (angle !== 0) {
-                    const base = scrollAnim.running ? scrollAnim.to : flickable.contentX;
-                    root.scrollTo(base - angle / 120 * root.cardStep * 0.5);
-                }
-            }
+        TouchpadScrollHandler {
+            id: wheelScroll
+            flickable: flickable
+            orientation: Qt.Horizontal
+            onScrolled: scrollAnim.stop()
         }
 
         Row {

@@ -39,14 +39,13 @@ Rectangle {
         root.linkClicked();
         if (root.targetPageId.length === 0)
             return;
-        const win = root.QsWindow.window;
+        const win = root.QsWindow.window?.settingsController;
         if (!win || win.pageIndexById === undefined)
             return;
         const idx = win.pageIndexById(root.targetPageId);
         if (idx < 0)
             return;
-        win.pendingSectionHighlight = root.targetSectionTitle;
-        win.currentPage = idx;
+        win.openDestination(idx, "", root.targetSectionTitle);
     }
 
     RowLayout {

@@ -14,8 +14,8 @@ import qs.modules.settings.configs.colors
  * A small desktop drawn with the page's values: two tiled windows over the wallpaper
  * (gaps, border, border colour, rounding) - the first see-through like the shell's
  * panels, the wallpaper blurred behind it - and the open/close animation
- * Hyprland is given — the second window closes and reopens when "Play" is pressed, when an
- * animation value changes, and over and over while `autoLoop` is on.
+ * Hyprland is given — the second window closes and reopens when "Play" is pressed or an
+ * animation value changes.
  *
  * The desktop is 1100 px wide scaled to the card, so gaps and borders keep about their
  * real size. `highlight` ("gapsIn", "gapsOut", "border", "glass") marks what is adjusted.
@@ -24,13 +24,7 @@ Item {
     id: root
 
     property string highlight: ""
-    /// The replay on animation changes, and the Play pill unless `compact`.
     property bool showAnimation: true
-    /// Small copies (the page's sticky one) leave the Play pill out.
-    property bool compact: false
-    /// Plays over and over while true (the page sets it while its animation settings are on screen).
-    property bool autoLoop: false
-    onAutoLoopChanged: if (root.autoLoop && !sequence.running) root.play()
 
     readonly property var appearance: Config.options.appearance
     readonly property var anim: Config.options.appearance.appLaunchAnimation
@@ -40,8 +34,17 @@ Item {
         return value * root.ratio;
     }
 
-    readonly property real gapsIn: root.appearance.gapsIn ?? 4
-    readonly property real gapsOut: root.appearance.gapsOut ?? 5
+    property var spacingPreview: null
+    property real gapsIn: root.spacingPreview?.inner ?? root.appearance.gapsIn ?? 4
+    property real gapsOut: root.spacingPreview?.outer ?? root.appearance.gapsOut ?? 5
+    Behavior on gapsIn {
+        enabled: !Appearance.reducedMotion
+        animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+    }
+    Behavior on gapsOut {
+        enabled: !Appearance.reducedMotion
+        animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+    }
     readonly property real borderSize: Appearance.borderless ? 0 : Appearance.borderWidth
     readonly property real rounding: Appearance.windowRounding
 
@@ -148,13 +151,13 @@ Item {
                 visible: win.glass
                 source: under
                 readonly property real radiusPx: root.px((root.appearance.blurSize ?? 0) * Math.max(1, root.appearance.blur?.passes ?? 1) * 1.6)
-                blurEnabled: (root.appearance.blurSize ?? 0) > 0
+                blurEnabled: root.appearance.blur.mode !== "off" && (root.appearance.blurSize ?? 0) > 0
                 blurMax: 64
                 blur: Math.min(1, radiusPx / 64)
                 autoPaddingEnabled: false
-                brightness: Math.max(-1, Math.min(1, ((root.appearance.blur?.brightness ?? 1) - 1) * 0.5))
-                contrast: Math.max(-1, Math.min(1, (root.appearance.blur?.contrast ?? 1) - 1))
-                saturation: Math.max(-1, Math.min(1, (root.appearance.blur?.vibrancy ?? 0) * 0.8))
+                brightness: !blurEnabled ? 0 : Math.max(-1, Math.min(1, ((root.appearance.blur?.brightness ?? 1) - 1) * 0.5))
+                contrast: !blurEnabled ? 0 : Math.max(-1, Math.min(1, (root.appearance.blur?.contrast ?? 1) - 1))
+                saturation: !blurEnabled ? 0 : Math.max(-1, Math.min(1, (root.appearance.blur?.vibrancy ?? 0) * 0.8))
             }
             Rectangle {
                 anchors.fill: parent
@@ -416,7 +419,7 @@ Item {
         // ── Play ────────────────────────────────────────────────────────────
         RippleButton {
             id: playButton
-            visible: root.showAnimation && !root.compact
+            visible: root.showAnimation
             anchors {
                 right: parent.right
                 bottom: parent.bottom
@@ -533,20 +536,6 @@ Item {
         }
     }
 
-    // Around again after a breath, while looping.
-    Connections {
-        target: sequence
-        function onRunningChanged() {
-            if (!sequence.running && root.autoLoop)
-                loopPause.restart();
-        }
-    }
-    Timer {
-        id: loopPause
-        interval: 900
-        onTriggered: if (root.autoLoop && !sequence.running) root.play()
-    }
-
     // Replays once an animation value has settled.
     Timer {
         id: replay
@@ -554,7 +543,7 @@ Item {
         onTriggered: root.play()
     }
     Connections {
-        target: root.showAnimation ? root.anim : null
+        target: root.showAnimation && !Appearance.reducedMotion ? root.anim : null
         function onStyleChanged() { replay.restart(); }
         function onSlideDirectionChanged() { replay.restart(); }
         function onStartPercentChanged() { replay.restart(); }

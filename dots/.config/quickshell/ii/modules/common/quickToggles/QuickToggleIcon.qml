@@ -129,7 +129,7 @@ Item {
     }
     Component {
         id: hotspotComponent
-        HotspotIcon { active: NetworkState.accessPointMode }
+        HotspotIcon { active: Hotspot.running }
     }
     Component {
         id: bluetoothComponent

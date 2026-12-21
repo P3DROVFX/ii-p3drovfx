@@ -16,7 +16,7 @@ class TodoDoneAndTimetableIntegrationTests(unittest.TestCase):
         self.new_task_sheet_qml = (ROOT / "modules" / "common" / "dashboardWidgets" / "todo" / "NewTaskSheet.qml").read_text(encoding="utf-8")
         self.ticktick_qml = (ROOT / "services" / "TickTickService.qml").read_text(encoding="utf-8")
         self.notification_utils_qml = (ROOT / "modules" / "common" / "functions" / "NotificationUtils.qml").read_text(encoding="utf-8")
-        self.shell_qml = (ROOT / "shell.qml").read_text(encoding="utf-8")
+        self.deferred_services = (ROOT / "modules/common/startup/DeferredServices.qml").read_text(encoding="utf-8")
 
     def test_directories_has_todo_done_history_path(self):
         self.assertIn("todoDoneHistoryPath:", self.directories_qml)
@@ -111,7 +111,7 @@ class TodoDoneAndTimetableIntegrationTests(unittest.TestCase):
         self.assertIn("onCompletionRequested: task => root.taskCompletionRequested(task)", self.event_sidebar_qml)
 
     def test_shell_touches_todo_singleton(self):
-        self.assertIn("Todo.list;", self.shell_qml)
+        self.assertIn("Todo.list;", self.deferred_services)
 
     def test_runtime_qml_behavior(self):
         import tempfile, subprocess, os, shutil

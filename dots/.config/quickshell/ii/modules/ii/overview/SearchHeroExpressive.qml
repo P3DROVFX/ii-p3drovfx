@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 
+import Qt5Compat.GraphicalEffects
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
@@ -35,6 +36,7 @@ RippleButton {
     property real bottomGap: Appearance.sizes.elevationMargin * 1.4
 
     signal resultExecuted(string feedbackText)
+    signal aliasRequested
 
     readonly property bool isSelected: root.listIndex === root.listCurrentIndex
     readonly property string itemName: entry?.name ?? ""
@@ -44,8 +46,17 @@ RippleButton {
     readonly property var iconType: entry?.iconType
 
     readonly property var actionItems: SearchResultActions.build(root.entry, {
-        onDone: function () {},
-        onExecuted: feedbackText => root.resultExecuted(feedbackText)
+        onDone: () => {
+            if (root.actionMode) {
+                root.actionMode = false;
+                root.actionModeClosed();
+            }
+        },
+        onExecuted: feedbackText => root.resultExecuted(feedbackText),
+        onCaptureAlias: root.actionMode ? () => {
+            root.actionMode = false;
+            root.aliasRequested();
+        } : null
     })
     readonly property var secondaryActions: root.actionItems.slice(1, 1 + Math.max(0, root.secondaryLimit))
     readonly property int hiddenActionCount: Math.max(0, root.actionItems.length - 1 - root.secondaryActions.length)
@@ -234,9 +245,19 @@ RippleButton {
                 }
 
                 ClippingRectangle {
+                    id: heroImageFrame
+                    readonly property string iconSource: String(root.entry?.iconName ?? "")
+                    readonly property bool isShellLogoImage: root.iconType === LauncherSearchResult.IconType.Image
+                        && (String(root.entry?.id ?? "").startsWith("shell:")
+                            || String(root.entry?.key ?? "").startsWith("shell:")
+                            || iconSource.includes("/generated/apps/ii-")
+                            || iconSource.includes("/assets/icons/ii-"))
+                    readonly property bool isShellMonoLogo: isShellLogoImage
+                        && (iconSource.includes("-mono.") || iconSource.includes("-symbolic."))
                     anchors.fill: parent
+                    anchors.margins: heroImageFrame.isShellLogoImage ? 14 : 0
                     visible: root.iconType === LauncherSearchResult.IconType.Image && heroImage.status === Image.Ready
-                    radius: parent.radius
+                    radius: heroImageFrame.isShellLogoImage ? 0 : parent.radius
                     color: "transparent"
 
                     StyledImage {
@@ -244,10 +265,14 @@ RippleButton {
                         anchors.fill: parent
                         sourceSize.width: 144
                         sourceSize.height: 144
-                        source: root.iconType === LauncherSearchResult.IconType.Image ? (root.entry?.iconName ?? "") : ""
-                        fillMode: Image.PreserveAspectCrop
+                        source: root.iconType === LauncherSearchResult.IconType.Image ? heroImageFrame.iconSource : ""
+                        fillMode: heroImageFrame.isShellLogoImage ? Image.PreserveAspectFit : Image.PreserveAspectCrop
                         asynchronous: true
-                        cache: true
+                        cache: !heroImageFrame.isShellLogoImage
+                        layer.enabled: heroImageFrame.isShellMonoLogo && root.isSelected
+                        layer.effect: ColorOverlay {
+                            color: Appearance.colors.colOnPrimary
+                        }
                     }
                 }
             }
@@ -481,7 +506,7 @@ RippleButton {
                             }
 
                             StyledText {
-                                visible: Config.options.search.appearance.showKeyHints && chip.index < root.secondaryActions.length
+                                visible: !root.actionMode && Config.options.search.appearance.showKeyHints
                                 text: "Alt " + String(chip.index + 1)
                                 color: chip.colChipContent
                                 opacity: 0.55

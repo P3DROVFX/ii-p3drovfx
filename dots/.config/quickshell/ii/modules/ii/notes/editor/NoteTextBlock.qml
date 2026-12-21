@@ -63,7 +63,95 @@ Item {
     }
 
     /**
-     * Whether this line has markdown in it worth drawing.
+     * Scans `text` for inline LaTeX spans (`$expr$`), skipping escaped `\$`, display `$$`,
+     * whitespace-padded `$ ... $` (so currency like "$5 and $10" stays plain text), and
+     * spans inside inline code backticks.
+     */
+    function findInlineLatex(text) {
+        const str = String(text ?? "");
+        const spans = [];
+        let inCode = false;
+        let i = 0;
+        while (i < str.length) {
+            const ch = str.charAt(i);
+            if (ch === "\\" && i + 1 < str.length) {
+                i += 2;
+                continue;
+            }
+            if (ch === "`") {
+                inCode = !inCode;
+                i++;
+                continue;
+            }
+            if (!inCode && ch === "$" && str.charAt(i + 1) !== "$") {
+                if (i + 1 < str.length && /\s/.test(str.charAt(i + 1))) {
+                    i++;
+                    continue;
+                }
+                let j = i + 1;
+                let closed = -1;
+                while (j < str.length) {
+                    const cj = str.charAt(j);
+                    if (cj === "\\" && j + 1 < str.length) {
+                        j += 2;
+                        continue;
+                    }
+                    if (cj === "\n")
+                        break;
+                    if (cj === "$") {
+                        if (j > i + 1 && !/\s/.test(str.charAt(j - 1)) && str.charAt(j + 1) !== "$")
+                            closed = j;
+                        break;
+                    }
+                    j++;
+                }
+                if (closed > i + 1) {
+                    const expr = str.slice(i + 1, closed);
+                    spans.push({ start: i, end: closed + 1, expr: expr });
+                    i = closed + 1;
+                    continue;
+                }
+            }
+            i++;
+        }
+        return spans;
+    }
+
+    property int inlineLatexRev: 0
+    property var _inlineLatexHashes: ({})
+
+    readonly property var inlineLatexSpans: {
+        const text = editText ? String(editText.text ?? "") : (root.block ? String(root.block.text ?? "") : "");
+        if (text.indexOf("$") < 0)
+            return [];
+        return root.findInlineLatex(text);
+    }
+
+    function requestInlineLatex(): void {
+        if (!root.rendered || root.inlineLatexSpans.length === 0)
+            return;
+        const fg = String(editText.color);
+        const sz = root.textSize;
+        const hashes = ({});
+        for (let i = 0; i < root.inlineLatexSpans.length; i++) {
+            const expr = root.inlineLatexSpans[i].expr;
+            const res = LatexRenderer.requestRender(expr, { textSize: sz, foreground: fg, padding: 2, display: false });
+            if (res[0])
+                hashes[res[0]] = true;
+        }
+        root._inlineLatexHashes = hashes;
+    }
+
+    Connections {
+        target: LatexRenderer
+        function onRenderFinished(hash, imagePath) {
+            if (root._inlineLatexHashes[hash])
+                root.inlineLatexRev += 1;
+        }
+    }
+
+    /**
+     * Whether this line has markdown or inline LaTeX in it worth drawing.
      *
      * Only these blocks get the rendered twin below; everything else stays on exactly the
      * path it was on, which keeps the common case — a plain sentence — pixel for pixel
@@ -73,11 +161,40 @@ Item {
         const text = editText ? String(editText.text ?? "") : (root.block ? String(root.block.text ?? "") : "");
         if (text.length === 0)
             return false;
-        return /(\*\*|__|[*_`~]|\[[^\]]*\]\()/.test(text);
+        return /(\*\*|__|[*_`~]|\[[^\]]*\]\()/.test(text) || root.inlineLatexSpans.length > 0;
     }
 
     /// Source while the caret is in it, drawn when it is not.
     readonly property bool rendered: root.hasMarkup && !editText.activeFocus
+    onRenderedChanged: if (root.rendered && root.inlineLatexSpans.length > 0) root.requestInlineLatex()
+    onInlineLatexSpansChanged: if (root.rendered && root.inlineLatexSpans.length > 0) root.requestInlineLatex()
+    onTextSizeChanged: if (root.rendered && root.inlineLatexSpans.length > 0) root.requestInlineLatex()
+    onToneColorChanged: if (root.rendered && root.inlineLatexSpans.length > 0) root.requestInlineLatex()
+
+    readonly property string renderedMarkdownText: {
+        void root.inlineLatexRev;
+        const text = editText ? String(editText.text ?? "") : "";
+        const spans = root.inlineLatexSpans;
+        if (!root.rendered || spans.length === 0)
+            return text;
+        const fg = String(editText.color);
+        const sz = root.textSize;
+        let out = "";
+        let cursor = 0;
+        for (let i = 0; i < spans.length; i++) {
+            const span = spans[i];
+            out += text.slice(cursor, span.start);
+            const hash = Qt.md5(`${span.expr.trim()}|${fg}|${sz}|2|0|v2`);
+            const path = LatexRenderer.renderedImagePaths[hash];
+            if (path)
+                out += `![latex](file://${path})`;
+            else
+                out += text.slice(span.start, span.end);
+            cursor = span.end;
+        }
+        out += text.slice(cursor);
+        return out;
+    }
 
     /**
      * The four tones, as Material container pairs.
@@ -433,7 +550,7 @@ Item {
                     id: renderedText
                     width: textCell.width
                     visible: root.rendered
-                    text: editText.text
+                    text: root.renderedMarkdownText
                     textFormat: Text.MarkdownText
                     wrapMode: Text.Wrap
                     color: editText.color

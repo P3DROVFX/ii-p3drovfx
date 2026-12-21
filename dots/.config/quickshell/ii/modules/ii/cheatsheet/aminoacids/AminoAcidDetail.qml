@@ -94,7 +94,7 @@ Item {
         width: Math.min(parent.width - 60, 1000)
         height: Math.min(parent.height - 40, contentColumn.implicitHeight + 44)
         radius: Appearance.rounding.windowRounding
-        color: Appearance.colors.colLayer1
+        color: Appearance.colors.colLayer1Base
         border.width: 1
         border.color: Appearance.colors.colLayer0Border
 

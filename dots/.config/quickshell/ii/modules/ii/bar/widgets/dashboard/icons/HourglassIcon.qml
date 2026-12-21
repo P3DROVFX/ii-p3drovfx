@@ -16,6 +16,10 @@ import QtQuick.Shapes
 AnimatedIcon {
     id: root
 
+    // Measured from a render (stroke included).
+    inkLeft: 4.2
+    inkRight: 20.2
+
     cueChannel: "countdown"
     stroke: 2.0
 

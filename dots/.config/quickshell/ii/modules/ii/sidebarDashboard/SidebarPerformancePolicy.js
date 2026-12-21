@@ -18,3 +18,13 @@ function shouldQueueEntranceAnimations(enabled, sidebarOpen) {
 function canTriggerEntranceAnimations(pending, enabled, sidebarOpen, sidebarAnimating) {
     return pending && enabled && sidebarOpen;
 }
+
+// Activating a bottom-group widget while the sidebar is already settled
+// (expanding the group, or switching to another tab): create it synchronously
+// in one pass instead of incubating it over several frames (the staged pop-in
+// users see as loading lag). Cold opens and activations during the sidebar
+// slide stay asynchronous so their surrounding animation never blocks on
+// widget creation.
+function shouldCreateSynchronouslyWhenSettled(armed, sidebarOpen, sidebarAnimating) {
+    return armed && sidebarOpen && !sidebarAnimating;
+}

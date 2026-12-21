@@ -162,7 +162,7 @@ Item {
             left: barBackground.left
             leftMargin: root.edgeInset
         }
-        spacing: 4
+        spacing: Config.options.bar.widgetSpacing
         Repeater {
             id: leftRepeater
             model: Config.options.bar.layouts.left
@@ -189,13 +189,14 @@ Item {
         // the pill; in every other background style the bar's own full-width
         // surface hid it, which is why the margins only looked wrong here.
         readonly property real sideSlack: Math.max(
-            middleLeft.width > 0 ? middleLeft.width + 4 : 0,
-            middleRight.width > 0 ? middleRight.width + 4 : 0)
+            middleLeft.width > 0 ? middleLeft.width + Config.options.bar.widgetSpacing : 0,
+            middleRight.width > 0 ? middleRight.width + Config.options.bar.widgetSpacing : 0)
         width: centerCenter.width + middleSection.sideSlack * 2
 
         RowLayout {
             id: middleLeft
-            anchors { top: parent.top; bottom: parent.bottom; right: centerCenter.left; rightMargin: 4 }
+            spacing: Config.options.bar.widgetSpacing
+            anchors { top: parent.top; bottom: parent.bottom; right: centerCenter.left; rightMargin: Config.options.bar.widgetSpacing }
             Repeater {
                 model: root.leftList
                 delegate: BarComponent {
@@ -207,6 +208,7 @@ Item {
         }
         RowLayout {
             id: centerCenter
+            spacing: Config.options.bar.widgetSpacing
             anchors.centerIn: parent
             Repeater {
                 model: root.centerList
@@ -218,7 +220,8 @@ Item {
         }
         RowLayout {
             id: middleRight
-            anchors { top: parent.top; bottom: parent.bottom; left: centerCenter.right; leftMargin: 4 }
+            spacing: Config.options.bar.widgetSpacing
+            anchors { top: parent.top; bottom: parent.bottom; left: centerCenter.right; leftMargin: Config.options.bar.widgetSpacing }
             Repeater {
                 model: root.rightList
                 delegate: BarComponent {
@@ -238,7 +241,7 @@ Item {
             right: barBackground.right
             rightMargin: root.edgeInset
         }
-        spacing: 4
+        spacing: Config.options.bar.widgetSpacing
         Repeater {
             id: rightRepeater
             model: Config.options.bar.layouts.right
@@ -256,7 +259,7 @@ Item {
         implicitHeight: Appearance.sizes.baseBarHeight
         onScrollDown: if (Config.options.bar.enableBrightnessScroll) Brightness.decreaseBrightness()
         onScrollUp:   if (Config.options.bar.enableBrightnessScroll) Brightness.increaseBrightness()
-        onMovedAway:  GlobalStates.osdBrightnessOpen = false
+        onMovedAway:  if (Config.options.bar.enableBrightnessScroll) GlobalStates.osdBrightnessOpen = false
         onPressed: event => { if (event.button === Qt.LeftButton && Config.options.bar.sidebarClickOpen) GlobalStates.toggleLeftSidebar(root.screen?.name); }
 
         ScrollHint {
@@ -275,7 +278,7 @@ Item {
         implicitHeight: Appearance.sizes.baseBarHeight
         onScrollDown: if (Config.options.bar.enableVolumeScroll) Audio.decrementVolume()
         onScrollUp:   if (Config.options.bar.enableVolumeScroll) Audio.incrementVolume()
-        onMovedAway:  GlobalStates.osdVolumeOpen = false
+        onMovedAway:  if (Config.options.bar.enableVolumeScroll && !GlobalStates.osdInteractiveActive) GlobalStates.osdVolumeOpen = false
         onPressed: event => { if (event.button === Qt.LeftButton && Config.options.bar.sidebarClickOpen) GlobalStates.toggleRightSidebar(root.screen?.name); }
 
         ScrollHint {

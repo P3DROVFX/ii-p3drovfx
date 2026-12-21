@@ -880,6 +880,10 @@ Item {
                     hits[t] = 100;
             }
         }
+        // Keep only this query and recent prefixes, not every keystroke
+        // since entering Search. Short prefixes match much of the vocabulary.
+        if (Object.keys(root._wordHits).length >= 32)
+            root._wordHits = ({});
         root._wordHits[word] = hits;
         return hits;
     }

@@ -165,126 +165,135 @@ ContentPage {
         }
     }
 
-    ContentSection {
-        title: Translation.tr("Touchpad")
-        icon: "touchpad_mouse"
+    LazyBlock {
+        placeholderHeight: 330
+        ContentSection {
+            title: Translation.tr("Touchpad")
+            icon: "touchpad_mouse"
 
-        HyprSwitch {
-            optionKey: "input:touchpad:tap_to_click"
-            defaultValue: true
-            buttonIcon: "touch_app"
-            text: Translation.tr("Tap to click")
-            textOn: Translation.tr("A tap on the pad is a click.")
-            textOff: Translation.tr("Only pressing the pad clicks.")
-        }
+            HyprSwitch {
+                optionKey: "input:touchpad:tap_to_click"
+                defaultValue: true
+                buttonIcon: "touch_app"
+                text: Translation.tr("Tap to click")
+                textOn: Translation.tr("A tap on the pad is a click.")
+                textOff: Translation.tr("Only pressing the pad clicks.")
+            }
 
-        HyprSwitch {
-            optionKey: "input:touchpad:natural_scroll"
-            buttonIcon: "swap_vert"
-            text: Translation.tr("Natural scrolling")
-            textOn: Translation.tr("The page moves with your fingers, the way a phone does.")
-            textOff: Translation.tr("The page moves against your fingers, the way a mouse wheel does.")
-        }
+            HyprSwitch {
+                optionKey: "input:touchpad:natural_scroll"
+                buttonIcon: "swap_vert"
+                text: Translation.tr("Natural scrolling")
+                textOn: Translation.tr("The page moves with your fingers, the way a phone does.")
+                textOff: Translation.tr("The page moves against your fingers, the way a mouse wheel does.")
+            }
 
-        HyprSwitch {
-            optionKey: "input:touchpad:disable_while_typing"
-            defaultValue: true
-            buttonIcon: "keyboard_hide"
-            text: Translation.tr("Ignore the touchpad while typing")
-            textOn: Translation.tr("The pad ignores touches for a moment after each keystroke.")
-            textOff: Translation.tr("The pad stays live while you type.")
-        }
+            HyprSwitch {
+                optionKey: "input:touchpad:disable_while_typing"
+                defaultValue: true
+                buttonIcon: "keyboard_hide"
+                text: Translation.tr("Ignore the touchpad while typing")
+                textOn: Translation.tr("The pad ignores touches for a moment after each keystroke.")
+                textOff: Translation.tr("The pad stays live while you type.")
+            }
 
-        HyprNavRow {
-            visible: tab.advanced
-            buttonIcon: "tune"
-            text: Translation.tr("Advanced touchpad")
-            description: Translation.tr("Gestures, clicks, orientation")
-            keys: ["input:touchpad:tap_and_drag", "input:touchpad:drag_lock", "input:touchpad:drag_3fg",
-                "input:touchpad:scroll_factor", "input:touchpad:clickfinger_behavior",
-                "input:touchpad:middle_button_emulation", "input:touchpad:tap_button_map",
-                "input:touchpad:flip_x", "input:touchpad:flip_y"]
-            configPage: Qt.resolvedUrl("HyprTouchpadAdvancedPage.qml")
-        }
+            HyprNavRow {
+                visible: tab.advanced
+                buttonIcon: "tune"
+                text: Translation.tr("Advanced touchpad")
+                description: Translation.tr("Gestures, clicks, orientation")
+                keys: ["input:touchpad:tap_and_drag", "input:touchpad:drag_lock", "input:touchpad:drag_3fg",
+                    "input:touchpad:scroll_factor", "input:touchpad:clickfinger_behavior",
+                    "input:touchpad:middle_button_emulation", "input:touchpad:tap_button_map",
+                    "input:touchpad:flip_x", "input:touchpad:flip_y"]
+                configPage: Qt.resolvedUrl("HyprTouchpadAdvancedPage.qml")
+            }
 
-        HyprOptionNote {
-            keys: ["input:touchpad:tap-to-click", "input:touchpad:natural_scroll",
-                "input:touchpad:disable_while_typing"]
-        }
-    }
-
-    ContentSection {
-        title: Translation.tr("Cursor")
-        icon: "mouse"
-
-        HyprSlider {
-            optionKey: "cursor:inactive_timeout"
-            buttonIcon: "timer_off"
-            text: Translation.tr("Hide when idle")
-            tooltipContent: value < 0.5 ? Translation.tr("Never") : `${value.toFixed(1)} s`
-            from: 0
-            to: 30
-            stepSize: 0.5
-            decimals: 1
-        }
-
-        HyprSwitch {
-            visible: tab.advanced
-            optionKey: "cursor:enable_hyprcursor"
-            defaultValue: true
-            buttonIcon: "brush"
-            text: Translation.tr("Use hyprcursor themes")
-            textOn: Translation.tr("A hyprcursor theme is used when one is installed, the XCursor one otherwise.")
-            textOff: Translation.tr("Only classic XCursor themes are used.")
-        }
-
-        HyprNavRow {
-            visible: tab.advanced
-            buttonIcon: "tune"
-            text: Translation.tr("Advanced cursor")
-            description: Translation.tr("Zoom, warping, hardware")
-            keys: ["cursor:hide_on_key_press", "cursor:hide_on_touch", "cursor:no_warps",
-                "cursor:persistent_warps", "cursor:warp_on_change_workspace", "cursor:zoom_rigid",
-                "cursor:zoom_factor", "cursor:no_hardware_cursors"]
-            configPage: Qt.resolvedUrl("HyprCursorAdvancedPage.qml")
-        }
-
-        HyprOptionNote {
-            keys: ["cursor:inactive_timeout", "cursor:enable_hyprcursor"]
-        }
-
-        StyledText {
-            Layout.fillWidth: true
-            Layout.topMargin: 4
-            visible: tab.advanced
-            text: Translation.tr("The cursor's theme and size are environment variables, not compositor options, so they live in the Environment tab.")
-            font.pixelSize: Appearance.font.pixelSize.smaller
-            color: Appearance.colors.colSubtext
-            wrapMode: Text.WordWrap
+            HyprOptionNote {
+                keys: ["input:touchpad:tap-to-click", "input:touchpad:natural_scroll",
+                    "input:touchpad:disable_while_typing"]
+            }
         }
     }
 
-    ContentSection {
-        id: perDeviceSection
+    LazyBlock {
+        placeholderHeight: 308
+        ContentSection {
+            title: Translation.tr("Cursor")
+            icon: "mouse"
+
+            HyprSlider {
+                optionKey: "cursor:inactive_timeout"
+                buttonIcon: "timer_off"
+                text: Translation.tr("Hide when idle")
+                tooltipContent: value < 0.5 ? Translation.tr("Never") : `${value.toFixed(1)} s`
+                from: 0
+                to: 30
+                stepSize: 0.5
+                decimals: 1
+            }
+
+            HyprSwitch {
+                visible: tab.advanced
+                optionKey: "cursor:enable_hyprcursor"
+                defaultValue: true
+                buttonIcon: "brush"
+                text: Translation.tr("Use hyprcursor themes")
+                textOn: Translation.tr("A hyprcursor theme is used when one is installed, the XCursor one otherwise.")
+                textOff: Translation.tr("Only classic XCursor themes are used.")
+            }
+
+            HyprNavRow {
+                visible: tab.advanced
+                buttonIcon: "tune"
+                text: Translation.tr("Advanced cursor")
+                description: Translation.tr("Zoom, warping, hardware")
+                keys: ["cursor:hide_on_key_press", "cursor:hide_on_touch", "cursor:no_warps",
+                    "cursor:persistent_warps", "cursor:warp_on_change_workspace", "cursor:zoom_rigid",
+                    "cursor:zoom_factor", "cursor:no_hardware_cursors"]
+                configPage: Qt.resolvedUrl("HyprCursorAdvancedPage.qml")
+            }
+
+            HyprOptionNote {
+                keys: ["cursor:inactive_timeout", "cursor:enable_hyprcursor"]
+            }
+
+            StyledText {
+                Layout.fillWidth: true
+                Layout.topMargin: 4
+                visible: tab.advanced
+                text: Translation.tr("The cursor's theme and size are environment variables, not compositor options, so they live in the Environment tab.")
+                font.pixelSize: Appearance.font.pixelSize.smaller
+                color: Appearance.colors.colSubtext
+                wrapMode: Text.WordWrap
+            }
+        }
+    }
+
+    LazyBlock {
+        placeholderHeight: 108
         visible: tab.advanced
-        title: Translation.tr("Per device")
-        icon: "devices"
+        ContentSection {
+            id: perDeviceSection
+            title: Translation.tr("Per device")
+            icon: "devices"
 
-        // Deferred to its own page: a machine with several peripherals - or one with several
-        // HID interfaces per peripheral, which gaming keyboards and mice commonly register -
-        // can report a dozen or more real devices, and building a full settings card for every
-        // one of them the instant this tab mounted was most of what made it heavy to open.
-        readonly property int deviceCount: HyprlandDevices.realKeyboards.length
-            + HyprlandDevices.realMice.length + HyprlandDevices.realTablets.length
-            + HyprlandDevices.realTouch.length
+            // Deferred to its own page: a machine with several peripherals - or one with several
+            // HID interfaces per peripheral, which gaming keyboards and mice commonly register -
+            // can report a dozen or more real devices, and building a full settings card for every
+            // one of them the instant this tab mounted was most of what made it heavy to open.
+            readonly property int deviceCount: HyprlandDevices.realKeyboards.length
+                + HyprlandDevices.realMice.length + HyprlandDevices.realTablets.length
+                + HyprlandDevices.realTouch.length
 
-        HyprNavRow {
-            buttonIcon: "tune"
-            text: Translation.tr("Per-device overrides")
-            value: HyprlandDevices.ready
-                ? Translation.tr("%1 devices").arg(perDeviceSection.deviceCount)
-                : Translation.tr("Asking Hyprland what is plugged in…")
-            configPage: Qt.resolvedUrl("HyprPerDevicePage.qml")
+            HyprNavRow {
+                buttonIcon: "tune"
+                text: Translation.tr("Per-device overrides")
+                value: HyprlandDevices.ready
+                    ? Translation.tr("%1 devices").arg(perDeviceSection.deviceCount)
+                    : Translation.tr("Asking Hyprland what is plugged in…")
+                configPage: Qt.resolvedUrl("HyprPerDevicePage.qml")
+            }
         }
     }
 }

@@ -26,8 +26,11 @@ world-readable, /proc/PID/environ is not).
 from __future__ import annotations
 
 import argparse
+import hashlib
+import hmac
 import json
 import os
+import secrets
 import shutil
 import stat
 import subprocess
@@ -84,22 +87,181 @@ def emit(payload: dict) -> None:
     sys.stdout.flush()
 
 
+def _ensure_private_dir(path: Path) -> Path:
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    st = os.lstat(path)
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+        raise BridgeError("Refusing to use untrusted private directory", "runtime")
+    os.chmod(path, 0o700)
+    return path
+
+
+def _read_private_file(path: Path) -> str:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(path, flags)
+    except FileNotFoundError:
+        return ""
+    except OSError:
+        # Symlink or unreadable file: drop it if possible and refuse to trust it.
+        path.unlink(missing_ok=True)
+        return ""
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or (stat.S_IMODE(st.st_mode) & 0o077):
+            path.unlink(missing_ok=True)
+            return ""
+        with os.fdopen(fd, "r", encoding="utf-8") as handle:
+            fd = -1
+            return handle.read()
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
+def _write_private_file(path: Path, content: str) -> None:
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(tmp, flags, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            fd = -1
+            handle.write(content)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    except BaseException:
+        if fd >= 0:
+            os.close(fd)
+        tmp.unlink(missing_ok=True)
+        raise
+
+
 def runtime_dir() -> Path:
     # Test harnesses point this elsewhere so they never touch the real session.
     override = os.environ.get("II_PASSWORDS_RUNTIME_DIR")
     if override:
-        path = Path(override)
-        path.mkdir(mode=0o700, parents=True, exist_ok=True)
-        os.chmod(path, 0o700)
-        return path
+        return _ensure_private_dir(Path(override))
     base = os.environ.get("XDG_RUNTIME_DIR")
     if not base:
         # No fallback on purpose: anywhere else could be readable by others.
         raise BridgeError("XDG_RUNTIME_DIR is not set", "runtime")
-    path = Path(base) / "ii-passwords"
-    path.mkdir(mode=0o700, exist_ok=True)
-    os.chmod(path, 0o700)
-    return path
+    return _ensure_private_dir(Path(base) / "ii-passwords")
+
+
+def state_dir() -> Path:
+    override = os.environ.get("II_PASSWORDS_STATE_DIR")
+    if override:
+        return _ensure_private_dir(Path(override))
+    base = os.environ.get("XDG_STATE_HOME")
+    root = Path(base) if base else (Path.home() / ".local" / "state")
+    return _ensure_private_dir(root / "ii-passwords")
+
+
+PIN_PBKDF2_ITERATIONS = 600_000
+PIN_MIN_LENGTH = 4
+PIN_MAX_LENGTH = 64
+MAX_PIN_ATTEMPTS = 5
+
+
+def _pin_file() -> Path:
+    return state_dir() / "pin.json"
+
+
+def _pin_failures_file() -> Path:
+    return runtime_dir() / "pin-failures"
+
+
+def _read_pin_failures() -> int:
+    try:
+        raw = _read_private_file(_pin_failures_file()).strip()
+        return max(0, int(raw)) if raw else 0
+    except (BridgeError, ValueError):
+        return 0
+
+
+def _write_pin_failures(count: int) -> None:
+    try:
+        path = _pin_failures_file()
+        if count <= 0:
+            path.unlink(missing_ok=True)
+        else:
+            _write_private_file(path, str(count))
+    except BridgeError:
+        pass
+
+
+def pin_configured() -> bool:
+    try:
+        raw = _read_private_file(_pin_file())
+        if not raw:
+            return False
+        data = json.loads(raw)
+        return bool(data.get("salt") and data.get("hash"))
+    except (BridgeError, json.JSONDecodeError, AttributeError):
+        return False
+
+
+def pin_status() -> dict:
+    failures = _read_pin_failures()
+    return {
+        "configured": pin_configured(),
+        "attemptsLeft": max(0, MAX_PIN_ATTEMPTS - failures),
+    }
+
+
+def pin_set(pin: str) -> dict:
+    if len(pin) < PIN_MIN_LENGTH:
+        raise BridgeError(f"PIN must be at least {PIN_MIN_LENGTH} characters", "invalid")
+    if len(pin) > PIN_MAX_LENGTH:
+        raise BridgeError(f"PIN must be at most {PIN_MAX_LENGTH} characters", "invalid")
+    if has_control_chars(pin):
+        raise BridgeError("PIN cannot contain control characters", "invalid")
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", pin.encode("utf-8"), salt, PIN_PBKDF2_ITERATIONS)
+    payload = {
+        "algo": "pbkdf2_hmac_sha256",
+        "iterations": PIN_PBKDF2_ITERATIONS,
+        "salt": salt.hex(),
+        "hash": digest.hex(),
+    }
+    _write_private_file(_pin_file(), json.dumps(payload, separators=(",", ":")))
+    _write_pin_failures(0)
+    return {"configured": True, "attemptsLeft": MAX_PIN_ATTEMPTS}
+
+
+def pin_clear() -> dict:
+    try:
+        _pin_file().unlink(missing_ok=True)
+    except BridgeError:
+        pass
+    _write_pin_failures(0)
+    return {"configured": False, "attemptsLeft": MAX_PIN_ATTEMPTS}
+
+
+def pin_verify(pin: str) -> dict:
+    raw = _read_private_file(_pin_file())
+    if not raw:
+        raise BridgeError("No PIN is configured", "unconfigured")
+    try:
+        data = json.loads(raw)
+        salt = bytes.fromhex(data["salt"])
+        expected = bytes.fromhex(data["hash"])
+        iterations = int(data.get("iterations", PIN_PBKDF2_ITERATIONS))
+    except (json.JSONDecodeError, KeyError, ValueError) as exc:
+        raise BridgeError("Stored PIN data is invalid", "error") from exc
+    if iterations < 100_000:
+        raise BridgeError("Stored PIN parameters are too weak", "error")
+    candidate = hashlib.pbkdf2_hmac("sha256", pin.encode("utf-8"), salt, iterations)
+    if hmac.compare_digest(candidate, expected):
+        _write_pin_failures(0)
+        return {"verified": True, "attemptsLeft": MAX_PIN_ATTEMPTS}
+    failures = _read_pin_failures() + 1
+    if failures >= MAX_PIN_ATTEMPTS:
+        _write_pin_failures(0)
+        raise BridgeError("Too many failed attempts — vault locked", "hard_lock")
+    _write_pin_failures(failures)
+    left = MAX_PIN_ATTEMPTS - failures
+    raise BridgeError(f"Wrong PIN ({left} left)", "auth")
 
 
 def run(cmd: list[str], env: dict | None = None, stdin: str | None = None,
@@ -137,20 +299,167 @@ def has_control_chars(text: str) -> bool:
     return any(ord(ch) < 32 or ord(ch) == 127 for ch in text)
 
 
-def copy_to_clipboard(secret: str, clear_after: int) -> None:
-    """Serve `secret` from a detached wl-copy.
+def _clip_token_file() -> Path:
+    return runtime_dir() / "clip-token"
 
-    `--foreground` under `timeout` is the auto-clear: when the deadline kills
-    wl-copy its offer goes away and the clipboard empties. A newer copy from
-    anyone makes wl-copy exit early, so the deadline never touches it.
-    `--sensitive` lets clipboard history (cliphist) skip the entry.
+
+def _read_clip_token() -> str:
+    try:
+        return _read_private_file(_clip_token_file()).strip()
+    except BridgeError:
+        return ""
+
+
+def _write_clip_token(token: str) -> None:
+    try:
+        _write_private_file(_clip_token_file(), token)
+    except BridgeError:
+        pass
+
+
+def _clipboard_matches_hash(expected_hash: bytes) -> bool:
+    if not shutil.which("wl-paste"):
+        return False
+    try:
+        result = subprocess.run(
+            ["wl-paste", "--no-newline", "--type", "text/plain"],
+            capture_output=True,
+            timeout=2,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+    if result.returncode != 0:
+        return False
+    actual = hashlib.sha256(result.stdout).digest()
+    return hmac.compare_digest(actual, expected_hash)
+
+
+def _clear_clipboard(wl_proc: subprocess.Popen | None = None) -> None:
+    """Clear the clipboard, including clipboard persistence daemons like wl-clip-persist.
+
+    Merely killing `wl-copy` (or calling `wl-copy --clear` directly) sends a
+    NULL Wayland selection, which causes `wl-clip-persist` to immediately
+    re-offer the cached password. Overwriting first with an empty `--sensitive`
+    selection flushes any persistence daemon's buffer without landing in
+    cliphist, and `wl-copy --clear` then drops the selection cleanly.
+    """
+    if shutil.which("wl-copy"):
+        try:
+            subprocess.run(
+                ["wl-copy", "--sensitive", "--type", "text/plain"],
+                input=b"",
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+            )
+        except (subprocess.TimeoutExpired, OSError):
+            pass
+    if wl_proc is not None and wl_proc.poll() is None:
+        try:
+            wl_proc.wait(timeout=0.5)
+        except subprocess.TimeoutExpired:
+            wl_proc.terminate()
+            try:
+                wl_proc.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                wl_proc.kill()
+                wl_proc.wait()
+    if shutil.which("wl-copy"):
+        time.sleep(0.15)
+        try:
+            subprocess.run(
+                ["wl-copy", "--clear"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+            )
+        except (subprocess.TimeoutExpired, OSError):
+            pass
+
+
+def _clip_hold(clear_after: int, token: str) -> int:
+    """Serve stdin via wl-copy and explicitly clear the clipboard after `clear_after` s."""
+    secret = sys.stdin.read()
+    if not secret:
+        return 0
+    secret_bytes = secret.encode("utf-8")
+    secret_hash = hashlib.sha256(secret_bytes).digest()
+    secret = ""
+
+    wl_proc = subprocess.Popen(
+        ["wl-copy", "--foreground", "--sensitive", "--type", "text/plain"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    assert wl_proc.stdin is not None
+    try:
+        wl_proc.stdin.write(secret_bytes)
+        wl_proc.stdin.close()
+    except BrokenPipeError:
+        pass
+    secret_bytes = b""
+
+    if clear_after <= 0:
+        return 0
+
+    deadline = time.monotonic() + clear_after
+    try:
+        wl_proc.wait(timeout=clear_after)
+    except subprocess.TimeoutExpired:
+        # Still owning the clipboard when the timer expired.
+        if not token or _read_clip_token() == token:
+            _clear_clipboard(wl_proc)
+        else:
+            wl_proc.terminate()
+            try:
+                wl_proc.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                wl_proc.kill()
+                wl_proc.wait()
+        return 0
+
+    # wl-copy exited before the deadline: either the user copied something else,
+    # or a clipboard persistence daemon took ownership of the selection.
+    if token and _read_clip_token() != token:
+        return 0
+    time.sleep(0.1)
+    if not _clipboard_matches_hash(secret_hash):
+        return 0
+    remaining = deadline - time.monotonic()
+    if remaining > 0:
+        time.sleep(remaining)
+    if (not token or _read_clip_token() == token) and _clipboard_matches_hash(secret_hash):
+        _clear_clipboard(None)
+    return 0
+
+
+def copy_to_clipboard(secret: str, clear_after: int) -> None:
+    """Serve `secret` from a detached wl-copy and clear it after `clear_after` s.
+
+    `--sensitive` lets clipboard history (cliphist) skip the entry. When
+    `clear_after > 0`, a detached `_clip-hold` watcher manages `wl-copy` and
+    explicitly overwrites + clears the clipboard on expiry so persistence
+    daemons such as `wl-clip-persist` cannot keep the secret alive.
     """
     if not secret:
         raise BridgeError("Nothing to copy", "empty")
     if not shutil.which("wl-copy"):
         raise BridgeError("wl-copy is not installed", "missing")
-    base = ["wl-copy", "--foreground", "--sensitive", "--type", "text/plain"]
-    cmd = (["timeout", str(int(clear_after))] + base) if clear_after > 0 else base
+    token = secrets.token_hex(16)
+    _write_clip_token(token)
+    if clear_after > 0:
+        cmd = [
+            sys.executable,
+            str(Path(__file__).resolve()),
+            "_clip-hold",
+            "--clear",
+            str(int(clear_after)),
+            "--token",
+            token,
+        ]
+    else:
+        cmd = ["wl-copy", "--foreground", "--sensitive", "--type", "text/plain"]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL, start_new_session=True,
                             text=True)
@@ -191,22 +500,10 @@ class Bitwarden:
         return self.session_file
 
     def _session(self) -> str:
-        path = self._session_path()
-        try:
-            st = path.stat()
-        except FileNotFoundError:
-            return ""
-        # Only trust a file we own that nobody else can read.
-        if st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) & 0o077:
-            path.unlink(missing_ok=True)
-            return ""
-        return path.read_text().strip()
+        return _read_private_file(self._session_path()).strip()
 
     def _store_session(self, key: str) -> None:
-        path = self._session_path()
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as handle:
-            handle.write(key)
+        _write_private_file(self._session_path(), key)
 
     def _env(self) -> dict:
         key = self._session()
@@ -611,16 +908,48 @@ def resolve(provider: str) -> str:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", choices=["detect", "status", "unlock", "lock", "list",
-                                            "sync", "copy", "type", "login"])
+                                            "sync", "copy", "type", "login", "_clip-hold",
+                                            "pin-status", "pin-set", "pin-clear", "pin-verify"])
     parser.add_argument("--provider", default="auto")
     parser.add_argument("--id", default="")
     parser.add_argument("--field", default="password", choices=["password", "username", "totp"])
     parser.add_argument("--mode", default="password", choices=["password", "username", "login"])
     parser.add_argument("--clear", type=int, default=30)
+    parser.add_argument("--token", default="")
     args = parser.parse_args(argv)
 
+    if args.command == "_clip-hold":
+        return _clip_hold(max(0, args.clear), args.token)
+
     if args.command == "detect":
-        emit({"ok": True, "providers": available(), "wtype": bool(shutil.which("wtype"))})
+        emit({
+            "ok": True,
+            "providers": available(),
+            "wtype": bool(shutil.which("wtype")),
+            "pinConfigured": pin_configured(),
+        })
+        return 0
+
+    if args.command in ("pin-status", "pin-set", "pin-clear", "pin-verify"):
+        try:
+            if args.command == "pin-status":
+                out = pin_status()
+            elif args.command == "pin-set":
+                pin = sys.stdin.readline().rstrip("\n")
+                out = pin_set(pin)
+                pin = ""
+            elif args.command == "pin-clear":
+                out = pin_clear()
+            else:
+                pin = sys.stdin.readline().rstrip("\n")
+                out = pin_verify(pin)
+                pin = ""
+        except BridgeError as err:
+            emit({"ok": False, "error": str(err), "code": err.code,
+                  "attemptsLeft": max(0, MAX_PIN_ATTEMPTS - _read_pin_failures())})
+            return 0
+        out["ok"] = True
+        emit(out)
         return 0
 
     try:

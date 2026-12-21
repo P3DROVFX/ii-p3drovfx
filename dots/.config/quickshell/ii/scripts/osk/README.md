@@ -22,21 +22,24 @@ so that mouse clicks and Tab navigation never raise the keyboard.
 
 ## Building
 
-**Settings → On-screen keyboard → Automatic keyboard → "Build it now"** runs exactly the
-command below and picks up the result without a restart. That button is the supported
-path: this helper is what stands between a device with no keyboard and a text field, so
-unblocking it cannot itself require a terminal to type in.
+The CI publishes a static build of these sources (`.github/workflows/helpers.yml`), and
+**Settings → On-screen keyboard → Automatic keyboard** downloads it when the feature is
+on, with **Build here** to compile it instead; either way the result is picked up
+without a restart. That is the supported path: this helper is what stands between a
+device with no keyboard and a text field, so unblocking it cannot itself require a
+terminal to type in.
 
-By hand:
+By hand (download, or build when there is no download and cargo is here):
 
 ```bash
-~/.config/quickshell/ii/scripts/rust-helpers.sh build osk_autoshow
+~/.config/quickshell/ii/scripts/rust-helpers.sh install osk_autoshow
+~/.config/quickshell/ii/scripts/rust-helpers.sh build osk_autoshow    # compile here
 ```
 
 Both paths go through `rust-helpers.sh`, which does two things a bare `cargo build`
 does not. It installs through a rename, because writing over the running helper is
 `ETXTBSY` — a plain `cp` fails and throws away a compile that worked. And it records
-the hash of the sources it built from in `.osk_autoshow.stamp`, which is how the
+the hash of the sources the binary came from in `.osk_autoshow.stamp`, which is how the
 shell and the updater later tell a current helper from one left behind by an update
 (`rust-helpers.sh status`).
 

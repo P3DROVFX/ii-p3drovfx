@@ -119,7 +119,7 @@ Singleton {
         root._ensureValidToken("fetchTaskLists", null);
     }
 
-    function createTask(title, dueDate = "", notes = "") {
+    function createTask(title, dueDate = "", notes = "", created = null) {
         if (!root.available || !title || !title.trim())
             return;
         const body = { "title": title.trim() };
@@ -128,7 +128,7 @@ Singleton {
             body.due = due;
         if (notes && String(notes).trim().length > 0)
             body.notes = String(notes);
-        root._enqueueMutation("create", { "body": body });
+        root._enqueueMutation("create", { "body": body, created: created });
     }
 
     function _normalizedDueDate(value) {
@@ -407,6 +407,7 @@ Singleton {
     function _enqueueMutation(operation, payload) {
         const item = {
             "operation": operation,
+            created: payload.created ?? null,
             // A queued edit goes back to the list the task was in when the
             // form was filled, not whichever list is selected at drain time.
             "taskListId": payload.taskListId || root.selectedTaskListId,
@@ -464,6 +465,9 @@ Singleton {
                 console.error("[GoogleTasks] Mutation failed: " + res.message);
                 root.lastErrorCode = res.code || "mutation_error";
                 root.lastErrorMessage = res.message || "";
+            }
+            else if (root._currentMutation?.operation === "create" && res.data?.id && root._currentMutation.created) {
+                root._currentMutation.created(String(res.data.id));
             }
             else if (root._currentMutation?.operation === "patch" && res.data) {
                 const updated = root._normalizeTask(res.data);

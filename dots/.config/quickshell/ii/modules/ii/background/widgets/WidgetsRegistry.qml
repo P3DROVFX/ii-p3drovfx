@@ -210,6 +210,51 @@ Singleton {
             "configPage": "widgets/DesktopTripleRingClockConfig.qml"
         },
         {
+            "widgetId": "clock_hour_shape",
+            "name": Translation.tr("Hour Shape Clock (1x1)"),
+            "category": "Clock",
+            "qmlPath": Qt.resolvedUrl("clock/HourShapeClockWidget.qml"),
+            "icon": "interests",
+            "description": Translation.tr("1x1 card-less clock: every hour has its own shape and the body morphs when the hour turns; the minutes ride a moon on its rim."),
+            "configPage": "widgets/DesktopShapeClocksConfig.qml"
+        },
+        {
+            "widgetId": "clock_bloom",
+            "name": Translation.tr("Bloom Clock (1x1)"),
+            "category": "Clock",
+            "qmlPath": Qt.resolvedUrl("clock/BloomClockWidget.qml"),
+            "icon": "filter_vintage",
+            "description": Translation.tr("1x1 clock that is its own sunny shape: heavy condensed hours over light italic minutes."),
+            "configPage": "widgets/DesktopShapeClocksConfig.qml"
+        },
+        {
+            "widgetId": "clock_capsule",
+            "name": Translation.tr("Capsule Clock (2x1)"),
+            "category": "Clock",
+            "qmlPath": Qt.resolvedUrl("clock/CapsuleClockWidget.qml"),
+            "icon": "pill",
+            "description": Translation.tr("2x1 clock that is its own scalloped capsule, the cookie clock's edge stretched wide, with the time on one line and the date beside it."),
+            "configPage": "widgets/DesktopShapeClocksConfig.qml"
+        },
+        {
+            "widgetId": "clock_dome",
+            "name": Translation.tr("Dome Clock (2x1)"),
+            "category": "Clock",
+            "qmlPath": Qt.resolvedUrl("clock/DomeClockWidget.qml"),
+            "icon": "clock_loader_60",
+            "description": Translation.tr("2x1 clock shaped as a half dial of the day: a hand sweeps from midnight on the left through noon at the top, the time on a pill at its pivot."),
+            "configPage": "widgets/DesktopShapeClocksConfig.qml"
+        },
+        {
+            "widgetId": "clock_totem",
+            "name": Translation.tr("Totem Clock (1x2)"),
+            "category": "Clock",
+            "qmlPath": Qt.resolvedUrl("clock/TotemClockWidget.qml"),
+            "icon": "view_agenda",
+            "description": Translation.tr("1x2 stack of cut-outs: an arch with the hour, a cookie with the minutes leaning out under it, and the date over a row of the week."),
+            "configPage": "widgets/DesktopShapeClocksConfig.qml"
+        },
+        {
             "widgetId": "clock_type_weight",
             "name": Translation.tr("Weight Clock (1x1)"),
             "category": "Clock",
@@ -791,7 +836,7 @@ Singleton {
             "category": "Devices",
             "qmlPath": Qt.resolvedUrl("bluetooth/MobileBatteryWidget.qml"),
             "icon": "smartphone",
-            "description": Translation.tr("1x1 widget displaying KDE Connect mobile phone battery percentage and 3D device visual."),
+            "description": Translation.tr("1x1 widget displaying the paired phone's battery percentage and 3D device visual."),
             "configPage": "widgets/DesktopMobileBatteryConfig.qml"
         },
         {
@@ -937,6 +982,15 @@ Singleton {
             "icon": "photo_album",
             "description": Translation.tr("Tall 1x2 player covered by the album art: a wide expressive title on top and the controls on a blurred band at the bottom."),
             "configPage": "widgets/DesktopMediaPlayersConfig.qml"
+        },
+        {
+            "widgetId": "media_lyrics",
+            "name": Translation.tr("Lyrics (2x1)"),
+            "category": "Media",
+            "qmlPath": Qt.resolvedUrl("media/LyricsMediaWidget.qml"),
+            "icon": "lyrics",
+            "description": Translation.tr("Card-less 2x1 synced lyrics widget with smooth wave animations, word-by-word karaoke, and three color variants."),
+            "configPage": "widgets/DesktopMediaLyricsConfig.qml"
         },
         {
             "widgetId": "compact_media",
@@ -1133,7 +1187,7 @@ Singleton {
             "category": "Devices",
             "qmlPath": Qt.resolvedUrl("phone/PhoneKeyWidget.qml"),
             "icon": "cast",
-            "description": Translation.tr("1x1 phone mirror key (scrcpy) with battery and keys to send a file or the clipboard over KDE Connect."),
+            "description": Translation.tr("1x1 phone mirror key (scrcpy) with battery and keys to send a file or the clipboard to the phone."),
             "configPage": "widgets/DesktopPhoneWidgetsConfig.qml"
         },
         {
@@ -1160,7 +1214,7 @@ Singleton {
             "category": "Devices",
             "qmlPath": Qt.resolvedUrl("phone/SendDropWidget.qml"),
             "icon": "send_to_mobile",
-            "description": Translation.tr("2x1 drop target that sends files over KDE Connect or LocalSend to the device you pick."),
+            "description": Translation.tr("2x1 drop target that sends files to the phone or over LocalSend to the device you pick."),
             "configPage": "widgets/DesktopPhoneWidgetsConfig.qml"
         },
         {
@@ -1187,7 +1241,7 @@ Singleton {
             "category": "Utility",
             "qmlPath": Qt.resolvedUrl("utility/AtAGlanceWidget.qml"),
             "icon": "dashboard",
-            "description": Translation.tr("Android-inspired context widget combining media, calendar, sports, and current weather."),
+            "description": Translation.tr("Smartspacer-style At a Glance: ordered Targets and Complications with requirements, paging, pinning and an expanded view."),
             "configPage": "widgets/DesktopAtAGlanceConfig.qml"
         },
         {
@@ -1299,6 +1353,15 @@ Singleton {
             "configPage": "widgets/DesktopWellbeingWidgetsConfig.qml"
         },
         {
+            "widgetId": "wellbeing_vitals",
+            "name": Translation.tr("Vitals"),
+            "category": "Wellbeing",
+            "qmlPath": Qt.resolvedUrl("wellbeing/VitalsWidget.qml"),
+            "icon": "ecg_heart",
+            "description": Translation.tr("2x1 today's steps against your goal, last night's sleep and its score, and your latest heart rate, from ii Vitals."),
+            "configPage": "widgets/DesktopWellbeingWidgetsConfig.qml"
+        },
+        {
             "widgetId": "wellbeing_break",
             "name": Translation.tr("Take a Break"),
             "category": "Wellbeing",
@@ -1370,6 +1433,24 @@ Singleton {
             "description": Translation.tr("1x2 your smart lights as tiles filled to their brightness in their own colour: click to switch, wheel to dim."),
             "configPage": "widgets/DesktopHomeWidgetConfig.qml"
         },
+        {
+            "widgetId": "github_contributions_2x1",
+            "name": Translation.tr("GitHub Contributions (2x1)"),
+            "category": "Utility",
+            "qmlPath": Qt.resolvedUrl("productivity/GithubContributionsWideWidget.qml"),
+            "icon": "commit",
+            "description": Translation.tr("2x1 horizontal heatmap of your GitHub contributions over the last year, with streaks and theme or GitHub green colors."),
+            "configPage": "widgets/DesktopGithubContributionsConfig.qml"
+        },
+        {
+            "widgetId": "github_contributions_1x2",
+            "name": Translation.tr("GitHub Contributions (1x2)"),
+            "category": "Utility",
+            "qmlPath": Qt.resolvedUrl("productivity/GithubContributionsTallWidget.qml"),
+            "icon": "commit",
+            "description": Translation.tr("1x2 vertical heatmap of your GitHub contributions over the last year, with streaks and theme or GitHub green colors."),
+            "configPage": "widgets/DesktopGithubContributionsConfig.qml"
+        },
     ]
 
     // Extension widgets from WidgetExtensionManager
@@ -1378,6 +1459,17 @@ Singleton {
     // Combined list of all available widgets
     readonly property var allWidgets: (builtinWidgets || []).concat(extensionWidgets || [])
 
+    // Some imported layouts use ids outside the built-in catalogue. Resolve
+    // them at lookup time so their saved ids and instance positions survive.
+    function compatibleWidgetId(widgetId) {
+        switch (widgetId) {
+        case "end4_media_1x1": return "media_cd";
+        case "end4_weather_1x1": return "weather_card";
+        case "end4_resources_3x1": return "resource_fill_cards";
+        default: return widgetId;
+        }
+    }
+
     function getWidgetMetadata(widgetId) {
         let list = allWidgets;
         for (let i = 0; i < list.length; i++) {
@@ -1385,7 +1477,8 @@ Singleton {
                 return list[i];
             }
         }
-        return null;
+        const fallback = compatibleWidgetId(widgetId);
+        return fallback === widgetId ? null : list.find(meta => meta.widgetId === fallback) ?? null;
     }
 
     function getQmlPath(widgetId) {

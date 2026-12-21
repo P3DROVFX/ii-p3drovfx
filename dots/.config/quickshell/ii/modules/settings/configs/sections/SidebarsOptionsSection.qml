@@ -144,6 +144,20 @@ ColumnLayout {
         icon: "view_sidebar"
 
         ConfigSwitch {
+            buttonIcon: "dashboard"
+            text: Translation.tr("Enable dashboard")
+            checked: Config.options.sidebar.dashboardEnabled
+            onCheckedChanged: {
+                if (Config.ready && checked !== Config.options.sidebar.dashboardEnabled)
+                    Config.options.sidebar.dashboardEnabled = checked;
+            }
+
+            StyledToolTip {
+                text: Translation.tr("Off, the dashboard (sidebar and control center) is never loaded and its keybind and buttons open nothing, saving all the memory it uses. The policies sidebar unloads the same way when none of its tabs is enabled.")
+            }
+        }
+
+        ConfigSwitch {
             buttonIcon: "keep"
             text: Translation.tr("Keep right sidebar loaded")
             checked: Config.options.sidebar.keepRightSidebarLoaded
@@ -185,6 +199,26 @@ ColumnLayout {
             onCheckedChanged: {
                 if (Config.ready && Config.options.sidebar?.bottomGroup)
                     Config.options.sidebar.bottomGroup.notesTab = checked;
+            }
+        }
+
+        ContentSubsection {
+            title: Translation.tr("Open the dashboard as")
+            icon: "space_dashboard"
+            Layout.fillWidth: true
+
+            ConfigSelectionArray {
+                currentValue: Config.options.sidebar.dashboardStyle
+                onSelected: newValue => Config.options.sidebar.dashboardStyle = newValue
+                options: [{
+                    "displayName": Translation.tr("Sidebar"),
+                    "icon": "right_panel_open",
+                    "value": "sidebar"
+                }, {
+                    "displayName": Translation.tr("Control center"),
+                    "icon": "toggle_on",
+                    "value": "controlCenter"
+                }]
             }
         }
 

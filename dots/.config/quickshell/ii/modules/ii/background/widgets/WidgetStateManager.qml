@@ -11,7 +11,7 @@ QtObject {
         id: widgetListModel
         onCountChanged: console.log("[Background] widgetListModel count changed to: " + count)
     }
-    property var widgetSizes: ({})  // instanceId → {width, height} — mutated in-place by widgets
+    readonly property var widgetSizes: CF.WidgetPlacement.widgetSizes  // instanceId → {width, height} — mutated in-place by widgets
     property int widgetSizesVersion: 0  // bumped by widgets after mutating widgetSizes
     property int syncVersion: 0
     property bool staggerTransitionActive: false
@@ -95,12 +95,16 @@ QtObject {
                     widgetListModel.setProperty(i, "exiting", true);
                     manager.scheduleReap();
                 } else if (manager.reapDue) {
+                    delete manager.widgetSizes[modelId];
                     widgetListModel.remove(i);
                 }
             }
         }
 
-        // 2. Add or update items in ListModel
+        // 2. Add or update items in ListModel, collecting all changing entries
+        // so added and moved widgets share ONE synchronized stagger wave
+        // instead of added widgets popping in first and moved widgets lagging behind.
+        let changedIndices = [];
         for (let j = 0; j < configList.length; j++) {
             let configItem = configList[j];
             let modelIndex = -1;
@@ -119,28 +123,35 @@ QtObject {
                     "widgetY": configItem.y,
                     "placementStrategy": configItem.placementStrategy || "free",
                     "lockBehavior": configItem.lockBehavior || "hide",
-                    "staggerDelay": addCount * 60,
+                    "staggerDelay": 0,
                     "scale": configItem.scale ?? 1.0,
                     "exiting": false
                 });
+                changedIndices.push(widgetListModel.count - 1);
                 addCount++;
             } else {
                 let modelItem = widgetListModel.get(modelIndex);
+                let itemMoved = false;
                 // Back in the config before its exit finished (an undone
                 // removal): the delegate is still there, so un-flag it rather
                 // than let the reap drop it and a fresh one fade in.
-                if (modelItem.exiting)
+                if (modelItem.exiting) {
                     widgetListModel.setProperty(modelIndex, "exiting", false);
+                    itemMoved = true;
+                }
                 if (modelItem.widgetId !== configItem.widgetId) {
                     modelItem.widgetId = configItem.widgetId;
+                    itemMoved = true;
                 }
                 if (Math.abs(modelItem.widgetX - configItem.x) > 0.01) {
                     modelItem.widgetX = configItem.x;
                     moveCount++;
+                    itemMoved = true;
                 }
                 if (Math.abs(modelItem.widgetY - configItem.y) > 0.01) {
                     modelItem.widgetY = configItem.y;
                     moveCount++;
+                    itemMoved = true;
                 }
                 if (modelItem.placementStrategy !== configItem.placementStrategy) {
                     modelItem.placementStrategy = configItem.placementStrategy || "free";
@@ -150,10 +161,22 @@ QtObject {
                 }
                 if (Math.abs((modelItem.scale ?? 1.0) - (configItem.scale ?? 1.0)) > 0.001) {
                     modelItem.scale = configItem.scale ?? 1.0;
+                    itemMoved = true;
                 }
-                if (moveCount > 0 || addCount > 0) {
-                    modelItem.staggerDelay = j * 60;
-                }
+                if (itemMoved)
+                    changedIndices.push(modelIndex);
+            }
+        }
+
+        // Assign a compact, unified stagger across all added and moved widgets
+        // (capped at ~240ms total spread so presets with many widgets stay crisp
+        // and new widgets enter smoothly alongside moving ones).
+        if (changedIndices.length > 0) {
+            const stepMs = changedIndices.length > 1
+                ? Math.min(45, Math.max(18, Math.round(220 / (changedIndices.length - 1))))
+                : 0;
+            for (let k = 0; k < changedIndices.length; k++) {
+                widgetListModel.setProperty(changedIndices[k], "staggerDelay", k * stepMs);
             }
         }
 
@@ -168,6 +191,13 @@ QtObject {
     function maybeMigrateWidgets() {
         if (!Persistent.ready || Persistent.states.background.widgetsMigrated)
             return;
+
+        // A restored config or preset can predate this machine's states.json.
+        // Legacy enable flags can still be set alongside a complete layout.
+        if (Config.options.background.activeWidgets.length > 0) {
+            Persistent.states.background.widgetsMigrated = true;
+            return;
+        }
 
         console.log("[Background] Migrating legacy desktop widgets configuration...");
         let migrated = [];

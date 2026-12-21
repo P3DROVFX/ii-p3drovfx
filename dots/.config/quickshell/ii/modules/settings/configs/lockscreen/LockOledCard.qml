@@ -30,7 +30,9 @@ Rectangle {
         { "value": "expressive", "label": Translation.tr("Expressive"), "description": Translation.tr("One line, with now playing"), "icon": "music_note", "shape": MaterialShape.Shape.Flower },
         { "value": "dots", "label": Translation.tr("Dot matrix"), "description": Translation.tr("Time in lit dots, seconds walking"), "icon": "grid_on", "shape": MaterialShape.Shape.Cookie7Sided },
         { "value": "analog", "label": Translation.tr("Analog"), "description": Translation.tr("Hands on a shape that changes hourly"), "icon": "schedule", "shape": MaterialShape.Shape.Sunny },
-        { "value": "info", "label": Translation.tr("Info"), "description": Translation.tr("Battery, alarm, weather, notifications"), "icon": "notifications", "shape": MaterialShape.Shape.Clover4Leaf }
+        { "value": "info", "label": Translation.tr("Info"), "description": Translation.tr("Battery, alarm, weather, notifications"), "icon": "notifications", "shape": MaterialShape.Shape.Clover4Leaf },
+        { "value": "almanac", "label": Translation.tr("Almanac"), "description": Translation.tr("Month, notifications and music"), "icon": "calendar_month", "shape": MaterialShape.Shape.Arch },
+        { "value": "petal", "label": Translation.tr("Petal"), "description": Translation.tr("Stacked time with a floral date"), "icon": "local_florist", "shape": MaterialShape.Shape.Cookie9Sided }
     ]
     readonly property string clockStyleLabel: (root.styleOptions.find(o => o.value === root.clockStyle) ?? root.styleOptions[0]).label
 

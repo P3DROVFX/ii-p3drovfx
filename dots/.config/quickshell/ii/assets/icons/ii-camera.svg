@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <filter id="cam-lift" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#000" flood-opacity=".22"/>
+    </filter>
+  </defs>
+  <rect x="48" y="54" width="32" height="18" rx="9" fill="#af7e8d"/>
+  <path d="M98 42h60a22 22 0 0 1 20 13l9 19H69l9-19a22 22 0 0 1 20-13Z" fill="#6b56a4"/>
+  <g filter="url(#cam-lift)">
+    <rect x="22" y="68" width="212" height="156" rx="44" fill="#4f3886"/>
+    <circle cx="196" cy="104" r="11" fill="#ffe1e8"/>
+    <circle cx="128" cy="146" r="54" fill="#f8f1ff"/>
+    <circle cx="128" cy="146" r="40" fill="#cfbcfd"/>
+    <circle cx="128" cy="146" r="24" fill="#381f70"/>
+    <circle cx="139" cy="135" r="8" fill="#f8f1ff"/>
+  </g>
+</svg>

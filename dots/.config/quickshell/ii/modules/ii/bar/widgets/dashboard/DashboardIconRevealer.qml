@@ -48,7 +48,28 @@ Item {
     property Item pendingCueTarget: null
     property string pendingCue: ""
 
-    readonly property real contentWidth: Math.max(0.0, contentHost.childrenRect.width)
+    /**
+     * Space the slot by the glyph's ink instead of its box: a glyph that
+     * declares `inkLeft`/`inkRight` (grid units of 24) has its side bearings
+     * trimmed, so `layoutSpacing` is the gap the eye sees. Horizontal only.
+     */
+    property bool trimInk: false
+    readonly property Item inkItem: {
+        if (!root.trimInk || root.vertical)
+            return null;
+        const kids = contentHost.children;
+        for (let i = 0; i < kids.length; i++) {
+            const kid = kids[i];
+            if (kid !== deferredLoader && kid.visible && kid.inkLeft !== undefined)
+                return kid;
+        }
+        const loaded = deferredLoader.item;
+        return (loaded && loaded.inkLeft !== undefined) ? loaded : null;
+    }
+    readonly property real inkUnit: root.inkItem ? root.inkItem.width / 24 : 0
+    readonly property real inkTrimLeft: root.inkItem ? Math.max(0, root.inkItem.inkLeft * root.inkUnit) : 0
+    readonly property real inkTrimRight: root.inkItem ? Math.max(0, (24 - root.inkItem.inkRight) * root.inkUnit) : 0
+    readonly property real contentWidth: Math.max(0.0, contentHost.childrenRect.width - root.inkTrimLeft - root.inkTrimRight)
     readonly property real contentHeight: Math.max(0.0, contentHost.childrenRect.height)
     readonly property real slotWidth: root.contentWidth + (root.vertical ? 0.0 : root.layoutSpacing)
     readonly property real slotHeight: root.contentHeight + (root.vertical ? root.layoutSpacing : 0.0)
@@ -56,7 +77,9 @@ Item {
     implicitWidth: root.vertical ? root.contentWidth : root.slotWidth * root.layoutProgress
     implicitHeight: root.vertical ? root.slotHeight * root.layoutProgress : root.contentHeight
     visible: root.reveal || root.layoutProgress > 0.001 || root.contentProgress > 0.001
-    clip: true
+    // A trimmed slot is narrower than its glyph's box: a slash or a badge past
+    // the ink would be cut at rest, so it only clips while it opens or closes.
+    clip: !root.trimInk || root.layoutProgress < 0.999
 
     function stopAnimations(): void {
         layoutAnimation.stop();
@@ -235,6 +258,8 @@ Item {
         width: childrenRect.width
         height: childrenRect.height
         anchors.centerIn: parent
+        // Centre the ink, not the box.
+        anchors.horizontalCenterOffset: (root.inkTrimRight - root.inkTrimLeft) / 2
         opacity: root.contentProgress
         scale: root.collapsedScale + (1.0 - root.collapsedScale) * root.contentProgress
         transformOrigin: Item.Center

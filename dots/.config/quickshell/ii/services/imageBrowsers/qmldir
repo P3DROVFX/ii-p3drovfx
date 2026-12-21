@@ -1,0 +1,5 @@
+module qs.services.imageBrowsers
+singleton Booru 1.0 Booru.qml
+BooruResponseData 1.0 BooruResponseData.qml
+singleton WallpaperBrowser 1.0 WallpaperBrowser.qml
+WallpaperResponseData 1.0 WallpaperResponseData.qml

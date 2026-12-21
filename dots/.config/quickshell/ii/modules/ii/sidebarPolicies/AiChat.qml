@@ -2699,20 +2699,9 @@ Inline w/ backslash and round brackets \\(e^{i\\pi} + 1 = 0\\)
                                         interactive: composerActionsFlick.contentWidth > composerActionsFlick.width
                                         clip: true
 
-                                        MouseArea {
-                                            // Most mice only send a vertical
-                                            // wheel, so it is turned sideways
-                                            // here — and left alone when
-                                            // everything already fits.
-                                            anchors.fill: parent
-                                            acceptedButtons: Qt.NoButton
-                                            enabled: composerActionsFlick.interactive
-                                            onWheel: wheel => {
-                                                const delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.angleDelta.x;
-                                                const limit = composerActionsFlick.contentWidth - composerActionsFlick.width;
-                                                composerActionsFlick.contentX = Math.max(0, Math.min(limit, composerActionsFlick.contentX - delta));
-                                                wheel.accepted = true;
-                                            }
+                                        TouchpadScrollHandler {
+                                            flickable: composerActionsFlick
+                                            orientation: Qt.Horizontal
                                         }
 
                                         Row {

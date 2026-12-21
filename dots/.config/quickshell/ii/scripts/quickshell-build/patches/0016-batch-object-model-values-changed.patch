@@ -1,0 +1,106 @@
+diff --git a/src/core/model.hpp b/src/core/model.hpp
+index 37b0447..7b8e3ef 100644
+--- a/src/core/model.hpp
++++ b/src/core/model.hpp
+@@ -8,6 +8,7 @@
+ #include <qobject.h>
+ #include <qqmlintegration.h>
+ #include <qqmllist.h>
++#include <qscopeguard.h>
+ #include <qtmetamacros.h>
+ #include <qtypes.h>
+ #include <qvariant.h>
+@@ -90,7 +91,7 @@ public:
+ 		this->mValuesList.insert(iindex, object);
+ 		this->endInsertRows();
+ 
+-		emit this->valuesChanged();
++		this->notifyValuesChanged();
+ 		emit this->objectInsertedPost(object, iindex);
+ 	}
+ 
+@@ -124,12 +125,23 @@ public:
+ 		this->mValuesList.removeAt(index);
+ 		this->endRemoveRows();
+ 
+-		emit this->valuesChanged();
++		this->notifyValuesChanged();
+ 		emit this->objectRemovedPost(object, index);
+ 	}
+ 
+ 	// Assumes only one instance of a specific value
+ 	void diffUpdate(const QList<T*>& newValues) {
++		// One valuesChanged for the whole update, not one per row: every QML binding over
++		// `values` re-ran on each insert, ~250 times (re-sorting a growing list) when
++		// DesktopEntries finished its startup scan. The row signals stay per row.
++		this->mBatchDepth++;
++		auto batch = qScopeGuard([this] {
++			if (--this->mBatchDepth == 0 && this->mBatchChanged) {
++				this->mBatchChanged = false;
++				emit this->valuesChanged();
++			}
++		});
++
+ 		for (qsizetype i = 0; i < this->mValuesList.length();) {
+ 			if (newValues.contains(this->mValuesList.at(i))) i++;
+ 			else this->removeAt(i);
+@@ -174,5 +186,12 @@ public:
+ 	}
+ 
+ private:
++	void notifyValuesChanged() {
++		if (this->mBatchDepth > 0) this->mBatchChanged = true;
++		else emit this->valuesChanged();
++	}
++
+ 	QList<T*> mValuesList;
++	int mBatchDepth = 0;
++	bool mBatchChanged = false;
+ };
+diff --git a/src/core/test/objectmodel.cpp b/src/core/test/objectmodel.cpp
+index b9b1d62..c811f50 100644
+--- a/src/core/test/objectmodel.cpp
++++ b/src/core/test/objectmodel.cpp
+@@ -2,6 +2,7 @@
+ 
+ #include <qlist.h>
+ #include <qobject.h>
++#include <qsignalspy.h>
+ #include <qtest.h>
+ #include <qtestcase.h>
+ 
+@@ -44,4 +45,24 @@ void TestObjectModel::diffUpdateReorder() {
+ 	QCOMPARE(model.valueList(), (QList<QObject*> {&a, &b, &c, &d}));
+ }
+ 
++void TestObjectModel::diffUpdateNotifiesOnce() {
++	QObject a;
++	QObject b;
++	QObject c;
++
++	auto model = ObjectModel<QObject>(nullptr);
++	model.insertObject(&a);
++	auto spy = QSignalSpy(&model, &UntypedObjectModel::valuesChanged);
++
++	// one removal and two inserts: one notification, after the list is final
++	QObject::connect(&model, &UntypedObjectModel::valuesChanged, &model, [&] {
++		QCOMPARE(model.valueList(), (QList<QObject*> {&b, &c}));
++	});
++	model.diffUpdate({&b, &c});
++	QCOMPARE(spy.count(), 1);
++
++	model.diffUpdate({&b, &c});
++	QCOMPARE(spy.count(), 1);
++}
++
+ QTEST_MAIN(TestObjectModel);
+diff --git a/src/core/test/objectmodel.hpp b/src/core/test/objectmodel.hpp
+index e3a10f9..877a493 100644
+--- a/src/core/test/objectmodel.hpp
++++ b/src/core/test/objectmodel.hpp
+@@ -9,4 +9,5 @@ class TestObjectModel: public QObject {
+ private slots:
+ 	static void diffUpdateInsertRemove();
+ 	static void diffUpdateReorder();
++	static void diffUpdateNotifiesOnce();
+ };

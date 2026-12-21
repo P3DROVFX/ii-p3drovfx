@@ -47,6 +47,10 @@ Singleton {
     property bool _restarting: false
 
     readonly property RustHelperBuild helperBuild: RustHelperBuild {
+        /// Set once the setup page has downloaded the helper by itself: once per shell
+        /// start, so a download that failed stays failed on screen instead of retrying
+        /// every time the app opens. Here rather than on the page, which is rebuilt.
+        property bool autoInstalled: false
         label: "SystemHealth"
         sourceDir: `${root.helperDir}/health_watch_src`
         crateName: "health_watch"
@@ -518,7 +522,7 @@ Singleton {
                 : { label: Translation.tr("Install the missing libraries"), verb: "findLibs" };
         }
         case "shellHelper":
-            return { label: Translation.tr("Rebuild"), verb: "rebuildHelper" };
+            return { label: Translation.tr("Update"), verb: "updateHelper" };
         case "config":
             return { label: Translation.tr("Open Settings"), verb: "openSettings" };
         default:
@@ -620,7 +624,7 @@ Singleton {
             return;
         }
         // Handed to a terminal or another window: nothing to wait for here.
-        if (verb === "rebuild" || verb === "findLibs" || verb === "rebuildHelper" || verb === "openSettings") {
+        if (verb === "rebuild" || verb === "findLibs" || verb === "updateHelper" || verb === "openSettings") {
             if (verb === "findLibs") {
                 root.runInTerminal(root.findLibsCommand(d));
             } else if (verb === "rebuild") {
@@ -630,8 +634,10 @@ Singleton {
                     root.openTerminal(cmd);
                 else
                     root.runInTerminal(cmd);
-            } else if (verb === "rebuildHelper") {
-                root.runInTerminal(["bash", Directories.rustHelpersScriptPath, "build", String(d.name ?? "")]);
+            } else if (verb === "updateHelper") {
+                // install: the CI's build of the current sources, or a compile when the
+                // helper was built here (or there is no download and cargo is here).
+                root.runInTerminal(["bash", Directories.rustHelpersScriptPath, "install", String(d.name ?? "")]);
             } else {
                 GlobalStates.openSettingsPage("", "", "");
             }

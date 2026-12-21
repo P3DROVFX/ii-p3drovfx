@@ -9,6 +9,7 @@ import Qt.labs.folderlistmodel
 import qs
 import qs.services
 import qs.modules.common
+import "../../../../apps/filemanager/FileManagerFormat.js" as Fmt
 
 Singleton {
     id: root
@@ -49,6 +50,9 @@ Singleton {
     // Folder path → up to four images drawn on its icon (Dolphin's folder
     // thumbnails), from the last scan. Not persisted.
     property var folderPreviews: ({})
+    // Folder path → how many entries it holds, counted to two: the file
+    // manager's folder art shows no sheet, one, or two. Not persisted.
+    property var folderChildren: ({})
     // Desktop paths that are links (what a drop makes), from the last scan:
     // their icons wear a shortcut arrow. Not persisted.
     property var linkedPaths: ({})
@@ -229,8 +233,8 @@ Singleton {
     readonly property real iconScale: root.iconSteps.includes(Config.options.background.desktopIconScale)
         ? Config.options.background.desktopIconScale : 1
     readonly property real iconSize: Math.round(56 * root.iconScale)
-    readonly property real baseCell: root.options.spacing === "compact" ? 80
-        : root.options.spacing === "wide" ? 120 : 100
+    readonly property real baseCell: root.options.spacing === "compact" ? 72
+        : root.options.spacing === "wide" ? 104 : 86
     readonly property real cellWidth: Math.round(root.baseCell * root.iconScale / 10) * 10
     readonly property real cellHeight: root.cellWidth
         + (root.options.labelLines === 2 && root.options.labels !== "never" ? 20 : 0)
@@ -255,10 +259,19 @@ Singleton {
         const value = String(icon ?? "").trim();
         return value.startsWith("/") || value.startsWith("file://") || value.startsWith("~/");
     }
+    function isMaterialIcon(icon) {
+        return String(icon ?? "").trim().startsWith("material:");
+    }
+    function materialIconName(icon) {
+        const value = String(icon ?? "").trim();
+        return value.startsWith("material:") ? value.slice(9) : "";
+    }
     // What an `icon` draws as, on the tile, the plate and the rows alike. A
     // name that finds nothing takes the caller's `fallback`.
     function iconSource(icon, fallback) {
         const value = String(icon ?? "").trim();
+        if (root.isMaterialIcon(value))
+            return "";
         if (root.isIconPath(value)) {
             if (value.startsWith("file://"))
                 return value;
@@ -771,6 +784,13 @@ Singleton {
         }
         if (JSON.stringify(previews) !== JSON.stringify(root.folderPreviews))
             root.folderPreviews = previews;
+        const children = {};
+        for (const d of diskItems) {
+            if (d.type === "directory" && d.children > 0)
+                children[d.path] = d.children;
+        }
+        if (JSON.stringify(children) !== JSON.stringify(root.folderChildren))
+            root.folderChildren = children;
         const linked = {};
         for (const d of diskItems) {
             if (d.link && d.path)
@@ -918,6 +938,9 @@ Singleton {
                     addedAt: Date.now(),
                     launchCount: 0
                 });
+                // Read from folderChildren, which follows the disk; a copy
+                // here would only go stale.
+                delete placed.children;
                 nextScreens[targetScreen].push(placed);
                 if (foundPending && root.renameOnCreate) {
                     created = { screen: targetScreen, id: placed.id };
@@ -1525,6 +1548,60 @@ Singleton {
         return root.save(screenName, items.map(item => item.id === groupId
             ? Object.assign({}, item, { large: large, x: spot.x, y: spot.y }) : item));
     }
+    // ── Folder art ─────────────────────────────────────────────────────────
+    // A folder drawn as a shape or as the file manager's folder wears a
+    // Material symbol, and as a shape one of these. Each folder can keep its
+    // own (`folderSymbol`, `folderShape`); without one the symbol follows the
+    // theme icon the folder was given (folder-code: code), else the file
+    // manager's for its name, and the shape is picked from the id, so
+    // neighbours differ and a folder keeps its shape across restarts.
+    readonly property var folderShapes: ["Cookie4Sided", "Cookie6Sided", "Cookie7Sided", "Cookie9Sided",
+        "Cookie12Sided", "Clover4Leaf", "Sunny", "Flower", "SoftBurst"]
+    readonly property var themeFolderSymbols: ({
+        "folder-book": "menu_book", "folder-cloud": "cloud", "folder-code": "code", "folder-desktop": "desktop_windows",
+        "folder-development": "code", "folder-documents": "description", "folder-download": "download",
+        "folder-favorites": "star", "folder-games": "sports_esports", "folder-images": "image", "folder-locked": "lock",
+        "folder-mail": "mail", "folder-music": "music_note", "folder-pictures": "image", "folder-projects": "work",
+        "folder-publicshare": "public", "folder-recent": "history", "folder-script": "terminal",
+        "folder-templates": "note_stack", "folder-text": "description", "folder-videos": "movie"
+    })
+    // Whether a folder wears the art (DesktopFolderArt) rather than the icon
+    // theme's folder. A picture someone chose (an image path) stays; a theme
+    // icon name chosen for a folder only lends it its symbol.
+    function hasFolderArt(item) {
+        return item?.type === "directory" && (root.options.folderArt ?? "fileManager") !== "theme"
+            && !root.isIconPath(item?.icon);
+    }
+    function folderSymbolOf(item) {
+        return item?.folderSymbol || root.themeFolderSymbols[String(item?.icon ?? "")]
+            || Fmt.iconForItem({ "isDir": true, "name": item?.fileName || item?.name || "" });
+    }
+    function folderShapeOf(item) {
+        if (item?.folderShape && root.folderShapes.includes(item.folderShape))
+            return item.folderShape;
+        let hash = 0;
+        for (const c of String(item?.id ?? ""))
+            hash = (hash * 31 + c.charCodeAt(0)) | 0;
+        return root.folderShapes[Math.abs(hash) % root.folderShapes.length];
+    }
+    // `patch` holds folderSymbol and/or folderShape; "" goes back to the default.
+    function setFolderLook(screenName, itemId, patch) {
+        return root.save(screenName, root.itemsFor(screenName).map(item => {
+            if (item.id !== itemId || item.type !== "directory")
+                return item;
+            const next = Object.assign({}, item);
+            for (const k of ["folderSymbol", "folderShape"]) {
+                if (patch[k] === undefined)
+                    continue;
+                if (patch[k] === "")
+                    delete next[k];
+                else
+                    next[k] = String(patch[k]);
+            }
+            return next;
+        }));
+    }
+
     // A group's own look over the Edit Mode default: `shape` and `color`
     // ("" keeps the default). Anything else in `patch` is ignored.
     function setGroupStyle(screenName, groupId, patch) {
@@ -1551,6 +1628,20 @@ Singleton {
     }
 
     function launch(entry) {
+        // Shell built-in apps (Gallery, Clock, Notes, etc.) trigger directly through ShellActionRegistry.
+        const shellAct = String(entry?.shellAction ?? "");
+        if (shellAct.length > 0) {
+            ShellActionRegistry.trigger(shellAct, Hyprland.focusedMonitor?.name ?? "");
+            root.launched(entry.id);
+            Qt.callLater(() => root.countLaunch(entry.id));
+            return;
+        }
+        if (String(entry?.id ?? "").startsWith("shell:")) {
+            ShellActionRegistry.trigger(String(entry.id).slice(6), Hyprland.focusedMonitor?.name ?? "");
+            root.launched(entry.id);
+            Qt.callLater(() => root.countLaunch(entry.id));
+            return;
+        }
         // Folders and plain files go to the default handler; only .desktop
         // paths are launchable through gio directly. An AppImage has no
         // handler (xdg-open drops it silently), so one marked executable runs
@@ -1564,7 +1655,7 @@ Singleton {
         else if (entry.path)
             Quickshell.execDetached(["gio", "launch", entry.path]);
         else
-            TaskbarApps.getCachedDesktopEntry(entry.id)?.execute();
+            GlobalStates.launchDesktopEntry(TaskbarApps.getCachedDesktopEntry(entry.id));
         root.launched(entry.id);
         Qt.callLater(() => root.countLaunch(entry.id));
     }

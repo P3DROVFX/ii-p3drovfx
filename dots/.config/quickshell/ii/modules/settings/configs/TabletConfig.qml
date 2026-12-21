@@ -903,25 +903,40 @@ Item {
             icon: "keyboard"
 
             // The one blocker on this page that leaves a keyboard-less device unable to
-            // reach a text field, so it gets its own build button rather than a pointer
-            // to the page that has one.
+            // reach a text field, so it gets its own buttons rather than a pointer to the
+            // page that has them. The shell downloads the helper by itself once the switch
+            // is on; this is for when that is still running or did not work.
             NoticeBox {
                 Layout.fillWidth: true
                 visible: Config.options.osk.autoShow.enable && !OskAutoShow.binaryExists
-                materialIcon: "build"
-                text: OskAutoShow.building
-                    ? Translation.tr("Building the keyboard helper — this takes about a minute the first time.")
-                    : OskAutoShow.buildResult === "failed"
-                        ? Translation.tr("The keyboard helper failed to build. Open On-screen keyboard below for what went wrong.")
-                        : Translation.tr("The keyboard cannot raise itself yet: its helper has not been built.")
+                materialIcon: OskAutoShow.downloadable ? "download" : "build"
+                text: OskAutoShow.fetching ? Translation.tr("Downloading the keyboard helper…")
+                    : OskAutoShow.building ? Translation.tr("Building the keyboard helper — this takes about a minute the first time.")
+                    : OskAutoShow.buildResult === "failed" ? Translation.tr("The keyboard helper failed to build. Open On-screen keyboard below for what went wrong.")
+                    : OskAutoShow.fetchResult === "failed" ? Translation.tr("The keyboard helper could not be downloaded. Open On-screen keyboard below for what went wrong.")
+                    : Translation.tr("The keyboard cannot raise itself yet: its helper is not installed.")
 
+                RippleButtonWithIcon {
+                    visible: OskAutoShow.downloadable && OskAutoShow.fetchResult !== "failed"
+                    buttonRadius: Appearance.rounding.small
+                    materialIcon: OskAutoShow.fetching ? "hourglass_top" : "download"
+                    mainText: OskAutoShow.fetching
+                        ? Translation.tr("Downloading…") : Translation.tr("Download")
+                    enabled: !OskAutoShow.fetching && !OskAutoShow.building
+                    colBackground: Appearance.colors.colSecondaryContainer
+                    colBackgroundHover: Appearance.colors.colSecondaryContainerHover
+                    colText: Appearance.colors.colOnSecondaryContainer
+                    onClicked: OskAutoShow.installHelper()
+                }
+
+                // The fallback, and the second choice beside a download.
                 RippleButtonWithIcon {
                     visible: OskAutoShow.cargoAvailable && OskAutoShow.buildResult !== "failed"
                     buttonRadius: Appearance.rounding.small
                     materialIcon: OskAutoShow.building ? "hourglass_top" : "build"
-                    mainText: OskAutoShow.building
-                        ? Translation.tr("Building…") : Translation.tr("Build it now")
-                    enabled: !OskAutoShow.building
+                    mainText: OskAutoShow.building ? Translation.tr("Building…")
+                        : (OskAutoShow.downloadable ? Translation.tr("Build here") : Translation.tr("Build it now"))
+                    enabled: !OskAutoShow.fetching && !OskAutoShow.building
                     onClicked: OskAutoShow.buildHelper()
                 }
             }

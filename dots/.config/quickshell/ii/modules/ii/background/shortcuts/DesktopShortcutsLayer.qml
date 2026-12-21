@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Window
+import QtQuick.Effects
 import Qt5Compat.GraphicalEffects as GE
 import Quickshell
 import Quickshell.Widgets
@@ -21,8 +22,6 @@ Item {
     readonly property color colSelected: Appearance.colors.colSecondaryContainer
     readonly property real selectedAlpha: 0.82
     readonly property real focusedAlpha: 0.96
-    readonly property color colHover: Appearance.m3colors.m3surfaceContainerHighest
-    readonly property real hoverAlpha: 0.42
     readonly property color colGhost: Appearance.colors.colSecondaryContainer
     readonly property real ghostAlpha: 0.5
     readonly property var labelAxes: ({ "wght": 650, "wdth": 92, "ROND": 100 })
@@ -73,21 +72,24 @@ Item {
 
     // ── Launch pad: sections, captions, cards ──────────────────────────────
     // A section (config `groups`: {title, items, x, y, width, height}) names
-    // its members by entry name or path and owns a glass card - the widgets'
-    // card surface - at its stored rectangle, with its caption in a band on
-    // top. Inside, the members take as many columns as fit the card's width,
+    // its members by entry name or path and owns a tonal card (see Card
+    // colours) at its stored rectangle, with its heading in a band on top. Inside, the members take as many columns as fit the card's width,
     // spread evenly across it, in rows from the top; a card is never shorter
     // than its rows need. A section with no rectangle yet (an older config,
     // one just created) gets one under the lowest card and keeps it. Icons in
     // no section draw bare.
     //
-    // The cards move and resize like the widgets: drag the glass, pull the
+    // The cards move and resize like the widgets: drag the card, pull the
     // corner grip (free width and height). Membership follows the hand: a
     // tile dropped on a card joins that section, one dropped off every card
     // leaves it. Every change - a drop, the menu's Section page, a card moved
     // or resized, an edit of the config - lays the members out again.
     readonly property real captionSize: Math.round(root.labelSize * 0.85)
-    readonly property real captionBand: root.captionSize + 16
+    // On a card the title is the card's heading, in the rounded title face,
+    // with the member count across from it in condensed figures.
+    readonly property real headingSize: Math.round(Appearance.font.pixelSize.huge * 1.2 * Math.max(1, Math.min(1.25, root.iconScale)))
+    readonly property real countSize: Math.round(root.headingSize * 1.6)
+    readonly property real captionBand: root.shelf ? Math.round(root.headingSize * 1.5) + 6 : root.captionSize + 16
     readonly property real shelfPad: 12
     // A new card's width, in cells.
     readonly property int sectionColumns: Math.max(1, root.options.groupColumns ?? 3)
@@ -118,16 +120,69 @@ Item {
         return Qt.point(snap(card.x + root.shelfPad + (k % cols) * colW + (colW - root.cellWidth) / 2),
             snap(card.y + root.shelfPad + root.bandOf(title) + Math.floor(k / cols) * (root.cellHeight + root.sectionRowGap)));
     }
-    // A section's members in reading order of where they are (or, for the
-    // `landed` ones, where they were dropped), so a layout keeps the order
-    // and a drop ranks the tile where it landed.
-    function orderedMembers(list, landed) {
+    // A section's members in its saved order (`section.items`), so a layout
+    // never depends on where the tiles happen to be. A drop ranks the tiles
+    // by reading order of where they are (the `landed` ones: where they were
+    // dropped), and so does a section from before the list kept the order.
+    function orderedMembers(section, list, landed) {
+        if (section?.ordered && !list.some(e => landed[e.id] !== undefined)) {
+            const keys = Array.from(section.items ?? []).map(String);
+            const rank = e => keys.findIndex(k => k === e.name || k === e.path || k === e.fileName);
+            return list.slice().sort((a, b) => rank(a) - rank(b));
+        }
         const pos = e => landed[e.id] ?? root.positionAt(e.x, e.y);
         const stayed = list.filter(e => landed[e.id] === undefined);
         const top = Math.min(...(stayed.length > 0 ? stayed : list).map(e => pos(e).y));
         const rowStep = root.cellHeight + root.sectionRowGap;
         const rowOf = e => Math.floor((pos(e).y + root.cellHeight / 2 - top) / rowStep);
         return list.slice().sort((a, b) => (rowOf(a) - rowOf(b)) || (pos(a).x - pos(b).x));
+    }
+
+    // ── Card colours ───────────────────────────────────────────────────────
+    // Each card is tonal: a colour family's container under the family's
+    // on-colour (heading, labels, ornament), and the folders on it in the
+    // family's accent, so a folder belongs to its card. A section names its
+    // family (`color`), else takes one by its place in the stack.
+    readonly property var sectionFamilies: ["primary", "tertiary", "secondary", "neutral"]
+    function sectionFamilyOf(index) {
+        const v = String(root.groups[index]?.color ?? "");
+        return root.sectionFamilies.includes(v) ? v : root.sectionFamilies[index % root.sectionFamilies.length];
+    }
+    function familyTokens(family) {
+        const c = Appearance.colors;
+        const m = Appearance.m3colors;
+        if (family === "secondary")
+            return { "card": c.colSecondaryContainer, "onCard": c.colOnSecondaryContainer, "accent": c.colSecondary, "onAccent": c.colOnSecondary };
+        if (family === "tertiary")
+            return { "card": c.colTertiaryContainer, "onCard": c.colOnTertiaryContainer, "accent": c.colTertiary, "onAccent": c.colOnTertiary };
+        if (family === "neutral")
+            return { "card": m.m3surfaceContainerHighest, "onCard": m.m3onSurface, "accent": m.m3inverseSurface, "onAccent": m.m3inverseOnSurface };
+        return { "card": c.colPrimaryContainer, "onCard": c.colOnPrimaryContainer, "accent": c.colPrimary, "onAccent": c.colOnPrimary };
+    }
+    // An icon's family: its card's, or the primary off the cards.
+    function familyOfEntry(entry) {
+        const i = root.shelf && entry ? root.sectionIndexOf(entry) : -1;
+        return root.familyTokens(i >= 0 ? root.sectionFamilyOf(i) : "primary");
+    }
+    // The card's ornament, by its place in the stack, and the shape it
+    // morphs into while a dragged tile would land on the card.
+    readonly property var cardOrnaments: ["Cookie9Sided", "Clover4Leaf", "Sunny", "Flower"]
+    readonly property var cardOrnamentsDrop: ["Cookie12Sided", "Flower", "SoftBurst", "Cookie12Sided"]
+    // `color` "" puts the section back on its place's family.
+    function setSectionColor(index, color) {
+        Config.options.background.desktopIcons.groups = root.sectionsCopy().map((s, i) => {
+            if (i !== index)
+                return s;
+            delete s.color;
+            if (root.sectionFamilies.includes(color))
+                s.color = color;
+            return s;
+        });
+    }
+    // The card's own colour button walks the families in their M3 order.
+    function cycleSectionColor(index) {
+        const order = ["primary", "secondary", "tertiary", "neutral"];
+        root.setSectionColor(index, order[(order.indexOf(root.sectionFamilyOf(index)) + 1) % order.length]);
     }
 
     // ── Card gestures ──────────────────────────────────────────────────────
@@ -138,7 +193,7 @@ Item {
     property var sectionPreview: ({})
     // A drag (not a resize): the members follow the pointer directly.
     property bool cardMoving: false
-    // The section under the pointer, through its glass or one of its tiles
+    // The section under the pointer, through its card or one of its tiles
     // (kept apart: their enter and leave arrive in either order): what
     // shows the card's grip.
     property int cardHoverSection: -1
@@ -181,7 +236,7 @@ Item {
             Math.max(rect.height, root.cardHeightFor(list.length, rect.width, title)));
         root.cardPreview = { "index": index, "rect": card };
         const slots = {};
-        root.orderedMembers(list, {}).forEach((e, k) => slots[e.id] = root.slotIn(card, title, k));
+        root.orderedMembers(g, list, {}).forEach((e, k) => slots[e.id] = root.slotIn(card, title, k));
         root.sectionPreview = slots;
     }
     function commitCard() {
@@ -284,6 +339,10 @@ Item {
                 s.width = Number(g.width);
                 s.height = Number(g.height);
             }
+            if (g?.ordered)
+                s.ordered = true;
+            if (root.sectionFamilies.includes(String(g?.color ?? "")))
+                s.color = String(g.color);
             return s;
         });
     }
@@ -390,7 +449,13 @@ Item {
             if (!low || s.y + s.height > low.bottom)
                 low = { "x": low ? low.x : s.x, "bottom": s.y + s.height };
             const card = Qt.rect(s.x, s.y, s.width, s.height);
-            root.orderedMembers(list, landed).forEach((e, k) => {
+            const ordered = root.orderedMembers(s, list, landed);
+            // The order is saved as the list itself; names not on the desktop
+            // right now keep their place at the end.
+            const placed = ordered.map(e => s.items.find(k => k === e.name || k === e.path || k === e.fileName));
+            s.items = placed.concat(s.items.filter(k => !placed.includes(k)));
+            s.ordered = true;
+            ordered.forEach((e, k) => {
                 const p = root.slotIn(card, s.title, k);
                 moves.push({ "id": e.id, "x": p.x, "y": p.y });
             });
@@ -417,10 +482,22 @@ Item {
     readonly property string sectionSignature: JSON.stringify(root.sectionsCopy()) + "|"
         + root.items.filter(e => root.sectionIndexOf(e) >= 0).map(e => e.id).sort().join(",")
     onSectionSignatureChanged: sectionReflowTimer.restart()
+    // Hidden under a fullscreen window the layer has no size yet: positionAt
+    // would clamp every tile onto one point. A reflow due meanwhile waits
+    // for the size instead of polling for it.
+    readonly property bool sized: root.width >= root.cellWidth && root.height >= root.cellHeight
+    property bool reflowDue: false
+    onSizedChanged: {
+        if (root.sized && root.reflowDue)
+            sectionReflowTimer.restart();
+    }
     Timer {
         id: sectionReflowTimer
         interval: 250
         onTriggered: {
+            root.reflowDue = !root.sized;
+            if (root.reflowDue)
+                return;
             const busy = root.dragId !== "" || root.cardPreview !== null;
             if (busy || root.items.length === 0 || root.groups.length === 0) {
                 if (busy)
@@ -962,11 +1039,9 @@ Item {
                     push(tile.entry.id, tile.x + follow.x, tile.y + follow.y, "ghost", tile.span);
                 continue;
             }
-            if (tile.selected)
+            if (tile.selected && !tile.inCard)
                 push(tile.entry.id, tile.x + follow.x, tile.y + follow.y,
                     root.focusId === tile.entry.id && root.selectedIds.length > 1 ? "focus" : "selected", tile.span);
-            else if (tile.hovered && !tile.dragging && root.dropTargetId !== tile.entry.id)
-                push(tile.entry.id, tile.x, tile.y, "hover", tile.span);
         }
         if (dropGhost.shown)
             push("__ghost__", dropGhost.x, dropGhost.y, "ghost", dropGhost.span);
@@ -1180,13 +1255,14 @@ Item {
         }
     }
 
-    // One card per section: the widgets' card surface, so the launch pad and
-    // the widgets read as one family; the compositor blurs behind it as
-    // behind them. Counted by section, not by box, so a reflow glides the
-    // cards instead of rebuilding them. The one a dragged tile would join
-    // takes a primary outline.
+    // One card per section, tonal (see familyTokens): its family's container
+    // at 86 %, over the blur the compositor gives the widgets' layer, with a
+    // big clipped ornament in the family's on-colour. Counted by section, not
+    // by box, so a reflow glides the cards instead of rebuilding them. The
+    // one a dragged tile would join rises - a longer shadow - and its
+    // ornament morphs; no outline.
     //
-    // Dragging the glass moves the card like a widget: past the widgets'
+    // Dragging the card moves the card like a widget: past the widgets'
     // 4 px threshold, on the 10 px snap, kept on screen, with the widgets'
     // drag feedback; the members ride along and land on release.
     Repeater {
@@ -1234,7 +1310,7 @@ Item {
                 acceptedButtons: Qt.LeftButton
                 enabled: !root.iconsLocked
                 preventStealing: true
-                // The glass reads as a handle: an open hand over it, closed
+                // The card reads as a handle: an open hand over it, closed
                 // while the card is carried.
                 hoverEnabled: true
                 cursorShape: cardMouse.moving ? Qt.ClosedHandCursor : Qt.OpenHandCursor
@@ -1249,14 +1325,14 @@ Item {
                     cardMouse.moving = false;
                 }
                 onPressed: mouse => {
-                    // Clicking the glass ends a rename (the field saves on
+                    // Clicking the card ends a rename (the field saves on
                     // losing focus).
                     if (root.captionEditing)
                         root.forceActiveFocus();
                     cardMouse.pressAt = cardMouse.mapToItem(root, mouse.x, mouse.y);
                     cardMouse.startRect = sectionCard.box ? sectionCard.box.card : Qt.rect(0, 0, 0, 0);
                     cardMouse.moving = false;
-                    // A press on the glass is a click-away, as on the bare desktop.
+                    // A press on the card is a click-away, as on the bare desktop.
                     root.clearSelection();
                 }
                 onPositionChanged: mouse => {
@@ -1298,26 +1374,67 @@ Item {
                 }
             }
 
+            readonly property var family: root.familyTokens(root.sectionFamilyOf(sectionCard.index))
+            readonly property bool dropping: root.dropSection === sectionCard.index
+            // One value drives the drop's rise: shadow and ornament together.
+            property real rise: sectionCard.dropping ? 1 : 0
+            Behavior on rise {
+                animation: Appearance.animation.elementMove.numberAnimation.createObject(this)
+            }
             StyledRectangularShadow {
                 target: sectionPlate
                 visible: Config.options.background.widgets.enableShadows ?? true
+                blur: (0.9 + 2.1 * sectionCard.rise) * Appearance.sizes.elevationMargin
+                offset: Qt.vector2d(0, 1 + 9 * sectionCard.rise)
             }
-            Rectangle {
+            ClippingRectangle {
                 id: sectionPlate
                 anchors.fill: parent
-                radius: Appearance.rounding.windowRounding
-                color: WidgetColorScheme.tintBackground(WidgetColorScheme.cardBgColor)
-                border.width: 2
-                border.color: root.dropSection === sectionCard.index
-                    ? Appearance.colors.colPrimary : "transparent"
-                Behavior on border.color {
+                radius: Appearance.rounding.verylarge
+                color: Qt.alpha(sectionCard.family.card, 0.86)
+                Behavior on color {
                     animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
+                }
+                MaterialShape {
+                    readonly property int slot: sectionCard.index % root.cardOrnaments.length
+                    width: 230
+                    height: 230
+                    x: parent.width - width + 78
+                    y: -84
+                    shapeString: sectionCard.dropping ? root.cardOrnamentsDrop[slot] : root.cardOrnaments[slot]
+                    color: sectionCard.family.onCard
+                    opacity: 0.09 + 0.07 * sectionCard.rise
                 }
             }
         }
     }
-    // Captions: each section's title in small caps on the primary, a
-    // hairline running on to the section's far edge.
+    // A card's own action: a tinted circle in the card's on-colour, the
+    // M3E tints for hover and press.
+    component CardAction: RippleButton {
+        id: cardAction
+        property string symbol
+        property string tip
+        property color ink
+        implicitWidth: 36
+        implicitHeight: 36
+        buttonRadius: 18
+        colBackground: Qt.alpha(cardAction.ink, 0.08)
+        colBackgroundHover: Qt.alpha(cardAction.ink, 0.16)
+        colRipple: Qt.alpha(cardAction.ink, 0.24)
+        contentItem: MaterialSymbol {
+            anchors.centerIn: parent
+            text: cardAction.symbol
+            iconSize: 20
+            color: cardAction.ink
+        }
+        StyledToolTip {
+            text: cardAction.tip
+        }
+    }
+    // Captions. On a card (the shelf): the card's heading in its family's
+    // on-colour, the member count across from it, which hovering the card
+    // trades for the card's actions. Without cards: the title in small caps
+    // on the primary, a hairline running on to the section's far edge.
     Repeater {
         model: root.groups.length
         delegate: Item {
@@ -1326,11 +1443,17 @@ Item {
             readonly property var modelData: root.groupBoxes.find(b => b.index === caption.index)
                 ?? ({ "title": "", "x": 0, "y": 0, "width": 0, "height": 0 })
             readonly property bool live: root.cardPreview !== null && root.cardPreview.index === caption.index
+            readonly property bool heading: root.shelf
+            readonly property color ink: caption.heading ? root.familyTokens(root.sectionFamilyOf(caption.index)).onCard
+                : Appearance.colors.colPrimary
+            readonly property int count: root.items.filter(e => root.memberOf(root.groups[caption.index], e)).length
+            readonly property real textSize: caption.heading ? root.headingSize : root.captionSize
+            readonly property var headingAxes: ({ "wght": 700, "ROND": 100 })
             visible: caption.modelData.title !== ""
             x: caption.modelData.x + 10
-            y: caption.modelData.y - root.captionBand + 6
+            y: caption.modelData.y - root.captionBand + (caption.heading ? 2 : 6)
             width: Math.max(0, caption.modelData.width - 20)
-            height: root.captionSize + 4
+            height: caption.heading ? root.captionBand - 4 : root.captionSize + 4
 
             Behavior on x {
                 enabled: !caption.live
@@ -1345,13 +1468,16 @@ Item {
                 id: captionText
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(captionText.implicitWidth, caption.width - (caption.heading ? countBox.width + 12 : 0))
+                elide: Text.ElideRight
                 text: caption.modelData.title
                 font.family: Appearance.font.family.title
-                font.pixelSize: root.captionSize
+                font.pixelSize: caption.textSize
                 font.weight: Font.DemiBold
-                font.capitalization: Font.AllUppercase
-                font.letterSpacing: root.captionSize * 0.14
-                color: Appearance.colors.colPrimary
+                font.variableAxes: caption.heading ? caption.headingAxes : Appearance.font.variableAxes.main
+                font.capitalization: caption.heading ? Font.MixedCase : Font.AllUppercase
+                font.letterSpacing: caption.heading ? 0 : root.captionSize * 0.14
+                color: caption.ink
                 visible: !caption.editing
                 // Off the shelf, the same halo the labels read by.
                 layer.enabled: !root.shelf
@@ -1365,7 +1491,7 @@ Item {
                 }
             }
             Rectangle {
-                visible: !caption.editing
+                visible: !caption.editing && !caption.heading
                 anchors.left: captionText.right
                 anchors.leftMargin: 10
                 anchors.right: parent.right
@@ -1386,11 +1512,12 @@ Item {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 font.family: Appearance.font.family.title
-                font.pixelSize: root.captionSize
+                font.pixelSize: caption.textSize
                 font.weight: Font.DemiBold
-                font.capitalization: Font.AllUppercase
-                font.letterSpacing: root.captionSize * 0.14
-                color: Appearance.colors.colPrimary
+                font.variableAxes: caption.heading ? caption.headingAxes : Appearance.font.variableAxes.main
+                font.capitalization: caption.heading ? Font.MixedCase : Font.AllUppercase
+                font.letterSpacing: caption.heading ? 0 : root.captionSize * 0.14
+                color: caption.ink
                 selectByMouse: true
                 clip: true
                 onVisibleChanged: {
@@ -1423,7 +1550,64 @@ Item {
                     anchors.topMargin: 2
                     height: 2
                     radius: 1
-                    color: Appearance.colors.colPrimary
+                    color: caption.ink
+                }
+            }
+
+            Item {
+                id: countBox
+                visible: caption.heading && !caption.editing
+                anchors.right: parent.right
+                anchors.top: parent.top
+                width: Math.max(countText.implicitWidth, cardActions.implicitWidth)
+                height: parent.height
+                readonly property bool open: !root.iconsLocked && root.dragId === "" && !root.cardMoving
+                    && (root.cardHoverSection === caption.index || root.tileHoverSection === caption.index
+                        || renameAction.hovered || colourAction.hovered)
+                // One value for the trade, so count and actions cross in step.
+                property real reveal: countBox.open ? 1 : 0
+                Behavior on reveal {
+                    animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+                }
+                StyledText {
+                    id: countText
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    text: String(caption.count)
+                    font.family: Appearance.font.family.main
+                    font.pixelSize: root.countSize
+                    font.variableAxes: ({ "wght": 760, "wdth": 40, "ROND": 100 })
+                    lineHeight: 0.82
+                    color: caption.ink
+                    opacity: 1 - countBox.reveal
+                    transform: Translate {
+                        x: -16 * countBox.reveal
+                    }
+                }
+                Row {
+                    id: cardActions
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 4
+                    opacity: countBox.reveal
+                    visible: opacity > 0.001
+                    transform: Translate {
+                        x: 16 * (1 - countBox.reveal)
+                    }
+                    CardAction {
+                        id: renameAction
+                        symbol: "edit"
+                        tip: Translation.tr("Rename")
+                        ink: caption.ink
+                        onClicked: root.editingSection = caption.index
+                    }
+                    CardAction {
+                        id: colourAction
+                        symbol: "palette"
+                        tip: Translation.tr("Colour")
+                        ink: caption.ink
+                        onClicked: root.cycleSectionColor(caption.index)
+                    }
                 }
             }
         }
@@ -1507,6 +1691,16 @@ Item {
             readonly property bool groupMember: groupDrag.active && !tile.dragging
                 && entry.id !== groupDrag.leaderId && groupDrag.ids.indexOf(entry.id) !== -1
             readonly property bool hovered: tileHover.hovered
+            // On a card, the tile takes the card's family: its on-colour for
+            // the label and the selection, its accent for folder art. Off the
+            // cards, folder art takes the primary family's accent.
+            readonly property int card: root.shelf ? root.sectionIndexOf(tile.entry) : -1
+            readonly property bool inCard: tile.card >= 0
+            readonly property var family: root.familyTokens(tile.inCard ? root.sectionFamilyOf(tile.card) : "primary")
+            readonly property bool art: DesktopShortcuts.hasFolderArt(tile.entry)
+            // Folder art shows hover and selection itself.
+            readonly property bool pointed: tile.hovered && !tile.dragging
+            readonly property bool lit: tile.pointed || tile.selected
             // A tile over its card counts as the card for the grip.
             onHoveredChanged: {
                 const section = root.sectionIndexOf(tile.entry);
@@ -1603,7 +1797,10 @@ Item {
                 }
                 introMotion.stop();
                 tile.intro = 0;
-                introDelay.duration = !root.introWave ? 0 : Math.min(700, 30 * (tile.settled.x / root.cellWidth + tile.settled.y / root.cellHeight));
+                // At shell start the same wave runs at 30 % (≤ 210 ms): the folders are
+                // what a login waits for, and the full one held the last back ~0.5 s.
+                const pace = PanelSchedule.bootSettled ? 1 : 0.3;
+                introDelay.duration = !root.introWave ? 0 : pace * Math.min(700, 30 * (tile.settled.x / root.cellWidth + tile.settled.y / root.cellHeight));
                 introMotion.start();
             }
             Component.onCompleted: {
@@ -1815,6 +2012,29 @@ Item {
                 root.dropSection = -1;
             }
 
+            // Pointer hits only the icon and its label, not the whole cell:
+            // the tile, its hover and its gesture all take this shape.
+            containmentMask: hitMask
+            QtObject {
+                id: hitMask
+                readonly property real pad: 4
+                function inRect(p, item, x, y, w, h) {
+                    const r = item.mapToItem(tile, x, y, w, h);
+                    return p.x >= r.x - pad && p.x <= r.x + r.width + pad
+                        && p.y >= r.y - pad && p.y <= r.y + r.height + pad;
+                }
+                function contains(p: point): bool {
+                    if (tile.span > 1 || tile.dragging)
+                        return p.x >= 0 && p.y >= 0 && p.x <= tile.width && p.y <= tile.height;
+                    if (hitMask.inRect(p, plate, 0, 0, plate.width, plate.height))
+                        return true;
+                    if (!labelBox.visible || labelBox.opacity < 0.5 && !tile.hovered)
+                        return false;
+                    const cw = Math.min(tileLabel.width, tileLabel.contentWidth);
+                    return hitMask.inRect(p, tileLabel, (tileLabel.width - cw) / 2, 0, cw, tileLabel.contentHeight);
+                }
+            }
+
             HoverHandler {
                 id: tileHover
             }
@@ -1845,27 +2065,28 @@ Item {
                         y: (1 - tile.intro) * 14 - tile.lift
                     }
                 ]
-                // Selection: a filled tonal plate, no outline.
+                // Selection: a filled tonal plate, no outline. On a card it is
+                // the card's on-colour at the M3E pressed tint, drawn here:
+                // the wallpaper's plates sit under the card.
                 Rectangle {
                     anchors.fill: parent
                     anchors.margins: root.plateInset
                     radius: root.plateRadius
-                    color: Qt.alpha(root.colSelected, root.focusId === tile.entry.id && root.selectedIds.length > 1
-                        ? root.focusedAlpha : root.selectedAlpha)
-                    opacity: tile.selected && !root.platesOnWallpaper ? 1 : 0
+                    color: tile.inCard ? Qt.alpha(tile.family.onCard, 0.16)
+                        : Qt.alpha(root.colSelected, root.focusId === tile.entry.id && root.selectedIds.length > 1
+                            ? root.focusedAlpha : root.selectedAlpha)
+                    opacity: tile.selected && (tile.inCard || !root.platesOnWallpaper) ? 1 : 0
                     visible: opacity > 0.001
                     Behavior on opacity {
                         animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
                     }
                 }
-                // Hover and merge-target plates.
+                // Merge-target plate. Hover tints the icon itself instead.
                 Rectangle {
                     anchors.fill: parent
                     radius: root.plateRadius
-                    color: root.dropTargetId === tile.entry.id ? Appearance.colors.colPrimaryContainer
-                        : Qt.alpha(root.colHover, root.hoverAlpha)
-                    opacity: root.dropTargetId === tile.entry.id
-                        || (tile.hovered && !tile.selected && !tile.dragging && !root.platesOnWallpaper) ? 1 : 0
+                    color: Appearance.colors.colPrimaryContainer
+                    opacity: root.dropTargetId === tile.entry.id ? 1 : 0
                     visible: opacity > 0.001
                     Behavior on opacity {
                         animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
@@ -1893,7 +2114,7 @@ Item {
                         // palette-tinted circle or squircle the glyph sits in.
                         Rectangle {
                             anchors.fill: parent
-                            visible: plate.style !== "none" && tile.entry.type !== "group"
+                            visible: plate.style !== "none" && tile.entry.type !== "group" && !tile.art
                             radius: plate.style === "circle" ? width / 2
                                 : plate.style === "squircle" ? width * 0.3 : Appearance.rounding.normal
                             color: plate.shaped ? Appearance.colors.colPrimaryContainer
@@ -1904,13 +2125,27 @@ Item {
                         Loader {
                             id: glyphLoader
                             anchors.centerIn: parent
-                            readonly property real glyph: tile.entry.type === "group" ? plate.size
+                            readonly property real glyph: tile.entry.type === "group" || tile.art ? plate.size
                                 : plate.shaped ? root.iconSize * 0.64
                                 : plate.style === "translucent" ? root.iconSize * 0.78 : root.iconSize
                             width: glyph
                             height: glyph
+                            // Hover: a tint over the icon's own pixels, no
+                            // plate behind it. The layer lives only while
+                            // the tint shows.
+                            property real tint: tile.hovered && !tile.dragging && !tile.selected && !tile.art ? 1 : 0
+                            Behavior on tint {
+                                animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+                            }
+                            layer.enabled: glyphLoader.tint > 0.001
+                            layer.effect: MultiEffect {
+                                brightness: 0.14 * glyphLoader.tint
+                                colorization: 0.3 * glyphLoader.tint
+                                colorizationColor: Appearance.colors.colPrimary
+                            }
                             sourceComponent: tile.span > 1 ? largeGroupIcon
-                                : tile.entry.type === "group" ? groupIcon : singleIcon
+                                : tile.entry.type === "group" ? groupIcon
+                                : tile.art ? folderArt : singleIcon
                         }
                         // Running: the dock's own indicator, under the icon.
                         Item {
@@ -1967,7 +2202,7 @@ Item {
                         // knows the wallpaper's overall brightness, never the
                         // patch behind one label. "pill" draws the M3
                         // inverse pair's scrim instead.
-                        readonly property bool pill: labelBox.style === "pill"
+                        readonly property bool pill: labelBox.style === "pill" && !tile.inCard
                         visible: labelBox.mode !== "never"
                         opacity: labelBox.mode === "hover" ? (tile.hovered || tile.selected ? 1 : 0) : 1
                         Behavior on opacity {
@@ -1993,7 +2228,9 @@ Item {
                             font.variableAxes: root.labelAxes
                             font.pixelSize: root.labelSize
                             lineHeight: root.labelLineHeight
-                            color: labelBox.pill ? Appearance.m3colors.m3inverseOnSurface
+                            // On a card: the card's on-colour, no halo.
+                            color: tile.inCard ? tile.family.onCard
+                                : labelBox.pill ? Appearance.m3colors.m3inverseOnSurface
                                 : (root.wallpaperLight ? Appearance.m3colors.m3inverseOnSurface : Appearance.m3colors.m3onSurface)
                             elide: Text.ElideRight
                             wrapMode: (root.options.labelLines ?? 1) === 2 ? Text.Wrap : Text.NoWrap
@@ -2002,7 +2239,7 @@ Item {
                             // The halo: a wide, spread shadow rather than a
                             // 1 px offset, so a white patch of wallpaper behind
                             // white text still leaves a dark rim to read.
-                            layer.enabled: !labelBox.pill
+                            layer.enabled: !labelBox.pill && !tile.inCard
                             layer.effect: GE.DropShadow {
                                 radius: Math.max(4, Math.round(root.labelSize * 0.45))
                                 samples: radius * 2 + 1
@@ -2012,6 +2249,15 @@ Item {
                                 transparentBorder: true
                             }
                         }
+                    }
+                }
+                Component {
+                    id: folderArt
+                    DesktopFolderArt {
+                        entry: tile.entry
+                        family: tile.family
+                        pointed: tile.pointed
+                        lit: tile.lit
                     }
                 }
                 Component {
@@ -2026,10 +2272,11 @@ Item {
                         // A file with a thumbnail (a photo, a PDF's first
                         // page, a video frame) shows it, as a file manager
                         // does; the type icon holds until the picture loads.
+                        readonly property bool isMaterialApp: DesktopShortcuts.isMaterialIcon(tile.entry.icon)
                         readonly property string thumbnail: tile.entry.type === "file" && !tile.entry.customIcon
                             ? (DesktopShortcuts.fileThumbnails[tile.entry.path] ?? "") : ""
                         readonly property bool thumbnailShown: thumbnailImage.status === Image.Ready
-                        source: glyphIcon.thumbnailShown ? ""
+                        source: (glyphIcon.thumbnailShown || glyphIcon.isMaterialApp) ? ""
                             : DesktopShortcuts.iconSource(tile.entry.icon, tile.entry.type === "file" ? "text-x-generic" : "folder")
                         // An icon theme recoloured in place (folders that
                         // follow the wallpaper) keeps every icon's name, so
@@ -2040,6 +2287,48 @@ Item {
                         backer.cache: false
                         backer.sourceSize: Qt.size(glyphIcon.actualSize + TaskbarApps.iconThemeRevision,
                             glyphIcon.actualSize + TaskbarApps.iconThemeRevision)
+
+                        // Shell app Material badge (Gallery, Clock, Notes, etc.) matching ii-icon-pack shape
+                        Item {
+                            anchors.fill: parent
+                            visible: glyphIcon.isMaterialApp
+
+                            readonly property string packShape: {
+                                if (Config.options.dock.enableShapeMask)
+                                    return Config.options.dock.shapeMask;
+                                const theme = String(Config.options?.appearance?.icons?.iconTheme ?? "");
+                                const usesIiPack = theme === "ii-icon-pack" || theme === "DynamicTheme" || IiIconPack.installed;
+                                const raw = usesIiPack ? String(Config.options?.appearance?.icons?.iiPack?.shape ?? "").trim().toLowerCase() : "";
+                                if (!raw)
+                                    return "Circle";
+                                const entry = (IiIconPack.shapes ?? []).find(s => String(s?.key ?? "").toLowerCase() === raw);
+                                if (entry && entry.materialShape)
+                                    return String(entry.materialShape);
+                                const map = {
+                                    "circle": "Circle", "squircle": "Square", "square": "Square",
+                                    "teardrop": "Arch", "arch": "Arch", "slanted": "Slanted",
+                                    "cookie4": "Cookie4Sided", "cookie6": "Cookie6Sided", "cookie7": "Cookie7Sided",
+                                    "cookie9": "Cookie9Sided", "cookie12": "Cookie12Sided",
+                                    "clover4": "Clover4Leaf", "clover8": "Clover8Leaf",
+                                    "sunny": "Sunny", "verysunny": "VerySunny", "flower": "Flower",
+                                    "gem": "Gem", "pentagon": "Pentagon", "diamond": "Diamond",
+                                    "puffy": "Puffy", "burst": "Burst", "softburst": "SoftBurst", "heart": "Heart"
+                                };
+                                return map[raw] ?? "Circle";
+                            }
+
+                            MaterialShape {
+                                anchors.fill: parent
+                                shapeString: parent.packShape
+                                color: Appearance.colors.colPrimaryContainer
+                            }
+                            MaterialSymbol {
+                                anchors.centerIn: parent
+                                text: DesktopShortcuts.materialIconName(tile.entry.icon)
+                                iconSize: Math.round(Math.min(parent.width, parent.height) * 0.54)
+                                color: Appearance.colors.colOnPrimaryContainer
+                            }
+                        }
                         Image {
                             id: thumbnailImage
                             anchors.fill: parent
@@ -2097,7 +2386,7 @@ Item {
                         // a picture of its own keeps its face: the previews
                         // would sit on what the person chose.
                         readonly property var previews: tile.entry.type === "directory" && !tile.entry.customIcon
-                            ? (DesktopShortcuts.folderPreviews[tile.entry.path] ?? []) : []
+                            && (root.options.folderPreviews ?? false) ? (DesktopShortcuts.folderPreviews[tile.entry.path] ?? []) : []
                         Grid {
                             visible: glyphIcon.previews.length > 0
                             x: glyphIcon.width * 0.2
@@ -2155,6 +2444,7 @@ Item {
             MouseArea {
                 id: gesture
                 anchors.fill: parent
+                containmentMask: hitMask
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 preventStealing: true
                 cursorShape: Qt.PointingHandCursor
@@ -2257,8 +2547,15 @@ Item {
                 const i = entry ? root.sectionIndexOf(entry) : -1;
                 return i >= 0 ? String(root.groups[i]?.title ?? "") : "";
             }
+            folderFamily: root.familyOfEntry(root.contextEntry)
+            currentSectionColor: {
+                const entry = root.contextEntry;
+                const i = entry ? root.sectionIndexOf(entry) : -1;
+                return i >= 0 && root.sectionFamilies.includes(String(root.groups[i]?.color ?? "")) ? String(root.groups[i].color) : "";
+            }
             onSectionRequested: (ids, title) => Qt.callLater(() => root.moveToSection(ids, title))
             onSectionRenameRequested: (from, to) => root.renameSection(from, to)
+            onSectionColorRequested: (title, color) => root.setSectionColor(Array.from(root.groups).findIndex(g => String(g?.title ?? "") === title), color)
             onSelectAllRequested: root.selectedIds = root.items.map(item => item.id)
             onCloseRequested: {
                 const remove = pendingAction === "remove";

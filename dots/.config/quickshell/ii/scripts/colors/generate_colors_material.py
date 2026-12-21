@@ -2,6 +2,7 @@
 import argparse
 import math
 import json
+import re
 import sys
 from PIL import Image
 from materialyoucolor.quantize import QuantizeCelebi
@@ -15,6 +16,8 @@ parser = argparse.ArgumentParser(description='Color generation script')
 parser.add_argument('--path', type=str, default=None, help='generate colorscheme from image')
 parser.add_argument('--size', type=int , default=128 , help='bitmap image size')
 parser.add_argument('--color', type=str, default=None, help='generate colorscheme from color')
+parser.add_argument('--palette', type=argparse.FileType('r'), help='use the shell\'s flat colors.json for terminal colors')
+parser.add_argument('--palette-mode', choices=['dark', 'light'], help='shell mode when it differs from the terminal mode')
 parser.add_argument('--mode', type=str, choices=['dark', 'light'], default='dark', help='dark or light mode')
 parser.add_argument('--scheme', type=str, default='vibrant', help='material scheme to use')
 parser.add_argument('--smart', action='store_true', default=False, help='decide scheme type based on image color')
@@ -86,7 +89,20 @@ def resolve_auto_scheme(image_path):
 darkmode = (args.mode == 'dark')
 transparent = (args.transparency == 'transparent')
 
-if args.path is not None:
+palette = {}
+if args.palette is not None:
+    with args.palette as file:
+        palette = {
+            re.sub(r'_([a-z])', lambda match: match[1].upper(), role): value
+            for role, value in json.load(file).items()
+            if isinstance(value, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', value)
+        }
+    if 'primary' not in palette:
+        parser.error('--palette requires a primary color')
+
+if palette:
+    hct = Hct.from_int(hex_to_argb(palette['primary']))
+elif args.path is not None:
     image = Image.open(args.path)
 
     if image.format == "GIF":
@@ -308,15 +324,16 @@ if args.preview:
     exit(0)
 
 # Terminal Colors
+use_palette_roles = palette and (args.palette_mode or args.mode) == args.mode
+if use_palette_roles:
+    material_colors.update(palette)
+
 if args.termscheme is not None:
     with open(args.termscheme, 'r') as f:
         json_termscheme = f.read()
     term_source_colors = json.loads(json_termscheme)['dark' if darkmode else 'light']
 
-    try: 
-        primary_color_argb = hex_to_argb(material_colors['primary_paletteKeyColor'])
-    except KeyError:
-        primary_color_argb = hex_to_argb("#ffffff")
+    primary_color_argb = hex_to_argb(palette.get('primary', material_colors.get('primary_paletteKeyColor', '#ffffff')))
     
 for color, val in term_source_colors.items():
         if(args.scheme == 'monochrome') :
@@ -330,6 +347,10 @@ for color, val in term_source_colors.items():
             harmonized = harmonize(hex_to_argb(val), primary_color_argb, args.harmonize_threshold, args.harmony)
             harmonized = boost_chroma_tone(harmonized, 1, 1 + (args.term_fg_boost * (1 if darkmode else -1)))
         term_colors[color] = argb_to_hex(harmonized)
+
+if use_palette_roles:
+    term_colors['term0'] = palette.get('surface', palette.get('background', term_colors['term0']))
+    term_colors['term7'] = palette.get('onSurface', palette.get('onBackground', term_colors['term7']))
 
 # Define high-contrast semantic mappings to prevent invisible text in light mode
 if darkmode:

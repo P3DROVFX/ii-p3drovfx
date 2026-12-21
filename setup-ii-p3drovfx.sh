@@ -24,6 +24,12 @@
 #   restart                 Restart Quickshell (alias: run)
 #   doctor                  Report resolved paths, active state and tooling
 #   deps [add|remove|list]  Show, install or remove optional feature packages
+#   quickshell [action]     Install only the patched, fast-starting Quickshell
+#                           (install, the default | rebuild | restore | status)
+#   helpers <verb> [name...]
+#                           The Rust and C++ helpers, all of them when none is
+#                           named: install (download, or build when there is no
+#                           download), download, or build here
 #   hyprset <args>          Write a Hyprland key or animation
 #   hyprmerge <args>        Merge a Hyprland config into the local one
 #   remove-cli              Remove the ii-p3drovfx symlink
@@ -48,7 +54,11 @@
 #       --no-restart          Leave Quickshell alone when finished
 #       --hypr                Install the fork's ~/.config/hypr files (recommended)
 #       --no-hypr             Never install them, never ask
-#       --rebuild-quickshell  Rebuild Quickshell from source first
+#       --rebuild-quickshell  Rebuild the patched Quickshell first
+#       --local-qml           Deploy a file-based QML profile
+#       --no-local-qml        Return to the classic QML layout
+#       --build-helpers       Build the installed helpers here and keep those builds
+#       --prebuilt-helpers    Download every installed helper, dropping local builds
 #       --skip-base-check     Do not require illogical-impulse to be present
 #       --ii-subdir <name>    Override ii* auto-detection in the clone
 #       --add <ids>           deps: install these features ("core": the required set)
@@ -73,9 +83,14 @@
 # feature, are only ever installed through `deps`; `deps --remove` uninstalls
 # only what `deps` itself installed, recorded in ~/.local/state/ii-p3drovfx.
 #
-# On Arch, `install` ends by putting the AUR quickshell-git back: the base
-# installer builds its own pinned quickshell and this fork is written against
-# master. That happens before any config lands, and asks first unless -y.
+# `install` ends by replacing the base's Quickshell with quickshell-ii-git:
+# upstream Quickshell at a pinned commit with the config's startup and memory
+# patches (scripts/quickshell-build), built as a native package on Arch and
+# Fedora. The stock build takes ~5 s to show the bar; the patched one under 2 s.
+# Every later deployment rebuilds it when the patches or build options changed. Where it
+# cannot be built, Arch falls back to the AUR's quickshell-git (the base pins an
+# older one) and other distributions keep the base's. That happens before any
+# config lands, and asks first unless -y. `quickshell` does only this step.
 #
 # Given neither --keep-config nor --reset-config, config.json is kept on
 # updates and branch hops and reset on fork switches, where the schema changes.
@@ -85,6 +100,17 @@
 # binds and rules. Given neither --hypr nor --no-hypr it is a question, which
 # -y answers "yes" like any other. The Settings update button passes one of the
 # two from its toggle; --no-hypr is the way to keep it out of a script.
+#
+# The native helpers (scripts/rust-helpers.sh, scripts/cpp-helpers.sh) ship as
+# source; the CI publishes a build of each per source hash, and every deployment
+# downloads the ones that exist (and the nine default C++ ones) when their
+# sources change. A helper built here is kept across every update and rebuilt
+# when its sources change; a download that cannot be had is built here when the
+# tools are there. Helpers that belong to a feature are installed by the
+# feature's own page, not by an update. --build-helpers builds every installed
+# helper here (needs cargo, a C++ compiler, pkg-config, glib2, libxkbcommon and
+# Qt 6 headers); --prebuilt-helpers downloads them all again, dropping the local
+# builds. Either flag redeploys even when already up to date.
 #
 # Every successful config deployment opens the in-shell Welcome over IPC except
 # `update`. This does not depend on installing the fork's Hyprland files; their
@@ -103,7 +129,7 @@
 # Aliases kept for muscle memory: --no-confirm/--noconfirm (-y),
 # --preserve-config (--keep-config), --force-install (--skip-base-check),
 # --no-colour (--no-color), and the flag spellings --apply, --install,
-# --update, --switch, --list-forks, --list-branches, --demo.
+# --update, --switch, --list-forks, --list-branches, --helpers, --demo.
 
 set -Eeuo pipefail
 
@@ -189,11 +215,18 @@ PROTECTED_PATTERNS=(
     "scripts/touchGestures/touch_gestures"
     "scripts/tray/sni_watcher"
     "scripts/health/health_watch"
+    "scripts/iiLink/ii_link"
     # What each of those was built from. Carried for the same reason the binaries
     # are: without it every helper reads as "never verified" after every update,
     # and a warning that fires every time is one nobody reads.
     "scripts/*/.*.stamp"
 )
+# Their Cargo.lock is not carried on purpose: a fresh one on each rebuild picks
+# up dependency fixes, and cargo's build cache (rust-helpers.sh) already limits
+# the cost to the dependencies that actually changed.
+# The C++ helpers are not in this list on purpose: native_helpers_step decides
+# each one, carrying the live binary when its stamp matches the sources being
+# deployed and downloading or rebuilding it otherwise.
 
 # ── The fork's Hyprland config ───────────────────────────────────────────────
 # Everything under dots/.config/hypr is overlaid on ~/.config/hypr except the
@@ -203,11 +236,12 @@ PROTECTED_PATTERNS=(
 # live, so the fork never writes there.
 HYPR_EXCLUDE_DIRS=("custom")
 
-# Matugen rewrites both of these on every wallpaper change — see the
-# [templates.hyprland] and [templates.hyprlock] blocks in matugen's config.toml.
-# The repo's copies are a snapshot of whatever wallpaper was set at commit time,
-# so they are seeded when missing and never overwritten afterwards.
-HYPR_SEED_ONLY=("hyprland/colors.lua" "hyprlock/colors.conf")
+# Matugen rewrites hyprlock/colors.conf on every wallpaper change — see the
+# [templates.hyprlock] block in matugen's config.toml. The repo's copy is a
+# snapshot of whatever wallpaper was set at commit time, so it is seeded when
+# missing and never overwritten afterwards. (hyprland/colors.lua is a static
+# boot fallback; live Hyprland colors are pushed by Quickshell via hyprctl eval.)
+HYPR_SEED_ONLY=("hyprlock/colors.conf")
 
 # ── Options ──────────────────────────────────────────────────────────────────
 COMMAND=""
@@ -220,10 +254,12 @@ OPT_ASSUME_YES=false
 OPT_BACKUP=true
 OPT_KEEP_CONFIG="" # "" = per-command default, true/false = explicit
 OPT_REBUILD_QS=false
+OPT_LOCAL_QML="" # "" = keep the deployed layout
 OPT_II_SUBDIR=""
 OPT_RESTART=true
 OPT_FORCE=false
 OPT_HYPR="" # "" = ask (and -y accepts), true/false = explicit
+OPT_NATIVE="" # helpers: "" = keep what each one is, source | prebuilt = explicit
 OPT_SKIP_BASE_CHECK=false
 OPT_ASCII=false
 OPT_NO_COLOR=false
@@ -234,6 +270,9 @@ PASSTHRU_ARGS=()
 DEPS_ACTION=""       # deps: "" (table, then pick) | list | add | remove
 DEPS_IDS=""          # deps: comma-separated feature ids
 DEPS_PRECONFIRMED=false
+QS_ACTION=""         # quickshell: install | rebuild | restore | status
+HELPERS_VERB=""      # helpers: install | download | build
+HELPERS_NAMES=()     # helpers: the helpers named, none = all
 
 # ── Run state (used by the exit trap) ────────────────────────────────────────
 STAGE_DIR=""
@@ -246,6 +285,14 @@ TARGET_SHA=""      # the commit a deployment is about to land, once resolved
 HYPR_CHANGED=false # the Hyprland overlay wrote something, so reload once
 CONFIRMED=false    # the run already asked for and got a yes to redeploy
 CACHE_LOCK_FD=""
+# Set by an older copy of this script that handed an update over to this one
+# (self_update), after it had asked to redeploy. It holds that run's start time,
+# its prompts left out, so the final time covers both halves. Taken out of the
+# environment so the shell started at the end does not pass it on to the next
+# update.
+HANDED_OVER="${II_SETUP_HANDOFF:-}"
+unset II_SETUP_HANDOFF
+[[ -n "$HANDED_OVER" ]] && CONFIRMED=true
 
 #══════════════════════════════════════════════════════════════════════════════
 # UI layer
@@ -338,6 +385,7 @@ ui_glyphset() {
         nerd)
             G_OK=$'' G_ERR=$'' G_WARN=$'' G_STEP=$''
             G_DOT=$'' G_ARROW=$'' G_SEP="·" G_W=1
+            G_PART=$'\uf042'
             RULE="─" ELLIPSIS="…"
             BAR_L="▕" BAR_R="▏" BAR_F="█" BAR_E="░"
             BAR_P=(" " "▏" "▎" "▍" "▌" "▋" "▊" "▉")
@@ -346,6 +394,7 @@ ui_glyphset() {
         unicode)
             G_OK="✓" G_ERR="✗" G_WARN="⚠" G_STEP="▸"
             G_DOT="●" G_ARROW="→" G_SEP="·" G_W=1
+            G_PART="◐"
             RULE="─" ELLIPSIS="…"
             BAR_L="▕" BAR_R="▏" BAR_F="█" BAR_E="░"
             BAR_P=(" " "▏" "▎" "▍" "▌" "▋" "▊" "▉")
@@ -354,6 +403,7 @@ ui_glyphset() {
         *)
             G_OK="ok" G_ERR="X" G_WARN="!" G_STEP=">"
             G_DOT="*" G_ARROW="->" G_SEP="-" G_W=2
+            G_PART="~"
             RULE="-" ELLIPSIS="..."
             BAR_L="[" BAR_R="]" BAR_F="#" BAR_E="-"
             SPIN=(- \\ \| /)
@@ -462,6 +512,33 @@ ui_trunc() {
     fi
 }
 
+# ui_wrap <text> <width> — the text as lines of at most <width>, broken at a
+# space or after a slash where there is one. Paths, commands and URLs are what
+# people copy out of this output, so they wrap instead of losing their end.
+ui_wrap() {
+    local text="$1" width="$2" i line
+    ((width < 8)) && width=8
+    while ((${#text} > width)); do
+        for ((i = width; i > 0; i--)); do
+            [[ "${text:i:1}" == " " || "${text:i-1:1}" == "/" ]] && break
+        done
+        ((i > 0)) || i=$width
+        line="${text:0:i}"
+        printf '%s\n' "${line%"${line##*[! ]}"}"
+        text="${text:i}"
+        text="${text#"${text%%[! ]*}"}"
+    done
+    printf '%s\n' "$text"
+}
+
+# ui_wrapped <indent> <colour> <text> — ui_wrap within the width, every line indented.
+ui_wrapped() {
+    local line
+    while IFS= read -r line; do
+        printf '%s%s%s%s\n' "$(ui_pad "$1")" "$2" "$line" "$C_RST"
+    done < <(ui_wrap "$3" $((UI_WIDTH - $1)))
+}
+
 # Microseconds since the epoch. EPOCHREALTIME is bash 5; the decimal separator
 # is locale-dependent, so strip it rather than assuming a dot.
 ui_now_us() {
@@ -492,8 +569,28 @@ ui_logline() {
     printf '%s  %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >>"$LOG_FILE" 2>/dev/null || true
 }
 
+# Whether the last line printed was blank. Sections and frames open with ui_gap,
+# so one blank line separates them from step rows above, never two after a frame.
+UI_GAP=true
+
+ui_gap() {
+    [[ "$OPT_QUIET" == true ]] && return 0
+    [[ "$UI_GAP" == true ]] || printf '\n'
+    UI_GAP=true
+}
+
+# ui_section <title> — a heading over the step rows that follow it.
+ui_section() {
+    ui_logline "== $1"
+    [[ "$OPT_QUIET" == true ]] && return 0
+    ui_gap
+    ui_rule "$1"
+    UI_GAP=false
+}
+
 ui_out() {
     [[ "$OPT_QUIET" == true ]] && return 0
+    UI_GAP=false
     printf '%s\n' "$1"
 }
 
@@ -527,6 +624,7 @@ ui_banner() {
         "$C_SUB$right" "$C_RST"
     ui_rule
     printf '\n'
+    UI_GAP=true
 }
 
 # ── Buffered key/value sections ──────────────────────────────────────────────
@@ -566,18 +664,27 @@ ui_frame_close() {
     done
     ((keycol > 0)) && keycol=$((keycol + 2))
 
-    ui_rule "$UI_SECTION_TITLE"
+    # No title: the rows continue a section whose heading is already on screen.
+    if [[ -n "$UI_SECTION_TITLE" ]]; then
+        ui_gap
+        ui_rule "$UI_SECTION_TITLE"
+    fi
     for entry in "${UI_SECTION_ROWS[@]}"; do
         IFS=$'\t' read -r kind key val <<<"$entry"
         if [[ "$kind" == "k" ]]; then
-            val="$(ui_trunc "$val" $((UI_WIDTH - 2 - keycol)))"
-            printf '  %s%s%s%s%s\n' \
-                "$C_SUB" "$key" "$(ui_pad $((keycol - ${#key})))" "$C_RST" "$val"
+            # Continuation lines start under the value, not under the key.
+            local line lead
+            lead="  $C_SUB$key$(ui_pad $((keycol - ${#key})))$C_RST"
+            while IFS= read -r line; do
+                printf '%s%s\n' "$lead" "$line"
+                lead="  $(ui_pad "$keycol")"
+            done < <(ui_wrap "$val" $((UI_WIDTH - 2 - keycol)))
         else
-            printf '  %s\n' "$(ui_trunc "$key" $((UI_WIDTH - 2)))"
+            ui_wrapped 2 "" "$key"
         fi
     done
     printf '\n'
+    UI_GAP=true
     UI_SECTION_TITLE=""
     UI_SECTION_ROWS=()
 }
@@ -606,6 +713,7 @@ ui_row() {
         "$col" "$G_W" "$glyph" "$C_RST" \
         "$label" "$lblpad" "${detail:+ $C_SUB$detail$C_RST}" \
         "$pad" "$C_SUB" "$timing" "$C_RST" >&"$UI_ROW_FD"
+    UI_GAP=false
 }
 
 # ── Steps and progress ───────────────────────────────────────────────────────
@@ -637,6 +745,22 @@ ui_step() {
     fi
 }
 
+# ui_bar <pct> — sets UI_BAR to the progress bar for <pct> (a global, not
+# printed: callers redraw often and a command substitution is a fork).
+UI_BAR=""
+ui_bar() {
+    local pct="$1" cells=12
+    # Eighth-blocks so the bar advances smoothly instead of in 8% jumps.
+    local eighths=$((pct * cells * 8 / 100))
+    local whole=$((eighths / 8)) rem=$((eighths % 8))
+    UI_BAR="$(ui_repeat "$BAR_F" "$whole")"
+    if ((rem > 0 && whole < cells && ${#BAR_P[@]} > 0)); then
+        UI_BAR+="${BAR_P[rem]}"
+        whole=$((whole + 1))
+    fi
+    UI_BAR="$BAR_L$UI_BAR$(ui_repeat "$BAR_E" $((cells - whole)))$BAR_R"
+}
+
 # ui_progress <current> <total> [detail]
 ui_progress() {
     local cur="$1" total="$2" detail="${3:-}"
@@ -651,18 +775,9 @@ ui_progress() {
         # Only a new percentage is worth drawing.
         ((pct == UI_PROG_PCT)) && return 0
         UI_PROG_PCT=$pct
-        local cells=12
-        # Eighth-blocks so the bar advances smoothly instead of in 8% jumps.
-        local eighths=$((pct * cells * 8 / 100))
-        local whole=$((eighths / 8)) rem=$((eighths % 8)) bar
-        bar="$(ui_repeat "$BAR_F" "$whole")"
-        if ((rem > 0 && whole < cells && ${#BAR_P[@]} > 0)); then
-            bar+="${BAR_P[rem]}"
-            whole=$((whole + 1))
-        fi
-        bar="$BAR_L$bar$(ui_repeat "$BAR_E" $((cells - whole)))$BAR_R"
+        ui_bar "$pct"
         local line
-        line="$(printf '%-*s %s/%s  %s %3s%%' "$UI_LABELCOL" "$UI_STEP_LABEL" "$cur" "$total" "$bar" "$pct")"
+        line="$(printf '%-*s %s/%s  %s %3s%%' "$UI_LABELCOL" "$UI_STEP_LABEL" "$cur" "$total" "$UI_BAR" "$pct")"
         printf '\r\033[K  %s%-*s%s %s' "$C_STEP" "$G_W" "$(ui_spin_frame)" "$C_RST" "$(ui_trunc "$line" $((UI_WIDTH - 3 - G_W)))"
         UI_LIVE=true
     else
@@ -676,11 +791,46 @@ ui_progress() {
     fi
 }
 
+# ui_wait <pid> [progress_fn] — keep the current step's line moving until <pid>
+# exits, and return its status. A turning spinner and the elapsed time are what
+# says it has not hung, even through a long stretch with nothing to count (one
+# compiler run, cargo linking). progress_fn, when given, is called every tick and
+# prints "<done> <total>"; with a total, the line also carries the bar, and a
+# piped run gets ui_progress's milestone lines.
+ui_wait() {
+    local pid="$1" progress="${2:-}" i=0 cur=0 total=0 pct line took
+    while kill -0 "$pid" 2>/dev/null; do
+        [[ -n "$progress" ]] && read -r cur total < <("$progress")
+        if [[ "$UI_TTY" == true && "$OPT_QUIET" != true ]]; then
+            line="$(printf '%-*s' "$UI_LABELCOL" "$UI_STEP_LABEL")"
+            if ((total > 0)); then
+                pct=$((cur * 100 / total))
+                ((pct > 100)) && pct=100
+                ui_bar "$pct"
+                line+="$(printf ' %s/%s  %s %3s%%' "$cur" "$total" "$UI_BAR" "$pct")"
+            fi
+            took="$(ui_fmt_dur $(($(ui_now_us) - UI_STEP_US)))"
+            printf '\r\033[K  %s%-*s%s %s %s%s%s' \
+                "$C_STEP" "$G_W" "${SPIN[i % ${#SPIN[@]}]}" "$C_RST" \
+                "$(ui_trunc "$line" $((UI_WIDTH - 4 - G_W - ${#took})))" \
+                "$C_SUB" "$took" "$C_RST"
+            UI_LIVE=true
+        elif ((total > 0)); then
+            ui_progress "$cur" "$total"
+        fi
+        i=$((i + 1))
+        sleep 0.1
+    done
+    wait "$pid"
+}
+
 ui_ok() {
     local label="$1" detail="${2:-}" timing=""
     ui_logline "ok: $label${detail:+ — $detail}"
     if ((UI_STEP_US > 0)); then
-        timing="$(ui_fmt_dur $(($(ui_now_us) - UI_STEP_US)))"
+        # Only steps worth timing: a column of 0.0s says nothing.
+        local took=$(($(ui_now_us) - UI_STEP_US))
+        ((took >= 500000)) && timing="$(ui_fmt_dur "$took")"
         UI_STEP_US=0
     fi
     [[ "$OPT_QUIET" == true ]] && return 0
@@ -706,18 +856,20 @@ ui_warn() {
     ui_row "$C_WARN" "$G_WARN" "$1"
 }
 
+# ui_info <label> [detail] — a fact, as a row: label column, then the detail.
 ui_info() {
-    ui_logline "info: $1"
+    ui_logline "info: $1${2:+ — $2}"
     [[ "$OPT_QUIET" == true ]] && return 0
     ui_clear_line
-    ui_row "$C_STEP" "$G_STEP" "$1"
+    ui_row "$C_STEP" "$G_STEP" "$1" "${2:-}"
 }
 
 ui_note() {
     ui_logline "note: $1"
     [[ "$OPT_QUIET" == true ]] && return 0
     ui_clear_line
-    printf '    %s%s%s\n' "$C_SUB" "$(ui_trunc "$1" $((UI_WIDTH - 4)))" "$C_RST"
+    ui_wrapped 4 "$C_SUB" "$1"
+    UI_GAP=false
 }
 
 ui_verbose() {
@@ -727,6 +879,7 @@ ui_verbose() {
     }
     ui_clear_line
     printf '    %s%s%s\n' "$C_DIM" "$1" "$C_RST"
+    UI_GAP=false
     ui_logline "debug: $1"
 }
 
@@ -745,15 +898,21 @@ ui_result() {
         return 0
     }
     ui_clear_line
-    printf '\n'
+    ui_gap
     ui_rule "" "$col"
     ui_row "$col$C_B" "$glyph" "$headline"
     local line
     for line in "$@"; do
         ui_logline "  $line"
-        printf '    %s%s%s\n' "$C_SUB" "$(ui_trunc "$line" $((UI_WIDTH - 4)))" "$C_RST"
+        ui_wrapped 4 "$C_SUB" "$line"
     done
     printf '\n'
+    UI_GAP=true
+}
+
+# ui_finish — the closing line of a command that has no result of its own.
+ui_finish() {
+    ui_result ok "$COMMAND complete $G_SEP $(ui_elapsed)"
 }
 
 ui_die() {
@@ -782,6 +941,7 @@ ui_confirm() {
     [[ "$UI_TTY" == true ]] && printf '\033[?25l'
     PROMPT_US=$((PROMPT_US + $(ui_now_us) - asked_us))
     printf '\n'
+    UI_GAP=false
     [[ -z "$reply" && "$default_yes" == true ]] && return 0
     [[ "$reply" =~ ^[Yy]$ ]]
 }
@@ -1491,26 +1651,42 @@ fetch_source_locked() {
 #══════════════════════════════════════════════════════════════════════════════
 # Rust helpers
 #══════════════════════════════════════════════════════════════════════════════
-# Five of the shell's helpers ship as source and are compiled on the machine that
-# runs them. Their binaries are carried across a replace, which is what keeps a
-# working shell working — and is also the one way a helper can quietly fall
-# behind: the sources are replaced, the binary is not, and nothing on screen says
-# the gesture daemon is running code from three updates ago.
+# Nine of the shell's helpers ship as Rust source. The CI publishes a build of
+# every one per source hash, so the updater downloads them; compiling here is the
+# fallback, or the user's choice. Their binaries are carried across a replace,
+# which is what keeps a working shell working — and is also the one way a helper
+# can quietly fall behind: the sources are replaced, the binary is not, and
+# nothing on screen says the gesture daemon is running code from three updates ago.
 #
-# scripts/rust-helpers.sh stamps every binary it builds with a hash of the
+# scripts/rust-helpers.sh stamps every binary it installs with a hash of the
 # sources it came from, so the staged tree can be asked which ones no longer
-# match. Asked before the shell goes down, built after it comes back: nobody
+# match. Asked before the shell goes down, refreshed after it comes back: nobody
 # should be watching a dead panel while cargo runs.
 
 HELPERS_TO_BUILD=()
+# Downloaded (rust-helpers.sh fetch): every helper not built here, built only when
+# the download fails and cargo is here. One that was built here
+# (rust-helpers.sh built-here) is rebuilt here like the rest instead: compiling
+# what could be downloaded was a choice, and an update must not undo it.
+HELPERS_TO_FETCH=()
+# Installed, but their feature is off in config.json (feature_off).
+HELPERS_TO_REMOVE=()
+# What run_helper_rebuild did, for callers that report it.
+HELPERS_BUILT=0
+HELPERS_FETCHED=0
+HELPERS_FAILED=0
 
-# The exception to the `missing` rule below. The others are features to opt into,
-# and compiling one nobody asked for would be a surprise; the tray watcher is a
-# fix that does nothing at all until it exists, and a shell without it loses its
-# tray icons on every restart. Offered, never forced — the prompt still asks.
-# System Health is on by default and shows only its setup page until its helper
-# exists, so the helper is offered the same way.
+# The exception to the `missing` rule below. The others belong to features to opt
+# into, and their own pages download them when the feature is turned on; these two
+# are on for everyone. The tray watcher is a fix that does nothing at all until it
+# exists, and a shell without it loses its tray icons on every restart. System
+# Health is on by default and shows only its setup page until its helper exists.
+# So an update downloads them like any helper it refreshes.
 HELPERS_OFFERED_WHEN_MISSING=("sni_watcher" "health_watch")
+
+# Installed by a privileged installer (INSTALLERS in rust-helpers.sh), so even its
+# download asks for a password, and is asked about first.
+HELPERS_NEEDING_ROOT=("app_stats_net")
 
 offered_when_missing() {
     local name
@@ -1520,59 +1696,167 @@ offered_when_missing() {
     return 1
 }
 
-# plan_helper_rebuild <stage_dir> — fills HELPERS_TO_BUILD, asking first.
+needs_root() {
+    local name
+    for name in "${HELPERS_NEEDING_ROOT[@]}"; do
+        [[ "$name" == "$1" ]] && return 0
+    done
+    return 1
+}
+
+# name|jq filter over config.json, true while the feature that runs the helper is
+# on. A key the file lacks reads as the shell's own default (Config.qml). A helper
+# whose feature is off is removed by an update rather than refreshed, and never
+# fetched back; the feature's page downloads it again when it is turned on.
+# Helpers not listed run whatever the config says (keybinds, the tray fix) and
+# are always kept.
+HELPER_FEATURE_GATES=(
+    'osk_autoshow|.osk.autoShow.enable != false or .tablet.pen.enable == true'
+    'touch_gestures|.interactions.touchGestures.enable != false'
+    'app_stats|.appStats.enable == true'
+    'app_stats_net|.appStats.enable == true'
+    'health_watch|.health.enable != false'
+    'ii_link|.iiTools.enable != false and .policies.phone != 0'
+)
+
+# feature_off <name> — config.json turns off what the helper is for. Without jq or
+# a readable config nothing is known, so nothing is off.
+feature_off() {
+    local entry
+    for entry in "${HELPER_FEATURE_GATES[@]}"; do
+        [[ "${entry%%|*}" == "$1" ]] || continue
+        have jq && [[ -r "$BASE_CONFIG_FILE" ]] || return 1
+        [[ "$(jq -r "${entry#*|}" "$BASE_CONFIG_FILE" 2>/dev/null)" == false ]]
+        return
+    done
+    return 1
+}
+
+# plan_helper_rebuild <stage_dir> — fills HELPERS_TO_FETCH, and HELPERS_TO_BUILD
+# after asking.
 plan_helper_rebuild() {
     local stage="$1" script="$1/scripts/rust-helpers.sh"
     HELPERS_TO_BUILD=()
+    HELPERS_TO_FETCH=()
+    HELPERS_TO_REMOVE=()
     # A fork without the script, or an older one. Nothing to say about it.
     [[ -f "$script" ]] || return 0
 
-    local -a names=() reasons=()
+    local -a names=() reasons=() prebuilt=() built_here=() fetch_reasons=() root_fetch=()
     local name state
+    mapfile -t prebuilt < <(bash "$script" prebuilt 2>>"$LOG_FILE")
+    # A script from before built-here prints its usage and fails: no names, so
+    # everything published is downloaded, as it was then.
+    mapfile -t built_here < <(bash "$script" built-here 2>>"$LOG_FILE" || true)
+    local reason built present=0 kept=0
     while read -r name state; do
+        # Off in config.json: removed if it is there, never fetched if it is not.
+        if feature_off "$name"; then
+            [[ "$state" == missing ]] || HELPERS_TO_REMOVE+=("$name")
+            continue
+        fi
+        built=false
+        printf '%s\n' "${built_here[@]}" | grep -qx "$name" && built=true
         case "$state" in
-        stale) reasons+=("behind its sources") ;;
-        unknown) reasons+=("build not recorded") ;;
-        # `missing` is left alone on purpose: a helper nobody ever compiled is
-        # one nobody asked for, and compiling it here would be a surprise. The
+        ok)
+            present=$((present + 1))
+            # --build-helpers builds here what was downloaded, --prebuilt-helpers
+            # downloads what was built here; otherwise current is current.
+            if [[ "$OPT_NATIVE" == source && "$built" == false ]] ||
+                [[ "$OPT_NATIVE" == prebuilt && "$built" == true ]]; then
+                reason="--$([[ "$OPT_NATIVE" == source ]] && printf 'build' || printf 'prebuilt')-helpers"
+            else
+                kept=$((kept + 1))
+                continue
+            fi
+            ;;
+        stale)
+            reason="behind its sources"
+            present=$((present + 1))
+            ;;
+        unknown)
+            reason="build not recorded"
+            present=$((present + 1))
+            ;;
+        # `missing` is left alone on purpose: a helper nobody ever installed is
+        # one nobody asked for, and installing it here would be a surprise. The
         # list above is what that rule does not apply to.
         missing)
             offered_when_missing "$name" || continue
-            reasons+=("not built yet")
+            reason="not installed yet"
             ;;
         *) continue ;;
         esac
+        # Either flag is also the answer to the question below.
+        case "$OPT_NATIVE" in
+        source) built=true ;;
+        prebuilt) built=false ;;
+        esac
+        # A download, not a compile: nothing to ask, unless it takes a password.
+        if [[ "$built" == false ]] && printf '%s\n' "${prebuilt[@]}" | grep -qx "$name"; then
+            if needs_root "$name"; then
+                root_fetch+=("$name")
+                names+=("$name")
+                reasons+=("$reason, needs your password")
+                continue
+            fi
+            HELPERS_TO_FETCH+=("$name")
+            fetch_reasons+=("$reason")
+            continue
+        fi
         names+=("$name")
+        reasons+=("$reason")
     done < <(bash "$script" status 2>>"$LOG_FILE")
-    ((${#names[@]} > 0)) || return 0
+    local pending=$((${#names[@]} + ${#HELPERS_TO_FETCH[@]}))
+    # Like the C++ helpers: nobody who never installed one hears a word.
+    ((present + pending + ${#HELPERS_TO_REMOVE[@]} > 0)) || return 0
 
-    ui_frame_open "Helpers"
+    ui_frame_open "Rust helpers"
+    ui_kv "installed" "$present ($kept kept, $pending to update)"
     local i
+    for i in "${!HELPERS_TO_REMOVE[@]}"; do
+        ui_kv "${HELPERS_TO_REMOVE[$i]}" "off in config.json, removed after the swap"
+    done
     for i in "${!names[@]}"; do ui_kv "${names[$i]}" "${reasons[$i]}"; done
+    for i in "${!HELPERS_TO_FETCH[@]}"; do
+        ui_kv "${HELPERS_TO_FETCH[$i]}" "${fetch_reasons[$i]}, downloaded after the swap"
+    done
     ui_frame_close
-    ui_note "Compiled here: an update replaces their sources, not the binary."
+    ((${#names[@]} > 0)) || return 0
+    local count=${#names[@]} builds=$((${#names[@]} - ${#root_fetch[@]}))
+    ((builds > 0)) && ui_note "Compiled here: an update replaces their sources, not the binary."
 
-    if ! have cargo; then
+    if ((builds > 0)) && ! have cargo; then
         ui_warn "Rust is not installed, so they cannot be rebuilt here"
         ui_note "Install rust, then run:"
-        ui_note "$(tilde "$TARGET_DIR")/scripts/rust-helpers.sh build-outdated"
-        return 0
+        ui_note "$(tilde "$TARGET_DIR")/scripts/rust-helpers.sh install-outdated"
+        # What is left needs no cargo: the password-only downloads.
+        names=("${root_fetch[@]}")
+        count=${#names[@]}
+        ((count > 0)) || return 0
     fi
     # Default yes: the reason they are listed is that they are behind, and the
-    # cost of saying yes is a minute of cargo against a helper that stays wrong.
-    local count=${#names[@]}
-    if ui_confirm "Rebuild $count helper$((($count == 1)) || printf 's')? About a minute each." yes; then
-        HELPERS_TO_BUILD=("${names[@]}")
+    # cost of saying yes is a minute of cargo (or a password) against a helper
+    # that stays wrong. The flags are an answer already.
+    if [[ "$OPT_NATIVE" == source ]] ||
+        ui_confirm "Update $count helper$((($count == 1)) || printf 's')?" yes; then
+        for name in "${names[@]}"; do
+            if printf '%s\n' "${root_fetch[@]}" | grep -qx "$name"; then
+                HELPERS_TO_FETCH+=("$name")
+            else
+                HELPERS_TO_BUILD+=("$name")
+            fi
+        done
     else
-        ui_note "Left as they are. Settings can rebuild them later."
+        ui_note "Left as they are. Settings can update them later."
     fi
     return 0
 }
 
 # offer_qt_hook <target_dir> — offer the pacman hook that says, during the update
 # itself, when a Qt update leaves Quickshell needing a rebuild: the running shell
-# keeps working until it restarts, so that is the moment to rebuild. Default yes
-# (it only reads and warns), asked once: a "no" is remembered, and Settings can
+# keeps working until it restarts, so that is the moment to rebuild (the shell
+# offers it). Default yes (it only reads and warns), asked once: a "no" is remembered, and Settings can
 # install it later. An installed hook from an older ii is updated after asking.
 offer_qt_hook() {
     local script="$1/scripts/quickshell-guard/install-hook.sh" status
@@ -1591,7 +1875,7 @@ offer_qt_hook() {
         ui_confirm "Update the pacman hook that checks Quickshell after Qt updates?" yes || return 0
     else
         ui_note "After a Qt update, Quickshell needs a rebuild or the shell may not start."
-        ui_note "A pacman hook can say so during the update itself, while the shell still runs."
+        ui_note "A pacman hook can say so during the update, and the running shell then offers the rebuild."
         if ! ui_confirm "Install it? Recommended (Settings can remove it)" yes; then
             mkdir -p "$SETUP_STATE_DIR" && : >"$declined"
             return 0
@@ -1636,49 +1920,265 @@ offer_crash_access() {
     return 0
 }
 
+# cargo_progress — "<units compiled> <units in the lockfile>" for the build that
+# run_helper_rebuild watches. Cargo prints one "Compiling <crate>" per unit and
+# writes the lockfile before the first, so the bar has a real denominator. A warm
+# cache compiles fewer and finishes short of the end, which is honest: it skipped
+# the work.
+CARGO_OUT=""
+CARGO_LOCK=""
+cargo_progress() {
+    printf '%s %s\n' "$(grep -c '^[[:space:]]*Compiling ' "$CARGO_OUT" 2>/dev/null || true)" \
+        "$(grep -c '^\[\[package\]\]' "$CARGO_LOCK" 2>/dev/null || true)"
+}
+
 # run_helper_rebuild <target_dir> — builds what plan_helper_rebuild collected.
 run_helper_rebuild() {
     local target="$1" script="$1/scripts/rust-helpers.sh"
-    ((${#HELPERS_TO_BUILD[@]} > 0)) || return 0
+    HELPERS_BUILT=0
+    HELPERS_FETCHED=0
+    HELPERS_FAILED=0
     [[ -f "$script" ]] || return 0
+    ((${#HELPERS_TO_FETCH[@]} + ${#HELPERS_TO_BUILD[@]} + ${#HELPERS_TO_REMOVE[@]} > 0)) || return 0
+    ui_section "Rebuild"
+    local removed
+    for removed in "${HELPERS_TO_REMOVE[@]}"; do
+        # app_stats_net's root-owned copy goes through its installer, with sudo.
+        needs_root "$removed" && sudo_prime
+        if bash "$script" remove "$removed" >>"$LOG_FILE" 2>&1; then
+            ui_ok "$removed" "removed (off in config.json)"
+        else
+            ui_warn "$removed not removed — see $(tilde "$LOG_FILE")"
+        fi
+    done
+    # Prebuilt first: a download of the CI's build of these exact sources. One that
+    # cannot be had (offline, a fork, no release yet) is built here when cargo can.
+    local fetched
+    for fetched in "${HELPERS_TO_FETCH[@]}"; do
+        # Its installer runs sudo, which cannot ask from behind the spinner.
+        needs_root "$fetched" && sudo_prime
+        ui_step "Downloading $fetched"
+        bash "$script" fetch "$fetched" >>"$LOG_FILE" 2>&1 &
+        if ui_wait $!; then
+            ui_ok "$fetched" "updated (prebuilt)"
+            HELPERS_FETCHED=$((HELPERS_FETCHED + 1))
+            [[ "$fetched" == "health_watch" ]] && offer_crash_access "$(bash "$script" dir "$fetched" 2>>"$LOG_FILE")"
+        elif have cargo; then
+            ui_info "$fetched" "no prebuilt for these sources, building it here"
+            HELPERS_TO_BUILD+=("$fetched")
+        else
+            ui_fail "$fetched" "download failed — $CLI_NAME helpers install $fetched retries"
+            HELPERS_FAILED=$((HELPERS_FAILED + 1))
+        fi
+    done
+    ((${#HELPERS_TO_BUILD[@]} > 0)) || return 0
 
-    local name dir lock total done_units crate rc built=0 failed=0
+    local name dir rc
     for name in "${HELPERS_TO_BUILD[@]}"; do
         dir="$(bash "$script" dir "$name" 2>>"$LOG_FILE")" || continue
-        lock="$dir/${name}_src/Cargo.lock"
-        total=0
-        done_units=0
+        CARGO_LOCK="$dir/${name}_src/Cargo.lock"
+        CARGO_OUT="$(mktemp "${TMPDIR:-/tmp}/ii-cargo-XXXXXX")"
         ui_step "Building $name"
-        # Cargo narrates itself, one "Compiling <crate>" per unit, and writes the
-        # lockfile before the first of them — so the bar has a real denominator
-        # rather than an invented one. A warm cache compiles fewer than that and
-        # finishes short of the end, which is honest: it skipped the work.
-        # A pipeline rather than a process substitution, because the build's own
-        # exit status is the whole point and only a pipeline reports it back —
-        # and inside an `if`, because a helper that fails to compile is a line in
-        # the log, not a reason to abort an update that has already landed.
+        # In the background, so the step line keeps moving while cargo is quiet.
+        # Inside an `if`, because a helper that fails to compile is a line in the
+        # log, not a reason to abort an update that has already landed.
+        bash "$script" build "$name" >"$CARGO_OUT" 2>&1 &
         rc=0
-        if ! bash "$script" build "$name" 2>&1 | while IFS= read -r line; do
-            printf '%s\n' "$line" >>"$LOG_FILE"
-            [[ "$line" =~ ^[[:space:]]*Compiling[[:space:]]+([^[:space:]]+) ]] || continue
-            crate="${BASH_REMATCH[1]}"
-            done_units=$((done_units + 1))
-            ((total == 0)) && total="$(grep -c '^\[\[package\]\]' "$lock" 2>/dev/null || printf '0')"
-            ui_progress "$done_units" "$total" "$crate"
-        done; then
-            rc=1
-        fi
+        ui_wait $! cargo_progress || rc=1
+        cat "$CARGO_OUT" >>"$LOG_FILE"
+        rm -f "$CARGO_OUT"
         if ((rc == 0)); then
             ui_ok "$name" "rebuilt"
-            built=$((built + 1))
+            HELPERS_BUILT=$((HELPERS_BUILT + 1))
             [[ "$name" == "health_watch" ]] && offer_crash_access "$dir"
         else
             ui_fail "$name" "build failed — see $(tilde "$LOG_FILE")"
-            failed=$((failed + 1))
+            HELPERS_FAILED=$((HELPERS_FAILED + 1))
         fi
     done
-    ((failed > 0)) && ui_note "The old binary is still in place, so nothing stopped working."
-    ui_logline "helpers: $built rebuilt, $failed failed"
+    ((HELPERS_FAILED > 0)) && ui_note "The old binary is still in place, so nothing stopped working."
+    ui_logline "helpers: $HELPERS_BUILT rebuilt, $HELPERS_FAILED failed"
+    return 0
+}
+
+#══════════════════════════════════════════════════════════════════════════════
+# C++ helpers
+#══════════════════════════════════════════════════════════════════════════════
+# Eleven helpers ship as C++ source. The CI publishes a build of each per source
+# hash (x86_64), and scripts/cpp-helpers.sh downloads or builds them, leaving a
+# stamp beside the binary that says which. Nine are defaults, installed by every
+# deployment; fs_helper and gallery_helper belong to their apps, which download
+# them when wanted, so an update only refreshes them once they exist. Decided per
+# helper before the swap, so the shell restarts onto binaries that match its QML:
+#
+#   - a current binary, built here or downloaded, is carried across;
+#   - a local build of older sources is rebuilt here, in the staged tree;
+#   - everything else is downloaded: a download behind its sources, one that no
+#     longer loads (fetched again: the CI's weekly rebuild may have fixed it), a
+#     missing default, and the unstamped binary the repository used to ship;
+#   - a download that cannot be had (offline, a fork, no release yet, not x86_64,
+#     one that does not load here) is built here when it can be, and a local
+#     build that fails is downloaded instead;
+#   - when neither works the live binary is carried across as it is. Without one
+#     native_or_python.sh would quietly run the Python twin from then on.
+#   - --build-helpers builds every installed helper here; --prebuilt-helpers
+#     downloads every one, dropping the local builds.
+#
+# Nobody whose helpers are all current hears a word from any of this.
+
+# cpp_carry <live> <stage> <rel> <stamp> — the live binary, and its stamp when it
+# has one, copied beside their targets and renamed: a copy that fails partway (a
+# full disk) must not leave a truncated binary the shell would then run.
+cpp_carry() {
+    local live="$1" stage="$2" rel="$3" stamp="$4"
+    [[ -x "$live/$rel" ]] || return 1
+    cp -a "$live/$rel" "$stage/$rel.carry.$$" || {
+        rm -f "$stage/$rel.carry.$$"
+        return 1
+    }
+    if [[ -f "$live/$stamp" ]]; then
+        if ! cp -a "$live/$stamp" "$stage/$stamp.carry.$$" ||
+            ! mv -f "$stage/$stamp.carry.$$" "$stage/$stamp"; then
+            rm -f "$stage/$rel.carry.$$" "$stage/$stamp.carry.$$"
+            return 1
+        fi
+    fi
+    mv -f "$stage/$rel.carry.$$" "$stage/$rel" || {
+        rm -f "$stage/$rel.carry.$$" "$stage/$stamp"
+        return 1
+    }
+}
+
+# native_helpers_step <live_dir> <stage_dir> — after carry_protected, before the swap.
+native_helpers_step() {
+    local live="$1" stage="$2" script="$2/scripts/cpp-helpers.sh"
+    [[ -f "$script" ]] || return 0
+    # Every call names its output root: an exported CPP_HELPERS_OUT_DIR must not
+    # send the stage's binaries anywhere else.
+    local -a in_stage=(bash "$script" --out-dir "$stage")
+    # An unwritable --log-file would turn every redirect below into a failed
+    # command, and a build that never ran into "compile failed".
+    local log="$LOG_FILE"
+    { : >>"$log"; } 2>/dev/null || log=/dev/null
+
+    # Asked of the staged script with the live tree as its output root: live
+    # binaries and stamps, measured against the sources about to be deployed.
+    # No live tree (a first install): nothing is there yet.
+    local -a names=() states=() defaults=() built_here=()
+    local name state
+    while read -r name state; do
+        [[ -n "$name" ]] || continue
+        names+=("$name")
+        states+=("$state")
+    done < <(if [[ -d "$live" ]]; then
+        bash "$script" --out-dir "$live" status 2>>"$log" || true
+    else
+        "${in_stage[@]}" list 2>>"$log" | sed 's/$/ missing/' || true
+    fi)
+    ((${#names[@]} > 0)) || return 0
+    mapfile -t defaults < <("${in_stage[@]}" defaults 2>>"$log" || true)
+    [[ -d "$live" ]] && mapfile -t built_here < <(bash "$script" --out-dir "$live" built-here 2>>"$log" || true)
+
+    local i rel stamp here want
+    local -a todo=() order=() was_here=() rows=()
+    local -A rel_of=() stamp_of=()
+    local kept=0 dropped=0
+    for i in "${!names[@]}"; do
+        name="${names[$i]}"
+        state="${states[$i]}"
+        rel="$("${in_stage[@]}" path "$name" 2>>"$log")" || continue
+        stamp="$(dirname "$rel")/.$name.stamp"
+        rel_of[$name]="$rel"
+        stamp_of[$name]="$stamp"
+        # Whatever carry_protected brought over is decided here instead.
+        rm -f "$stage/$stamp"
+        # A missing opt-in helper is its app's to install.
+        [[ "$state" == missing ]] && ! printf '%s\n' "${defaults[@]}" | grep -qx "$name" && continue
+        here=false
+        printf '%s\n' "${built_here[@]}" | grep -qx "$name" && here=true
+        # The flags pick the kind of binary; without one, the stamp does.
+        case "$OPT_NATIVE" in
+        source) want=build ;;
+        prebuilt) want=fetch ;;
+        *) want="$([[ "$here" == true ]] && printf build || printf fetch)" ;;
+        esac
+        if [[ "$state" == ok && "$here" == "$([[ "$want" == build ]] && printf true || printf false)" ]] &&
+            cpp_carry "$live" "$stage" "$rel" "$stamp" 2>>"$log"; then
+            ui_verbose "carried $rel"
+            kept=$((kept + 1))
+            continue
+        fi
+        todo+=("$name")
+        order+=("$want")
+        was_here+=("$here")
+    done
+
+    local built=0 fetched=0 carried=0 lost=0 line why
+    if ((${#todo[@]} > 0)); then
+        ui_section "C++ helpers"
+        # What stands between this machine and a build, said by name.
+        local -A missing_of=()
+        while IFS= read -r line; do
+            [[ "$line" == *" missing: "* ]] && missing_of[${line%% *}]="${line#* missing: }"
+        # `check` exits 1 when anything is missing, which is the point of asking;
+        # inside a process substitution that still fires the ERR trap.
+        done < <("${in_stage[@]}" check "${todo[@]}" 2>>"$log" || true)
+        local how done_how
+        for i in "${!todo[@]}"; do
+            name="${todo[$i]}"
+            done_how="" why=""
+            for how in "${order[$i]}" "$([[ "${order[$i]}" == build ]] && printf fetch || printf build)"; do
+                if [[ "$how" == build ]]; then
+                    if [[ -n "${missing_of[$name]:-}" ]]; then
+                        why="${why:+$why; }cannot build: no ${missing_of[$name]}"
+                        continue
+                    fi
+                    ui_step "Building $name"
+                    "${in_stage[@]}" build "$name" >>"$log" 2>&1 &
+                    if ui_wait $!; then
+                        done_how="built here"
+                        break
+                    fi
+                    why="${why:+$why; }compile failed"
+                    ui_warn "$name: compile failed, see $(tilde "$LOG_FILE")"
+                else
+                    ui_step "Downloading $name"
+                    "${in_stage[@]}" fetch "$name" >>"$log" 2>&1 &
+                    if ui_wait $!; then
+                        done_how="downloaded"
+                        break
+                    fi
+                    why="${why:+$why; }no download"
+                fi
+            done
+            if [[ -n "$done_how" ]]; then
+                ui_ok "$name" "$done_how"
+                if [[ "$done_how" == downloaded ]]; then
+                    fetched=$((fetched + 1))
+                    [[ "${was_here[$i]}" == true ]] && dropped=$((dropped + 1))
+                else
+                    built=$((built + 1))
+                fi
+            elif cpp_carry "$live" "$stage" "${rel_of[$name]}" "${stamp_of[$name]}" 2>>"$log"; then
+                rows+=("$name"$'\t'"old binary kept ($why)")
+                carried=$((carried + 1))
+            else
+                rows+=("$name"$'\t'"none, its Python twin runs ($why)")
+                lost=$((lost + 1))
+            fi
+        done
+    fi
+
+    ((dropped > 0)) && rows+=("local builds"$'\t'"$dropped replaced by downloads")
+    ui_logline "cpp helpers: $kept kept, $built built, $fetched downloaded, $carried old kept, $lost without a binary"
+    ((${#rows[@]} > 0)) || return 0
+    ui_frame_open "C++ helpers"
+    local r
+    for r in "${rows[@]}"; do ui_kv "${r%%$'\t'*}" "${r#*$'\t'}"; done
+    ui_frame_close
+    if ((carried + lost > 0)); then
+        ui_note "Retried on every update. Now: $CLI_NAME helpers install"
+    fi
     return 0
 }
 
@@ -1840,7 +2340,7 @@ deps_hint() {
     summary="$(deps_run "$root" summary 2>>"$LOG_FILE")" || return 0
     optional="${summary#*$'\t'}"
     [[ "$optional" =~ ^[0-9]+$ ]] && ((optional > 0)) || return 0
-    ui_note "$optional optional feature$( ((optional == 1)) || printf 's') available: $CLI_NAME deps"
+    ui_info "Deps" "$optional optional feature$( ((optional == 1)) || printf 's') available $G_SEP $CLI_NAME deps"
 }
 
 # deps_required_step <root> — what install and update run before the shell restarts
@@ -1858,25 +2358,64 @@ deps_required_step() {
 # carry_protected <live_dir> <stage_dir> — prints the number of files carried
 carry_protected() {
     local live="$1" stage="$2" n=0
-    [[ -d "$live" ]] || {
+    local -a roots=()
+    if [[ -f "$live/.ii-local-qml" ]]; then
+        [[ -d "$live/.ii-source" ]] && roots+=("$live/.ii-source")
+        roots+=("$live")
+    elif [[ -d "$live" ]]; then
+        roots+=("$live")
+    fi
+    ((${#roots[@]} > 0)) || {
         printf '0'
         return 0
     }
-    # One walk of the live tree for every pattern, not one per pattern.
-    local -a expr=()
-    local pattern f rel
-    for pattern in "${PROTECTED_PATTERNS[@]}"; do
-        ((${#expr[@]} > 0)) && expr+=(-o)
-        expr+=(-path "$live/$pattern")
+    # One walk per root for every pattern, not one per pattern.
+    # For local-qml deploys, also check the runtime root so regular files added
+    # directly under ~/.config/quickshell/ii (such as a new .env) are carried.
+    local root pattern f rel
+    local -A seen=()
+    for root in "${roots[@]}"; do
+        local -a expr=()
+        for pattern in "${PROTECTED_PATTERNS[@]}"; do
+            ((${#expr[@]} > 0)) && expr+=(-o)
+            expr+=(-path "$root/$pattern")
+        done
+        while IFS= read -r -d '' f; do
+            rel="${f#"$root"/}"
+            mkdir -p "$stage/$(dirname "$rel")"
+            cp -a "$f" "$stage/$rel"
+            ui_verbose "carried $rel"
+            if [[ -z "${seen[$rel]+x}" ]]; then
+                seen[$rel]=1
+                n=$((n + 1))
+            fi
+        done < <(find "$root" \( -path "$root/.ii-source" -o -path "$root/.ii-qml" \) -prune -o -type f \( "${expr[@]}" \) -print0 2>/dev/null)
     done
-    while IFS= read -r -d '' f; do
-        rel="${f#"$live"/}"
-        mkdir -p "$stage/$(dirname "$rel")"
-        cp -a "$f" "$stage/$rel"
-        ui_verbose "carried $rel"
-        n=$((n + 1))
-    done < <(find "$live" -type f \( "${expr[@]}" \) -print0 2>/dev/null)
     printf '%s' "$n"
+}
+
+local_qml_enabled() {
+    [[ "$OPT_LOCAL_QML" == true || ( -z "$OPT_LOCAL_QML" && -f "$TARGET_DIR/.ii-local-qml" ) ]]
+}
+
+stage_local_qml() {
+    local builder="$STAGE_DIR/scripts/startup/build-local-qml.py"
+    if [[ ! -f "$builder" ]]; then
+        if [[ "$OPT_LOCAL_QML" == true ]]; then
+            ui_fail "Local QML unavailable" "the staged config does not ship a module profile builder"
+            return 1
+        fi
+        ui_warn "The staged config does not support local QML. Using its classic layout."
+        return 0
+    fi
+    local packed="$STAGE_DIR-local-qml"
+    if ! run_logged python3 "$builder" --source "$STAGE_DIR" --output "$packed" --install-root "$TARGET_DIR"; then
+        ui_fail "Local QML staging failed" "see the setup log for module generation errors"
+        return 1
+    fi
+    rm -rf "$STAGE_DIR"
+    STAGE_DIR="$packed"
+    ui_ok "Local QML" "module profile generated"
 }
 
 # prune_backups [prefix] — keeps the newest BACKUPS_TO_KEEP of one family.
@@ -2089,6 +2628,341 @@ ensure_quickshell_git() {
     ui_ok "Quickshell" "$(pacman -Qq quickshell-git 2>/dev/null || printf 'quickshell-git')"
 }
 
+# ── Patched Quickshell (quickshell-ii-git) ───────────────────────────────────
+#
+# The stock Quickshell spends ~5-7 s scanning this config before any QML runs
+# and recompiles every QML file on every start. The config ships patches
+# and a builder (scripts/quickshell-build/qs-build.sh) that turn upstream
+# Quickshell at a pinned commit into a native package, quickshell-ii-git, which
+# replaces quickshell / quickshell-git on Arch (and derivatives) and Fedora.
+
+# The builder from the checkout this script runs from, else from the deployed
+# config (the CLI link runs the mirrored copy of this script, without dots/).
+qs_builder() {
+    local c
+    for c in "$SCRIPT_DIR"/dots/.config/quickshell/ii*/scripts/quickshell-build/qs-build.sh \
+        "${LOCAL_SRC:-/nonexistent}"/scripts/quickshell-build/qs-build.sh \
+        "${LOCAL_SRC:-/nonexistent}"/dots/.config/quickshell/ii*/scripts/quickshell-build/qs-build.sh \
+        "$TARGET_DIR/scripts/quickshell-build/qs-build.sh"; do
+        [[ -f "$c" ]] && {
+            printf '%s' "$c"
+            return 0
+        }
+    done
+    return 1
+}
+
+# run_qs_builder <install|rebuild|restore|status> [builder] — 0 done, 1 failed or
+# declined, 3 distribution not supported (or no builder in this version). The
+# builder defaults to the deployed config's; the update passes the staged one's.
+run_qs_builder() {
+    local builder="${2:-}" action="$1"
+    [[ -n "$builder" ]] || builder="$(qs_builder)" || {
+        ui_warn "This version of the config ships no Quickshell builder."
+        return 3
+    }
+    local -a args=("$action")
+    [[ "$OPT_ASSUME_YES" == true ]] && args+=(--yes)
+    [[ "$OPT_FORCE" == true && "$action" == install ]] && args+=(--force)
+    # -v: the builder's own terminal output, as it prints it.
+    if [[ "$OPT_VERBOSE" == true ]]; then
+        ui_info "Running $(tilde "$builder") ${args[*]} — its own output follows."
+        local rc=0
+        bash "$builder" "${args[@]}" || rc=$?
+        printf '\n'
+        return "$rc"
+    fi
+    qs_builder_records "$builder" "${args[@]}"
+}
+
+# qs_builder_records <builder> <args...> — runs the builder with
+# QS_BUILD_RECORDS=1: its steps, boxes and warnings drawn here, everything its
+# tools print sent to the log, and the compile's own [n/total] as the bar.
+qs_builder_records() {
+    local line kind rest open="" title="" rc=1 asked_us=0 warned=""
+    local -a tail=()
+    while IFS= read -r line; do
+        # The first line after a question means it was answered.
+        if ((asked_us > 0)); then
+            [[ "$UI_TTY" == true ]] && printf '\033[?25l'
+            PROMPT_US=$((PROMPT_US + $(ui_now_us) - asked_us))
+            asked_us=0
+        fi
+        kind=""
+        [[ "$line" == *$'\t'* ]] && kind="${line%%$'\t'*}"
+        rest="${line#*$'\t'}"
+        case "$kind" in
+        step)
+            qs_records_close
+            open="$rest"
+            ui_step "$open"
+            ;;
+        title)
+            qs_records_close
+            title="$rest"
+            ui_frame_open "$title"
+            ;;
+        kv) ui_kv "${rest%%$'\t'*}" "${rest#*$'\t'}" ;;
+        note) if [[ -n "$title" ]]; then ui_frame_row "$rest"; else ui_note "$rest"; fi ;;
+        warn)
+            ui_warn "$rest"
+            warned=1
+            ;;
+        ask)
+            # Drawn here, answered to the builder: it reads the terminal itself.
+            ui_clear_line
+            printf '  %s%-*s%s %s %s(Y/n)%s ' "$C_WARN" "$G_W" "$G_WARN" "$C_RST" "$rest" "$C_SUB" "$C_RST"
+            [[ "$UI_TTY" == true ]] && printf '\033[?25h'
+            asked_us="$(ui_now_us)"
+            UI_GAP=false
+            ;;
+        exit) rc="$rest" ;;
+        *)
+            ui_logline "qs-build: $line"
+            tail+=("$line")
+            ((${#tail[@]} > 8)) && tail=("${tail[@]:1}")
+            if [[ -n "$open" && "$line" =~ ^\[([0-9]+)/([0-9]+)\] ]]; then
+                ui_progress "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "compiled"
+            fi
+            ;;
+        esac
+    done < <(QS_BUILD_RECORDS=1 bash "$@" 2>&1 </dev/null; printf 'exit\t%s\n' "$?")
+
+    if ((rc == 0)); then
+        qs_records_close
+        return 0
+    fi
+    [[ -n "$title" ]] && ui_frame_close
+    ui_clear_line
+    # 3 is an unsupported distribution, which the callers word themselves; a
+    # decline exits 1 too, but only a failure says why first (its die is a warn).
+    ((rc == 3)) && return 3
+    [[ -n "$warned" ]] || return "$rc"
+    ui_fail "${open:-Quickshell builder}" "failed — see $(tilde "$LOG_FILE")"
+    local l
+    for l in "${tail[@]}"; do
+        printf '    %s%s%s\n' "$C_DIM" "$(ui_trunc "$l" $((UI_WIDTH - 4)))" "$C_RST"
+    done
+    UI_GAP=false
+    return "$rc"
+}
+
+# qs_records_close — ends what qs_builder_records has open, the box it is
+# filling or the step it is on. Uses that function's locals (bash scoping).
+qs_records_close() {
+    if [[ -n "$title" ]]; then
+        ui_frame_close
+        title=""
+    fi
+    if [[ -n "$open" ]]; then
+        ui_ok "$open"
+        open=""
+    fi
+}
+
+# ensure_quickshell — after a base install, put the patched Quickshell in place
+# of whatever the base installer left. Where it cannot be built (an unsupported
+# distribution, a failed build, or declined), Arch falls back to the AUR's
+# quickshell-git as before; other distributions keep what the base installed.
+ensure_quickshell() {
+    local rc=0
+    run_qs_builder install || rc=$?
+    case "$rc" in
+        0)
+            ui_ok "Quickshell" "quickshell-ii-git (patched for a fast start)"
+            return 0
+            ;;
+        3) ui_note "No patched Quickshell for this distribution; using the packaged one." ;;
+        *) ui_warn "The patched Quickshell was not installed; falling back to the packaged one." ;;
+    esac
+    ensure_quickshell_git
+}
+
+# patched_quickshell_step <config_dir> — during a deployment, on the staged
+# tree: rebuild quickshell-ii-git when that config builds it differently (other
+# patches, CMake options or packaging) from the installed package. The builder
+# compares a build stamp the package records, so no version bump is needed for
+# this to happen. Only where the patched package is installed: someone who
+# declined it or put the distribution's back is never asked here. Never with
+# --yes: agreeing to an update or a branch switch is not agreeing to replace a
+# system package, so the builder always asks (and declines without a terminal).
+# A "no" is written where the start guard looks, so the restart that follows
+# does not ask again; the guard offers it again after a week.
+patched_quickshell_step() {
+    local builder="$1/scripts/quickshell-build/qs-build.sh" state
+    [[ -f "$builder" ]] || return 0
+    state="$(bash "$builder" check 2>>"$LOG_FILE")" || return 0
+    [[ "$state" == outdated ]] || return 0
+    ui_note "This version builds Quickshell from other patches or build options than"
+    ui_note "the installed quickshell-ii-git, which is rebuilt to match (a few minutes)."
+    local rc=0
+    run_qs_builder install "$builder" || rc=$?
+    if ((rc == 0)); then
+        ui_ok "Quickshell" "quickshell-ii-git rebuilt; it runs from the restart below"
+        return 0
+    fi
+    ui_warn "quickshell-ii-git was not rebuilt; the shell keeps the installed build."
+    ui_note "Later: $CLI_NAME quickshell install"
+    local key offer="${XDG_STATE_HOME:-$HOME/.local/state}/quickshell/qs-build-offered"
+    key="$(bash "$builder" stamp 2>>"$LOG_FILE")" || key=""
+    if [[ -n "$key" ]]; then
+        mkdir -p "$(dirname "$offer")" && printf '%s %s\n' "$key" "$(date +%s)" >"$offer"
+    fi
+    return 0
+}
+
+# The `quickshell` command: install only the patched Quickshell (or put the
+# distribution's back), without touching the config.
+cmd_quickshell() {
+    local action="${QS_ACTION:-install}"
+    ui_banner "ii-p3drovfx" "quickshell" "$action"
+    case "$action" in
+        install | rebuild)
+            ui_note "Builds Quickshell with this fork's startup patches as the native"
+            ui_note "package quickshell-ii-git, replacing quickshell / quickshell-git."
+            ui_note "Takes a few minutes. '$CLI_NAME quickshell restore' undoes it."
+            printf '\n'
+            ;;
+    esac
+    local rc=0
+    run_qs_builder "$action" || rc=$?
+    if ((rc == 3)); then
+        ui_fail "Unsupported" "patched Quickshell packages are built for Arch and Fedora"
+        exit 1
+    fi
+    ((rc == 0)) || exit 1
+    case "$action" in
+        install | rebuild | restore)
+            if [[ -n "$(quickshell_pids)" ]]; then
+                if ui_confirm "Restart Quickshell now so it runs the new build?" yes; then
+                    restart_quickshell
+                else
+                    ui_note "It runs on the next restart or login."
+                fi
+            fi
+            ;;
+    esac
+}
+
+# cmd_helpers — `helpers <install|download|build> [name...]`, Rust and C++ alike,
+# in the deployed config, every helper when none is named. install is what the
+# updater does: the CI's download, a build here when there is none for these
+# sources (or it fails, or does not load), and a rebuild for a helper built here.
+# download never builds; build never downloads. Built here, a helper stays built
+# here across updates (see the two helper sections above).
+cmd_helpers() {
+    ui_banner "ii-p3drovfx" "helpers" "$HELPERS_VERB"
+    local rust="$TARGET_DIR/scripts/rust-helpers.sh" cpp="$TARGET_DIR/scripts/cpp-helpers.sh"
+    [[ -f "$rust" && -f "$cpp" ]] ||
+        ui_die "No helpers" "$(tilde "$TARGET_DIR") has no rust-helpers.sh and cpp-helpers.sh — deploy first"
+
+    local -a rust_all=() cpp_all=() rust_names=() cpp_names=()
+    mapfile -t rust_all < <(bash "$rust" list)
+    mapfile -t cpp_all < <(bash "$cpp" list)
+    local name
+    if ((${#HELPERS_NAMES[@]} == 0)); then
+        rust_names=("${rust_all[@]}")
+        cpp_names=("${cpp_all[@]}")
+    fi
+    for name in "${HELPERS_NAMES[@]}"; do
+        if printf '%s\n' "${rust_all[@]}" | grep -qx "$name"; then
+            rust_names+=("$name")
+        elif printf '%s\n' "${cpp_all[@]}" | grep -qx "$name"; then
+            cpp_names+=("$name")
+        else
+            arg_error "Unknown helper \"$name\". Rust: ${rust_all[*]}. C++: ${cpp_all[*]}"
+        fi
+    done
+
+    local done_count=0 failed=0
+    HELPERS_TO_BUILD=()
+    HELPERS_TO_FETCH=()
+    if [[ "$HELPERS_VERB" == download ]]; then
+        # Not through run_helper_rebuild, which builds a download that fails.
+        ((${#rust_names[@]} > 0)) && ui_section "Rust helpers"
+        for name in "${rust_names[@]}"; do
+            needs_root "$name" && sudo_prime
+            ui_step "Downloading $name"
+            bash "$rust" fetch "$name" >>"$LOG_FILE" 2>&1 &
+            if ui_wait $!; then
+                ui_ok "$name" "downloaded"
+                done_count=$((done_count + 1))
+            else
+                ui_fail "$name" "download failed — see $(tilde "$LOG_FILE")"
+                failed=$((failed + 1))
+            fi
+        done
+    elif ((${#rust_names[@]} > 0)); then
+        if [[ "$HELPERS_VERB" == build ]]; then
+            HELPERS_TO_BUILD=("${rust_names[@]}")
+        else
+            local -a here=()
+            mapfile -t here < <(bash "$rust" built-here "${rust_names[@]}" 2>>"$LOG_FILE" || true)
+            for name in "${rust_names[@]}"; do
+                if printf '%s\n' "${here[@]}" | grep -qx "$name"; then
+                    HELPERS_TO_BUILD+=("$name")
+                else
+                    HELPERS_TO_FETCH+=("$name")
+                fi
+            done
+        fi
+        if ((${#HELPERS_TO_BUILD[@]} > 0)) && ! have cargo; then
+            ui_fail "Rust helpers" "cargo not found — install rust to build ${HELPERS_TO_BUILD[*]}"
+            failed=${#HELPERS_TO_BUILD[@]}
+            HELPERS_TO_BUILD=()
+        fi
+        run_helper_rebuild "$TARGET_DIR"
+        done_count=$((HELPERS_BUILT + HELPERS_FETCHED))
+        failed=$((failed + HELPERS_FAILED))
+    fi
+
+    if ((${#cpp_names[@]} > 0)); then
+        ui_section "C++ helpers"
+        # What a machine lacks for a build (a compiler, a library) is said by name
+        # rather than left for the log.
+        local line why verb step result failure
+        local -A missing_of=()
+        if [[ "$HELPERS_VERB" == build ]]; then
+            while IFS= read -r line; do
+                [[ "$line" == *" missing: "* ]] && missing_of[${line%% *}]="${line#* missing: }"
+            done < <(bash "$cpp" check "${cpp_names[@]}" 2>>"$LOG_FILE" || true)
+        fi
+        case "$HELPERS_VERB" in
+        build) verb=build step="Building" result="built here" failure="build failed" ;;
+        download) verb=fetch step="Downloading" result="downloaded" failure="download failed" ;;
+        *) verb=install step="Installing" result="installed" failure="no download, and no build" ;;
+        esac
+        for name in "${cpp_names[@]}"; do
+            why="${missing_of[$name]:-}"
+            if [[ -n "$why" ]]; then
+                ui_fail "$name" "cannot build here: no $why"
+                failed=$((failed + 1))
+                continue
+            fi
+            ui_step "$step $name"
+            bash "$cpp" "$verb" "$name" >>"$LOG_FILE" 2>&1 &
+            if ui_wait $!; then
+                ui_ok "$name" "$result"
+                done_count=$((done_count + 1))
+            else
+                ui_fail "$name" "$failure — see $(tilde "$LOG_FILE")"
+                failed=$((failed + 1))
+            fi
+        done
+    fi
+    ui_logline "helpers $HELPERS_VERB: $done_count done, $failed failed"
+
+    # Running helpers keep the binary they started from until the shell restarts them.
+    if ((done_count > 0)) && [[ "$OPT_RESTART" == true && -n "$(quickshell_pids)" ]]; then
+        if ui_confirm "Restart Quickshell now so the helpers run the new binaries?" yes; then
+            restart_quickshell
+        else
+            ui_note "They run on the next restart or login."
+        fi
+    fi
+    ((failed == 0)) || exit 1
+}
+
 qt_mismatch() {
     have quickshell || return 1
     local msg
@@ -2097,6 +2971,15 @@ qt_mismatch() {
     ui_warn "Quickshell reports a Qt ABI/symbol mismatch:"
     ui_note "$msg"
     return 0
+}
+
+# rebuild_quickshell — the patched package where it can be built, else the
+# generic cmake build into ~/.local below.
+rebuild_quickshell() {
+    local rc=0
+    run_qs_builder rebuild || rc=$?
+    ((rc == 3)) || return "$rc"
+    build_quickshell
 }
 
 build_quickshell() {
@@ -2266,9 +3149,16 @@ stop_quickshell() {
 
 start_quickshell() {
     [[ "$OPT_RESTART" == true ]] || {
-        ui_note "Restart skipped (--no-restart)."
+        ui_info "Restart" "skipped (--no-restart)"
         return 0
     }
+    # Run from another desktop (Plasma, GNOME, a TTY), the shell would draw its
+    # bar and panels over that session. Hyprland's exec-once starts it at the
+    # next Hyprland login instead.
+    if [[ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
+        ui_info "Start" "skipped (not a Hyprland session) — starts at your next Hyprland login"
+        return 0
+    fi
     local bin=""
     if have qs; then
         bin="qs"
@@ -2332,6 +3222,15 @@ open_welcome_after_start() {
     local attempt
     local ipc_bin=""
 
+    # Outside Hyprland no shell is started, so nothing would answer IPC. The
+    # shell opens a request left on disk at its next start (shell.qml).
+    if [[ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
+        local flag="${XDG_STATE_HOME:-$HOME/.local/state}/quickshell/user/welcome_pending"
+        mkdir -p "${flag%/*}" && touch "$flag"
+        ui_info "Welcome" "opens at your next Hyprland login"
+        return 0
+    fi
+
     if have qs; then
         ipc_bin="qs"
     elif have quickshell; then
@@ -2351,13 +3250,13 @@ open_welcome_after_start() {
         ui_logline "warn: Welcome did not answer over IPC within 15 s"
     ) </dev/null >/dev/null 2>&1 &
     disown 2>/dev/null || true
-    ui_note "Welcome opens once the shell is up."
+    ui_info "Welcome" "opens once the shell is up"
     return 0
 }
 
 restart_quickshell() {
     [[ "$OPT_RESTART" == true ]] || {
-        ui_note "Restart skipped (--no-restart)."
+        ui_info "Restart" "skipped (--no-restart)"
         return 0
     }
     if ! have qs && ! have quickshell; then
@@ -2423,11 +3322,29 @@ mirror_scripts() {
     ui_ok "Mirrored" "$copied items $G_ARROW $(tilde "$MIRROR_DIR")"
 }
 
+# self_update <repo_root> — finish an update on the updater it just fetched
+#
+# An update runs the installed copy of this script, which replaces itself only
+# at the end, so a fix to the updater used to land one update late. Nothing has
+# been changed yet when this runs, so the fetched copy is installed and the run
+# starts over on it with the same arguments. Once only: the new copy never hands
+# over again, even if the branch moved while it fetched.
+self_update() {
+    local fresh="$1/$SCRIPT_SELF"
+    [[ -z "$HANDED_OVER" && -f "$fresh" ]] || return 0
+    cmp -s "$fresh" "$SCRIPT_DIR/$SCRIPT_SELF" && return 0
+    mirror_scripts "$1"
+    # exec skips the EXIT trap, which would have removed it.
+    rm -rf "$CLONE_DIR"
+    ui_info "Updater" "changed upstream — continuing on the new one"
+    II_SETUP_HANDOFF="$((START_US + PROMPT_US))" exec bash "$MIRROR_DIR/$SCRIPT_SELF" "${ORIGINAL_ARGS[@]}"
+}
+
 remove_cli() {
     local target="$BIN_DIR/$CLI_NAME"
     if [[ -L "$target" ]]; then
         ui_confirm "Remove the $CLI_NAME CLI from $(tilde "$target")?" || {
-            ui_note "Cancelled."
+            ui_info "Cancelled"
             return 0
         }
         rm -f "$target"
@@ -2656,7 +3573,14 @@ apply_config() {
         # No redeploy still gets the core dependencies: a manifest that gained
         # a package since the last update is exactly the case this is for.
         if [[ "$OPT_FORCE" == true ]]; then
-            ui_note "Redeploying anyway (--force)."
+            ui_info "Redeploy" "--force"
+        elif [[ ( "$OPT_LOCAL_QML" == true && ! -f "$TARGET_DIR/.ii-local-qml" ) ||
+                ( "$OPT_LOCAL_QML" == false && -f "$TARGET_DIR/.ii-local-qml" ) ]]; then
+            ui_info "Redeploy" "QML layout change"
+        elif [[ -n "$OPT_NATIVE" ]]; then
+            # The flag is about this tree's binaries, and only a deployment acts on it.
+            ui_info "Redeploy" "--$([[ "$OPT_NATIVE" == source ]] && printf 'build' || printf 'prebuilt')-helpers"
+            CONFIRMED=true
         elif [[ "$OPT_ASSUME_YES" == true ]]; then
             deps_required_step "$TARGET_DIR"
             ui_result ok "already up to date $G_SEP $(ui_elapsed)" "Pass --force to redeploy."
@@ -2674,7 +3598,7 @@ apply_config() {
         local with="$fork/$branch"
         [[ -n "$LOCAL_SRC" ]] && with="$(tilde "$LOCAL_SRC")"
         ui_confirm "Replace $(tilde "$TARGET_DIR") with $with?" yes || {
-            ui_note "Cancelled."
+            ui_info "Cancelled"
             return 0
         }
     fi
@@ -2683,6 +3607,7 @@ apply_config() {
     # Not created yet: the source tree is renamed onto this path when it can be.
     STAGE_DIR="$QS_DIR/.ii-stage-$$-$RANDOM"
 
+    ui_section "Fetch"
     local repo_root=""
     if [[ -n "$LOCAL_SRC" ]]; then
         if [[ "$LOCAL_KIND" == "repo" ]]; then
@@ -2691,6 +3616,7 @@ apply_config() {
         else
             source_dir="$LOCAL_SRC"
         fi
+        [[ -f "$source_dir/.ii-local-qml" ]] && source_dir="$source_dir/.ii-source"
         ui_verbose "source: $source_dir"
         copy_tree "$source_dir" "$STAGE_DIR" || return 1
     else
@@ -2701,6 +3627,7 @@ apply_config() {
         head="$FETCHED_SHA"
         repo_root="$CLONE_DIR"
         source_dir="$(detect_ii_subdir "$CLONE_DIR")" || return 1
+        [[ "$verb" == update ]] && self_update "$CLONE_DIR"
         ui_verbose "source: ${source_dir#"$CLONE_DIR"/}"
         mv "$source_dir" "$STAGE_DIR" || {
             ui_fail "Staging failed" "could not move the export into place"
@@ -2730,14 +3657,29 @@ apply_config() {
     chmod 0755 "$STAGE_DIR"
     ui_ok "Staged" "$carried protected file$([[ "$carried" == "1" ]] || printf 's') carried"
 
+    # Built here, before the swap: a few seconds each, and the shell then starts
+    # on C++ helpers that match the QML it runs.
+    native_helpers_step "$TARGET_DIR" "$STAGE_DIR"
+
     # Asked here, while the shell is still up and the user is still reading, and
     # acted on after it comes back. The staged tree is the right thing to ask:
     # new sources, and the binaries that were just carried onto them.
     plan_helper_rebuild "$STAGE_DIR"
 
+    ui_section "Deploy"
+
     # Installed now rather than after the restart: the shell probes for most of
     # these once, when it starts, and would come up thinking they are missing.
     deps_required_step "$STAGE_DIR"
+
+    # Before the restart below, so the shell comes back on the new build and its
+    # start guard finds nothing to offer. The old shell keeps running meanwhile:
+    # pacman/dnf replace the binary under it.
+    if local_qml_enabled; then
+        stage_local_qml || return 1
+    else
+        patched_quickshell_step "$STAGE_DIR"
+    fi
 
     # Mirror before the swap, never after. The settings panel runs the mirrored
     # copy, so a fault in swap_in used to be self-perpetuating: the swap failed,
@@ -2810,13 +3752,13 @@ handle_base_config() {
         [[ "$verb" == "switch" && "$prev_fork" != "$fork" ]] && keep=false
     fi
     if [[ "$keep" == true ]]; then
-        ui_note "Kept $(tilde "$BASE_CONFIG_FILE")."
+        ui_ok "Config" "kept $(tilde "$BASE_CONFIG_FILE")"
         return 0
     fi
 
     if [[ "$OPT_ASSUME_YES" != true ]]; then
         ui_confirm "Reset $(tilde "$BASE_CONFIG_FILE")? A backup is kept." || {
-            ui_note "Kept the existing config."
+            ui_ok "Config" "kept the existing one"
             return 0
         }
     fi
@@ -2889,7 +3831,7 @@ cmd_install() {
 
     if [[ "$OPT_ASSUME_YES" != true ]]; then
         ui_confirm "Install the base dotfiles now? This installs system packages." || {
-            ui_note "Cancelled."
+            ui_info "Cancelled"
             return 0
         }
     fi
@@ -2928,7 +3870,13 @@ cmd_install() {
 
     # Before any config files land, so the shell the user ends up looking at
     # is running the Quickshell this fork was written against.
-    ensure_quickshell_git
+    if local_qml_enabled; then
+        if ! (have pacman && pacman -Qq quickshell-ii-git >/dev/null 2>&1); then
+            ensure_quickshell_git
+        fi
+    else
+        ensure_quickshell
+    fi
 
     OPT_SKIP_BASE_CHECK=true
     apply_config "$url" "$branch" "$fork" "install"
@@ -3017,7 +3965,6 @@ cmd_list_forks() {
     done
     ui_frame_close
     ui_note "Any https://github.com/USER/REPO also works as a --fork value."
-    printf '\n'
 }
 
 cmd_list_branches() {
@@ -3117,6 +4064,31 @@ cmd_doctor() {
         ui_frame_close
     fi
 
+    local name hstate here
+    if [[ -f "$TARGET_DIR/scripts/cpp-helpers.sh" ]]; then
+        ui_frame_open "C++ helpers"
+        here="$(bash "$TARGET_DIR/scripts/cpp-helpers.sh" --out-dir "$TARGET_DIR" built-here 2>>"$LOG_FILE" || true)"
+        while read -r name hstate; do
+            [[ -n "$name" ]] || continue
+            [[ "$hstate" == missing || "$hstate" == unknown ]] || hstate+="$(grep -qx "$name" <<<"$here" && printf ', built here' || printf ', downloaded')"
+            ui_kv "$name" "$hstate"
+        done < <(bash "$TARGET_DIR/scripts/cpp-helpers.sh" --out-dir "$TARGET_DIR" status 2>>"$LOG_FILE" || true)
+        ui_kv "manage" "$(tilde "$TARGET_DIR")/scripts/cpp-helpers.sh"
+        ui_frame_close
+    fi
+
+    if [[ -f "$TARGET_DIR/scripts/rust-helpers.sh" ]]; then
+        ui_frame_open "Rust helpers"
+        here="$(bash "$TARGET_DIR/scripts/rust-helpers.sh" built-here 2>>"$LOG_FILE" || true)"
+        while read -r name hstate; do
+            [[ -n "$name" ]] || continue
+            [[ "$hstate" == missing || "$hstate" == unknown ]] || hstate+="$(grep -qx "$name" <<<"$here" && printf ', built here' || printf ', downloaded')"
+            ui_kv "$name" "$hstate"
+        done < <(bash "$TARGET_DIR/scripts/rust-helpers.sh" status 2>>"$LOG_FILE" || true)
+        ui_kv "manage" "$(tilde "$TARGET_DIR")/scripts/rust-helpers.sh"
+        ui_frame_close
+    fi
+
     ui_frame_open "Renderer"
     ui_kv "glyphs" "$UI_GLYPHS"
     ui_kv "colour" "$UI_COLOR"
@@ -3142,11 +4114,18 @@ deps_table() {
     local opt_total=0 opt_have=0
     # The id is what `deps add` takes, so it is the column; the label explains it.
     # The state is spelled out: a glyph alone doesn't survive every font or a paste.
-    local idw=18 ww=9 room
-    while IFS=$'\t' read -r tier id status installable label missing; do
+    local -a lines=()
+    mapfile -t lines < <(deps_run "$root" status 2>>"$LOG_FILE")
+    # As wide as the longest id, so a long one cannot push its row out of line.
+    local idw=0 ww=9 room line
+    for line in "${lines[@]}"; do
+        IFS=$'\t' read -r tier id _ <<<"$line"
+        ((${#id} > idw)) && idw=${#id}
+    done
+    for line in "${lines[@]}"; do
+        IFS=$'\t' read -r tier id status installable label missing <<<"$line"
         if [[ "$tier" != "$last_tier" ]]; then
-            [[ -n "$last_tier" ]] && printf '\n'
-            ui_rule "$([[ "$tier" == required ]] && printf 'Core' || printf 'Optional')"
+            ui_section "$([[ "$tier" == required ]] && printf 'Core' || printf 'Optional')"
             last_tier="$tier"
         fi
         detail="$missing"
@@ -3157,7 +4136,7 @@ deps_table() {
             partial | missing)
                 state="$status" word="$status"
                 col="$C_WARN" glyph="$G_ERR"
-                [[ "$status" == partial ]] && glyph="$G_DOT"
+                [[ "$status" == partial ]] && glyph="$G_PART"
                 if [[ "$installable" != 1 ]]; then
                     state=blocked col="$C_SUB" word="blocked"
                     if [[ "$distro" == arch ]]; then
@@ -3186,7 +4165,7 @@ deps_table() {
             "$col" "$G_W" "$glyph" "$C_RST" "${#DEPS_ROWS[@]}" "$idw" "$id" \
             "$col" "$ww" "$word" "$C_RST" \
             "${detail:0:${#label}}" "$C_SUB" "${detail:${#label}}" "$C_RST"
-    done < <(deps_run "$root" status 2>>"$LOG_FILE")
+    done
     printf '\n'
     ui_note "$opt_have of $opt_total optional features installed."
 }
@@ -3342,6 +4321,7 @@ cmd_deps() {
     [[ "$UI_TTY" == true ]] && printf '\033[?25l'
     PROMPT_US=$((PROMPT_US + $(ui_now_us) - asked_us))
     printf '\n'
+    UI_GAP=false
 
     local -a chosen=()
     local tok id
@@ -3421,6 +4401,8 @@ show_help() {
     printf '  %s%-16s%s %s\n' "$C_OK" "restart" "$C_RST" "Restart Quickshell (alias: run)"
     printf '  %s%-16s%s %s\n' "$C_OK" "doctor" "$C_RST" "Report resolved paths, state and tooling"
     printf '  %s%-16s%s %s\n' "$C_OK" "deps" "$C_RST" "Show and install optional feature packages"
+    printf '  %s%-16s%s %s\n' "$C_OK" "quickshell [x]" "$C_RST" "Install only the fast patched Quickshell (install|rebuild|restore|status)"
+    printf '  %s%-16s%s %s\n' "$C_OK" "helpers <verb>" "$C_RST" "Rust and C++ helpers (all, or the ones named): install|download|build"
     printf '  %s%-16s%s %s\n' "$C_OK" "hyprset" "$C_RST" "Write a Hyprland key/animation"
     printf '  %s%-16s%s %s\n' "$C_OK" "hyprmerge" "$C_RST" "Merge a Hyprland config into the local one"
     printf '  %s%-16s%s Remove the %s symlink\n' "$C_OK" "remove-cli" "$C_RST" "$CLI_NAME"
@@ -3443,7 +4425,11 @@ show_help() {
     printf '  %s%-24s%s %s\n' "$C_STEP" "    --no-restart" "$C_RST" "Leave Quickshell alone when finished"
     printf '  %s%-24s%s %s\n' "$C_STEP" "    --hypr" "$C_RST" "Install the fork's ~/.config/hypr files (recommended)"
     printf '  %s%-24s%s %s\n' "$C_STEP" "    --no-hypr" "$C_RST" "Never install them, never ask"
-    printf '  %s%-24s%s %s\n' "$C_STEP" "    --rebuild-quickshell" "$C_RST" "Rebuild Quickshell from source first"
+    printf '  %s%-24s%s %s\n' "$C_STEP" "    --rebuild-quickshell" "$C_RST" "Rebuild the patched Quickshell first"
+    printf '  %s%-24s%s %s\n' "$C_STEP" "    --local-qml" "$C_RST" "Deploy file-based QML modules without replacing Quickshell"
+    printf '  %s%-24s%s %s\n' "$C_STEP" "    --no-local-qml" "$C_RST" "Return to the classic QML layout"
+    printf '  %s%-24s%s %s\n' "$C_STEP" "    --build-helpers" "$C_RST" "Build the installed helpers here and keep those builds"
+    printf '  %s%-24s%s %s\n' "$C_STEP" "    --prebuilt-helpers" "$C_RST" "Download every installed helper, dropping local builds"
     printf '  %s%-24s%s %s\n' "$C_STEP" "    --skip-base-check" "$C_RST" "Do not require illogical-impulse to be present"
     printf '  %s%-24s%s %s\n' "$C_STEP" "    --ii-subdir <name>" "$C_RST" "Override ii* auto-detection in the clone"
     printf '  %s%-24s%s %s\n' "$C_STEP" "    --log-file <path>" "$C_RST" "Write the run log elsewhere"
@@ -3477,6 +4463,9 @@ show_help() {
     printf '  %sEvery successful apply, install or switch opens Welcome through the shell;%s\n' "$C_SUB" "$C_RST"
     printf '  %supdate is the only deployment that keeps it closed, with or without the%s\n' "$C_SUB" "$C_RST"
     printf '  %sfork'"'"'s Hyprland files.%s\n' "$C_SUB" "$C_RST"
+    printf '  %sHelpers are downloaded prebuilt for their sources; one built here is%s\n' "$C_SUB" "$C_RST"
+    printf '  %skept across updates and rebuilt when its sources change.%s\n' "$C_SUB" "$C_RST"
+    printf '  %s--prebuilt-helpers drops the local builds, --build-helpers makes them.%s\n' "$C_SUB" "$C_RST"
     printf '  %sOptions take --flag=value as well as --flag value, and everything after%s\n' "$C_SUB" "$C_RST"
     printf '  %sa bare -- is passed through to hyprset/hyprmerge.%s\n' "$C_SUB" "$C_RST"
     printf '  %sAliases: --no-confirm/--noconfirm (-y), --preserve-config (--keep-config),%s\n' "$C_SUB" "$C_RST"
@@ -3492,6 +4481,8 @@ show_help() {
     printf '  %s%s switch -f mine -b main%s   %sboth at once%s\n' "$C_ACC" "$me" "$C_RST" "$C_SUB" "$C_RST"
     printf '  %s%s apply --local .%s          %sdeploy the checkout you stand in%s\n' "$C_ACC" "$me" "$C_RST" "$C_SUB" "$C_RST"
     printf '  %s%s deps add calendar%s        %sinstall one optional feature%s\n' "$C_ACC" "$me" "$C_RST" "$C_SUB" "$C_RST"
+    printf '  %s%s helpers install%s          %sdownload (or build) every helper%s\n' "$C_ACC" "$me" "$C_RST" "$C_SUB" "$C_RST"
+    printf '  %s%s helpers build ii_link%s    %scompile one helper here%s\n' "$C_ACC" "$me" "$C_RST" "$C_SUB" "$C_RST"
     printf '\n'
     printf '%sLog: %s%s\n' "$C_SUB" "$(tilde "$DEFAULT_LOG_FILE")" "$C_RST"
     printf '%sDocs: %shttps://ii.clsty.link%s\n\n' "$C_SUB" "$C_UL" "$C_RST"
@@ -3588,6 +4579,14 @@ parse_args() {
                 OPT_KEEP_CONFIG=false
                 shift
                 ;;
+            --local-qml)
+                OPT_LOCAL_QML=true
+                shift
+                ;;
+            --no-local-qml)
+                OPT_LOCAL_QML=false
+                shift
+                ;;
             --rebuild-quickshell)
                 OPT_REBUILD_QS=true
                 shift
@@ -3610,6 +4609,14 @@ parse_args() {
                 ;;
             --skip-base-check | --force-install)
                 OPT_SKIP_BASE_CHECK=true
+                shift
+                ;;
+            --build-helpers)
+                OPT_NATIVE=source
+                shift
+                ;;
+            --prebuilt-helpers)
+                OPT_NATIVE=prebuilt
                 shift
                 ;;
             --no-log)
@@ -3661,6 +4668,10 @@ parse_args() {
                 COMMAND="list-branches"
                 shift
                 ;;
+            --helpers)
+                COMMAND="helpers"
+                shift
+                ;;
             --)
                 shift
                 PASSTHRU_ARGS+=("$@")
@@ -3684,7 +4695,7 @@ parse_args() {
         local first="${positional[0]}"
         case "$first" in
             apply | install | update | switch | fork | branch | list-forks | list-branches | \
-                restart | run | doctor | deps | remove-cli | hyprset | hyprmerge | help | version | demo)
+                restart | run | doctor | deps | quickshell | helpers | remove-cli | hyprset | hyprmerge | help | version | demo)
                 COMMAND="$first"
                 positional=("${positional[@]:1}")
                 ;;
@@ -3709,6 +4720,22 @@ parse_args() {
             ;;
         hyprset | hyprmerge)
             PASSTHRU_ARGS=("${positional[@]}" "${PASSTHRU_ARGS[@]+"${PASSTHRU_ARGS[@]}"}")
+            ;;
+        quickshell)
+            if ((${#positional[@]} > 0)); then
+                case "${positional[0]}" in
+                    install | rebuild | restore | status) QS_ACTION="${positional[0]}" ;;
+                    *) arg_error "quickshell takes install, rebuild, restore or status, not \"${positional[0]}\"" ;;
+                esac
+                ((${#positional[@]} == 1)) || arg_error "Unexpected argument \"${positional[1]}\""
+            fi
+            ;;
+        helpers)
+            case "${positional[0]:-}" in
+                install | download | build) HELPERS_VERB="${positional[0]}" ;;
+                *) arg_error "helpers takes install, download or build [name...]" ;;
+            esac
+            HELPERS_NAMES=("${positional[@]:1}")
             ;;
         deps)
             # `deps add phone calendar` reads as well as `deps --add phone,calendar`.
@@ -3742,7 +4769,7 @@ parse_args() {
 #══════════════════════════════════════════════════════════════════════════════
 
 main() {
-    START_US="$(ui_now_us)"
+    START_US="${HANDED_OVER:-$(ui_now_us)}"
     parse_args "$@"
 
     # Bare `ii-p3drovfx` is a CLI, not an installer: show the surface instead of acting.
@@ -3802,21 +4829,25 @@ main() {
             ui_banner "ii-p3drovfx" "restart"
             OPT_RESTART=true
             restart_quickshell
+            ui_finish
             ;;
         remove-cli)
             ui_banner "ii-p3drovfx" "remove-cli"
             remove_cli
+            ui_finish
             ;;
-        doctor) cmd_doctor ;;
-        deps) cmd_deps ;;
-        list-forks) cmd_list_forks ;;
-        list-branches) cmd_list_branches ;;
+        doctor) cmd_doctor && ui_finish ;;
+        deps) cmd_deps && ui_finish ;;
+        quickshell) cmd_quickshell && ui_finish ;;
+        helpers) cmd_helpers && ui_finish ;;
+        list-forks) cmd_list_forks && ui_finish ;;
+        list-branches) cmd_list_branches && ui_finish ;;
         apply | install | update | switch)
             if [[ "$OPT_REBUILD_QS" == true ]]; then
-                build_quickshell || exit 1
+                rebuild_quickshell || exit 1
             elif [[ "$COMMAND" != "install" ]] && qt_mismatch; then
                 if ui_confirm "Rebuild Quickshell from source to match your Qt?"; then
-                    build_quickshell || exit 1
+                    rebuild_quickshell || exit 1
                 else
                     ui_note "Skipped. Crashes may persist until the ABI matches."
                 fi

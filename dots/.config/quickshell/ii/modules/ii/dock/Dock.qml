@@ -110,15 +110,22 @@ Scope {
         }
     }
 
-    // `dock.monitor` keeps the dock on one output; unset, or naming one that
-    // is not connected, it is on every output.
+    // `dock.monitor` keeps the dock on one output; when unset (or disconnected)
+    // and `onlyShowOnSingleMonitor` is true (default), falls back to the first
+    // connected screen instead of duplicating the PanelWindow on every monitor.
     readonly property var dockScreens: {
-        const wanted = String(Config.options?.dock?.monitor ?? "");
         const screens = Quickshell.screens;
-        if (wanted.length === 0)
+        if (screens.length === 0)
             return screens;
-        const only = screens.filter(screen => screen.name === wanted);
-        return only.length > 0 ? only : screens;
+        const wanted = String(Config.options?.dock?.monitor ?? "");
+        if (wanted.length > 0) {
+            const only = screens.filter(screen => screen.name === wanted);
+            if (only.length > 0)
+                return only;
+        }
+        if (Config.options?.dock?.onlyShowOnSingleMonitor ?? true)
+            return [screens[0]];
+        return screens;
     }
 
     Variants {
@@ -129,7 +136,7 @@ Scope {
             required property var modelData
             screen: modelData
             
-            visible: !GlobalStates.lockLookActive && !positionChanging && !GlobalStates.oledSaverMonitors.includes(modelData.name) && !GlobalStates.isMediaModeActiveForScreen(modelData ? modelData.name : "")
+            visible: !GlobalStates.lockLookFor(modelData ? modelData.name : "") && !positionChanging && !GlobalStates.oledSaverMonitors.includes(modelData.name) && !GlobalStates.isMediaModeActiveForScreen(modelData ? modelData.name : "")
             // using a flag for positionChanging is not really necessary, but it prevents some graphical issues caused by qml when the dock is moving
 
             // The main axis is anchored at both ends, so its length is the
@@ -174,7 +181,10 @@ Scope {
             readonly property real magExtra: enableMagnification
                 ? dockContent.maximumMagnificationExtra * (dockContent.magnificationDynamicSpacing ? 2 : 1)
                 : 0
-            readonly property real magCrossExtra: enableMagnification ? dockContent.maximumMagnificationCrossExtra : 0
+            // The lens holds full strength over the icons' rise and fades over
+            // as much room again above it (DockContent cross-reach): reserve both,
+            // or the fade is squeezed into the shadow pad.
+            readonly property real magCrossExtra: enableMagnification ? dockContent.maximumMagnificationCrossExtra * 2 : 0
 
             readonly property bool isVertical: dock.isVertical
             readonly property real dockThickness: dockRoot.sizing.dockThickness
@@ -348,7 +358,8 @@ Scope {
             // A fullscreen window takes the screen even from a pinned dock: it hides, holds no
             // zone, and shows on hover like an unpinned one (when hover is allowed there).
             readonly property bool pinnedShown: dock.pinned && !dockRoot.hasFullscreenWindow
-            property bool reveal: !GlobalStates.presetBarHidden && !dockRoot.realGnomeOverviewOpen && (dockRoot.pinnedShown || GlobalStates.editMode || DockPresets.isSwitchingPreset || (!anySidebarOpen && ((dockRoot.effectiveHoverToReveal && dockMouseArea.containsMouse) || (dockContent.requestDockShow) || (workspaceEmpty && !isSpecialWorkspaceOpen && (!(Config.options?.dock.showOnlyOnFocusedMonitor ?? false) || isFocusedMonitor)))))
+            readonly property bool hideOnEmptyWorkspace: Config.options?.dock?.hideOnEmptyWorkspace ?? false
+            property bool reveal: !GlobalStates.presetBarHidden && !dockRoot.realGnomeOverviewOpen && (dockRoot.pinnedShown || GlobalStates.editMode || DockPresets.isSwitchingPreset || (!anySidebarOpen && ((dockRoot.effectiveHoverToReveal && dockMouseArea.containsMouse) || (dockContent.requestDockShow) || (!dockRoot.hideOnEmptyWorkspace && workspaceEmpty && !isSpecialWorkspaceOpen && (!(Config.options?.dock.showOnlyOnFocusedMonitor ?? false) || isFocusedMonitor)))))
             property bool positionChanging: false
 
             // TODO: check for multi-monitor situations
@@ -385,6 +396,12 @@ Scope {
             // radius-free pass instead of `sizing`, breaking the binding loop.
             readonly property real radiusFreeThickness: dock.computeSizes(dockRoot.sizingInputs(0)).dockThickness
             readonly property real concaveCornerRadius: {
+                // Full width · rounded: the two concave corners round the screen above the
+                // tray, so they take the windows' radius - the same one as the wrapped
+                // frame's inner corners and the hug bar's screen corners - not the tray's.
+                // They sit outside the tray, so its thickness does not cap them.
+                if (dockRoot.isFullWidthConcave)
+                    return Appearance.rounding.windowRounding
                 if ((Config.options?.dock?.dockRadius ?? -1) >= 0) {
                     return Math.min(Config.options.dock.dockRadius, dockRoot.radiusFreeThickness * 0.8)
                 }
@@ -721,6 +738,10 @@ Scope {
                         }
                         anchors.horizontalCenterOffset: dock.isVertical ? 0 : lensShift
                         anchors.verticalCenterOffset: dock.isVertical ? lensShift : 0
+                        // Centred items snap to whole pixels by default; with a
+                        // width that changes every lens frame the whole tray
+                        // stepped a pixel sideways and its edge flickered.
+                        anchors.alignWhenCentered: false
 
                         // Clear old anchors before installing the new edge. Conditional
                         // anchors can overlap during a preset change, stretch the tray
@@ -761,46 +782,47 @@ Scope {
                         Behavior on anchors.leftMargin { animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(dockVisualBackground) }
                         Behavior on anchors.rightMargin { animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(dockVisualBackground) }
 
-                        Notch {
-                            id: dynamicIslandNotch
-                            visible: dockRoot.isDynamicIsland && !dockContent.islandsStyle && !dock.isVertical
+                        Loader {
+                            id: dynamicIslandNotchLoader
                             anchors.fill: parent
-                            bodyWidth: parent.width
-                            bodyHeight: parent.height
-                            disableBehaviors: true
-                            topRadius: dockRoot.concaveCornerRadius
-                            bottomRadius: Math.min(dockContent.dockCornerRadius, parent.height)
-                            fillColor: Appearance.colors.colLayer0
+                            active: dockRoot.isDynamicIsland && !dockContent.islandsStyle
+                            sourceComponent: Item {
+                                anchors.fill: parent
 
-                            transform: Scale {
-                                xScale: 1
-                                yScale: dock.dockEffectivePosition === "bottom" ? -1 : 1
-                                origin.y: dynamicIslandNotch.height / 2
+                                Notch {
+                                    id: dynamicIslandNotch
+                                    visible: !dock.isVertical
+                                    anchors.fill: parent
+                                    bodyWidth: parent.width
+                                    bodyHeight: parent.height
+                                    disableBehaviors: true
+                                    topRadius: dockRoot.concaveCornerRadius
+                                    bottomRadius: Math.min(dockContent.dockCornerRadius, parent.height)
+                                    fillColor: Appearance.colors.colLayer0
+
+                                    transform: Scale {
+                                        xScale: 1
+                                        yScale: dock.dockEffectivePosition === "bottom" ? -1 : 1
+                                        origin.y: dynamicIslandNotch.height / 2
+                                    }
+                                }
+
+                                Notch {
+                                    id: dynamicIslandNotchVertical
+                                    visible: dock.isVertical
+                                    x: (parent.width - width) / 2
+                                    y: (parent.height - height) / 2
+                                    width: parent.height
+                                    height: parent.width
+                                    rotation: dock.dockEffectivePosition === "left" ? -90 : 90
+                                    bodyWidth: width
+                                    bodyHeight: height
+                                    disableBehaviors: true
+                                    topRadius: dockRoot.concaveCornerRadius
+                                    bottomRadius: Math.min(dockContent.dockCornerRadius, height)
+                                    fillColor: Appearance.colors.colLayer0
+                                }
                             }
-                        }
-
-                        // Side dynamic island: the same silhouette turned to the
-                        // edge it hangs from. The concave shoulders flare into the
-                        // screen at the tray's two ends and the inner corners stay
-                        // round. It is laid out along the tray's long axis and
-                        // rotated about its centre, so it still fills the tray.
-                        Notch {
-                            id: dynamicIslandNotchVertical
-                            visible: dockRoot.isDynamicIsland && !dockContent.islandsStyle && dock.isVertical
-                            // Centred by hand: centerIn rounds to whole pixels, and on the tray's
-                            // fractional width the turned body ended 0.4 px short of the screen
-                            // edge, a column where the wallpaper showed through.
-                            x: (parent.width - width) / 2
-                            y: (parent.height - height) / 2
-                            width: parent.height
-                            height: parent.width
-                            rotation: dock.dockEffectivePosition === "left" ? -90 : 90
-                            bodyWidth: width
-                            bodyHeight: height
-                            disableBehaviors: true
-                            topRadius: dockRoot.concaveCornerRadius
-                            bottomRadius: Math.min(dockContent.dockCornerRadius, height)
-                            fillColor: Appearance.colors.colLayer0
                         }
 
                         // Full width · rounded: the tray spans the screen and

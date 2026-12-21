@@ -40,6 +40,18 @@ Item {
             }
 
             ConfigSwitch {
+                buttonIcon: "music_off"
+                text: Translation.tr("Show media without metadata")
+                checked: Config.options.media.showUntaggedMedia
+                onCheckedChanged: {
+                    Config.options.media.showUntaggedMedia = checked;
+                }
+                StyledToolTip {
+                    text: Translation.tr("Recognize actively playing tracks that have no title, artist, or cover metadata (such as untagged local files or raw audio streams). Turn off to require a track title or artist.")
+                }
+            }
+
+            ConfigSwitch {
                 buttonIcon: "palette"
                 text: Translation.tr("Dynamic album art colors")
                 checked: Config.options.media.dynamicAlbumColors

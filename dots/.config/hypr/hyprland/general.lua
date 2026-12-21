@@ -285,7 +285,7 @@ hl.config({
         on_focus_under_fullscreen = 2,
         allow_session_lock_restore = true,
         session_lock_xray = true,
-        initial_workspace_tracking = false,
+        initial_workspace_tracking = 1,
         focus_on_activate = true
     },
 
@@ -306,3 +306,16 @@ hl.config({
         force_zero_scaling = true
     }
 })
+
+-- Optional ii Liquid Glass integration: activates only when the user has
+-- built/enabled it in Settings (never overrides an independent Hyprglass setup).
+do
+    local homeDir = os.getenv("HOME") or ""
+    local dataRoot = os.getenv("XDG_DATA_HOME") or (homeDir .. "/.local/share")
+    local configRoot = os.getenv("XDG_CONFIG_HOME") or (homeDir .. "/.config")
+    local enabledMarker = dataRoot .. "/ii/hyprglass/enabled"
+    local panelsLua = configRoot .. "/quickshell/ii/integrations/hyprglass/panels.lua"
+    if hl.plugin and hl.plugin.hyprglass and is_file_exists(enabledMarker) and is_file_exists(panelsLua) then
+        pcall(dofile, panelsLua)
+    end
+end

@@ -1,0 +1,1 @@
+../../services/VitalsTypes.qml

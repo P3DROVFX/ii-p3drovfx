@@ -5,10 +5,11 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.settings.configs.network
+import qs.modules.settings.configs.sounds
 
 /**
- * Wired tab of the Network page: the Ethernet ports themselves, the profiles
- * saved for them, and the addressing of whichever one is up.
+ * Wired tab of the Network page: the Ethernet ports and the addressing of whichever one
+ * is up as the hero, then the profiles saved for them.
  *
  * The tab only exists while a wired device does, so nothing here has to explain
  * a machine with no socket. What it does have to explain is a socket that is
@@ -41,32 +42,6 @@ ContentPage {
         NetworkCommands.readIpConfig(root.ifname, config => root.ipConfig = config);
     }
 
-    component InfoRow: RowLayout {
-        id: infoRow
-        property string label: ""
-        property string value: ""
-
-        Layout.fillWidth: true
-        visible: infoRow.value.length > 0
-        spacing: 12
-
-        StyledText {
-            Layout.preferredWidth: 150
-            text: infoRow.label
-            font.pixelSize: Appearance.font.pixelSize.smaller
-            color: Appearance.colors.colSubtext
-        }
-
-        StyledText {
-            Layout.fillWidth: true
-            elide: Text.ElideRight
-            textFormat: Text.PlainText
-            text: infoRow.value
-            font.pixelSize: Appearance.font.pixelSize.smaller
-            color: Appearance.colors.colOnLayer1
-        }
-    }
-
     Connections {
         target: NetworkState
 
@@ -77,10 +52,24 @@ ContentPage {
 
     Component.onCompleted: root.refreshIp()
 
-    ContentSection {
-        id: portSection
-        icon: "settings_ethernet"
+    NetworkMainPane {
+        id: portPane
+        Layout.fillWidth: true
+        symbol: "settings_ethernet"
         title: Translation.tr("Ethernet ports")
+        subtitle: {
+            if (!NetworkState.managerAvailable)
+                return Translation.tr("NetworkManager is not running");
+            if (NetworkState.wiredConnected) {
+                const name = NetworkState.wiredNetwork?.name ?? "";
+                return NetworkState.wiredLinkSpeed > 0
+                    ? Translation.tr("Connected · %1 · %2 Mb/s").arg(name).arg(NetworkState.wiredLinkSpeed)
+                    : Translation.tr("Connected · %1").arg(name);
+            }
+            return root.anyLink ? Translation.tr("Cable plugged in · not connected") : Translation.tr("No cable plugged in");
+        }
+        checked: NetworkState.wiredConnected
+        switchVisible: false
 
         // Held here rather than in the row so an open port survives the list
         // being rebuilt when a cable moves.
@@ -139,154 +128,110 @@ ContentPage {
                     device: modelData
                     isFirst: index === 0
                     isLast: index === portRepeater.count - 1
-                    expanded: portSection.expandedName === modelData.name
+                    expanded: portPane.expandedName === modelData.name
                     onToggleRequested: {
-                        portSection.expandedName = portSection.expandedName === modelData.name
+                        portPane.expandedName = portPane.expandedName === modelData.name
                             ? "" : modelData.name;
                     }
                 }
             }
         }
-    }
-
-    ContentSection {
-        id: savedSection
-        icon: "bookmark"
-        title: Translation.tr("Saved connections")
-
-        property string expandedUuid: ""
 
         StyledText {
             Layout.fillWidth: true
-            wrapMode: Text.Wrap
-            text: Translation.tr("NetworkManager makes a default profile the first time a cable appears, so a port that just works usually has one here already. A second profile is worth having when a particular network needs a fixed address or 802.1X.")
-            font.pixelSize: Appearance.font.pixelSize.smaller
-            color: Appearance.colors.colSubtext
+            Layout.topMargin: 4
+            visible: NetworkState.wiredConnected
+            text: Translation.tr("Addressing")
+            font.pixelSize: Appearance.font.pixelSize.smallest
+            font.weight: Font.Bold
+            color: Appearance.colors.colOnSurfaceVariant
         }
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 8
-
-            StyledText {
-                Layout.fillWidth: true
-                text: NetworkProfiles.wiredProfiles.length === 0 ? Translation.tr("Nothing saved yet")
-                    : Translation.tr("%1 saved").arg(NetworkProfiles.wiredProfiles.length)
-                font.pixelSize: Appearance.font.pixelSize.smaller
-                color: Appearance.colors.colSubtext
-            }
-
-            RippleButtonWithIcon {
-                materialIcon: "add"
-                mainText: Translation.tr("Add connection")
-                colBackground: Appearance.colors.colPrimary
-                colText: Appearance.colors.colOnPrimary
-                onClicked: root.editProfile("")
-            }
-
-            RippleButtonWithIcon {
-                enabled: !NetworkProfiles.loading
-                materialIcon: "refresh"
-                mainText: Translation.tr("Refresh")
-                onClicked: NetworkProfiles.refresh()
-            }
-        }
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 4
-
-            Repeater {
-                id: savedRepeater
-                model: ScriptModel {
-                    values: NetworkProfiles.wiredProfiles
-                    objectProp: "uuid"
-                }
-
-                delegate: SavedNetworkRow {
-                    required property var modelData
-                    required property int index
-
-                    profile: modelData
-                    isFirst: index === 0
-                    isLast: index === savedRepeater.count - 1
-                    expanded: savedSection.expandedUuid === modelData.uuid
-                    onToggleRequested: {
-                        savedSection.expandedUuid = savedSection.expandedUuid === modelData.uuid
-                            ? "" : modelData.uuid;
-                    }
-                    onEditRequested: root.editProfile(modelData.uuid)
-                }
-            }
-        }
-    }
-
-    ContentSection {
-        icon: "lan"
-        title: Translation.tr("Addressing")
-        visible: NetworkState.wiredConnected
-
-        InfoRow {
-            label: Translation.tr("Connection")
-            value: NetworkState.wiredNetwork?.name ?? ""
-        }
-
-        InfoRow {
-            label: Translation.tr("Port")
-            value: root.ifname
-        }
-
-        InfoRow {
-            label: Translation.tr("Link speed")
-            value: NetworkState.wiredLinkSpeed > 0
-                ? Translation.tr("%1 Mb/s").arg(NetworkState.wiredLinkSpeed) : ""
-        }
-
-        InfoRow {
-            label: Translation.tr("IPv4 address")
-            value: root.ipConfig.address ?? ""
-        }
-
-        InfoRow {
-            label: Translation.tr("Subnet mask")
-            value: NetworkCommands.prefixToMask(root.ipConfig.prefix ?? 0)
-        }
-
-        InfoRow {
-            label: Translation.tr("Gateway")
-            value: root.ipConfig.gateway ?? ""
-        }
-
-        InfoRow {
-            label: Translation.tr("DNS")
-            value: (root.ipConfig.dns ?? []).join(" / ")
-        }
-
-        InfoRow {
-            label: Translation.tr("IPv6 address")
-            value: root.ipConfig.address6 ?? ""
+        NetworkInfoGrid {
+            visible: NetworkState.wiredConnected && shown.length > 0
+            entries: [
+                { label: Translation.tr("Connection"), value: NetworkState.wiredNetwork?.name ?? "" },
+                { label: Translation.tr("Port"), value: root.ifname },
+                { label: Translation.tr("Link speed"), value: NetworkState.wiredLinkSpeed > 0
+                    ? Translation.tr("%1 Mb/s").arg(NetworkState.wiredLinkSpeed) : "" },
+                { label: Translation.tr("IPv4 address"), value: root.ipConfig.address ?? "" },
+                { label: Translation.tr("Subnet mask"), value: NetworkCommands.prefixToMask(root.ipConfig.prefix ?? 0) },
+                { label: Translation.tr("Gateway"), value: root.ipConfig.gateway ?? "" },
+                { label: Translation.tr("DNS"), value: (root.ipConfig.dns ?? []).join(" / ") },
+                { label: Translation.tr("IPv6 address"), value: root.ipConfig.address6 ?? "" }
+            ]
         }
 
         RowLayout {
             Layout.fillWidth: true
             Layout.topMargin: 4
+            visible: NetworkState.wiredConnected
             spacing: 8
 
-            RippleButtonWithIcon {
-                materialIcon: "refresh"
-                mainText: Translation.tr("Refresh")
+            SoundPaneAction {
+                symbol: "refresh"
+                label: Translation.tr("Refresh")
                 onClicked: root.refreshIp()
             }
 
-            RippleButtonWithIcon {
+            SoundPaneAction {
                 enabled: (root.ipConfig.address ?? "").length > 0
-                materialIcon: "content_copy"
-                mainText: Translation.tr("Copy address")
+                symbol: "content_copy"
+                label: Translation.tr("Copy address")
                 onClicked: Quickshell.clipboardText = root.ipConfig.address
             }
 
             Item {
                 Layout.fillWidth: true
+            }
+        }
+    }
+
+    NetworkListPane {
+        id: savedPane
+        Layout.fillWidth: true
+        symbol: "bookmark"
+        title: Translation.tr("Saved connections")
+        subtitle: NetworkProfiles.wiredProfiles.length === 0 ? Translation.tr("Nothing saved yet")
+            : Translation.tr("%1 saved").arg(NetworkProfiles.wiredProfiles.length)
+        description: Translation.tr("NetworkManager makes a default profile the first time a cable appears, so a port that just works usually has one here already. A second profile is worth having when a particular network needs a fixed address or 802.1X.")
+        actions: [
+            SoundPaneAction {
+                symbol: "add"
+                label: Translation.tr("Add connection")
+                onClicked: root.editProfile("")
+            },
+            SoundPaneAction {
+                compact: true
+                enabled: !NetworkProfiles.loading
+                symbol: "refresh"
+                label: Translation.tr("Refresh")
+                onClicked: NetworkProfiles.refresh()
+            }
+        ]
+
+        property string expandedUuid: ""
+
+        Repeater {
+            id: savedRepeater
+            model: ScriptModel {
+                values: NetworkProfiles.wiredProfiles
+                objectProp: "uuid"
+            }
+
+            delegate: SavedNetworkRow {
+                required property var modelData
+                required property int index
+
+                profile: modelData
+                isFirst: index === 0
+                isLast: index === savedRepeater.count - 1
+                expanded: savedPane.expandedUuid === modelData.uuid
+                onToggleRequested: {
+                    savedPane.expandedUuid = savedPane.expandedUuid === modelData.uuid
+                        ? "" : modelData.uuid;
+                }
+                onEditRequested: root.editProfile(modelData.uuid)
             }
         }
     }

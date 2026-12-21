@@ -1,3 +1,6 @@
+-- Boot fallback colors only. Live wallpaper palette updates are pushed by
+-- Quickshell (Appearance.qml) via `hyprctl eval` so Hyprland never reloads on
+-- wallpaper changes (which would reset scrolling layout window widths).
 hl.config({
     general = {
         col = {
@@ -10,7 +13,8 @@ hl.config({
     },
 })
 
-hl.window_rule({ -- not sure how to syntax "pin 1"
-    match        = { pin = 1 },
+hl.window_rule({
+    name         = "ii:colors:pinned-border",
+    match        = { pin = true },
     border_color = "rgba(afc6ffAA) rgba(afc6ff77)",
 })
