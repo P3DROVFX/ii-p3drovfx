@@ -281,6 +281,7 @@ ContentPage {
             symbol: "wifi_find"
             title: Translation.tr("Available networks")
             subtitle: Network.wifiScanning ? Translation.tr("Scanning…")
+                : root.otherNetworks.length === 1 ? Translation.tr("1 network in range")
                 : Translation.tr("%1 networks in range").arg(root.otherNetworks.length)
             empty: networkRepeater.count === 0
             emptyText: Network.wifiScanning ? Translation.tr("Looking for networks…") : Translation.tr("No networks found.")

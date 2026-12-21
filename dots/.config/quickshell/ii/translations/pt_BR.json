@@ -17813,5 +17813,7 @@
     "You stay connected to \"%1\" while sharing it. The hotspot uses the same channel as that network, so the band picked below is ignored, and starting it asks for administrator approval.": "Você continua conectado a \"%1\" enquanto a compartilha. O hotspot usa o mesmo canal dessa rede, então a banda escolhida abaixo é ignorada, e iniciá-lo pede aprovação do administrador.",
     "The hotspot could not be changed: %1": "Não foi possível alterar o hotspot: %1",
     "Server domain (optional)": "Domínio do servidor (opcional)",
-    "Without a server domain the network's certificate is not checked, so a look-alike network could collect your password.": "Sem um domínio do servidor, o certificado da rede não é verificado, então uma rede imitadora poderia coletar sua senha."
+    "Without a server domain the network's certificate is not checked, so a look-alike network could collect your password.": "Sem um domínio do servidor, o certificado da rede não é verificado, então uma rede imitadora poderia coletar sua senha.",
+    "1 network in range": "1 rede ao alcance",
+    "1 device in range": "1 dispositivo no alcance"
 }

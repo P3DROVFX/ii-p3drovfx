@@ -17787,5 +17787,7 @@
     "You stay connected to \"%1\" while sharing it. The hotspot uses the same channel as that network, so the band picked below is ignored, and starting it asks for administrator approval.": "You stay connected to \"%1\" while sharing it. The hotspot uses the same channel as that network, so the band picked below is ignored, and starting it asks for administrator approval.",
     "The hotspot could not be changed: %1": "The hotspot could not be changed: %1",
     "Server domain (optional)": "Server domain (optional)",
-    "Without a server domain the network's certificate is not checked, so a look-alike network could collect your password.": "Without a server domain the network's certificate is not checked, so a look-alike network could collect your password."
+    "Without a server domain the network's certificate is not checked, so a look-alike network could collect your password.": "Without a server domain the network's certificate is not checked, so a look-alike network could collect your password.",
+    "1 network in range": "1 network in range",
+    "1 device in range": "1 device in range"
 }

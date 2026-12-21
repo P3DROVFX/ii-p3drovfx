@@ -243,6 +243,7 @@ ContentPage {
             symbol: "bluetooth_searching"
             title: Translation.tr("Nearby devices")
             subtitle: BluetoothStatus.discovering ? Translation.tr("Scanning…")
+                : nearbyRepeater.count === 1 ? Translation.tr("1 device in range")
                 : Translation.tr("%1 devices in range").arg(nearbyRepeater.count)
             empty: nearbyRepeater.count === 0
             emptyText: Translation.tr("Nothing new found yet. Put the other device in pairing mode.")
