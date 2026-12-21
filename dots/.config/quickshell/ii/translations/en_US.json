@@ -17777,5 +17777,15 @@
     "Client certificate": "Client certificate",
     "Private key": "Private key",
     "Unnamed network": "Unnamed network",
-    "Unnamed connection": "Unnamed connection"
+    "Unnamed connection": "Unnamed connection",
+    "Waiting for administrator approval…": "Waiting for administrator approval…",
+    "Stopping…": "Stopping…",
+    "This adapter cannot run an access point while it stays connected to \"%1\". Disconnect from it, or plug in a cable, and the hotspot can start on its own.": "This adapter cannot run an access point while it stays connected to \"%1\". Disconnect from it, or plug in a cable, and the hotspot can start on its own.",
+    "hostapd is missing": "hostapd is missing",
+    "This adapter can share \"%1\" without leaving it, but NetworkManager cannot drive that setup, so the access point runs through hostapd. Install it, or disconnect from the network to start a regular hotspot.": "This adapter can share \"%1\" without leaving it, but NetworkManager cannot drive that setup, so the access point runs through hostapd. Install it, or disconnect from the network to start a regular hotspot.",
+    "Sharing \"%1\" without leaving it needs %2, which is not installed.": "Sharing \"%1\" without leaving it needs %2, which is not installed.",
+    "You stay connected to \"%1\" while sharing it. The hotspot uses the same channel as that network, so the band picked below is ignored, and starting it asks for administrator approval.": "You stay connected to \"%1\" while sharing it. The hotspot uses the same channel as that network, so the band picked below is ignored, and starting it asks for administrator approval.",
+    "The hotspot could not be changed: %1": "The hotspot could not be changed: %1",
+    "Server domain (optional)": "Server domain (optional)",
+    "Without a server domain the network's certificate is not checked, so a look-alike network could collect your password.": "Without a server domain the network's certificate is not checked, so a look-alike network could collect your password."
 }
