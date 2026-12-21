@@ -31,6 +31,13 @@ ContentPage {
     property bool loaded: false
     property bool busy: false
     property string errorText: ""
+    // What collect() gave for the profile as loaded. Comparing against it rather
+    // than against nmcli's text ignores how nmcli prints values (an MTU of
+    // "auto", an eap list) that this page writes back in another form.
+    property string loadedState: ""
+    readonly property bool hasChanges: root.createMode || (root.loaded
+        && (JSON.stringify(root.collect()) !== root.loadedState || secretRow.field.text.length > 0
+            || (root.wasEnterprise && !root.enterprise)))
 
     property string ifnameValue: ""
     property string macValue: ""
@@ -102,6 +109,7 @@ ContentPage {
         ipv6AddressRow.field.text = root.value("ipv6.addresses", "");
         ipv6GatewayRow.field.text = root.value("ipv6.gateway", "");
         ipv6DnsRow.field.text = root.value("ipv6.dns", "");
+        root.loadedState = JSON.stringify(root.collect());
         root.loaded = true;
     }
 
@@ -207,6 +215,18 @@ ContentPage {
             if (root.fail(code, out, err))
                 return;
             root.finish(activateAfter ? root.uuid : "");
+        });
+    }
+
+    function forget(): void {
+        if (root.busy)
+            return;
+        root.errorText = "";
+        root.busy = true;
+        NetworkProfiles.forget(root.uuid, (code, out, err) => {
+            if (root.fail(code, out, err))
+                return;
+            root.finish("");
         });
     }
 
@@ -570,7 +590,7 @@ ContentPage {
         spacing: 8
 
         SoundPaneAction {
-            enabled: root.loaded && !root.busy
+            enabled: root.loaded && !root.busy && root.hasChanges
             symbol: "save"
             label: Translation.tr("Save")
             onClicked: root.apply(false)
@@ -592,6 +612,15 @@ ContentPage {
 
         Item {
             Layout.fillWidth: true
+        }
+
+        SoundPaneAction {
+            visible: !root.createMode
+            danger: true
+            enabled: root.loaded && !root.busy
+            symbol: "delete"
+            label: Translation.tr("Forget")
+            onClicked: root.forget()
         }
     }
 }
