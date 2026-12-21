@@ -17815,5 +17815,8 @@
     "Server domain (optional)": "Domínio do servidor (opcional)",
     "Without a server domain the network's certificate is not checked, so a look-alike network could collect your password.": "Sem um domínio do servidor, o certificado da rede não é verificado, então uma rede imitadora poderia coletar sua senha.",
     "1 network in range": "1 rede ao alcance",
-    "1 device in range": "1 dispositivo no alcance"
+    "1 device in range": "1 dispositivo no alcance",
+    "Charging on hold": "Carregamento em pausa",
+    "(Charging on hold)": "(Carregamento em pausa)",
+    "Charging on hold below %1 %": "Carregamento em pausa abaixo de %1 %"
 }

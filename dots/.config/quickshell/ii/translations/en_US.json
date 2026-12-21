@@ -17789,5 +17789,8 @@
     "Server domain (optional)": "Server domain (optional)",
     "Without a server domain the network's certificate is not checked, so a look-alike network could collect your password.": "Without a server domain the network's certificate is not checked, so a look-alike network could collect your password.",
     "1 network in range": "1 network in range",
-    "1 device in range": "1 device in range"
+    "1 device in range": "1 device in range",
+    "Charging on hold": "Charging on hold",
+    "(Charging on hold)": "(Charging on hold)",
+    "Charging on hold below %1 %": "Charging on hold below %1 %"
 }
