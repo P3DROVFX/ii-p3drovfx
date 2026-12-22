@@ -322,19 +322,24 @@ end
 
 -- Optional ii Hyprimate integration: activates only when the user has
 -- built/enabled it in Settings (never overrides an independent Hyprimate setup).
+-- Initial login loading happens asynchronously via execs.lua (`--autoload`), which
+-- applies config.lua directly right after plugin load. This block re-applies
+-- config.lua on subsequent Hyprland reloads (paired with Appearance.onReloaded).
 do
     local homeDir = os.getenv("HOME") or ""
     local dataRoot = os.getenv("XDG_DATA_HOME") or (homeDir .. "/.local/share")
     local enabledMarker = dataRoot .. "/ii/hyprimate/enabled"
     local hyprimateLua = dataRoot .. "/hyprimate/config.lua"
     if is_file_exists(enabledMarker) then
-        hl.config({ decoration = { wobble = { enabled = false } } })
         local hasHyprimate, hyprimateEnabled = false, nil
         if hl.get_config then
             hasHyprimate, hyprimateEnabled = pcall(hl.get_config, "plugin:hyprimate:window:enabled")
         end
-        if hasHyprimate and hyprimateEnabled ~= nil and is_file_exists(hyprimateLua) then
-            pcall(dofile, hyprimateLua)
+        if hasHyprimate and hyprimateEnabled ~= nil then
+            hl.config({ decoration = { wobble = { enabled = false } } })
+            if is_file_exists(hyprimateLua) then
+                pcall(dofile, hyprimateLua)
+            end
         end
     end
 end

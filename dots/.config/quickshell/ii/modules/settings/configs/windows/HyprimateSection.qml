@@ -14,6 +14,7 @@ ColumnLayout {
 
     function resetDefaults(): void {
         const h = sectionRoot.hyprimate;
+        h.showExperimental = false;
         h.windowStyle = "swarm";
         h.openEnabled = true;
         h.closeEnabled = true;
@@ -80,7 +81,7 @@ ColumnLayout {
         h.constructionWorkerSize = 1.0;
 
         h.workspaceEnabled = false;
-        h.workspaceStyle = "planet_hop";
+        h.workspaceStyle = "rotation";
 
         h.planetLayout = "focused";
         h.planetWindowMode = "surface";
@@ -311,25 +312,6 @@ ColumnLayout {
                 }
 
                 RippleButton {
-                    visible: setup.pluginBuilt && !setup.busy
-                    enabled: setup.depsReady
-                    implicitHeight: 34
-                    implicitWidth: updateBtnRow.implicitWidth + 24
-                    buttonRadius: Appearance.rounding.full
-                    colBackground: Appearance.colors.colSecondaryContainer
-                    colBackgroundHover: Appearance.colors.colSecondaryContainerHover
-                    colBackgroundActive: Appearance.colors.colSecondaryContainerActive
-                    onClicked: setup.updateAndRebuild()
-                    contentItem: RowLayout {
-                        id: updateBtnRow
-                        anchors.centerIn: parent
-                        spacing: 6
-                        MaterialSymbol { text: "system_update_alt"; iconSize: 16; color: Appearance.colors.colOnSecondaryContainer }
-                        StyledText { text: Translation.tr("Update & rebuild"); font.pixelSize: Appearance.font.pixelSize.smaller; color: Appearance.colors.colOnSecondaryContainer }
-                    }
-                }
-
-                RippleButton {
                     visible: setup.pluginLoaded && !setup.busy
                     implicitHeight: 34
                     implicitWidth: unloadBtnRow.implicitWidth + 24
@@ -386,6 +368,19 @@ ColumnLayout {
         }
     }
 
+    AppSettingsSection {
+        title: Translation.tr("Experimental")
+        symbol: "science"
+
+        AppToggleRow {
+            symbol: "experiment"
+            title: Translation.tr("Show experimental styles")
+            description: Translation.tr("Reveal work-in-progress window and workspace effects (Burn, Planet Hop, Lava).")
+            checked: sectionRoot.hyprimate.showExperimental ?? false
+            onToggled: value => sectionRoot.hyprimate.showExperimental = value
+        }
+    }
+
     // ── Window Animations ──────────────────────────────────────────────────
     AppSettingsSection {
         title: Translation.tr("Window animations")
@@ -402,26 +397,32 @@ ColumnLayout {
 
     StyleGrid {
         visible: sectionRoot.hyprimate.enable
-        currentValue: sectionRoot.hyprimate.windowStyle
+        currentValue: (!sectionRoot.hyprimate.showExperimental && sectionRoot.hyprimate.windowStyle === "burn")
+            ? "swarm" : sectionRoot.hyprimate.windowStyle
         onSelected: value => sectionRoot.hyprimate.windowStyle = value
-        options: [
-            { value: "liquid", title: Translation.tr("Liquid"), icon: "water_drop", shape: MaterialShape.Shape.Flower,
-              summary: Translation.tr("Viscous water flow") },
-            { value: "cloth", title: Translation.tr("Cloth"), icon: "curtains", shape: MaterialShape.Shape.Cookie7Sided,
-              summary: Translation.tr("Drape & flutter") },
-            { value: "paper", title: Translation.tr("Paper"), icon: "description", shape: MaterialShape.Shape.Square,
-              summary: Translation.tr("Unfold & crumple") },
-            { value: "swarm", title: Translation.tr("Swarm"), icon: "pest_control", shape: MaterialShape.Shape.Cookie12Sided,
-              summary: Translation.tr("Creatures assemble") },
-            { value: "bubble", title: Translation.tr("Bubble"), icon: "bubble_chart", shape: MaterialShape.Shape.Circle,
-              summary: Translation.tr("Soap bubble & burst") },
-            { value: "smoke", title: Translation.tr("Smoke"), icon: "air", shape: MaterialShape.Shape.Cookie9Sided,
-              summary: Translation.tr("Drifting wisps") },
-            { value: "construction", title: Translation.tr("Construction"), icon: "construction", shape: MaterialShape.Shape.Cookie4Sided,
-              summary: Translation.tr("Tiny crew builds") },
-            { value: "burn", title: Translation.tr("Burn"), icon: "local_fire_department", shape: MaterialShape.Shape.Pill,
-              summary: Translation.tr("Burns away (WIP)") }
-        ]
+        options: {
+            const base = [
+                { value: "liquid", title: Translation.tr("Liquid"), icon: "water_drop", shape: MaterialShape.Shape.Flower,
+                  summary: Translation.tr("Viscous water flow") },
+                { value: "cloth", title: Translation.tr("Cloth"), icon: "curtains", shape: MaterialShape.Shape.Cookie7Sided,
+                  summary: Translation.tr("Drape & flutter") },
+                { value: "paper", title: Translation.tr("Paper"), icon: "description", shape: MaterialShape.Shape.Square,
+                  summary: Translation.tr("Unfold & crumple") },
+                { value: "swarm", title: Translation.tr("Swarm"), icon: "pest_control", shape: MaterialShape.Shape.Cookie12Sided,
+                  summary: Translation.tr("Creatures assemble") },
+                { value: "bubble", title: Translation.tr("Bubble"), icon: "bubble_chart", shape: MaterialShape.Shape.Circle,
+                  summary: Translation.tr("Soap bubble & burst") },
+                { value: "smoke", title: Translation.tr("Smoke"), icon: "air", shape: MaterialShape.Shape.Cookie9Sided,
+                  summary: Translation.tr("Drifting wisps") },
+                { value: "construction", title: Translation.tr("Construction"), icon: "construction", shape: MaterialShape.Shape.Cookie4Sided,
+                  summary: Translation.tr("Tiny crew builds") }
+            ];
+            if (sectionRoot.hyprimate.showExperimental) {
+                base.push({ value: "burn", title: Translation.tr("Burn"), icon: "local_fire_department", shape: MaterialShape.Shape.Pill,
+                    summary: Translation.tr("Burns away (WIP)") });
+            }
+            return base;
+        }
     }
 
     AppSettingsSection {
@@ -434,6 +435,16 @@ ColumnLayout {
             title: Translation.tr("Opening animation")
             checked: sectionRoot.hyprimate.openEnabled
             onToggled: value => sectionRoot.hyprimate.openEnabled = value
+        }
+        NoticeBox {
+            visible: sectionRoot.hyprimate.enable && sectionRoot.hyprimate.openEnabled
+                && ((Config.options.appearance.appLaunchAnimation?.enable ?? true) === false
+                    || (Config.options.appearance.appLaunchAnimation?.style ?? "scale") === "slide")
+            Layout.fillWidth: true
+            materialIcon: "info"
+            text: (Config.options.appearance.appLaunchAnimation?.enable ?? true) === false
+                ? Translation.tr("Window animations are Off in Settings -> Windows -> Window Animations, so Hyprimate opening physics stay inactive until Scale is turned on.")
+                : Translation.tr("Hyprimate opening animations override Window Animations -> Slide with Popin while active.")
         }
         AppToggleRow {
             symbol: "close"
@@ -642,7 +653,7 @@ ColumnLayout {
     }
 
     AppSettingsSection {
-        visible: sectionRoot.hyprimate.enable && sectionRoot.hyprimate.windowStyle === "burn"
+        visible: sectionRoot.hyprimate.enable && sectionRoot.hyprimate.showExperimental && sectionRoot.hyprimate.windowStyle === "burn"
         title: Translation.tr("Burn options")
         symbol: "local_fire_department"
 
@@ -671,7 +682,7 @@ ColumnLayout {
     }
 
     WindowsTuner {
-        visible: sectionRoot.hyprimate.enable && sectionRoot.hyprimate.windowStyle === "burn"
+        visible: sectionRoot.hyprimate.enable && sectionRoot.hyprimate.showExperimental && sectionRoot.hyprimate.windowStyle === "burn"
         target: sectionRoot.hyprimate
         fields: [
             { key: "burnOpenDuration", label: Translation.tr("Open time"), min: 150, max: 3000, unit: " ms",
@@ -736,23 +747,32 @@ ColumnLayout {
 
     StyleGrid {
         visible: sectionRoot.hyprimate.workspaceEnabled
-        currentValue: sectionRoot.hyprimate.workspaceStyle
+        currentValue: (!sectionRoot.hyprimate.showExperimental
+            && (sectionRoot.hyprimate.workspaceStyle === "planet_hop" || sectionRoot.hyprimate.workspaceStyle === "lava"))
+            ? "rotation" : sectionRoot.hyprimate.workspaceStyle
         onSelected: value => sectionRoot.hyprimate.workspaceStyle = value
-        options: [
-            { value: "rotation", title: Translation.tr("Rotation"), icon: "rotate_right", shape: MaterialShape.Shape.Circle,
-              summary: Translation.tr("Wheel spin") },
-            { value: "cube", title: Translation.tr("Cube"), icon: "deployed_code", shape: MaterialShape.Shape.Square,
-              summary: Translation.tr("3D cube or room") },
-            { value: "planet_hop", title: Translation.tr("Planet Hop"), icon: "public", shape: MaterialShape.Shape.Cookie12Sided,
-              summary: Translation.tr("Fly between worlds") },
-            { value: "lava", title: Translation.tr("Lava"), icon: "volcano", shape: MaterialShape.Shape.Flower,
-              summary: Translation.tr("Molten crust (WIP)") }
-        ]
+        options: {
+            const base = [
+                { value: "rotation", title: Translation.tr("Rotation"), icon: "rotate_right", shape: MaterialShape.Shape.Circle,
+                  summary: Translation.tr("Wheel spin") },
+                { value: "cube", title: Translation.tr("Cube"), icon: "deployed_code", shape: MaterialShape.Shape.Square,
+                  summary: Translation.tr("3D cube or room") }
+            ];
+            if (sectionRoot.hyprimate.showExperimental) {
+                base.push(
+                    { value: "planet_hop", title: Translation.tr("Planet Hop"), icon: "public", shape: MaterialShape.Shape.Cookie12Sided,
+                      summary: Translation.tr("Fly between worlds") },
+                    { value: "lava", title: Translation.tr("Lava"), icon: "volcano", shape: MaterialShape.Shape.Flower,
+                      summary: Translation.tr("Molten crust (WIP)") }
+                );
+            }
+            return base;
+        }
     }
 
     // Planet Hop options
     AppSettingsSection {
-        visible: sectionRoot.hyprimate.workspaceEnabled && sectionRoot.hyprimate.workspaceStyle === "planet_hop"
+        visible: sectionRoot.hyprimate.workspaceEnabled && sectionRoot.hyprimate.showExperimental && sectionRoot.hyprimate.workspaceStyle === "planet_hop"
         title: Translation.tr("Planet Hop scene")
         symbol: "public"
 
@@ -819,6 +839,7 @@ ColumnLayout {
     NoticeBox {
         Layout.fillWidth: true
         visible: sectionRoot.hyprimate.workspaceEnabled
+            && sectionRoot.hyprimate.showExperimental
             && sectionRoot.hyprimate.workspaceStyle === "planet_hop"
             && sectionRoot.hyprimate.planetLayout === "focused"
             && sectionRoot.hyprimate.planetWindowMode === "floating"
@@ -827,7 +848,7 @@ ColumnLayout {
     }
 
     WindowsTuner {
-        visible: sectionRoot.hyprimate.workspaceEnabled && sectionRoot.hyprimate.workspaceStyle === "planet_hop"
+        visible: sectionRoot.hyprimate.workspaceEnabled && sectionRoot.hyprimate.showExperimental && sectionRoot.hyprimate.workspaceStyle === "planet_hop"
         target: sectionRoot.hyprimate
         fields: [
             { key: "planetDuration", label: Translation.tr("Duration"), min: 100, max: 3000, unit: " ms",
@@ -909,7 +930,7 @@ ColumnLayout {
 
     // Lava options
     AppSettingsSection {
-        visible: sectionRoot.hyprimate.workspaceEnabled && sectionRoot.hyprimate.workspaceStyle === "lava"
+        visible: sectionRoot.hyprimate.workspaceEnabled && sectionRoot.hyprimate.showExperimental && sectionRoot.hyprimate.workspaceStyle === "lava"
         title: Translation.tr("Lava options")
         symbol: "volcano"
 
@@ -938,7 +959,7 @@ ColumnLayout {
     }
 
     WindowsTuner {
-        visible: sectionRoot.hyprimate.workspaceEnabled && sectionRoot.hyprimate.workspaceStyle === "lava"
+        visible: sectionRoot.hyprimate.workspaceEnabled && sectionRoot.hyprimate.showExperimental && sectionRoot.hyprimate.workspaceStyle === "lava"
         target: sectionRoot.hyprimate
         fields: [
             { key: "lavaViscosity", label: Translation.tr("Viscosity"), max: 100, factor: 100, unit: "%",

@@ -19460,5 +19460,11 @@
     "Glow": "Brilho",
     "Brightness of molten seams.": "Brilho das fissuras incandescentes.",
     "Reset Hyprimate options to defaults": "Restaurar padrões do Hyprimate",
-    "Restores snappy Swarm open/close animations with movement and workspace transitions off.": "Restaura animações rápidas de abertura/fechamento em Enxame com física de movimento e transições de workspace desligadas."
+    "Restores snappy Swarm open/close animations with movement and workspace transitions off.": "Restaura animações rápidas de abertura/fechamento em Enxame com física de movimento e transições de workspace desligadas.",
+    "Show experimental styles": "Mostrar estilos experimentais",
+    "Reveal work-in-progress window and workspace effects (Burn, Planet Hop, Lava).": "Exibe efeitos de janelas e workspaces em desenvolvimento (Combustão, Salto Planetário, Lava).",
+    "Window animations are Off, so Hyprimate opening physics stay inactive until Scale is turned on.": "As animações de janela estão desligadas, então a física de abertura do Hyprimate fica inativa até ativar Escala.",
+    "Hyprimate opening animations are active, so new windows temporarily open with Popin instead of Slide.": "As animações de abertura do Hyprimate estão ativas, então novas janelas abrem temporariamente com Popin em vez de Deslizar.",
+    "Window animations are Off in Settings -> Windows -> Window Animations, so Hyprimate opening physics stay inactive until Scale is turned on.": "As animações de janela estão desligadas em Configurações -> Janelas -> Animações de janela, então a física de abertura do Hyprimate fica inativa até ativar Escala.",
+    "Hyprimate opening animations override Window Animations -> Slide with Popin while active.": "Enquanto ativas, as animações de abertura do Hyprimate substituem Deslizar por Popin em Animações de janela."
 }

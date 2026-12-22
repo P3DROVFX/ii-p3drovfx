@@ -455,19 +455,9 @@ Singleton {
     readonly property string hyprimateConfigFileContent: HyprlandHyprimate.buildConfigFileContent(Config.options.appearance.hyprimate)
     onHyprimateConfigScriptChanged: root.scheduleHyprimateUpdate()
     property bool _hyprimateUpdatePending: false
-    property bool _hyprimateAutoloaded: false
     readonly property bool _hyprimateConfigured: Boolean(Config.options.appearance?.hyprimate?.enable)
         || Boolean(Config.options.appearance?.hyprimate?.workspaceEnabled)
     property bool _hyprimateWasConfigured: false
-
-    Process {
-        id: hyprimateAutoloadProcess
-        command: ["bash", FileUtils.trimFileProtocol(`${Directories.scriptPath}/hyprimate/build-hyprimate-plugin.sh`), "--autoload"]
-        onExited: (exitCode) => {
-            if (exitCode === 0 && Config.ready)
-                root.scheduleHyprimateUpdate();
-        }
-    }
 
     function scheduleHyprimateUpdate() {
         if (!Config.ready || root._isSettingsApp)
@@ -782,10 +772,8 @@ Singleton {
             root._liquidGlassAutoloaded = true;
             liquidGlassAutoloadProcess.running = true;
         }
-        if (!root._hyprimateAutoloaded && root._hyprimateConfigured) {
-            root._hyprimateAutoloaded = true;
-            hyprimateAutoloadProcess.running = true;
-        }
+        // Login autoload runs once from hypr/hyprland/execs.lua (`--autoload`, locked with flock)
+        // to avoid duplicate plugin loads and startup reloads.
         root.scheduleBlurUpdate();
         root.scheduleHyprimateUpdate();
         root.pushHyprlandLayerRules();
@@ -805,6 +793,9 @@ Singleton {
 
     Connections {
         target: HyprlandConfig
+        // `dots/.config/hypr/hyprland/general.lua` re-applies `~/.local/share/hyprimate/config.lua`
+        // directly on every compositor reload when the plugin is loaded, so `onReloaded` does not
+        // reschedule a redundant `scheduleHyprimateUpdate()` here (only `_isApplyingRules` replay).
         function onReloaded() {
             root.applyHyprlandBorder();
             // Not left to the cooldown: a reload brings the glass back, also over a game.

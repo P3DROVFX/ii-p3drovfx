@@ -1,5 +1,6 @@
 .pragma library
 
+var STABLE_WINDOW_STYLES = ["liquid", "paper", "cloth", "swarm", "bubble", "smoke", "construction"];
 var WINDOW_STYLES = ["liquid", "paper", "cloth", "swarm", "bubble", "smoke", "burn", "construction"];
 var SWARM_SPRITES = ["spider", "cat", "bird"];
 var PAPER_MOVE_STYLES = ["flutter", "glide"];
@@ -9,6 +10,7 @@ var BURN_CLOSING_STYLES = ["curl", "consume"];
 var BURN_DEBRIS_DIRECTIONS = ["natural", "fall", "rise", "wind"];
 var CONSTRUCTION_VARIANTS = ["crew_carry", "crane", "piece_by_piece", "native"];
 
+var STABLE_WORKSPACE_STYLES = ["rotation", "cube"];
 var WORKSPACE_STYLES = ["rotation", "planet_hop", "cube", "lava"];
 var PLANET_LAYOUTS = ["focused", "monitor", "all", "solar_system"];
 var PLANET_WINDOW_MODES = ["surface", "floating", "fade"];
@@ -35,7 +37,19 @@ function enumValue(value, allowed, fallback) {
 }
 
 function quoteLua(str) {
-    return "\"" + String(str).replace(/\\/g, "\\\\").replace(/"/g, "\\\"") + "\"";
+    const escaped = String(str).replace(/[\x00-\x1f\x7f\\"]/g, ch => {
+        switch (ch) {
+            case "\\": return "\\\\";
+            case "\"": return "\\\"";
+            case "\n": return "\\n";
+            case "\r": return "\\r";
+            case "\t": return "\\t";
+            case "\b": return "\\b";
+            case "\f": return "\\f";
+            default: return "\\" + String(ch.charCodeAt(0)).padStart(3, "0");
+        }
+    });
+    return "\"" + escaped + "\"";
 }
 
 function sanitizeSprite(value) {
@@ -53,7 +67,8 @@ function buildConfigTable(hyprimate) {
     const h = hyprimate || {};
 
     const enabled = booleanValue(h.enable, false);
-    const windowStyle = enumValue(h.windowStyle, WINDOW_STYLES, "swarm");
+    const showExperimental = booleanValue(h.showExperimental, false);
+    const windowStyle = enumValue(h.windowStyle, showExperimental ? WINDOW_STYLES : STABLE_WINDOW_STYLES, "swarm");
     const openEnabled = booleanValue(h.openEnabled, true);
     const closeEnabled = booleanValue(h.closeEnabled, true);
     const movementEnabled = booleanValue(h.movementEnabled, false);
@@ -128,7 +143,7 @@ function buildConfigTable(hyprimate) {
 
     // Workspace transitions
     const workspaceEnabled = booleanValue(h.workspaceEnabled, false);
-    const workspaceStyle = enumValue(h.workspaceStyle, WORKSPACE_STYLES, "planet_hop");
+    const workspaceStyle = enumValue(h.workspaceStyle, showExperimental ? WORKSPACE_STYLES : STABLE_WORKSPACE_STYLES, "rotation");
 
     const planetLayout = enumValue(h.planetLayout, PLANET_LAYOUTS, "focused");
     let planetWindowMode = enumValue(h.planetWindowMode, PLANET_WINDOW_MODES, "surface");
@@ -264,9 +279,9 @@ function buildConfigTable(hyprimate) {
 
 function buildScript(hyprimate) {
     const body = buildConfigTable(hyprimate);
-    return "hl.config({ decoration = { wobble = { enabled = false } } })\n"
-        + "local ok, enabled = pcall(hl.get_config, \"plugin:hyprimate:window:enabled\")\n"
+    return "local ok, enabled = pcall(hl.get_config, \"plugin:hyprimate:window:enabled\")\n"
         + "if ok and enabled ~= nil then\n"
+        + "    hl.config({ decoration = { wobble = { enabled = false } } })\n"
         + "    " + body + "\n"
         + "end";
 }

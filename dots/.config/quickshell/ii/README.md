@@ -268,15 +268,15 @@ It aims to provide a state-of-the-art Linux desktop experience by strictly adher
 - **🎥 OBS Integration**: Start/stop recordings directly from the bar with real-time status.
 - **✅ TickTick Sync**: Full cloud integration for task management synced across devices.
 - **✨ Micro-animations**: Refined transitions across the entire system.
-- **🌀 Hyprimate Physics & 3D Workspace Transitions**: Optional GPU/WASM window physics (`Liquid`, `Cloth`, `Paper`, `Swarm`, `Bubble`, `Smoke`, `Construction`, `Burn`) and 3D workspace transitions (`Rotation`, `Cube`, `Planet Hop`, `Lava`), managed completely from **Settings → Windows → Hyprimate Physics** (disabled by default).
+- **🌀 Hyprimate Physics & 3D Workspace Transitions**: Optional GPU/WASM window physics (`Liquid`, `Cloth`, `Paper`, `Swarm`, `Bubble`, `Smoke`, `Construction`, plus experimental `Burn`) and 3D workspace transitions (`Rotation`, `Cube`, plus experimental `Planet Hop`, `Lava`), managed completely from **Settings → Windows → Hyprimate Physics** (disabled by default).
   <details>
     <summary><b>🌀 Hyprimate Setup, ABI Safety & Architecture</b></summary>
 
-    - **One-click lifecycle**: [build-hyprimate-plugin.sh](scripts/hyprimate/build-hyprimate-plugin.sh) checks distro build dependencies (`Install dependencies` button), builds against the running Hyprland 0.57+ headers, manages `~/.local/share/ii/hyprimate/enabled`, guards startup `--autoload` against ABI mismatches, and prevents `hyprpm` dual-loading conflicts.
+    - **One-click lifecycle**: [build-hyprimate-plugin.sh](scripts/hyprimate/build-hyprimate-plugin.sh) checks distro build dependencies (`Install dependencies` button), builds a pinned upstream Hyprimate commit (`UPSTREAM_REV`) with patches against running Hyprland 0.57+ headers, manages `~/.local/share/ii/hyprimate/enabled`, guards startup `--autoload` against ABI mismatches, and prevents `hyprpm` dual-loading conflicts.
     - **Safe compositor integration**:
-      - `modules/common/HyprlandHyprimate.js` & `modules/common/Appearance.qml` write `~/.local/share/hyprimate/config.lua` and sync changes live via `hyprctl eval` only when Hyprimate is enabled.
-      - `services/HyprlandSettings.qml` automatically switches `windowsIn` from `slide` to `popin` (`>= 20%`) when Hyprimate opening animations are active so newly mapped windows animate smoothly inside the output.
-      - `dots/.config/hypr/hyprland/execs.lua` and `general.lua` guard startup autoload and `config.lua` behind `$XDG_DATA_HOME/ii/hyprimate/enabled`.
+      - `modules/common/HyprlandHyprimate.js` & `modules/common/Appearance.qml` write `~/.local/share/hyprimate/config.lua` and sync changes live via `hyprctl eval` only when Hyprimate is enabled; built-in `wobble` is only disabled when Hyprimate is actually loaded.
+      - `services/HyprlandSettings.qml` switches `windowsIn` from `slide` to `popin` (`>= 20%`) when Hyprimate opening animations are active (while respecting `Window Animations = Off`).
+      - `dots/.config/hypr/hyprland/execs.lua` owns single startup `--autoload` (applying `config.lua` directly without an extra reload) and `general.lua` re-applies `config.lua` on subsequent reloads behind `$XDG_DATA_HOME/ii/hyprimate/enabled`.
     - **Full Guide**: See [Hyprimate Integration README](integrations/hyprimate/README.md).
   </details>
 

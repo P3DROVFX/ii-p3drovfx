@@ -3567,6 +3567,7 @@ Singleton {
                 }
                 property JsonObject hyprimate: JsonObject {
                     property bool enable: false
+                    property bool showExperimental: false
                     property string windowStyle: "swarm"
                     property bool openEnabled: true
                     property bool closeEnabled: true
@@ -3642,7 +3643,7 @@ Singleton {
 
                     // Workspace transitions
                     property bool workspaceEnabled: false
-                    property string workspaceStyle: "planet_hop"
+                    property string workspaceStyle: "rotation"
 
                     // Planet Hop
                     property string planetLayout: "focused"

@@ -5,7 +5,7 @@
 #   build-hyprimate-plugin.sh                       build and install to ~/.local
 #   build-hyprimate-plugin.sh --build-and-activate  build, install, safely unload old copy, load & reload
 #   build-hyprimate-plugin.sh --rebuild             alias for --build-and-activate
-#   build-hyprimate-plugin.sh --update              pull latest upstream commits, rebuild & reload
+#   build-hyprimate-plugin.sh --update              sync to pinned upstream commit, rebuild & reload
 #   build-hyprimate-plugin.sh --load                enable & load the built plugin (disables built-in wobble)
 #   build-hyprimate-plugin.sh --unload              disable & unload Hyprimate (restores native animations)
 #   build-hyprimate-plugin.sh --autoload            safe startup loader (no-op unless enabled & ABI matches)
@@ -22,6 +22,7 @@ SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd -P)"
 II_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 PATCH_DIR="$II_ROOT/integrations/hyprimate/patches"
 UPSTREAM_REPO="https://github.com/JustinBacher/hyprimate.git"
+UPSTREAM_REV="6830311243bb9f50ae8bd23c26694ca61424845a"
 
 DEFAULT_CACHE_SRC="${XDG_CACHE_HOME:-$HOME/.cache}/quickshell-ii/hyprimate-build/src"
 if [[ -n "${HYPRIMATE_SRC_DIR:-}" ]]; then
@@ -468,6 +469,42 @@ sys.exit(1)
 '
 }
 
+acquire_lock() {
+    command -v flock >/dev/null 2>&1 || return 0
+    mkdir -p "$II_STATE_DIR"
+    exec 9>"$II_STATE_DIR/.lock"
+    flock -x 9
+}
+
+get_wobble_enabled() {
+    hyprctl getoption decoration:wobble:enabled -j 2>/dev/null | python3 -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+    val = d.get("bool")
+    if val is None:
+        val = d.get("int")
+    if val is not None:
+        print("true" if bool(val) else "false")
+except Exception:
+    pass
+' 2>/dev/null || true
+}
+
+set_wobble_enabled() {
+    local enabled="$1"
+    hyprctl eval "hl.config({ decoration = { wobble = { enabled = $enabled } } })" >/dev/null 2>&1 || true
+}
+
+apply_lua_config() {
+    [[ -f "$LUA_CONFIG_FILE" ]] || return 0
+    local expr
+    expr="$(python3 -c 'import json, sys; print(f"local ok, err = pcall(dofile, {json.dumps(sys.argv[1])}); if not ok then error(err) end")' "$LUA_CONFIG_FILE" 2>/dev/null || true)"
+    if [[ -n "$expr" ]]; then
+        hyprctl eval "$expr" >/dev/null 2>&1 || true
+    fi
+}
+
 cmd_load() {
     local mode="${1:-load}"
     resolve_hyprland_env
@@ -476,6 +513,8 @@ cmd_load() {
     if [[ "$mode" == "autoload" ]]; then
         [[ -f "$ENABLED_MARKER" ]] || return 0
     fi
+
+    acquire_lock
 
     if is_loaded; then
         if [[ "$mode" != "autoload" ]]; then
@@ -509,24 +548,47 @@ cmd_load() {
     fi
 
     # Hyprimate refuses to initialize if Hyprland's built-in wobble is enabled.
-    hyprctl eval 'hl.config({ decoration = { wobble = { enabled = false } } })' >/dev/null 2>&1 || true
+    # Remember the prior value so we can restore it if loading fails.
+    local prev_wobble
+    prev_wobble="$(get_wobble_enabled)"
+    set_wobble_enabled false
+
+    local load_rc=0
     if [[ "$mode" == "autoload" ]]; then
-        hyprctl plugin load "$SO_PATH" >/dev/null 2>&1 || return 0
+        hyprctl plugin load "$SO_PATH" >/dev/null 2>&1 || load_rc=$?
     else
-        hyprctl plugin load "$SO_PATH"
+        hyprctl plugin load "$SO_PATH" || load_rc=$?
     fi
-    sleep 0.25
-    hyprctl reload >/dev/null 2>&1 || true
+
+    if (( load_rc != 0 )) || ! is_loaded; then
+        if [[ "$prev_wobble" == "true" ]]; then
+            set_wobble_enabled true
+        fi
+        if [[ "$mode" == "autoload" ]]; then
+            return 0
+        fi
+        return "${load_rc:-1}"
+    fi
+
+    # Apply saved plugin settings directly instead of forcing a full `hyprctl reload`.
+    apply_lua_config
 }
 
 cmd_unload() {
     resolve_hyprland_env
+    acquire_lock
+    local was_loaded=0
+    if is_loaded; then
+        was_loaded=1
+    fi
     rm -f "$ENABLED_MARKER"
     unload_any_loaded_hyprimate
     if is_loaded; then
         hyprctl plugin unload "$SO_PATH" >/dev/null 2>&1 || true
     fi
-    hyprctl reload >/dev/null 2>&1 || true
+    if (( was_loaded )) && command -v hyprctl >/dev/null 2>&1; then
+        hyprctl reload >/dev/null 2>&1 || true
+    fi
 }
 
 cmd_build() {
@@ -543,16 +605,33 @@ cmd_build() {
         return 1
     fi
 
-    echo "[1/4] Preparing Hyprimate source..."
+    echo "[1/4] Preparing Hyprimate source (pinned: ${UPSTREAM_REV:0:12})..."
     if [[ ! -d "$SRC_DIR/.git" ]]; then
-        mkdir -p "$(dirname "$SRC_DIR")"
-        git clone --depth 1 "$UPSTREAM_REPO" "$SRC_DIR"
+        mkdir -p "$SRC_DIR"
+        git init "$SRC_DIR" >/dev/null
+        git -C "$SRC_DIR" remote add origin "$UPSTREAM_REPO"
     else
+        if git -C "$SRC_DIR" remote get-url origin >/dev/null 2>&1; then
+            git -C "$SRC_DIR" remote set-url origin "$UPSTREAM_REPO"
+        else
+            git -C "$SRC_DIR" remote add origin "$UPSTREAM_REPO"
+        fi
         # Keep cached build/ and downloaded SDKs intact while resetting tracked files for clean patching.
         git -C "$SRC_DIR" checkout -- .
-        if [[ "$do_update" == "true" ]]; then
-            git -C "$SRC_DIR" pull --ff-only
-        fi
+    fi
+
+    local current_rev
+    current_rev="$(git -C "$SRC_DIR" rev-parse HEAD 2>/dev/null || true)"
+    if [[ "$current_rev" != "$UPSTREAM_REV" || "$do_update" == "true" ]]; then
+        git -C "$SRC_DIR" fetch --depth 1 origin "$UPSTREAM_REV"
+        git -C "$SRC_DIR" checkout --detach FETCH_HEAD
+    fi
+
+    local actual_rev
+    actual_rev="$(git -C "$SRC_DIR" rev-parse HEAD)"
+    if [[ "$actual_rev" != "$UPSTREAM_REV" ]]; then
+        echo "Upstream checkout mismatch: expected $UPSTREAM_REV, got $actual_rev" >&2
+        return 1
     fi
 
     if [[ -d "$PATCH_DIR" ]]; then

@@ -18943,5 +18943,11 @@
     "Glow": "Glow",
     "Brightness of molten seams.": "Brightness of molten seams.",
     "Reset Hyprimate options to defaults": "Reset Hyprimate options to defaults",
-    "Restores snappy Swarm open/close animations with movement and workspace transitions off.": "Restores snappy Swarm open/close animations with movement and workspace transitions off."
+    "Restores snappy Swarm open/close animations with movement and workspace transitions off.": "Restores snappy Swarm open/close animations with movement and workspace transitions off.",
+    "Show experimental styles": "Show experimental styles",
+    "Reveal work-in-progress window and workspace effects (Burn, Planet Hop, Lava).": "Reveal work-in-progress window and workspace effects (Burn, Planet Hop, Lava).",
+    "Window animations are Off, so Hyprimate opening physics stay inactive until Scale is turned on.": "Window animations are Off, so Hyprimate opening physics stay inactive until Scale is turned on.",
+    "Hyprimate opening animations are active, so new windows temporarily open with Popin instead of Slide.": "Hyprimate opening animations are active, so new windows temporarily open with Popin instead of Slide.",
+    "Window animations are Off in Settings -> Windows -> Window Animations, so Hyprimate opening physics stay inactive until Scale is turned on.": "Window animations are Off in Settings -> Windows -> Window Animations, so Hyprimate opening physics stay inactive until Scale is turned on.",
+    "Hyprimate opening animations override Window Animations -> Slide with Popin while active.": "Hyprimate opening animations override Window Animations -> Slide with Popin while active."
 }

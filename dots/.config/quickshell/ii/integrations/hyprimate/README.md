@@ -6,10 +6,19 @@
 
 - **Disabled by default:** Both window physics (`appearance.hyprimate.enable`) and workspace transitions (`appearance.hyprimate.workspaceEnabled`) start `false`, matching upstream animations and adding zero overhead when unused.
 - **No unintended compositor churn:** Until you opt in, `Appearance.qml` does not write `~/.local/share/hyprimate/config.lua` or evaluate plugin Lua, and `execs.lua` / `general.lua` skip autoloading unless `~/.local/share/ii/hyprimate/enabled` exists.
-- **ABI mismatch protection:** Every build records the active `abiHash` in `~/.local/share/ii/hyprimate/meta.json`. After a Hyprland upgrade, `--autoload` detects the ABI change, warns via notification, and falls back to native Hyprland animations instead of loading an incompatible `.so`.
+- **Single locked startup load without extra reloads:** Only `execs.lua` invokes `--autoload` on login, serialized with `flock`, and applies `config.lua` directly via `hyprctl eval` once loaded instead of triggering a full `hyprctl reload`. On subsequent reloads, `general.lua` re-applies `config.lua` (which is why `Appearance.onReloaded` avoids re-triggering autoload).
+- **ABI mismatch protection:** Every build records the active `abiHash` in `~/.local/share/ii/hyprimate/meta.json`. After a Hyprland upgrade, `--autoload` detects the ABI change, warns via notification, and falls back to native Hyprland animations without loading an incompatible `.so`.
 - **Automatic Hyprland compatibility:**
-  - `decoration.wobble.enabled` is forced `false` whenever Hyprimate is loaded or enabled (Hyprimate refuses to initialize with built-in wobble on).
-  - When Hyprimate Opening animations are active alongside native `slide` launch animations (`HyprlandSettings.qml`), `windowsIn` automatically uses `popin` (`>= 20%`) inside the output so Hyprimate receives valid on-screen open geometry.
+  - `decoration.wobble.enabled` is disabled only when Hyprimate is actually loaded (never just because the enabled marker exists), and `--load`/`--autoload` restores the prior setting if loading fails.
+  - When Hyprimate Opening animations are active alongside Window Animations = `Slide` (`HyprlandSettings.qml`), `windowsIn` temporarily uses `popin` (`>= 20%`) inside the output so Hyprimate receives valid on-screen open geometry (explicit **Off** in Window Animations is respected).
+  - Work-in-progress effects (**Burn**, **Planet Hop**, **Lava**) are hidden behind **Show experimental styles** (`appearance.hyprimate.showExperimental`, default `false`).
+
+## Upstream Pin & Vendored Patches
+
+`scripts/hyprimate/build-hyprimate-plugin.sh` pins upstream `JustinBacher/hyprimate` to verified commit `6830311243bb9f50ae8bd23c26694ca61424845a` and checks out that exact revision before applying `integrations/hyprimate/patches/*.patch`:
+
+- `0001-fix-cloth-open-pacing-and-terminal-close.patch`: preserves pre-unmap snapshots for clients like `foot`, keeps close animations for maximized windows (`kitty`), and batches/paces v3 worker Open preparation. Submitted upstream in [JustinBacher/hyprimate#14](https://github.com/JustinBacher/hyprimate/pull/14).
+- `0002-natural-asymmetric-burn.patch`: directional side-to-side asymmetric and randomized spread for **Burn**. Submitted upstream in [JustinBacher/hyprimate#15](https://github.com/JustinBacher/hyprimate/pull/15).
 
 ## Requirements
 
@@ -45,8 +54,8 @@ If upstream `hyprpm` also has `hyprimate` enabled, Settings highlights the confl
 | --- | --- |
 | `scripts/hyprimate/build-hyprimate-plugin.sh` | Build and install to `~/.local` without loading |
 | `scripts/hyprimate/build-hyprimate-plugin.sh --build-and-activate` | Build, install, safely unload previous `.so`, mark enabled, and load (`--rebuild` alias) |
-| `scripts/hyprimate/build-hyprimate-plugin.sh --update` | Fast-forward upstream source, rebuild, and reload |
-| `scripts/hyprimate/build-hyprimate-plugin.sh --load` | Enable autoload marker, disable wobble, and load `.so` |
+| `scripts/hyprimate/build-hyprimate-plugin.sh --update` | Sync to pinned upstream commit, rebuild, and reload |
+| `scripts/hyprimate/build-hyprimate-plugin.sh --load` | Enable autoload marker, disable wobble while loading, load `.so`, and apply `config.lua` |
 | `scripts/hyprimate/build-hyprimate-plugin.sh --unload` | Remove autoload marker and unload plugin |
 | `scripts/hyprimate/build-hyprimate-plugin.sh --autoload` | Startup loader (no-op unless enabled marker exists and ABI matches) |
 | `scripts/hyprimate/build-hyprimate-plugin.sh --install-deps` | Run the distro install command for missing prerequisites |
@@ -56,7 +65,7 @@ If upstream `hyprpm` also has `hyprimate` enabled, Settings highlights the confl
 
 ## Styles & Tuning Controls
 
-### Window Animations (8 styles)
+### Window Animations (7 stable, 1 experimental)
 
 - **Liquid:** Viscous water stretching (`Strength`, `Viscosity`, `Elasticity`, `Momentum`)
 - **Cloth:** Hanging fabric drape and wind ripple (`Open time`, `Close time`, `Strength`, `Flutter`, `Shading`, `Shine`, `Gravity`)
@@ -66,16 +75,22 @@ If upstream `hyprpm` also has `hyprimate` enabled, Settings highlights the confl
 - **Bubble:** Elastic soap film and foam burst (`Moving shape`, `Foam count`, `Wobble`, `Microbubbles`, `Film trail`, `Transparency`)
 - **Smoke:** Dissolving wisps and turbulence (`Strength`, `Turbulence`, `Trail`, `Density`)
 - **Construction:** Tiny crew (`Crew carry`, `Crane`, `Piece by piece`, `Worker size`)
-- **Burn** *(WIP)*: Asymmetric fire spread, curled char, embers, and wind (`Open time`, `Close time`, `Asymmetry`, `Closing style`, `Debris direction`, `Embers`, `Fragments`, `Wind`, `Gravity`)
+- **Burn** *(Experimental / WIP)*: Asymmetric fire spread, curled char, embers, and wind (`Open time`, `Close time`, `Asymmetry`, `Closing style`, `Debris direction`, `Embers`, `Fragments`, `Wind`, `Gravity`)
 
-### Workspace Transitions (4 styles)
+### Workspace Transitions (2 stable, 2 experimental)
 
 - **Rotation:** Rotating wheel workspace switcher (`Gap fill`, `Keep bars & overlays static`, `Duration`, `Gap blur`)
 - **Cube:** 3D outside cube or inside room turn (`Cube mode`, `Duration`, `Zoom`, `Tilt`)
-- **Planet Hop** *(WIP)*: Flying camera across desktop planets (`Planet layout`, `Window mode`, `Shell overlays`, scene toggles, `Duration`, `Planet size`, `Spacing`)
-- **Lava** *(WIP)*: Molten crust desktop transitions (`Lava style`, `Window behavior`, `Viscosity`, `Cooling`, `Crust`, `Glow`)
+- **Planet Hop** *(Experimental / WIP)*: Flying camera across desktop planets (`Planet layout`, `Window mode`, `Shell overlays`, scene toggles, `Duration`, `Planet size`, `Spacing`)
+- **Lava** *(Experimental / WIP)*: Molten crust desktop transitions (`Lava style`, `Window behavior`, `Viscosity`, `Cooling`, `Crust`, `Glow`)
 
 *Tip:* Keep **Animate windows during workspace switch** off when using 3D workspace transitions so window effects do not overlap.
+
+## Testing
+
+```bash
+node --test dots/.config/quickshell/ii/tests/hyprland_hyprimate.test.cjs dots/.config/quickshell/ii/tests/hyprland_blur.test.cjs
+```
 
 ## Removing Hyprimate
 

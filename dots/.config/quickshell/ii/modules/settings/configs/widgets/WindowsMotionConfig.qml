@@ -11,7 +11,7 @@ WindowsSubPage {
 
     readonly property var anim: Config.options.appearance.appLaunchAnimation
     property bool animationEdited: false
-    readonly property var hyprlandEntries: HyprlandSettings.appLaunchEntries(windowsRoot.anim)
+    readonly property var hyprlandEntries: HyprlandSettings.appLaunchEntries(windowsRoot.anim, HyprlandSettings.hyprimateOpenActive)
     readonly property bool animationUnsaved: Config.ready && HyprlandGui.ready
         && !HyprlandGui.animationsSaved(windowsRoot.hyprlandEntries)
 
@@ -46,6 +46,16 @@ WindowsSubPage {
             { value: "slide", title: Translation.tr("Slide"), icon: "swipe_right", shape: MaterialShape.Shape.Cookie7Sided,
               summary: Translation.tr("Glide in from a screen edge") }
         ]
+    }
+
+    NoticeBox {
+        Layout.fillWidth: true
+        visible: HyprlandSettings.hyprimateOpenActive
+            && (!(windowsRoot.anim.enable ?? true) || (windowsRoot.anim.style ?? "scale") === "slide")
+        materialIcon: "info"
+        text: !(windowsRoot.anim.enable ?? true)
+            ? Translation.tr("Window animations are Off, so Hyprimate opening physics stay inactive until Scale is turned on.")
+            : Translation.tr("Hyprimate opening animations are active, so new windows temporarily open with Popin instead of Slide.")
     }
 
     AppChoiceRow {

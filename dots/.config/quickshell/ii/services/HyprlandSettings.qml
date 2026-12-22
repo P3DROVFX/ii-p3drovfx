@@ -125,14 +125,15 @@ Singleton {
         const outPercent = Math.min(90, Math.round(percent + (100 - percent) * 0.5));
         const closeStyle = style === "slide" ? ("slide " + direction).trim() : ("popin " + outPercent + "%");
 
-        // Hyprimate needs windowsIn active with popin geometry inside the output;
+        // Hyprimate needs windowsIn with popin geometry inside the output when Open is active;
         // native `slide` starts newly mapped windows off-screen, blocking Hyprimate Open.
-        if (forcePopin) {
+        // Respect explicit Off (`!isEnabled`): users turning Window Animations off keep windowsIn off.
+        if (isEnabled && forcePopin) {
             entries.push(root.animationEntry("windowsIn", true, speed, "iiAppOpen", "popin " + Math.max(20, percent) + "%"));
-            entries.push(root.animationEntry("fadeIn", isEnabled, fadeInSpeed, "iiAppFade", ""));
-            entries.push(root.animationEntry("windowsOut", isEnabled, speed * 0.65, "iiAppClose", closeStyle));
-            entries.push(root.animationEntry("fadeOut", isEnabled, speed * 0.65, "iiAppClose", ""));
-            entries.push(root.animationEntry("windowsMove", true, isEnabled ? speed : 3, isEnabled ? "iiAppOpen" : "emphasizedDecel", "slide"));
+            entries.push(root.animationEntry("fadeIn", true, fadeInSpeed, "iiAppFade", ""));
+            entries.push(root.animationEntry("windowsOut", true, speed * 0.65, "iiAppClose", closeStyle));
+            entries.push(root.animationEntry("fadeOut", true, speed * 0.65, "iiAppClose", ""));
+            entries.push(root.animationEntry("windowsMove", true, speed, "iiAppOpen", "slide"));
         } else if (isEnabled) {
             entries.push(root.animationEntry("windowsIn", true, openSpeed, openCurve, openStyle));
             entries.push(root.animationEntry("fadeIn", true, fadeInSpeed, "iiAppFade", ""));

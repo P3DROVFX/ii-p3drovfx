@@ -89,7 +89,7 @@ test('default configuration is opt-in disabled with snappy swarm defaults', () =
     assert.equal(out.swarm_sprite, 'spider');
     assert.equal(out.swarm_count, 250);
     assert.equal(out.ws_enabled, false);
-    assert.equal(out.ws_style, 'planet_hop');
+    assert.equal(out.ws_style, 'rotation');
     assert.equal(out.planet_layout, 'focused');
     assert.equal(out.planet_window, 'surface');
 });
@@ -105,17 +105,42 @@ test('explicit opt-in enables open/close only and keeps movement/workspace off',
     assert.equal(out.ws_move, false);
 });
 
-test('guarded script does not fail when hyprimate plugin is not loaded yet', () => {
+test('guarded script does not fail or disable wobble when hyprimate plugin is not loaded', () => {
     for (const mode of ['throws', 'nil']) {
         const out = evaluateLua({ enable: true, windowStyle: 'cloth', workspaceStyle: 'cube' }, mode);
-        assert.equal(out.wobble, false);
+        assert.equal(out.wobble, 'nil');
         assert.equal(out.win_style, undefined);
     }
+});
+
+test('experimental WIP styles are gated behind showExperimental', () => {
+    const gated = evaluateLua({ enable: true, windowStyle: 'burn', workspaceStyle: 'planet_hop', showExperimental: false }, true);
+    assert.equal(gated.win_style, 'swarm');
+    assert.equal(gated.ws_style, 'rotation');
+
+    const gatedLava = evaluateLua({ enable: true, workspaceStyle: 'lava' }, true);
+    assert.equal(gatedLava.ws_style, 'rotation');
+
+    const unlocked = evaluateLua({ enable: true, windowStyle: 'burn', workspaceStyle: 'lava', showExperimental: true }, true);
+    assert.equal(unlocked.win_style, 'burn');
+    assert.equal(unlocked.ws_style, 'lava');
+});
+
+test('quoteLua safely escapes newlines, carriage returns, tabs, quotes, and control characters', () => {
+    const sample = 'line1\nline2\r\n\t"quoted"\\slash\x00\x01\x1f\x7f0';
+    const literal = context.quoteLua(sample);
+    assert.ok(!/[\r\n\t\x00-\x1f\x7f]/.test(literal), 'encoded Lua string must not contain raw control chars');
+    const decoded = execFileSync('lua', ['-e', 'io.write(assert(load("return " .. io.read("*a")))())'], {
+        input: literal,
+        encoding: 'utf8',
+    });
+    assert.equal(decoded, sample);
 });
 
 test('invalid inputs are clamped and sanitized against Lua injection', () => {
     const out = evaluateLua({
         enable: true,
+        showExperimental: true,
         windowStyle: 'bad"); os.exit(1)',
         swarmSprite: 'cat"); os.exit(1)',
         swarmOpenDuration: 10,
@@ -142,10 +167,10 @@ test('invalid inputs are clamped and sanitized against Lua injection', () => {
     assert.equal(out.planet_window, 'surface');
 });
 
-test('all window and workspace styles emit valid Lua', () => {
+test('all window and workspace styles emit valid Lua when experimental styles are enabled', () => {
     for (const windowStyle of ['liquid', 'paper', 'cloth', 'swarm', 'bubble', 'smoke', 'burn', 'construction']) {
         for (const workspaceStyle of ['rotation', 'planet_hop', 'cube', 'lava']) {
-            const out = evaluateLua({ enable: true, windowStyle, workspaceStyle }, true);
+            const out = evaluateLua({ enable: true, showExperimental: true, windowStyle, workspaceStyle }, true);
             assert.equal(out.win_style, windowStyle);
             assert.equal(out.ws_style, workspaceStyle);
         }

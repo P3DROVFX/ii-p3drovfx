@@ -84,11 +84,14 @@ Item {
                     const wsOn = windowsRoot.hyprimate?.workspaceEnabled ?? false;
                     if (!winOn && !wsOn)
                         return Translation.tr("Off");
+                    const expOn = windowsRoot.hyprimate?.showExperimental ?? false;
+                    const rawWin = windowsRoot.hyprimate?.windowStyle ?? "swarm";
+                    const rawWs = windowsRoot.hyprimate?.workspaceStyle ?? "rotation";
                     const parts = [];
                     if (winOn)
-                        parts.push(windowsRoot.hyprimateStyleLabel(windowsRoot.hyprimate?.windowStyle ?? "swarm"));
+                        parts.push(windowsRoot.hyprimateStyleLabel(!expOn && rawWin === "burn" ? "swarm" : rawWin));
                     if (wsOn)
-                        parts.push(windowsRoot.hyprimateStyleLabel(windowsRoot.hyprimate?.workspaceStyle ?? "planet_hop"));
+                        parts.push(windowsRoot.hyprimateStyleLabel(!expOn && (rawWs === "planet_hop" || rawWs === "lava") ? "rotation" : rawWs));
                     return parts.join(" · ");
                 }
                 navigation: true
