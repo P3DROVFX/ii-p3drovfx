@@ -8,7 +8,7 @@ import qs.services
 import qs.music
 
 // Section 1 of Home C · Immersive (Início C — mídia):
-// Full-bleed 520 px spotlight carousel hero with art melting into colBackground,
+// Full-bleed 520 px spotlight carousel hero with art fading out into the window,
 // Cookie9Sided trophy eyebrow, giant 2-line display title, action buttons,
 // indicator dots, top-right glass arrows, and bottom-right card with the artist's songs.
 ClippingRectangle {
@@ -24,11 +24,22 @@ ClippingRectangle {
 
     implicitHeight: narrow ? MusicStyle.immersiveHeroNarrow : MusicStyle.immersiveHeroHeight
     radius: MusicStyle.bannerRadius
-    color: MusicStyle.colBackground
+    color: "transparent"
 
     function step(delta: int): void {
         if (count <= 1) return;
         currentIndex = (currentIndex + delta + count) % count;
+    }
+
+    // The artwork itself fades out, so the window shows through with its own transparency.
+    component Melt: ShaderEffect {
+        property var source
+        property real startClear
+        property real startSolid
+        property real endSolid
+        property real endClear
+        property real vertical
+        fragmentShader: Qt.resolvedUrl("../chrome/shaders/edgeFadeMask.frag.qsb")
     }
 
     // ── Full-bleed right artwork ────────────────────────────────────────────
@@ -39,10 +50,29 @@ ClippingRectangle {
         anchors.right: parent.right
         width: root.narrow ? parent.width : Math.round(parent.width * 0.78)
         clip: true
+        layer.enabled: heroPhoto.status === Image.Ready
+        layer.effect: Melt {
+            vertical: 1
+            startClear: -0.01
+            startSolid: 0
+            endSolid: 0.55
+            endClear: 1
+        }
 
         Image {
             id: heroPhoto
             anchors.fill: parent
+            layer.enabled: status === Image.Ready
+            layer.effect: Melt {
+                // Stops as fractions of the hero, on artwork that starts part-way across it.
+                readonly property real artStart: 1 - artBox.width / root.width
+                readonly property real artSpan: heroPhoto.width / root.width
+                vertical: 0
+                startClear: ((root.narrow ? 0.20 : 0.32) - artStart) / artSpan
+                startSolid: (0.78 - artStart) / artSpan
+                endSolid: 1
+                endClear: 1.01
+            }
             anchors.rightMargin: root.narrow ? 0 : -40
             source: root.slide?.artUrl ? MusicStyle.thumb(root.slide.artUrl, 1200) : ""
             fillMode: Image.PreserveAspectCrop
@@ -55,28 +85,6 @@ ClippingRectangle {
                 enabled: MusicStyle.animate
                 NumberAnimation { duration: MusicStyle.motion.duration }
             }
-        }
-    }
-
-    // Horizontal melt into colBackground (left 0..36% solid -> 52% 70% -> 78% clear)
-    Rectangle {
-        anchors.fill: parent
-        gradient: Gradient {
-            orientation: Gradient.Horizontal
-            GradientStop { position: 0.0; color: MusicStyle.colBackground }
-            GradientStop { position: root.narrow ? 0.20 : 0.36; color: MusicStyle.colBackground }
-            GradientStop { position: root.narrow ? 0.65 : 0.52; color: ColorUtils.transparentize(MusicStyle.colBackground, 0.30) }
-            GradientStop { position: 0.78; color: ColorUtils.transparentize(MusicStyle.colBackground, 1.0) }
-        }
-    }
-
-    // Bottom melt into colBackground (0% solid -> 22% 40% -> 45% clear)
-    Rectangle {
-        anchors.fill: parent
-        gradient: Gradient {
-            GradientStop { position: 0.55; color: ColorUtils.transparentize(MusicStyle.colBackground, 1.0) }
-            GradientStop { position: 0.78; color: ColorUtils.transparentize(MusicStyle.colBackground, 0.60) }
-            GradientStop { position: 1.0; color: MusicStyle.colBackground }
         }
     }
 

@@ -13,7 +13,8 @@ Rectangle {
     readonly property bool withLyrics: lyrics.showSynced && width >= MusicStyle.wideBreakpoint
     readonly property real coverSide: Math.min(height * 0.5, (withLyrics ? width * 0.36 : width * 0.6))
     property bool controlsShown: true
-    color: MusicStyle.colBackground
+    // Covers the page, which stays drawn underneath: always opaque.
+    color: Qt.rgba(MusicStyle.colBackground.r, MusicStyle.colBackground.g, MusicStyle.colBackground.b, 1)
 
     Timer { id: hide; interval: 3000; running: true; onTriggered: if (!controlsHover.hovered) root.controlsShown = false }
     MouseArea {

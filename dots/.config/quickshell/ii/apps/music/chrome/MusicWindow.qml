@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import Quickshell
 import Quickshell.Wayland
+import qs.modules.common
 import qs.modules.common.widgets
 import qs.services
 import qs.music
@@ -17,7 +18,8 @@ ApplicationWindow {
     minimumWidth: MusicStyle.windowMinWidth
     minimumHeight: MusicStyle.windowMinHeight
     title: Translation.tr("Music")
-    color: MusicStyle.colBackground
+    // The only place that paints the page colour: a second layer of it would undo the transparency.
+    color: Appearance.windowColor(MusicStyle.colBackground)
     onClosing: root.closeWanted()
     Binding {
         target: MusicPlayer

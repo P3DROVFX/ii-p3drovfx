@@ -11,7 +11,8 @@ import Quickshell.Io
 
 Rectangle {
     id: root
-    color: MusicStyle.colBackground
+    // MusicWindow paints the background, once.
+    color: "transparent"
     // Cover, marquee and curtain Now Playing: the current cover's palette themes the whole app (every
     // MusicStyle colour) and the player itself. Sampled once, here.
     NowPlayingPalette {
