@@ -114,13 +114,18 @@ function buildScript(size, options, liquidGlass, panelsPath, surfaceAlpha) {
     const edgeLight = numberInRange(liquidGlass.edgeLight, 0.50, 0, 1, false);
     const panelAlpha = numberInRange(surfaceAlpha ? surfaceAlpha.panels : 1, 1, 0, 1, false);
     const widgetAlpha = numberInRange(surfaceAlpha ? surfaceAlpha.widgets : 1, 1, 0, 1, false);
+    // Game Mode and Modes routines turn the compositor blur off for a while and the glass, which
+    // costs as much, goes with it. Hyprland is asked when the script runs: every config reload
+    // re-sends it. With blur "off" in Settings that says nothing, so Game Mode's animations do.
+    const activeOption = values.enabled === false ? "animations.enabled" : "decoration.blur.enabled";
+    const active = enabled ? "not hl.get_config or hl.get_config(\"" + activeOption + "\") ~= false" : "false";
     const classes = resolveWindowClasses(liquidGlass);
     const classesLua = "{" + classes.map(function(cls) {
         return "\"" + cls + "\"";
     }).join(", ") + "}";
 
     return blurScript + presetLoader(panelsPath)
-        + "\nif ii_set_liquid_glass_enabled then ii_set_liquid_glass_enabled(" + String(enabled) + ") end"
+        + "\nif ii_set_liquid_glass_enabled then ii_set_liquid_glass_enabled(" + active + ") end"
         + "\nif ii_set_liquid_glass_controls then ii_set_liquid_glass_controls("
         + [frost, refraction, depth, dispersion, splay, edgeLight].join(", ") + ") end"
         + "\nif ii_set_liquid_glass_surface_alpha then ii_set_liquid_glass_surface_alpha("

@@ -12,7 +12,7 @@ QuickToggleButton {
     onClicked: {
         root.toggled = !root.toggled
         if (root.toggled) {
-            Quickshell.execDetached(["hyprctl", "eval", "hl.config({ animations = { enabled = false }, decoration = { shadow = { enabled = false }, blur = { enabled = false }, rounding = 0 }, general = { gaps_in = 0, gaps_out = 0, border_size = 1, allow_tearing = true } })"])
+            Quickshell.execDetached(["hyprctl", "eval", "hl.config({ animations = { enabled = false }, decoration = { shadow = { enabled = false }, blur = { enabled = false }, rounding = 0 }, general = { gaps_in = 0, gaps_out = 0, border_size = 1, allow_tearing = true } }) if ii_set_liquid_glass_enabled then ii_set_liquid_glass_enabled(false) end"])
         } else {
             Quickshell.execDetached(["hyprctl", "reload"])
         }

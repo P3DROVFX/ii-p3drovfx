@@ -383,8 +383,14 @@ Singleton {
     readonly property bool compositorBlurOff: root.compositorBlurMode === "off"
     onCompositorBlurOffChanged: {
         if (Config.ready && !root.compositorBlurOff && !root._isSettingsApp)
-            Quickshell.execDetached(["sh", "-c", "hyprctl getoption animations:enabled -j | grep -qE '\"(int|bool)\": *(0|false)' "
-                + "|| hyprctl eval 'hl.config({ decoration = { blur = { enabled = true } } })'"]);
+            compositorBlurRestoreProcess.running = true;
+    }
+    Process {
+        id: compositorBlurRestoreProcess
+        command: ["sh", "-c", "hyprctl getoption animations:enabled -j | grep -qE '\"(int|bool)\": *(0|false)' "
+            + "|| hyprctl eval 'hl.config({ decoration = { blur = { enabled = true } } })'"]
+        // Liquid Glass follows blur.enabled, and the update for the mode change may have run first.
+        onExited: root.scheduleBlurUpdate()
     }
     onCompositorBlurModeChanged: root.pushHyprlandLayerRules()
     readonly property bool opaqueWindows: Config.options.appearance.blur?.opaqueWindows ?? false
@@ -728,6 +734,8 @@ Singleton {
         target: HyprlandConfig
         function onReloaded() {
             root.applyHyprlandBorder();
+            // Not left to the cooldown: a reload brings the glass back, also over a game.
+            root.scheduleBlurUpdate();
             if (root._isApplyingRules) {
                 root._rulesReapplyPending = true;
                 return;

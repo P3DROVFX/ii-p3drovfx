@@ -134,6 +134,22 @@ test('panel glass masks stay under the opacity the shell paints with', () => {
     assert.ok(run({panels: 0, widgets: 0})[0] > 0);
 });
 
+test('Liquid Glass pauses while Game Mode or a routine holds the blur off', () => {
+    const glass = (options, enable, blur, animations) => execFileSync('lua', ['-e', `
+        hl = {config = function() end, get_config = function(key)
+            return ({['decoration.blur.enabled'] = ${blur}, ['animations.enabled'] = ${animations}})[key]
+        end}
+        function ii_set_liquid_glass_enabled(enabled) io.write(tostring(enabled)) end
+        assert(load(io.read('*a')))()
+    `], {input: context.buildScript(10, options, {enable}), encoding: 'utf8'});
+    assert.equal(glass({}, true, true, true), 'true');
+    assert.equal(glass({}, true, false, true), 'false');
+    assert.equal(glass({}, false, true, true), 'false');
+    // Blur turned off in Settings is not a pause; Game Mode on top of it is.
+    assert.equal(glass({mode: 'off'}, true, false, true), 'true');
+    assert.equal(glass({mode: 'off'}, true, false, false), 'false');
+});
+
 test('panel presets load from the shell only for an ii build whose config did not load them', () => {
     const run = (plugin, preloaded) => execFileSync('lua', ['-e', `
         hl = {config = function() end, plugin = ${plugin}}
