@@ -79,5 +79,10 @@ Item {
         onResultExecuted: feedbackText => host.showActionFeedback(feedbackText)
         onActionModeClosed: host.focusSearchInput()
         onAliasRequested: aliasCapture.active = true
+        // Right click opens the row's actions, like Ctrl+K on the selected one.
+        altAction: () => {
+            results.currentIndex = rowDelegate.index;
+            host.requestToggleActions();
+        }
     }
 }

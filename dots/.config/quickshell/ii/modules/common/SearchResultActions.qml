@@ -173,6 +173,18 @@ Singleton {
                     done();
                 }
             });
+            // Only desktop entries: the shell's own apps are switched off in Settings.
+            if (key.startsWith("app:") && (Config.options.programsApp?.enable ?? true)) {
+                items.push({
+                    name: Translation.tr("Uninstall"),
+                    icon: "delete",
+                    execute: () => {
+                        done();
+                        GlobalStates.overviewOpen = false;
+                        GlobalStates.openProgramsApp(entry.id);
+                    }
+                });
+            }
         }
 
         if (contentType === "filepath" || itemType === Translation.tr("Directory") || itemType === Translation.tr("Folder Alias")) {

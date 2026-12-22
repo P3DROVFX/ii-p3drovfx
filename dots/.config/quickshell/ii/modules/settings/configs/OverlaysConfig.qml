@@ -49,6 +49,7 @@ Item {
     readonly property string notesGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-notes.png`
     readonly property string textEditorGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-texteditor.png`
     readonly property string calculatorGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-calculator.png`
+    readonly property string programsGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-programs.png`
     readonly property string cameraGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-camera.png`
     readonly property string musicGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-music.png`
     readonly property string galleryDefaultScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/gallery/set_default_viewer.sh`
@@ -241,6 +242,7 @@ Item {
             property alias health: healthCard
             property alias vitals: vitalsCard
             property alias calculator: calculatorCard
+            property alias programs: programsCard
             property alias weather: weatherCard
 
             AppCard {
@@ -1112,6 +1114,52 @@ Item {
                     }
                     StyledToolTip {
                         text: Translation.tr("Toggle whether Calculator opens as a centered floating window or tiled.")
+                    }
+                }
+            }
+
+            AppCard {
+                id: programsCard
+                width: shelf.cardWidth
+                height: shelf.cardHeight
+                accent: "secondary"
+                symbol: "apps"
+                customLogoSource: Config.appIconUrl("programs") || `file://${overlaysConfigRoot.programsGeneratedLogoPath}?r=${overlaysConfigRoot.shellAppsBrandingRev}`
+                customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-programs.svg")}`
+                shape: MaterialShape.Shape.Cookie4Sided
+                title: Translation.tr("Programs")
+                summary: Translation.tr("Every program you installed, where it came from, and a clean uninstall.")
+                keys: {
+                    const binds = HyprlandBinds.effective ?? [];
+                    const bind = binds.find(row => row.kind === "bind"
+                        && (String(row.action ?? "").includes("quickshell:programsAppToggle")
+                            || String(row.action ?? "").includes("quickshell:programsAppOpen")));
+                    if (!bind)
+                        return [];
+                    const mods = Array.from(bind.mods ?? []).map(m => m.charAt(0) + m.slice(1).toLowerCase());
+                    return mods.concat([String(bind.key ?? "").toUpperCase()]).filter(Boolean);
+                }
+                checked: Config.options.programsApp?.enable ?? true
+                onToggled: value => {
+                    if (Config.ready && Config.options.programsApp)
+                        Config.options.programsApp.enable = value;
+                }
+                onOpenRequested: GlobalStates.openProgramsApp("")
+
+                ColorsChip {
+                    readonly property bool isFloating: Config.options.programsApp?.openFloating ?? true
+                    symbol: isFloating ? "picture_in_picture_alt" : "grid_view"
+                    label: isFloating ? Translation.tr("Floating") : Translation.tr("Tiling")
+                    chosen: isFloating
+                    colContent: programsCard.colOnPlate
+                    colChosen: programsCard.colStrong
+                    colOnChosen: programsCard.colOnStrong
+                    onClicked: {
+                        if (Config.ready && Config.options.programsApp)
+                            Config.options.programsApp.openFloating = !isFloating;
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Toggle whether Programs opens as a centered floating window or tiled.")
                     }
                 }
             }

@@ -7429,6 +7429,7 @@ Singleton {
                 property string vitals: ""
                 property string weather: ""
                 property string calculator: ""
+                property string programs: ""
             }
 
             property JsonObject fileManagerApp: JsonObject {
@@ -7533,6 +7534,12 @@ Singleton {
                 /// change colour when the wallpaper does.
                 property string boardLight: "#f7f6f2"
                 property string boardDark: "#1f2124"
+            }
+
+            // Standalone ii Programs (apps/programs.qml): installed programs and uninstalling them.
+            property JsonObject programsApp: JsonObject {
+                property bool enable: true
+                property bool openFloating: true
             }
 
             // Standalone ii Calculator (apps/calculator.qml).

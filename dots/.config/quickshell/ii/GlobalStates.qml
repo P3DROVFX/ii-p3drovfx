@@ -484,6 +484,44 @@ Singleton {
         ]);
     }
 
+    /// Standalone ii Programs app (apps/programs.qml). Runs in its own qs -p process so closing it
+    /// returns 100% of its memory to the OS. With a desktop id it opens on that program's
+    /// uninstall sheet, where the removal still has to be confirmed.
+    function openProgramsApp(desktopId = ""): void {
+        if (!(Config.options?.programsApp?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/programs.qml");
+        const id = String(desktopId ?? "");
+        // Pass only encoded data through the compositor's command string.
+        const encoded = encodeURIComponent(id).replace(/[!'()*]/g, c => "%" + c.charCodeAt(0).toString(16));
+        const floating = Config.options?.programsApp?.openFloating ?? true;
+        const plain = "II_PROGRAMS_UNINSTALL=\"$2\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
+        const launchScript = floating
+            ? "hyprctl dispatch \"hl.dsp.exec_cmd(\\\"[float; center] env II_PROGRAMS_UNINSTALL=$2 qs -p $ENTRY\\\")\" 2>/dev/null | grep -qi '^ok' || hyprctl dispatch exec \"[float; center] env II_PROGRAMS_UNINSTALL=$2 qs -p $ENTRY\" 2>/dev/null | grep -qi '^ok' || " + plain
+            : plain;
+        const reuse = id.length > 0 ? "ipc call programs uninstall \"$3\"" : "ipc call programs open";
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; qs -p \"$ENTRY\" " + reuse + " >/dev/null 2>&1 || { " + launchScript + "; }",
+            "--", entry, encoded, id
+        ]);
+    }
+
+    function closeProgramsApp(): void {
+        Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/programs.qml"), "ipc", "call", "programs", "quit"]);
+    }
+
+    function toggleProgramsApp(): void {
+        if (!(Config.options?.programsApp?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/programs.qml");
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; qs -p \"$ENTRY\" ipc call programs quit >/dev/null 2>&1 || qs -c ii ipc call programsApp open >/dev/null 2>&1",
+            "--", entry
+        ]);
+    }
+
     /// Standalone ii Weather app (apps/weather.qml). Runs in its own qs -p process so closing it
     /// returns 100% of its memory to the OS.
     property bool weatherAppOpen: false
@@ -2917,6 +2955,42 @@ Singleton {
         name: "calculatorAppToggle"
         description: "Toggles the standalone ii Calculator app"
         onPressed: root.toggleCalculatorApp()
+    }
+
+    IpcHandler {
+        target: "programsApp"
+
+        function open(): void {
+            root.openProgramsApp("");
+        }
+
+        function uninstall(desktopId: string): void {
+            root.openProgramsApp(desktopId);
+        }
+
+        function close(): void {
+            root.closeProgramsApp();
+        }
+
+        function quit(): void {
+            root.closeProgramsApp();
+        }
+
+        function toggle(): void {
+            root.toggleProgramsApp();
+        }
+    }
+
+    GlobalShortcut {
+        name: "programsAppOpen"
+        description: "Opens the standalone ii Programs app"
+        onPressed: root.openProgramsApp("")
+    }
+
+    GlobalShortcut {
+        name: "programsAppToggle"
+        description: "Toggles the standalone ii Programs app"
+        onPressed: root.toggleProgramsApp()
     }
 
     IpcHandler {

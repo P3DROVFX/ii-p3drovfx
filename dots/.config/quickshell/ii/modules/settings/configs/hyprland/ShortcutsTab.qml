@@ -284,6 +284,42 @@ ContentPage {
         }
 
         HyprToggle {
+            readonly property string programsBindId: HyprlandBinds.bindId(["SUPER", "ALT"], "U")
+            readonly property var programsBindRow: HyprlandBinds.effective.find(row => row.kind === "bind"
+                && (String(row.action ?? "").includes("quickshell:programsAppToggle")
+                    || String(row.action ?? "").includes("quickshell:programsAppOpen"))) ?? null
+            readonly property string activeKeyLabel: {
+                if (!programsBindRow)
+                    return "Super + Alt + U";
+                const mods = Array.from(programsBindRow.mods ?? []).map(m => m.charAt(0) + m.slice(1).toLowerCase());
+                return mods.concat([String(programsBindRow.key ?? "").toUpperCase()]).filter(Boolean).join(" + ");
+            }
+
+            buttonIcon: "apps"
+            text: Translation.tr("Programs app shortcut")
+            alwaysExplain: true
+            badgeText: programsBindRow ? activeKeyLabel : ""
+            textOn: Translation.tr("Bound to %1 in custom/keybinds.lua. Click Apply in the corner to save.").arg(activeKeyLabel)
+            textOff: Translation.tr("Not bound. Enable to bind Super + Alt + U to toggle the standalone Programs app.")
+            switchOn: programsBindRow !== null
+            onRequested: wanted => {
+                if (wanted) {
+                    HyprlandBinds.saveBind(
+                        programsBindId,
+                        "SUPER + ALT + U",
+                        HyprlandBinds.buildAction("global", "quickshell:programsAppToggle"),
+                        { description: "Shell: Toggle Programs" }
+                    );
+                } else {
+                    const existing = programsBindRow;
+                    if (!existing)
+                        return;
+                    HyprlandBinds.removeBind(existing.id);
+                }
+            }
+        }
+
+        HyprToggle {
             readonly property string weatherBindId: HyprlandBinds.bindId(["SUPER", "ALT"], "W")
             readonly property var weatherBindRow: HyprlandBinds.effective.find(row => row.kind === "bind"
                 && (String(row.action ?? "").includes("quickshell:weatherAppToggle")

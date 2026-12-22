@@ -39,6 +39,11 @@ SearchItem {
     query: StringUtils.cleanOnePrefix(host.searchingText, [Config.options.search.prefix.action, Config.options.search.prefix.app, Config.options.search.prefix.clipboard, Config.options.search.prefix.math, Config.options.search.prefix.shellCommand, Config.options.search.prefix.webSearch])
     onResultExecuted: feedbackText => host.showActionFeedback(feedbackText)
     onKeybindCaptureFinished: host.focusSearchInput()
+    // Right click opens the row's actions, like Ctrl+K on the selected one.
+    altAction: () => {
+        results.currentIndex = rowDelegate.index;
+        host.requestToggleActions();
+    }
 
     Connections {
         target: host

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generates adaptive Material 3 Expressive icons for dedicated shell apps
-(Calculator, Calendar, Email, Notes, Text Editor).
+(Calculator, Calendar, Email, Notes, Programs, Text Editor).
 
 Mirrors `scripts/gallery/render_icon.py` and uses the shell's own Material You
 icon recolor engine (`scripts/colors/recolor_icons.py`) to render each app into:
@@ -42,7 +42,7 @@ ASSETS_ICONS_DIR = REPO_ROOT / "assets" / "icons"
 GENERATED_DIR = Path.home() / ".local" / "state" / "quickshell" / "user" / "generated" / "apps"
 OUT_META_JSON = GENERATED_DIR / "shell-apps-branding.json"
 
-APPS = ("calculator", "calendar", "camera", "music", "email", "notes", "texteditor")
+APPS = ("calculator", "calendar", "camera", "music", "email", "notes", "programs", "texteditor")
 
 DEFAULT_PURPLE_COLORS = {
     "primary": "#ccbdff",
@@ -156,6 +156,22 @@ def _build_calculator_svg(s: dict[str, str]) -> str:
     <path stroke="{s["dark"]}" d="M81 125h26 M94 112v26 M149 125h26 M84 181l20 20 M84 201l20-20"/>
     <path stroke="{s["t_mid"]}" d="M149 183h26 M149 199h26"/>
   </g>
+</svg>
+'''
+
+
+def _build_programs_svg(s: dict[str, str]) -> str:
+    """A list of programs, one of them on its way out."""
+    rows = "".join(
+        f'  <rect x="62" y="{y}" width="40" height="40" rx="{rx}" fill="{s["main"]}"/>\n'
+        f'  <rect x="116" y="{y + 12}" width="{w}" height="16" rx="8" fill="{s["paper1"]}"/>\n'
+        for y, rx, w in ((52, 20, 78), (108, 13, 78), (164, 20, 34)))
+    return f'''<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <rect x="32" y="22" width="192" height="212" rx="52" fill="{s["dark"]}"/>
+{rows}  <circle cx="190" cy="190" r="50" fill="{s["dark"]}"/>
+  <circle cx="190" cy="190" r="42" fill="{s["t_pale"]}"/>
+  <path fill="none" stroke="{s["t_mid"]}" stroke-width="15" stroke-linecap="round" d="M170 190h40"/>
 </svg>
 '''
 
@@ -326,6 +342,7 @@ BUILDERS = {
     "music": _build_music_svg,
     "email": _build_email_svg,
     "notes": _build_notes_svg,
+    "programs": _build_programs_svg,
     "texteditor": _build_texteditor_svg,
 }
 

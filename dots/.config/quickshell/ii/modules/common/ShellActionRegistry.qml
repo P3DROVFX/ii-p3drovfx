@@ -37,6 +37,7 @@ Singleton {
             camera: ["camera", "câmera", "webcam", "photo", "foto", "capture", "capturar", "video", "vídeo", "record", "gravar", "selfie"],
             filemanager: ["file manager", "files", "arquivos", "gerenciador de arquivos", "explorer", "explorador", "folders", "pastas", "directories", "diretorios"],
             calculator: ["calculator", "calculadora", "calc", "math", "convert", "units", "conversor"],
+            programs: ["programs", "programas", "installed apps", "apps instalados", "uninstall", "desinstalar", "remove app", "remover", "packages", "pacotes"],
             weather: ["weather", "clima", "tempo", "previsao", "previsão", "forecast", "chuva", "rain", "air quality", "qualidade do ar"]
         };
         return base.concat(extras[action.id] ?? []);
@@ -164,11 +165,24 @@ Singleton {
             searchable: true,
             enabled: () => Config.options.calculatorApp?.enable ?? true
         },
+        {
+            id: "programs",
+            name: "Programs",
+            icon: "apps",
+            customLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-programs.png`,
+            customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-programs.svg")}`,
+            customMonoLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-programs-mono.png`,
+            customMonoLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-programs-symbolic.svg")}`,
+            customIiPackLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-programs-iipack.png`,
+            category: "shell",
+            searchable: true,
+            enabled: () => Config.options.programsApp?.enable ?? true
+        },
         { id: "weather", name: "Weather", icon: "partly_cloudy_day", category: "shell", searchable: true, enabled: () => Config.options.weatherApp?.enable ?? true }
     ]
 
     /// The shell's own windowed apps. Search lists them as apps rather than as actions.
-    readonly property var appIds: ["notes", "clock", "easyEffects", "usage", "modes", "email", "calendar", "gallery", "camera", "music", "filemanager", "texteditor", "vitals", "weather", "calculator"]
+    readonly property var appIds: ["notes", "clock", "easyEffects", "usage", "modes", "email", "calendar", "gallery", "camera", "music", "filemanager", "texteditor", "vitals", "weather", "calculator", "programs"]
 
     function themedLogos(actionId) {
         const url = Config.appIconUrl(actionId);
@@ -242,6 +256,10 @@ Singleton {
         }
         if (actionId === "calculator") {
             GlobalStates.openCalculatorApp("");
+            return;
+        }
+        if (actionId === "programs") {
+            GlobalStates.openProgramsApp("");
             return;
         }
 
