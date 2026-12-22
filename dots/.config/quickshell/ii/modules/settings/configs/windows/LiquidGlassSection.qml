@@ -412,7 +412,9 @@ ColumnLayout {
             { key: "dispersion", label: Translation.tr("Dispersion"), max: 100, factor: 100, unit: "%",
               hint: Translation.tr("How much the glass separates colors near the edge.") },
             { key: "splay", label: Translation.tr("Splay"), max: 100, factor: 100, unit: "%",
-              hint: Translation.tr("How far the directional light spreads along the edge.") }
+              hint: Translation.tr("How far the directional light spreads along the edge.") },
+            { key: "edgeLight", label: Translation.tr("Refracted light border"), max: 100, factor: 100, unit: "%",
+              hint: Translation.tr("Squeezes the background into a bright border around the glass. 0% turns it off.") }
         ]
     }
 

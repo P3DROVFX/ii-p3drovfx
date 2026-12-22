@@ -247,6 +247,8 @@
     "Refraction": "Refração",
     "Dispersion": "Dispersão",
     "Splay": "Espalhamento da luz",
+    "Refracted light border": "Borda de luz refratada",
+    "Squeezes the background into a bright border around the glass. 0% turns it off.": "Comprime o fundo em uma borda luminosa ao redor do vidro. 0% desativa.",
     "How far the lens reaches inward from the edge.": "Até onde a lente se estende para dentro a partir da borda.",
     "How much the glass separates colors near the edge.": "Intensidade da separação de cores perto da borda.",
     "How far the directional light spreads along the edge.": "Até onde a luz direcional se espalha ao longo da borda.",

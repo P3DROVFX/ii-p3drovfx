@@ -258,7 +258,7 @@ index d2c3793..a9303d1 100644
      // Transformed blur region computed by sampleAndRedirect() this frame
      // (PROTOCOL_REGION only, empty otherwise), reused by compositeAndRestore()'s
 diff --git a/src/GlassRenderer.cpp b/src/GlassRenderer.cpp
-index 250cfa5..e65a4ab 100644
+index 250cfa5..d820910 100644
 --- a/src/GlassRenderer.cpp
 +++ b/src/GlassRenderer.cpp
 @@ -175,14 +175,16 @@ void sampleBackground(SP<Render::IFramebuffer>& sampleFramebuffer, SP<Render::IF
@@ -328,22 +328,33 @@ index 250cfa5..e65a4ab 100644
  }
  
  void blendOwnContent(SP<Render::IFramebuffer>& sampleFramebuffer, PHLWINDOW window, PHLMONITOR monitor,
+@@ -626,6 +666,7 @@ void applyGlassEffect(SP<Render::IFramebuffer> sampleFramebuffer, SP<Render::IFr
+     if (features & GLASS_FEATURE_LENS_EDGE) {
+         const float reflection =
+             resolvePresetFloat(resolveContext, &SPresetValues::fresnelReflection, &SOverridableConfig::fresnelReflection);
++        glUniform1f(uniforms.edgeLight, g_pGlobalState->iiEdgeLight);
+         glUniform1f(uniforms.lensHeightPx, edgeHeightValue * monitorScale);
+         glUniform1f(uniforms.lensReflection, reflection > 0.0f ? std::min(reflection, 1.0f) : 0.0f);
+         glUniform1f(uniforms.lensReflectionReachPx, LENS_REFLECTION_REACH_PX);
 diff --git a/src/Globals.hpp b/src/Globals.hpp
-index 10b2279..71484d4 100644
+index 10b2279..2932eb9 100644
 --- a/src/Globals.hpp
 +++ b/src/Globals.hpp
-@@ -37,6 +37,9 @@ struct SGlobalState {
+@@ -37,6 +37,12 @@ struct SGlobalState {
      // User-defined presets (populated from config keyword, swapped in on configReloaded)
      std::unordered_map<std::string, SCustomPreset> customPresets;
  
 +    // Runtime opt-in window class patterns (lowercase, optional '*' wildcard) managed by ii.
 +    std::vector<std::string> iiWindowClasses;
 +
++    // Refracted light border, 0..1, set by ii at runtime.
++    float iiEdgeLight = 0.0f;
++
      // Shared blur temp framebuffer (reused across all decorations since they render sequentially)
      SP<Render::IFramebuffer> blurTempFramebuffer;
  
 diff --git a/src/PluginConfig.cpp b/src/PluginConfig.cpp
-index df2b23b..884f923 100644
+index df2b23b..88e00c4 100644
 --- a/src/PluginConfig.cpp
 +++ b/src/PluginConfig.cpp
 @@ -1,9 +1,11 @@
@@ -358,7 +369,29 @@ index df2b23b..884f923 100644
  #include <charconv>
  #include <cmath>
  #include <cstring>
-@@ -265,6 +267,54 @@ void registerConfig(HANDLE handle) {
+@@ -11,7 +13,9 @@
+ #include <hyprland/src/config/lua/ConfigManager.hpp>
+ #include <hyprland/src/config/values/ConfigValues.hpp>
+ #include <hyprland/src/helpers/Color.hpp>
++#include <hyprland/src/state/MonitorState.hpp>
+ #include <hyprland/src/plugins/PluginAPI.hpp>
++#include <hyprland/src/render/Renderer.hpp>
+ 
+ extern "C" {
+ #include <lauxlib.h>
+@@ -100,6 +104,11 @@ EDebugMode currentDebugMode() {
+     return parseDebugMode(readStringConfig(g_pGlobalState->config.debugMode)).value_or(EDebugMode::OFF);
+ }
+ 
++static void damageAllMonitors() {
++    for (const auto& monitor : State::monitorState()->monitors())
++        g_pHyprRenderer->damageMonitor(monitor);
++}
++
+ void registerConfig(HANDLE handle) {
+     addConfigValue<Config::Values::Int>(handle, ConfigKeys::ENABLED, Config::INTEGER{1});
+     addConfigValue<Config::Values::Int>(handle, ConfigKeys::MANAGE_WINDOW_BLUR, Config::INTEGER{1});
+@@ -265,6 +274,90 @@ void registerConfig(HANDLE handle) {
      // Legacy config keyword plus Lua-config callbacks for custom presets and layers.
      HyprlandAPI::addConfigKeyword(handle, ConfigKeys::PRESET_KEYWORD, handlePresetKeyword, Hyprlang::SHandlerOptions{});
      HyprlandAPI::addLuaFunction(handle, "hyprglass", "preset", handleLuaPreset);
@@ -377,6 +410,42 @@ index df2b23b..884f923 100644
 +                    d->damageEntire();
 +            }
 +        }
++        return 0;
++    });
++    // hg.layer() values only change on a reload. ii moves the mask with the shell's
++    // transparency, so it needs this one live: ii_layer_mask(namespace, threshold, feather).
++    HyprlandAPI::addLuaFunction(handle, "hyprglass", "ii_layer_mask", [](lua_State* L) -> int {
++        if (!g_pGlobalState || lua_type(L, 1) != LUA_TSTRING)
++            return 0;
++        const double threshold = lua_tonumber(L, 2);
++        const double feather   = lua_tonumber(L, 3);
++        if (!std::isfinite(threshold) || !std::isfinite(feather))
++            return 0;
++
++        const std::string ns = lua_tostring(L, 1);
++        if (!g_pGlobalState->layerNamespaceFilter.contains(ns))
++            return 0;
++        auto& currentThreshold = g_pGlobalState->layerNamespaceMaskThresholds[ns];
++        auto& currentFeather   = g_pGlobalState->layerNamespaceMaskFeathers[ns];
++        const float newThreshold = static_cast<float>(std::clamp(threshold, 0.0, 1.0));
++        const float newFeather   = static_cast<float>(std::clamp(feather, 0.0, 1.0));
++        if (currentThreshold == newThreshold && currentFeather == newFeather)
++            return 0;
++        currentThreshold = newThreshold;
++        currentFeather   = newFeather;
++        damageAllMonitors();
++        return 0;
++    });
++    // Refracted light border along every glass edge, 0 (off) to 1.
++    HyprlandAPI::addLuaFunction(handle, "hyprglass", "ii_edge_light", [](lua_State* L) -> int {
++        const double value = lua_tonumber(L, 1);
++        if (!g_pGlobalState || !std::isfinite(value))
++            return 0;
++        const float next = static_cast<float>(std::clamp(value, 0.0, 1.0));
++        if (g_pGlobalState->iiEdgeLight == next)
++            return 0;
++        g_pGlobalState->iiEdgeLight = next;
++        damageAllMonitors();
 +        return 0;
 +    });
 +    HyprlandAPI::addLuaFunction(handle, "hyprglass", "ii_window_classes", [](lua_State* L) -> int {
@@ -414,10 +483,18 @@ index df2b23b..884f923 100644
      HyprlandAPI::addLuaFunction(handle, "hyprglass", "config", handleLuaConfig);
  }
 diff --git a/src/ShaderManager.cpp b/src/ShaderManager.cpp
-index d1ef665..e7ef775 100644
+index d1ef665..825e7e6 100644
 --- a/src/ShaderManager.cpp
 +++ b/src/ShaderManager.cpp
-@@ -151,9 +151,12 @@ bool CShaderManager::compileContourPrograms() {
+@@ -51,6 +51,7 @@ bool CShaderManager::compileGlassProgram(SGlassProgram& glass, GlassFeatureMask
+     glassUniforms.fresnelTint         = glGetUniformLocation(program, "fresnelTint");
+     glassUniforms.bevelStrength       = glGetUniformLocation(program, "bevelStrength");
+     glassUniforms.bevelSize           = glGetUniformLocation(program, "bevelSize");
++    glassUniforms.edgeLight           = glGetUniformLocation(program, "edgeLight");
+     glassUniforms.monitorScale        = glGetUniformLocation(program, "monitorScale");
+     glassUniforms.fresnelColor        = glGetUniformLocation(program, "fresnelColor");
+     glassUniforms.fresnelColorAlpha   = glGetUniformLocation(program, "fresnelColorAlpha");
+@@ -151,9 +152,12 @@ bool CShaderManager::compileContourPrograms() {
      smooth.direction         = locate(m_contour.smooth, "direction");
      smooth.radius            = locate(m_contour.smooth, "radius");
      smooth.negHalfInvSigmaSq = locate(m_contour.smooth, "negHalfInvSigmaSq");
@@ -431,10 +508,18 @@ index d1ef665..e7ef775 100644
      pack.texelPx   = locate(m_contour.pack, "texelPx");
  
 diff --git a/src/ShaderManager.hpp b/src/ShaderManager.hpp
-index ae09c87..c9b4e9a 100644
+index ae09c87..e33ba1a 100644
 --- a/src/ShaderManager.hpp
 +++ b/src/ShaderManager.hpp
-@@ -104,10 +104,10 @@ struct SContourPrograms {
+@@ -30,6 +30,7 @@ struct SGlassUniforms {
+     GLint fresnelTint = -1;
+     GLint bevelStrength = -1;
+     GLint bevelSize = -1;
++    GLint edgeLight = -1;
+     GLint monitorScale = -1;
+     GLint fresnelColor = -1;
+     GLint fresnelColorAlpha = -1;
+@@ -104,10 +105,10 @@ struct SContourPrograms {
          GLint tex = -1, fieldSize = -1, direction = -1, reachTexels = -1, resolveSigned = -1, texelPx = -1, reachPx = -1;
      } edtUniforms;
      struct {
@@ -448,10 +533,43 @@ index ae09c87..c9b4e9a 100644
  };
  
 diff --git a/src/Shaders.hpp b/src/Shaders.hpp
-index 5f4a0ab..ff978c5 100644
+index 5f4a0ab..8a700c9 100644
 --- a/src/Shaders.hpp
 +++ b/src/Shaders.hpp
-@@ -434,7 +434,13 @@ void main() {
+@@ -112,6 +112,32 @@ uniform float lensReflectionReachPx; // farthest the rim mirrors outside the gla
+ const float LENS_IOR = 1.5;
+ // refractive index spread per unit of chromatic_aberration: red below LENS_IOR, blue above
+ const float LENS_DISPERSION = 0.25;
++// ii: how much light the rim gathers and bends, 0..1 (0 = off)
++uniform float edgeLight;
++
++// Rim refraction adapted from OverShifted/LiquidGlass
++// (https://github.com/OverShifted/LiquidGlass, MIT, (c) 2026 Sepehr Kalanaki).
++// Its f(x) = 1 - b * (c*e)^(-d*x - a), raised to fPower, with the project's own
++// defaults (a 0.7, b 2.3, c 5.2, d 6.9, fPower 3) is 1 - 0.3602 * exp(-18.28 * x)
++// cubed: the last few pixels squeeze most of the pane into a bright border. The
++// decay is held to a few logical px so big panels keep a thin border too.
++float edgeLightFoldPx(float spanPx) {
++    return clamp(spanPx / 18.28, 3.0 * monitorScale, 9.0 * monitorScale);
++}
++
++float edgeLightBendPx(float depthPx, float spanPx) {
++    float f = 1.0 - 0.3602 * exp(-depthPx / edgeLightFoldPx(spanPx));
++    return spanPx * (1.0 - f * f * f) * edgeLight;
++}
++
++// The project's Glow(): a gain on the refracted colour, so the border takes the hue of
++// what it bends. Lit on both sides of the light's axis, like the specular line over it.
++vec3 edgeLightGlow(vec3 base, float depthPx, float spanPx, float axis) {
++    float band = 1.0 - smoothstep(0.0, 2.2 * edgeLightFoldPx(spanPx), depthPx);
++    float glow = max(axis, 0.0) + 0.78 * max(-axis, 0.0);
++    return base * (1.0 + edgeLight * band * (1.1 * glow - 0.25)) + vec3(0.10 * edgeLight * band * band * glow);
++}
++
+ // refraction_strength that bends by exactly what Snell's law gives
+ const float LENS_REFERENCE_STRENGTH = 0.6;
+ #endif
+@@ -434,7 +460,13 @@ void main() {
      // The field is smoothed, so it has no corner seam to avoid. Its reach is the end of the
      // data: the window takes the effects to zero before it, rather than cutting them off.
      float bevelSdf = cornerSdf;
@@ -465,7 +583,7 @@ index 5f4a0ab..ff978c5 100644
                            (1.0 - smoothstep(0.5 * contourReachPx, contourReachPx, -bevelSdf));
      vec2 inwardDir = -contourOutward;
  #else
-@@ -444,48 +450,90 @@ void main() {
+@@ -444,48 +476,98 @@ void main() {
      vec2 posPx = (glassUV - 0.5) * glassBoxSizePx; // pixel-space position for the edge-flow direction below
  #endif
  
@@ -483,7 +601,9 @@ index 5f4a0ab..ff978c5 100644
 +    float depthParam = clamp(refractionSpread, 0.0, 1.0);
 +    float reachPx = max(mix(0.10, 1.00, depthParam) * localSpanPx, 1e-4);
 +    float depthGate = smoothstep(0.0, 0.10, depthParam);
-+    if (depthPx < reachPx && contourGradLen > 0.05 && refractionStrength > 0.001 && depthGate > 0.001) {
++    bool lensOn = refractionStrength > 0.001 && depthGate > 0.001 && depthPx < reachPx;
++    bool edgeLightOn = edgeLight > 0.001 && depthPx < 7.0 * edgeLightFoldPx(localSpanPx);
++    if (contourGradLen > 0.05 && (lensOn || edgeLightOn)) {
 +        float u = 1.0 - clamp(depthPx / reachPx, 0.0, 1.0);
 +        // Integral of (1+b^2)u^2/(1+b^2*u^2) with b=2: unit max slope at u=1, flat interior entry.
 +        // Scaling by reachPx keeps s'(d) = 1 - stretchGain*S'(u) >= 0 at normal refraction
@@ -493,6 +613,8 @@ index 5f4a0ab..ff978c5 100644
 +        float stretchGain = 1.12 * (rn / (0.32 + 0.68 * rn)) * depthGate;
 +        float normalWeight = smoothstep(0.05, 0.45, contourGradLen);
 +        float bendPx = reachPx * stretchGain * profile * normalWeight;
++        if (edgeLightOn)
++            bendPx += edgeLightBendPx(depthPx, localSpanPx) * normalWeight;
 +        offsetG = inwardDir * (bendPx * invFullSize);
 +        lensDispScale = 0.14 * clamp(chromaticAberration, 0.0, 1.0);
 +    }
@@ -555,7 +677,9 @@ index 5f4a0ab..ff978c5 100644
 -            offsetR = inwardStep * lensBendPx(lensNormal, lensSurfacePx, max(LENS_IOR - spread, 1.0), gain, bezelWidthPx);
 -            offsetB = inwardStep * lensBendPx(lensNormal, lensSurfacePx, LENS_IOR + spread, gain, bezelWidthPx);
 -        }
-+    if (inRim && refractionStrength > 0.001 && depthGate > 0.001) {
++    bool lensOn = inRim && refractionStrength > 0.001 && depthGate > 0.001;
++    bool edgeLightOn = edgeLight > 0.001 && depthPx < 7.0 * edgeLightFoldPx(localSpanPx);
++    if (lensOn || edgeLightOn) {
 +        float aspectTol = 6.0 * monitorScale;
 +        float spineX    = max(halfBox.x - halfBox.y - aspectTol, 0.0);
 +        float spineY    = max(halfBox.y - halfBox.x - aspectTol, 0.0);
@@ -579,6 +703,8 @@ index 5f4a0ab..ff978c5 100644
 +        float stretchGain = 1.08 * (rn / (0.32 + 0.68 * rn)) * depthGate;
 +        float normWeight  = smoothstep(0.0, 4.0 * monitorScale, spineLen);
 +        float bendPx      = reachPx * stretchGain * profile * normWeight;
++        if (edgeLightOn)
++            bendPx += edgeLightBendPx(depthPx, localSpanPx) * normWeight;
 +        offsetG           = winInward * (bendPx * invFullSize);
 +        lensDispScale     = 0.14 * clamp(chromaticAberration, 0.0, 1.0);
 +
@@ -592,7 +718,7 @@ index 5f4a0ab..ff978c5 100644
  #else
      // ========================================
      // EDGE REFRACTION
-@@ -553,16 +601,37 @@ void main() {
+@@ -553,16 +635,37 @@ void main() {
      vec2 uvB = uv + offsetB + domeUV;
  
  #ifdef HYPRGLASS_FEATURE_LENS_EDGE
@@ -632,7 +758,7 @@ index 5f4a0ab..ff978c5 100644
  
  #ifdef HYPRGLASS_FEATURE_FROST
      // Frosted glass (frost): the backdrop was blurred further above; it also gets
-@@ -605,7 +674,7 @@ void main() {
+@@ -605,7 +708,7 @@ void main() {
      // ========================================
      color = mix(color, tintColor, tintAlpha);
  
@@ -641,7 +767,25 @@ index 5f4a0ab..ff978c5 100644
      // ========================================
      // RIM REFLECTION — the rim mirrors what is around the glass, as much as
      // Schlick's Fresnel term gives for its slope: strongest where it is steepest.
-@@ -640,6 +709,78 @@ void main() {
+@@ -629,6 +732,17 @@ void main() {
+     }
+ #endif
+ 
++#ifdef HYPRGLASS_FEATURE_LENS_EDGE
++    if (edgeLightOn) {
++#ifdef HYPRGLASS_FEATURE_CONTOUR
++        vec2 edgeOutward = contourOutward;
++#else
++        vec2 edgeOutward = -lensInward;
++#endif
++        color = edgeLightGlow(color, depthPx, localSpanPx, dot(edgeOutward, lightDir(bevelAngle)));
++    }
++#endif
++
+     // grain-free copy for the rim tints, so the grain does not speckle their hue
+     vec3 tintSource = color;
+ 
+@@ -640,6 +754,80 @@ void main() {
      if (noiseStrength > 0.001)
          color += (pixelHash(floor(uv * fullSize)) - 0.5) * noiseStrength * 0.1;
  
@@ -653,8 +797,10 @@ index 5f4a0ab..ff978c5 100644
 +        vec2 dy = vec2(0.0, pxUV.y);
 +        // Wide-ramp occupancy on full-res maskTex: flat 1.0 inside translucent panels
 +        // (so opaque child widgets never carve inner rims), yet smoothly antialiased on curves.
-+        float occMin = max(maskAlphaThreshold * 0.6, 0.03);
-+        float occSpan = max(maskCoverage, 0.20);
++        // Both follow the mask, which follows the panel's own alpha: fixed floors here left
++        // very transparent panels without a rim.
++        float occMin = maskAlphaThreshold * 0.6;
++        float occSpan = max(maskCoverage * 1.1, 0.004);
 +        float selfOcc = clamp((surfacePixel.a - occMin) / occSpan, 0.0, 1.0);
 +        float aTL = clamp((texture(maskTex, clamp(maskUV - dx - dy, 0.001, 0.999)).a - occMin) / occSpan, 0.0, 1.0);
 +        float aTC = clamp((texture(maskTex, clamp(maskUV      - dy, 0.001, 0.999)).a - occMin) / occSpan, 0.0, 1.0);
@@ -720,7 +866,7 @@ index 5f4a0ab..ff978c5 100644
      // ========================================
      // BEVEL — thin lit line hugging the edge, brightest on the side facing the light
      // ========================================
-@@ -721,6 +862,8 @@ void main() {
+@@ -721,6 +909,8 @@ void main() {
          color *= 1.0 - shadow;
      }
  
@@ -729,7 +875,7 @@ index 5f4a0ab..ff978c5 100644
  #ifdef HYPRGLASS_FEATURE_FOCUS_LIGHT
      // ========================================
      // FOCUS LIGHT — the active window's edge lit all the way round: a bright
-@@ -913,16 +1056,18 @@ void main() {
+@@ -913,16 +1103,18 @@ void main() {
          // an outside texel has best.x == 0: its own squared distance to "outside" is nothing
          float signedPx = best.x > 0.0 ? -(sqrt(best.x) - 0.5) * texelPx
                                        :  (sqrt(best.y) - 0.5) * texelPx;
@@ -752,7 +898,7 @@ index 5f4a0ab..ff978c5 100644
      {"contoursmooth.frag", R"GLSL(
  #version 300 es
  precision highp float;
-@@ -934,6 +1079,8 @@ uniform vec2 fieldSize;
+@@ -934,6 +1126,8 @@ uniform vec2 fieldSize;
  uniform vec2 direction;
  uniform int radius;           // taps each side
  uniform float negHalfInvSigmaSq;
@@ -761,7 +907,7 @@ index 5f4a0ab..ff978c5 100644
  
  layout(location = 0) out vec4 fragColor;
  
-@@ -941,19 +1088,71 @@ void main() {
+@@ -941,19 +1135,71 @@ void main() {
      ivec2 p = ivec2(gl_FragCoord.xy);
      ivec2 last = ivec2(fieldSize) - 1;
      ivec2 axis = ivec2(direction);
@@ -841,7 +987,7 @@ index 5f4a0ab..ff978c5 100644
      {"contourfield.frag", R"GLSL(
  #version 300 es
  precision highp float;
-@@ -961,20 +1160,93 @@ precision highp int;
+@@ -961,20 +1207,93 @@ precision highp int;
  precision highp sampler2D;
  
  uniform sampler2D tex;

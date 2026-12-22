@@ -110,6 +110,30 @@ test('Liquid Glass values apply only to the ii integration, sanitize app classes
     assert.equal(optics.splay, 0.25);
 });
 
+test('panel glass masks stay under the opacity the shell paints with', () => {
+    const run = alphas => execFileSync('lua', ['-e', `
+        hl = {get_monitors = function() return {{name = 'X'}} end, plugin = {hyprglass = {
+            config = function() end, preset = function() end, layer = function() end,
+            ii_contour_lens = function() return true end, ii_window_classes = function() end,
+            ii_edge_light = function(v) edge = v end,
+            ii_layer_mask = function(ns, t, f) mask[ns] = {t, f} end,
+        }}}
+        mask = {}
+        dofile('${path.join(root, 'integrations/hyprglass/panels.lua')}')
+        assert(load(io.read('*a')))()
+        local p, w = mask['quickshell:popup'], mask['quickshell:backgroundWidgets:X']
+        print(p[1], p[2], w[1], w[2], edge)
+    `], {input: context.buildScript(10, {}, {enable: true, edgeLight: 0.7}, '', alphas).replace(/^hl\.config.*/, ''), encoding: 'utf8'})
+        .trim().split(/\s+/).map(Number);
+    const [threshold, feather, widgetThreshold, widgetFeather, edge] = run({panels: 0.05, widgets: 0.5});
+    assert.ok(threshold > 0 && threshold + feather < 0.05);
+    assert.deepEqual([widgetThreshold, widgetFeather], [0.06, 0.18]);
+    assert.equal(edge, 0.7);
+    assert.deepEqual(run(undefined).slice(0, 4), [0.06, 0.18, 0.06, 0.18]);
+    // Fully transparent: the empty part of the layer must still stay out of the glass.
+    assert.ok(run({panels: 0, widgets: 0})[0] > 0);
+});
+
 test('panel presets load from the shell only for an ii build whose config did not load them', () => {
     const run = (plugin, preloaded) => execFileSync('lua', ['-e', `
         hl = {config = function() end, plugin = ${plugin}}

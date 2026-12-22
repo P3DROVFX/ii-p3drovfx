@@ -135,6 +135,8 @@
     "Refraction": "Refraction",
     "Dispersion": "Dispersion",
     "Splay": "Splay",
+    "Refracted light border": "Refracted light border",
+    "Squeezes the background into a bright border around the glass. 0% turns it off.": "Squeezes the background into a bright border around the glass. 0% turns it off.",
     "How far the lens reaches inward from the edge.": "How far the lens reaches inward from the edge.",
     "How much the glass separates colors near the edge.": "How much the glass separates colors near the edge.",
     "How far the directional light spreads along the edge.": "How far the directional light spreads along the edge.",

@@ -20,9 +20,42 @@
 - **Depth** (`0–1`, padrão `0,90`): alcance da lente a partir da borda (proporcional ao `localHalfSpanPx` de cada cartão).
 - **Dispersion** (`0–1`, padrão `0,15`): dispersão prismática espectral de 5 taps (quase nula no padrão, suave em valores altos sem faixas RGB artificiais).
 - **Splay** (`0–1`, padrão `0,35`): espalhamento da luz especular direcional na borda em resolução total.
+- **Refracted light border** (`edgeLight`, `0–1`, padrão `0,5`, `0` desliga): comprime o fundo nos últimos pixels do vidro e o clareia, formando uma borda luminosa com as cores do que está atrás. A curva e o brilho são adaptados do [LiquidGlass de OverShifted](https://github.com/OverShifted/LiquidGlass) (licença abaixo).
+
+## Máscara e transparência
+
+O vidro dos painéis só cobre o que está acima de `mask_threshold` e entra gradualmente em `mask_feather`. `ii_set_liquid_glass_surface_alpha(painéis, widgets)` recebe a opacidade real das superfícies e `fitMask` encaixa os dois valores abaixo dela, por meio de `hg.ii_layer_mask`. Acima de ~29% de opacidade nada muda. Com valores fixos, painéis a 94% de transparência (alfa 0,06) ficavam sem vidro; janelas de apps não usam máscara e não eram afetadas.
 
 ## Superfícies cobertas (`panels.lua`)
 
 - **Painéis do shell (`mask_mode = "contour"`):** barras (`bar`, `verticalBar`), `dock`, `floatingNotch`, modo Connect (`topLayer`), sidebars (`sidebarLeft`, `sidebarRight`), `controlCenter`, `cheatsheet`, `mediaControls`, `wallpaperSelector`, `desktopMenu`, `shellSwitcher`, `windowSwitcher`, `session`, `osk`, `overlay`, `backgroundWidgets:<monitor>`, popups/notificações/OSD do shell e painéis das famílias Waffle e Tablet.
 - **Excluídos explicitamente (não são painéis):** `background`, `mediaMode`, `screenCorners`, `wrappedFrame`, `idleInhibitor`, `idleDim`, `sleepShade`, `oledSaver`, `bedtime`, `workspaceBlurOverlay`, `overview*`, `editMode`, `liveDraw*`, `presenterLaser`, `regionSelector`, `screenshotOverlay`, `policiesDismissCatcher`, `polkit`, `tiling_*`, `ii-alt-tab-*` e popups filhos Wayland (tooltips/menus/dialogs internos).
 - **Janelas de apps (`ii_liquid_window`):** `org.quickshell` (Configurações e apps standalone do shell, opcional via toggle) + lista personalizável pelo usuário (ex.: `zen`, `kitty`, `code`, ou curingas como `zen*`) aplicada ao vivo via `hg.ii_window_classes(...)`, mantendo `skip_opaque_windows = true` para ignorar janelas opacas.
+
+## Licença do código adaptado
+
+A borda de luz refratada usa código adaptado de [OverShifted/LiquidGlass](https://github.com/OverShifted/LiquidGlass):
+
+```text
+MIT License
+
+Copyright (c) 2026 Sepehr Kalanaki
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

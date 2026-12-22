@@ -6,6 +6,8 @@ end
 
 local smoothContourLens = type(hg.ii_contour_lens) == "function" and hg.ii_contour_lens()
 local hasRuntimeWindowClasses = type(hg.ii_window_classes) == "function"
+local hasRuntimeMask = type(hg.ii_layer_mask) == "function"
+local hasEdgeLight = type(hg.ii_edge_light) == "function"
 
 local state = {
     enabled = true,
@@ -14,6 +16,7 @@ local state = {
     depth = 0.90,
     dispersion = 0.15,
     splay = 0.35,
+    edgeLight = 0.5,
     windows = { "org.quickshell" },
 }
 
@@ -56,12 +59,13 @@ end
 
 -- Settings re-applies these values after compositor reloads. Keep them out
 -- of the panel presets so runtime changes reach every panel and app window.
-function ii_set_liquid_glass_controls(frost, refraction, depth, dispersion, splay)
+function ii_set_liquid_glass_controls(frost, refraction, depth, dispersion, splay, edgeLight)
     state.frost = frost or state.frost
     state.refraction = refraction or state.refraction
     state.depth = depth ~= nil and depth or state.depth
     state.dispersion = dispersion ~= nil and dispersion or state.dispersion
     state.splay = splay ~= nil and splay or state.splay
+    state.edgeLight = edgeLight ~= nil and edgeLight or state.edgeLight
 
     hg.config({
         blur_strength = state.frost,
@@ -71,6 +75,9 @@ function ii_set_liquid_glass_controls(frost, refraction, depth, dispersion, spla
         -- The patched shader uses this uniform to spread the directional rim light.
         specular_strength = smoothContourLens and state.splay or 0.36,
     })
+    if hasEdgeLight then
+        hg.ii_edge_light(state.edgeLight)
+    end
 end
 
 -- Live opt-in window class list (e.g. { "org.quickshell", "zen", "kitty", "code" }).
@@ -139,14 +146,43 @@ hg.preset("ii_liquid_window", {
     bevel_size = smoothContourLens and 1.15 or 3.0,
 })
 
-ii_set_liquid_glass_controls(state.frost, state.refraction, state.depth, state.dispersion, state.splay)
+ii_set_liquid_glass_controls(state.frost, state.refraction, state.depth, state.dispersion, state.splay, state.edgeLight)
 applyRuntimeWindowClasses()
+
+-- Glass covers what is drawn above the threshold and fades in over the feather. Both have
+-- to fit under the panel's own alpha: at 94% transparency a body is 0.06 opaque, and a fixed
+-- 0.06 + 0.18 dropped the glass from every panel (app windows carry no mask, so they kept it).
+-- From 0.29 opaque up this returns the base values untouched.
+local panelMasks = {}
+
+local function fitMask(entry, alpha)
+    -- Never 0: a zero threshold would put glass on the empty part of the layer too.
+    local threshold = math.max(math.min(entry.threshold, 0.35 * alpha), 0.003)
+    return threshold, math.min(entry.feather, math.max(0.85 * alpha - threshold, 0.004))
+end
+
+-- Lowest alpha the shell paints its panel bodies and cards with, and the one of the desktop
+-- widgets. Settings sends them with every change of transparency.
+function ii_set_liquid_glass_surface_alpha(panelAlpha, widgetAlpha)
+    if not (smoothContourLens and hasRuntimeMask) then
+        return
+    end
+    for namespace, entry in pairs(panelMasks) do
+        local threshold, feather = fitMask(entry, entry.widget and widgetAlpha or panelAlpha)
+        hg.ii_layer_mask(namespace, threshold, feather)
+    end
+end
 
 local function panel(namespace, preset, threshold, feather)
     -- Keep a wide alpha feather (0.18+) so QML's sub-pixel antialiasing on circles
     -- and rounded corners is preserved instead of crushed into a hard binary cutoff.
     local smoothThreshold = smoothContourLens and math.min(threshold, 0.06) or threshold
     local smoothFeather = smoothContourLens and math.max(feather, 0.18) or feather
+    panelMasks[namespace] = {
+        threshold = smoothThreshold,
+        feather = smoothFeather,
+        widget = preset == "ii_liquid_widget",
+    }
     hg.layer(namespace, {
         preset = preset,
         mask_mode = "contour",

@@ -359,7 +359,10 @@ Singleton {
     readonly property string blurConfigScript: {
         void root._liquidGlassClassesKey;
         return HyprlandBlur.buildScript(root.blurSize, Config.options.appearance.blur, Config.options.appearance.liquidGlass,
-            FileUtils.trimFileProtocol(Quickshell.shellPath("integrations/hyprglass/panels.lua")));
+            FileUtils.trimFileProtocol(Quickshell.shellPath("integrations/hyprglass/panels.lua")),
+            // The faintest layer a panel paints decides where its glass may start: the body,
+            // or the cards alone on panels without one (transparent bar).
+            { panels: 1 - Math.max(root.backgroundTransparency, root.contentTransparency), widgets: root.widgetBackgroundAlpha });
     }
     onBlurConfigScriptChanged: root.scheduleBlurUpdate()
     property bool _liquidGlassAutoloaded: false

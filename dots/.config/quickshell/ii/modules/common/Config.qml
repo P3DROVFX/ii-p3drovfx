@@ -3543,6 +3543,7 @@ Singleton {
                     property real depth: 0.90
                     property real dispersion: 0.15
                     property real splay: 0.35
+                    property real edgeLight: 0.5
                     property bool applyToShellApps: true
                     property list<string> windowClasses: []
                 }
