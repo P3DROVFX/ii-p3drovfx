@@ -6,6 +6,7 @@ import qs.services
 import Quickshell.Services.UPower
 import QtQuick
 import QtQuick.Layouts
+import Qt5Compat.GraphicalEffects
 
 MouseArea {
     id: root
@@ -25,7 +26,7 @@ MouseArea {
     readonly property bool isLow: percentage <= Config.options.battery.low / 100
     readonly property bool isCritical: percentage <= Config.options.battery.critical / 100
     readonly property bool effectivelyCharging: (root.isCharging || root.isPluggedIn) && !Battery.showDefaultWhenFull
-    readonly property bool chargeLimitReached: Battery.chargeLimitReached
+    readonly property bool chargeLimitReached: Battery.chargeLimitReached && !Battery.showDefaultWhenFull
     readonly property bool showCheck: root.chargeLimitReached || (root.isFull && root.effectivelyCharging)
 
     readonly property bool colorByPowerProfile: Config.options.bar.battery.colorByPowerProfile ?? true
@@ -129,8 +130,18 @@ MouseArea {
                     id: android16Battery
                     visible: Config.options.battery.style === "android16"
                     anchors.centerIn: parent
-                    width: 29
-                    height: 14
+                    readonly property bool showBolt: root.effectivelyCharging && !root.showCheck
+                    readonly property real bodyW: 26
+                    readonly property real bodyH: 14
+                    readonly property real boltW: 9.5
+                    readonly property real boltH: 11.5
+                    readonly property real boltOverlap: 1.4
+                    readonly property real cutoutGap: 1.4
+                    readonly property real boltX: bodyW - boltOverlap
+                    readonly property real boltY: (bodyH - boltH) / 2
+
+                    width: showBolt ? Math.ceil(boltX + boltW) : (root.showCheck ? 33 : 29)
+                    height: bodyH
 
                     // Two-tone percentage: the part over the fill reads against the fill, the part over
                     // the track against the track. The track is trackColor over the backdrop, so it is
@@ -141,15 +152,38 @@ MouseArea {
                     readonly property color colOnFill: ColorUtils.mostReadable(batteryProgress.highlightColor, [colBackdrop, "#FFFFFF", "#000000"])
                     readonly property color colOnTrack: ColorUtils.mostReadable(colTrackFlat, [root.colText, colBackdrop])
 
-                    Row {
-                        id: batteryRow
-                        anchors.centerIn: parent
-                        spacing: 1
+                    Item {
+                        id: boltCutoutMask
+                        width: android16Battery.bodyW
+                        height: android16Battery.bodyH
+                        visible: false
+                        clip: true
+
+                        Android16Bolt {
+                            x: android16Battery.boltX - android16Battery.cutoutGap
+                            y: android16Battery.boltY - android16Battery.cutoutGap
+                            boltWidth: android16Battery.boltW
+                            boltHeight: android16Battery.boltH
+                            outlineWidth: android16Battery.cutoutGap * 2
+                            color: "black"
+                        }
+                    }
+
+                    Item {
+                        id: batteryVisual
+                        x: 0
+                        y: 0
+                        width: android16Battery.bodyW
+                        height: android16Battery.bodyH
+                        layer.enabled: android16Battery.showBolt
+                        layer.effect: OpacityMask {
+                            maskSource: boltCutoutMask
+                            invert: true
+                        }
 
                         ClippedProgressBar {
                             id: batteryProgress
-                            width: 26
-                            height: 14
+                            anchors.fill: parent
                             radius: 4.5
                             value: root.percentage
                             highlightColor: {
@@ -171,68 +205,80 @@ MouseArea {
 
                             // No knockout: the percentage is drawn in two tones, split at the fill edge (below)
                             textMask: Item {
-                                width: 26
-                                height: 14
+                                width: android16Battery.bodyW
+                                height: android16Battery.bodyH
                             }
                         }
 
-                        Rectangle {
-                            id: batteryTip
-                            width: 2
-                            height: 6
-                            anchors.verticalCenter: parent.verticalCenter
-                            radius: 1
-                            color: (root.percentage >= 0.98) ? batteryProgress.highlightColor : batteryProgress.trackColor
+                        // Percentage split at the fill edge, each part clipped to what sits under it
+                        Item {
+                            id: percentOnFill
+                            x: 0
+                            y: 0
+                            width: batteryProgress.width * batteryProgress.visualPosition
+                            height: batteryProgress.height
+                            clip: true
+
+                            StyledText {
+                                x: (batteryProgress.width - implicitWidth) / 2
+                                y: (batteryProgress.height - implicitHeight) / 2
+                                font.pixelSize: 10
+                                // Single family: StyledText's numbers branch passes a family list, which ignores variable axes
+                                font.family: Appearance.font.family.main
+                                font.variableAxes: Object.assign({}, Appearance.font.variableAxes.main, { "wght": 750 })
+                                text: batteryProgress.text
+                                color: android16Battery.colOnFill
+                            }
+                        }
+
+                        Item {
+                            id: percentOnTrack
+                            x: percentOnFill.width
+                            y: 0
+                            width: batteryProgress.width - percentOnFill.width
+                            height: batteryProgress.height
+                            clip: true
+
+                            StyledText {
+                                x: (batteryProgress.width - implicitWidth) / 2 - percentOnFill.width
+                                y: (batteryProgress.height - implicitHeight) / 2
+                                font.pixelSize: 10
+                                // Single family: StyledText's numbers branch passes a family list, which ignores variable axes
+                                font.family: Appearance.font.family.main
+                                font.variableAxes: Object.assign({}, Appearance.font.variableAxes.main, { "wght": 750 })
+                                text: batteryProgress.text
+                                color: android16Battery.colOnTrack
+                            }
                         }
                     }
 
-                    // Percentage split at the fill edge, each part clipped to what sits under it
-                    Item {
-                        id: percentOnFill
-                        x: batteryRow.x + batteryProgress.x
-                        y: batteryRow.y + batteryProgress.y
-                        width: batteryProgress.width * batteryProgress.visualPosition
-                        height: batteryProgress.height
-                        clip: true
-
-                        StyledText {
-                            x: (batteryProgress.width - implicitWidth) / 2
-                            y: (batteryProgress.height - implicitHeight) / 2
-                            font.pixelSize: 10
-                            // Single family: StyledText's numbers branch passes a family list, which ignores variable axes
-                            font.family: Appearance.font.family.main
-                            font.variableAxes: Object.assign({}, Appearance.font.variableAxes.main, { "wght": 750 })
-                            text: batteryProgress.text
-                            color: android16Battery.colOnFill
-                        }
+                    Rectangle {
+                        id: batteryTip
+                        visible: !root.effectivelyCharging && !root.showCheck
+                        x: android16Battery.bodyW + 1
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 2
+                        height: 6
+                        radius: 1
+                        color: (root.percentage >= 0.98) ? batteryProgress.highlightColor : batteryProgress.trackColor
                     }
 
-                    Item {
-                        id: percentOnTrack
-                        x: percentOnFill.x + percentOnFill.width
-                        y: batteryRow.y + batteryProgress.y
-                        width: batteryProgress.width - percentOnFill.width
-                        height: batteryProgress.height
-                        clip: true
-
-                        StyledText {
-                            x: (batteryProgress.width - implicitWidth) / 2 - percentOnFill.width
-                            y: (batteryProgress.height - implicitHeight) / 2
-                            font.pixelSize: 10
-                            // Single family: StyledText's numbers branch passes a family list, which ignores variable axes
-                            font.family: Appearance.font.family.main
-                            font.variableAxes: Object.assign({}, Appearance.font.variableAxes.main, { "wght": 750 })
-                            text: batteryProgress.text
-                            color: android16Battery.colOnTrack
-                        }
+                    Android16Bolt {
+                        visible: android16Battery.showBolt
+                        x: android16Battery.boltX
+                        y: android16Battery.boltY
+                        boltWidth: android16Battery.boltW
+                        boltHeight: android16Battery.boltH
+                        color: root.colText
+                        z: 3
                     }
 
                     MaterialSymbol {
-                        visible: root.effectivelyCharging || root.showCheck
+                        visible: root.showCheck
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.horizontalCenter: parent.right
-                        anchors.horizontalCenterOffset: -1
-                        text: root.showCheck ? "check" : "bolt"
+                        anchors.horizontalCenterOffset: -4
+                        text: "check"
                         iconSize: 15
                         fill: 1
                         color: Appearance.colors.colLayer0
@@ -240,11 +286,11 @@ MouseArea {
                     }
 
                     MaterialSymbol {
-                        visible: root.effectivelyCharging || root.showCheck
+                        visible: root.showCheck
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.horizontalCenter: parent.right
-                        anchors.horizontalCenterOffset: -1
-                        text: root.showCheck ? "check" : "bolt"
+                        anchors.horizontalCenterOffset: -4
+                        text: "check"
                         iconSize: 14
                         fill: 1
                         color: root.colText
@@ -395,19 +441,55 @@ MouseArea {
                     Item {
                         id: android16Battery
                         anchors.centerIn: parent
-                        width: 26
-                        height: 14
+                        readonly property bool showBolt: root.effectivelyCharging && !root.showCheck
+                        readonly property real bodyW: 26
+                        readonly property real bodyH: 14
+                        readonly property real boltW: 9.5
+                        readonly property real boltH: 11.5
+                        readonly property real boltOverlap: 1.4
+                        readonly property real cutoutGap: 1.4
+                        readonly property real boltX: bodyW - boltOverlap
+                        readonly property real boltY: (bodyH - boltH) / 2
+                        readonly property color boltColor: Config.options.bar.battery.swapPrimaryWithSecondary
+                            ? Appearance.colors.colOnPrimaryContainer
+                            : Appearance.colors.colOnPrimary
+
+                        width: showBolt ? Math.ceil(boltX + boltW) : (root.showCheck ? 33 : 29)
+                        height: bodyH
                         implicitWidth: width
 
-                        Row {
-                            id: batteryRow
-                            anchors.centerIn: parent
-                            spacing: 1
+                        Item {
+                            id: boltCutoutMask
+                            width: android16Battery.bodyW
+                            height: android16Battery.bodyH
+                            visible: false
+                            clip: true
+
+                            Android16Bolt {
+                                x: android16Battery.boltX - android16Battery.cutoutGap
+                                y: android16Battery.boltY - android16Battery.cutoutGap
+                                boltWidth: android16Battery.boltW
+                                boltHeight: android16Battery.boltH
+                                outlineWidth: android16Battery.cutoutGap * 2
+                                color: "black"
+                            }
+                        }
+
+                        Item {
+                            id: batteryVisual
+                            x: 0
+                            y: 0
+                            width: android16Battery.bodyW
+                            height: android16Battery.bodyH
+                            layer.enabled: android16Battery.showBolt
+                            layer.effect: OpacityMask {
+                                maskSource: boltCutoutMask
+                                invert: true
+                            }
 
                             ClippedProgressBar {
                                 id: batteryProgress
-                                width: 26
-                                height: 14
+                                anchors.fill: parent
                                 radius: 4.5
 
                                 value: root.percentage
@@ -433,48 +515,54 @@ MouseArea {
 
                                 // No knockout: the percentage is drawn over the bar in colText (below)
                                 textMask: Item {
-                                    width: 26
-                                    height: 14
+                                    width: android16Battery.bodyW
+                                    height: android16Battery.bodyH
                                 }
                             }
 
-                            // Battery Tip
-                            Rectangle {
-                                id: batteryTip
-                                width: 2
-                                height: 6
-                                anchors.verticalCenter: parent.verticalCenter
-                                radius: 1
-                                color: (root.percentage >= 0.98) ? batteryProgress.highlightColor : batteryProgress.trackColor
+                            StyledText {
+                                visible: Config.options.bar.battery.showPercentageInsideBattery
+                                anchors.centerIn: parent
+                                font.pixelSize: 10
+                                // Single family: StyledText's numbers branch passes a family list, which ignores variable axes
+                                font.family: Appearance.font.family.main
+                                font.variableAxes: Object.assign({}, Appearance.font.variableAxes.main, { "wght": 750 })
+                                text: batteryProgress.text
+                                color: (root.isLow && !root.effectivelyCharging) ? Appearance.m3colors.m3onError : root.colText
                             }
                         }
 
-                        // Centred on the bar body, positioned from the Row (Row children cannot take anchors)
-                        StyledText {
-                            visible: Config.options.bar.battery.showPercentageInsideBattery
-                            x: batteryRow.x + batteryProgress.x + (batteryProgress.width - width) / 2
-                            y: batteryRow.y + batteryProgress.y + (batteryProgress.height - height) / 2
-                            font.pixelSize: 10
-                            // Single family: StyledText's numbers branch passes a family list, which ignores variable axes
-                            font.family: Appearance.font.family.main
-                            font.variableAxes: Object.assign({}, Appearance.font.variableAxes.main, { "wght": 750 })
-                            text: batteryProgress.text
-                            color: (root.isLow && !root.effectivelyCharging) ? Appearance.m3colors.m3onError : root.colText
+                        // Battery Tip
+                        Rectangle {
+                            id: batteryTip
+                            visible: !root.effectivelyCharging && !root.showCheck
+                            x: android16Battery.bodyW + 1
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 2
+                            height: 6
+                            radius: 1
+                            color: (root.percentage >= 0.98) ? batteryProgress.highlightColor : batteryProgress.trackColor
+                        }
+
+                        Android16Bolt {
+                            visible: android16Battery.showBolt
+                            x: android16Battery.boltX
+                            y: android16Battery.boltY
+                            boltWidth: android16Battery.boltW
+                            boltHeight: android16Battery.boltH
+                            color: android16Battery.boltColor
+                            z: 3
                         }
 
                         MaterialSymbol {
-                            visible: root.effectivelyCharging || root.showCheck
-
+                            visible: root.showCheck
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.horizontalCenter: parent.right
-                            anchors.horizontalCenterOffset: -1
-
-                            text: root.showCheck ? "check" : "bolt"
+                            anchors.horizontalCenterOffset: -4
+                            text: "check"
                             iconSize: 14
                             fill: 1
-                            style: Text.Outline
-                            styleColor: batteryProgress.trackColor
-                            color: root.colText
+                            color: android16Battery.boltColor
                             z: 2
                         }
                     }

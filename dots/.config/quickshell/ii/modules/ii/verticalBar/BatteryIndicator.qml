@@ -41,7 +41,7 @@ MouseArea {
     readonly property bool isLow: percentage <= Config.options.battery.low / 100
     readonly property bool isCritical: percentage <= Config.options.battery.critical / 100
     readonly property bool effectivelyCharging: (root.isCharging || root.isPluggedIn) && !Battery.showDefaultWhenFull
-    readonly property bool chargeLimitReached: Battery.chargeLimitReached
+    readonly property bool chargeLimitReached: Battery.chargeLimitReached && !Battery.showDefaultWhenFull
     readonly property bool showCheck: root.chargeLimitReached || (root.isFull && root.effectivelyCharging)
     property color colText: Appearance.colors.colOnSurface
     // One UI draws the percentage (and the charging bolt) inside the pill; "Show Percentage" only toggles it.
@@ -70,8 +70,6 @@ MouseArea {
     implicitWidth: Battery.available ? Appearance.sizes.baseVerticalBarWidth : 0
     // Tight along the bar: the inset is the bar's (BarWidgetRegistry.widgetInset).
     implicitHeight: Battery.available ? (colLoader.item ? colLoader.item.implicitHeight : 0) : 0
-    // android16: the charging bolt hangs ~3 px past the pill's top end; ask the bar for that room.
-    readonly property real barBearingTop: (!root.isMaterial && Config.options.battery.style === "android16" && (root.isCharging || root.isPluggedIn)) ? -3 : 0
 
     hoverEnabled: !BarInteraction.clickToShow
 
@@ -151,40 +149,79 @@ MouseArea {
                     id: android16Battery
                     visible: Config.options.battery.style === "android16"
                     Layout.alignment: Qt.AlignHCenter
-                    width: 16
-                    height: 32
+                    readonly property bool showBolt: root.effectivelyCharging && !root.showCheck
+                    readonly property real bodyW: 28
+                    readonly property real bodyH: 16
+                    readonly property real boltW: 10.5
+                    readonly property real boltH: 13
+                    readonly property real boltOverlap: 1.6
+                    readonly property real cutoutGap: 1.5
+                    readonly property real boltX: bodyW - boltOverlap
+                    readonly property real boltY: (bodyH - boltH) / 2
+                    readonly property real totalLen: showBolt ? Math.ceil(boltX + boltW) : 31
+
+                    width: bodyH
+                    height: totalLen
 
                     Item {
                         anchors.centerIn: parent
-                        width: 32
-                        height: 16
+                        width: android16Battery.totalLen
+                        height: android16Battery.bodyH
                         rotation: -90
                         antialiasing: true
 
-                        Row {
-                            anchors.centerIn: parent
-                            spacing: 1
+                        Item {
+                            id: boltCutoutMask
+                            width: android16Battery.bodyW
+                            height: android16Battery.bodyH
+                            visible: false
+                            clip: true
+
+                            Android16Bolt {
+                                x: android16Battery.boltX - android16Battery.cutoutGap
+                                y: android16Battery.boltY - android16Battery.cutoutGap
+                                boltWidth: android16Battery.boltW
+                                boltHeight: android16Battery.boltH
+                                outlineWidth: android16Battery.cutoutGap * 2
+                                color: "black"
+                            }
+                        }
+
+                        Item {
+                            id: batteryVisual
+                            x: 0
+                            y: 0
+                            width: android16Battery.bodyW
+                            height: android16Battery.bodyH
+                            layer.enabled: android16Battery.showBolt
+                            layer.effect: OpacityMask {
+                                maskSource: boltCutoutMask
+                                invert: true
+                            }
 
                             ClippedProgressBar {
                                 id: batteryProgress
-                                width: 28
-                                height: 16
+                                anchors.fill: parent
                                 radius: 4.5
                                 value: root.percentage
                                 antialiasing: true
 
                                 highlightColor: {
-                                    if (root.isLow && !root.isCharging)
+                                    if (root.isLow && !root.effectivelyCharging)
                                         return Appearance.m3colors.m3error;
-                                    if (root.isCharging || root.isPluggedIn)
-                                        return "#43A047";
+                                    if (root.effectivelyCharging || root.chargeLimitReached)
+                                        return "#55c35a";
+                                    if (root.isPowerSaving)
+                                        return "#FFC917";
+                                    if (root.isPerformance)
+                                        return "#42A5F5";
                                     return root.frameColor;
                                 }
                                 trackColor: Qt.rgba(root.frameColor.r, root.frameColor.g, root.frameColor.b, 0.3)
 
                                 textMask: Item {
-                                    width: 28
-                                    height: 16
+                                    width: android16Battery.bodyW
+                                    height: android16Battery.bodyH
                                     StyledText {
                                         anchors.centerIn: parent
                                         anchors.verticalCenterOffset: 1
@@ -196,27 +233,40 @@ MouseArea {
                                     }
                                 }
                             }
+                        }
 
-                            Rectangle {
-                                width: 2
-                                height: 6
-                                anchors.verticalCenter: parent.verticalCenter
-                                radius: 1
-                                antialiasing: true
-                                color: (root.percentage >= 0.98) ? batteryProgress.highlightColor : batteryProgress.trackColor
-                            }
+                        Rectangle {
+                            visible: !root.effectivelyCharging && !root.showCheck
+                            x: android16Battery.bodyW + 1
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 2
+                            height: 6
+                            radius: 1
+                            antialiasing: true
+                            color: (root.percentage >= 0.98) ? batteryProgress.highlightColor : batteryProgress.trackColor
+                        }
+
+                        Android16Bolt {
+                            visible: android16Battery.showBolt
+                            x: android16Battery.boltX
+                            y: android16Battery.boltY
+                            boltWidth: android16Battery.boltW
+                            boltHeight: android16Battery.boltH
+                            color: root.colText
+                            z: 3
                         }
 
                         MaterialSymbol {
-                            visible: root.isCharging || root.isPluggedIn
+                            visible: root.showCheck
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.horizontalCenter: parent.right
-                            anchors.horizontalCenterOffset: -1
+                            anchors.horizontalCenterOffset: -4
                             renderType: Text.QtRendering
-                            text: "bolt"
+                            text: "check"
                             iconSize: 14
                             fill: 1
                             color: root.colText
+                            z: 3
                         }
                     }
                 }
@@ -389,26 +439,65 @@ MouseArea {
                     id: batteryIndicatorComponent
                     Item {
                         id: android16Battery
-                        anchors.centerIn: parent 
-                        width: 16
-                        height: 38
+                        anchors.centerIn: parent
+                        readonly property bool showBolt: root.effectivelyCharging && !root.showCheck
+                        readonly property real bodyW: 28
+                        readonly property real bodyH: 16
+                        readonly property real boltW: 10.5
+                        readonly property real boltH: 13
+                        readonly property real boltOverlap: 1.6
+                        readonly property real cutoutGap: 1.5
+                        readonly property real boltX: bodyW - boltOverlap
+                        readonly property real boltY: (bodyH - boltH) / 2
+                        readonly property real totalLen: showBolt ? Math.ceil(boltX + boltW) : 31
+                        readonly property color boltColor: Config.options.bar.battery.swapPrimaryWithSecondary
+                            ? Appearance.colors.colOnPrimaryContainer
+                            : Appearance.colors.colOnPrimary
+
+                        width: bodyH
+                        height: Math.max(38, totalLen)
                         implicitHeight: height
-                        
+
                         Item {
                             anchors.centerIn: parent
-                            width: 32
-                            height: 16
+                            width: android16Battery.totalLen
+                            height: android16Battery.bodyH
                             rotation: -90
                             antialiasing: true
 
-                            Row {
-                                anchors.centerIn: parent
-                                spacing: 1
+                            Item {
+                                id: boltCutoutMask
+                                width: android16Battery.bodyW
+                                height: android16Battery.bodyH
+                                visible: false
+                                clip: true
+
+                                Android16Bolt {
+                                    x: android16Battery.boltX - android16Battery.cutoutGap
+                                    y: android16Battery.boltY - android16Battery.cutoutGap
+                                    boltWidth: android16Battery.boltW
+                                    boltHeight: android16Battery.boltH
+                                    outlineWidth: android16Battery.cutoutGap * 2
+                                    color: "black"
+                                    rotation: 90
+                                }
+                            }
+
+                            Item {
+                                id: batteryVisual
+                                x: 0
+                                y: 0
+                                width: android16Battery.bodyW
+                                height: android16Battery.bodyH
+                                layer.enabled: android16Battery.showBolt
+                                layer.effect: OpacityMask {
+                                    maskSource: boltCutoutMask
+                                    invert: true
+                                }
 
                                 ClippedProgressBar {
                                     id: batteryProgress
-                                    width: 28
-                                    height: 16
+                                    anchors.fill: parent
                                     radius: 4.5
                                     value: root.percentage
                                     antialiasing: true
@@ -416,7 +505,7 @@ MouseArea {
                                     highlightColor: {
                                         if (root.isLow && !root.effectivelyCharging)
                                             return Appearance.m3colors.m3error;
-                                        if (root.effectivelyCharging)
+                                        if (root.effectivelyCharging || root.chargeLimitReached)
                                             return '#55c35a';
                                         if (root.isPowerSaving)
                                             return "#FFC917";
@@ -434,8 +523,8 @@ MouseArea {
                                     }
 
                                     textMask: Item {
-                                        width: 28
-                                        height: 16
+                                        width: android16Battery.bodyW
+                                        height: android16Battery.bodyH
                                         StyledText {
                                             visible: Config.options.bar.battery.showPercentageInsideBattery
                                             anchors.centerIn: parent
@@ -448,31 +537,41 @@ MouseArea {
                                         }
                                     }
                                 }
+                            }
 
-                                Rectangle {
-                                    width: 2
-                                    height: 6
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    radius: 1
-                                    antialiasing: true
-                                    color: (root.percentage >= 0.98) ? batteryProgress.highlightColor : batteryProgress.trackColor
-                                }
+                            Rectangle {
+                                visible: !root.effectivelyCharging && !root.showCheck
+                                x: android16Battery.bodyW + 1
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 2
+                                height: 6
+                                radius: 1
+                                antialiasing: true
+                                color: (root.percentage >= 0.98) ? batteryProgress.highlightColor : batteryProgress.trackColor
+                            }
+
+                            Android16Bolt {
+                                visible: android16Battery.showBolt
+                                x: android16Battery.boltX
+                                y: android16Battery.boltY
+                                boltWidth: android16Battery.boltW
+                                boltHeight: android16Battery.boltH
+                                color: android16Battery.boltColor
+                                rotation: 90
+                                z: 3
                             }
 
                             MaterialSymbol {
-                                visible: root.effectivelyCharging
-
+                                visible: root.showCheck
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.horizontalCenter: parent.right
-                                anchors.horizontalCenterOffset: -2
-                                
-                                text: "bolt"
-                                iconSize: 16
+                                anchors.horizontalCenterOffset: -4
+                                text: "check"
+                                iconSize: 14
                                 fill: 1
-                                style: Text.Outline
-                                styleColor: batteryProgress.trackColor
-                                color: root.colText
+                                color: android16Battery.boltColor
                                 rotation: 90
+                                z: 3
                             }
                         }
                     }

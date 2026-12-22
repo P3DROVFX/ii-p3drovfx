@@ -138,7 +138,8 @@ Singleton {
     function chargeLimitIsHeld(): bool {
         const charging = root.chargeState == UPowerDeviceState.Charging && Math.abs(root.energyRate) > 0.5;
         return root.chargeLimitIsActive() && root.deviceReady && root.onAc && !charging
-            && root.percent >= root.chargeLimitFloor() - 1;
+            && root.percent >= root.chargeLimitFloor() - 1
+            && root.percent <= root.chargeLimit + 2;
     }
 
     // Firmware does not top the pack back up the moment it dips below the limit; it waits for a
