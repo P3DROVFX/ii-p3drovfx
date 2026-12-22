@@ -26,9 +26,15 @@ Item {
         powerRoot.activeSubPage = Qt.resolvedUrl(page);
     }
 
-    // Live temperature on the thermals strip, only while the page is on screen
-    Component.onCompleted: FanControl.watchers += 1
-    Component.onDestruction: FanControl.watchers -= 1
+    // Live temperature on the thermals strip and the charge limit tile, only while the page is on screen
+    Component.onCompleted: {
+        FanControl.watchers += 1;
+        ChargeLimit.watchers += 1;
+    }
+    Component.onDestruction: {
+        FanControl.watchers -= 1;
+        ChargeLimit.watchers -= 1;
+    }
 
     ContentPage {
         id: root
@@ -139,20 +145,38 @@ Item {
                 }
 
                 ColorsFeatureTile {
-                    id: chargeTile
                     visible: Battery.available
                     width: tiles.tileWidth
                     height: tiles.tileHeight
-                    symbol: "battery_status_good"
+                    symbol: "eco"
                     shapeOn: MaterialShape.Shape.Clover4Leaf
-                    title: Translation.tr("Charge finished")
-                    checked: Config.options.battery.notifyCharged ?? true
+                    title: Translation.tr("Charge limit")
+                    checked: ChargeLimit.limitOn
+                    configurable: true
+                    readonly property string page: FanControl.frameworkReady ? "power/FrameworkConfig.qml" : "power/ChargeLimitConfig.qml"
                     summary: {
-                        const end = Battery.chargeLimitActive ? Translation.tr("at the %1 % limit").arg(Battery.chargeLimit) : Translation.tr("at 100 %");
-                        return checked ? Translation.tr("Notifies once per charge, %1.").arg(end)
-                                       : Translation.tr("Off. Charging ends quietly %1.").arg(end);
+                        if (ChargeLimit.ready && !ChargeLimit.supported)
+                            return Translation.tr("Not available: the kernel offers no control for this battery.");
+                        if (ChargeLimit.fullOnce)
+                            return Translation.tr("Charging to 100 % this time. The limit returns when you unplug.");
+                        if (ChargeLimit.biosMode)
+                            return Translation.tr("Off. The BIOS charging mode applies: %1.").arg(ChargeLimit.modeLabel(ChargeLimit.biosMode));
+                        if (!ChargeLimit.limitOn)
+                            return Translation.tr("Off. Charges to 100 %. A limit slows the battery's ageing.");
+                        const end = ChargeLimit.adjustable ? ChargeLimit.chosenEnd : ChargeLimit.toggleLimit;
+                        return end > 0 ? Translation.tr("Stops at %1 % to spare the battery.").arg(end)
+                                       : Translation.tr("On. The firmware stops early to spare the battery.");
                     }
-                    onToggled: value => Config.options.battery.notifyCharged = value
+                    onToggled: value => {
+                        const direct = ChargeLimit.canApply && !FanControl.frameworkReady;
+                        if (direct) {
+                            ChargeLimit.setEnabled(value);
+                        } else {
+                            ChargeLimit.bounce(value);
+                            powerRoot.open(page);
+                        }
+                    }
+                    onConfigureRequested: powerRoot.open(page)
                 }
 
                 ColorsFeatureTile {

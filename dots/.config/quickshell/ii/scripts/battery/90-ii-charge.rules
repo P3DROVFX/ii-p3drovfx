@@ -1,0 +1,2 @@
+# Charger unplugged after "charge to 100 % once": put the stored limit back.
+ACTION=="change", SUBSYSTEM=="power_supply", ATTR{type}=="Mains", ATTR{online}=="0", TEST=="/run/ii-charge/full-once", RUN+="/usr/bin/systemctl --no-block start ii-charge.service"

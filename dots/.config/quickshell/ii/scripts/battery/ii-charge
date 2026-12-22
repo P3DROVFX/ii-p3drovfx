@@ -1,0 +1,402 @@
+#!/usr/bin/python3 -I
+"""ii-charge: battery charge limit for the ii shell.
+
+The shell never writes sysfs. It asks this program, through pkexec, to store and apply a
+limit; ii-charge.service applies the stored one again at boot and after a resume, because
+some firmware (ASUS for one) forgets it.
+
+    ii-charge detect          capabilities and current state as JSON (no root needed)
+    ii-charge set '<json>'    {"enabled": bool, "end": int, "start": int|null} (root, pkexec);
+                              with enabled false, "mode" picks the firmware's own charging
+                              mode (Dell's BIOS setting: Trickle is "Primarily AC Use")
+    ii-charge full            charge to 100 % until the charger is unplugged (root, pkexec)
+    ii-charge resume          drop that exception now (root, pkexec)
+    ii-charge apply           write the stored state to the firmware (root, the unit)
+
+Backends:
+  threshold    charge_control_end_threshold on the battery, plus the start one where there
+               is one: Dell, ThinkPad, ASUS, Samsung Galaxy Book, LG, Framework, MSI...
+               Dell ignores both unless charge_types is Custom, so that is switched too.
+  charge_type  charge_types with Long_Life and no thresholds: IdeaPad, Legion, Yoga on
+               recent kernels. On or off; the firmware picks the level.
+  conservation ideapad_laptop's conservation_mode, the same thing on older kernels.
+  samsung      samsung-laptop's battery_life_extender, 80 % on or off (older Samsungs).
+"""
+import filecmp
+import glob
+import json
+import os
+import subprocess
+import sys
+
+# Tests point this at a fake tree. Never honoured as root.
+ROOT = os.environ.get("II_CHARGE_ROOT", "") if os.geteuid() != 0 else ""
+INSTALLED = "/usr/local/bin/ii-charge"
+CONFIG_PATH = ROOT + "/etc/ii-charge/config.json"
+FULL_FLAG = ROOT + "/run/ii-charge/full-once"
+SUPPLIES = ROOT + "/sys/class/power_supply"
+PLATFORM = ROOT + "/sys/devices/platform"
+END = "charge_control_end_threshold"
+START = "charge_control_start_threshold"
+TYPES = "charge_types"
+
+
+def read(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:  # includes ENODATA: asus-wmi before the first write
+        return None
+
+
+def read_int(path):
+    try:
+        return int(read(path))
+    except (TypeError, ValueError):
+        return None
+
+
+def read_json(path):
+    try:
+        data = json.loads(read(path))
+        return data if isinstance(data, dict) else {}
+    except (TypeError, ValueError):
+        return {}
+
+
+def write(path, value):
+    with open(path, "w") as f:
+        f.write(str(value))
+
+
+def dmi(name):
+    return read(f"{ROOT}/sys/class/dmi/id/{name}") or ""
+
+
+# ── Hardware ─────────────────────────────────────────────────────────────────
+
+def batteries():
+    found = []
+    for path in sorted(glob.glob(SUPPLIES + "/*")):
+        # scope=Device is a mouse or a headset, not the laptop's pack
+        if read(path + "/type") == "Battery" and read(path + "/scope") != "Device":
+            found.append(path)
+    return found
+
+
+def on_ac():
+    mains, usb = [], []
+    for path in glob.glob(SUPPLIES + "/*"):
+        kind = read(path + "/type")
+        if kind == "Mains":
+            mains.append(read(path + "/online") == "1")
+        elif kind == "USB":
+            usb.append(read(path + "/online") not in (None, "0"))
+    return any(mains) if mains else any(usb)
+
+
+def charge_types(path):
+    """(supported names, active name) from "Fast [Standard] Custom"."""
+    names, active = [], None
+    for word in (read(f"{path}/{TYPES}") or "").split():
+        if word.startswith("["):
+            word = word.strip("[]")
+            active = word
+        names.append(word)
+    return names, active
+
+
+def find_backend():
+    """(backend, targets): battery directories, or the one platform file that toggles it."""
+    packs = batteries()
+    with_end = [p for p in packs if os.path.exists(f"{p}/{END}")]
+    if with_end:
+        return "threshold", with_end
+    long_life = [p for p in packs if "Long_Life" in charge_types(p)[0]]
+    if long_life:
+        return "charge_type", long_life
+    nodes = sorted(glob.glob(ROOT + "/sys/bus/platform/drivers/ideapad_acpi/*/conservation_mode"))
+    if nodes:
+        return "conservation", nodes[:1]
+    node = PLATFORM + "/samsung/battery_life_extender"
+    if os.path.exists(node):
+        return "samsung", [node]
+    return "none", []
+
+
+def limits_for(backend, targets):
+    """What the firmware accepts, from the kernel drivers' own checks."""
+    caps = {"kind": "none", "min": 40, "startMin": 0, "gap": 5, "steps": [], "hasStart": False,
+            "toggleLimit": None}
+    if backend == "none":
+        return caps
+    if backend != "threshold":
+        caps["kind"] = "toggle"
+        caps["toggleLimit"] = 80 if backend == "samsung" else None
+        return caps
+    caps["kind"] = "range"
+    caps["hasStart"] = all(os.path.exists(f"{p}/{START}") for p in targets)
+    vendor = dmi("sys_vendor").lower()
+    if "dell" in vendor or "alienware" in vendor:
+        caps.update(min=55, startMin=50)
+    elif "samsung" in vendor:
+        caps["min"] = 50
+    elif os.path.isdir(PLATFORM + "/lg-laptop") or "toshiba" in vendor or "dynabook" in vendor:
+        caps.update(kind="steps", steps=[80, 100], min=80)
+    return caps
+
+
+def current(backend, targets):
+    """(limit on, end, start) as the firmware has it now."""
+    if backend == "none":
+        return False, 100, None
+    first = targets[0]
+    if backend == "threshold":
+        end = read_int(f"{first}/{END}")
+        if end is None or not 0 < end <= 100:
+            end = 100
+        names, active = charge_types(first)
+        # Dell keeps the numbers but ignores them outside Custom
+        honoured = "Custom" not in names or active == "Custom"
+        return end < 100 and honoured, end, read_int(f"{first}/{START}")
+    if backend == "charge_type":
+        on = charge_types(first)[1] == "Long_Life"
+    else:
+        on = read(first) == "1"
+    return on, (80 if backend == "samsung" and on else 100), None
+
+
+# ── Writing ──────────────────────────────────────────────────────────────────
+
+def write_thresholds(path, start, end):
+    """Drivers reject (ThinkPad) or bend (Dell) a pair that crosses on the way, so the side
+    that opens the window goes first."""
+    now = read_int(f"{path}/{END}")
+    if now is None or now <= 0:
+        now = 100
+    has_start = start is not None and os.path.exists(f"{path}/{START}")
+
+    def put_start():
+        if has_start:
+            try:
+                write(f"{path}/{START}", start)
+            except OSError as e:
+                print(f"start threshold {start} refused: {e.strerror}", file=sys.stderr)
+
+    if end >= now:
+        write(f"{path}/{END}", end)
+        put_start()
+    else:
+        put_start()
+        write(f"{path}/{END}", end)
+
+
+def write_limit(backend, targets, cfg):
+    for path in targets:
+        if backend == "threshold":
+            write_thresholds(path, cfg.get("start"), cfg["end"])
+            names, active = charge_types(path)
+            if "Custom" in names and active != "Custom":
+                write(f"{path}/{TYPES}", "Custom")
+            got = read_int(f"{path}/{END}")
+            if got != cfg["end"]:
+                raise ValueError(f"the firmware kept {got} % instead of {cfg['end']} %")
+        elif backend == "charge_type":
+            write(f"{path}/{TYPES}", "Long_Life")
+        else:
+            write(path, 1)
+
+
+def firmware_modes(path):
+    """The modes that are neither ours (Custom) nor a limit of their own (Long_Life)."""
+    return [name for name in charge_types(path)[0] if name not in ("Custom", "Long_Life")]
+
+
+def write_full(backend, targets, cfg):
+    start = limits_for(backend, targets)["startMin"]
+    for path in targets:
+        if backend in ("threshold", "charge_type"):
+            if backend == "threshold":
+                write_thresholds(path, start, 100)
+            modes = firmware_modes(path)
+            for name in (cfg.get("restoreType"), "Standard", "Adaptive", "Fast"):
+                if name in modes:
+                    if name != charge_types(path)[1]:
+                        write(f"{path}/{TYPES}", name)
+                    break
+        else:
+            write(path, 0)
+
+
+def release_upower():
+    """UPower restores its own 75/80 while its switch is on; two owners would fight."""
+    if ROOT or read("/var/lib/upower/charging-threshold-status") != "1":
+        return
+    for path in batteries():
+        subprocess.run(["busctl", "call", "org.freedesktop.UPower",
+                        f"/org/freedesktop/UPower/devices/battery_{os.path.basename(path)}",
+                        "org.freedesktop.UPower.Device", "EnableChargeThreshold", "b", "false"],
+                       check=False, timeout=10, stdout=subprocess.DEVNULL)
+
+
+# ── Commands ─────────────────────────────────────────────────────────────────
+
+def other_managers():
+    found = []
+    if os.path.exists(ROOT + "/run/tlp") and not ROOT:
+        text = ""
+        for path in ["/etc/tlp.conf", *sorted(glob.glob("/etc/tlp.d/*.conf"))]:
+            text += "\n" + (read(path) or "")
+        if any(line.strip().startswith(("STOP_CHARGE_THRESH", "START_CHARGE_THRESH"))
+               for line in text.splitlines()):
+            found.append("TLP")
+    if (read_json(ROOT + "/etc/ii-fand/config.json").get("framework") or {}).get("chargeLimit"):
+        found.append("ii-fand")
+    return found
+
+
+def detect():
+    backend, targets = find_backend()
+    on, end, start = current(backend, targets)
+    # Only where Custom sits beside them is this the BIOS's "battery configuration" (Dell)
+    names, active = charge_types(targets[0]) if backend == "threshold" else ([], None)
+    here = os.path.realpath(__file__)
+    installed = os.path.exists(INSTALLED)
+    return {
+        "backend": backend,
+        "vendor": dmi("sys_vendor"),
+        "product": dmi("product_version") if dmi("sys_vendor").upper() == "LENOVO" else dmi("product_name"),
+        "batteries": [os.path.basename(p) for p in batteries()],
+        **limits_for(backend, targets),
+        "limitOn": on, "end": end, "start": start,
+        "modes": firmware_modes(targets[0]) if "Custom" in names else [],
+        "mode": active,
+        "fullOnce": os.path.exists(FULL_FLAG),
+        "onAc": on_ac(),
+        "config": read_json(CONFIG_PATH) or None,
+        "managedBy": other_managers(),
+        "installed": installed,
+        "outdated": installed and here != INSTALLED and not filecmp.cmp(here, INSTALLED, shallow=False),
+    }
+
+
+def is_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def validate(raw, backend, targets):
+    if not isinstance(raw, dict) or not isinstance(raw.get("enabled"), bool):
+        raise ValueError("enabled must be true or false")
+    caps = limits_for(backend, targets)
+    end, start = raw.get("end", 80), raw.get("start")
+    if not is_int(end) or not (start is None or is_int(start)):
+        raise ValueError("end and start must be whole numbers")
+    if caps["kind"] == "steps":
+        end = min(caps["steps"], key=lambda s: abs(s - end))
+    end = max(caps["min"], min(100, end))
+    cfg = {"enabled": raw["enabled"] and (end < 100 or caps["kind"] == "toggle"), "end": end, "start": None}
+    if caps["hasStart"]:
+        start = end - caps["gap"] if start is None else start
+        cfg["start"] = max(caps["startMin"], min(end - caps["gap"], start))
+    return cfg
+
+
+def save_config(cfg):
+    os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
+    tmp = CONFIG_PATH + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(cfg, f, indent=2)
+    os.chmod(tmp, 0o644)  # the shell reads it
+    os.replace(tmp, CONFIG_PATH)
+
+
+def clear_full():
+    try:
+        os.remove(FULL_FLAG)
+    except FileNotFoundError:
+        pass
+
+
+def cmd_set(text):
+    backend, targets = need_backend()
+    raw = json.loads(text)
+    cfg = validate(raw, backend, targets)
+    # What to go back to when the limit is lifted (Dell: Trickle, Adaptive...)
+    cfg["restoreType"] = read_json(CONFIG_PATH).get("restoreType")
+    if backend in ("threshold", "charge_type"):
+        active = charge_types(targets[0])[1]
+        if active not in (None, "Custom", "Long_Life"):
+            cfg["restoreType"] = active
+        mode = raw.get("mode")
+        if mode is not None:
+            if mode not in firmware_modes(targets[0]):
+                raise ValueError("this firmware has no such charging mode")
+            cfg["restoreType"] = mode
+    release_upower()
+    (write_limit if cfg["enabled"] else write_full)(backend, targets, cfg)
+    save_config(cfg)
+    clear_full()
+
+
+def cmd_full():
+    backend, targets = need_backend()
+    cfg = read_json(CONFIG_PATH)
+    if not cfg.get("enabled"):
+        raise ValueError("no charge limit is on")
+    if not on_ac():
+        raise ValueError("plug the charger in first")
+    write_full(backend, targets, cfg)
+    os.makedirs(os.path.dirname(FULL_FLAG), exist_ok=True)
+    write(FULL_FLAG, 1)
+
+
+def cmd_apply():
+    cfg = read_json(CONFIG_PATH)
+    if not cfg.get("enabled"):
+        return  # nothing of ours to restore: the firmware keeps what it has
+    backend, targets = need_backend()
+    if os.path.exists(FULL_FLAG) and on_ac():
+        write_full(backend, targets, cfg)
+        return
+    clear_full()
+    write_limit(backend, targets, cfg)
+
+
+def need_backend():
+    backend, targets = find_backend()
+    if backend == "none":
+        raise ValueError("this machine exposes no charge limit")
+    return backend, targets
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else ""
+    if cmd == "detect":
+        print(json.dumps(detect()))
+        return 0
+    if cmd not in ("set", "full", "resume", "apply") or (cmd == "set" and len(argv) != 3):
+        print(__doc__, file=sys.stderr)
+        return 2
+    if os.geteuid() != 0 and not ROOT:
+        print("must run as root", file=sys.stderr)
+        return 1
+    try:
+        if cmd == "set":
+            cmd_set(argv[2])
+        elif cmd == "full":
+            cmd_full()
+        else:
+            if cmd == "resume":
+                clear_full()
+            cmd_apply()
+    except OSError as e:
+        print(f"The firmware refused the change ({e.strerror})", file=sys.stderr)
+        return 1
+    except ValueError as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -404,12 +404,12 @@ Singleton {
             "icon": "battery_android_full",
             "component": "modules/settings/configs/PowerConfig.qml",
             "subPages": ["power/FanControlConfig.qml", "power/BatteryUsageConfig.qml",
-                "power/BatteryAlertsConfig.qml", "power/KeepAwakeConfig.qml"],
+                "power/BatteryAlertsConfig.qml", "power/KeepAwakeConfig.qml", "power/ChargeLimitConfig.qml"],
             "aliases": ["Core Services", "Suspend", "Fan curve", "Fans", "Fan control", "Temperature",
                 "Thermals", "Turbo boost", "TCC offset", "Throttling", "Power mode", "Power profile",
                 "Power saver", "Performance", "Keep awake", "Battery history", "Battery usage by app",
                 "Keyboard backlight", "Low battery", "Critical battery", "Battery warning", "Automatic suspend",
-                "Charge limit", "Charge threshold", "Battery full notification", "Battery health"]
+                "Charge limit", "Charge threshold", "Conservation mode", "Battery care", "Charge to 80%", "Battery full notification", "Battery health"]
         },
         {
             "id": "usageStats",

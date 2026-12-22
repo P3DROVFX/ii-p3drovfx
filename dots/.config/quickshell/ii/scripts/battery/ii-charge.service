@@ -1,0 +1,12 @@
+[Unit]
+Description=ii shell battery charge limit
+# Listed after the sleep targets, so WantedBy= below runs it on the way back from sleep
+After=multi-user.target tlp.service upower.service suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+ConditionPathExists=/etc/ii-charge/config.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/ii-charge apply
+
+[Install]
+WantedBy=multi-user.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
