@@ -160,7 +160,8 @@ end
 local function placeOnHome(w, h, here)
     local member, others, counts = false, {}, {}
     for _, c in ipairs(hl.get_windows()) do
-        if c.address ~= w.address and not c.pinned and c.workspace then
+        -- Special workspaces have no id (nil).
+        if c.address ~= w.address and not c.pinned and c.workspace and c.workspace.id then
             counts[c.workspace.id] = (counts[c.workspace.id] or 0) + 1
             if c.workspace.id == h.workspace then
                 if homeOf(c) == h then member = true else others[#others + 1] = c end
