@@ -27,7 +27,7 @@
     home-manager,
     rounded-polygon-qmljs,
   }: let
-    lib = nixpkgs.lib;
+    inherit (nixpkgs) lib;
     systems = ["x86_64-linux" "aarch64-linux"];
     forAllSystems = lib.genAttrs systems;
     pkgsFor = system: nixpkgs.legacyPackages.${system};
@@ -37,24 +37,97 @@
     # Renaming the directory breaks them, so the name is fixed here.
     configName = "ii";
 
+    # Python for the shell. `python3` on PATH gets the packages the config
+    # imports directly, and the colour generator runs from the virtual
+    # environment the setup script used to build (see mkVenvLink), so the same
+    # set is provided here. kde-material-you-colors is not in nixpkgs; it is
+    # used only by the KDE theming step and is not included.
+    pythonEnv = pkgs:
+      pkgs.python3.withPackages (ps: [
+        ps.pygobject3
+        ps.dbus-python
+        ps.pillow
+        ps.materialyoucolor
+        ps.numpy
+        ps.opencv4
+        ps.psutil
+        ps.loguru
+        ps.mutagen
+        ps.google-auth
+        ps.requests
+        ps.ytmusicapi
+        ps.setproctitle
+        ps.click
+        ps.tqdm
+        ps.libsass
+        ps.pywayland
+        ps.pycairo
+      ]);
+
+    # QML modules the shell imports (Qt5Compat.GraphicalEffects, QtMultimedia,
+    # QtPositioning, org.kde.kirigami, org.kde.syntaxhighlighting, ...). Quickshell
+    # does not bring them, and without them the configuration fails to load.
+    qmlModules = pkgs:
+      with pkgs.kdePackages; [
+        qt5compat
+        qtmultimedia
+        qtpositioning
+        qtsvg
+        qtsensors
+        qtvirtualkeyboard
+        qtimageformats
+        qtquicktimeline
+        kirigami
+        syntax-highlighting
+      ];
+
+    # The Quickshell binaries (`qs` and `quickshell`) with the QML modules above
+    # on their import path. The shell starts `qs` by name, so it must be this one.
+    mkQuickshell = pkgs: quickshell:
+      pkgs.symlinkJoin {
+        name = "quickshell-ii";
+        paths = [quickshell];
+        nativeBuildInputs = [pkgs.makeWrapper];
+        postBuild = ''
+          for b in qs quickshell; do
+            if [ -e "$out/bin/$b" ]; then
+              rm -f -- "$out/bin/$b"
+              makeWrapper ${quickshell}/bin/$b "$out/bin/$b" \
+                --prefix QML2_IMPORT_PATH : ${lib.makeSearchPath "lib/qt-6/qml" (qmlModules pkgs)}
+            fi
+          done
+        '';
+      };
+
     # Packages the shell runs directly. Declared from defaults/dependencies.json
-    # (tier "required") and the sdata/dist-arch meta packages that
-    # sdata/deps-info.md marks as used by the Quickshell config. Not included:
-    # the compositor (Hyprland), its companions (hypridle, hyprlock, hyprsunset),
-    # fonts and the GTK/KDE stack. Those belong to the system or the user's own
-    # configuration.
+    # (tier "required"), the sdata/dist-arch meta packages that sdata/deps-info.md
+    # marks as used by the Quickshell config, and the base utilities its scripts
+    # call (flock, pkill, xdg-open, gio, ...). Not included: the compositor
+    # (Hyprland), its companions (hypridle, hyprlock, hyprsunset), the portal and
+    # audio/network stacks (pipewire, NetworkManager, systemd, polkit), fonts and
+    # the GTK/KDE stack. Those belong to the system or the user's own
+    # configuration; docs/nix.md lists them.
     runtimeDeps = pkgs: [
+      # Base utilities (on NixOS these are already on the system PATH).
+      pkgs.coreutils
+      pkgs.findutils
+      pkgs.gnugrep
+      pkgs.gnused
+      pkgs.gawk
+      pkgs.diffutils
+      pkgs.util-linux # flock, setsid, rfkill
+      pkgs.procps # pkill, pgrep, pidof, ps
+      pkgs.file
       pkgs.which
+      pkgs.glib # gio, gsettings
+      pkgs.xdg-utils # xdg-open, xdg-mime
+      pkgs.fontconfig # fc-list
       pkgs.fd
       pkgs.git
       pkgs.zip
       pkgs.unzip
       pkgs.bluez # bluetoothctl
-      (pkgs.python3.withPackages (ps: [
-        ps.pygobject3
-        ps.dbus-python
-        ps.pillow
-      ]))
+      (pythonEnv pkgs)
       pkgs.bc
       pkgs.cava
       pkgs.cliphist
@@ -71,6 +144,8 @@
       pkgs.hyprpicker
       pkgs.libqalculate
       pkgs.upower
+      pkgs.translate-shell # trans, the translator sidebar
+      pkgs.ffmpeg-headless # ffprobe, the recorder and file info
     ];
 
     # Copies the shell tree into a writable config directory. A store path is
@@ -78,13 +153,15 @@
     # .active-* state, Rust and C++ helper builds, .env for Google Drive), so the
     # config is copied, not linked. The manifest records what this package
     # shipped; a re-run updates shipped files, removes the ones a newer version
-    # dropped, and leaves everything else alone.
+    # dropped, and leaves everything else alone. See docs/nix.md for the policy.
     mkSync = pkgs:
       pkgs.writeShellApplication {
         name = "ii-p3drovfx-sync";
         runtimeInputs = [
           pkgs.coreutils
+          pkgs.diffutils
           pkgs.findutils
+          pkgs.gnused
         ];
         text = ''
           export LC_ALL=C
@@ -93,36 +170,118 @@
           manifest=$3
           state=$dest/.ii-p3drovfx-manifest
 
-          # A symlink into the store is what an older version of this module
-          # left behind. Replace that link; anything else is the user's own.
-          if [ -L "$dest" ]; then
-            case "$(readlink -- "$dest")" in
-              /nix/store/*) rm -f -- "$dest" ;;
-            esac
-          fi
-
-          if [ -e "$dest" ] && [ ! -f "$state" ]; then
-            echo "ii-p3drovfx: $dest already exists and was not installed by Nix." >&2
-            echo "ii-p3drovfx: Move it aside (or remove it), then switch again." >&2
+          # Refuse before writing anything if the package is incomplete.
+          if [ ! -s "$manifest" ] || [ ! -d "$src" ]; then
+            echo "ii-p3drovfx: the package is incomplete ($manifest or $src is missing or empty)." >&2
             exit 1
           fi
 
+          # A link into the store is what an older version of this module left
+          # behind: replace it. Any other link is the user's, and a dangling one
+          # is reported rather than silently replaced.
+          if [ -L "$dest" ]; then
+            case "$(readlink -- "$dest")" in
+              /nix/store/*) rm -f -- "$dest" ;;
+              *)
+                if [ ! -e "$dest" ]; then
+                  echo "ii-p3drovfx: $dest is a link to nothing. Remove it (or point it somewhere), then switch again." >&2
+                  exit 1
+                fi
+                ;;
+            esac
+          fi
+
+          # Refuse anything this module did not install. An empty directory has
+          # nothing to lose and is accepted.
+          if [ -e "$dest" ] && [ ! -f "$state" ]; then
+            if [ ! -d "$dest" ] || [ -n "$(find "$dest" -mindepth 1 -print -quit)" ]; then
+              echo "ii-p3drovfx: $dest already exists and was not installed by Nix." >&2
+              echo "ii-p3drovfx: Move it aside (or remove it), then switch again." >&2
+              exit 1
+            fi
+          fi
+
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          LC_ALL=C sort -u -- "$manifest" > "$work/new"
           mkdir -p -- "$dest"
 
           if [ -f "$state" ]; then
-            # Shipped by the previous version, not by this one.
-            comm -23 "$state" "$manifest" | while IFS= read -r f; do
+            LC_ALL=C sort -u -- "$state" > "$work/old"
+            # Shipped by the previous version and not by this one: delete them,
+            # and the directories they leave empty.
+            comm -23 "$work/old" "$work/new" | while IFS= read -r f; do
               rm -f -- "$dest/$f"
+              d=$(dirname -- "$dest/$f")
+              while [ "$d" != "$dest" ] && rmdir -- "$d" 2>/dev/null; do
+                d=$(dirname -- "$d")
+              done
             done
           fi
 
-          cp -rfT --remove-destination --no-preserve=mode,ownership -- "$src/." "$dest/"
-          cp -f --no-preserve=mode,ownership -- "$manifest" "$state"
+          # Shipped files the copy is about to overwrite: changed upstream, or
+          # edited locally. Named so that a local edit is never reverted silently.
+          (cd -- "$src" && diff -rq -- . "$dest" 2>/dev/null) \
+            | sed -n 's|^Files \./\(.*\) and .* differ$|\1|p' > "$work/changed" || true
+          if [ -s "$work/changed" ]; then
+            echo "ii-p3drovfx: restoring $(wc -l < "$work/changed") shipped file(s) to the package version:" >&2
+            sed 's|^|ii-p3drovfx:   |' "$work/changed" >&2
+          fi
+
+          cp -rfT --remove-destination --preserve=mode -- "$src/." "$dest/"
+          # The store's files are read-only; the shell writes into its directory.
+          chmod -R u+w -- "$dest"
+
+          # Written last and atomically, so an interrupted run leaves the old
+          # record in place and the next run finishes the job.
+          cp -f -- "$work/new" "$state.tmp"
+          mv -f -- "$state.tmp" "$state"
         '';
       };
 
+    # Makes the Python virtual environment the shell expects at
+    # $ILLOGICAL_IMPULSE_VIRTUAL_ENV (default $XDG_STATE_HOME/quickshell/.venv)
+    # a link to the Nix Python environment, so `$venv/bin/python3` works. A real
+    # venv made by the setup script is left alone.
+    mkVenvLink = pkgs:
+      pkgs.writeShellApplication {
+        name = "ii-p3drovfx-venv";
+        runtimeInputs = [pkgs.coreutils];
+        text = ''
+          venv=$1
+          target=$2
+          if [ -L "$venv" ]; then
+            case "$(readlink -- "$venv")" in
+              "$target") exit 0 ;;
+              /nix/store/*) rm -f -- "$venv" ;;
+              *)
+                echo "ii-p3drovfx: $venv links somewhere else; leaving it alone." >&2
+                exit 0
+                ;;
+            esac
+          elif [ -e "$venv" ]; then
+            echo "ii-p3drovfx: $venv is a virtual environment made by the installer; leaving it alone." >&2
+            exit 0
+          fi
+          mkdir -p -- "$(dirname -- "$venv")"
+          ln -s -- "$target" "$venv"
+        '';
+      };
+
+    # Interpreters the upstream scripts name by absolute path that NixOS does
+    # not provide. Rewritten to the env form, which works everywhere.
+    fixShebangs = ''
+      grep -rlI -e '^#!/bin/bash' -e '^#!/usr/bin/python3' "$shellDir" \
+        | while IFS= read -r f; do
+          sed -i \
+            -e '1s|^#!/bin/bash|#!/usr/bin/env bash|' \
+            -e '1s|^#!/usr/bin/python3|#!/usr/bin/env -S python3|' \
+            -- "$f"
+        done || true
+    '';
+
     mkPackage = pkgs:
-      pkgs.stdenv.mkDerivation (finalAttrs: {
+      pkgs.stdenv.mkDerivation {
         pname = "ii-p3drovfx";
         version = self.shortRev or self.dirtyShortRev or "dev";
 
@@ -136,9 +295,9 @@
         dontConfigure = true;
         dontBuild = true;
 
-        # The scripts run from the user's config directory and find their
-        # interpreters through PATH, as they do on every other distro. Leave the
-        # shebangs as shipped.
+        # Shebangs stay as shipped (`/usr/bin/env` ones are portable), so the
+        # output has no store paths in its scripts. The two absolute ones that
+        # NixOS does not have are rewritten in installPhase.
         dontPatchShebangs = true;
 
         installPhase = ''
@@ -146,12 +305,13 @@
 
           shellDir="$out/share/${configName}"
           mkdir -p "$shellDir"
-          cp -r --no-preserve=mode dots/.config/quickshell/${configName}/. "$shellDir/"
+          # --preserve=mode keeps the executable bits git records.
+          cp -r --preserve=mode dots/.config/quickshell/${configName}/. "$shellDir/"
 
           shapes="$shellDir/modules/common/widgets/shapes"
           rm -rf "$shapes"
           mkdir -p "$shapes"
-          cp -r --no-preserve=mode ${rounded-polygon-qmljs}/. "$shapes/"
+          cp -r --preserve=mode ${rounded-polygon-qmljs}/. "$shapes/"
           test -f "$shapes/ShapeCanvas.qml" || {
             echo "rounded-polygon-qmljs did not copy into $shapes" >&2
             exit 1
@@ -161,11 +321,26 @@
           # at the installer's state files in the shell root (.active-branch,
           # .active-commit, .active-fork). Those files do not exist in a Nix
           # build, so the links would dangle; the shell reads them with existence
-          # checks, so the links are dropped rather than shipped broken.
+          # checks, so the links are dropped rather than shipped broken. These
+          # three are the only links removed: any other dangling link fails the build.
           rm -f -- \
             "$shellDir/apps/settingsApp/.active-branch" \
             "$shellDir/apps/settingsApp/.active-commit" \
             "$shellDir/apps/settingsApp/.active-fork"
+          dangling=$(find "$shellDir" -xtype l)
+          if [ -n "$dangling" ]; then
+            echo "dangling links in the shell tree:" >&2
+            echo "$dangling" >&2
+            exit 1
+          fi
+
+          ${fixShebangs}
+
+          # The launchers run these directly, so they must stay executable.
+          test -x "$shellDir/scripts/quickshell-guard/qs-guard.sh" || {
+            echo "executable bits were lost in the copy" >&2
+            exit 1
+          }
 
           # Shipped files, relative to the tree. Read by the sync script.
           (cd "$shellDir" && find . -mindepth 1 \( -type f -o -type l \) -printf '%P\n' | LC_ALL=C sort) \
@@ -180,10 +355,12 @@
           license = lib.licenses.gpl3Only;
           platforms = systems;
         };
-      });
+      };
   in {
     packages = forAllSystems (system: {
       default = mkPackage (pkgsFor system);
+      # The sync script on its own: `nix run .#sync -- DEST SRC MANIFEST`.
+      sync = mkSync (pkgsFor system);
     });
 
     homeModules.default = {
@@ -194,6 +371,7 @@
     }: let
       cfg = config.ii-p3drovfx;
       configDir = "${config.xdg.configHome}/quickshell/${configName}";
+      venvDir = "${config.xdg.stateHome}/quickshell/.venv";
     in {
       options.ii-p3drovfx = {
         enable = lib.mkEnableOption "the ii-p3drovfx Quickshell desktop shell";
@@ -218,14 +396,22 @@
       };
 
       config = lib.mkIf cfg.enable {
-        home.packages = [cfg.quickshell] ++ runtimeDeps pkgs;
+        home.packages = [(mkQuickshell pkgs cfg.quickshell)] ++ runtimeDeps pkgs;
 
-        home.activation.iiP3drovfxInstall = lib.hm.dag.entryAfter ["writeBoundary"] ''
-          $DRY_RUN_CMD ${mkSync pkgs}/bin/ii-p3drovfx-sync \
-            "${configDir}" \
-            "${cfg.package}/share/${configName}" \
-            "${cfg.package}/share/${configName}-manifest.txt"
-        '';
+        home.activation = {
+          iiP3drovfxInstall = lib.hm.dag.entryAfter ["writeBoundary"] ''
+            $DRY_RUN_CMD ${mkSync pkgs}/bin/ii-p3drovfx-sync \
+              "${configDir}" \
+              "${cfg.package}/share/${configName}" \
+              "${cfg.package}/share/${configName}-manifest.txt"
+          '';
+
+          iiP3drovfxVenv = lib.hm.dag.entryAfter ["writeBoundary"] ''
+            $DRY_RUN_CMD ${mkVenvLink pkgs}/bin/ii-p3drovfx-venv \
+              "${venvDir}" \
+              "${pythonEnv pkgs}"
+          '';
+        };
       };
     };
 
@@ -235,6 +421,7 @@
       pkgs = pkgsFor system;
       pkg = self.packages.${system}.default;
       sync = "${mkSync pkgs}/bin/ii-p3drovfx-sync";
+      venv = "${mkVenvLink pkgs}/bin/ii-p3drovfx-venv";
       shellDir = "${pkg}/share/${configName}";
       manifest = "${pkg}/share/${configName}-manifest.txt";
     in {
@@ -252,11 +439,13 @@
           home=$(mktemp -d)
           dest="$home/quickshell/${configName}"
 
-          # Fresh install: every shipped file is present and writable.
+          # Fresh install: every shipped file is present, writable, and keeps
+          # its executable bit.
           ${sync} "$dest" ${shellDir} ${manifest}
           test -f "$dest/shell.qml"
           test -w "$dest/shell.qml"
           test -f "$dest/modules/common/widgets/shapes/ShapeCanvas.qml"
+          test -x "$dest/scripts/quickshell-guard/qs-guard.sh"
           diff -r ${shellDir} "$dest" --exclude=.ii-p3drovfx-manifest
           cmp ${manifest} "$dest/.ii-p3drovfx-manifest"
 
@@ -287,11 +476,35 @@
           test "$(cat "$other/shell.qml")" = mine
           test ! -e "$other/.ii-p3drovfx-manifest"
 
+          # An empty manifest is refused before anything is written.
+          : > "$home/empty.manifest"
+          if ${sync} "$dest" ${shellDir} "$home/empty.manifest" 2>/dev/null; then
+            echo "sync accepted an empty manifest" >&2
+            exit 1
+          fi
+
+          # A dangling link is reported, not replaced.
+          ln -s "$home/nowhere" "$home/quickshell/dangling"
+          if ${sync} "$home/quickshell/dangling" ${shellDir} ${manifest} 2>/dev/null; then
+            echo "sync replaced a dangling link" >&2
+            exit 1
+          fi
+          test -L "$home/quickshell/dangling"
+          rm "$home/quickshell/dangling"
+
           # A symlink into the store, left by an older module, is replaced.
           ln -s ${shellDir} "$home/quickshell/legacy"
           ${sync} "$home/quickshell/legacy" ${shellDir} ${manifest}
           test ! -L "$home/quickshell/legacy"
           test -f "$home/quickshell/legacy/shell.qml"
+
+          # The venv link: created, kept on a re-run, and a real venv is left alone.
+          ${venv} "$home/state/quickshell/.venv" ${pkgs.python3}
+          test -L "$home/state/quickshell/.venv"
+          ${venv} "$home/state/quickshell/.venv" ${pkgs.python3}
+          mkdir -p "$home/state/quickshell/real/bin"
+          ${venv} "$home/state/quickshell/real" ${pkgs.python3} 2>/dev/null
+          test -d "$home/state/quickshell/real" && test ! -L "$home/state/quickshell/real"
 
           touch $out
         '';
@@ -303,9 +516,11 @@
           modules = [
             self.homeModules.default
             {
-              home.username = "test";
-              home.homeDirectory = "/home/test";
-              home.stateVersion = "25.11";
+              home = {
+                username = "test";
+                homeDirectory = "/home/test";
+                stateVersion = "25.11";
+              };
               ii-p3drovfx.enable = true;
             }
           ];
