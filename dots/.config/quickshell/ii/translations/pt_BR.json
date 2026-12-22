@@ -18785,5 +18785,7 @@
     "Finish signing in to YouTube Music before connecting.": "Conclua o login no YouTube Music antes de conectar.",
     "Could not save the session in the system keyring.": "Não foi possível salvar a sessão no chaveiro.",
     "ii Music · Connect YouTube Music": "ii Music · Conectar YouTube Music",
-    "Sign in on the YouTube Music site. Connect saves this player's session in the keyring.": "Entre pelo site do YouTube Music. Conectar salva a sessão do player no chaveiro."
+    "Sign in on the YouTube Music site. Connect saves this player's session in the keyring.": "Entre pelo site do YouTube Music. Conectar salva a sessão do player no chaveiro.",
+    "The sign-in tried to open %1, which is not a Google page, so it stopped there.": "O login tentou abrir %1, que não é uma página do Google, e parou aí.",
+    "Open ii Music": "Abrir o ii Music"
 }

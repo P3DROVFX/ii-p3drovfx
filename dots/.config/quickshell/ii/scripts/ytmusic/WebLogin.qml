@@ -43,10 +43,18 @@ ApplicationWindow {
         anchors.fill: parent
         profile: root.webProfile
         url: root.testMode ? "about:blank" : "https://music.youtube.com/"
+        // Only Google's own pages. After the password and the second step it goes through more than
+        // accounts.google.com: the account pages of the country (accounts.google.com.br), which set
+        // its cookies, and notices on other subdomains (gds, myaccount).
+        readonly property var allowed: /^https:\/\/(([a-z0-9-]+\.)*(google|youtube)\.com|accounts\.google\.((com|co)\.)?[a-z]{2})(:443)?\//i
         onNavigationRequested: function(request) {
-            if (!request.isMainFrame || root.testMode) return
-            if (!/^https:\/\/(music\.youtube\.com|www\.youtube\.com|accounts\.youtube\.com|accounts\.google\.com|consent\.youtube\.com|consent\.google\.com)\//.test(request.url.toString()))
-                request.reject()
+            const url = request.url.toString()
+            if (!request.isMainFrame || root.testMode || allowed.test(url)) return
+            request.reject()
+            // Never in silence: the page would look as if it were loading forever.
+            const host = url.replace(/^[a-z]+:\/*/i, "").split(/[\/?#]/)[0]
+            message.text = root.texts.blocked.replace("%1", host)
+            console.warn("sign-in: blocked", host)
         }
     }
 }

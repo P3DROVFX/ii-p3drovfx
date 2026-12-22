@@ -2,29 +2,45 @@ import QtQuick
 import QtQuick.Layouts
 import qs.music
 
-// Brief notices (§10.4): one at a time, queued; 4 s, 8 s with an action; pauses on hover.
+// Brief notices (§10.4): one at a time, queued; 4 s, 8 s with an action; waits
+// while the pointer moves over it, but not for one that was left there.
 Item {
     id: root
     property var queue: []
     property var current: null
+    readonly property bool hovered: hover.hovered
+    readonly property bool held: hovered && rest.running
     readonly property bool isError: current?.kind === "error"
 
     implicitHeight: box.implicitHeight
     visible: box.opacity > 0
 
+    // The same notice again, or another of its group (which source is on), takes the place of the
+    // one before it: in line, each would show for its full time after it stopped being true.
     function push(t) {
-        queue = queue.concat([t]);
-        if (!current) next();
+        const key = keyOf(t);
+        queue = queue.filter(q => keyOf(q) !== key);
+        if (!current || keyOf(current) === key)
+            show(t);
+        else
+            queue = queue.concat([t]);
+    }
+    function keyOf(t): string {
+        return t.group || t.text;
     }
     function next() {
         if (!queue.length) {
             current = null;
             return;
         }
-        current = queue[0];
+        const t = queue[0];
         queue = queue.slice(1);
-        timer.interval = current.actionLabel ? MusicStyle.toastActionDuration : MusicStyle.toastDuration;
-        timer.restart();
+        show(t);
+    }
+    function show(t) {
+        current = t;
+        timer.interval = t.actionLabel ? MusicStyle.toastActionDuration : MusicStyle.toastDuration;
+        if (!held) timer.restart();
     }
 
     Connections {
@@ -34,8 +50,12 @@ Item {
 
     Timer {
         id: timer
-        running: !!root.current && !hover.hovered
+        running: !!root.current && !root.held
         onTriggered: root.next()
+    }
+    Timer {
+        id: rest
+        interval: MusicStyle.toastDuration
     }
 
     Rectangle {
@@ -49,7 +69,10 @@ Item {
             enabled: MusicStyle.animate
             NumberAnimation { duration: MusicStyle.motionFast.duration }
         }
-        HoverHandler { id: hover }
+        HoverHandler {
+            id: hover
+            onPointChanged: if (hovered) rest.restart()
+        }
 
         RowLayout {
             id: row

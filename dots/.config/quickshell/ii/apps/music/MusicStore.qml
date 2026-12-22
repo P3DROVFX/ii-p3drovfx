@@ -695,8 +695,8 @@ Singleton {
     signal menuRequested(var spec)
 
     // kind: "info" | "error". actionFn runs when the action is pressed.
-    function toast(text: string, icon: string, kind: string, actionLabel: string, actionFn): void {
-        toastRequested({ text: text, icon: icon || "", kind: kind || "info", actionLabel: actionLabel || "", actionFn: actionFn || null });
+    function toast(text: string, icon: string, kind: string, actionLabel: string, actionFn, group = ""): void {
+        toastRequested({ group: group, text: text, icon: icon || "", kind: kind || "info", actionLabel: actionLabel || "", actionFn: actionFn || null });
     }
 
     // context: "track" | "collection" | "queue". anchor: Item (menu aligns to its right edge) or null + x/y in window.

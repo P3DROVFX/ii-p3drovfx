@@ -113,6 +113,7 @@ def main():
                 "title": tr("ii Music · Connect YouTube Music"),
                 "intro": tr("Sign in on the YouTube Music site. Connect saves this player's session in the keyring."),
                 "connect": tr("Connect"),
+                "blocked": tr("The sign-in tried to open %1, which is not a Google page, so it stopped there."),
             },
         }
     )
@@ -125,7 +126,8 @@ def main():
         QTimer.singleShot(750, app.quit)
     else:
         print("opened", flush=True)
-        QTimer.singleShot(300000, lambda: app.exit(TIMED_OUT))
+        # Time for a second step on the phone, or to look for a password.
+        QTimer.singleShot(900000, lambda: app.exit(TIMED_OUT))
     code = app.exec()
     if not test and code == 0 and not session.saved:
         code = CLOSED

@@ -277,7 +277,7 @@ Singleton {
                 ? Translation.tr("Now in %1. The current song keeps playing.").arg(label)
                 : Translation.tr("Now in %1.").arg(label);
             MusicStore.toast(msg, target === "local" ? "hard_drive" : target === "online" ? "language" : "dns",
-                "info", Translation.tr("Undo"), () => root.select(previous, true));
+                "info", Translation.tr("Undo"), () => root.select(previous, true), "source");
         }
     }
 

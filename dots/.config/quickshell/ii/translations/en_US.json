@@ -18282,5 +18282,7 @@
     "Finish signing in to YouTube Music before connecting.": "Finish signing in to YouTube Music before connecting.",
     "Could not save the session in the system keyring.": "Could not save the session in the system keyring.",
     "ii Music · Connect YouTube Music": "ii Music · Connect YouTube Music",
-    "Sign in on the YouTube Music site. Connect saves this player's session in the keyring.": "Sign in on the YouTube Music site. Connect saves this player's session in the keyring."
+    "Sign in on the YouTube Music site. Connect saves this player's session in the keyring.": "Sign in on the YouTube Music site. Connect saves this player's session in the keyring.",
+    "The sign-in tried to open %1, which is not a Google page, so it stopped there.": "The sign-in tried to open %1, which is not a Google page, so it stopped there.",
+    "Open ii Music": "Open ii Music"
 }
