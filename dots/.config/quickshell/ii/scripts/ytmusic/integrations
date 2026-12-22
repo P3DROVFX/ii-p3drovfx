@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Configure the ii Music backend locally. No secret ever goes through JSONL."""
+
+import argparse
+import getpass
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+KEY = ["application", "ii-music", "type", "lastfm"]
+
+
+def register_lastfm():
+    if not sys.stdin.isatty():
+        raise SystemExit("Use um terminal interativo para guardar as credenciais.")
+    key = getpass.getpass("API Key do Last.fm (oculta): ").strip()
+    secret = getpass.getpass("Shared Secret do Last.fm (oculto): ").strip()
+    if not all(re.fullmatch("[a-zA-Z0-9]{16,128}", v) for v in (key, secret)):
+        raise SystemExit("Verifique as duas credenciais do aplicativo.")
+    old = subprocess.run(
+        ["secret-tool", "lookup", *KEY], check=False, capture_output=True, text=True
+    )
+    if old.returncode not in (0, 1):
+        raise SystemExit("Não foi possível consultar o chaveiro.")
+    if old.returncode == 0 and json.loads(old.stdout).get("session"):
+        raise SystemExit("Desconecte o Last.fm antes de trocar as credenciais.")
+    subprocess.run(
+        ["secret-tool", "store", "--label=ii Music - Last.fm", *KEY],
+        input=json.dumps({"key": key, "secret": secret}),
+        text=True,
+        check=True,
+    )
+    print("Credenciais salvas no chaveiro.")
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Preferências do ii Música. Feche o player antes de alterar configurações pelo terminal."
+    )
+    parser.add_argument(
+        "action",
+        choices=[
+            "status",
+            "discord",
+            "lastfm-keys",
+            "lastfm-login",
+            "lastfm-logout",
+            "set",
+        ],
+    )
+    parser.add_argument("values", nargs="*")
+    args = parser.parse_args()
+    if args.action == "lastfm-keys":
+        register_lastfm()
+        return
+    with subprocess.Popen(
+        [ROOT / "music", "--settings"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as proc:
+
+        def call(op, **values):
+            print(json.dumps(dict(id=1, op=op, **values)), file=proc.stdin, flush=True)
+            msg = json.loads(proc.stdout.readline())
+            if "error" in msg:
+                raise SystemExit("Falha no backend: " + msg["error"])
+            return msg["result"]
+
+        if args.action == "discord":
+            if len(args.values) == 1 and args.values[0] == "default":
+                call("integrationsSet", preferences={"discordId": ""})
+            elif len(args.values) == 1 and re.fullmatch(
+                "[0-9]{16,20}", args.values[0]
+            ):
+                call(
+                    "integrationsSet",
+                    preferences={"discordId": args.values[0], "discord": True},
+                )
+            else:
+                parser.error(
+                    "Informe o Application ID numérico do Discord (16 a 20 dígitos) ou 'default' para restaurar o padrão."
+                )
+        elif args.action == "lastfm-login":
+            call("lastfmLogin")
+            while True:
+                input(
+                    "Autorize o ii Music no navegador e pressione Enter para concluir. "
+                )
+                try:
+                    result = call("lastfmFinish")
+                    break
+                except SystemExit as exc:
+                    if "authorization_pending" not in str(exc):
+                        raise
+            print("Conectado como", result["username"])
+            call("integrationsSet", preferences={"lastfm": True})
+        elif args.action == "lastfm-logout":
+            call("lastfmLogout")
+        elif args.action == "set":
+            prefs = {}
+            for setting in args.values:
+                k, _, v = setting.partition("=")
+                if v not in ("on", "off"):
+                    parser.error("Use nome=on ou nome=off.")
+                prefs[k] = v == "on"
+            if not prefs:
+                parser.error("Informe pelo menos uma preferência.")
+            call("integrationsSet", preferences=prefs)
+        print(json.dumps(call("integrations")["preferences"], indent=2))
+
+
+if __name__ == "__main__":
+    main()

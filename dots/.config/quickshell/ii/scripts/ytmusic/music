@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+set -eu
+base=$(cd "$(dirname "$0")" && pwd)
+project="$base/kotlin"
+source "$base/env.sh"
+lib="$project/build/install/ii-music/lib"
+binary="$project/build/native/ii-music"
+sources=("$project/src/main" "$project/build.gradle.kts" "$project/settings.gradle.kts")
+# A child, not an exec: the app kills the process it started when it leaves, and the backend must
+# survive that when another process of the app takes it over (op "detach"). Without one, the end
+# of its input stops it. fd 9 is the lock of launch.sh, which belongs to the app alone.
+run() {
+    "$@" <&0 9>&- &
+    code=0
+    wait $! || code=$?
+    exit $code
+}
+current() {
+    [[ -x "$1" || -f "$1" ]] && [[ -z $(find "${sources[@]}" -type f -newer "$1" -print -quit) ]]
+}
+case ${II_MUSIC_NATIVE:-auto} in
+    1) run "$binary" -Xmx64m "$base/worker" "$@" ;;
+    auto) if current "$binary"; then run "$binary" -Xmx64m "$base/worker" "$@"; fi ;;
+esac
+jvm=(-Xms16m -Xmx64m -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=25 -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:ActiveProcessorCount=2)
+java_ok() {
+    local version
+    version=$(java -version 2>&1 </dev/null | sed -n '1s/.*version "\([0-9]*\).*/\1/p') || return 1
+    [[ -n $version ]] && ((version >= 21))
+}
+# Compiled here from these very sources: whoever works on the backend.
+if current "$lib/ii-music.jar" && java_ok; then
+    run java "${jvm[@]}" -cp "$lib/*" MainKt "$base/worker" "$@"
+fi
+# Everyone else: the CI's build, downloaded once. Its progress goes to the app (event backendSetup),
+# whose requests wait in stdin meanwhile.
+bundle=$("$base/backend-bundle.sh" dir)
+reason=
+if ! "$base/backend-bundle.sh" ready; then
+    while IFS= read -r line; do
+        case $line in
+        *'"state":"failed"'*) reason=$line ;;
+        *) printf '%s\n' "$line" ;;
+        esac
+    done < <("$base/backend-bundle.sh" fetch </dev/null 9>&-)
+fi
+if "$base/backend-bundle.sh" ready; then
+    run "$bundle/bin/java" "${jvm[@]}" -cp "$bundle/app/*" MainKt "$base/worker" "$@"
+fi
+# No build of these sources to download (they were edited, or a fork): compile them.
+if [[ $reason != *'"offline"'* ]] && java_ok; then
+    echo '{"event":"backendSetup","state":"building"}'
+    if (cd "$project" && ./gradlew --no-daemon installDist </dev/null >&2 9>&-); then
+        echo '{"event":"backendSetup","state":"ready"}'
+        run java "${jvm[@]}" -cp "$lib/*" MainKt "$base/worker" "$@"
+    fi
+    reason='{"event":"backendSetup","state":"failed","reason":"build_failed"}'
+fi
+printf '%s\n' "${reason:-{\"event\":\"backendSetup\",\"state\":\"failed\",\"reason\":\"unknown\"\}}"
+exit 3

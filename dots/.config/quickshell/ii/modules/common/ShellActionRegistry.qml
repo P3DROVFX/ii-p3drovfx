@@ -33,6 +33,7 @@ Singleton {
             email: ["email", "e-mail", "gmail", "mail", "inbox", "correio"],
             calendar: ["calendar", "calendario", "calendário", "timetable", "agenda", "schedule", "events", "eventos", "horario", "horário"],
             gallery: ["gallery", "galeria", "photos", "fotos", "images", "imagens", "videos", "vídeos", "albums", "álbuns", "media", "midia", "mídia"],
+            music: ["ii music", "música", "musica", "youtube music", "ytmusic", "playlist", "player"],
             camera: ["camera", "câmera", "webcam", "photo", "foto", "capture", "capturar", "video", "vídeo", "record", "gravar", "selfie"],
             filemanager: ["file manager", "files", "arquivos", "gerenciador de arquivos", "explorer", "explorador", "folders", "pastas", "directories", "diretorios"],
             calculator: ["calculator", "calculadora", "calc", "math", "convert", "units", "conversor"],
@@ -110,6 +111,19 @@ Singleton {
             enabled: () => Config.options.cameraApp?.enable ?? true
         },
         {
+            id: "music",
+            name: "Music",
+            icon: "music_note",
+            customLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-music.png`,
+            customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-music.svg")}`,
+            customMonoLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-music-mono.png`,
+            customMonoLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-music-symbolic.svg")}`,
+            customIiPackLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-music-iipack.png`,
+            category: "shell",
+            searchable: true,
+            enabled: () => Config.options.musicApp?.enable ?? true
+        },
+        {
             id: "filemanager",
             name: "File Manager",
             icon: "folder_open",
@@ -154,7 +168,7 @@ Singleton {
     ]
 
     /// The shell's own windowed apps. Search lists them as apps rather than as actions.
-    readonly property var appIds: ["notes", "clock", "easyEffects", "usage", "modes", "email", "calendar", "gallery", "camera", "filemanager", "texteditor", "vitals", "weather", "calculator"]
+    readonly property var appIds: ["notes", "clock", "easyEffects", "usage", "modes", "email", "calendar", "gallery", "camera", "music", "filemanager", "texteditor", "vitals", "weather", "calculator"]
 
     function themedLogos(actionId) {
         const url = Config.appIconUrl(actionId);
@@ -204,6 +218,10 @@ Singleton {
         }
         if (actionId === "gallery") {
             GlobalStates.openGalleryApp("");
+            return;
+        }
+        if (actionId === "music") {
+            GlobalStates.openMusicApp();
             return;
         }
         if (actionId === "camera") {

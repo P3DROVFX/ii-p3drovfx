@@ -37,6 +37,13 @@ Singleton {
     readonly property string todoPath: FileUtils.trimFileProtocol(`${state}/user/todo.json`)
     readonly property string studyPath: FileUtils.trimFileProtocol(`${state}/user/study.json`)
     readonly property string todoRemoteCachePath: FileUtils.trimFileProtocol(`${state}/user/generated/todo_remote.json`)
+    // Lyrics providers in utils/ (the Music app): the shell's caches, so a song
+    // already looked up there is a hit here. The shell creates the folder.
+    readonly property string lyricsPath: FileUtils.trimFileProtocol(`${cache}/lyrics/lyrics.json`)
+    readonly property string lyricsCacheDir: FileUtils.trimFileProtocol(`${cache}/lyrics`)
+    readonly property string betterlyricsCachePath: FileUtils.trimFileProtocol(`${cache}/lyrics/betterlyrics.json`)
+    readonly property string geniusLyricsScriptPath: FileUtils.trimFileProtocol(`${scriptPath}/lyrics/genius-lyrics.js`)
+    readonly property string ytmusicLyricsScriptPath: FileUtils.trimFileProtocol(`${scriptPath}/lyrics/ytmusic-lyrics-wrapper.sh`)
     readonly property string persistentStatesPath: FileUtils.trimFileProtocol(`${state}/states.json`)
     readonly property string remindersPath: FileUtils.trimFileProtocol(`${state}/user/reminders.json`)
     readonly property string notesPath: FileUtils.trimFileProtocol(`${state}/user/notes.json`)

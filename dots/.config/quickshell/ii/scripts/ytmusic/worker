@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Resolve the pinned environment, then release uv while the backend runs.
+set -eu
+base=$(cd "$(dirname "$0")" && pwd)
+python=$("$base/backend.py" --python-path)
+export PATH="${python%/*}:$PATH"
+if [[ ${1:-} == --clip ]]; then
+    [[ $2 =~ ^[A-Za-z0-9_-]{11}$ ]] || exit 2
+    export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=160 --max-semi-space-size=4}"
+    exec yt-dlp --ignore-config --no-playlist --no-warnings --js-runtimes node --check-formats -f "bv[height<=720][ext=mp4]/bv[height<=720]" --get-url "https://www.youtube.com/watch?v=$2"
+fi
+exec "$python" "$base/backend.py" "$@"

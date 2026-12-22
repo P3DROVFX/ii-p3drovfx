@@ -1,0 +1,146 @@
+# The backend of ii Music, compiled (scripts/ytmusic/backend-bundle.sh): one GitHub
+# pre-release per source hash, with the player's Kotlin code and the parts of a Java
+# runtime it needs, so nobody installs Java or waits for Gradle to listen to music.
+#
+# Tag music-backend-<first 16 hex of the source hash>; assets
+# ii-music-backend-<arch>.tar.gz and SHA256SUMS. The script is asked for the tag and does
+# the build, so the CI and the app can never disagree on what belongs to which sources.
+#
+# A push builds the sources whose release does not exist yet. Once a day, releases older
+# than 30 days that are not those of the main or dev head are deleted.
+name: Music backend
+
+on:
+  push:
+    branches: [main, dev]
+    paths:
+      - "dots/.config/quickshell/ii/scripts/ytmusic/kotlin/**"
+      - "dots/.config/quickshell/ii/scripts/ytmusic/backend-bundle.sh"
+      - ".github/workflows/music-backend.yml"
+  workflow_dispatch:
+  schedule:
+    - cron: "10 5 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: music-backend-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  BUNDLE: dots/.config/quickshell/ii/scripts/ytmusic/backend-bundle.sh
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  plan:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        run: |
+          tag="$(bash "$BUNDLE" tag)"
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "$tag exists: these sources are built already."
+            echo "build=false" >>"$GITHUB_OUTPUT"
+          else
+            echo "build=true" >>"$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    strategy:
+      matrix:
+        # The oldest image of each: the runtime must start on older distributions too.
+        include:
+          - { arch: x86_64, os: ubuntu-22.04 }
+          - { arch: aarch64, os: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Build
+        run: bash "$BUNDLE" build out
+
+      - name: Answers?
+        run: |
+          mkdir tree
+          tar -xzf "out/ii-music-backend-${{ matrix.arch }}.tar.gz" -C tree
+          # Starts with the bundled runtime alone, answers and leaves when its input ends.
+          answer="$(echo '{"id":1,"op":"ping"}' |
+            timeout 30 tree/bin/java -Xmx64m -cp 'tree/app/*' MainKt /bin/false --silent)"
+          echo "$answer"
+          grep -q '"result":"innertubex"' <<<"$answer"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backend-${{ matrix.arch }}
+          path: out/*.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+
+  # Once both are done: a release goes up with every architecture or not at all.
+  publish:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: backend-*
+          path: out
+          merge-multiple: true
+      - name: Publish
+        run: |
+          cd out
+          sha256sum *.tar.gz >SHA256SUMS
+          cat SHA256SUMS
+          if ! gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "ii Music backend ${TAG##*-}" \
+            --notes "Compiled backend of ii Music (commit $GITHUB_SHA). Downloaded by scripts/ytmusic/backend-bundle.sh; not a shell release." \
+            --prerelease --latest=false \
+            *.tar.gz SHA256SUMS; then
+            # main and dev with the same sources race to publish the same tag.
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null || exit 1
+            echo "$TAG was published meanwhile."
+          fi
+
+  prune:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main, path: main }
+      - uses: actions/checkout@v4
+        with: { ref: dev, path: dev }
+      - name: Delete old backends
+        run: |
+          keep=()
+          for tree in main dev; do
+            [[ -f "$tree/$BUNDLE" ]] && keep+=("$(bash "$tree/$BUNDLE" tag)")
+          done
+          # Neither head has the player: nothing to compare with, so nothing to delete.
+          ((${#keep[@]} > 0)) || exit 0
+          cutoff="$(date -d '30 days ago' +%s)"
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName,createdAt,isPrerelease \
+            --jq '.[] | select(.isPrerelease) | "\(.tagName) \(.createdAt)"' |
+            while read -r tag at; do
+              [[ "$tag" =~ ^music-backend-[0-9a-f]{16}$ ]] || continue
+              printf '%s\n' "${keep[@]}" | grep -qxF "$tag" && continue
+              (($(date -d "$at" +%s) < cutoff)) || continue
+              echo "Deleting $tag ($at)"
+              gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+            done

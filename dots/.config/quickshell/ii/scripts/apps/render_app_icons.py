@@ -42,7 +42,7 @@ ASSETS_ICONS_DIR = REPO_ROOT / "assets" / "icons"
 GENERATED_DIR = Path.home() / ".local" / "state" / "quickshell" / "user" / "generated" / "apps"
 OUT_META_JSON = GENERATED_DIR / "shell-apps-branding.json"
 
-APPS = ("calculator", "calendar", "camera", "email", "notes", "texteditor")
+APPS = ("calculator", "calendar", "camera", "music", "email", "notes", "texteditor")
 
 DEFAULT_PURPLE_COLORS = {
     "primary": "#ccbdff",
@@ -313,10 +313,17 @@ def _build_camera_svg(s: dict[str, str]) -> str:
     )
 
 
+def _build_music_svg(s: dict[str, str]) -> str:
+    svg = (ASSETS_ICONS_DIR / "ii-music-symbolic.svg").read_text(encoding="utf-8")
+    backing = f'  <circle cx="128" cy="128" r="100" fill="{s["main"]}"/>\n'
+    return _recolor_mono_svg(svg, s["dark"]).replace("  <path", backing + "  <path", 1)
+
+
 BUILDERS = {
     "calculator": _build_calculator_svg,
     "calendar": _build_calendar_svg,
     "camera": _build_camera_svg,
+    "music": _build_music_svg,
     "email": _build_email_svg,
     "notes": _build_notes_svg,
     "texteditor": _build_texteditor_svg,
@@ -429,7 +436,7 @@ def generate(apps: list[str], use_default: bool, force: bool = False, update_ass
         return
 
     fp_data = {
-        "v": 2,
+        "v": 10,
         "default": use_default,
         "keys": palette.fingerprint(),
         "t": shades["t_mid"],

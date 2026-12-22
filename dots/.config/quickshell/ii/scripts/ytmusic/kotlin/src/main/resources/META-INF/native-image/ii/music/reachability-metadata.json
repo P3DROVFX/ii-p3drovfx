@@ -1,0 +1,38 @@
+{
+  "reflection": [
+    {
+      "type": "com.metrolist.innertubex.models.body.AccountMenuBody",
+      "fields": [
+        {
+          "name": "Companion"
+        }
+      ]
+    },
+    {
+      "type": "com.metrolist.innertubex.models.body.AccountMenuBody$Companion",
+      "methods": [
+        {
+          "name": "serializer",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.metrolist.innertubex.models.body.FeedbackBody",
+      "fields": [
+        {
+          "name": "Companion"
+        }
+      ]
+    },
+    {
+      "type": "com.metrolist.innertubex.models.body.FeedbackBody$Companion",
+      "methods": [
+        {
+          "name": "serializer",
+          "parameterTypes": []
+        }
+      ]
+    }
+  ]
+}

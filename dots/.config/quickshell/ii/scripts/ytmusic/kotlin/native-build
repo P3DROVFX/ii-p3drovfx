@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Linux native image. Only public inputs during tracing.
+set -euo pipefail
+cd "$(dirname "$0")"
+bin="${GRAALVM_HOME:?Set GRAALVM_HOME to a GraalVM JDK 25}/bin"
+target=build/native
+./gradlew --no-daemon test installDist
+mkdir -p "$target"
+lib='build/install/ii-music/lib/*'
+(
+  echo '{"op":"search","query":"Daft Punk One More Time"}'
+  echo '{"op":"home","guest":true}'
+  echo '{"op":"related","videoId":"wU26xVT_vBU"}'
+  echo '{"op":"lyrics","videoId":"wU26xVT_vBU"}'
+  echo '{"op":"play","videoId":"wU26xVT_vBU"}'
+  sleep 14
+  echo '{"op":"status"}'
+  echo '{"op":"stop"}'
+) | "$bin/java" "-agentlib:native-image-agent=config-merge-dir=$target/metadata" -cp "$lib" MainKt ../worker --silent >/dev/null
+"$bin/native-image" -Ob -J-Xmx3200m --parallelism=2 \
+    -H:ConfigurationFileDirectories="$target/metadata" -cp "$lib" -o "$target/ii-music.new" MainKt
+mv -f "$target/ii-music.new" "$target/ii-music"

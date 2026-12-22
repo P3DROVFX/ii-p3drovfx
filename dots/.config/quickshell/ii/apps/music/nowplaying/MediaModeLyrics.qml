@@ -1,0 +1,1 @@
+../../../modules/ii/background/MediaModeLyrics.qml

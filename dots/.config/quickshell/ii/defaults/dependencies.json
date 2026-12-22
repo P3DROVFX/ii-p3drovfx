@@ -64,6 +64,17 @@
             ]
         },
         {
+            "id": "music",
+            "tier": "required",
+            "label": "ii Music",
+            "description": "Playing audio, keeping the sign-in in the keyring and reading local files' tags in ii Music.",
+            "packages": [
+                { "name": "mpv", "bin": "mpv" },
+                { "name": "libsecret", "bin": "secret-tool" },
+                { "arch": "python-mutagen", "fedora": "python3-mutagen", "python": "mutagen" }
+            ]
+        },
+        {
             "id": "bluez-utils",
             "tier": "required",
             "label": "bluetoothctl",

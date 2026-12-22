@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=ii Music
+Name[pt_BR]=ii Música
+GenericName=Music Player
+GenericName[pt_BR]=Reprodutor de música
+Comment=Browse and play YouTube Music in ii
+Comment[pt_BR]=Explore e ouça o YouTube Music no ii
+Exec=/bin/sh -c "exec \\"\\$HOME/.config/quickshell/ii/scripts/ytmusic/launch.sh\\""
+Icon=ii-music
+Terminal=false
+StartupNotify=false
+StartupWMClass=ii-music
+Categories=AudioVideo;Audio;Music;Player;
+Keywords=YouTube Music;Music;Playlist;Radio;
+Keywords[pt_BR]=YouTube Music;Música;Musica;Playlist;Rádio;

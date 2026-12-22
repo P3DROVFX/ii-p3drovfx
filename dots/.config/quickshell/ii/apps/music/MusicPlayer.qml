@@ -1,0 +1,2097 @@
+pragma Singleton
+pragma ComponentBehavior: Bound
+import QtQuick
+import Quickshell
+import qs.music
+import qs.services
+import "MusicSessionHelpers.js" as SessionHelpers
+import "MusicQueueLogic.js" as QueueLogic
+
+// Estado de reprodução, fila, volume e comunicação com o backend (§6.6).
+Singleton {
+    id: root
+
+    property var current: null
+    property string state: "idle" // "idle" | "loading" | "playing" | "paused" | "error"
+    property real positionMs: 0
+    property real durationMs: 0
+    property bool autoplay: MusicStore.autoplay
+    property bool _autoplayUserToggled: false
+    property int _autoplayRequestSerial: 0
+    property string repeatMode: "off" // "off" | "one" | "all"
+    property bool shuffled: false
+    property int currentIndex: -1
+    property string videoState: "off" // "off" | "loading" | "playing" | "failed"
+    property int lineIndex: -1         // synced lyric line reported by `status`
+    property var error: null
+    property bool windowVisible: true
+
+    readonly property real volume: MusicStore.volume
+    readonly property bool muted: MusicStore.muted
+    readonly property bool hasTrack: root.current !== null
+    readonly property bool isPlaying: root.state === "playing"
+    readonly property bool isLoading: root.state === "loading"
+    readonly property bool canPlayNextRecommendation: {
+        void root.queueVersion;
+        if (root.repeatMode === "all") return false;
+        if (queueModel.count === 0 || root.currentIndex !== queueModel.count - 1) return false;
+        if (root.queueHasMore || root.windowTail.length > 0) return false;
+        return root.loadedRecommendations().length > 0;
+    }
+    readonly property bool canNext: root.currentIndex >= 0
+        && (root.currentIndex + 1 < queueModel.count
+            || root.windowTail.length > 0
+            || (root.repeatMode === "all" && queueModel.count > 0)
+            || root.canPlayNextRecommendation)
+    readonly property bool canPrevious: root.currentIndex > 0 || root.positionMs > 3000
+        || root.windowHead.length > 0
+        || (root.repeatMode === "all" && queueModel.count > 1)
+    readonly property bool autoplayAvailable: {
+        void root.queueVersion;
+        if (queueModel.count === 0) return false;
+        const last = queueModel.get(queueModel.count - 1);
+        return Boolean(last && last.videoId && MusicSources.sourceKindOf(last.videoId) === "online");
+    }
+
+    readonly property ListModel queue: ListModel { id: queueModel }
+    readonly property int maxQueueSize: 2000
+
+    property int queueVersion: 0
+    property int queueTotalCount: 0
+    readonly property bool queueTruncated: root.queueTotalCount > queueModel.count
+    property var windowHead: []
+    property var windowTail: []
+    readonly property bool hasWindowMore: root.windowHead.length > 0 || root.windowTail.length > 0
+    property var originalQueueOrder: []
+    property var recommendationUids: ({})
+
+    property var queuePager: null
+    property bool queueHasMore: false
+    property bool queueLoadingMore: false
+    property bool queueMoreError: false
+    property int queueSerial: 0
+    property var pendingQueueOps: []
+    property bool queueOpInFlight: false
+    property int queueOpIdSerial: 0
+    property int activeQueueOpId: 0
+
+    // Footer recommendations batch stored per queueSerial (not per track or panel).
+    property int queueRecRequestSerial: 0
+    property int queueRecQueueSerial: -1
+    property bool queueRecLoading: false
+    property bool queueRecLoaded: false
+    property string queueRecError: ""
+    property var queueRecRaw: []
+    property bool queueRecExhaustedTried: false
+    // Filters of the recommendations ({ id, label }). For YouTube they come with the song's radio
+    // (MusicBackend op "related" with `queue`) and belong to `queueRecAnchor`, the song asked for;
+    // for local and server songs they are worked out from what was played here.
+    property var queueRecFilters: []
+    property string queueRecFilter: ""
+    property string queueRecAnchor: ""
+
+    property int undoSerial: 0
+    property var lastRemoval: null
+    property bool pendingRestoreSelect: false
+    property real pendingRestorePosMs: 0
+
+    property int uidSerial: 0
+    property int trackSerial: 0
+    property int lastRecordedSerial: -1
+    property int lastPlayCountSerial: -1
+    signal seekRequested()
+
+    signal playbackFailed(string title, string message)
+
+    // Why playback failed, in words: the backend sends a code (and sometimes mpv's own
+    // detail); the raw code is only a last resort.
+    readonly property string errorReason: root.describeError(root.error)
+    function describeError(err): string {
+        if (!err) return "";
+        const code = String(err.kind || "");
+        const detail = err.message && err.message !== code ? String(err.message) : "";
+        switch (code) {
+        case "network":
+        case "network_error":
+        case "server_offline":
+            return Translation.tr("No connection. Check your network and try again");
+        case "timeout":
+            return Translation.tr("The server took too long to answer");
+        case "mpv_missing":
+            return Translation.tr("mpv is not installed. Install it to play music");
+        case "rate_limited":
+            return Translation.tr("Too many requests to the service. Wait a moment and try again");
+        case "keyring":
+        case "keyring_unavailable":
+            return Translation.tr("The system keyring is locked or not running");
+        case "backend":
+            return Translation.tr("The playback engine could not be installed");
+        case "unavailable":
+            return Translation.tr("This song has no playable stream (removed, region or age locked)");
+        case "stream_failed":
+            return detail ? Translation.tr("The audio could not be read: %1").arg(detail)
+                : Translation.tr("The audio could not be read");
+        case "player_stopped":
+            return Translation.tr("The audio player stopped unexpectedly");
+        case "file_not_found":
+        case "not_found":
+            return Translation.tr("The file is no longer there");
+        case "auth_failed":
+        case "invalid_credentials":
+            return Translation.tr("The server refused the sign-in. Reconnect it in Sources");
+        case "server":
+        case "server_error":
+            return Translation.tr("The server returned an error");
+        case "sources_unavailable":
+            return Translation.tr("Local and server sources are not running");
+        case "":
+        case "playback_failed":
+            return detail;
+        default:
+            return detail || code.replace(/_/g, " ");
+        }
+    }
+
+    function bumpQueueVersion(): void {
+        root.queueVersion++;
+    }
+
+    function syncQueueTotal(): void {
+        root.queueTotalCount = root.windowHead.length + queueModel.count + root.windowTail.length;
+    }
+
+    function sendQueueWindow(serial: int, previousIndex: int, newIndex: int): void {
+        const ids = [];
+        for (let i = 0; i < queueModel.count; i++) ids.push(queueModel.get(i).videoId);
+        root.enqueueBackendOp(done => {
+            if (serial !== root.queueSerial) { if (done) done(); return; }
+            if (MusicStore.backend.fake.length > 0) {
+                Qt.callLater(() => { if (done) done(); });
+                return;
+            }
+            MusicStore.backend.call({
+                op: "queueWindow",
+                ids: ids,
+                index: newIndex,
+                previousIndex: previousIndex,
+                hasWindowHead: root.windowHead.length > 0
+            }, res => {
+                if (done) done();
+                if (serial !== root.queueSerial) return;
+                if (!res || !res.ok) root.reconcileQueue(serial, "");
+            });
+        });
+    }
+
+    function sendQueueSetOrPlay(ids, startIndex: int, hasWindowHead: bool, cb): void {
+        if (hasWindowHead && MusicStore.backend.fake.length === 0) {
+            MusicStore.backend.call({
+                op: "queueSet",
+                ids: ids,
+                index: startIndex,
+                hasWindowHead: true
+            }, cb);
+        } else {
+            MusicStore.backend.play(ids, startIndex, cb);
+        }
+    }
+
+    function maybeSlideWindowForIndex(serial: int, expectedIndex: int, expectedVideoId: string): void {
+        if (serial !== root.queueSerial) return;
+        if (expectedIndex !== root.currentIndex) return;
+        if (expectedVideoId && root.current?.videoId !== expectedVideoId) return;
+        const dir = QueueLogic.shouldSlideDirection(queueModel.count, root.windowHead.length, root.windowTail.length, expectedIndex, 25);
+        if (dir === "forward") root.slideWindowForward();
+        else if (dir === "backward") root.slideWindowBackward();
+    }
+
+    function rewindowAndPlay(targetGlobalIndex: int): void {
+        const total = root.windowHead.length + queueModel.count + root.windowTail.length;
+        if (total <= 0) return;
+        const clampedGlobal = Math.max(0, Math.min(total - 1, targetGlobalIndex));
+        const all = root.windowHead.concat(root.queueRowsCopy()).concat(root.windowTail);
+        const bounds = QueueLogic.computeWindowBounds(all.length, clampedGlobal, root.maxQueueSize);
+        const clampedIdx = clampedGlobal - bounds.start;
+        const serial = root.queueSerial;
+        queueModel.clear();
+        const ids = [];
+        for (let i = bounds.start; i < bounds.end; i++) {
+            queueModel.append(all[i]);
+            ids.push(all[i].videoId);
+        }
+        if (queueModel.count === 0) return;
+        root.windowHead = bounds.start > 0 ? all.slice(0, bounds.start) : [];
+        root.windowTail = bounds.end < all.length ? all.slice(bounds.end) : [];
+        root.syncQueueTotal();
+        root.bumpQueueVersion();
+        root.applyCurrentFromQueue(clampedIdx);
+        root.error = null;
+        root.state = "loading";
+        root.runQueueOp(done => {
+            if (serial !== root.queueSerial) { if (done) done(); return; }
+            root.sendQueueSetOrPlay(ids, clampedIdx, root.windowHead.length > 0, res => {
+                if (done) done();
+                if (serial !== root.queueSerial) return;
+                if (!res || !res.ok) {
+                    root.state = "error";
+                    root.error = { kind: res?.error || "playback_failed", message: res?.error || "" };
+                    root.playbackFailed(root.current?.title ?? "", res?.error || "");
+                }
+            });
+        });
+    }
+
+    function slideWindowForward(): void {
+        const plan = QueueLogic.computeWindowSlide("forward", root.windowHead.length, queueModel.count, root.windowTail.length, root.currentIndex, root.maxQueueSize, 50);
+        if (!plan) return;
+        const serial = root.queueSerial;
+        const previousIndex = root.currentIndex;
+
+        if (plan.dropCount > 0) {
+            const movedHead = [];
+            for (let i = 0; i < plan.dropCount; i++) {
+                const copy = QueueLogic.copyRow(queueModel.get(0));
+                if (copy) movedHead.push(copy);
+                queueModel.remove(0);
+            }
+            root.windowHead = root.windowHead.concat(movedHead);
+            root.currentIndex = plan.newIndex;
+        }
+
+        const incoming = root.windowTail.slice(0, plan.takeCount);
+        root.windowTail = root.windowTail.slice(plan.takeCount);
+        for (let i = 0; i < incoming.length; i++) {
+            if (incoming[i] && incoming[i].videoId) queueModel.append(incoming[i]);
+        }
+        root.syncQueueTotal();
+        root.bumpQueueVersion();
+        root.sendQueueWindow(serial, previousIndex, root.currentIndex);
+    }
+
+    function slideWindowBackward(): void {
+        const plan = QueueLogic.computeWindowSlide("backward", root.windowHead.length, queueModel.count, root.windowTail.length, root.currentIndex, root.maxQueueSize, 50);
+        if (!plan) return;
+        const serial = root.queueSerial;
+        const previousIndex = root.currentIndex;
+
+        if (plan.dropCount > 0) {
+            const movedTail = [];
+            for (let i = 0; i < plan.dropCount; i++) {
+                const lastIdx = queueModel.count - 1;
+                const copy = QueueLogic.copyRow(queueModel.get(lastIdx));
+                if (copy) movedTail.unshift(copy);
+                queueModel.remove(lastIdx);
+            }
+            root.windowTail = movedTail.concat(root.windowTail);
+        }
+
+        const incoming = root.windowHead.slice(root.windowHead.length - plan.takeCount);
+        root.windowHead = root.windowHead.slice(0, root.windowHead.length - plan.takeCount);
+        for (let i = incoming.length - 1; i >= 0; i--) {
+            if (incoming[i] && incoming[i].videoId) queueModel.insert(0, incoming[i]);
+        }
+        root.currentIndex = plan.newIndex;
+        root.syncQueueTotal();
+        root.bumpQueueVersion();
+        root.sendQueueWindow(serial, previousIndex, root.currentIndex);
+    }
+
+    function markRecommendation(uid: string): void {
+        if (!uid) return;
+        const next = Object.assign({}, root.recommendationUids);
+        next[uid] = true;
+        root.recommendationUids = next;
+    }
+
+    function isRecommendation(index: int): bool {
+        if (index < 0 || index >= queueModel.count) return false;
+        const uid = queueModel.get(index)?.uid || "";
+        return Boolean(uid && root.recommendationUids[uid]);
+    }
+
+    function queueUids(): var {
+        const out = [];
+        for (let i = 0; i < queueModel.count; i++) out.push(queueModel.get(i).uid || "");
+        return out;
+    }
+
+    function queueRowsCopy(): var {
+        const out = [];
+        for (let i = 0; i < queueModel.count; i++) out.push(QueueLogic.copyRow(queueModel.get(i)));
+        return out;
+    }
+
+    function applyOrderToModel(order): void {
+        const n = queueModel.count;
+        if (!QueueLogic.isValidOrder(order, n)) return;
+        const currentUid = (root.currentIndex >= 0 && root.currentIndex < n) ? queueModel.get(root.currentIndex).uid : "";
+        const oldUids = root.queueUids();
+        const targetUids = order.map(idx => oldUids[idx]);
+        for (let targetPos = 0; targetPos < n; targetPos++) {
+            const wantUid = targetUids[targetPos];
+            let foundAt = -1;
+            for (let j = targetPos; j < n; j++) {
+                if (queueModel.get(j).uid === wantUid) {
+                    foundAt = j;
+                    break;
+                }
+            }
+            if (foundAt > targetPos) queueModel.move(foundAt, targetPos, 1);
+        }
+        if (currentUid) {
+            for (let i = 0; i < queueModel.count; i++) {
+                if (queueModel.get(i).uid === currentUid) {
+                    root.currentIndex = i;
+                    break;
+                }
+            }
+        }
+        root.bumpQueueVersion();
+    }
+
+    function normalizeTrack(item, sourceName, sourcePage, sourceId) {
+        if (!item) return null;
+        // Items that went through a model or a property arrive as sequence wrappers
+        // (Array.isArray rejects them) or ListModel sub-models: copy anything list-like.
+        const listOf = v => {
+            if (!v) return [];
+            if (typeof v === "string") return [v];
+            if (typeof v.length === "number") return Array.from(v);
+            if (typeof v.count === "number" && typeof v.get === "function") {
+                const out = [];
+                for (let i = 0; i < v.count; i++) {
+                    const e = v.get(i);
+                    out.push(e?.name ?? e?.modelData ?? e?.text ?? e ?? "");
+                }
+                return out;
+            }
+            return [];
+        };
+        const artistsList = listOf(item.artists);
+        let artistsText = item.artistsText || item.artist || item.author || "";
+        if (!artistsText && artistsList.length > 0) {
+            artistsText = artistsList.map(a => typeof a === "string" ? a : (a?.name ?? "")).filter(s => s.length > 0).join(", ");
+        }
+        const artistNames = (typeof item.artistNames === "string" && item.artistNames.length > 0)
+            ? item.artistNames
+            : artistsList.map(a => typeof a === "string" ? a : a?.name ?? "").join("\n");
+        const artistIds = (typeof item.artistIds === "string" && item.artistIds.length > 0)
+            ? item.artistIds
+            : (item.artistIds ? listOf(item.artistIds) : artistsList.map(a => a?.id ?? "")).map(x => x || "").join("\n");
+        return {
+            uid: String(++root.uidSerial) + ":" + (item.videoId || ""),
+            videoId: item.videoId || "",
+            title: item.title || "",
+            artistsText: artistsText,
+            // ListModel turns arrays into sub-models: names and ids travel as joined strings.
+            artistNames: artistNames,
+            artistIds: artistIds,
+            albumName: typeof item.album === "string" ? item.album : (item.albumName || item.album?.name || ""),
+            albumId: item.albumId ?? item.album?.id ?? "",
+            coverUrl: item.coverUrl || item.thumbnail || "",
+            durationMs: Number(item.durationMs || Number(item.durationSeconds || item.duration || 0) * 1000) || 0,
+            liked: item.liked === true || item.liked === "yes" ? "yes" : item.liked === false || item.liked === "no" ? "no" : "unknown",
+            isUpload: Boolean(item.isUpload || item.type === "upload"),
+            isEpisode: Boolean(item.isEpisode || item.type === "episode"),
+            source: sourceName || item.source || "",
+            sourcePage: sourcePage !== undefined ? (sourcePage || "") : (item.sourcePage || ""),
+            sourceId: sourceId !== undefined ? (sourceId || "") : (item.sourceId || ""),
+            format: String(item.format || ""),
+            folder: String(item.folder || ""),
+            filename: String(item.filename || ""),
+            genre: String(item.genre || ""),
+            bitDepth: Number(item.bitDepth || 0),
+            sampleRate: Number(item.sampleRate || 0),
+            bitrate: Number(item.bitrate || 0),
+            transcoded: Boolean(item.transcoded),
+            transcodedBitrate: Number(item.transcodedBitrate || 0),
+            sourceKind: String(item.sourceKind || MusicSources.sourceKindOf(item.videoId))
+        };
+    }
+
+    function applyCurrentFromQueue(index: int): void {
+        root.lineIndex = -1;
+        if (index < 0 || index >= queueModel.count) {
+            root.currentIndex = -1;
+            root.current = null;
+            root.positionMs = 0;
+            root.durationMs = 0;
+            return;
+        }
+        root.currentIndex = index;
+        root.trackSerial++;
+        const row = queueModel.get(index);
+        root.current = {
+            videoId: row.videoId,
+            title: row.title,
+            artistsText: row.artistsText,
+            artists: row.artistNames ? row.artistNames.split("\n") : [],
+            artistIds: row.artistIds ? row.artistIds.split("\n") : [],
+            album: row.albumName,
+            albumId: row.albumId,
+            coverUrl: row.coverUrl,
+            durationMs: row.durationMs,
+            liked: row.liked,
+            isUpload: row.isUpload,
+            isEpisode: row.isEpisode,
+            source: row.source,
+            sourcePage: row.sourcePage || "",
+            sourceId: row.sourceId || "",
+            format: row.format || "",
+            folder: row.folder || "",
+            filename: row.filename || "",
+            genre: row.genre || "",
+            bitDepth: Number(row.bitDepth || 0),
+            sampleRate: Number(row.sampleRate || 0),
+            bitrate: Number(row.bitrate || 0),
+            transcoded: Boolean(row.transcoded),
+            transcodedBitrate: Number(row.transcodedBitrate || 0),
+            sourceKind: row.sourceKind || MusicSources.sourceKindOf(row.videoId)
+        };
+        root.positionMs = 0;
+        root.durationMs = row.durationMs;
+        if (root.queueHasMore && !root.queueLoadingMore && !root.queueMoreError
+                && queueModel.count - index <= 8) {
+            Qt.callLater(root.loadMoreQueue);
+        }
+    }
+
+    function resetQueueRecommendations(): void {
+        root.queueRecRequestSerial++;
+        root.queueRecQueueSerial = -1;
+        root.queueRecLoading = false;
+        root.queueRecLoaded = false;
+        root.queueRecError = "";
+        root.queueRecRaw = [];
+        root.queueRecExhaustedTried = false;
+        root.queueRecFilters = [];
+        root.queueRecFilter = "";
+        root.queueRecAnchor = "";
+    }
+
+    function isKnownSong(item): bool {
+        return Number(item?.playCount || 0) > 0 || MusicStats.playsOf(String(item?.videoId || "")) > 0;
+    }
+    function passesRecFilter(item): bool {
+        if (root.queueRecFilter === "" || root.queueRecAnchor === "" || MusicSources.sourceKindOf(root.queueRecAnchor) === "online") return true;
+        return root.isKnownSong(item) === (root.queueRecFilter === "familiar");
+    }
+    function recFilterLabel(filter): string {
+        switch (filter.kind) {
+        case "familiar": return Translation.tr("Familiar");
+        case "discover": return Translation.tr("Discover");
+        case "popular": return Translation.tr("Popular");
+        case "deep": return Translation.tr("Deep cuts");
+        }
+        return String(filter.title || "");
+    }
+    // Another filter over the same radio. The songs on screen stay until the new ones arrive.
+    function setQueueRecFilter(id: string): void {
+        if (id === root.queueRecFilter || root.queueRecQueueSerial !== root.queueSerial || !root.queueRecAnchor) return;
+        if (MusicSources.sourceKindOf(root.queueRecAnchor) !== "online") {
+            root.queueRecFilter = id;
+            return;
+        }
+        root.cancelQueueRecommendationsRequest();
+        const before = root.queueRecFilter;
+        root.queueRecFilter = id;
+        const current = root.current?.videoId || "";
+        const seed = id === "" && MusicSources.sourceKindOf(current) === "online" ? current : root.queueRecAnchor;
+        root.fetchQueueRecommendations(true, seed, false, "online", false, before);
+    }
+
+    function clearQueueRecommendations(notifyBackend: bool): void {
+        root.resetQueueRecommendations();
+        if (notifyBackend && queueModel.count > 0) {
+            MusicStore.backend.call({
+                op: "queueRecommendations",
+                tracks: [],
+                currentId: root.current?.videoId || ""
+            }, () => {});
+        }
+    }
+
+    function cancelQueueRecommendationsRequest(): void {
+        root.queueRecRequestSerial++;
+        root.queueRecLoading = false;
+        root.queueRecError = "";
+    }
+
+    function queuedVideoIds(): var {
+        const queued = ({});
+        const curVid = root.current?.videoId || "";
+        if (curVid) queued[curVid] = true;
+        if (Array.isArray(root.windowHead)) {
+            for (let i = 0; i < root.windowHead.length; i++) {
+                const v = root.windowHead[i]?.videoId || "";
+                if (v) queued[v] = true;
+            }
+        }
+        if (Array.isArray(root.windowTail)) {
+            for (let i = 0; i < root.windowTail.length; i++) {
+                const v = root.windowTail[i]?.videoId || "";
+                if (v) queued[v] = true;
+            }
+        }
+        for (let i = 0; i < queueModel.count; i++) {
+            const v = queueModel.get(i)?.videoId || "";
+            if (v) queued[v] = true;
+        }
+        return queued;
+    }
+
+    function filterOnlineRecommendationTracks(rawList): var {
+        const src = Array.isArray(rawList) ? rawList : [];
+        const queued = root.queuedVideoIds();
+        const seen = ({});
+        const out = [];
+        for (let i = 0; i < src.length; i++) {
+            const item = src[i];
+            const vid = String(item?.videoId || "");
+            if (!vid || queued[vid] || seen[vid]) continue;
+            if (MusicSources.sourceKindOf(vid) !== "online") continue;
+            seen[vid] = true;
+            out.push(item);
+        }
+        return out;
+    }
+
+    function loadedRecommendations(limit): var {
+        const most = Number(limit) > 0 ? Number(limit) : 10;
+        if (!Boolean(MusicStore.sessionPrivacyReady) || Boolean(MusicStore.sessionPrivate))
+            return [];
+        if (root.queueRecQueueSerial !== root.queueSerial || !root.queueRecLoaded)
+            return [];
+        if (root.queueHasMore || root.windowTail.length > 0)
+            return [];
+        const src = Array.isArray(root.queueRecRaw) ? root.queueRecRaw : [];
+        const queued = root.queuedVideoIds();
+        const seen = ({});
+        const out = [];
+        for (let i = 0; i < src.length; i++) {
+            const item = src[i];
+            const vid = String(item?.videoId || "");
+            if (!vid || queued[vid] || seen[vid]) continue;
+            if (!MusicSources.isTrackPlayable(item) || !root.passesRecFilter(item))
+                continue;
+            seen[vid] = true;
+            out.push(item);
+            if (out.length >= most) break;
+        }
+        return out;
+    }
+
+    function fetchQueueRecommendations(force: bool, seedVideoId: string, isSourceTrack: bool, sourceKind: string, exhausted, filterBefore): void {
+        if (!Boolean(MusicStore.sessionPrivacyReady) || Boolean(MusicStore.sessionPrivate)
+                || !seedVideoId || queueModel.count === 0
+                || root.queueHasMore || root.windowTail.length > 0)
+            return;
+        if (root.queueRecLoading && root.queueRecQueueSerial === root.queueSerial)
+            return;
+        const loadedForQueue = root.queueRecLoaded && root.queueRecQueueSerial === root.queueSerial;
+        const isExhaustionRefetch = !force && loadedForQueue;
+        if (isExhaustionRefetch && (!Boolean(exhausted) || root.queueRecExhaustedTried))
+            return;
+        const reqId = ++root.queueRecRequestSerial;
+        const reqQueueSerial = root.queueSerial;
+        const reqIsSource = Boolean(isSourceTrack);
+        const switching = filterBefore !== undefined;
+        // A chosen filter goes on from its own song; without one, from the song playing.
+        const reqSeed = !reqIsSource && root.queueRecFilter !== "" && root.queueRecAnchor !== ""
+            && MusicSources.sourceKindOf(root.queueRecAnchor) === "online" ? root.queueRecAnchor : seedVideoId;
+        const reqSourceKind = String(sourceKind || MusicSources.sourceKindOf(reqSeed));
+        const more = loadedForQueue && !switching && reqSeed === root.queueRecAnchor;
+        root.queueRecQueueSerial = reqQueueSerial;
+        root.queueRecLoading = true;
+        root.queueRecError = "";
+        const handleReply = res => {
+            if (reqId !== root.queueRecRequestSerial
+                    || reqQueueSerial !== root.queueSerial
+                    || Boolean(MusicStore.sessionPrivate))
+                return;
+            root.queueRecLoading = false;
+            if (switching && (!res?.ok || !(res.data?.tracks?.length > 0))) {
+                // Keep what was there: the filter had nothing, or did not answer.
+                root.queueRecFilter = filterBefore;
+                MusicStore.toast(res?.ok ? Translation.tr("No songs with this filter") : Translation.tr("Could not load suggestions"), "filter_list", res?.ok ? "info" : "error", "", null);
+                return;
+            }
+            if (!res || typeof res !== "object" || !res.ok) {
+                root.queueRecError = reqIsSource
+                    ? (MusicSources.formatError(res?.error) || Translation.tr("Could not load suggestions"))
+                    : Translation.tr("Could not load suggestions");
+                if (!more) root.queueRecFilter = "";     // a new song may not have it
+                root.queueRecLoaded = true;
+                if (isExhaustionRefetch) root.queueRecExhaustedTried = true;
+                return;
+            }
+            const d = res.data;
+            const raw = Array.isArray(d) ? d
+                : Array.isArray(d?.tracks) ? d.tracks
+                : Array.isArray(d?.items) ? d.items
+                : null;
+            if (!raw) {
+                root.queueRecError = Translation.tr("Could not load suggestions");
+                root.queueRecLoaded = true;
+                if (isExhaustionRefetch) root.queueRecExhaustedTried = true;
+                return;
+            }
+            const cleaned = raw.filter(item => item && typeof item === "object" && String(item.videoId || "").length > 0);
+            // Asked again because they are running out: what is left stays first, the new ones follow.
+            const queuedNow = root.queuedVideoIds();
+            const left = isExhaustionRefetch ? root.queueRecRaw.filter(item => !queuedNow[String(item.videoId)]) : [];
+            const known = ({});
+            for (const item of left) known[String(item.videoId)] = true;
+            const isNew = item => !queuedNow[String(item.videoId)] && !known[String(item.videoId)];
+            root.queueRecRaw = left.concat(cleaned);
+            root.queueRecAnchor = reqSeed;
+            if (reqIsSource) {
+                // Worth offering only when there are songs on both sides.
+                const known = root.queueRecRaw.filter(root.isKnownSong).length;
+                root.queueRecFilters = known > 0 && known < root.queueRecRaw.length
+                    ? ["familiar", "discover"].map(k => ({ id: k, label: root.recFilterLabel({ kind: k }) })) : [];
+                if (!root.queueRecFilters.some(f => f.id === root.queueRecFilter)) root.queueRecFilter = "";
+            } else if (Array.isArray(d?.filters)) {
+                root.queueRecFilters = d.filters.map(f => ({ id: String(f.id), label: root.recFilterLabel(f) }));
+            }
+            root.queueRecLoaded = true;
+            root.queueRecError = "";
+            if (!reqIsSource && reqSourceKind === "online") {
+                const onlineTracks = root.filterOnlineRecommendationTracks(root.queueRecRaw);
+                root.queueRecExhaustedTried = !onlineTracks.some(isNew);
+                MusicStore.backend.call({
+                    op: "queueRecommendations",
+                    tracks: onlineTracks,
+                    currentId: root.current?.videoId || ""
+                }, () => {});
+            } else {
+                root.queueRecExhaustedTried = !cleaned.some(isNew);
+            }
+        };
+        if (reqIsSource) {
+            MusicSources.request({ op: "sourceRelated", videoId: reqSeed }, handleReply);
+        } else {
+            MusicStore.backend.call({ op: "related", queue: true, videoId: reqSeed, filter: root.queueRecFilter,
+                more: more, limit: MusicStyle.radioLimit }, handleReply);
+        }
+    }
+
+    function resetQueuePager(): void {
+        root.queueSerial++;
+        root.resetQueueRecommendations();
+        root.queuePager = null;
+        root.queueHasMore = false;
+        root.queueLoadingMore = false;
+        root.queueMoreError = false;
+        root.pendingQueueOps = [];
+        root.queueOpInFlight = false;
+        root.activeQueueOpId = 0;
+        root.lastRemoval = null;
+        root.recommendationUids = ({});
+        root.originalQueueOrder = [];
+        root.shuffled = false;
+        root.windowHead = [];
+        root.windowTail = [];
+        root.queueTotalCount = 0;
+        root.pendingRestoreSelect = false;
+        root.pendingRestorePosMs = 0;
+    }
+
+    function enqueueBackendOp(fn): void {
+        const serial = root.queueSerial;
+        root.pendingQueueOps.push({ serial: serial, fn: fn });
+        root.flushQueueOps();
+    }
+
+    function flushQueueOps(): void {
+        if (root.queueOpInFlight) return;
+        while (root.pendingQueueOps.length > 0) {
+            const next = root.pendingQueueOps.shift();
+            if (next.serial !== root.queueSerial) continue;
+            const opId = ++root.queueOpIdSerial;
+            root.activeQueueOpId = opId;
+            root.queueOpInFlight = true;
+            let finished = false;
+            next.fn(() => {
+                if (finished) return;
+                finished = true;
+                if (root.activeQueueOpId !== opId) return;
+                root.queueOpInFlight = false;
+                root.activeQueueOpId = 0;
+                root.flushQueueOps();
+            });
+            return;
+        }
+    }
+
+    function runQueueOp(fn): void {
+        root.enqueueBackendOp(fn);
+    }
+
+    function reconcileQueue(serial: int, warningText: string): void {
+        if (serial !== root.queueSerial) return;
+        MusicStore.backend.call({ op: "queue" }, res => {
+            if (serial !== root.queueSerial) return;
+            if (!res || !res.ok || !Array.isArray(res.data?.ids)) {
+                if (warningText) MusicStore.toast(warningText, "queue_music", "error", "", null);
+                return;
+            }
+            const backendIds = res.data.ids;
+            const backendIndex = typeof res.data.index === "number" ? res.data.index : -1;
+            const prevUid = (root.currentIndex >= 0 && root.currentIndex < queueModel.count)
+                ? queueModel.get(root.currentIndex).uid : "";
+            const prevPos = root.positionMs;
+            const existing = root.queueRowsCopy();
+            const reconciled = QueueLogic.reconcileRowsByOccurrence(
+                existing,
+                backendIds,
+                id => root.normalizeTrack({ videoId: id }, root.current?.source || "", "", "")
+            );
+            queueModel.clear();
+            for (const row of reconciled.rows) {
+                if (row && row.videoId) queueModel.append(row);
+            }
+            root.syncQueueTotal();
+            root.bumpQueueVersion();
+            if (root.shuffled) {
+                const liveSet = {};
+                for (let i = 0; i < queueModel.count; i++) liveSet[queueModel.get(i).uid] = true;
+                root.originalQueueOrder = root.originalQueueOrder.filter(u => liveSet[u]);
+            }
+            if (queueModel.count === 0) {
+                root.currentIndex = -1;
+                root.current = null;
+                root.positionMs = 0;
+                root.durationMs = 0;
+                root.state = "idle";
+            } else if (backendIndex >= 0 && backendIndex < queueModel.count) {
+                const newUid = queueModel.get(backendIndex).uid;
+                if (newUid === prevUid) {
+                    root.currentIndex = backendIndex;
+                    root.positionMs = prevPos;
+                } else {
+                    root.applyCurrentFromQueue(backendIndex);
+                    const syncedVid = root.current?.videoId || "";
+                    Qt.callLater(() => root.maybeSlideWindowForIndex(serial, backendIndex, syncedVid));
+                }
+            }
+            if (warningText) MusicStore.toast(warningText, "sync", "error", "", null);
+        });
+    }
+
+    function initQueuePager(continuation, initialRawCount, sourceName, sourcePage, sourceId, initialTracks): void {
+        if (!continuation || queueModel.count >= root.maxQueueSize) return;
+        const q = continuation.query || null;
+        const baseParams = continuation.params || q?.params || null;
+        const cursor = continuation.cursor !== undefined ? (continuation.cursor || "") : (q?.cursor || "");
+        const hasMore = continuation.hasMore !== undefined ? Boolean(continuation.hasMore) : Boolean(q?.hasMore);
+        if (!baseParams || !hasMore) return;
+        const seen = {};
+        for (const t of initialTracks || []) {
+            if (t?.videoId) seen[t.videoId] = (seen[t.videoId] || 0) + 1;
+        }
+        root.queuePager = {
+            params: Object.assign({}, baseParams, { limit: Math.min(50, Math.max(20, Number(baseParams.limit || 50))) }),
+            cursor: cursor,
+            query: q,
+            querySerial: q ? q.serial : -1,
+            querySyncedCount: q ? (q.items?.length || 0) : initialRawCount,
+            loadedRawCount: q ? (q.items?.length || 0) : initialRawCount,
+            sourceName: sourceName || "",
+            sourcePage: sourcePage || "",
+            sourceId: sourceId || "",
+            filter: typeof continuation.filter === "function" ? continuation.filter : null,
+            shuffled: Boolean(continuation.shuffled),
+            seenIds: seen
+        };
+        root.queueHasMore = true;
+        root.queueLoadingMore = false;
+        root.queueMoreError = false;
+    }
+
+    function appendQueueBatch(rawItems, pager): int {
+        if (!rawItems || !rawItems.length || !pager) return 0;
+        let list = Array.from(rawItems);
+        if (pager.filter) list = list.filter(t => pager.filter(t));
+        const room = Math.max(0, root.maxQueueSize - queueModel.count);
+        if (room <= 0) return 0;
+
+        // Normalize in original batch order first so occurrences keep their original order
+        // when unshuffling later.
+        const normalizedBatch = [];
+        for (let i = 0; i < list.length && normalizedBatch.length < room; i++) {
+            const norm = normalizeTrack(list[i], pager.sourceName, pager.sourcePage, pager.sourceId);
+            if (!norm || !norm.videoId) continue;
+            normalizedBatch.push(norm);
+        }
+        if (normalizedBatch.length === 0) return 0;
+
+        if (root.shuffled) {
+            for (let i = 0; i < normalizedBatch.length; i++) {
+                root.originalQueueOrder.push(normalizedBatch[i].uid);
+            }
+        }
+
+        const batchOrder = QueueLogic.computeBatchIndices(normalizedBatch.length, pager.shuffled);
+        const serial = root.queueSerial;
+        let added = 0;
+        for (let i = 0; i < batchOrder.display.length; i++) {
+            if (queueModel.count >= root.maxQueueSize) break;
+            const norm = normalizedBatch[batchOrder.display[i]];
+            if (!norm || !norm.videoId) continue;
+            queueModel.append(norm);
+            pager.seenIds[norm.videoId] = (pager.seenIds[norm.videoId] || 0) + 1;
+            const vid = norm.videoId;
+            root.enqueueBackendOp(done => {
+                MusicStore.backend.queueInsert(vid, false, res => {
+                    if (done) done();
+                    if (serial !== root.queueSerial) return;
+                    if (!res || !res.ok) root.reconcileQueue(serial, "");
+                });
+            });
+            added++;
+        }
+        if (added > 0) {
+            root.syncQueueTotal();
+            root.bumpQueueVersion();
+        }
+        return added;
+    }
+
+    function finishQueuePage(serial, pager, nextCursor, hasMore): void {
+        if (serial !== root.queueSerial || pager !== root.queuePager) return;
+        pager.cursor = nextCursor || "";
+        const more = Boolean(hasMore && pager.cursor && queueModel.count < root.maxQueueSize);
+        root.queueHasMore = more;
+        root.queueLoadingMore = false;
+        root.queueMoreError = false;
+        if (!more) root.queuePager = null;
+    }
+
+    function recoverQueueCursor(serial, pager, skipRemaining, cursor, depth): void {
+        if (serial !== root.queueSerial || pager !== root.queuePager) return;
+        if (depth >= 40) {
+            root.finishQueuePage(serial, pager, "", false);
+            return;
+        }
+        const req = Object.assign({}, pager.params);
+        if (cursor) req.cursor = cursor;
+        MusicStore.backend.call(req, result => {
+            if (serial !== root.queueSerial || pager !== root.queuePager) return;
+            if (!result.ok) {
+                root.queueLoadingMore = false;
+                root.queueMoreError = true;
+                return;
+            }
+            const d = result.data;
+            const raw = Array.isArray(d) ? d : (d?.items || d?.tracks || []);
+            const nextCursor = d?.cursor || "";
+            const hasMore = Boolean(nextCursor && d?.hasMore !== false);
+            if (raw.length <= skipRemaining) {
+                if (!hasMore || raw.length === 0) {
+                    root.finishQueuePage(serial, pager, "", false);
+                    return;
+                }
+                root.recoverQueueCursor(serial, pager, skipRemaining - raw.length, nextCursor, depth + 1);
+                return;
+            }
+            const fresh = raw.slice(skipRemaining);
+            pager.loadedRawCount += fresh.length;
+            root.appendQueueBatch(fresh, pager);
+            root.finishQueuePage(serial, pager, nextCursor, hasMore);
+        });
+    }
+
+    function loadMoreQueue(): void {
+        const pager = root.queuePager;
+        if (!pager || !root.queueHasMore || root.queueLoadingMore) return;
+        if (queueModel.count >= root.maxQueueSize) {
+            root.queueHasMore = false;
+            root.queuePager = null;
+            return;
+        }
+        const serial = root.queueSerial;
+
+        // If the originating page's MusicQuery is still alive and already paged ahead,
+        // consume its newly loaded items directly instead of re-using a spent cursor.
+        const q = pager.query;
+        if (q && q.serial === pager.querySerial) {
+            const qItems = q.items || [];
+            if (qItems.length > pager.querySyncedCount) {
+                const delta = qItems.slice(pager.querySyncedCount);
+                pager.querySyncedCount = qItems.length;
+                pager.loadedRawCount = Math.max(pager.loadedRawCount, qItems.length);
+                root.appendQueueBatch(delta, pager);
+                root.finishQueuePage(serial, pager, q.cursor || "", q.hasMore);
+                return;
+            }
+            if (q.cursor) pager.cursor = q.cursor;
+        } else {
+            pager.query = null;
+        }
+
+        root.queueLoadingMore = true;
+        root.queueMoreError = false;
+        if (!pager.cursor) {
+            root.recoverQueueCursor(serial, pager, pager.loadedRawCount, "", 0);
+            return;
+        }
+        const usedCursor = pager.cursor;
+        const req = Object.assign({}, pager.params, { cursor: usedCursor });
+        MusicStore.backend.call(req, result => {
+            if (serial !== root.queueSerial || pager !== root.queuePager) return;
+            if (!result.ok) {
+                if (result.error === "cursor_expired" || result.error === "notFound") {
+                    pager.cursor = "";
+                    root.recoverQueueCursor(serial, pager, pager.loadedRawCount, "", 0);
+                } else {
+                    root.queueLoadingMore = false;
+                    root.queueMoreError = true;
+                }
+                return;
+            }
+            const d = result.data;
+            const raw = Array.isArray(d) ? d : (d?.items || d?.tracks || []);
+            const nextCursor = d?.cursor || "";
+            const hasMore = Boolean(nextCursor && d?.hasMore !== false);
+            // Keep the originating MusicQuery in sync if it still holds the cursor we just spent.
+            const liveQ = pager.query;
+            if (liveQ && liveQ.serial === pager.querySerial && liveQ.cursor === usedCursor) {
+                liveQ.apply(result, true);
+                pager.querySyncedCount = liveQ.items?.length || (pager.querySyncedCount + raw.length);
+            }
+            pager.loadedRawCount += raw.length;
+            root.appendQueueBatch(raw, pager);
+            root.finishQueuePage(serial, pager, nextCursor, hasMore);
+        });
+    }
+
+    function playCollection(items, startIndex, sourceName, sourcePage, sourceId, continuation): void {
+        if (!items || !items.length) return;
+        const idx = Math.max(0, Math.min(items.length - 1, startIndex || 0));
+        if (!items[idx]?.videoId) return;
+        const playable = [];
+        let selectedIdx = 0;
+        for (let i = 0; i < items.length; i++) {
+            const norm = normalizeTrack(items[i], sourceName, sourcePage || "", sourceId || "");
+            if (!norm || !norm.videoId) continue;
+            if (i === idx) selectedIdx = playable.length;
+            playable.push(norm);
+        }
+        if (playable.length === 0) return;
+        // Kotlin TrackQueue rejects replace() with more than maxQueueSize (2000) items.
+        // Pick a contiguous sliding window of at most maxQueueSize items that includes selectedIdx,
+        // keeping the head and tail continuations in memory.
+        const bounds = QueueLogic.computeWindowBounds(playable.length, selectedIdx, root.maxQueueSize);
+        const clampedIdx = selectedIdx - bounds.start;
+        root.resetQueuePager();
+        const serial = root.queueSerial;
+        queueModel.clear();
+        const ids = [];
+        for (let i = bounds.start; i < bounds.end; i++) {
+            queueModel.append(playable[i]);
+            ids.push(playable[i].videoId);
+        }
+        if (queueModel.count === 0) return;
+        root.windowHead = bounds.start > 0 ? playable.slice(0, bounds.start) : [];
+        root.windowTail = bounds.end < playable.length ? playable.slice(bounds.end) : [];
+        root.syncQueueTotal();
+        root.bumpQueueVersion();
+        root.initQueuePager(continuation, items.length, sourceName || "", sourcePage || "", sourceId || "", playable);
+        MusicStore.backend.setVolume(root.muted ? 0 : root.volume * 100, null);
+        MusicStore.backend.setAutoplay(Boolean(root.autoplay), null);
+        applyCurrentFromQueue(clampedIdx);
+        const startVid = root.current?.videoId || "";
+        root.error = null;
+        root.state = "loading";
+        root.sendQueueSetOrPlay(ids, clampedIdx, root.windowHead.length > 0, res => {
+            if (serial !== root.queueSerial) return;
+            if (!res || !res.ok) {
+                root.state = "error";
+                root.error = { kind: res?.error || "playback_failed", message: res?.error || "" };
+                root.playbackFailed(root.current?.title ?? "", res?.error || "");
+                return;
+            }
+            root.maybeSlideWindowForIndex(serial, clampedIdx, startVid);
+        });
+    }
+
+    function playShuffled(items, sourceName, sourcePage, sourceId, continuation): void {
+        if (!items || !items.length) return;
+        const playable = [];
+        for (let i = 0; i < items.length; i++) {
+            const norm = normalizeTrack(items[i], sourceName, sourcePage || "", sourceId || "");
+            if (norm && norm.videoId) playable.push(norm);
+        }
+        if (!playable.length) return;
+        const originalUids = playable.map(t => t.uid);
+        const shuffled = QueueLogic.shuffledCopy(playable);
+        const bounds = QueueLogic.computeWindowBounds(shuffled.length, 0, root.maxQueueSize);
+        root.resetQueuePager();
+        const serial = root.queueSerial;
+        queueModel.clear();
+        const ids = [];
+        for (let i = bounds.start; i < bounds.end; i++) {
+            queueModel.append(shuffled[i]);
+            ids.push(shuffled[i].videoId);
+        }
+        if (queueModel.count === 0) return;
+        root.windowHead = [];
+        root.windowTail = bounds.end < shuffled.length ? shuffled.slice(bounds.end) : [];
+        root.syncQueueTotal();
+        root.shuffled = true;
+        root.originalQueueOrder = originalUids;
+        root.bumpQueueVersion();
+        const cont = continuation ? Object.assign({}, continuation, { shuffled: true }) : null;
+        root.initQueuePager(cont, items.length, sourceName || "", sourcePage || "", sourceId || "", shuffled);
+        MusicStore.backend.setVolume(root.muted ? 0 : root.volume * 100, null);
+        MusicStore.backend.setAutoplay(Boolean(root.autoplay), null);
+        applyCurrentFromQueue(0);
+        const startVid = root.current?.videoId || "";
+        root.error = null;
+        root.state = "loading";
+        MusicStore.backend.play(ids, 0, res => {
+            if (serial !== root.queueSerial) return;
+            if (!res || !res.ok) {
+                root.state = "error";
+                root.error = { kind: res?.error || "playback_failed", message: res?.error || "" };
+                root.playbackFailed(root.current?.title ?? "", res?.error || "");
+                return;
+            }
+            root.maybeSlideWindowForIndex(serial, 0, startVid);
+        });
+    }
+
+    // Restore a saved session queue paused at `index` and `positionMs`, without starting audio.
+    // The first Play/resume sends `queueSelect { index, position: seconds }`.
+    // `live`: the backend is already playing this queue (MusicHandoff); only the rows are missing.
+    function restoreSession(rows, index, positionMs, live): void {
+        if (!rows || typeof rows.length !== "number" || rows.length === 0) return;
+        const normalized = [];
+        const recUids = ({});
+        for (let i = 0; i < rows.length; i++) {
+            const norm = normalizeTrack(rows[i], rows[i]?.source || "", rows[i]?.sourcePage || "", rows[i]?.sourceId || "");
+            if (norm && norm.videoId) {
+                normalized.push(norm);
+                if (rows[i]?.isRecommendation === true && norm.uid)
+                    recUids[norm.uid] = true;
+            }
+        }
+        if (normalized.length === 0) return;
+        const rawIdx = Math.max(0, Math.min(normalized.length - 1, Math.floor(Number(index || 0))));
+        const bounds = QueueLogic.computeWindowBounds(normalized.length, rawIdx, root.maxQueueSize);
+        const clampedIdx = rawIdx - bounds.start;
+        const clampedPosMs = Math.max(0, Number(positionMs || 0));
+
+        root.resetQueuePager();
+        root.recommendationUids = recUids;
+        const serial = root.queueSerial;
+        queueModel.clear();
+        const ids = [];
+        for (let i = bounds.start; i < bounds.end; i++) {
+            queueModel.append(normalized[i]);
+            ids.push(normalized[i].videoId);
+        }
+        if (queueModel.count === 0) return;
+        root.windowHead = bounds.start > 0 ? normalized.slice(0, bounds.start) : [];
+        root.windowTail = bounds.end < normalized.length ? normalized.slice(bounds.end) : [];
+        root.syncQueueTotal();
+        root.bumpQueueVersion();
+        applyCurrentFromQueue(clampedIdx);
+        root.positionMs = root.durationMs > 0
+            ? Math.min(Math.max(0, root.durationMs - root.seekEndGuardMs), clampedPosMs)
+            : clampedPosMs;
+        root.pendingRestorePosMs = root.positionMs;
+        root.pendingRestoreSelect = true;
+        root.error = null;
+        root.state = "paused";
+        MusicStore.backend.setVolume(root.muted ? 0 : root.volume * 100, null);
+        MusicStore.backend.setAutoplay(Boolean(root.autoplay), null);
+        const restoreVid = root.current?.videoId || "";
+        if (live) return root.adoptPlayback(serial);
+        MusicStore.backend.call({
+            op: "queueRestore",
+            ids: ids,
+            index: clampedIdx,
+            hasWindowHead: root.windowHead.length > 0
+        }, res => {
+            if (serial !== root.queueSerial) return;
+            if (!res || !res.ok) {
+                root.pendingRestoreSelect = false;
+                root.pendingRestorePosMs = 0;
+                root.state = "error";
+                root.error = { kind: res?.error || "playback_failed", message: res?.error || "" };
+                return;
+            }
+            root.maybeSlideWindowForIndex(serial, clampedIdx, restoreVid);
+        });
+    }
+
+    // What another process needs to go on from here.
+    function handoffState(): var {
+        const payload = SessionHelpers.buildSessionPayload(queueModel, root.currentIndex, root.positionMs,
+            SessionHelpers.MAX_LOGICAL_QUEUE_ROWS, root.windowHead, root.windowTail, root.recommendationUids);
+        const at = {};
+        for (let i = 0; i < queueModel.count; i++) at[queueModel.get(i).uid] = i;
+        const pager = root.queueHasMore ? root.queuePager : null;
+        return {
+            rows: payload.rows, index: payload.index, positionMs: root.positionMs,
+            live: root.hasTrack && !root.pendingRestoreSelect && ["playing", "paused", "loading"].includes(root.state),
+            repeatMode: root.repeatMode, speed: root.speed,
+            order: root.shuffled ? root.originalQueueOrder.map(u => at[u] ?? -1).filter(i => i >= 0) : null,
+            pager: pager ? { params: pager.params, cursor: pager.query?.cursor || pager.cursor, hasMore: true,
+                shuffled: pager.shuffled, name: pager.sourceName, page: pager.sourcePage, id: pager.sourceId } : null,
+            recs: root.queueRecLoaded && !root.queueRecError && root.queueRecQueueSerial === root.queueSerial
+                ? { raw: root.queueRecRaw, filters: root.queueRecFilters, filter: root.queueRecFilter, anchor: root.queueRecAnchor } : null
+        };
+    }
+    function adoptState(data): void {
+        if (!data?.rows?.length) return;
+        root.restoreSession(data.rows, data.index, data.positionMs, data.live);
+        if (data.order?.length) {
+            root.originalQueueOrder = data.order.filter(i => i < queueModel.count).map(i => queueModel.get(i).uid);
+            root.shuffled = true;
+        }
+        if (data.repeatMode) root.repeatMode = data.repeatMode;
+        if (data.pager) root.initQueuePager(data.pager, queueModel.count, data.pager.name, data.pager.page, data.pager.id, root.queueRowsCopy());
+        if (data.recs && data.live) {
+            root.queueRecQueueSerial = root.queueSerial;
+            root.queueRecRaw = data.recs.raw;
+            root.queueRecFilters = data.recs.filters;
+            root.queueRecFilter = data.recs.filter;
+            root.queueRecAnchor = data.recs.anchor;
+            root.queueRecLoaded = true;
+        }
+    }
+    function adoptPlayback(serial: int): void {
+        root.pendingRestoreSelect = false;
+        root.pendingRestorePosMs = 0;
+        MusicStore.backend.call({ op: "status" }, res => {
+            if (serial !== root.queueSerial || !res?.ok) return;
+            const d = res.data;
+            if (d.idle) root.state = "idle";
+            else {
+                if (d.index >= 0 && d.index < queueModel.count && d.index !== root.currentIndex) root.applyCurrentFromQueue(d.index);
+                if (typeof d.position === "number") root.positionMs = d.position * 1000;
+                if (d.duration > 0) root.durationMs = d.duration * 1000;
+                root.state = d.loading ? "loading" : d.paused ? "paused" : "playing";
+            }
+            // The queue may have moved on while the hands were changing.
+            root.reconcileQueue(serial, "");
+        });
+    }
+
+    // Explicit radio fill when autoplay is active and requested for an online seed.
+    function fillUpNext(seedId: string): void {
+        if (!root.autoplay || !root.autoplayAvailable) return;
+        if (MusicSources.sourceKindOf(seedId) !== "online") return;
+        const serial = root.queueSerial;
+        MusicStore.backend.call({ op: "radio", videoId: seedId, limit: MusicStyle.radioLimit }, res => {
+            if (serial !== root.queueSerial || !root.autoplay || !root.autoplayAvailable) return;
+            if (!res || !res.ok || queueModel.count !== 1 || root.current?.videoId !== seedId) return;
+            const source = root.current.source;
+            let added = 0;
+            for (const t of res.data || []) {
+                if (queueModel.count >= root.maxQueueSize) break;
+                if (!t?.videoId || t.videoId === seedId) continue;
+                const norm = normalizeTrack(t, source, "", "");
+                if (!norm) continue;
+                queueModel.append(norm);
+                root.markRecommendation(norm.uid);
+                added++;
+                const vid = t.videoId;
+                root.enqueueBackendOp(done => {
+                    MusicStore.backend.queueInsert(vid, false, insRes => {
+                        if (done) done();
+                        if (serial !== root.queueSerial) return;
+                        if (!insRes || !insRes.ok) root.reconcileQueue(serial, "");
+                    });
+                });
+            }
+            if (added > 0) root.bumpQueueVersion();
+        });
+    }
+
+    function playRecommendation(items, index): void {
+        if (!items || typeof items.length !== "number" || items.length === 0) return;
+        const idx = Math.floor(Number(index));
+        if (!Number.isFinite(idx) || idx < 0 || idx >= items.length) return;
+        const canJumpNow = () => Boolean(MusicStore.sessionPrivacyReady)
+            && !Boolean(MusicStore.sessionPrivate)
+            && queueModel.count > 0
+            && root.currentIndex >= 0
+            && root.currentIndex < queueModel.count
+            && Boolean(root.current?.videoId)
+            && !root.queueHasMore
+            && root.windowTail.length === 0;
+        const targetItem = items[idx];
+        const targetVid = String(targetItem?.videoId || "");
+        if (!canJumpNow() || !targetVid || !MusicSources.isTrackPlayable(targetItem)) return;
+
+        // Snapshot visible items up to the clicked target so UI updates cannot mutate the prefix.
+        const rawSnapshot = [];
+        for (let i = 0; i <= idx; i++) {
+            const it = items[i];
+            rawSnapshot.push((it && typeof it === "object") ? Object.assign({}, it) : null);
+        }
+
+        const serial = root.queueSerial;
+        root.runQueueOp(done => {
+            const finish = () => { if (done) done(); };
+            if (serial !== root.queueSerial || !canJumpNow()) { finish(); return; }
+            const queued = root.queuedVideoIds();
+            if (queued[targetVid] || !MusicSources.isTrackPlayable(rawSnapshot[idx])) { finish(); return; }
+
+            const seen = ({});
+            const prefix = [];
+            const prefixIds = [];
+            const fallbackSource = root.current?.source || "";
+            for (let i = 0; i < rawSnapshot.length; i++) {
+                const it = rawSnapshot[i];
+                const vid = String(it?.videoId || "");
+                if (!vid || queued[vid] || seen[vid] || !MusicSources.isTrackPlayable(it)) continue;
+                const norm = root.normalizeTrack(it, it.source || fallbackSource, "", "");
+                if (!norm || !norm.videoId) continue;
+                seen[vid] = true;
+                prefix.push(norm);
+                prefixIds.push(norm.videoId);
+            }
+            if (prefix.length === 0 || prefixIds[prefixIds.length - 1] !== targetVid) { finish(); return; }
+
+            if (queueModel.count + prefix.length > root.maxQueueSize) {
+                MusicStore.toast(Translation.tr("Queue is full (%1 songs max)").arg(root.maxQueueSize), "queue_music", "error", "", null);
+                finish();
+                return;
+            }
+
+            const expectedSize = queueModel.count;
+            const expectedIndex = root.currentIndex;
+            const currentId = root.current.videoId;
+            const wasPendingRestore = root.pendingRestoreSelect;
+            const prevRestorePosMs = root.pendingRestorePosMs;
+            const errText = Translation.tr("Could not jump to recommendation");
+            root.pendingRestoreSelect = false;
+            root.pendingRestorePosMs = 0;
+
+            const isUnchanged = () => queueModel.count === expectedSize
+                && root.currentIndex === expectedIndex
+                && (root.current?.videoId || "") === currentId;
+
+            const sendJump = () => {
+                if (serial !== root.queueSerial || !canJumpNow() || !isUnchanged()) { finish(); return; }
+                MusicStore.backend.call({
+                    op: "queueJump",
+                    ids: prefixIds,
+                    expectedSize: expectedSize,
+                    expectedIndex: expectedIndex,
+                    currentId: currentId
+                }, res => {
+                    try {
+                        if (serial !== root.queueSerial) return;
+                        const localChanged = !isUnchanged();
+                        if (!res || !res.ok || !Array.isArray(res.data?.ids)) {
+                            if (wasPendingRestore && !localChanged) {
+                                root.pendingRestoreSelect = true;
+                                root.pendingRestorePosMs = prevRestorePosMs;
+                            }
+                            root.reconcileQueue(serial, errText);
+                            return;
+                        }
+                        const backendIds = res.data.ids;
+                        const expectedIds = root.queueRowsCopy().map(r => r?.videoId || "").concat(prefixIds);
+                        const exactMatch = backendIds.length === expectedIds.length
+                            && expectedIds.every((id, i) => String(backendIds[i] || "") === id);
+                        const rawIndex = typeof res.data.index === "number" ? res.data.index : -1;
+                        const targetIndex = (rawIndex >= 0 && rawIndex < backendIds.length)
+                            ? rawIndex
+                            : (exactMatch ? backendIds.length - 1 : -1);
+                        const targetMatches = targetIndex >= 0 && String(backendIds[targetIndex] || "") === targetVid;
+                        if (localChanged || !exactMatch || !targetMatches) {
+                            root.reconcileQueue(serial, errText);
+                            return;
+                        }
+
+                        const nextRecUids = Object.assign({}, root.recommendationUids);
+                        const nextOrder = root.shuffled ? root.originalQueueOrder.slice() : null;
+                        for (let i = 0; i < prefix.length; i++) {
+                            queueModel.append(prefix[i]);
+                            if (prefix[i].uid) {
+                                nextRecUids[prefix[i].uid] = true;
+                                if (nextOrder) nextOrder.push(prefix[i].uid);
+                            }
+                        }
+                        root.recommendationUids = nextRecUids;
+                        if (nextOrder) root.originalQueueOrder = nextOrder;
+                        root.syncQueueTotal();
+                        root.bumpQueueVersion();
+                        root.applyCurrentFromQueue(targetIndex);
+                        root.error = null;
+                        root.state = "loading";
+                        const jumpedVid = root.current?.videoId || "";
+                        Qt.callLater(() => root.maybeSlideWindowForIndex(serial, targetIndex, jumpedVid));
+                    } finally {
+                        finish();
+                    }
+                });
+            };
+
+            if (wasPendingRestore)
+                MusicStore.backend.setVolume(root.muted ? 0 : root.volume * 100, sendJump);
+            else
+                sendJump();
+        });
+    }
+
+    function selectTrack(index: int): void {
+        if (index < 0 || index >= queueModel.count) return;
+        const wasPendingRestore = root.pendingRestoreSelect;
+        root.pendingRestoreSelect = false;
+        root.pendingRestorePosMs = 0;
+        const serial = root.queueSerial;
+        applyCurrentFromQueue(index);
+        const selectedVideoId = root.current?.videoId || "";
+        root.error = null;
+        state = "loading";
+        root.runQueueOp(done => {
+            const sendSelect = () => {
+                if (serial !== root.queueSerial) { if (done) done(); return; }
+                MusicStore.backend.queueSelect(index, result => {
+                    if (done) done();
+                    if (serial !== root.queueSerial) return;
+                    if (!result || !result.ok) {
+                        root.state = "error";
+                        root.error = { kind: result?.error || "playback_failed", message: result?.error || "" };
+                        return;
+                    }
+                    root.maybeSlideWindowForIndex(serial, index, selectedVideoId);
+                });
+            };
+            if (wasPendingRestore)
+                MusicStore.backend.setVolume(root.muted ? 0 : root.volume * 100, sendSelect);
+            else
+                sendSelect();
+        });
+    }
+
+    function togglePlay(): void {
+        if (!root.hasTrack) return;
+        if (root.state === "playing") pause();
+        else if (root.state === "paused") resume();
+        else if ((root.state === "idle" || root.state === "error") && root.currentIndex >= 0) {
+            selectTrack(root.currentIndex);
+        }
+    }
+
+    function pause(): void {
+        if (!root.hasTrack) return;
+        root.state = "paused";
+        if (!root.pendingRestoreSelect) MusicStore.backend.pause(null);
+    }
+
+    function resume(): void {
+        if (!root.hasTrack) return;
+        if (root.pendingRestoreSelect && root.currentIndex >= 0) {
+            const serial = root.queueSerial;
+            const targetIdx = root.currentIndex;
+            const posSec = Math.max(0, root.pendingRestorePosMs / 1000.0);
+            root.pendingRestoreSelect = false;
+            root.pendingRestorePosMs = 0;
+            root.error = null;
+            root.state = "loading";
+            root.runQueueOp(done => {
+                MusicStore.backend.setVolume(root.muted ? 0 : root.volume * 100, () => {
+                    if (serial !== root.queueSerial) { if (done) done(); return; }
+                    MusicStore.backend.call({ op: "queueSelect", index: targetIdx, position: posSec }, res => {
+                        if (done) done();
+                        if (serial !== root.queueSerial) return;
+                        if (!res || !res.ok) {
+                            root.state = "error";
+                            root.error = { kind: res?.error || "playback_failed", message: res?.error || "" };
+                        }
+                    });
+                });
+            });
+            return;
+        }
+        root.state = "playing";
+        MusicStore.backend.resume(null);
+    }
+
+    function stop(): void {
+        root.pendingRestoreSelect = false;
+        root.pendingRestorePosMs = 0;
+        root.state = "idle";
+        root.positionMs = 0;
+        root.videoState = "off";
+        root.error = null;
+        MusicStore.backend.stop(null);
+    }
+
+    function clear(): void {
+        root.resetQueuePager();
+        stop();
+        queueModel.clear();
+        root.bumpQueueVersion();
+        root.currentIndex = -1;
+        root.current = null;
+        root.durationMs = 0;
+    }
+
+    readonly property int seekEndGuardMs: 1500
+
+    function seek(ms: real): void {
+        if (!root.hasTrack || root.durationMs <= 0) return;
+        // Never onto the very end: an absolute seek there ends the file and the backend
+        // advances the queue (a drag released at, or past, the right edge skipped the song).
+        const clamped = Math.max(0, Math.min(root.durationMs - root.seekEndGuardMs, ms));
+        root.positionMs = clamped;
+        if (root.pendingRestoreSelect) {
+            root.pendingRestorePosMs = clamped;
+            root.seekRequested();
+            return;
+        }
+        MusicStore.backend.seek(clamped / 1000.0, null);
+        root.seekRequested();
+    }
+
+    // ── Audio settings the backend holds only while its process lives ───────
+    readonly property bool canChangeSpeed: !!root.current?.isEpisode
+    readonly property real speed: root.canChangeSpeed ? MusicStore.episodeSpeed : 1
+    property real _sentSpeed: 1
+    function _audioCall(params): void {
+        if (MusicStore.backend.started) MusicStore.backend.request(params, () => {});
+    }
+    function _syncSpeed(): void {
+        if (root.speed === root._sentSpeed || !MusicStore.backend.started) return;
+        root._sentSpeed = root.speed;
+        root._audioCall({ op: "speed", value: root.speed });
+    }
+    onSpeedChanged: root._syncSpeed()
+    Connections {
+        target: MusicStore
+        function onNormalizeChanged() { root._audioCall({ op: "normalize", enabled: MusicStore.normalize }); }
+        function onSleepAtTrackEndChanged() { root._audioCall({ op: "stopAfter", enabled: MusicStore.sleepAtTrackEnd }); }
+    }
+    Connections {
+        target: MusicStore.backend
+        function onWorkerStarted() {
+            root._sentSpeed = 1;
+            root._audioCall({ op: "normalize", enabled: MusicStore.normalize });
+            if (MusicStore.sleepAtTrackEnd) root._audioCall({ op: "stopAfter", enabled: true });
+            root._syncSpeed();
+        }
+    }
+
+    // A podcast picks up where it stopped, whatever played in between.
+    function resumeEpisode(): void {
+        if (!root.current?.isEpisode || root.positionMs > 3000) return;
+        const at = MusicStats.episodePosition(root.current.videoId);
+        if (at <= 0 || (root.durationMs > 0 && at >= root.durationMs - root.seekEndGuardMs)) return;
+        const serial = root.trackSerial;
+        root.seek(at);
+        MusicStore.toast(Translation.tr("Continuing from %1").arg(MusicStyle.formatTime(at)), "resume", "info",
+            Translation.tr("Start over"), () => { if (serial === root.trackSerial) root.seek(0); });
+    }
+
+    function next(): void {
+        if (!root.canNext) return;
+        if (root.currentIndex + 1 >= queueModel.count && root.windowTail.length === 0 && root.repeatMode !== "all") {
+            const recs = root.loadedRecommendations();
+            if (recs.length > 0) {
+                root.playRecommendation(recs, 0);
+                return;
+            }
+        }
+        root.pendingRestoreSelect = false;
+        root.pendingRestorePosMs = 0;
+        if (root.currentIndex + 1 >= queueModel.count) {
+            if (root.windowTail.length > 0) {
+                root.slideWindowForward();
+            } else if (root.windowHead.length > 0 && root.repeatMode === "all") {
+                root.rewindowAndPlay(0);
+                return;
+            }
+        }
+        const target = QueueLogic.computeNextIndex(root.currentIndex, queueModel.count, root.repeatMode);
+        if (target < 0) return;
+        const serial = root.queueSerial;
+        applyCurrentFromQueue(target);
+        const targetVideoId = root.current?.videoId || "";
+        root.error = null;
+        root.state = "loading";
+        root.runQueueOp(done => {
+            MusicStore.backend.next(res => {
+                if (done) done();
+                if (serial !== root.queueSerial) return;
+                if (!res || !res.ok) {
+                    root.state = "error";
+                    return;
+                }
+                root.maybeSlideWindowForIndex(serial, target, targetVideoId);
+            });
+        });
+    }
+
+    function previous(): void {
+        if (!root.hasTrack) return;
+        if (root.positionMs > 3000 || (root.currentIndex <= 0 && root.windowHead.length === 0 && !(root.repeatMode === "all" && (queueModel.count > 1 || root.windowTail.length > 0)))) {
+            seek(0);
+            return;
+        }
+        root.pendingRestoreSelect = false;
+        root.pendingRestorePosMs = 0;
+        if (root.currentIndex <= 0) {
+            if (root.windowHead.length > 0) {
+                root.slideWindowBackward();
+            } else if (root.windowTail.length > 0 && root.repeatMode === "all") {
+                root.rewindowAndPlay(root.windowHead.length + queueModel.count + root.windowTail.length - 1);
+                return;
+            }
+        }
+        const target = QueueLogic.computePreviousIndex(root.currentIndex, queueModel.count, root.positionMs, root.repeatMode);
+        if (target < 0) return;
+        const serial = root.queueSerial;
+        applyCurrentFromQueue(target);
+        const targetVideoId = root.current?.videoId || "";
+        root.error = null;
+        root.state = "loading";
+        root.runQueueOp(done => {
+            MusicStore.backend.previous(res => {
+                if (done) done();
+                if (serial !== root.queueSerial) return;
+                if (!res || !res.ok) {
+                    root.state = "error";
+                    return;
+                }
+                root.maybeSlideWindowForIndex(serial, target, targetVideoId);
+            });
+        });
+    }
+
+    function setVolume(v: real): void {
+        const clamped = Math.max(0, Math.min(1, v));
+        MusicStore.volume = clamped;
+        if (clamped > 0 && MusicStore.muted) MusicStore.muted = false;
+        MusicStore.backend.setVolume(MusicStore.muted ? 0 : clamped * 100, null);
+    }
+
+    function adjustVolume(delta: real): void {
+        setVolume(MusicStore.volume + delta);
+    }
+
+    function toggleMute(): void {
+        MusicStore.muted = !MusicStore.muted;
+        MusicStore.backend.setVolume(MusicStore.muted ? 0 : MusicStore.volume * 100, null);
+    }
+
+    function setVideo(enabled: bool): void {
+        if (!hasTrack) return;
+        videoState = enabled ? "loading" : "off";
+        MusicStore.backend.openVideo(enabled, res => {
+            if (!res.ok && enabled) {
+                videoState = "off";
+                MusicStore.toast(Translation.tr("Video unavailable. Continuing with audio"), "videocam_off", "info", "", null);
+            }
+        });
+    }
+
+    function syncAutoplayFromStore(): void {
+        if (root._autoplayUserToggled) return;
+        const saved = Boolean(MusicStore.autoplay);
+        root.autoplay = saved;
+        if (MusicStore.backend.started || MusicStore.backend.worker.running)
+            MusicStore.backend.setAutoplay(saved, null);
+    }
+
+    Component.onCompleted: {
+        if (MusicStore.preferencesReady) root.syncAutoplayFromStore();
+    }
+    Connections {
+        target: MusicStore.backend
+        function onWorkerLost() {
+            if (root.state !== "playing" && root.state !== "loading") return;
+            root.state = "error";
+            root.error = { kind: "player_stopped", message: "" };
+            root.playbackFailed(root.current?.title ?? "", root.describeError(root.error));
+        }
+    }
+
+    Connections {
+        target: MusicStore
+        function onPreferencesReadyChanged() {
+            if (MusicStore.preferencesReady) root.syncAutoplayFromStore();
+        }
+    }
+
+    function setAutoplay(enabled: bool): void {
+        const prev = root.autoplay;
+        const next = Boolean(enabled);
+        const serial = ++root._autoplayRequestSerial;
+        root._autoplayUserToggled = true;
+        root.autoplay = next;
+        MusicStore.autoplay = next;
+        MusicStore.backend.setAutoplay(next, res => {
+            if (serial !== root._autoplayRequestSerial) return;
+            if (!res || !res.ok) {
+                root.autoplay = prev;
+                MusicStore.autoplay = prev;
+                MusicStore.toast(Translation.tr("Could not change autoplay setting"), "autoplay", "error", "", null);
+            }
+        });
+    }
+
+    function cycleRepeat(): void {
+        const prev = root.repeatMode;
+        const next = QueueLogic.nextRepeatMode(prev);
+        root.repeatMode = next;
+        MusicStore.backend.call({ op: "repeatMode", mode: next }, res => {
+            if (!res || !res.ok) {
+                root.repeatMode = prev;
+                MusicStore.toast(Translation.tr("Could not change repeat mode"), "repeat", "error", "", null);
+            }
+        });
+    }
+
+    function toggleShuffle(): void {
+        const n = queueModel.count;
+        if (n <= 1 && root.windowTail.length === 0 && root.windowHead.length === 0) {
+            root.shuffled = !root.shuffled;
+            if (root.queuePager) root.queuePager.shuffled = root.shuffled;
+            if (root.shuffled) root.originalQueueOrder = root.queueUids();
+            else root.originalQueueOrder = [];
+            return;
+        }
+        const serial = root.queueSerial;
+        const currentUids = root.queueUids();
+        const prevShuffled = root.shuffled;
+        const prevOrig = root.originalQueueOrder.slice();
+        const prevPagerShuffled = root.queuePager ? root.queuePager.shuffled : false;
+        let order;
+
+        if (!root.shuffled) {
+            const fullOrig = [];
+            for (let i = 0; i < root.windowHead.length; i++) fullOrig.push(root.windowHead[i].uid || "");
+            for (let i = 0; i < currentUids.length; i++) fullOrig.push(currentUids[i]);
+            for (let i = 0; i < root.windowTail.length; i++) fullOrig.push(root.windowTail[i].uid || "");
+            root.originalQueueOrder = fullOrig;
+            order = QueueLogic.computeShuffleOrder(currentUids, root.currentIndex);
+            if (root.windowTail.length > 1) root.windowTail = QueueLogic.shuffledCopy(root.windowTail);
+            root.shuffled = true;
+        } else {
+            order = QueueLogic.computeUnshuffleOrder(currentUids, root.originalQueueOrder, root.currentIndex);
+            if (root.windowTail.length > 1) root.windowTail = QueueLogic.sortRowsByOriginalOrder(root.windowTail, root.originalQueueOrder);
+            root.shuffled = false;
+            root.originalQueueOrder = [];
+        }
+        if (root.queuePager) root.queuePager.shuffled = root.shuffled;
+
+        if (QueueLogic.isIdentityOrder(order)) return;
+        root.applyOrderToModel(order);
+        root.enqueueBackendOp(done => {
+            MusicStore.backend.call({ op: "queueReorder", order: order }, res => {
+                if (done) done();
+                if (serial !== root.queueSerial) return;
+                if (!res || !res.ok) {
+                    root.shuffled = prevShuffled;
+                    root.originalQueueOrder = prevOrig;
+                    if (root.queuePager) root.queuePager.shuffled = prevPagerShuffled;
+                    root.reconcileQueue(serial, Translation.tr("Could not update queue order. Queue synced"));
+                }
+            });
+        });
+    }
+
+    function queueRemove(index: int): void {
+        if (index < 0 || index >= queueModel.count) return;
+        const serial = root.queueSerial;
+        const removingCurrent = index === root.currentIndex;
+        const prevState = root.state;
+        const prevPosMs = root.positionMs;
+        const wasPendingRestore = root.pendingRestoreSelect;
+        const wasActive = prevState === "playing" || prevState === "loading" || prevState === "paused";
+        const removedRow = QueueLogic.copyRow(queueModel.get(index));
+
+        queueModel.remove(index);
+        if (root.shuffled && removedRow?.uid) {
+            root.originalQueueOrder = QueueLogic.removeUidFromOrder(root.originalQueueOrder, removedRow.uid);
+        }
+        root.syncQueueTotal();
+        root.bumpQueueVersion();
+
+        if (queueModel.count === 0) {
+            root.pendingRestoreSelect = false;
+            root.pendingRestorePosMs = 0;
+            root.currentIndex = -1;
+            root.current = null;
+            root.durationMs = 0;
+            stop();
+        } else if (removingCurrent) {
+            root.pendingRestoreSelect = false;
+            root.pendingRestorePosMs = 0;
+            if (index < queueModel.count) {
+                applyCurrentFromQueue(index);
+                root.state = (wasActive && !wasPendingRestore) ? "loading" : "idle";
+            } else {
+                // Removed the last track while it was current: stop playback and sync metadata
+                // to the previous track without starting audio.
+                stop();
+                applyCurrentFromQueue(queueModel.count - 1);
+            }
+        } else if (index < root.currentIndex) {
+            root.currentIndex -= 1;
+        }
+
+        root.enqueueBackendOp(done => {
+            MusicStore.backend.queueRemove(index, res => {
+                if (done) done();
+                if (serial !== root.queueSerial) return;
+                if (!res || !res.ok) {
+                    root.lastRemoval = null;
+                    root.reconcileQueue(serial, Translation.tr("Could not remove song from queue. Queue synced"));
+                    return;
+                }
+                const token = ++root.undoSerial;
+                root.lastRemoval = {
+                    token: token,
+                    serial: serial,
+                    index: index,
+                    row: removedRow,
+                    positionMs: removingCurrent ? prevPosMs : 0
+                };
+                MusicStore.toast(
+                    Translation.tr("Removed from queue"),
+                    "undo",
+                    "info",
+                    Translation.tr("Undo"),
+                    () => root.undoLastRemoval(token)
+                );
+            });
+        });
+    }
+
+    function undoLastRemoval(token: int): void {
+        const entry = root.lastRemoval;
+        if (!entry || entry.token !== token || entry.serial !== root.queueSerial) return;
+        root.lastRemoval = null;
+        if (!entry.row || !entry.row.videoId) return;
+        if (queueModel.count === 0) {
+            restoreSession([entry.row], 0, entry.positionMs || 0);
+            return;
+        }
+        const serial = root.queueSerial;
+        if (queueModel.count >= root.maxQueueSize) {
+            if (root.windowTail.length > 0 && root.currentIndex < queueModel.count - 1) {
+                const lastIdx = queueModel.count - 1;
+                const lastRow = QueueLogic.copyRow(queueModel.get(lastIdx));
+                queueModel.remove(lastIdx);
+                root.windowTail = [lastRow].concat(root.windowTail);
+                root.enqueueBackendOp(done => {
+                    MusicStore.backend.queueRemove(lastIdx, res => {
+                        if (done) done();
+                        if (serial !== root.queueSerial) return;
+                        if (!res || !res.ok) root.reconcileQueue(serial, "");
+                    });
+                });
+            } else {
+                MusicStore.toast(Translation.tr("Queue is full (%1 songs max)").arg(root.maxQueueSize), "queue_music", "error", "", null);
+                return;
+            }
+        }
+        const target = Math.max(0, Math.min(queueModel.count, entry.index));
+        const restored = QueueLogic.copyRow(entry.row);
+        const insertedAtEnd = queueModel.count;
+        queueModel.insert(target, restored);
+        if (target <= root.currentIndex) root.currentIndex += 1;
+        if (root.shuffled) {
+            const afterUid = target > 0 ? queueModel.get(target - 1).uid : "";
+            root.originalQueueOrder = QueueLogic.insertUidInOrder(root.originalQueueOrder, restored.uid, afterUid, target === queueModel.count - 1);
+        }
+        root.syncQueueTotal();
+        root.bumpQueueVersion();
+
+        const vid = restored.videoId;
+        root.enqueueBackendOp(done => {
+            if (target === root.currentIndex + 1) {
+                MusicStore.backend.queueInsert(vid, true, res => {
+                    if (done) done();
+                    if (serial !== root.queueSerial) return;
+                    if (!res || !res.ok) root.reconcileQueue(serial, Translation.tr("Could not undo removal. Queue synced"));
+                });
+            } else {
+                MusicStore.backend.queueInsert(vid, false, res => {
+                    if (serial !== root.queueSerial) { if (done) done(); return; }
+                    if (!res || !res.ok) {
+                        if (done) done();
+                        root.reconcileQueue(serial, Translation.tr("Could not undo removal. Queue synced"));
+                        return;
+                    }
+                    if (target === insertedAtEnd) {
+                        if (done) done();
+                        return;
+                    }
+                    MusicStore.backend.queueMove(insertedAtEnd, target, moveRes => {
+                        if (done) done();
+                        if (serial !== root.queueSerial) return;
+                        if (!moveRes || !moveRes.ok) root.reconcileQueue(serial, Translation.tr("Could not undo removal. Queue synced"));
+                    });
+                });
+            }
+        });
+    }
+
+    // Tocar a seguir (next) ou Adicionar à fila. Without a queue it simply plays.
+    // Several at once, in order, with one message.
+    property bool _quietEnqueue: false
+    function enqueueMany(items, next: bool): void {
+        const list = Array.from(items || []).filter(t => t?.videoId);
+        if (!list.length) return;
+        if (list.length === 1) return root.enqueue(list[0], next);
+        if (queueModel.count === 0) return root.playCollection(list, 0, "");
+        root._quietEnqueue = true;
+        for (const t of next ? list.reverse() : list) root.enqueue(t, next);
+        root._quietEnqueue = false;
+        MusicStore.toast((next ? Translation.tr("%1 songs play next") : Translation.tr("%1 songs added to the queue")).arg(list.length), "queue_music", "info", "", null);
+    }
+
+    function enqueue(item, next: bool): void {
+        const quiet = root._quietEnqueue;
+        const norm = normalizeTrack(item, item?.source || "", item?.sourcePage || "", item?.sourceId || "");
+        if (!norm?.videoId) return;
+        if (queueModel.count === 0) {
+            playCollection([item], 0, "");
+            return;
+        }
+        const serial = root.queueSerial;
+        if (queueModel.count >= root.maxQueueSize) {
+            if (next && root.currentIndex < queueModel.count - 1 && (root.windowTail.length > 0 || root.windowHead.length > 0)) {
+                const lastIdx = queueModel.count - 1;
+                const lastRow = QueueLogic.copyRow(queueModel.get(lastIdx));
+                queueModel.remove(lastIdx);
+                root.windowTail = [lastRow].concat(root.windowTail);
+                root.enqueueBackendOp(done => {
+                    MusicStore.backend.queueRemove(lastIdx, res => {
+                        if (done) done();
+                        if (serial !== root.queueSerial) return;
+                        if (!res || !res.ok) root.reconcileQueue(serial, "");
+                    });
+                });
+            } else if (!next && root.windowTail.length > 0) {
+                root.windowTail = root.windowTail.concat([norm]);
+                if (root.shuffled) root.originalQueueOrder.push(norm.uid);
+                root.syncQueueTotal();
+                root.bumpQueueVersion();
+                if (!quiet) MusicStore.toast(Translation.tr("Added to queue"), "queue_music", "info", "", null);
+                return;
+            } else {
+                MusicStore.toast(Translation.tr("Queue is full (%1 songs max)").arg(root.maxQueueSize), "queue_music", "error", "", null);
+                return;
+            }
+        }
+        const at = next ? root.currentIndex + 1 : queueModel.count;
+        const afterUid = (next && root.currentIndex >= 0 && root.currentIndex < queueModel.count)
+            ? queueModel.get(root.currentIndex).uid : "";
+        queueModel.insert(at, norm);
+        if (root.shuffled) {
+            root.originalQueueOrder = QueueLogic.insertUidInOrder(root.originalQueueOrder, norm.uid, afterUid, !next);
+        }
+        root.syncQueueTotal();
+        root.bumpQueueVersion();
+        const vid = norm.videoId;
+        root.enqueueBackendOp(done => {
+            MusicStore.backend.queueInsert(vid, next, res => {
+                if (done) done();
+                if (serial !== root.queueSerial) return;
+                if (!res || !res.ok) {
+                    root.reconcileQueue(serial, Translation.tr("Could not add song to queue. Queue synced"));
+                    return;
+                }
+                if (!quiet) MusicStore.toast(next ? Translation.tr("Playing next") : Translation.tr("Added to queue"), "queue_music", "info", "", null);
+            });
+        });
+    }
+
+    // Update active source history (recents) on playback load without changing playCount.
+    function recordSourceHistory(videoId: string): void {
+        if (!videoId || MusicStore.sessionPrivate) return;
+        if (root.trackSerial === root.lastRecordedSerial) return;
+        const kind = MusicSources.sourceKindOf(videoId);
+        if (kind === "online" || kind !== MusicSources.current) return;
+        root.lastRecordedSerial = root.trackSerial;
+
+        const existing = MusicSources.tracksById?.[videoId];
+        if (!existing) return;
+
+        const hist = Array.isArray(MusicSources.history) ? MusicSources.history : [];
+        const filtered = hist.filter(t => t && t.videoId !== videoId);
+        MusicSources.history = [existing].concat(filtered).slice(0, 500);
+    }
+
+    // Increment active source playCount only when Kotlin confirms a listen via sourcePlayed.
+    function recordSourcePlayCount(videoId: string): void {
+        if (!videoId || MusicStore.sessionPrivate) return;
+        const kind = MusicSources.sourceKindOf(videoId);
+        if (kind === "online" || kind !== MusicSources.current) return;
+        if (root.current?.videoId === videoId) {
+            if (root.trackSerial === root.lastPlayCountSerial) return;
+            root.lastPlayCountSerial = root.trackSerial;
+        }
+
+        const existing = MusicSources.tracksById?.[videoId];
+        if (!existing) return;
+        const updated = Object.assign({}, existing, { playCount: Number(existing.playCount || 0) + 1 });
+
+        const nextMap = Object.assign({}, MusicSources.tracksById);
+        nextMap[videoId] = updated;
+        MusicSources.tracksById = nextMap;
+
+        const tracks = Array.isArray(MusicSources.tracks) ? MusicSources.tracks : [];
+        MusicSources.tracks = tracks.map(t => (t && t.videoId === videoId) ? updated : t);
+
+        const hist = Array.isArray(MusicSources.history) ? MusicSources.history : [];
+        if (hist.some(t => t && t.videoId === videoId))
+            MusicSources.history = hist.map(t => (t && t.videoId === videoId) ? updated : t);
+    }
+
+    function queueMove(fromIndex: int, toIndex: int): void {
+        if (fromIndex < 0 || fromIndex >= queueModel.count) return;
+        if (toIndex < 0 || toIndex >= queueModel.count || fromIndex === toIndex) return;
+        const serial = root.queueSerial;
+        queueModel.move(fromIndex, toIndex, 1);
+        if (root.currentIndex === fromIndex)
+            root.currentIndex = toIndex;
+        else if (fromIndex < root.currentIndex && toIndex >= root.currentIndex)
+            root.currentIndex -= 1;
+        else if (fromIndex > root.currentIndex && toIndex <= root.currentIndex)
+            root.currentIndex += 1;
+        root.bumpQueueVersion();
+        root.enqueueBackendOp(done => {
+            MusicStore.backend.queueMove(fromIndex, toIndex, res => {
+                if (done) done();
+                if (serial !== root.queueSerial) return;
+                if (!res || !res.ok) {
+                    root.reconcileQueue(serial, Translation.tr("Could not reorder queue. Queue synced"));
+                }
+            });
+        });
+    }
+
+    Connections {
+        target: MusicStore
+        function onSessionPrivateChanged() {
+            if (MusicStore.sessionPrivate) {
+                root.clearQueueRecommendations(true);
+            }
+        }
+    }
+
+    Connections {
+        target: MusicStore.backend
+        function onPlaybackEvent(msg) {
+            const ev = msg?.event || "";
+            if (ev === "loaded") {
+                root.state = "playing";
+                root.error = null;
+                if (typeof msg.duration === "number" && msg.duration > 0)
+                    root.durationMs = msg.duration * 1000;
+                root.recordSourceHistory(root.current?.videoId || "");
+                root.resumeEpisode();
+            } else if (ev === "sourcePlayed") {
+                root.recordSourcePlayCount(String(msg.videoId || ""));
+            } else if (ev === "advanced") {
+                if (typeof msg.index === "number" && msg.index >= 0) {
+                    if (msg.index === queueModel.count && msg.track && msg.track.videoId) {
+                        const norm = root.normalizeTrack(msg.track, root.current?.source || "", "", "");
+                        if (norm) {
+                            queueModel.append(norm);
+                            root.markRecommendation(norm.uid);
+                            root.bumpQueueVersion();
+                        }
+                    }
+                    if (msg.index < queueModel.count) {
+                        const serial = root.queueSerial;
+                        const advIdx = msg.index;
+                        root.applyCurrentFromQueue(advIdx);
+                        const advVid = root.current?.videoId || "";
+                        root.state = "loading";
+                        Qt.callLater(() => root.maybeSlideWindowForIndex(serial, advIdx, advVid));
+                    }
+                }
+            } else if (ev === "rewindowRequested") {
+                const reqIdx = typeof msg.index === "number" ? msg.index : -1;
+                const reqVid = String(msg.videoId || "");
+                const reqTarget = typeof msg.targetGlobalIndex === "number" ? msg.targetGlobalIndex : -1;
+                const curRow = (root.currentIndex >= 0 && root.currentIndex < queueModel.count)
+                    ? queueModel.get(root.currentIndex) : null;
+                if (reqTarget === 0
+                        && root.repeatMode === "all"
+                        && root.windowHead.length > 0
+                        && root.windowTail.length === 0
+                        && queueModel.count > 0
+                        && reqIdx === root.currentIndex
+                        && reqIdx === queueModel.count - 1
+                        && reqVid.length > 0
+                        && root.current?.videoId === reqVid
+                        && curRow?.videoId === reqVid) {
+                    root.rewindowAndPlay(0);
+                }
+            } else if (ev === "stoppedAfter") {
+                // "Stop at the end of this track": the next one waits, ready to play.
+                MusicStore.sleepAtTrackEnd = false;
+                if (msg.waiting && msg.index >= 0 && msg.index < queueModel.count) {
+                    root.applyCurrentFromQueue(msg.index);
+                    root.pendingRestoreSelect = true;
+                    root.pendingRestorePosMs = 0;
+                    root.state = "paused";
+                } else {
+                    root.state = "idle";
+                    root.positionMs = root.durationMs;
+                }
+                MusicStore.toast(Translation.tr("Stopped at the end of the track"), "bedtime", "info", "", null);
+            } else if (ev === "ended") {
+                root.state = "idle";
+                root.positionMs = root.durationMs;
+            } else if (ev === "error") {
+                root.state = "error";
+                root.error = { kind: msg.error || "unknown", message: msg.message || msg.error || "" };
+                root.playbackFailed(root.current?.title ?? "", root.error.message);
+            } else if (ev === "video_loaded") {
+                root.videoState = "playing";
+            } else if (ev === "video_unavailable") {
+                // Audio keeps playing; the selector goes back to Music (§9.18).
+                root.videoState = "off";
+                MusicStore.toast(Translation.tr("Video unavailable. Continuing with audio"), "videocam_off", "info", "", null);
+            }
+        }
+    }
+
+    // Keep MPRIS in sync when minimized, at a lower polling frequency.
+    Timer {
+        interval: root.windowVisible ? 500 : 2000
+        repeat: true
+        running: root.state === "playing" && (root.windowVisible || MusicMpris.live) && MusicStore.backend.fake.length === 0
+        onTriggered: {
+            MusicStore.backend.status(res => {
+                if (!res.ok || !res.data || root.state !== "playing") return;
+                if (!res.data.videoId) return;
+                if (res.data.videoId !== root.current?.videoId) {
+                    // Autoplay may append a recommendation beyond the user-selected list.
+                    if (res.data.index !== queueModel.count) return;
+                    const recSource = (res.data.track && res.data.track.videoId) ? res.data.track : res.data;
+                    const norm = root.normalizeTrack(recSource, root.current?.source || "", "", "");
+                    if (!norm) return;
+                    queueModel.append(norm);
+                    root.markRecommendation(norm.uid);
+                    root.bumpQueueVersion();
+                    root.applyCurrentFromQueue(res.data.index);
+                }
+                if (typeof res.data.lineIndex === "number") root.lineIndex = res.data.lineIndex;
+                if (typeof res.data.position === "number")
+                    root.positionMs = res.data.position * 1000;
+                if (typeof res.data.duration === "number" && res.data.duration > 0)
+                    root.durationMs = res.data.duration * 1000;
+                if (typeof res.data.paused === "boolean")
+                    root.state = res.data.paused ? "paused" : "playing";
+            });
+        }
+    }
+}

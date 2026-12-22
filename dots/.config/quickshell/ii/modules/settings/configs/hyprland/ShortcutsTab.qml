@@ -521,6 +521,46 @@ ContentPage {
         }
 
         HyprToggle {
+            readonly property string musicBindId: HyprlandBinds.bindId(["SUPER", "ALT"], "Y")
+            readonly property var musicBindRow: HyprlandBinds.effective.find(row => row.kind === "bind"
+                && String(row.action ?? "").includes("quickshell:musicOpen")) ?? null
+            readonly property string activeKeyLabel: {
+                if (!musicBindRow)
+                    return "Super + Alt + Y";
+                const mods = Array.from(musicBindRow.mods ?? []).map(m => m.charAt(0) + m.slice(1).toLowerCase());
+                return mods.concat([String(musicBindRow.key ?? "").toUpperCase()]).filter(Boolean).join(" + ");
+            }
+
+            buttonIcon: "music_note"
+            text: Translation.tr("Open Music shortcut")
+            alwaysExplain: true
+            badgeText: musicBindRow ? activeKeyLabel : ""
+            textOn: Translation.tr("Bound to %1 in custom/keybinds.lua. Click Apply in the corner to save.").arg(activeKeyLabel)
+            textOff: Translation.tr("One-click bind for Super + Alt + Y to open the standalone Music app.")
+            switchOn: musicBindRow !== null
+            onRequested: wanted => {
+                if (wanted) {
+                    HyprlandBinds.saveBind(
+                        musicBindId,
+                        "SUPER + ALT + Y",
+                        HyprlandBinds.buildAction("global", "quickshell:musicOpen"),
+                        { description: "Shell: Open Music" }
+                    );
+                } else {
+                    const existing = musicBindRow;
+                    if (!existing)
+                        return;
+                    const id = existing.id || HyprlandBinds.bindId(existing.mods ?? [], existing.key ?? "");
+                    if (HyprlandBinds.managedBind(id)) {
+                        HyprlandBinds.removeBind(id);
+                    } else {
+                        HyprlandBinds.releaseOnly(id, HyprlandBinds.comboSource(existing.mods ?? [], existing.key ?? ""));
+                    }
+                }
+            }
+        }
+
+        HyprToggle {
             readonly property string fileManagerBindId: HyprlandBinds.bindId(["SUPER", "ALT"], "F")
             readonly property var fileManagerBindRow: HyprlandBinds.effective.find(row => row.kind === "bind"
                 && String(row.action ?? "").includes("quickshell:fileManagerOpen")) ?? null

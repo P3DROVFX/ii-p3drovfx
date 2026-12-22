@@ -7403,6 +7403,11 @@ Singleton {
                 property bool openFloating: true
             }
 
+            property JsonObject musicApp: JsonObject {
+                property bool enable: true
+                property bool openFloating: true
+            }
+
             /**
              * Standalone File Manager app (apps/filemanager.qml). Runs in its own qs -p process so closing
              * it returns all memory to the OS. Preferences live in `${Directories.appsState}/filemanager.json`.
@@ -7417,6 +7422,7 @@ Singleton {
                 property string email: ""
                 property string calendar: ""
                 property string gallery: ""
+                property string music: ""
                 property string filemanager: ""
                 property string texteditor: ""
                 property string vitals: ""
