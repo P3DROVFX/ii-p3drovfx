@@ -596,6 +596,7 @@ def parse_ttml(raw: str) -> dict[str, Any]:
     except ET.ParseError:
         return {"kind": "unavailable", "lyrics": ""}
     lines: list[dict[str, Any]] = []
+    plain: list[str] = []
     for p in root.iter():
         if _local_name(p.tag) != "p":
             continue
@@ -618,20 +619,24 @@ def parse_ttml(raw: str) -> dict[str, Any]:
                     if begin is not None and inner.strip() and not has_timed_children:
                         words.append({"startMs": begin, "endMs": end if end is not None else begin,
                                       "text": inner.strip(), "background": bg})
-                        pieces.append(("(" + inner.strip() + ")") if bg and not background else inner)
+                        pieces.append((" (" + inner.strip() + ") ") if bg and not background else inner)
                     else:
-                        if bg:
-                            pieces.append("(")
+                        wrap = bg and not background
+                        if wrap:
+                            pieces.append(" (")
                         walk(child, bg)
-                        if bg:
-                            pieces.append(")")
+                        if wrap:
+                            pieces.append(") ")
                 if child.tail:
                     pieces.append(child.tail)
 
         walk(p, _ttml_attr(p, "role") == "x-bg")
         line_text = re.sub(r"\s+", " ", "".join(pieces)).replace("( ", "(").replace(" )", ")").strip()
+        # Apple's background vocals often carry their own parentheses.
+        line_text = line_text.replace("((", "(").replace("))", ")")
         if not line_text:
             continue
+        plain.append(line_text)
         begin = _ttml_time(_ttml_attr(p, "begin"))
         end = _ttml_time(_ttml_attr(p, "end"))
         if begin is None and words:
@@ -646,7 +651,10 @@ def parse_ttml(raw: str) -> dict[str, Any]:
             line["words"] = words
         lines.append(line)
     if not lines:
-        return {"kind": "unavailable", "lyrics": ""}
+        # itunes:timing="None": the words are there, without any times.
+        body = "\n".join(plain)
+        return {"kind": "plain", "text": body, "lyrics": body, "format": "ttml"} if body \
+            else {"kind": "unavailable", "lyrics": ""}
     lines.sort(key=lambda ln: ln["startMs"])
     return {"kind": "synced", "lines": lines, "lyrics": "\n".join(ln["text"] for ln in lines),
             "format": "ttml"}
@@ -655,7 +663,7 @@ def parse_ttml(raw: str) -> dict[str, Any]:
 def parse_lyrics_text(raw: str) -> dict[str, Any]:
     """TTML when the text is XML with a <tt> root, LRC (or plain text) otherwise."""
     body = (raw or "").lstrip("\ufeff").strip()
-    if body.startswith("<") and re.search(r"<(?:\w+:)?tt\b", body[:2000]):
+    if body.startswith("<") and re.search(r"<(?:\w+:)?tt[\s>]", body):
         return parse_ttml(body)
     return parse_lrc(body)
 
@@ -1607,7 +1615,8 @@ class JellyfinClient:
                 lrc_parts.append(f"[{mm:02d}:{ss:02d}.{cs:02d}]{text}")
             return {"kind": "synced", "lines": lines, "lyrics": "\n".join(lrc_parts)}
         plain = "\n".join(str(line.get("Text") or "") for line in raw_lines).strip()
-        return {"kind": "plain", "text": plain, "lyrics": plain} if plain else {"kind": "unavailable", "lyrics": ""}
+        # Jellyfin does not know TTML: it hands the XML over as untimed lines.
+        return parse_lyrics_text(plain)
 
     def related(
         self,
@@ -2979,22 +2988,18 @@ class SourcesManager:
             if not item or not item.get("path"):
                 return {"kind": "unavailable", "lyrics": ""}
             p = Path(item["path"])
-            ttml_path = p.with_suffix(".ttml")
-            if ttml_path.is_file():
+            # By content, not by extension: tags and .lrc files can hold TTML too.
+            for suffix in (".ttml", ".lrc"):
+                sidecar = p.with_suffix(suffix)
+                if not sidecar.is_file():
+                    continue
                 try:
-                    parsed = parse_ttml(ttml_path.read_text(encoding="utf-8", errors="ignore"))
-                    if parsed.get("kind") != "unavailable":
-                        return parsed
+                    parsed = parse_lyrics_text(sidecar.read_text(encoding="utf-8", errors="ignore"))
                 except OSError:
-                    pass
-            lrc_path = p.with_suffix(".lrc")
-            if lrc_path.is_file():
-                try:
-                    return parse_lrc(lrc_path.read_text(encoding="utf-8", errors="ignore"))
-                except OSError:
-                    pass
-            embedded = _extract_embedded_lyrics(p)
-            return parse_lrc(embedded)
+                    continue
+                if parsed.get("kind") != "unavailable":
+                    return parsed
+            return parse_lyrics_text(_extract_embedded_lyrics(p))
         if vid.startswith("jf-") and ":" in vid:
             sid, item_id = vid.split(":", 1)
             with self._lock:

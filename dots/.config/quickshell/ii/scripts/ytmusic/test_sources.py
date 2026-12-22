@@ -14,7 +14,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from sources import SourcesManager, parse_lrc
+import mutagen
+
+from sources import JellyfinClient, SourcesManager, parse_lrc, parse_lyrics_text
 
 
 def _make_audio(path: Path, duration: int, title: str, artist: str, album: str, genre: str, fmt: str = "flac") -> None:
@@ -621,6 +623,48 @@ class SourcesTest(unittest.TestCase):
         self.assertEqual(len(parsed["lines"]), 2)
         self.assertEqual(parsed["lines"][0]["startMs"], 1500)
         self.assertEqual(parsed["lines"][1]["startMs"], 4000)
+
+    TTML = """<?xml version="1.0"?>
+<tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal"
+    xmlns:ttm="http://www.w3.org/ns/ttml#metadata" itunes:timing="Word" xml:lang="en">
+  <head><metadata><ttm:agent type="person" xml:id="v1"/>
+    <iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal" leadingSilence="0.180">
+      <translations/><songwriters><songwriter>Some Writer</songwriter></songwriters>
+    </iTunesMetadata></metadata></head>
+  <body dur="0:10.000"><div begin="1.500" end="9.000">
+    <p begin="1.500" end="4.000" ttm:agent="v1"><span begin="1.500" end="2.000">Hel</span><span begin="2.000" end="2.500">lo</span> <span begin="2.500" end="3.000">you</span><span ttm:role="x-bg"><span begin="3.000" end="3.500">(ooh</span> <span begin="3.500" end="4.000">ooh)</span></span></p>
+    <p begin="1:02.250" end="1:04.000" ttm:agent="v1">Second line</p>
+  </div></body></tt>"""
+
+    def assert_ttml(self, parsed: dict) -> None:
+        self.assertEqual((parsed["kind"], parsed.get("format")), ("synced", "ttml"))
+        self.assertEqual([(ln["startMs"], ln["text"]) for ln in parsed["lines"]],
+                         [(1500, "Hello you (ooh ooh)"), (62250, "Second line")])
+
+    def test_ttml_is_parsed_wherever_it_comes_from(self) -> None:
+        self.assert_ttml(parse_lyrics_text("\ufeff" + self.TTML))
+        song = Path(self.enterContext(tempfile.TemporaryDirectory())) / "song.flac"
+        _make_audio(song, 1, "T", "A", "B", "G")
+        audio = mutagen.File(str(song))
+        audio["LYRICS"] = self.TTML
+        audio.save()
+        self.mgr._index["local:ttml"] = {"path": str(song)}
+        self.assert_ttml(self.mgr.lyrics("local:ttml"))
+        audio.delete()
+        for suffix in (".lrc", ".ttml"):
+            sidecar = song.with_suffix(suffix)
+            sidecar.write_text(self.TTML, encoding="utf-8")
+            self.assert_ttml(self.mgr.lyrics("local:ttml"))
+            sidecar.unlink()
+
+        client = JellyfinClient.__new__(JellyfinClient)
+        client.request = lambda *a, **k: {"Lyrics": [{"Text": ln} for ln in self.TTML.splitlines()]}
+        self.assert_ttml(client.lyrics("http://x", "t", "id"))
+
+    def test_ttml_never_shows_markup(self) -> None:
+        untimed = parse_lyrics_text("<tt><body><div><p>One</p><p>Two</p></div></body></tt>")
+        self.assertEqual((untimed["kind"], untimed["text"]), ("plain", "One\nTwo"))
+        self.assertEqual(parse_lyrics_text("<tt><body><p>broken")["kind"], "unavailable")
 
 
 if __name__ == "__main__":
