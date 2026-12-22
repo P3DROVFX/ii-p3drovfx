@@ -7,52 +7,26 @@ import qs.services
 import qs.music
 
 // Início, estilo B (§9.2, quadro HomeExpressiva). Same service sections as style A,
-// mapped by MusicStore.dockBlocks into expressive blocks. Unmatched sections fall
-// back to style A shelves, so nothing is dropped.
-ListView {
+// mapped by MusicStore.dockBlocks into expressive blocks. Unmatched sections and
+// the endless feed (MusicHomeList) use the dock treatments of HomeFeedBlock.
+MusicHomeList {
     id: root
     objectName: "musicHomeDock"
+    look: "dock"
     readonly property bool wide: width >= MusicStyle.wideBreakpoint - MusicStyle.windowPadding * 2
-    readonly property bool narrow: width < MusicStyle.narrowBreakpoint - MusicStyle.windowPadding * 2
+    narrow: width < MusicStyle.narrowBreakpoint - MusicStyle.windowPadding * 2
     // Held on the skeleton until the user's taste is in, so the page builds once.
-    readonly property string status: MusicStore.homeHeld && ["ready", "partial"].includes(MusicStore.homeStatus) ? "loading" : MusicStore.homeStatus
-
-    model: status === "ready" || status === "partial" ? MusicStore.dockBlocks : []
-    clip: true
-    boundsBehavior: MusicStyle.scrollBounce ? Flickable.DragOverBounds : Flickable.StopAtBounds
+    status: MusicStore.homeHeld && ["ready", "partial"].includes(MusicStore.homeStatus) ? "loading" : MusicStore.homeStatus
+    base: MusicStore.dockBlocks
     spacing: MusicStyle.gap
     bottomMargin: MusicStore.dockReserve
-    cacheBuffer: height / 2
-    ScrollBar.vertical: ScrollBar {}
-    TouchpadScrollHandler {
-        id: scrollHandler
-        flickable: root
-        forceEnabled: true
-        bounce: MusicStyle.scrollBounce
-    }
-
-    property real restoreY: 0
-    Component.onCompleted: {
-        MusicNav.captureViewFn = () => ({ scrollY: root.contentY - root.originY });
-        restoreY = MusicNav.current?.view?.scrollY || 0;
-    }
-    onCountChanged: {
-        if (count > 0 && restoreY > 0) {
-            const y = restoreY;
-            restoreY = 0;
-            Qt.callLater(() => {
-                scrollHandler.stop();
-                root.contentY = root.originY + y;
-            });
-        }
-    }
 
     header: Column {
         width: root.width
         MusicSkeleton {
             width: parent.width
             height: visible ? root.height : 0
-            visible: root.status === "loading" || root.status === "idle"
+            visible: (root.status === "loading" || root.status === "idle") && !MusicStore.backend.preparing
         }
         MusicStatusRow {
             width: parent.width
@@ -61,35 +35,27 @@ ListView {
         }
     }
 
-    MusicEmptyState {
+    MusicHomeState {
         anchors.horizontalCenter: parent.horizontalCenter
         y: root.height * 0.3
-        visible: ["error", "expired", "empty"].includes(root.status)
-        kind: root.status
-        actionLabel: kind === "expired" ? Translation.tr("Reconnect") : Translation.tr("Try again")
-        onAction: root.status === "expired" ? MusicStore.backend.signIn() : MusicStore.reload(MusicStore.homeFilter)
+        status: root.status
     }
 
-    delegate: Loader {
-        id: block
-        required property var modelData
-        width: root.width
-        sourceComponent: {
-            switch (modelData.kind) {
-            case "hero": return tasteHeroBlock;
-            case "heroFeed": return heroBlock;
-            case "yours": return yoursBlock;
-            case "divider": return discoverBlock;
-            case "row2": return row2Block;
-            case "again": return againBlock;
-            case "row4": return row4Block;
-            case "row5": return row5Block;
-            case "episodes": return episodesBlock;
-            default: return shelfBlock;
-            }
+    componentFor: (block, index) => {
+        switch (block.kind) {
+        case "hero": return tasteHeroBlock;
+        case "heroFeed": return heroBlock;
+        case "yours": return yoursBlock;
+        case "divider": return discoverBlock;
+        case "row2": return row2Block;
+        case "again": return againBlock;
+        case "row4": return row4Block;
+        case "row5": return row5Block;
+        case "episodes": return episodesBlock;
+        default: return null;   // shelves and artists: feed treatments
         }
-        onLoaded: item.block = Qt.binding(() => block.modelData)
     }
+    variantFor: (block, index) => ["carousel", "cards", "bento"][index % 3]
 
     // ── Hero from the user's taste ──────────────────────────────────────────
     Component {
@@ -531,14 +497,6 @@ ListView {
                     }
                 }
             }
-        }
-    }
-
-    Component {
-        id: shelfBlock
-        MusicShelf {
-            property var block
-            section: block?.section ?? ({})
         }
     }
 }

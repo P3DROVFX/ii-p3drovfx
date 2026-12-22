@@ -10,14 +10,16 @@ import qs.music
 MusicSideSheet {
     id: root
     property var args: ({})
-    readonly property var song: args.item || ({})
+    readonly property var songs: args.items?.length ? Array.from(args.items) : args.item ? [args.item] : []
+    readonly property var song: songs[0] || ({})
+    readonly property bool several: songs.length > 1
     property var states: ({})      // playlistId → sending | added | failed
     property string filter: ""
     signal done()
     signal createRequested(var callback)
 
     title: Translation.tr("Add to playlist")
-    owner: song.title || ""
+    owner: several ? Translation.tr("%1 songs").arg(songs.length) : song.title || ""
     symbol: "playlist_add"
     onCloseRequested: done()
     Keys.onEscapePressed: done()
@@ -35,8 +37,10 @@ MusicSideSheet {
     }
     function add(p) {
         setState(p.playlistId, "sending");
-        MusicStore.addToPlaylist(p.playlistId, p.title, song, result => {
+        MusicStore.addManyToPlaylist(p.playlistId, p.title, songs, result => {
             setState(p.playlistId, result.ok ? "added" : "failed");
+            if (result.ok) MusicSelection.clear();
+            if (result.failed > 0 && several) MusicStore.toast(Translation.tr("%1 songs could not be added").arg(result.failed), "error", "error", "", null);
             if (result.ok) MusicStore.toast(Translation.tr("Added to %1").arg(p.title), "playlist_add_check", "info", Translation.tr("View"), () => MusicNav.openPlaylist(p.title, p.playlistId));
         });
     }
@@ -61,13 +65,14 @@ MusicSideSheet {
                 spacing: 0
                 MusicText {
                     Layout.fillWidth: true
-                    text: root.song.title || ""
+                    text: root.several ? Translation.tr("%1 songs").arg(root.songs.length) : root.song.title || ""
                     elide: Text.ElideRight
                     color: MusicStyle.colOnSurface
                     font.pixelSize: MusicStyle.textLabelSize
                     font.weight: MusicStyle.textLabelWeight
                 }
                 MusicArtistLinks {
+                    visible: !root.several
                     Layout.fillWidth: true
                     artists: MusicNav.artistsOf(root.song)
                     color: MusicStyle.colSubtext

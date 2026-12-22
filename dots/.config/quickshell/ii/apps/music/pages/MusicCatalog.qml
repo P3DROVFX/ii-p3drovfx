@@ -129,7 +129,7 @@ ListView {
         MusicButton {
             visible: root.guestLibrary || root.page === "signin" || root.status === "expired"
             label: Translation.tr("Sign in")
-            onClicked: MusicStore.backend.signIn()
+            onClicked: MusicStore.signIn()
         }
         MusicChip {
             visible: root.page === "preferences"

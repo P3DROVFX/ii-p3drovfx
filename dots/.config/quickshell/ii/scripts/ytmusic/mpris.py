@@ -4,6 +4,7 @@ import os
 import sys
 import time
 from contextlib import ExitStack
+from urllib.parse import parse_qsl, urlsplit
 
 import dbus
 import dbus.service as service
@@ -16,6 +17,35 @@ PLAYER = ROOT + ".Player"
 PROPS = dbus.PROPERTIES_IFACE
 PATH = "/org/mpris/MediaPlayer2"
 LOOP_STATUSES = ("None", "Track", "Playlist")
+SECRET_QUERY_KEYS = frozenset({
+    "api_key", "api-key", "apikey", "access_token", "access-token",
+    "x-emby-token", "token", "password", "passwd", "auth", "authorization",
+})
+
+
+def safe_art_url(raw):
+    url = str(raw or "").strip()
+    if not url:
+        return ""
+    try:
+        parsed = urlsplit(url)
+        scheme = parsed.scheme.lower()
+        if scheme == "file":
+            return url
+        if scheme not in ("http", "https"):
+            return ""
+        if not parsed.hostname:
+            return ""
+        if "@" in parsed.netloc or parsed.username is not None or parsed.password is not None:
+            return ""
+        _ = parsed.port
+    except ValueError:
+        return ""
+    if parsed.query:
+        for key, _ in parse_qsl(parsed.query, keep_blank_values=True):
+            if key.lower() in SECRET_QUERY_KEYS:
+                return ""
+    return url
 
 
 def emit(op, value=None):
@@ -57,8 +87,9 @@ class Player(service.Object):
                 meta["xesam:album"] = data["album"]
             # https: YouTube Music; file://: local covers cached by sources.py;
             # http(s): a media server's image endpoint (no credentials in the URL).
-            if data["cover"].startswith(("https://", "http://", "file://")):
-                meta["mpris:artUrl"] = data["cover"]
+            art_url = safe_art_url(data.get("cover", ""))
+            if art_url:
+                meta["mpris:artUrl"] = art_url
         pos = round(data["position"] * 1000)
         jumped = active and meta == self.props["Metadata"] and abs(self.position() - pos) > 1500000
         self.start, self.offset = time.monotonic(), pos

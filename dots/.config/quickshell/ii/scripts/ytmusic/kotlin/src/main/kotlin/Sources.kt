@@ -28,6 +28,7 @@ internal data class SourceStream(
     val liked: Boolean,
     val headers: Map<String, String>,
     val report: Boolean,
+    val gainDb: Double = 0.0,
 )
 
 /** Persistent JSONL bridge to sources.py for local indexing and Jellyfin. */
@@ -104,11 +105,12 @@ internal class Sources(private val workerPath: String) : AutoCloseable {
         return buildJsonObject { put("result", res) }
     }
 
-    suspend fun resolvePlay(videoId: String): SourceStream {
+    suspend fun resolvePlay(videoId: String, measure: Boolean = false): SourceStream {
         require(isSourceId(videoId))
         val reply = request(buildJsonObject {
             put("op", "_sourceResolvePlay")
             put("videoId", videoId)
+            put("measure", measure)
         })
         val err = reply["error"].str()
         if (err != null) throw MusicError(err)
@@ -133,6 +135,7 @@ internal class Sources(private val workerPath: String) : AutoCloseable {
             liked = res["liked"] == JsonPrimitive(true),
             headers = headers,
             report = res["report"] == JsonPrimitive(true),
+            gainDb = res["gainDb"]?.jsonPrimitive?.doubleOrNull?.coerceIn(-20.0, 12.0) ?: 0.0,
         )
     }
 

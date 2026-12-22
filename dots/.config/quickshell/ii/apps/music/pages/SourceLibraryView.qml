@@ -462,13 +462,30 @@ MusicPage {
                             background: Rectangle {
                                 radius: MusicStyle.quickRowRadius
                                 color: subCard.down ? MusicStyle.colLayer2Active
-                                    : subCard.hovered ? MusicStyle.colLayer2Hover : MusicStyle.colLayer2
+                                    : subCard.hovered || subCard.visualFocus ? MusicStyle.colLayer2Hover : MusicStyle.colLayer2
+                                Behavior on color {
+                                    enabled: MusicStyle.animate
+                                    ColorAnimation { duration: MusicStyle.motionFast.duration }
+                                }
+                                MusicFocusRing {
+                                    active: subCard.visualFocus
+                                    radiusValue: parent.radius
+                                }
                             }
                             contentItem: RowLayout {
                                 spacing: MusicStyle.gap
                                 Item {
                                     Layout.preferredWidth: MusicStyle.quickRowCover
                                     Layout.preferredHeight: MusicStyle.quickRowCover
+                                    scale: subCard.down ? 0.96 : (subCard.hovered || subCard.visualFocus ? 1.04 : 1)
+                                    Behavior on scale {
+                                        enabled: MusicStyle.animate
+                                        NumberAnimation {
+                                            duration: MusicStyle.motionFast.duration
+                                            easing.type: MusicStyle.motionFast.type
+                                            easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                                        }
+                                    }
                                     MusicCover {
                                         anchors.fill: parent
                                         visible: !!subCard.modelData.thumbnail
@@ -500,7 +517,11 @@ MusicPage {
                                             text: subCard.modelData.name
                                             textFormat: Text.PlainText
                                             elide: Text.ElideRight
-                                            color: MusicStyle.colOnSurface
+                                            color: subCard.hovered || subCard.visualFocus ? MusicStyle.colPrimary : MusicStyle.colOnSurface
+                                            Behavior on color {
+                                                enabled: MusicStyle.animate
+                                                ColorAnimation { duration: MusicStyle.motionFast.duration }
+                                            }
                                             font.pixelSize: MusicStyle.textLabelSize
                                             font.weight: MusicStyle.textLabelWeight
                                         }

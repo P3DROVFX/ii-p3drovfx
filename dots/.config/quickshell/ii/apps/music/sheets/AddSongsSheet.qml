@@ -69,6 +69,7 @@ MusicSideSheet {
         Repeater {
             model: root.results
             MusicTrackRow {
+                selectable: false
                 id: row
                 required property var modelData
                 required property int index

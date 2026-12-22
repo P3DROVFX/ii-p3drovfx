@@ -21,7 +21,7 @@ ShellRoot {
             Qt.quit();
             return;
         }
-        window = entry.createObject(test);
+        window = entry.createObject(test).window;
         window.width = Number(Quickshell.env("MUSIC_W") || 1280);
         window.height = Number(Quickshell.env("MUSIC_H") || 800);
     }
@@ -44,6 +44,10 @@ ShellRoot {
             const page = Quickshell.env("MUSIC_PAGE");
             // MUSIC_ARGS is JSON; MUSIC_SCROLL scrolls the page after it settles.
             if (page) MusicNav.go(page, JSON.parse(Quickshell.env("MUSIC_ARGS") || "{}"));
+            // MUSIC_SELECT=n picks the first n songs of the home (rows of the same songs light up).
+            if (Quickshell.env("MUSIC_AMBIENT")) MusicStore.ambientOpen = true;
+            const pickCount = Number(Quickshell.env("MUSIC_SELECT") || 0);
+            if (pickCount > 0) Qt.callLater(() => MusicSelection.add([].concat(...Array.from(MusicStore.homeData?.sections || []).map(s => Array.from(s.items || []))).filter(i => i.videoId).slice(0, pickCount)));
             if (Quickshell.env("MUSIC_PLAYING") === "1") {
                 const songs = [].concat(...Array.from(MusicStore.homeData?.sections || []).map(s => Array.from(s.items || []))).filter(i => i.videoId);
                 if (songs.length) {
@@ -71,6 +75,9 @@ ShellRoot {
             // MUSIC_NP=queue|lyrics|related opens Now Playing on that tab (needs MUSIC_PLAYING=1).
             const np = Quickshell.env("MUSIC_NP");
             if (np) {
+                // The fixture has no integrations: say that the session is not private (recommendations).
+                MusicIntegrations.ready = true;
+                MusicIntegrations.prefs = { private: false };
                 const songs = [].concat(...Array.from(MusicStore.homeData?.sections || []).map(s => Array.from(s.items || []))).filter(i => i.videoId);
                 for (const t of songs.slice(0, 8)) MusicPlayer.queue.append(MusicPlayer.normalizeTrack(t, "Mix"));
                 MusicPlayer.applyCurrentFromQueue(Number(Quickshell.env("MUSIC_NP_INDEX") || 0));
@@ -86,7 +93,13 @@ ShellRoot {
                 // MUSIC_LYRICS_TR=code translates the lyrics (needs network).
                 if (Quickshell.env("MUSIC_LYRICS_TR")) MusicStore.lyricsTranslation = Quickshell.env("MUSIC_LYRICS_TR");
                 MusicStore.nowPlayingTab = np === "none" ? "" : np;
+                // MUSIC_NP_SHEET=1 opens the overlaid panel (narrow windows) on the queue.
+                if (Quickshell.env("MUSIC_NP_SHEET") === "1") MusicStore.queuePanelPending = true;
+                // MUSIC_LIKED=yes|no sets the playing track's like state.
+                if (Quickshell.env("MUSIC_LIKED")) MusicStore.setMap("likes", MusicPlayer.current?.videoId || "", Quickshell.env("MUSIC_LIKED"));
                 MusicStore.nowPlayingOpen = true;
+                // Marquee and curtain open on the player: ask for the tab again.
+                MusicStore.nowPlayingTab = np === "none" ? "" : np;
             }
             // MUSIC_TOUR=page,page,… visits each page 1.5 s apart (RAM probe; sample PSS after).
             const tour = (Quickshell.env("MUSIC_TOUR") || "").split(",").filter(x => x);

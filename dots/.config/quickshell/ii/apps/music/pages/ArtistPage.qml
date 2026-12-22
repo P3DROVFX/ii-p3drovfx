@@ -104,7 +104,7 @@ MusicPage {
         const playback = [];
         if (root.songs.length > 0) playback.push({ icon: "play_arrow", label: Translation.tr("Play"), run: () => MusicPlayer.playCollection(root.songs, 0, root.name, "artist", root.args.id || "") });
         if (root.songs.length > 1 && MusicStore.caps.shuffle) playback.push({ icon: "shuffle", label: Translation.tr("Shuffle"), run: () => MusicPlayer.playShuffled(root.songs, root.name, "artist", root.args.id || "") });
-        if (root.songs.length > 0) playback.push({ icon: "queue_music", label: Translation.tr("Add to queue"), run: () => { for (const t of root.songs) MusicPlayer.enqueue(t, false); } });
+        if (root.songs.length > 0) playback.push({ icon: "queue_music", label: Translation.tr("Add to queue"), run: () => MusicPlayer.enqueueMany(root.songs, false) });
         if (root.songsPlaylistId) playback.push({ icon: "queue_music", label: Translation.tr("All songs"), run: () => root.openAllSongs() });
         if (playback.length) groups.push(playback);
         if (root.radioId.length > 0) groups.push([{ icon: "radio", label: Translation.tr("Artist radio"), run: () => MusicNav.go("radio", { id: root.radioId, radio: true, title: root.name }) }]);

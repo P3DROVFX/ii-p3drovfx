@@ -13,12 +13,16 @@ fun validPlayableId(value: String) = value.also { require(isPlayableId(it)) }
 private suspend fun InnerTube.watch(id: String, radio: Boolean = false): JsonElement {
     val response = next(YouTubeClient.WEB_REMIX,videoId=validId(id),
         playlistId=if (radio) "RDAMVM$id" else null)
-    check(response.status.value == 200)
+    response.verify()
     return Json.parseToJsonElement(response.bodyAsText())
 }
 
+/** "3:45" or "1:02:03" in seconds. */
+internal fun clockSeconds(text: String?): Int? = text?.split(":")?.map { it.trim().toIntOrNull() ?: return null }
+    ?.takeIf { it.size in 2..3 }?.fold(0) { all,part -> all*60+part }
+
 internal fun parseRelated(data: JsonElement, id: String, limit: Int): JsonArray {
-    val panel = data.nodes("playlistPanelRenderer").firstOrNull()
+    val panel = data.nodes("playlistPanelRenderer").firstOrNull() ?: data.nodes("playlistPanelContinuation").firstOrNull()
     val items = panel.field("contents").list().mapNotNull { wrapper ->
         val item = wrapper.field("playlistPanelVideoRenderer")
             ?: wrapper.field("playlistPanelVideoWrapperRenderer").field("primaryRenderer")
@@ -42,6 +46,7 @@ internal fun parseRelated(data: JsonElement, id: String, limit: Int): JsonArray 
             put("artistIds",JsonArray(artistRuns.mapNotNull { it.browseId()?.let(::JsonPrimitive) }))
             put("album",album.field("text").str())
             put("albumId",albumId)
+            clockSeconds(item.field("lengthText").label())?.let { put("duration",it) }
         }
     }
     return JsonArray(items.distinctBy(::identity).take(limit))
@@ -49,6 +54,10 @@ internal fun parseRelated(data: JsonElement, id: String, limit: Int): JsonArray 
 
 suspend fun Music.related(id: String, limit: Int): JsonArray =
     parseRelated(tube.watch(id,true),id,limit)
+
+// The "Related" tab of a song: shelves of songs, playlists, artists and more by the artist.
+internal suspend fun Music.relatedPage(id: String): String? = tube.watch(id).nodes("tabRenderer")
+    .flatMap { it.nodes("browseId") }.mapNotNull { it.str() }.firstOrNull { it.startsWith("MPTR") }
 
 internal fun parseLyrics(data: JsonElement): JsonObject {
     val timed = data.nodes("timedLyricsData").firstOrNull().list()
@@ -94,12 +103,12 @@ suspend fun Music.lyrics(id: String): JsonObject {
                 putJsonObject("context") {
                     putJsonObject("client") {
                         put("clientName","ANDROID_MUSIC"); put("clientVersion","7.21.50")
-                        put("hl","pt"); put("gl","BR")
+                        put("hl",Region.language); put("gl",Region.country)
                     }
                 }
             }.toString())
         }
-        check(response.status.value==200)
+        response.verify()
         parseLyrics(Json.parseToJsonElement(response.bodyAsText()))
     }.getOrNull()
     if (timed != null && timed["kind"].str()!="unavailable") return timed

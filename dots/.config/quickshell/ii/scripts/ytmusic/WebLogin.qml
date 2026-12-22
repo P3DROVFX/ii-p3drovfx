@@ -8,8 +8,9 @@ ApplicationWindow {
     required property var webProfile
     required property var session
     required property bool testMode
+    required property var texts
     visible: !testMode
-    title: "II Music · Conectar YouTube Music"
+    title: texts.title
     width: 860
     height: 740
     minimumWidth: 520
@@ -21,12 +22,12 @@ ApplicationWindow {
             anchors.margins: 8
             Label {
                 id: message
-                text: "Entre pelo site do YouTube Music. Conectar salva a sessão do player no chaveiro."
+                text: root.texts.intro
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
             }
             Button {
-                text: "Conectar"
+                text: root.texts.connect
                 enabled: browser.url.toString().startsWith("https://music.youtube.com/") && !browser.loading
                 onClicked: root.session.save(browser.url)
             }

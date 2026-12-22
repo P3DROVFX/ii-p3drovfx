@@ -19,6 +19,8 @@ Item {
     property var scheme: null
     // Clean Now Playing style: left-aligned synced lyrics list with large active verse and footer hint.
     property bool cleanStyle: false
+    // Only the data (lines, providers, menus): the marquee Now Playing sets the verses itself.
+    property bool headless: false
     property color fadeColor: MusicStyle.colLayer1
     readonly property var cur: MusicPlayer.current
     readonly property string videoId: cur?.videoId || ""
@@ -353,7 +355,7 @@ Item {
 
             Loader {
                 anchors.fill: parent
-                active: root.showSynced && !root.isSourceTrack && !root.cleanStyle
+                active: root.showSynced && !root.isSourceTrack && !root.cleanStyle && !root.headless
                 sourceComponent: MediaModeLyrics {
                     player: playerClock
                     translations: root.translations
@@ -370,7 +372,7 @@ Item {
             Item {
                 anchors.fill: parent
                 visible: root.showSynced && root.cleanStyle
-                readonly property var cleanLines: root.isSourceTrack ? root.sourceSyncedLines : LyricsService.syncedLines
+                readonly property var cleanLines: root.headless || !root.cleanStyle ? [] : root.isSourceTrack ? root.sourceSyncedLines : LyricsService.syncedLines
                 readonly property int cleanActive: root.isSourceTrack ? root.sourceCurrentIndex : LyricsService.currentIndex
 
                 Timer {
@@ -433,7 +435,8 @@ Item {
                             color: cleanRow.isCurrent ? MusicStyle.colOnSecondaryContainer
                                 : cleanRow.isPast ? MusicStyle.colSubtext
                                 : MusicStyle.colOnSurface
-                            opacity: cleanRow.isCurrent ? 1.0
+                            opacity: cleanRowMouse.pressed ? 0.72
+                                : cleanRow.isCurrent ? 1.0
                                 : cleanRowMouse.containsMouse ? 1.0
                                 : cleanRow.isPast ? 0.6 : 1.0
                             Behavior on opacity {
@@ -454,6 +457,9 @@ Item {
                             opacity: cleanLyricText.opacity
                             font.pixelSize: root.translationSize
                         }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: cleanLyricText.text
+                        Accessible.onPressAction: cleanRowMouse.clicked(null)
                         MouseArea {
                             id: cleanRowMouse
                             anchors.fill: parent
@@ -498,7 +504,7 @@ Item {
                 clip: true
                 spacing: MusicStyle.gap
                 boundsBehavior: MusicStyle.scrollBounce ? Flickable.DragOverBounds : Flickable.StopAtBounds
-                model: root.isSourceTrack ? root.sourceSyncedLines : []
+                model: root.isSourceTrack && !root.headless ? root.sourceSyncedLines : []
                 readonly property int activeLine: root.sourceCurrentIndex
                 TouchpadScrollHandler {
                     id: sourceLyricsScroll
@@ -538,7 +544,10 @@ Item {
                         color: lyricRow.isCurrent ? MusicStyle.sc(root.scheme, "colPrimary")
                             : lyricMouse.containsMouse ? MusicStyle.sc(root.scheme, "colOnSurface")
                             : lyricRow.dist <= 2 ? MusicStyle.sc(root.scheme, "colOnSurface") : MusicStyle.sc(root.scheme, "colSubtext")
-                        opacity: lyricRow.isCurrent ? 1.0 : Math.max(0.38, 1.0 - lyricRow.dist * 0.16)
+                        opacity: lyricMouse.pressed ? 0.72
+                            : lyricRow.isCurrent ? 1.0
+                            : lyricMouse.containsMouse ? 0.96
+                            : Math.max(0.38, 1.0 - lyricRow.dist * 0.16)
                         Behavior on opacity {
                             enabled: MusicStyle.animate
                             NumberAnimation { duration: MusicStyle.motionFast.duration }
@@ -557,6 +566,9 @@ Item {
                         opacity: lyricText.opacity
                         font.pixelSize: root.translationSize
                     }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: lyricText.text
+                    Accessible.onPressAction: lyricMouse.clicked(null)
                     MouseArea {
                         id: lyricMouse
                         anchors.fill: parent
@@ -583,7 +595,7 @@ Item {
                     id: plainText
                     y: MusicStyle.gapLarge
                     width: parent.width
-                    text: root.isSourceTrack ? root.sourcePlain : LyricsService.plainLyrics
+                    text: root.headless ? "" : root.isSourceTrack ? root.sourcePlain : LyricsService.plainLyrics
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
                     horizontalAlignment: Text.AlignHCenter
@@ -600,7 +612,7 @@ Item {
                     width: parent.width
                     visible: !!root.translations
                     Repeater {
-                        model: root.translations ? root.shownLines : []
+                        model: root.translations && !root.headless ? root.shownLines : []
                         delegate: Column {
                             id: plainLine
                             required property string modelData

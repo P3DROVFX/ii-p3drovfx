@@ -62,7 +62,16 @@ AbstractButton {
             fallbackSymbol: root.isArtist ? "person" : "music_note"
             radius: root.isArtist ? (root.engaged ? MusicStyle.radiusNormal : MusicStyle.tileCover / 2)
                 : (root.engaged ? MusicStyle.tileCover / 2 : MusicStyle.radiusSmall)
+            scale: root.down ? 0.96 : (root.engaged ? 1.04 : 1)
             Behavior on radius {
+                enabled: MusicStyle.animate
+                NumberAnimation {
+                    duration: MusicStyle.motionFast.duration
+                    easing.type: MusicStyle.motionFast.type
+                    easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                }
+            }
+            Behavior on scale {
                 enabled: MusicStyle.animate
                 NumberAnimation {
                     duration: MusicStyle.motionFast.duration
@@ -87,13 +96,29 @@ AbstractButton {
             Layout.fillWidth: true
             spacing: MusicStyle.listTitleGap
             MusicText {
+                id: tileTitle
                 Layout.fillWidth: true
                 text: root.item?.title || ""
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
                 axes: root.current ? MusicStyle.axesRowCurrent : MusicStyle.axesRowTitle
-                color: root.current ? MusicStyle.colOnSecondaryContainer : MusicStyle.colOnSurface
+                color: root.current ? MusicStyle.colOnSecondaryContainer
+                    : root.engaged ? MusicStyle.colPrimary : MusicStyle.colOnSurface
+                Behavior on color {
+                    enabled: MusicStyle.animate
+                    ColorAnimation { duration: MusicStyle.motionFast.duration }
+                }
                 font.pixelSize: MusicStyle.listTitleSize
+
+                MusicLinkUnderline {
+                    anchors.left: parent.left
+                    anchors.bottom: parent.bottom
+                    active: root.engaged
+                    activeOpacity: 0.85
+                    lineWidth: Math.min(tileTitle.paintedWidth, tileTitle.width)
+                    thickness: 1
+                    color: tileTitle.color
+                }
             }
             MusicText {
                 Layout.fillWidth: true
@@ -102,6 +127,10 @@ AbstractButton {
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
                 color: root.current ? MusicStyle.colOnSecondaryContainer : MusicStyle.colSubtext
+                Behavior on color {
+                    enabled: MusicStyle.animate
+                    ColorAnimation { duration: MusicStyle.motionFast.duration }
+                }
                 font.pixelSize: MusicStyle.textSmallSize
                 font.weight: MusicStyle.listSubtitleWeight
             }

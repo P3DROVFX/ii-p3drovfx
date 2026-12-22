@@ -13,12 +13,17 @@ Singleton {
 
     // Both home layouts consume the same snapshot. Playback appearance is independent.
     property alias homeStyle: prefs.homeStyle
+    readonly property var homeStyles: ["rail", "dock", "immersive"]
     // Expressive layout's bottom dock: stacked (mini player over the tabs) or one of the
     // five alternatives. Only read when homeStyle is "dock".
     property alias dockStyle: prefs.dockStyle
     // Now Playing design: classic (cover shape + meta), cover (the cover fills the page), or clean (centered cover + progress ring).
     property alias npStyle: prefs.npStyle
-    readonly property var npStyles: ["classic", "cover", "clean"]
+    readonly property var npStyles: ["classic", "cover", "clean", "marquee", "curtain"]
+    // Styles that theme the app from the cover, and those that take the whole window (their
+    // own head instead of the app's; they open on the player, not on the last tab).
+    readonly property bool npArtColors: ["cover", "marquee", "curtain"].includes(npStyle)
+    readonly property bool npFullPage: ["marquee", "curtain"].includes(npStyle)
     readonly property var dockStyles: ["stacked", "split", "widget", "cover", "ring", "tabs"]
     // Space the pages keep free at the bottom for the dock; the shell raises it for taller docks.
     property int dockReserve: MusicStyle.contentBottomDock
@@ -26,6 +31,13 @@ Singleton {
     property alias volume: prefs.volume
     property alias muted: prefs.muted
     property alias autoplay: prefs.autoplay
+    property alias normalize: prefs.normalize          // level the volume between tracks
+    property alias miniCorner: prefs.miniCorner        // topLeft | topRight | bottomLeft | bottomRight
+    property bool miniOpen: false
+    property bool background: false                     // no window: playing from the system tray
+    property alias closeToTray: prefs.closeToTray
+    property bool ambientOpen: false
+    property alias episodeSpeed: prefs.episodeSpeed    // podcasts only
     // Lyrics source for Now playing: "auto" or one provider of LyricsService.
     property alias lyricsProvider: prefs.lyricsProvider
     // Lyrics translation target (a language code), "" = off. MusicLyricsTranslation.
@@ -64,13 +76,14 @@ Singleton {
     })
 
     // ── Sessão ──────────────────────────────────────────────────────────────
-    // waiting | success | cancelled | expired | network | signedOut | ""
+    // preparing | waiting | success | cancelled | timeout | failed | keyring | expired | network | signedOut | ""
     property string loginState: ""
     property var loginReturn: null
     function signIn(): void {
         loginReturn = MusicNav.current?.page && MusicNav.current.page !== "signin" ? MusicNav.current : null;
-        loginState = "waiting";
+        loginState = "preparing";
         if (MusicNav.currentPage !== "signin") MusicNav.go("signin");
+        if (backend.fake) loginState = "waiting";
         backend.signIn();
     }
     function cancelSignIn(): void {
@@ -94,6 +107,7 @@ Singleton {
             songsSaved = ({});
             subscribed = ({});
             clearCache();
+            forgetHome();
             prefs.recentSearches = [];
             loginState = "signedOut";
             MusicNav.reset("signin");
@@ -303,6 +317,7 @@ Singleton {
     function openSheet(kind: string, args): void { sheetRequested(kind, args || ({})); }
     function confirm(spec): void { dialogRequested(spec); }
     property bool nowPlayingOpen: false
+    onNowPlayingOpenChanged: if (nowPlayingOpen && npFullPage && !queuePanelPending) nowPlayingTab = ""
     property string nowPlayingTab: "queue"
     property bool queuePanelPending: false
     function openQueuePanel(): void {
@@ -360,17 +375,131 @@ Singleton {
     property bool onlineLoadInFlight: false
     property int revision: 0
 
+    // ── Opening with the last home ──────────────────────────────────────────
+    // The first load shows what was on screen last time and reads the real one behind it. Both
+    // halves of the new one (sections and taste) go in together, and only while the user is still
+    // at the top: past that the page stays as it is, and the new one opens the app next time.
+    property bool homeStale: false
+    property bool homeScrolled: false       // MusicHomeList
+    property string homeDataFilter: ""
+    property var _nextHome: null
+    property var _nextTaste: null
+    function forgetHome(): void {
+        homeData = null;
+        homeStale = false;
+        _nextHome = null;
+        _nextTaste = null;
+        ++tasteRevision;
+        tastePending = false;
+        tasteData = emptyTaste();
+    }
+    function _listKey(list): string {
+        return Array.from(list || []).map(i => i.videoId || i.playlistId || i.browseId || i.title).join(" ");
+    }
+    // A section with the same content keeps its object, and what is drawn of it stays.
+    function _setHome(data): void {
+        const old = homeData?.sections || [];
+        const sections = capsAll ? data.sections : (data.sections || []).map(s =>
+            old.find(o => o.title === s.title && _listKey(o.items) === _listKey(s.items)) ?? s);
+        homeData = Object.assign({}, data, { sections: sections });
+    }
+    function _openStale(rev: int): void {
+        const found = {};
+        let left = signedIn ? 5 : 1;
+        const done = (name, result) => {
+            if (rev !== revision) return;
+            if (result.ok) found[name] = result.data;
+            if (--left > 0 || !MusicSources.online || homeStatus !== "loading" || !found.home?.sections?.length) return;
+            // The layouts made from taste wait for the real one when there is no copy of it.
+            if (found.liked && found.history) {
+                const taste = Object.assign(emptyTaste(), { ready: true });
+                for (const name of ["liked", "history", "albums", "artists"]) taste[name] = Array.from(found[name]?.items || []);
+                if (!tasteData.ready) tasteData = taste;
+            }
+            homeStale = true;
+            homeDataFilter = "";
+            _setHome(found.home);
+            homeStatus = "ready";
+        };
+        backend.home("", r => done("home", r), false, true);
+        if (!signedIn) return;
+        const list = (name, page, filter) => backend.browse(page, { stale: true }, filter, "", r => done(name, r));
+        list("liked", "liked", "");
+        list("history", "history", "");
+        list("albums", "library", "albums");
+        list("artists", "library", "artists");
+    }
+    function _settleHome(): void {
+        if (!homeStale || !_nextHome || tastePending) return;
+        const home = _nextHome;
+        const taste = _nextTaste;
+        _nextHome = null;
+        _nextTaste = null;
+        homeStale = false;
+        if (homeScrolled) {
+            homeData = Object.assign({}, homeData, { feedCursor: home.feedCursor, filters: home.filters });
+            if (taste && _listKey(taste.liked) === _listKey(tasteData.liked))
+                tasteData = Object.assign({}, tasteData, { likedCursor: taste.likedCursor, likedHasMore: taste.likedHasMore });
+        } else {
+            if (taste) tasteData = taste;
+            _setHome(home);
+        }
+        homeStatus = _homeStatusOf(home);
+    }
+    function _homeStatusOf(data): string {
+        return data?.partial || data?.warning ? "partial" : data?.sections?.length ? "ready" : "empty";
+    }
+    function _homeFailed(error: string, filterId: string): void {
+        homeError = error;
+        // Being offline is no reason to take away what is already there.
+        if (homeData?.sections?.length && homeDataFilter === filterId && error !== "expired") {
+            homeStale = false;
+            _nextHome = null;
+            homeStatus = "ready";
+            if (!homeRetry.tries) toast(error === "network" ? Translation.tr("No connection. Showing what was here before")
+                : Translation.tr("Could not refresh the home"), error === "network" ? "wifi_off" : "sync_problem", "info", "", null);
+        } else {
+            homeData = null;
+            homeStale = false;
+            homeStatus = error === "expired" ? "expired" : "error";
+            if (error === "expired") loginState = "expired";
+        }
+        if (error === "network") homeRetry.start();
+    }
+    // Offline: tries again by itself, less and less often.
+    readonly property Timer homeRetry: Timer {
+        property int tries: 0
+        interval: Math.min(60000, 4000 * Math.pow(2, tries))
+        onTriggered: {
+            if (!MusicSources.online || root.homeError !== "network" || root.onlineLoadInFlight) return;
+            tries++;
+            root.reload(root.homeFilter, false, true);
+        }
+    }
+    property bool _keyringTold: false
+
+    // Endless continuation of the home, shared by the three layouts.
+    readonly property MusicHomeFeed homeFeed: MusicHomeFeed { store: root }
+
     readonly property alias backend: backend
     MusicBackend {
         id: backend
-        onLoginFinished: {
+        onLoginOpened: if (root.loginState === "preparing") root.loginState = "waiting"
+        onLoginFinished: code => {
+            // Closed or never opened: the account did not change.
+            if (code !== 0) {
+                if (["preparing", "waiting"].includes(root.loginState))
+                    root.loginState = code === 10 ? "cancelled" : code === 11 ? "timeout" : "failed";
+                return;
+            }
             root.backend.session(result => {
                 const ok = result.ok && result.data?.signedIn;
                 root.account = result.ok ? result.data : root.account;
-                if (root.loginState === "waiting")
-                    root.loginState = ok ? "success" : result.error === "network" ? "network" : "cancelled";
+                if (["preparing", "waiting"].includes(root.loginState))
+                    root.loginState = ok ? "success" : ["network", "keyring"].includes(result.error) ? result.error : "failed";
                 if (ok) {
                     root.clearCache();
+                    root.forgetHome();
                     root.loadProfile();
                     root.reload();
                 }
@@ -392,7 +521,10 @@ Singleton {
     // ── Taste: what the user actually listens to ───────────────────────────────
     // Liked songs, history and the library's albums/artists, read once per home load
     // (the backend caches pages for 5 min). The dock home ranks its blocks by it.
-    property var tasteData: ({ liked: [], likedCursor: "", likedHasMore: false, history: [], albums: [], artists: [], ready: false })
+    function emptyTaste(): var {
+        return { liked: [], likedCursor: "", likedHasMore: false, history: [], albums: [], artists: [], ready: false };
+    }
+    property var tasteData: emptyTaste()
 
     // True while a taste load runs. The personal home waits for the first one (homeHeld):
     // building it from the feed alone showed the generic layout for a moment, then swapped.
@@ -400,23 +532,30 @@ Singleton {
     property int tasteRevision: 0
     readonly property bool homeHeld: tastePending && !tasteData.ready && signedIn && !homeFilter
 
-    function loadTaste(): void {
+    function loadTaste(fresh = false): void {
         const rev = ++tasteRevision;
         if (!MusicSources.online || !signedIn) {
-            tasteData = { liked: [], likedCursor: "", likedHasMore: false, history: [], albums: [], artists: [], ready: false };
+            tasteData = emptyTaste();
             tastePending = false;
             return;
         }
         tastePending = true;
         const out = { liked: [], likedCursor: "", likedHasMore: false, history: [], albums: [], artists: [], ready: true };
         let pending = 4;
+        let got = 0;
         const done = () => {
             if (--pending > 0 || rev !== tasteRevision) return;
-            if (MusicSources.online) tasteData = out;
+            // Offline: nothing arrived, so what is known stays.
+            if (MusicSources.online && (got > 0 || !tasteData.ready)) {
+                if (homeStale) _nextTaste = out;
+                else tasteData = out;
+            }
             tastePending = false;
+            _settleHome();
         };
-        const get = (page, filter, key) => backend.browse(page, {}, filter, "", r => {
+        const get = (page, filter, key) => backend.browse(page, { refresh: fresh }, filter, "", r => {
             if (r.ok) {
+                got++;
                 out[key] = Array.from(r.data?.items || []);
                 if (key === "liked") {
                     out.likedCursor = r.data?.cursor || "";
@@ -499,12 +638,12 @@ Singleton {
         return hits / items.length;
     }
 
-    function loadPlaylists(): void {
+    function loadPlaylists(fresh = false): void {
         if (!MusicSources.online || !signedIn) {
             playlists = [];
             return;
         }
-        backend.browse("library", {}, "playlists", "", result => {
+        backend.browse("library", { refresh: fresh }, "playlists", "", result => {
             if (result.ok && MusicSources.online && signedIn)
                 playlists = (result.data?.items || []).filter(x => x.playlistId).map(x =>
                     ({ title: x.title, id: x.playlistId, coverUrl: x.thumbnail || "" }));
@@ -602,15 +741,42 @@ Singleton {
         return "category";
     }
 
+    function normalizeSectionTitle(title): string {
+        const raw = String(title || "").toLowerCase();
+        const plain = typeof raw.normalize === "function"
+            ? raw.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+            : raw;
+        return plain.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+    }
+
+    function isListenAgainSection(section): bool {
+        if (!section) return false;
+        if (section.isListenAgain === true) return true;
+        const t = normalizeSectionTitle(section.title);
+        return /^(listen again|ouvir de novo|ouca de novo|ouvir novamente|ouca novamente|escutar de novo|escute de novo|escutar novamente|escute novamente)$/.test(t);
+    }
+
+    function isChartSection(section): bool {
+        return /\b(charts?|top \d+|top songs|trending|paradas?|rankings?|mais (tocadas|ouvidas)|em alta|hits do momento)\b/
+            .test(normalizeSectionTitle(section?.title));
+    }
+
+    function isAlbumsForYouSection(section): bool {
+        const t = normalizeSectionTitle(section?.title);
+        return t === "albuns para voce" || t === "albums for you";
+    }
+
     // Início A: service order, layout by kind (§9.1).
     readonly property var railBlocks: {
         const out = [];
+        const sections = homeData?.sections || [];
         let quickUsed = false;
         let count = 0;
-        for (const section of (homeData?.sections || [])) {
+        for (const section of sections) {
             const kind = sectionKind(section);
             if (kind === "empty") continue;
             if (kind === "episodes") out.push({ kind: "episodes", section: section });
+            else if (isListenAgainSection(section)) out.push({ kind: "shelf", section: section, listenAgain: true });
             else if (kind === "tracks" && !quickUsed) {
                 quickUsed = true;
                 out.push({ kind: "quick", section: section });
@@ -646,8 +812,15 @@ Singleton {
         if (again) out.push({ kind: "again", section: again });
         if (hasTaste && (taste.liked.length || playlists.length)) out.push({ kind: "yours" });
         if (quick) out.push({ kind: "row4", section: quick });
-        if (hasTaste && taste.topArtists.length >= MusicStyle.tasteArtistsMin)
-            out.push({ kind: "shelf", section: { title: Translation.tr("Artists you play most"), items: taste.topArtists, kind: "artists" } });
+        const counted = MusicStats.topArtists("all", MusicStyle.tasteTopArtists, MusicStats.onlineOnly);
+        if (hasTaste && taste.topArtists.length >= MusicStyle.tasteArtistsMin) {
+            // "Most played" needs counts; until then the row says where it comes from.
+            const ranked = counted.length >= MusicStyle.tasteArtistsMin;
+            out.push({ kind: "artists", section: {
+                title: ranked ? Translation.tr("Artists you play most") : Translation.tr("Artists for you"),
+                items: ranked ? counted.map(a => Object.assign({}, a, taste.topArtists.find(t => t.key === a.key) || {})) : taste.topArtists
+            } });
+        }
         // The feed, user-shaped sections first (stable within equal scores).
         const rest = sections.map((s, i) => ({ s: s, i: i, score: taste.ready ? tasteScore(s) : 0 }))
             .filter(x => !used.has(x.i));
@@ -658,7 +831,8 @@ Singleton {
         // Discover: everything else, after a caption.
         const albumIdx = sections.map((s, i) => i).filter(i => !used.has(i) && kindOf(sections[i]) === "albums");
         const releases = albumIdx.length ? take((s, i) => i === albumIdx[albumIdx.length - 1]) : null;
-        const chart = take(s => kindOf(s) === "tracks" && s.items.length >= MusicStyle.dockChartRows);
+        // Numbered only when the service itself calls the section a chart.
+        const chart = take(s => kindOf(s) === "tracks" && isChartSection(s) && s.items.length >= MusicStyle.dockChartRows);
         const episodes = take(s => kindOf(s) === "episodes");
         const discover = [];
         if (!hasTaste) {
@@ -831,6 +1005,46 @@ Singleton {
         else
             backend.playlistRemove(pid, item.videoId, item.setVideoId, done);
     }
+    // One after the other: the services take them in order and may refuse a single one.
+    function addManyToPlaylist(playlistId: string, title: string, items, cb): void {
+        const list = Array.from(items || []);
+        let failed = 0;
+        const step = i => {
+            if (i >= list.length) {
+                if (cb) cb({ ok: failed < list.length, failed: failed });
+                return;
+            }
+            addToPlaylist(playlistId, title, list[i], result => {
+                if (!result.ok) failed++;
+                step(i + 1);
+            });
+        };
+        step(0);
+    }
+    function dropOnPlaylist(playlistId: string, title: string, items): void {
+        addManyToPlaylist(playlistId, title, items, result => {
+            if (result.ok) toast(Translation.tr("Added to %1").arg(title), "playlist_add_check", "info", Translation.tr("View"), () => MusicNav.openPlaylist(title, playlistId));
+            if (result.failed > 0) toast(Translation.tr("%1 songs could not be added").arg(result.failed), "error", "error", "", null);
+        });
+    }
+    function removeManyFromPlaylist(items): void {
+        const list = Array.from(items || []).filter(i => i.ownPlaylistId);
+        if (list.length < 2) return list.forEach(item => removeFromPlaylist(item));
+        const pid = list[0].ownPlaylistId;
+        let failed = 0;
+        const step = i => {
+            if (i < list.length)
+                return backend.playlistRemove(pid, list[i].videoId, list[i].setVideoId, result => {
+                    if (!result.ok) failed++;
+                    step(i + 1);
+                });
+            forget(k => k.includes(pid));
+            playlistChanged(pid);
+            if (failed > 0) toast(Translation.tr("%1 songs could not be removed").arg(failed), "error", "error", "", null);
+            else toast(Translation.tr("%1 songs removed").arg(list.length), "playlist_remove", "info", "", null);
+        };
+        step(0);
+    }
     function addToPlaylist(playlistId: string, title: string, item, cb): void {
         const pid = String(playlistId || "");
         if (pid.startsWith("m3u:")) {
@@ -862,6 +1076,7 @@ Singleton {
             }
             const sections = (homeData?.sections || []).map(s => Object.assign({}, s, { items: s.items.filter(i => i.feedbackId !== item.feedbackId) }));
             homeData = Object.assign({}, homeData, { sections: sections });
+            homeFeed.removeItem(item.feedbackId);
             toast(Translation.tr("Removed from recommendations"), "thumb_down", "info", "", null);
         });
     }
@@ -910,6 +1125,7 @@ Singleton {
             if (MusicSources.online)
                 ensureOnlineLoaded();
         }
+        MusicStats.start();
         if (!MusicIntegrations.ready && (backend.fake.length === 0 || backend.fake === "fixture"))
             MusicIntegrations.refresh();
     }
@@ -920,13 +1136,40 @@ Singleton {
             reload();
     }
 
-    function reload(filterId = ""): void {
+    // F5: the page on screen again, past every cache. Each MusicQuery answers the signal.
+    signal refreshRequested()
+    property int refreshAnswers: 0
+    function refreshPage(): void {
+        if (!MusicSources.online) {
+            if (!MusicSources.loading) MusicSources.refresh(null, { force: true });
+        } else if (MusicNav.currentPage === "home") {
+            if (homeStatus !== "loading") reload(homeFilter, true);
+            return;
+        }
+        refreshAnswers = 0;
+        refreshRequested();
+        if (refreshAnswers > 0 || !MusicSources.online)
+            toast(Translation.tr("Refreshing"), "refresh", "info", "", null);
+    }
+
+    // `fresh` skips the backend's saved pages, here and in the feed below. `quiet` leaves the
+    // page as it is until there is an answer.
+    function reload(filterId = "", fresh = false, quiet = false): void {
         if (!MusicSources.online) return;
         const current = ++revision;
         homeFilter = filterId;
-        homeStatus = "loading";
+        homeFeed.reset();
+        homeFeed.fresh = fresh;
+        homeRetry.stop();
+        if (!quiet) {
+            homeRetry.tries = 0;
+            homeStatus = "loading";
+            homeError = "";
+        }
+        homeStale = false;
+        _nextHome = null;
+        _nextTaste = null;
         onlineLoadInFlight = true;
-        homeError = "";
         backend.session(result => {
             if (current !== revision) return;
             if (!MusicSources.online) {
@@ -934,10 +1177,22 @@ Singleton {
                 if (homeStatus === "loading") homeStatus = "idle";
                 return;
             }
-            account = result.ok ? result.data : null;
+            // The backend itself did not start: asking for the rest would only start it again.
+            if (["backend", "network", "unavailable"].includes(result.error)) {
+                onlineLoadInFlight = false;
+                _homeFailed(result.error, filterId);
+                return;
+            }
+            // A keyring that does not answer is not a sign-out: keep the account already known.
+            account = result.ok ? result.data : account ?? { signedIn: false };
+            if (result.error === "keyring" && !_keyringTold) {
+                _keyringTold = true;
+                toast(Translation.tr("The system keyring is locked or not running, so your account is not available"), "key_off", "error", "", null);
+            }
+            if (!filterId && !fresh && !quiet && !homeData) _openStale(current);
             if (signedIn && !profile) loadProfile();
             // In parallel with the feed: the personal home is built from both.
-            if (!filterId) loadTaste();
+            if (!filterId) loadTaste(fresh);
             backend.home(filterId, response => {
                 if (current !== revision) return;
                 onlineLoadInFlight = false;
@@ -945,23 +1200,33 @@ Singleton {
                     if (homeStatus === "loading") homeStatus = "idle";
                     return;
                 }
-                homeData = response.ok ? response.data : null;
-                homeError = response.error;
-                if (!filterId) loadPlaylists();
+                if (!filterId) loadPlaylists(fresh);
                 if (!response.ok) {
-                    homeStatus = response.error === "expired" ? "expired" : "error";
-                    if (response.error === "expired") loginState = "expired";
+                    _homeFailed(response.error, filterId);
+                    return;
                 }
-                else if (homeData?.partial || homeData?.warning)
-                    homeStatus = "partial";
-                else
-                    homeStatus = homeData?.sections?.length ? "ready" : "empty";
-            });
+                homeError = "";
+                homeRetry.tries = 0;
+                if (homeStale) {
+                    _nextHome = response.data;
+                    _settleHome();
+                    return;
+                }
+                homeDataFilter = filterId;
+                homeStatus = _homeStatusOf(response.data);
+                _setHome(response.data);
+            }, fresh);
         });
     }
 
     // ── Sleep timer ─────────────────────────────────────────────────────────
     property int sleepMinutesLeft: 0
+    property bool sleepAtTrackEnd: false
+    readonly property bool sleepActive: root.sleepAtTrackEnd || root.sleepMinutesLeft > 0
+    readonly property string sleepShort: root.sleepAtTrackEnd ? Translation.tr("End of track") : Translation.tr("%1m").arg(root.sleepMinutesLeft)
+    readonly property string sleepText: root.sleepAtTrackEnd ? Translation.tr("Stops at the end of this track")
+        : root.sleepMinutesLeft > 0 ? Translation.tr("Sleep timer · %1 min left").arg(root.sleepMinutesLeft)
+        : Translation.tr("Sleep timer")
     property real _sleepDeadlineMs: 0
     property bool _sleepPausePending: false
     property int _sleepPauseSerial: -1
@@ -969,9 +1234,19 @@ Singleton {
     function setSleepTimer(minutes): void {
         root._sleepPausePending = false;
         root._sleepPauseSerial = -1;
+        const atEnd = Number(minutes) < 0;      // -1: when the current track ends
         const mins = Math.max(0, Math.min(1440, Math.floor(Number(minutes) || 0)));
+        const hadEnd = root.sleepAtTrackEnd;
+        root.sleepAtTrackEnd = atEnd;
+        if (atEnd) {
+            sleepTimer.stop();
+            root._sleepDeadlineMs = 0;
+            root.sleepMinutesLeft = 0;
+            toast(Translation.tr("Playback stops at the end of this track"), "bedtime", "info", "", null);
+            return;
+        }
         if (mins <= 0) {
-            const wasActive = root._sleepDeadlineMs > 0 || sleepTimer.running;
+            const wasActive = hadEnd || root._sleepDeadlineMs > 0 || sleepTimer.running;
             sleepTimer.stop();
             root._sleepDeadlineMs = 0;
             root.sleepMinutesLeft = 0;
@@ -1086,6 +1361,11 @@ Singleton {
         const rawPos = root._pendingSessionPos;
         root._pendingSession = null;
         root._pendingSessionPos = null;
+        if (MusicHandoff.incoming) {
+            MusicPlayer.adoptState(MusicHandoff.incoming.player);
+            if (MusicHandoff.incoming.sleep) root.setSleepTimer(MusicHandoff.incoming.sleep);
+            return;
+        }
         if (root.sessionPrivate)
             return;
         if (!rawPending || !rawPending.rows || !rawPending.rows.length)
@@ -1177,7 +1457,8 @@ Singleton {
             MusicPlayer.positionMs,
             SessionHelpers.MAX_LOGICAL_QUEUE_ROWS,
             MusicPlayer.windowHead,
-            MusicPlayer.windowTail
+            MusicPlayer.windowTail,
+            MusicPlayer.recommendationUids
         );
         if (!force
                 && payload.queueKey === root._lastQueueKey
@@ -1341,13 +1622,18 @@ Singleton {
     }
 
     function shutdown(): void {
+        release();
+        backend.shutdown();
+    }
+    // Everything but the backend, which may have a new owner.
+    function release(): void {
         ++revision;
         sleepTimer.stop();
         sessionSaveTimer.stop();
         sessionPositionTimer.stop();
+        MusicStats.shutdown();
         if (saveTimer.running) flush();
         else saveSession(false, true);
-        backend.shutdown();
     }
 
     Timer {
@@ -1381,7 +1667,11 @@ Singleton {
             property bool railCollapsed: false
             property real volume: 0.8
             property bool muted: false
-            property bool autoplay: false
+            property bool autoplay: true
+            property bool normalize: true
+            property real episodeSpeed: 1
+            property string miniCorner: "bottomRight"
+            property bool closeToTray: false
             property var recentSearches: []
             property string lyricsProvider: "auto"
             property string lyricsTranslation: ""
@@ -1392,13 +1682,15 @@ Singleton {
             root.preferencesWritable = prefs.version === 1;
             root.preferencesReady = true;
             if (!root.preferencesWritable) return;
-            if (prefs.homeStyle !== "rail" && prefs.homeStyle !== "dock")
+            if (!root.homeStyles.includes(prefs.homeStyle))
                 prefs.homeStyle = "rail";
             if (!root.dockStyles.includes(prefs.dockStyle))
                 prefs.dockStyle = "cover";
             if (!root.npStyles.includes(prefs.npStyle))
                 prefs.npStyle = "classic";
             prefs.volume = Math.max(0, Math.min(1, prefs.volume));
+            if (!["topLeft", "topRight", "bottomLeft", "bottomRight"].includes(prefs.miniCorner)) prefs.miniCorner = "bottomRight";
+            prefs.episodeSpeed = Math.max(0.5, Math.min(3, prefs.episodeSpeed || 1));
         }
         onLoadFailed: error => {
             if (error === FileViewError.FileNotFound) mkdir.running = true;

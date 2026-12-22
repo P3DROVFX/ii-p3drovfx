@@ -21,7 +21,9 @@ EXPECTED_PASS_MARKERS = [
     "PASS advance_keeps_order",
     "PASS advanced_autoplay_keeps_order",
     "PASS recreate_panel_keeps_recs",
-    "PASS add_rec_filters_only",
+    "PASS jump_rec_rejected_no_loss",
+    "PASS jump_rec_third_history",
+    "PASS jump_rec_previous",
     "PASS manual_refresh",
     "PASS new_queue_fetches_new",
     "PASS queue_recommendations_payload",
@@ -59,7 +61,11 @@ def prepare_root(root: Path) -> None:
         "    property var _fakeCalls: []\n"
         "    property string _fakeMode: \"tracks\"\n"
         "    property var _fakeTracks: []\n"
+        "    property var _fakeFilters: []\n"
         "    property var _pendingCb: null\n"
+        "    property string _fakeQueueJumpMode: \"ok\"\n"
+        "    property var _fakeQueueJumpBaseIds: []\n"
+        "    property var _pendingQueueJumpCb: null\n"
     )
     hook_body = (
         "    function call(params, cb) {\n"
@@ -68,12 +74,21 @@ def prepare_root(root: Path) -> None:
         "            cb({ ok: true, data: {} });\n"
         "            return;\n"
         "        }\n"
+        "        if (params && params.op === \"queueJump\") {\n"
+        "            if (root._fakeQueueJumpMode === \"hold\") { root._pendingQueueJumpCb = cb; return; }\n"
+        "            if (root._fakeQueueJumpMode === \"reject\") { cb({ ok: false, error: \"queue_conflict\" }); return; }\n"
+        "            const prefix = Array.isArray(params.ids) ? params.ids.slice() : [];\n"
+        "            const base = Array.isArray(root._fakeQueueJumpBaseIds) ? root._fakeQueueJumpBaseIds.slice() : [];\n"
+        "            const full = base.concat(prefix);\n"
+        "            cb({ ok: true, data: { ids: full, index: full.length - 1 } });\n"
+        "            return;\n"
+        "        }\n"
         "        if (params && (params.op === \"related\" || params.op === \"sourceRelated\")) {\n"
         "            if (root._fakeMode === \"hold\") { root._pendingCb = cb; return; }\n"
         "            if (root._fakeMode === \"error\") { cb({ ok: false, error: \"network_error\" }); return; }\n"
         "            if (root._fakeMode === \"empty\") { cb({ ok: true, data: { tracks: [] } }); return; }\n"
         "            const list = Array.isArray(root._fakeTracks) ? root._fakeTracks.slice() : [];\n"
-        "            cb({ ok: true, data: { tracks: list } });\n"
+        "            cb({ ok: true, data: { tracks: list, filters: root._fakeFilters } });\n"
         "            return;\n"
         "        }\n"
     )

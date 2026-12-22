@@ -53,6 +53,41 @@ Singleton {
         }
     }
 
+    readonly property int artTargetPx: 1200
+
+    function mprisArtUrl(rawUrl: string): string {
+        const u = MusicStyle.normalizeImageUrl(rawUrl);
+        if (!u) return "";
+        if (u.startsWith("file://")) return u;
+        if (!/^https?:\/\//i.test(u)) return "";
+        const m = u.match(/^(https?:\/\/)([^/?#]+)([^?#]*)(\?[^#]*)?(#.*)?$/i);
+        if (!m) return "";
+        const authority = m[2];
+        const path = m[3] || "";
+        const query = m[4] || "";
+        const hash = m[5] || "";
+        // Never publish userinfo or credential query params onto the session D-Bus.
+        if (authority.includes("@")) return "";
+        if (query && /[?&](?:api[_-]?key|apikey|access[_-]?token|x-emby-token|token|password|passwd|auth|authorization)=/i.test(query))
+            return "";
+        // Preserve signed URLs untouched so signatures remain valid.
+        const signed = query && /[?&](?:x-amz-signature|x-amz-credential|x-goog-signature|x-goog-credential|signature|sig|policy|key-pair-id|expires|hmac|sqp|rs)=/i.test(query);
+        if (signed) return u;
+        const host = (authority.startsWith("[") ? authority.slice(0, authority.indexOf("]") + 1) : authority.split(":")[0]).toLowerCase();
+        // Google CDN (YouTube Music / ggpht): match MusicCover's MusicStyle.thumb sizing at high res.
+        if (/(^|\.)(googleusercontent|ggpht)\.com$/.test(host))
+            return MusicStyle.thumb(u, root.artTargetPx);
+        // Jellyfin primary image endpoint from sources.py defaults to maxWidth=512.
+        if (/\/Items\/[^/]+\/Images\/Primary$/i.test(path) && /[?&](?:maxWidth|maxHeight)=\d+/i.test(query)) {
+            const nextQuery = query.replace(/([?&](?:maxWidth|maxHeight)=)(\d+)/gi, (_, prefix, val) => {
+                const n = Number(val);
+                return prefix + (n > 0 && n < root.artTargetPx ? root.artTargetPx : val);
+            });
+            return m[1] + authority + path + nextQuery + hash;
+        }
+        return u;
+    }
+
     readonly property var prefs: MusicIntegrations.prefs
     readonly property bool allowed: started && MusicIntegrations.ready && !MusicIntegrations.info.silent
         && !prefs.private && MusicPlayer.hasTrack && (!MusicPlayer.current.isEpisode || prefs.podcasts)
@@ -66,7 +101,7 @@ Singleton {
             ? MusicPlayer.current.artists.map(a => typeof a === "string" ? a : String(a?.name || "")).filter(Boolean)
             : (MusicPlayer.current.artistsText ? [MusicPlayer.current.artistsText] : []),
         album: prefs.album ? MusicPlayer.current.album || "" : "",
-        cover: prefs.cover ? MusicPlayer.current.coverUrl || "" : "",
+        cover: prefs.cover ? root.mprisArtUrl(MusicPlayer.current.coverUrl || "") : "",
         duration: MusicPlayer.durationMs, next: MusicPlayer.canNext, previous: MusicPlayer.canPrevious,
         volume: MusicPlayer.muted ? 0 : MusicPlayer.volume,
         loopStatus: root.loopStatusOf(MusicPlayer.repeatMode),
@@ -124,7 +159,7 @@ Singleton {
         id: bridge
         command: ["python3", Directories.scriptPath + "/ytmusic/mpris.py"]
         stdinEnabled: true
-        running: root.allowed && ["loading", "playing", "paused"].includes(MusicPlayer.state)
+        running: root.allowed && MusicHandoff.alone && ["loading", "playing", "paused"].includes(MusicPlayer.state)
         onStarted: {
             root.live = true;
             root.publish();

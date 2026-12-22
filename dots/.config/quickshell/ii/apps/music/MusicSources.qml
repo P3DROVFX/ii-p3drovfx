@@ -6,7 +6,7 @@ import qs.services
 import qs.music
 import "pages/SourceHelpers.js" as SH
 
-// Shared source manager for Online, Local folders and Jellyfin servers.
+// Shared source manager for Online, Local folders Jellyfin and OpenSubsonic servers.
 // Contract: Kotlin JSONL ops sources, sourceAddFolder, sourceRemoveFolder, sourceScan,
 // sourceSettings, sourceProbe, sourceLogin, sourceQuick, sourceRemoveServer,
 // sourceReconnect, sourceCatalog, sourcePlaylist.
@@ -95,6 +95,10 @@ Singleton {
         return Translation.tr("Server");
     }
 
+    // Every server id starts with "jf-", whatever the server speaks; `type` tells them apart.
+    function serverTypeName(server): string {
+        return server?.type === "subsonic" ? "OpenSubsonic" : "Jellyfin";
+    }
     function sourceKindOf(videoId): string {
         const id = String(videoId || "");
         if (id.startsWith("local:")) return "local";
@@ -909,7 +913,7 @@ Singleton {
             MusicStore.sourceStartup = prefStartup;
         const rawLast = String(MusicStore.lastSource || "online").trim() || "online";
         const validLast = rawLast === "online" || rawLast === "local" || rawLast.startsWith("jf-");
-        const wanted = prefStartup === "last" ? (validLast ? rawLast : "online") : prefStartup;
+        const wanted = MusicHandoff.incoming?.source || (prefStartup === "last" ? (validLast ? rawLast : "online") : prefStartup);
         root.current = wanted;
         refresh();
         if (wanted === "online")

@@ -17,6 +17,7 @@ class TrackQueue {
         else -> null
     }
     val size get() = ids.size
+    fun idAt(at: Int): String = ids[at]
     fun contains(id: String) = id in ids
 
     fun setRepeatMode(mode: String) {

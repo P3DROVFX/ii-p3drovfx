@@ -1,8 +1,10 @@
 """Private mpris-scrobbler profile. Only status flags leave this helper."""
 import configparser
+import ctypes
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -12,6 +14,7 @@ USER_DATA = Path(os.getenv("XDG_DATA_HOME") or Path.home()/".local/share")
 PROFILE = USER_DATA / "ii-music/external"
 CREDENTIALS = PROFILE / "mpris-scrobbler/credentials"
 PAUSED = PROFILE / "paused"
+LIBC = ctypes.CDLL(None)
 NAME = "org.mpris.MediaPlayer2.iiMusic"
 
 
@@ -65,6 +68,12 @@ def auth(action):
     return result
 
 
+def die_with_parent():
+    """The app may be killed before the stack unwinds: the kernel then ends the children too."""
+    PR_SET_PDEATHSIG = 1
+    LIBC.prctl(PR_SET_PDEATHSIG, signal.SIGTERM)
+
+
 def run_daemon(stack):
     """Give the scrobbler its own bus so it never observes unrelated players."""
     import dbus
@@ -72,7 +81,7 @@ def run_daemon(stack):
     server = stack.enter_context(subprocess.Popen(
         ["dbus-daemon", "--session", "--nofork", "--print-address=1",
          "--address=unix:path=" + directory + "/bus"],
-        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True))
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True, preexec_fn=die_with_parent))
     stack.callback(server.terminate)
     address = server.stdout.readline().strip()
     if not address:
@@ -84,7 +93,7 @@ def run_daemon(stack):
     env.update(DBUS_SESSION_BUS_ADDRESS=address, XDG_RUNTIME_DIR=directory)
     daemon = stack.enter_context(subprocess.Popen(
         [binary("mpris-scrobbler"), "-q"], env=env, stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=die_with_parent))
     stack.callback(daemon.terminate)
     return daemon, bus
 

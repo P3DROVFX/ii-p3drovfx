@@ -80,6 +80,10 @@ Item {
             const liked = MusicStore.likeState(it) === "yes";
             g2.push({ icon: liked ? "heart_minus" : "favorite", label: liked ? Translation.tr("Remove like") : Translation.tr("Like"), run: () => MusicStore.toggleLike(it) });
         }
+        if (ctx === "player" && track && isOnlineItem && sameSource && MusicStore.caps.saveSong && it.type !== "episode" && !it.isEpisode) {
+            const kept = MusicStore.songSavedState(it.videoId) === "yes";
+            g2.push({ icon: kept ? "library_add_check" : "library_add", label: kept ? Translation.tr("Remove from library") : Translation.tr("Save to library"), run: () => MusicStore.toggleSongSaved(it) });
+        }
         if (!track && isOnlineItem && sameSource && it.type === "album" && MusicStore.caps.saveAlbum && it.browseId)
             g2.push({ icon: "library_add", label: Translation.tr("Save to library"), run: () => MusicStore.toggleSaved(it.browseId) });
         if (isOnlineItem && sameSource && canMutateItem && MusicStore.caps.dismiss && it.feedbackId)
@@ -104,7 +108,16 @@ Item {
             g3.push({ icon: "playlist_remove", label: Translation.tr("Remove from this playlist"), danger: true, run: () => MusicStore.removeFromPlaylist(it) });
         if (ctx === "queue" && s.index >= 0)
             g3.push({ icon: "remove_circle", label: Translation.tr("Remove from queue"), danger: true, run: () => MusicPlayer.queueRemove(s.index) });
+        if (track && ctx !== "player" && ctx !== "queue" && !MusicStore.nowPlayingOpen)
+            g4.push({ icon: "checklist", label: MusicSelection.has(it) ? Translation.tr("Remove from the selection") : Translation.tr("Select"), shortcut: "Ctrl", run: () => MusicSelection.toggle(it) });
         if (ctx === "player") {
+            // The full-page players have no Music/Video switch on the stage.
+            if (MusicStore.npFullPage && isOnlineItem && MusicSources.online)
+                g4.push({ icon: "smart_display", label: MusicPlayer.videoState === "off" ? Translation.tr("Show video") : Translation.tr("Hide video"), run: () => MusicPlayer.setVideo(MusicPlayer.videoState === "off") });
+            g4.push({ icon: "picture_in_picture_alt", label: Translation.tr("Mini player"), shortcut: "Ctrl M", run: () => MusicStore.miniOpen = true });
+            g4.push({ icon: "minimize", label: Translation.tr("Minimize to the tray"), shortcut: "Ctrl B", run: () => MusicStore.background = true });
+            g4.push({ icon: "fullscreen", label: Translation.tr("Ambient mode"), shortcut: "F", run: () => MusicStore.ambientOpen = true });
+            g4.push({ icon: "bedtime", label: MusicStore.sleepAtTrackEnd ? Translation.tr("Keep playing after this track") : Translation.tr("Stop at the end of this track"), run: () => MusicStore.setSleepTimer(MusicStore.sleepAtTrackEnd ? 0 : -1) });
             g4.push({ icon: MusicPlayer.muted ? "volume_up" : "volume_off", label: MusicPlayer.muted ? Translation.tr("Unmute") : Translation.tr("Mute"), shortcut: "M", run: () => MusicPlayer.toggleMute() });
             g4.push({ icon: "stop", label: Translation.tr("Stop"), run: () => MusicPlayer.clear() });
         }
@@ -125,6 +138,20 @@ Item {
             }
         }
         return list;
+    }
+
+    function isOverEnabledEntry(sourceItem, x, y) {
+        const fp = menuFlick.mapFromItem(sourceItem, x, y);
+        if (fp.x < 0 || fp.x > menuFlick.width || fp.y < 0 || fp.y > menuFlick.height)
+            return false;
+        const btns = menuButtons();
+        for (let i = 0; i < btns.length; i++) {
+            const btn = btns[i];
+            const p = btn.mapFromItem(sourceItem, x, y);
+            if (p.x >= 0 && p.x <= btn.width && p.y >= 0 && p.y <= btn.height)
+                return true;
+        }
+        return false;
     }
 
     function ensureVisible(item) {
@@ -231,6 +258,7 @@ Item {
     // Outside press closes, without passing the press through.
     MouseArea {
         anchors.fill: parent
+        visible: root.opened
         enabled: root.opened
         acceptedButtons: Qt.AllButtons
         onPressed: root.close()
@@ -244,10 +272,11 @@ Item {
         z: 2
         readonly property real moveThreshold: 6
         property bool armed: false
+        visible: root.opened && armed
         enabled: root.opened && armed
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-        cursorShape: panel.contains(panel.mapFromItem(dismissGuard, mouseX, mouseY))
+        cursorShape: root.isOverEnabledEntry(dismissGuard, mouseX, mouseY)
             ? Qt.PointingHandCursor : Qt.ArrowCursor
         onPositionChanged: mouse => {
             if (Math.abs(mouse.x - root.originX) <= moveThreshold
@@ -422,12 +451,47 @@ Item {
                                         root.close();
                                         modelData.run();
                                     }
-                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                    // Claim the pointing hand by z so child content and focus rings never revert to the arrow.
+                                    MouseArea {
+                                        z: 9999
+                                        anchors.fill: parent
+                                        enabled: entry.enabled
+                                        acceptedButtons: Qt.NoButton
+                                        hoverEnabled: false
+                                        cursorShape: Qt.PointingHandCursor
+                                    }
                                     background: Rectangle {
+                                        id: entryBg
                                         radius: MusicStyle.pill(height)
-                                        color: entry.hovered || entry.visualFocus ? MusicStyle.colSurfaceHighest : "transparent"
+                                        color: "transparent"
+                                        readonly property bool isPressed: entry.enabled && entry.down
+                                        readonly property bool isHighlighted: entry.enabled
+                                            && (entry.down || entry.hovered || entry.visualFocus || (entry.activeFocus && MusicStore.keyboardNav))
+                                        Rectangle {
+                                            id: entryFill
+                                            anchors.fill: parent
+                                            radius: parent.radius
+                                            color: entryBg.isPressed ? MusicStyle.colSurfaceHighestActive : MusicStyle.colSurfaceHighest
+                                            opacity: entryBg.isHighlighted ? 1 : 0
+                                            Behavior on opacity {
+                                                enabled: MusicStyle.animate
+                                                NumberAnimation {
+                                                    duration: MusicStyle.motionFast.duration
+                                                    easing.type: MusicStyle.motionFast.type
+                                                    easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                                                }
+                                            }
+                                            Behavior on color {
+                                                enabled: MusicStyle.animate
+                                                ColorAnimation {
+                                                    duration: MusicStyle.motionFast.duration
+                                                    easing.type: MusicStyle.motionFast.type
+                                                    easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                                                }
+                                            }
+                                        }
                                         MusicFocusRing {
-                                            active: entry.visualFocus
+                                            active: entry.visualFocus || (entry.activeFocus && MusicStore.keyboardNav)
                                             inset: true
                                             radiusValue: parent.radius
                                         }

@@ -29,7 +29,12 @@ ERROR_NEEDLES = (
 )
 
 
-def prepare_root(root: Path, prefs: dict, integrations_private: bool = False, with_integrations: bool = True) -> None:
+def prepare_root(
+    root: Path,
+    prefs: dict | None,
+    integrations_private: bool = False,
+    with_integrations: bool = True,
+) -> None:
     for name in ("translations", "assets", "GlobalStates.qml"):
         (root / name).symlink_to(APPS / name)
     for name in ("services", "modules", "calculator", "weather", "music"):
@@ -85,10 +90,11 @@ def prepare_root(root: Path, prefs: dict, integrations_private: bool = False, wi
         ),
         encoding="utf-8",
     )
-    (root / "state/quickshell/user/apps/music.json").write_text(
-        json.dumps(prefs),
-        encoding="utf-8",
-    )
+    if prefs is not None:
+        (root / "state/quickshell/user/apps/music.json").write_text(
+            json.dumps(prefs),
+            encoding="utf-8",
+        )
 
     fx = root / "fixtures"
     if with_integrations:
@@ -378,6 +384,64 @@ def test_large_queue_and_position_checkpoint() -> None:
         assert abs(after["positionMs"] - 77000) < 100, after["positionMs"]
 
 
+def test_autoplay_persistence_across_processes() -> None:
+    # 1) No prefs file at all: default must be true on both MusicStore and MusicPlayer.
+    with tempfile.TemporaryDirectory(prefix="ii-music-persist-autoplay-noprefs-") as tmp:
+        root = Path(tmp)
+        prepare_root(root, prefs=None)
+        run_phase(
+            root,
+            "autoplay_expect_true",
+            ["PASS autoplay_default_true_store", "PASS autoplay_default_true_player"],
+        )
+
+    # 2) Prefs file with missing autoplay key -> default true -> disable -> reopen false -> enable -> reopen true.
+    prefs_missing_autoplay = {
+        "version": 1,
+        "sourceStartup": "local",
+        "lastSource": "local",
+        "volume": 0.7,
+        "muted": False,
+    }
+    assert "autoplay" not in prefs_missing_autoplay
+    with tempfile.TemporaryDirectory(prefix="ii-music-persist-autoplay-") as tmp:
+        root = Path(tmp)
+        prepare_root(root, prefs_missing_autoplay)
+        prefs_file = root / "state/quickshell/user/apps/music.json"
+
+        run_phase(
+            root,
+            "autoplay_disable",
+            [
+                "PASS autoplay_default_true_store",
+                "PASS autoplay_default_true_player",
+                "PASS autoplay_disabled_state",
+                "PASS autoplay_disable_shutdown",
+            ],
+        )
+        after_disable = read_json(prefs_file)
+        assert after_disable.get("autoplay") is False, after_disable
+
+        run_phase(
+            root,
+            "autoplay_reopen_false_and_enable",
+            [
+                "PASS autoplay_reopened_false_store",
+                "PASS autoplay_reopened_false_player",
+                "PASS autoplay_enabled_state",
+                "PASS autoplay_enable_shutdown",
+            ],
+        )
+        after_enable = read_json(prefs_file)
+        assert after_enable.get("autoplay") is True, after_enable
+
+        run_phase(
+            root,
+            "autoplay_expect_true",
+            ["PASS autoplay_default_true_store", "PASS autoplay_default_true_player"],
+        )
+
+
 def main() -> None:
     verify_harness_clean(TESTS_DIR / "persistence.qml")
     test_two_process_local_save_restore_and_empty()
@@ -390,7 +454,9 @@ def main() -> None:
     print("PASS test_session_loss_guard_without_integrations", flush=True)
     test_large_queue_and_position_checkpoint()
     print("PASS test_large_queue_and_position_checkpoint", flush=True)
-    print("persistence OK (5 suites)", flush=True)
+    test_autoplay_persistence_across_processes()
+    print("PASS test_autoplay_persistence_across_processes", flush=True)
+    print("persistence OK (6 suites)", flush=True)
 
 
 if __name__ == "__main__":

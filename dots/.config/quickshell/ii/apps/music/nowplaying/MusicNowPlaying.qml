@@ -15,14 +15,30 @@ Rectangle {
     property string tab: MusicStore.nowPlayingTab   // queue | lyrics | related | "" (panel closed)
     readonly property bool wide: width >= MusicStyle.npWide
     readonly property bool single: width < MusicStyle.npNarrow
-    readonly property bool panelOverlay: !wide
+    readonly property bool panelOverlay: !wide && !fullPage
     property bool overlayOpen: false
+    // Phone layout (below npNarrow): one centred column, the queue/lyrics/related tabs along
+    // the foot, and the panel as a sheet that slides up over the player.
+    readonly property bool sheetMode: single && !fullPage
     property int shapeIndex: 0
     onCurChanged: if (open && !isSourceTrack && sameSource) MusicStore.loadSongSaved(cur?.videoId || "")
     readonly property var cur: MusicPlayer.current
     // Design picked in Preferences: classic, cover (the cover fills the page), or clean (centered cover + ring).
     readonly property bool coverStyle: MusicStore.npStyle === "cover"
     readonly property bool cleanStyle: MusicStore.npStyle === "clean"
+    // Marquee (the title is the seek bar) and curtain (the cover in bars is): whole-window
+    // stages with their own head, panels and tabs.
+    readonly property bool marqueeStyle: MusicStore.npStyle === "marquee"
+    readonly property bool curtainStyle: MusicStore.npStyle === "curtain"
+    readonly property bool fullPage: MusicStore.npFullPage
+    readonly property bool canLike: !!root.playingId && root.sameSource && (root.isSourceTrack || MusicStore.caps.like)
+    readonly property string albumName: String(cur?.albumName || (typeof cur?.album === "string" ? cur.album : "") || "").trim()
+    readonly property string caption: [root.albumName !== cur?.title ? root.albumName : "", root.techBadgeText].filter(Boolean).join(" · ")
+    readonly property bool originAway: MusicNav.playingFromOtherSource && MusicNav.playingSourceLabel.length > 0
+    readonly property string originLabel: (originAway ? "" : cur?.source) || MusicNav.playingSourceLabel || Translation.tr("Queue")
+    readonly property bool canOpenOrigin: originAway || MusicNav.sourceTargetOf(cur) !== null
+    readonly property string volumeSymbol: MusicPlayer.muted || MusicPlayer.volume <= 0.001 ? "volume_off" : MusicPlayer.volume < 0.5 ? "volume_down" : "volume_up"
+    readonly property string volumeLabel: Translation.tr("Volume: %1%").arg(Math.round((MusicPlayer.muted ? 0 : MusicPlayer.volume) * 100))
     // Height of the app header above us: the cover backdrop continues behind it (shell).
     property real headerInset: 0
     // The cover palette, owned by the shell (it also themes the app); required.
@@ -101,31 +117,107 @@ Rectangle {
         function onDataChanged() { Qt.callLater(root.refreshNext); }
     }
 
-    // Container transform: one `progress` (0 closed → 1 open) grows the surface out of the
-    // player bar (position, size and corners) and then brings the content in with a fade
-    // and a short rise. Opening uses the emphasized-decelerate curve, closing the
-    // accelerate one; the first open animates too (the Loader creates us already open).
+    // Container transform: two coordinated channels so spatial motion and content effects
+    // stay expressive and never pop (M3 Expressive):
+    //   - `progress` (0 closed → 1 open): morphs the surface geometry from the origin player
+    //     (rail bar, compact bar, or dock) to full view using emphasized-decel / accel curves.
+    //   - `contentProgress` (0 → 1): fades and settles content (scale + short rise) with the
+    //     effects curve — briefly delayed on open, leading on close so content clears before
+    //     the surface finishes collapsing.
+    // Both channels are interruptible from their current value for fluid rapid toggling.
     property real progress: 0
-    // Rect of the player bar in our coordinates, asked for when an animation starts.
+    property real contentProgress: 0
+    // Short fade-in for the header cover backdrop once the surface has docked at the top;
+    // resets instantaneously when closing, leaving cover style, or not docked.
+    property real headerReveal: (root.open && root.coverStyle && root.progress >= 1) ? 1 : 0
+    Behavior on headerReveal {
+        enabled: root.open && root.coverStyle && root.progress >= 1 && MusicStyle.animate
+        NumberAnimation {
+            duration: MusicStyle.motionFast.duration
+            easing.type: MusicStyle.motionFast.type
+            easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+        }
+    }
+    // Header cover backdrop stays hidden (0) until the expanding surface touches the top edge
+    // (zero cover art while the Home strip separates header and panel), and clears immediately
+    // on close or while not open.
+    readonly property real headerBackdropProgress: (root.open && root.progress >= 1)
+        ? root.contentProgress * root.headerReveal
+        : 0
+    // Rect & corner radius of the player bar/dock in our coordinates, asked for on transition start.
     property var originProvider: null
-    property rect originRect: Qt.rect(0, height - MusicStyle.playerBarHeight, width, MusicStyle.playerBarHeight)
-    readonly property real contentProgress: Math.max(0, Math.min(1, (progress - MusicStyle.npContentDelay) / (1 - MusicStyle.npContentDelay)))
-    function animateTo(target: real): void {
+    property var originRadiusProvider: null
+    property rect originRect: Qt.rect(0, Math.max(0, height - MusicStyle.playerBarHeight), width, MusicStyle.playerBarHeight)
+    property real originRadius: MusicStyle.playerBarHeight / 2
+    readonly property real startRadius: Math.max(0, Math.min(
+        root.originRadius > 0 ? root.originRadius : root.originRect.height / 2,
+        root.originRect.width / 2,
+        root.originRect.height / 2
+    ))
+    property int _contentDelay: 0
+    property int _contentDuration: 0
+    property int _contentEasingType: Easing.BezierSpline
+    property var _contentBezier: MusicStyle.motionFast.bezierCurve
+    function _refreshOrigin(): void {
         if (root.originProvider) {
             const r = root.originProvider(root);
-            if (r && r.width > 0) root.originRect = r;
+            if (r && r.width > 0 && r.height > 0) root.originRect = r;
         }
+        if (root.originRadiusProvider) {
+            const rad = root.originRadiusProvider();
+            if (typeof rad === "number" && isFinite(rad) && rad >= 0) root.originRadius = rad;
+        } else {
+            root.originRadius = root.originRect.height / 2;
+        }
+    }
+    function _scaledDuration(base: int, remaining: real): int {
+        if (base <= 0 || remaining <= 0.001) return 0;
+        return Math.max(60, Math.round(base * Math.min(1, remaining + 0.15)));
+    }
+    function animateTo(target: real): void {
+        root._refreshOrigin();
         progressAnim.stop();
+        contentAnim.stop();
+        const clamped = Math.max(0, Math.min(1, target));
         if (!MusicStyle.animate) {
-            root.progress = target;
+            root.progress = clamped;
+            root.contentProgress = clamped;
             return;
         }
-        const motion = target > root.progress ? MusicStyle.motionEnter : MusicStyle.motionExit;
-        progressAnim.to = target;
-        progressAnim.duration = motion.duration;
-        progressAnim.easing.type = motion.type;
-        progressAnim.easing.bezierCurve = motion.bezierCurve;
-        progressAnim.start();
+        const opening = clamped > root.progress || (clamped === 1 && root.progress < 1);
+        const spatialMotion = opening ? MusicStyle.motionEnter : MusicStyle.motionExit;
+        const spatialBase = opening ? spatialMotion.duration : Math.round(spatialMotion.duration * 1.3);
+        const spatialRem = Math.abs(clamped - root.progress);
+        if (spatialRem > 0.001) {
+            progressAnim.from = root.progress;
+            progressAnim.to = clamped;
+            progressAnim.duration = root._scaledDuration(spatialBase, spatialRem);
+            progressAnim.easing.type = spatialMotion.type;
+            progressAnim.easing.bezierCurve = spatialMotion.bezierCurve;
+            progressAnim.start();
+        } else {
+            root.progress = clamped;
+        }
+
+        const contentRem = Math.abs(clamped - root.contentProgress);
+        if (contentRem > 0.001) {
+            const fxMotion = opening ? MusicStyle.motionFast : MusicStyle.motionExit;
+            const fxBase = opening
+                ? Math.round(fxMotion.duration * 1.2)
+                : Math.round(MusicStyle.motionFast.duration * 0.7);
+            const delayBase = opening && root.contentProgress < 0.05
+                ? Math.round(spatialBase * 0.14)
+                : 0;
+            root._contentDelay = delayBase;
+            root._contentDuration = root._scaledDuration(fxBase, contentRem);
+            root._contentEasingType = fxMotion.type;
+            root._contentBezier = fxMotion.bezierCurve;
+            contentFade.from = root.contentProgress;
+            contentFade.to = clamped;
+            contentAnim.start();
+        } else {
+            root.contentProgress = clamped;
+        }
     }
     function consumeQueuePanelRequest(): void {
         if (!MusicStore.queuePanelPending || !root.open) return;
@@ -152,17 +244,30 @@ Rectangle {
         if (open) {
             if (root.width > 0) root.consumeQueuePanelRequest();
             else Qt.callLater(root.consumeQueuePanelRequest);
-            Qt.callLater(root.animateTo, 1);
+            Qt.callLater(() => { if (root.open) root.animateTo(1); });
         }
+        if (root.sheetWanted) root.sheetTo(1);
     }
     NumberAnimation {
         id: progressAnim
         target: root
         property: "progress"
     }
+    SequentialAnimation {
+        id: contentAnim
+        PauseAnimation { duration: root._contentDelay }
+        NumberAnimation {
+            id: contentFade
+            target: root
+            property: "contentProgress"
+            duration: root._contentDuration
+            easing.type: root._contentEasingType
+            easing.bezierCurve: root._contentBezier
+        }
+    }
 
     color: "transparent"
-    visible: progress > 0
+    visible: progress > 0 || contentProgress > 0
     focus: open
 
     Rectangle {
@@ -172,69 +277,98 @@ Rectangle {
         y: root.originRect.y * (1 - p)
         width: root.originRect.width + (root.width - root.originRect.width) * p
         height: root.originRect.height + (root.height - root.originRect.height) * p
-        radius: (root.originRect.height / 2) * (1 - p)
-        readonly property color base: root.coverStyle ? root.npPal.surface : MusicStyle.colBackground
+        radius: root.startRadius * (1 - p)
+        opacity: p < 1 ? Math.min(1, p / 0.12) : 1
+        readonly property color base: root.coverStyle ? root.npPal.surface : root.marqueeStyle ? MusicStyle.marqueeBg
+            : root.curtainStyle ? Qt.rgba(MusicStyle.colBackground.r, MusicStyle.colBackground.g, MusicStyle.colBackground.b, 1) : MusicStyle.colBackground
         color: p < 1 ? ColorUtils.mix(base, MusicStyle.colFloatingSurface, p) : base
     }
 
-    // Cover design: the scheme made from the cover, and the cover itself filling the page
-    // behind everything, fading into that scheme from the middle down (Tocando agora — capa).
-    NowPlayingBackdrop {
-        id: backdrop
-        anchors.fill: parent
-        visible: root.coverStyle && opacity > 0
-        opacity: root.contentProgress
-        coverUrl: root.coverStyle ? (root.cur?.coverUrl || "") : ""
-        surface: root.npPal.surface
-        pageHeight: height + root.headerInset
-        offsetY: root.headerInset
-    }
-    // Swallow pointer events for the page underneath.
-    MouseArea {
-        anchors.fill: parent
-        acceptedButtons: Qt.AllButtons
-        hoverEnabled: true
-        onWheel: wheel => wheel.accepted = true
-    }
-    Keys.onEscapePressed: {
-        if (overlayOpen) overlayOpen = false;
-        else MusicStore.nowPlayingOpen = false;
-    }
+    // Clip animated contents to the morphing surface bounds without resizing inner layouts
+    // each frame (zero relayout jitter, works identically on hardware and software backends).
+    Item {
+        id: surfaceClip
+        x: surface.x
+        y: surface.y
+        width: surface.width
+        height: surface.height
+        clip: root.progress < 1
 
-    function showTab(t) {
-        if (panelOverlay) {
-            if (overlayOpen && MusicStore.nowPlayingTab === t) overlayOpen = false;
-            else {
-                MusicStore.nowPlayingTab = t;
-                overlayOpen = true;
-            }
-            return;
+        // Cover design: the scheme made from the cover, and the cover itself filling the page
+        // behind everything, fading into that scheme from the middle down (Tocando agora — capa).
+        NowPlayingBackdrop {
+            id: backdrop
+            x: -surface.x
+            y: -surface.y
+            width: root.width
+            height: root.height
+            visible: root.coverStyle && opacity > 0
+            opacity: root.contentProgress
+            coverUrl: root.coverStyle ? (root.cur?.coverUrl || "") : ""
+            surface: root.npPal.surface
+            pageHeight: height + root.headerInset
+            offsetY: root.headerInset
         }
-        MusicStore.nowPlayingTab = MusicStore.nowPlayingTab === t ? "" : t;
-    }
+        // Swallow pointer events for the page underneath while open.
+        MouseArea {
+            x: -surface.x
+            y: -surface.y
+            width: root.width
+            height: root.height
+            enabled: root.open
+            acceptedButtons: Qt.AllButtons
+            hoverEnabled: true
+            onWheel: wheel => wheel.accepted = true
+        }
+        Item {
+            id: contentHost
+            x: -surface.x
+            y: -surface.y
+            width: root.width
+            height: root.height
+            enabled: root.open
+            opacity: root.contentProgress
+            transform: [
+                Scale {
+                    origin.x: contentHost.width / 2
+                    origin.y: contentHost.height * 0.45
+                    xScale: 0.97 + 0.03 * root.contentProgress
+                    yScale: 0.97 + 0.03 * root.contentProgress
+                },
+                Translate {
+                    y: (1 - root.contentProgress) * Math.round(MusicStyle.npContentRise * 0.6)
+                }
+            ]
 
-    // Player (65 %) and side panel (35 %) side by side when wide; the panel overlays below that.
-    // Clean style uses a fixed 400 px lyrics/side panel matching the prototype.
-    readonly property bool inlinePanel: !root.panelOverlay && MusicStore.nowPlayingTab !== ""
-    readonly property real panelWidth: root.cleanStyle
-        ? Math.min(MusicStyle.npCleanPanelWidth, Math.round((root.width - MusicStyle.windowPadding * 2 - MusicStyle.npColumnGap) * 0.42))
-        : Math.max(MusicStyle.npPanelMinWidth,
-            Math.round((root.width - MusicStyle.windowPadding * 2 - MusicStyle.npColumnGap) * MusicStyle.npPanelRatio))
-    // Which panel tab is on screen (inline or overlaid), for the toggles in the actions row.
-    readonly property string shownTab: (root.inlinePanel || (root.panelOverlay && root.overlayOpen)) ? (MusicStore.nowPlayingTab || "queue") : ""
+    Loader {
+        anchors.fill: parent
+        active: root.marqueeStyle
+        sourceComponent: NowPlayingMarquee { np: root }
+    }
+    Loader {
+        anchors.fill: parent
+        active: root.curtainStyle
+        sourceComponent: NowPlayingCurtain { np: root }
+    }
 
     RowLayout {
+        visible: !root.fullPage
         anchors.fill: parent
         anchors.margins: MusicStyle.windowPadding
+        anchors.bottomMargin: MusicStyle.windowPadding + (root.sheetMode ? sheetTabs.height + MusicStyle.gapLarge : 0)
         spacing: MusicStyle.npColumnGap
-        opacity: root.contentProgress
-        transform: Translate { y: (1 - root.contentProgress) * MusicStyle.npContentRise }
 
         Item {
             id: stage
             Layout.fillWidth: true
             Layout.fillHeight: true
-            readonly property int artSize: root.single ? MusicStyle.npArtNarrow
+            // Phone layout: smaller transport, so the cover keeps some of the height.
+            readonly property int controlSize: root.sheetMode ? MusicStyle.npControlCompact : MusicStyle.npControl
+            // Phone layout: the cover takes the height the column leaves, within npArtMin…npArtWidth.
+            readonly property int artSize: root.single
+                ? Math.round(Math.max(MusicStyle.npArtMin, Math.min(MusicStyle.npArtWidth, stage.width * 0.7,
+                    stage.height - metaCol.implicitHeight - MusicStyle.gapLarge
+                        - (npSeg.visible ? npSeg.implicitHeight + MusicStyle.gapLarge : 0))))
                 : Math.round(Math.max(MusicStyle.npArtNarrow, Math.min(MusicStyle.npArtWidth, stage.width * 0.4)))
 
         // Cover design: its own stage over the backdrop.
@@ -270,7 +404,8 @@ Rectangle {
             // 1 · Art, the Music/Video switch and (when the queue is not on screen) what comes next.
             ColumnLayout {
                 Layout.alignment: Qt.AlignCenter
-                Layout.preferredWidth: stage.artSize
+                // At least as wide as the switch, or a small cover drags the column off-centre.
+                Layout.preferredWidth: Math.max(stage.artSize, npSeg.visible ? npSeg.implicitWidth : 0)
                 Layout.fillWidth: false
                 Layout.fillHeight: false
                 spacing: MusicStyle.gapLarge
@@ -289,6 +424,7 @@ Rectangle {
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                 }
                 MusicSegmented {
+                    id: npSeg
                     Layout.alignment: Qt.AlignHCenter
                     visible: !root.isSourceTrack && MusicSources.online
                     items: [
@@ -301,7 +437,8 @@ Rectangle {
                 Rectangle {
                     Layout.alignment: Qt.AlignHCenter
                     Layout.maximumWidth: stage.artSize
-                    visible: !!root.nextTrack && root.shownTab !== "queue"
+                    // The phone layout's foot tabs already lead to the queue.
+                    visible: !!root.nextTrack && root.shownTab !== "queue" && !root.sheetMode
                     implicitHeight: MusicStyle.npNextPill
                     implicitWidth: nextRow.implicitWidth + MusicStyle.npNextPadLeft + MusicStyle.npNextPadRight
                     radius: height / 2
@@ -347,6 +484,7 @@ Rectangle {
             // 2 · Metadata and controls. fillHeight off: a nested layout fills by default and
             // would spread the caption, title and artists over the whole height.
             ColumnLayout {
+                id: metaCol
                 Layout.fillWidth: true
                 Layout.fillHeight: false
                 Layout.alignment: Qt.AlignVCenter
@@ -357,16 +495,45 @@ Rectangle {
                     spacing: MusicStyle.gapSmall
                     MusicText {
                         id: npAlbumText
+                        readonly property bool linkEnabled: root.sameSource && text.length > 0
+                        readonly property bool linkActive: linkEnabled && (npAlbumMouse.containsMouse || npAlbumMouse.pressed || activeFocus)
                         visible: text.length > 0
                         text: root.cur?.album || ""
                         elide: Text.ElideRight
                         width: Math.min(implicitWidth, parent.width)
-                        color: root.sameSource && npAlbumMouse.containsMouse ? MusicStyle.colPrimary : MusicStyle.colSubtext
+                        color: linkActive ? MusicStyle.colPrimary : MusicStyle.colSubtext
+                        opacity: linkEnabled && npAlbumMouse.pressed ? 0.72 : 1.0
                         font.pixelSize: MusicStyle.heroCaptionSize
                         font.weight: MusicStyle.textCaptionWeight
                         font.letterSpacing: MusicStyle.heroCaptionTracking
                         font.capitalization: Font.AllUppercase
-                        font.underline: root.sameSource && npAlbumMouse.containsMouse
+                        activeFocusOnTab: linkEnabled
+                        Accessible.role: linkEnabled ? Accessible.Link : Accessible.StaticText
+                        Accessible.name: text
+                        Keys.onReturnPressed: if (linkEnabled) MusicNav.openAlbum(root.cur?.album || "", root.cur?.albumId || "")
+                        Keys.onSpacePressed: if (linkEnabled) MusicNav.openAlbum(root.cur?.album || "", root.cur?.albumId || "")
+                        Behavior on color {
+                            enabled: MusicStyle.animate
+                            ColorAnimation { duration: MusicStyle.motionFast.duration }
+                        }
+                        Behavior on opacity {
+                            enabled: MusicStyle.animate
+                            NumberAnimation { duration: MusicStyle.motionFast.duration }
+                        }
+                        MusicLinkUnderline {
+                            id: npAlbumUnderline
+                            anchors.left: parent.left
+                            anchors.bottom: parent.bottom
+                            active: npAlbumText.linkActive
+                            activeOpacity: 0.85
+                            lineWidth: Math.min(npAlbumText.width, npAlbumText.contentWidth > 0 ? npAlbumText.contentWidth : npAlbumText.width)
+                            thickness: 1.5
+                            color: npAlbumText.color
+                        }
+                        MusicFocusRing {
+                            target: npAlbumText
+                            radiusValue: MusicStyle.radiusTiny
+                        }
                         MouseArea {
                             id: npAlbumMouse
                             width: Math.min(parent.width, npAlbumText.implicitWidth)
@@ -441,13 +608,41 @@ Rectangle {
                         MusicText {
                             id: npArtistText
                             required property var modelData
+                            readonly property bool linkActive: root.sameSource && (artistMouse.containsMouse || artistMouse.pressed || activeFocus)
                             text: modelData.name
                             color: MusicStyle.colPrimary
+                            opacity: root.sameSource && artistMouse.pressed ? 0.72 : 1.0
                             font.pixelSize: MusicStyle.npArtistsSize
                             font.weight: MusicStyle.textSectionWeight
                             font.letterSpacing: MusicStyle.npArtistsTracking
                             font.capitalization: Font.AllUppercase
-                            font.underline: root.sameSource && artistMouse.containsMouse
+                            activeFocusOnTab: root.sameSource
+                            Accessible.role: root.sameSource ? Accessible.Link : Accessible.StaticText
+                            Accessible.name: modelData.name
+                            Keys.onReturnPressed: if (root.sameSource) MusicNav.openArtist(npArtistText.modelData.name, npArtistText.modelData.id)
+                            Keys.onSpacePressed: if (root.sameSource) MusicNav.openArtist(npArtistText.modelData.name, npArtistText.modelData.id)
+                            Behavior on color {
+                                enabled: MusicStyle.animate
+                                ColorAnimation { duration: MusicStyle.motionFast.duration }
+                            }
+                            Behavior on opacity {
+                                enabled: MusicStyle.animate
+                                NumberAnimation { duration: MusicStyle.motionFast.duration }
+                            }
+                            MusicLinkUnderline {
+                                id: npArtistUnderline
+                                anchors.left: parent.left
+                                anchors.bottom: parent.bottom
+                                active: npArtistText.linkActive
+                                activeOpacity: 0.85
+                                lineWidth: Math.min(npArtistText.width, npArtistText.contentWidth > 0 ? npArtistText.contentWidth : npArtistText.width)
+                                thickness: 1.5
+                                color: npArtistText.color
+                            }
+                            MusicFocusRing {
+                                target: npArtistText
+                                radiusValue: MusicStyle.radiusTiny
+                            }
                             MouseArea {
                                 id: artistMouse
                                 anchors.fill: parent
@@ -524,54 +719,16 @@ Rectangle {
                         }
                     }
                 }
-                // Transport: a press takes width from the neighbour (play ↔ next, previous ↔
-                // seek); the corners stay put. Only `next`/`previous` animate their width, the
-                // filling sibling follows, so each pair moves once.
+                // Transport on one line: previous · play · next. A press takes width from the
+                // neighbour; the corners stay put. Only the side buttons animate their width,
+                // play fills what is left.
                 RowLayout {
                     Layout.fillWidth: true
-                    Layout.topMargin: MusicStyle.npControlsTop
+                    Layout.topMargin: root.sheetMode ? MusicStyle.gapLarge : MusicStyle.npControlsTop
                     spacing: MusicStyle.npTransportGap
-                    MusicButton {
-                        id: npPlay
-                        Layout.fillWidth: true
-                        stretch: true
-                        kind: "filled"
-                        size: MusicStyle.npControl
-                        iconSize: MusicStyle.npPlayIcon
-                        buttonRadiusPressed: buttonRadius
-                        symbol: MusicPlayer.isPlaying ? "pause" : "play_arrow"
-                        label: (MusicPlayer.isPlaying ? Translation.tr("Pause") : Translation.tr("Play")).toLocaleUpperCase()
-                        busy: MusicPlayer.isLoading
-                        labelWeight: MusicStyle.textCardTitleWeight
-                        onClicked: MusicPlayer.togglePlay()
-                    }
-                    MusicIconButton {
-                        id: npNext
-                        Layout.preferredWidth: MusicStyle.npControl + (npNext.down ? MusicStyle.npPressGrow : npPlay.down ? -MusicStyle.npPressGrow : 0)
-                        Behavior on Layout.preferredWidth {
-                            enabled: MusicStyle.animate
-                            NumberAnimation {
-                                duration: MusicStyle.motionSmall.duration
-                                easing.type: MusicStyle.motionSmall.type
-                                easing.bezierCurve: MusicStyle.motionSmall.bezierCurve
-                            }
-                        }
-                        symbol: "skip_next"
-                        label: Translation.tr("Next")
-                        kind: "tonal"
-                        size: MusicStyle.npControl
-                        iconPx: MusicStyle.npPlayIcon
-                        buttonRadiusPressed: buttonRadius
-                        isEnabled: MusicPlayer.canNext
-                        onClicked: MusicPlayer.next()
-                    }
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: MusicStyle.gap
                     MusicIconButton {
                         id: npPrev
-                        Layout.preferredWidth: MusicStyle.npControl + (npPrev.down ? MusicStyle.npPressGrow : 0)
+                        Layout.preferredWidth: stage.controlSize + (npPrev.down ? MusicStyle.npPressGrow : npPlay.down ? -MusicStyle.npPressGrow : 0)
                         Behavior on Layout.preferredWidth {
                             enabled: MusicStyle.animate
                             NumberAnimation {
@@ -583,11 +740,65 @@ Rectangle {
                         symbol: "skip_previous"
                         label: Translation.tr("Previous")
                         kind: "tonal"
-                        size: MusicStyle.npControl
+                        size: stage.controlSize
                         iconPx: MusicStyle.npPlayIcon
                         buttonRadiusPressed: buttonRadius
                         isEnabled: MusicPlayer.canPrevious
                         onClicked: MusicPlayer.previous()
+                    }
+                    MusicButton {
+                        id: npPlay
+                        Layout.fillWidth: true
+                        stretch: true
+                        kind: "filled"
+                        size: stage.controlSize
+                        iconSize: MusicStyle.npPlayIcon
+                        buttonRadiusPressed: buttonRadius
+                        symbol: MusicPlayer.isPlaying ? "pause" : "play_arrow"
+                        label: (MusicPlayer.isPlaying ? Translation.tr("Pause") : Translation.tr("Play")).toLocaleUpperCase()
+                        busy: MusicPlayer.isLoading
+                        labelWeight: MusicStyle.textCardTitleWeight
+                        onClicked: MusicPlayer.togglePlay()
+                    }
+                    MusicIconButton {
+                        id: npNext
+                        Layout.preferredWidth: stage.controlSize + (npNext.down ? MusicStyle.npPressGrow : npPlay.down ? -MusicStyle.npPressGrow : 0)
+                        Behavior on Layout.preferredWidth {
+                            enabled: MusicStyle.animate
+                            NumberAnimation {
+                                duration: MusicStyle.motionSmall.duration
+                                easing.type: MusicStyle.motionSmall.type
+                                easing.bezierCurve: MusicStyle.motionSmall.bezierCurve
+                            }
+                        }
+                        symbol: "skip_next"
+                        label: Translation.tr("Next")
+                        kind: "tonal"
+                        size: stage.controlSize
+                        iconPx: MusicStyle.npPlayIcon
+                        buttonRadiusPressed: buttonRadius
+                        isEnabled: MusicPlayer.canNext
+                        onClicked: MusicPlayer.next()
+                    }
+                }
+                // Shuffle and repeat close the ends of the seek bar.
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.topMargin: MusicStyle.gapSmall
+                    spacing: MusicStyle.gapSmall
+                    MusicIconButton {
+                        readonly property bool on: !!MusicPlayer.shuffled
+                        symbol: "shuffle"
+                        label: on ? Translation.tr("Shuffle on · restore original order") : Translation.tr("Shuffle queue")
+                        kind: "text-neutral"
+                        pressedState: on
+                        customIconColor: on ? "transparent" : MusicStyle.colPrimary
+                        size: MusicStyle.buttonHeightSmall
+                        iconPx: MusicStyle.iconNormal
+                        isEnabled: MusicPlayer.queue.count > 1
+                        Accessible.checkable: true
+                        Accessible.checked: on
+                        onClicked: MusicPlayer.toggleShuffle()
                     }
                     ColumnLayout {
                         Layout.fillWidth: true
@@ -617,27 +828,6 @@ Rectangle {
                             }
                         }
                     }
-                }
-                // Playback modes: shuffle and repeat sit quietly under the seek bar; an active
-                // sleep timer surfaces as a pill that jumps to the queue tab.
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.topMargin: MusicStyle.gapSmall
-                    spacing: MusicStyle.gapSmall
-                    MusicIconButton {
-                        readonly property bool on: !!MusicPlayer.shuffled
-                        symbol: "shuffle"
-                        label: on ? Translation.tr("Shuffle on · restore original order") : Translation.tr("Shuffle queue")
-                        kind: "text-neutral"
-                        pressedState: on
-                        customIconColor: on ? "transparent" : MusicStyle.colPrimary
-                        size: MusicStyle.buttonHeightSmall
-                        iconPx: MusicStyle.iconNormal
-                        isEnabled: MusicPlayer.queue.count > 1
-                        Accessible.checkable: true
-                        Accessible.checked: on
-                        onClicked: MusicPlayer.toggleShuffle()
-                    }
                     MusicIconButton {
                         readonly property string mode: MusicPlayer.repeatMode || "off"
                         symbol: mode === "one" ? "repeat_one" : "repeat"
@@ -653,23 +843,22 @@ Rectangle {
                         Accessible.checked: mode !== "off"
                         onClicked: MusicPlayer.cycleRepeat()
                     }
-                    Item { Layout.fillWidth: true }
-                    MusicButton {
-                        readonly property int mins: Math.max(0, Number(MusicStore.sleepMinutesLeft || 0))
-                        visible: mins > 0
-                        kind: "tonal"
-                        size: MusicStyle.buttonHeightSmall
-                        symbol: "bedtime"
-                        label: Translation.tr("%1m").arg(mins)
-                        tooltip: Translation.tr("Sleep timer · %1 min left").arg(mins)
-                        onClicked: root.showTab("queue")
-                    }
+                }
+                // An active sleep timer surfaces as a pill that jumps to the queue tab.
+                MusicButton {
+                    visible: MusicStore.sleepActive
+                    kind: "tonal"
+                    size: MusicStyle.buttonHeightSmall
+                    symbol: "bedtime"
+                    label: MusicStore.sleepShort
+                    tooltip: MusicStore.sleepText
+                    onClicked: root.showTab("queue")
                 }
                 // Actions, spread edge to edge; a hidden action takes its gap with it.
                 // The panel toggles (lyrics, queue) and the menu live here, so the page needs no header.
                 RowLayout {
                     Layout.fillWidth: true
-                    Layout.topMargin: MusicStyle.npActionsTop
+                    Layout.topMargin: root.sheetMode ? MusicStyle.gapSmall : MusicStyle.npActionsTop
                     spacing: 0
                     MusicLikeButton {
                         id: likeAction
@@ -677,22 +866,9 @@ Rectangle {
                         visible: !!root.playingId && root.sameSource && (root.isSourceTrack || MusicStore.caps.like)
                         size: MusicStyle.npToolbarButton
                         iconPx: MusicStyle.npActionIcon
+                        filledWhenLiked: true
                     }
                     Item { Layout.fillWidth: true; visible: likeAction.visible }
-                    MusicIconButton {
-                        id: saveAction
-                        readonly property string st: MusicStore.songSavedState(root.cur?.videoId)
-                        visible: !root.isSourceTrack && root.sameSource && MusicStore.caps.saveSong && MusicStore.signedIn && !!root.cur?.videoId
-                        symbol: st === "yes" ? "library_add_check" : "library_add"
-                        label: st === "yes" ? Translation.tr("Saved in library") : Translation.tr("Save to library")
-                        kind: st === "yes" ? "tonal" : "text-neutral"
-                        customIconColor: st === "yes" ? "transparent" : MusicStyle.colPrimary
-                        size: MusicStyle.npToolbarButton
-                        iconPx: MusicStyle.npActionIcon
-                        busy: st === "pending"
-                        onClicked: MusicStore.toggleSongSaved(root.cur)
-                    }
-                    Item { Layout.fillWidth: true; visible: saveAction.visible }
                     MusicIconButton {
                         id: playlistAction
                         visible: !!root.playingId && root.sameSource && (root.isSourceTrack || MusicStore.signedIn) && root.cur?.type !== "episode" && !root.cur?.isEpisode
@@ -704,20 +880,8 @@ Rectangle {
                         onClicked: MusicStore.openSheet("addToPlaylist", { item: root.cur })
                     }
                     Item { Layout.fillWidth: true; visible: playlistAction.visible }
-                    MusicIconButton {
-                        id: radioAction
-                        visible: !!root.playingId && !root.isLocalTrack && (root.isServerTrack || MusicSources.online)
-                        symbol: "sensors"
-                        label: Translation.tr("Start radio")
-                        size: MusicStyle.npToolbarButton
-                        iconPx: MusicStyle.npActionIcon
-                        customIconColor: MusicStyle.colPrimary
-                        onClicked: {
-                            MusicStore.nowPlayingOpen = false;
-                            MusicStore.startRadio(root.cur);
-                        }
-                    }
-                    Item { Layout.fillWidth: true; visible: radioAction.visible }
+                    MusicSpeedButton { id: speedAction; size: MusicStyle.npToolbarButton }
+                    Item { Layout.fillWidth: true; visible: speedAction.visible }
                     // Click mutes; the wheel sets the volume.
                     MusicIconButton {
                         symbol: MusicPlayer.muted || MusicPlayer.volume <= 0.001 ? "volume_off" : MusicPlayer.volume < 0.5 ? "volume_down" : "volume_up"
@@ -732,7 +896,9 @@ Rectangle {
                         }
                     }
                     Item { Layout.fillWidth: true }
+                    // Lyrics and queue: the phone layout has them as tabs at the foot.
                     MusicIconButton {
+                        visible: !root.sheetMode
                         symbol: "lyrics"
                         label: Translation.tr("Lyrics")
                         kind: root.shownTab === "lyrics" ? "filled" : "text-neutral"
@@ -741,8 +907,9 @@ Rectangle {
                         iconPx: MusicStyle.npActionIcon
                         onClicked: root.showTab("lyrics")
                     }
-                    Item { Layout.fillWidth: true }
+                    Item { Layout.fillWidth: true; visible: !root.sheetMode }
                     MusicIconButton {
+                        visible: !root.sheetMode
                         symbol: "queue_music"
                         label: Translation.tr("Queue")
                         kind: root.shownTab === "queue" || root.shownTab === "related" ? "filled" : "text-neutral"
@@ -751,7 +918,7 @@ Rectangle {
                         iconPx: MusicStyle.npActionIcon
                         onClicked: root.showTab(root.shownTab === "related" ? "related" : "queue")
                     }
-                    Item { Layout.fillWidth: true }
+                    Item { Layout.fillWidth: true; visible: !root.sheetMode }
                     MusicIconButton {
                         id: npMore
                         symbol: "more_vert"
@@ -772,29 +939,146 @@ Rectangle {
             Layout.fillWidth: false
             Layout.fillHeight: true
             visible: root.inlinePanel
-            active: visible && root.open
+            active: visible && (root.open || root.progress > 0 || root.contentProgress > 0)
             sourceComponent: panel
         }
     }
 
-    // Narrow: the panel overlays on the right (full width below npNarrow) with a scrim.
+    // Phone layout: queue, lyrics and related as one strip along the foot of the page.
+    NowPlayingSheetTabs {
+        id: sheetTabs
+        np: root
+        visible: root.sheetMode
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: MusicStyle.windowPadding
+        // The cover design's foot is its solid surface: the tonal row of its buttons, not glass.
+        colBackground: root.coverStyle ? root.npPal.row : MusicStyle.colSecondaryContainer
+        colBackgroundHover: root.coverStyle ? Qt.rgba(root.npPal.ink.r, root.npPal.ink.g, root.npPal.ink.b, 0.12) : MusicStyle.colSecondaryContainerHover
+        colBackgroundActive: root.coverStyle ? Qt.rgba(root.npPal.ink.r, root.npPal.ink.g, root.npPal.ink.b, 0.22) : MusicStyle.colSecondaryContainerActive
+        colContent: root.coverStyle ? root.npPal.tonalInk : MusicStyle.colOnSecondaryContainer
+    }
+    } // end contentHost
+
     Rectangle {
-        anchors.fill: parent
-        visible: root.panelOverlay && root.overlayOpen
+        x: -surface.x
+        y: -surface.y
+        width: root.width
+        height: root.height
+        visible: root.sheetShown > 0
+        opacity: root.sheetShown * root.contentProgress
         color: MusicStyle.colScrim
         MouseArea {
             anchors.fill: parent
+            enabled: root.open && root.overlayOpen
             onClicked: root.overlayOpen = false
         }
     }
     Loader {
-        anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        anchors.margins: MusicStyle.windowPadding
-        width: root.single ? parent.width - MusicStyle.windowPadding * 2 : root.panelWidth
-        active: root.panelOverlay && root.overlayOpen && root.open
+        id: sheetLoader
+        x: root.width - width - MusicStyle.windowPadding - surface.x
+        y: MusicStyle.windowPadding - surface.y
+        height: Math.max(0, root.height - MusicStyle.windowPadding * 2)
+        width: root.single ? Math.max(0, root.width - MusicStyle.windowPadding * 2) : root.panelWidth
+        active: root.panelOverlay && (root.sheetWanted || root.sheetProgress > 0)
+        visible: root.sheetProgress > 0
+        opacity: root.contentProgress
+        enabled: root.open && root.overlayOpen
+        transform: Translate {
+            x: root.sheetMode ? 0 : (1 - root.sheetProgress) * root.sheetTravel
+            y: root.sheetMode ? (1 - root.sheetProgress) * root.sheetTravel + root.sheetDrag : 0
+        }
         sourceComponent: panel
+    }
+    } // end surfaceClip
+
+    Keys.onEscapePressed: {
+        if (overlayOpen) overlayOpen = false;
+        else if (fullPage && MusicStore.nowPlayingTab !== "") MusicStore.nowPlayingTab = "";
+        else MusicStore.nowPlayingOpen = false;
+    }
+
+    function showTab(t) {
+        if (panelOverlay) {
+            if (overlayOpen && MusicStore.nowPlayingTab === t) overlayOpen = false;
+            else {
+                MusicStore.nowPlayingTab = t;
+                overlayOpen = true;
+            }
+            return;
+        }
+        MusicStore.nowPlayingTab = MusicStore.nowPlayingTab === t ? "" : t;
+    }
+
+    // Player (65 %) and side panel (35 %) side by side when wide; the panel overlays below that.
+    // Clean style uses a fixed 400 px lyrics/side panel matching the prototype.
+    readonly property bool inlinePanel: !root.fullPage && !root.panelOverlay && MusicStore.nowPlayingTab !== ""
+    readonly property real panelWidth: root.cleanStyle
+        ? Math.min(MusicStyle.npCleanPanelWidth, Math.round((root.width - MusicStyle.windowPadding * 2 - MusicStyle.npColumnGap) * 0.42))
+        : Math.max(MusicStyle.npPanelMinWidth,
+            Math.round((root.width - MusicStyle.windowPadding * 2 - MusicStyle.npColumnGap) * MusicStyle.npPanelRatio))
+    // Which panel tab is on screen (inline or overlaid), for the toggles in the actions row.
+    readonly property string shownTab: root.fullPage ? MusicStore.nowPlayingTab
+        : (root.inlinePanel || (root.panelOverlay && root.overlayOpen)) ? (MusicStore.nowPlayingTab || "queue") : ""
+
+    // Overlaid panel (below npWide), behind a scrim: a column sliding in from the right, or in
+    // the phone layout a sheet sliding up from the foot, dragged down by its grabber to close.
+    readonly property bool sheetWanted: root.panelOverlay && root.overlayOpen && root.open
+    property real sheetProgress: 0
+    property real sheetDrag: 0          // px the grabber has pulled the sheet down
+    readonly property real sheetTravel: root.sheetMode ? sheetLoader.height + MusicStyle.windowPadding
+        : sheetLoader.width + MusicStyle.windowPadding
+    readonly property real sheetShown: Math.max(0, root.sheetProgress - root.sheetDrag / Math.max(1, root.sheetTravel))
+    onSheetWantedChanged: root.sheetTo(sheetWanted ? 1 : 0)
+    function sheetTo(target: real): void {
+        sheetAnim.stop();
+        const clamped = Math.max(0, Math.min(1, target));
+        if (!MusicStyle.animate) {
+            root.sheetProgress = clamped;
+            return;
+        }
+        const rem = Math.abs(clamped - root.sheetProgress);
+        if (rem <= 0.001) {
+            root.sheetProgress = clamped;
+            return;
+        }
+        const motion = clamped > root.sheetProgress ? MusicStyle.motionEnter : MusicStyle.motionExit;
+        sheetAnim.from = root.sheetProgress;
+        sheetAnim.to = clamped;
+        sheetAnim.duration = root._scaledDuration(motion.duration, rem);
+        sheetAnim.easing.type = motion.type;
+        sheetAnim.easing.bezierCurve = motion.bezierCurve;
+        sheetAnim.start();
+    }
+    // Let go past npSheetDismiss of its height: close from where the hand left it; else spring back.
+    function releaseSheetDrag(): void {
+        const d = root.sheetDrag;
+        if (d <= 0) return;
+        if (d > sheetLoader.height * MusicStyle.npSheetDismiss) {
+            sheetAnim.stop();
+            root.sheetProgress = root.sheetShown;
+            root.sheetDrag = 0;
+            root.overlayOpen = false;
+        } else if (MusicStyle.animate) {
+            sheetDragBack.start();
+        } else {
+            root.sheetDrag = 0;
+        }
+    }
+    NumberAnimation {
+        id: sheetAnim
+        target: root
+        property: "sheetProgress"
+    }
+    NumberAnimation {
+        id: sheetDragBack
+        target: root
+        property: "sheetDrag"
+        to: 0
+        duration: MusicStyle.motionSmall.duration
+        easing.type: MusicStyle.motionSmall.type
+        easing.bezierCurve: MusicStyle.motionSmall.bezierCurve
     }
 
     Component {
@@ -810,7 +1094,7 @@ Rectangle {
             readonly property point pageAt: {
                 // Re-map when the panel moves: layout, resize, the open rise.
                 panelRect.parent?.x; panelRect.parent?.y; panelRect.width; panelRect.height;
-                root.contentProgress; root.width; root.height;
+                root.contentProgress; root.width; root.height; root.sheetProgress; root.sheetDrag;
                 return panelRect.mapToItem(backdrop, 0, 0);
             }
             ClippingRectangle {
@@ -847,13 +1131,48 @@ Rectangle {
             // so the side panel header always shows the clean title (+ Synchronized badge on lyrics) + close button.
             readonly property bool cleanPanelHeader: root.cleanStyle && !root.panelOverlay
             readonly property bool cleanLyricsTab: cleanPanelHeader && MusicStore.nowPlayingTab === "lyrics"
+            readonly property bool isSheet: root.sheetMode && root.panelOverlay
             ColumnLayout {
                 anchors.fill: parent
-                anchors.topMargin: panelRect.cleanPanelHeader ? MusicStyle.npCleanPanelPad : MusicStyle.npPanelPad
+                anchors.topMargin: panelRect.cleanPanelHeader ? MusicStyle.npCleanPanelPad
+                    : panelRect.isSheet ? 0 : MusicStyle.npPanelPad
                 anchors.bottomMargin: panelRect.cleanPanelHeader ? MusicStyle.npCleanPanelPad : MusicStyle.npPanelPad
                 anchors.rightMargin: panelRect.cleanPanelHeader ? MusicStyle.npCleanPanelPad : MusicStyle.npPanelPad
                 anchors.leftMargin: panelRect.cleanLyricsTab ? MusicStyle.npCleanPanelPadLeft : (panelRect.cleanPanelHeader ? MusicStyle.npCleanPanelPad : MusicStyle.npPanelPad)
                 spacing: panelRect.cleanLyricsTab ? MusicStyle.npCleanLyricGap : MusicStyle.gap
+
+                // Phone sheet: the grabber. Drag it down to close; a click closes too.
+                Item {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: MusicStyle.npSheetGrabber
+                    Layout.bottomMargin: -MusicStyle.gap / 2
+                    visible: panelRect.isSheet
+                    Accessible.role: Accessible.Button
+                    Accessible.name: Translation.tr("Close")
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: 32
+                        height: 4
+                        radius: 2
+                        color: root.coverStyle ? root.npPal.sub : MusicStyle.colOutline
+                        opacity: grabDrag.active || grabHover.hovered ? 1 : 0.6
+                    }
+                    HoverHandler {
+                        id: grabHover
+                        cursorShape: grabDrag.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                    }
+                    DragHandler {
+                        id: grabDrag
+                        target: null
+                        xAxis.enabled: false
+                        onTranslationChanged: {
+                            sheetDragBack.stop();
+                            root.sheetDrag = Math.max(0, translation.y);
+                        }
+                        onActiveChanged: if (!active) root.releaseSheetDrag()
+                    }
+                    TapHandler { onTapped: root.overlayOpen = false }
+                }
 
                 // Clean panel header: title + optional Synchronized badge + close button (no duplicate tab chips).
                 RowLayout {
@@ -932,7 +1251,11 @@ Rectangle {
             }
         }
     }
-    Component { id: queueTab; NowPlayingQueue { scheme: root.panelScheme } }
+    Component { id: queueTab; NowPlayingQueue {
+        scheme: root.panelScheme
+        // The stage already has them beside the seek bar; on a phone the sheet covers the stage.
+        showModes: root.cleanStyle || root.panelOverlay
+    } }
     Component { id: lyricsTab; NowPlayingLyrics { scheme: root.panelScheme; cleanStyle: root.cleanStyle; fadeColor: root.panelOverlay ? MusicStyle.colFloatingSurface : MusicStyle.colLayer1 } }
     Component { id: relatedTab; NowPlayingRelated { scheme: root.panelScheme } }
 }

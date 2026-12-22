@@ -154,6 +154,8 @@ def main() -> None:
             **os.environ,
             "QT_QPA_PLATFORM": "offscreen",
             "QT_QUICK_BACKEND": "software",
+            # Avoids SIGSEGV in QQuickShapeSoftwareRenderNode::render during rapid resize in Qt threaded software (confirmed by gdb).
+            "QSG_RENDER_LOOP": "basic",
             "QT_LOGGING_RULES": "qml.info=true;qml.warning=true;qml.debug=true",
             "XDG_STATE_HOME": str(root / "state"),
             "XDG_CONFIG_HOME": str(root / "config"),

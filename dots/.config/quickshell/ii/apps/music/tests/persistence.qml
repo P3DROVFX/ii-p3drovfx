@@ -413,6 +413,77 @@ ApplicationWindow {
             }
             break;
 
+        case "autoplay_expect_true":
+            if (win.stepIndex === 0) {
+                if (!waitForReadyAndRestore()) return;
+                if (MusicStore.autoplay === true)
+                    pass("autoplay_default_true_store");
+                else
+                    fail("autoplay_default_true_store", "MusicStore.autoplay=" + MusicStore.autoplay);
+                if (MusicPlayer.autoplay === true)
+                    pass("autoplay_default_true_player");
+                else
+                    fail("autoplay_default_true_player", "MusicPlayer.autoplay=" + MusicPlayer.autoplay);
+                MusicStore.shutdown();
+                finish();
+                return;
+            }
+            break;
+
+        case "autoplay_disable":
+            if (win.stepIndex === 0) {
+                if (!waitForReadyAndRestore()) return;
+                if (MusicStore.autoplay === true)
+                    pass("autoplay_default_true_store");
+                else
+                    fail("autoplay_default_true_store", "MusicStore.autoplay=" + MusicStore.autoplay);
+                if (MusicPlayer.autoplay === true)
+                    pass("autoplay_default_true_player");
+                else
+                    fail("autoplay_default_true_player", "MusicPlayer.autoplay=" + MusicPlayer.autoplay);
+                MusicPlayer.setAutoplay(false);
+                win.stepIndex = 1;
+                return;
+            }
+            if (win.stepIndex === 1) {
+                if (MusicStore.autoplay === false && MusicPlayer.autoplay === false)
+                    pass("autoplay_disabled_state");
+                else
+                    fail("autoplay_disabled_state", "store=" + MusicStore.autoplay + " player=" + MusicPlayer.autoplay);
+                MusicStore.shutdown();
+                pass("autoplay_disable_shutdown");
+                finish();
+                return;
+            }
+            break;
+
+        case "autoplay_reopen_false_and_enable":
+            if (win.stepIndex === 0) {
+                if (!waitForReadyAndRestore()) return;
+                if (MusicStore.autoplay === false)
+                    pass("autoplay_reopened_false_store");
+                else
+                    fail("autoplay_reopened_false_store", "MusicStore.autoplay=" + MusicStore.autoplay);
+                if (MusicPlayer.autoplay === false)
+                    pass("autoplay_reopened_false_player");
+                else
+                    fail("autoplay_reopened_false_player", "MusicPlayer.autoplay=" + MusicPlayer.autoplay);
+                MusicPlayer.setAutoplay(true);
+                win.stepIndex = 1;
+                return;
+            }
+            if (win.stepIndex === 1) {
+                if (MusicStore.autoplay === true && MusicPlayer.autoplay === true)
+                    pass("autoplay_enabled_state");
+                else
+                    fail("autoplay_enabled_state", "store=" + MusicStore.autoplay + " player=" + MusicPlayer.autoplay);
+                MusicStore.shutdown();
+                pass("autoplay_enable_shutdown");
+                finish();
+                return;
+            }
+            break;
+
         default:
             fail("unknown_phase", win.phase);
             finish();

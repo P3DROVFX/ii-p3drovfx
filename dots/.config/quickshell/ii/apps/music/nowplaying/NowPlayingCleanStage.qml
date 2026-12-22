@@ -57,7 +57,9 @@ Item {
 
         Item { Layout.fillWidth: true }
 
+        // The phone layout has these as tabs at the foot.
         Row {
+            visible: !root.np.sheetMode
             spacing: MusicStyle.gapSmall
             MusicChip {
                 readonly property bool active: root.np.shownTab === "lyrics"
@@ -191,20 +193,49 @@ Item {
             }
             MusicText {
                 id: captionText
+                readonly property bool linkEnabled: root.np.sameSource && (root.cur?.album || "").length > 0
+                readonly property bool linkActive: linkEnabled && (captionMouse.containsMouse || captionMouse.pressed || activeFocus)
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: Math.min(implicitWidth, parent.width)
                 visible: text.length > 0
                 text: root.caption
                 elide: Text.ElideRight
                 horizontalAlignment: Text.AlignHCenter
-                color: root.np.sameSource && captionMouse.containsMouse ? MusicStyle.colPrimary : MusicStyle.colSubtext
+                color: linkActive ? MusicStyle.colPrimary : MusicStyle.colSubtext
+                opacity: linkEnabled && captionMouse.pressed ? 0.72 : 1.0
                 font.pixelSize: MusicStyle.npCleanCaptionSize
                 font.weight: Font.ExtraBold
                 font.letterSpacing: MusicStyle.npCleanCaptionTracking
                 font.capitalization: Font.AllUppercase
-                font.underline: root.np.sameSource && captionMouse.containsMouse && (root.cur?.album || "").length > 0
                 lineHeightMode: Text.FixedHeight
                 lineHeight: 16
+                activeFocusOnTab: linkEnabled
+                Accessible.role: linkEnabled ? Accessible.Link : Accessible.StaticText
+                Accessible.name: text
+                Keys.onReturnPressed: if (linkEnabled) MusicNav.openAlbum(root.cur?.album || "", root.cur?.albumId || "")
+                Keys.onSpacePressed: if (linkEnabled) MusicNav.openAlbum(root.cur?.album || "", root.cur?.albumId || "")
+                Behavior on color {
+                    enabled: MusicStyle.animate
+                    ColorAnimation { duration: MusicStyle.motionFast.duration }
+                }
+                Behavior on opacity {
+                    enabled: MusicStyle.animate
+                    NumberAnimation { duration: MusicStyle.motionFast.duration }
+                }
+                MusicLinkUnderline {
+                    id: captionUnderline
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.bottom
+                    active: captionText.linkActive
+                    activeOpacity: 0.85
+                    lineWidth: Math.min(captionText.width, captionText.contentWidth > 0 ? captionText.contentWidth : captionText.width)
+                    thickness: 1.5
+                    color: captionText.color
+                }
+                MusicFocusRing {
+                    target: captionText
+                    radiusValue: MusicStyle.radiusTiny
+                }
                 MouseArea {
                     id: captionMouse
                     anchors.fill: parent
@@ -322,12 +353,16 @@ Item {
             readonly property bool liked: likeSt === "yes"
             isEnabled: !!root.cur?.videoId && MusicSources.canRemoteMutate(MusicSources.sourceKindOf(root.cur.videoId))
             busy: likeSt === "pending"
-            kind: "layer"
+            // A toggle: liked fills with primary and squares off.
+            kind: liked ? "filled" : "layer"
+            buttonRadius: liked ? Math.round(size * MusicStyle.npLikedRadius) : size / 2
             size: MusicStyle.npCleanSideBtn
             iconPx: MusicStyle.iconMedium
             symbol: "favorite"
             fillIcon: liked
-            customIconColor: liked ? MusicStyle.colPrimary : MusicStyle.colOnSurface
+            customIconColor: liked ? "transparent" : MusicStyle.colOnSurface
+            Accessible.checkable: true
+            Accessible.checked: liked
             label: liked ? Translation.tr("Remove like") : Translation.tr("Like")
             onClicked: MusicStore.toggleLike(root.cur)
         }
@@ -348,14 +383,25 @@ Item {
                 bottomRightRadius: MusicStyle.npCleanSkipInnerRadius
                 opacity: MusicPlayer.canPrevious ? 1 : MusicStyle.disabledOpacity
                 color: prevMouse.pressed ? MusicStyle.colSecondaryContainerActive
-                    : prevMouse.containsMouse ? MusicStyle.colSecondaryContainerHover
+                    : prevMouse.containsMouse || activeFocus ? MusicStyle.colSecondaryContainerHover
                     : MusicStyle.colSecondaryContainer
                 Behavior on color {
                     enabled: MusicStyle.animate
                     ColorAnimation { duration: MusicStyle.motionFast.duration }
                 }
+                Behavior on opacity {
+                    enabled: MusicStyle.animate
+                    NumberAnimation { duration: MusicStyle.motionFast.duration }
+                }
+                activeFocusOnTab: MusicPlayer.canPrevious
+                Keys.onReturnPressed: if (MusicPlayer.canPrevious) MusicPlayer.previous()
+                Keys.onSpacePressed: if (MusicPlayer.canPrevious) MusicPlayer.previous()
                 Accessible.role: Accessible.Button
                 Accessible.name: Translation.tr("Previous")
+                MusicFocusRing {
+                    target: prevBtn
+                    radiusValue: prevBtn.topLeftRadius
+                }
                 MusicIcon {
                     anchors.centerIn: parent
                     symbol: "skip_previous"
@@ -400,14 +446,25 @@ Item {
                 bottomRightRadius: height / 2
                 opacity: MusicPlayer.canNext ? 1 : MusicStyle.disabledOpacity
                 color: nextMouse.pressed ? MusicStyle.colSecondaryContainerActive
-                    : nextMouse.containsMouse ? MusicStyle.colSecondaryContainerHover
+                    : nextMouse.containsMouse || activeFocus ? MusicStyle.colSecondaryContainerHover
                     : MusicStyle.colSecondaryContainer
                 Behavior on color {
                     enabled: MusicStyle.animate
                     ColorAnimation { duration: MusicStyle.motionFast.duration }
                 }
+                Behavior on opacity {
+                    enabled: MusicStyle.animate
+                    NumberAnimation { duration: MusicStyle.motionFast.duration }
+                }
+                activeFocusOnTab: MusicPlayer.canNext
+                Keys.onReturnPressed: if (MusicPlayer.canNext) MusicPlayer.next()
+                Keys.onSpacePressed: if (MusicPlayer.canNext) MusicPlayer.next()
                 Accessible.role: Accessible.Button
                 Accessible.name: Translation.tr("Next")
+                MusicFocusRing {
+                    target: nextBtn
+                    radiusValue: nextBtn.topRightRadius
+                }
                 MusicIcon {
                     anchors.centerIn: parent
                     symbol: "skip_next"

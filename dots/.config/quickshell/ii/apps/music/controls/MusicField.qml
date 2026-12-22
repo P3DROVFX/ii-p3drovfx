@@ -68,8 +68,27 @@ ColumnLayout {
         color: root.fill
 
         HoverHandler {
+            id: fieldHover
             enabled: !root.readOnly
             cursorShape: Qt.IBeamCursor
+        }
+
+        Rectangle {
+            id: hoverLayer
+            objectName: "musicFieldHoverLayer"
+            anchors.fill: parent
+            radius: box.radius
+            color: MusicStyle.colOnSurface
+            opacity: (!root.readOnly && fieldHover.hovered) ? 0.06 : 0
+
+            Behavior on opacity {
+                enabled: MusicStyle.animate
+                NumberAnimation {
+                    duration: MusicStyle.motionFast.duration
+                    easing.type: MusicStyle.motionFast.type
+                    easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                }
+            }
         }
 
         // Anel de foco ou erro (§7.1: foco anel 2 px p afastamento 2; erro anel er)

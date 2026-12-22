@@ -81,6 +81,7 @@ Item {
                 }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.expandRequested() }
+                MusicTapTarget { label: Translation.tr("Open Now playing"); radiusValue: width / 2; onActivated: root.expandRequested() }
             }
             MusicDockTrackText {
                 visible: root.hasTrack

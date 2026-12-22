@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.Material
 import qs.modules.common.widgets
 import qs.services
 import qs.music
@@ -71,6 +72,7 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
+        Material.accent: root.indicatorColor
     }
 
     // Modo ondulado (§7.4)
@@ -113,7 +115,7 @@ Item {
             anchors.bottom: parent.bottom
             width: parent.width * root.ratio
             radius: parent.radius
-            color: MusicStyle.colPrimary
+            color: root.indicatorColor
         }
     }
 
@@ -148,7 +150,7 @@ Item {
         radiusValue: MusicStyle.pill(root.height)
     }
 
-    StyledToolTip {
+    MusicToolTip {
         requireOverlay: false
         text: MusicStyle.formatTime(root.displayMs)
         alternativeVisibleCondition: root.scrubbing

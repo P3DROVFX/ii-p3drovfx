@@ -2,6 +2,7 @@ import QtQuick
 import qs.modules.common.widgets
 import qs.music
 
+// Filter chip: a quiet tonal fill, stronger when chosen. Dashes stay for "empty" and "add".
 RippleButton {
     id: root
     // Optional colour scheme (MusicStyle names); the cover Now Playing passes its palette.
@@ -37,25 +38,19 @@ RippleButton {
     enabled: root.isEnabled
     opacity: root.isEnabled ? 1 : MusicStyle.disabledOpacity
 
-    colBackground: root.selected ? MusicStyle.sc(root.scheme, "colSecondaryContainer") : MusicStyle.sc(root.scheme, "colLayer2HoverTransparent")
-    colBackgroundHover: root.selected ? MusicStyle.sc(root.scheme, "colSecondaryContainerHover") : MusicStyle.sc(root.scheme, "colLayer2Hover")
+    colBackground: root.selected ? MusicStyle.sc(root.scheme, "colSecondaryContainer") : MusicStyle.sc(root.scheme, "colSurfaceHigh")
+    colBackgroundHover: root.selected ? MusicStyle.sc(root.scheme, "colSecondaryContainerHover") : MusicStyle.sc(root.scheme, "colSurfaceHighest")
     colBackgroundActive: root.selected ? MusicStyle.sc(root.scheme, "colSecondaryContainerActive") : MusicStyle.sc(root.scheme, "colLayer2Active")
+    colBackgroundToggled: MusicStyle.sc(root.scheme, "colPrimary")
+    colBackgroundToggledHover: MusicStyle.sc(root.scheme, "colPrimaryHover")
+    colBackgroundToggledActive: MusicStyle.sc(root.scheme, "colPrimaryActive")
     colRipple: root.selected ? MusicStyle.sc(root.scheme, "colSecondaryContainerActive") : MusicStyle.sc(root.scheme, "colLayer2Active")
+    colRippleToggled: MusicStyle.sc(root.scheme, "colPrimaryActive")
 
     Accessible.role: root.exclusiveRole ? Accessible.RadioButton : Accessible.CheckBox
     Accessible.name: root.label
     Accessible.checkable: true
     Accessible.checked: root.selected
-
-    DashedBorder {
-        visible: !root.selected
-        anchors.fill: parent
-        color: MusicStyle.sc(root.scheme, "colOutline")
-        borderWidth: MusicStyle.dashedBorderWidth
-        dashLength: MusicStyle.dashedDashLength
-        gapLength: MusicStyle.dashedGapLength
-        radius: root.buttonEffectiveRadius
-    }
 
     contentItem: Item {
         Row {

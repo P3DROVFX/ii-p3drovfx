@@ -27,10 +27,17 @@ private class AudioSession(private val silent: Boolean) : AutoCloseable {
             // (by default mpv names the stream after the signed stream URL).
             // Keep feeding silence on pause so PipeWire doesn't suspend EasyEffects' sink
             // immediately and chop off reverb/delay tails.
-            "--audio-client-name=ii-music","--force-media-title=ii Music","--audio-stream-silence=yes")
+            "--audio-client-name=ii-music","--force-media-title=ii Music","--audio-stream-silence=yes",
+            // The next track is appended before this one ends (see Player.arm).
+            "--gapless-audio=weak",
+            // Level volume: ReplayGain tags aim at -18 LUFS and the services at -14, so tags get
+            // +4 dB (mpv still lowers what would clip). Untagged tracks bring their own fallback.
+            "--replaygain-preamp=4")
         if (silent) args.addAll(listOf("--ao=null","--vo=null"))
-        val proc = ProcessBuilder(args).redirectOutput(ProcessBuilder.Redirect.DISCARD)
-            .redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        val proc = try {
+            ProcessBuilder(args).redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                .redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        } catch (_: java.io.IOException) { throw MusicError("mpv_missing") }
         process = proc
         withTimeout(5000) {
             while (!Files.exists(socket)) {
@@ -44,6 +51,18 @@ private class AudioSession(private val silent: Boolean) : AutoCloseable {
 
     @Synchronized fun command(vararg params: JsonPrimitive) {
         val line = buildJsonObject { put("command", JsonArray(params.toList())); if(params.first().content=="video-add") put("request_id",42) }.toString()
+        val bytes = ByteBuffer.wrap((line+"\n").toByteArray())
+        while (bytes.hasRemaining()) channel.write(bytes)
+    }
+
+    /** Queues a file after the current one. Its headers stay its own: options per file, over IPC. */
+    @Synchronized fun append(url: String, options: Map<String,String>) {
+        val line = buildJsonObject {
+            putJsonObject("command") {
+                put("name","loadfile"); put("url",url); put("flags","append")
+                putJsonObject("options") { options.forEach { (k,v) -> put(k,v) } }
+            }
+        }.toString()
         val bytes = ByteBuffer.wrap((line+"\n").toByteArray())
         while (bytes.hasRemaining()) channel.write(bytes)
     }
@@ -67,6 +86,25 @@ private class AudioSession(private val silent: Boolean) : AutoCloseable {
     }
 }
 
+/** Everything needed to start a track, resolved ahead of the moment it plays. */
+private class Prepared(
+    val id: String, val url: String, val userAgent: String, val referrer: String, val headerFields: String,
+    val gainDb: Double, val info: TrackInfo, val source: Boolean = false, val liked: Boolean? = null,
+    val format: String? = null, val report: Boolean = false,
+) {
+    val access get() = Triple(userAgent,referrer,headerFields)
+    val gain get() = "%.2f".format(java.util.Locale.ROOT,gainDb)
+}
+
+/** The track mpv already holds after the current one. */
+private class Armed(val target: Int?, val recommendation: JsonObject?, val track: Prepared)
+
+internal const val ARM_SECONDS = 40.0
+
+/** YouTube says how far above its reference a track is. Only turn down: turning up could clip. */
+internal fun serviceGain(loudnessDb: Double?): Double =
+    loudnessDb?.takeIf { it.isFinite() }?.let { -it.coerceIn(0.0,20.0) } ?: 0.0
+
 internal class Player(private val silent: Boolean, private val worker: String = "", private val integrations: Integrations?=null, private val sources: Sources?=null, private val music: () -> Music) : AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob()+Dispatchers.IO)
     private val queue = TrackQueue()
@@ -87,8 +125,143 @@ internal class Player(private val silent: Boolean, private val worker: String = 
     private fun prepareNext() {
         if (queue.repeatMode == "all" && windowHead && queue.size > 0 && queue.index == queue.size - 1) return
         val next = queue.nextId ?: return
-        if (System.getenv("II_MUSIC_PRELOAD")!="0" && isYtId(next) && synchronized(this) { loaded && current!=null && uploadId==null && !isSourceTrack })
-            streams.prepare(next)
+        if (System.getenv("II_MUSIC_PRELOAD")=="0" || !synchronized(this) { loaded && current!=null && uploadId==null }) return
+        if (isYtId(next)) streams.prepare(next)
+        // Local tracks without tags get measured in the background, in time for their turn.
+        else if (normalize && next.startsWith("local:")) scope.launch { runCatching { sources?.resolvePlay(next,true) } }
+    }
+
+    // ── Gapless hand-over ───────────────────────────────────────────────────
+    // Near the end of a track the next one is resolved and appended to mpv, which then goes on
+    // by itself; the queue only follows. Any change of plan takes the appended track back.
+    private var armed: Armed? = null
+    private var armJob: Job? = null
+    private var armTried = false
+    private var adopted = false          // started by mpv itself, not loaded yet
+    private var settling = false         // the queue has not followed yet
+    private var stopAfter = false
+    private var normalize = false
+    private var speed = 1.0
+    private var globalAccess = Triple("","","")
+
+    /** What advance(true) would play, without playing it. */
+    private fun plan(): Pair<Int?,JsonObject?>? {
+        if (stopAfter || uploadId!=null || queue.current==null) return null
+        if (queue.repeatMode=="all" && windowHead && queue.index==queue.size-1) return null
+        queue.nextTarget(true)?.let { return it to null }
+        if (!queue.autoplay || !isYtId(queue.current!!) || queue.size>=2000) return null
+        return recommendations.firstOrNull(::isValidRecommendation)?.let { null to it }
+    }
+    private fun idOf(plan: Pair<Int?,JsonObject?>): String =
+        plan.first?.let(queue::idAt) ?: plan.second!!["videoId"].str()!!
+
+    private suspend fun arm() {
+        var revision = 0L
+        val id = commands.withLock { revision=generation; plan()?.let(::idOf) } ?: return
+        val track = prepare(id)
+        commands.withLock {
+            synchronized(this) {
+                val now = plan() ?: return
+                val session = active ?: return
+                if (generation!=revision || !loaded || idOf(now)!=id || clip!=null) return
+                // mpv opens the next file early with the options of the current one. Only allow
+                // that when both use the same headers: a server token must not reach another host.
+                session.set("prefetch-playlist",JsonPrimitive(track.access==globalAccess))
+                session.command(JsonPrimitive("playlist-clear"))
+                session.append(track.url,mapOf("user-agent" to track.userAgent,"referrer" to track.referrer,
+                    "http-header-fields" to track.headerFields,"vid" to "no","replaygain-fallback" to track.gain))
+                armed = Armed(now.first,now.second,track)
+            }
+        }
+    }
+
+    @Synchronized private fun maybeArm() {
+        if (armed!=null || armTried || !loaded || settling || clip!=null || clipJob?.isActive==true) return
+        val left = (duration.str()?.toDoubleOrNull() ?: return)-(position.str()?.toDoubleOrNull() ?: return)
+        if (left>ARM_SECONDS || System.getenv("II_MUSIC_PRELOAD")=="0") return
+        armTried = true
+        armJob = scope.launch { runCatching { arm() } }
+    }
+
+    /** Runs under the command lock after every request. */
+    @Synchronized private fun checkArmed() {
+        val next = armed
+        if (next==null) { if (armJob?.isActive!=true) armTried=false; return }
+        val now = plan()
+        if (clip==null && now!=null && now.first==next.target && idOf(now)==next.track.id) return
+        active?.command(JsonPrimitive("playlist-clear"))
+        armed = null
+        armTried = false
+    }
+
+    /** mpv went on to the armed track: the queue follows, or corrects it if the plan changed. */
+    private suspend fun settle(next: Armed) {
+        val now = plan()
+        if (now==null || now.first!=next.target || idOf(now)!=next.track.id) return advance(true)
+        if (next.target!=null) {
+            queue.select(next.target)
+            emitAdvanced(queue.index)
+        } else {
+            val track = nextRecommendation()!!
+            queue.insert(next.track.id,false)
+            queue.select(queue.size-1)
+            emitAdvanced(queue.index,track)
+        }
+        synchronized(this) {
+            settling = false
+            if (loaded) announceLoaded()
+        }
+    }
+
+    private suspend fun prepare(id: String): Prepared {
+        if (isSourceId(id)) {
+            val stream = (sources ?: throw MusicError("sources_unavailable")).resolvePlay(id,normalize)
+            check(stream.isLocal || stream.url.startsWith("http://") || stream.url.startsWith("https://"))
+            return Prepared(id,stream.url,"ii-Music/1.0","",
+                stream.headers.entries.joinToString(",") { "${it.key}: ${it.value}" },stream.gainDb,
+                TrackInfo(id,stream.title,stream.artist,stream.album,stream.cover,stream.durationSeconds,
+                    kind = if (stream.isLocal) "local" else "jellyfin"),
+                source=true,liked=stream.liked,format=stream.format.ifBlank { null },report=stream.report && !stream.isLocal)
+        }
+        val upload = uploadId==id
+        val stream = if (upload) {
+            streams.cancel()
+            val web = music().webSession() ?: throw MusicError("web_login_required")
+            web.use { Resolver(it.api).resolve(id,uploaded=true) }
+        } else streams.get(id)
+        check(stream.audioUrl.startsWith("https://"))
+        fun header(name: String) = stream.headers.entries.firstOrNull { it.key.equals(name,true) }?.value.orEmpty()
+        val meta = stream.mediaMetadata
+        return Prepared(id,stream.audioUrl,header("User-Agent"),header("Referer"),"",serviceGain(stream.loudnessDb),
+            TrackInfo(id,meta?.title.orEmpty(),meta?.author.orEmpty().removeSuffix(" - Topic"),
+                cover=meta?.thumbnails?.lastOrNull()?.url.orEmpty(),seconds=meta?.durationSeconds?.toDouble(),
+                kind=if (upload) "upload" else "song"))
+    }
+
+    /** Makes `track` the current one. The caller holds the monitor. */
+    private fun adopt(session: AudioSession, track: Prepared, selected: Boolean) {
+        active = session
+        current = track.id
+        isSourceTrack = track.source
+        title = track.info.title
+        if (track.source) liked = track.liked
+        sourceFormat = track.format
+        reportSource = track.report
+        lastReportPos = if (track.source) 0.0 else -1.0
+        integrations?.begin(track.info,selected)
+        if (reportSource) sourceReporter(track.id,"start",0.0,paused)
+    }
+
+    private fun announceLoaded() {
+        scope.launch { commands.withLock { prepareNext() } }
+        localPlay.onLoaded(
+            id = current,
+            isSourceTrack = isSourceTrack,
+            paused = paused,
+            privateMode = integrations?.privateMode == true,
+            report = sourceReporter,
+        )
+        emit(buildJsonObject { put("event", "loaded") })
     }
     private val commands = Mutex()
     private var generation = 0L
@@ -178,6 +351,8 @@ internal class Player(private val silent: Boolean, private val worker: String = 
         if (current == id) lyrics = result
     }
 
+    fun queued(id: String) = queue.contains(id)
+
     private fun isValidRecommendation(candidate: JsonObject): Boolean {
         val vid = candidate["videoId"].str() ?: return false
         return isYtId(vid) && candidate["available"] != JsonPrimitive(false) && !queue.contains(vid)
@@ -201,6 +376,16 @@ internal class Player(private val silent: Boolean, private val worker: String = 
     }
 
     internal suspend fun advance(automatic: Boolean) {
+        if (automatic && stopAfter) {
+            // "Stop at the end of this track": the next one waits, selected and silent.
+            stopAfter = false
+            val rewind = queue.repeatMode=="all" && windowHead && queue.index==queue.size-1
+            val next = if (rewind) null else queue.nextTarget(true)
+            stop()
+            next?.let(queue::select)
+            emit(buildJsonObject { put("event","stoppedAfter"); put("index",queue.index); put("waiting",next!=null) })
+            return
+        }
         if (automatic && queue.repeatMode == "all" && windowHead && queue.size > 0 && queue.index == queue.size - 1) {
             val finishedIndex = queue.index
             val finishedId = queue.current
@@ -326,6 +511,12 @@ internal class Player(private val silent: Boolean, private val worker: String = 
         pendingSeek = null
         loaded = false
         started = false
+        armed = null
+        armJob?.cancel()
+        armJob = null
+        armTried = false
+        adopted = false
+        settling = false
         position = JsonNull
         duration = JsonNull
         title = null
@@ -407,15 +598,8 @@ internal class Player(private val silent: Boolean, private val worker: String = 
                         session.command(JsonPrimitive("seek"), JsonPrimitive(seekTo), JsonPrimitive("absolute"))
                     }
                 }
-                scope.launch { commands.withLock { prepareNext() } }
-                localPlay.onLoaded(
-                    id = current,
-                    isSourceTrack = isSourceTrack,
-                    paused = paused,
-                    privateMode = integrations?.privateMode == true,
-                    report = sourceReporter,
-                )
-                emit(buildJsonObject { put("event", "loaded") })
+                adopted = false
+                if (!settling) announceLoaded()
             }
             "property-change" -> when (msg["name"].str()) {
                 "width" -> if (clip!=null && !video && (msg["data"].str()?.toIntOrNull() ?: 0)>0) {
@@ -426,16 +610,31 @@ internal class Player(private val silent: Boolean, private val worker: String = 
                     position = msg["data"] ?: JsonNull
                     if (loaded) integrations?.observe(position.str()?.toDoubleOrNull(),duration.str()?.toDoubleOrNull(),paused)
                     observeHistory()
+                    maybeArm()
                 }
                 "duration" -> duration = msg["data"] ?: JsonNull
             }
             "end-file" -> if (msg["reason"].str() != "redirect") {
                 if (msg["reason"].str()=="stop") return
                 val fileError = msg["file_error"].str().orEmpty()
+                val next = armed
+                val failed = current.takeIf { adopted && !loaded }
                 if (msg["reason"].str()=="error") streams.invalidate(current)
                 clear()
+                if (next!=null && msg["reason"].str()=="eof") {
+                    val turn = ++generation
+                    adopt(session,next.track,false)
+                    adopted = true
+                    settling = true
+                    scope.launch { commands.withLock { if (generation==turn) settle(next) } }
+                    return
+                }
                 val revision = generation
-                if (msg["reason"].str() == "eof") scope.launch {
+                // A track opened ahead of time may have gone stale: resolve it again, once.
+                if (msg["reason"].str()=="error" && failed!=null) scope.launch {
+                    commands.withLock { if (generation==revision && failed==queue.current) play(failed,false) }
+                }
+                else if (msg["reason"].str() == "eof") scope.launch {
                     commands.withLock { if (generation==revision) advance(true) }
                 }
                 else scope.launch {
@@ -454,48 +653,43 @@ internal class Player(private val silent: Boolean, private val worker: String = 
         require(isPlayableId(id))
         stop(reuse=true)
         synchronized(this) { pendingSeek = startPosition }
-        if (isSourceId(id)) {
-            playSource(id, selected)
-            return
+        val source = isSourceId(id)
+        if (source && sources==null) throw MusicError("sources_unavailable")
+        synchronized(this) {
+            current = id
+            isSourceTrack = source
+            if (source) uploadId = null
         }
-        synchronized(this) { current = id }
-        val upload = uploadId==id
         val revision = generation
         job = scope.launch {
             try {
-                val (session,stream) = coroutineScope {
+                val (session,track) = coroutineScope {
                     val opening = async { openSession() }
-                    val resolved = if (upload) {
-                        streams.cancel()
-                        val web = music().webSession() ?: throw MusicError("web_login_required")
-                        web.use { Resolver(it.api).resolve(id,uploaded=true) }
-                    } else streams.get(id)
+                    val resolved = prepare(id)
                     opening.await() to resolved
                 }
                 ensureActive()
-                check(stream.audioUrl.startsWith("https://"))
                 synchronized(this@Player) {
                     ensureActive()
-                    active = session
-                    val meta=stream.mediaMetadata
-                    title = meta?.title
-                    integrations?.begin(TrackInfo(id,title.orEmpty(),meta?.author.orEmpty().removeSuffix(" - Topic"),
-                        cover=meta?.thumbnails?.lastOrNull()?.url.orEmpty(),seconds=meta?.durationSeconds?.toDouble(),
-                        kind=if (upload) "upload" else "song"),selected)
+                    adopt(session,track,selected)
                     session.set("volume",JsonPrimitive(volume))
+                    session.set("speed",JsonPrimitive(speed))
+                    session.set("replaygain",JsonPrimitive(if (normalize) "track" else "no"))
+                    session.set("replaygain-fallback",JsonPrimitive(track.gainDb))
                     session.set("pause",JsonPrimitive(paused))
                     session.set("vid",JsonPrimitive("no"))
-                    fun header(name: String) = stream.headers.entries.firstOrNull { it.key.equals(name,true) }?.value.orEmpty()
-                    session.set("http-header-fields",JsonPrimitive(""))
-                    session.set("user-agent",JsonPrimitive(header("User-Agent")))
-                    session.set("referrer",JsonPrimitive(header("Referer")))
-                    session.command(JsonPrimitive("loadfile"), JsonPrimitive(stream.audioUrl))
+                    // Headers (a server's token included) go strictly over the IPC socket, never argv.
+                    globalAccess = track.access
+                    session.set("http-header-fields",JsonPrimitive(track.headerFields))
+                    session.set("user-agent",JsonPrimitive(track.userAgent))
+                    session.set("referrer",JsonPrimitive(track.referrer))
+                    session.command(JsonPrimitive("loadfile"),JsonPrimitive(track.url))
                 }
             } catch (e: Exception) {
                 if (isActive) scope.launch {
                     commands.withLock {
                         if (generation==revision) {
-                            streams.invalidate(id)
+                            if (!source) streams.invalidate(id)
                             stop()
                             playError(failureCode(e))
                         }
@@ -505,70 +699,9 @@ internal class Player(private val silent: Boolean, private val worker: String = 
         }
     }
 
-    private suspend fun playSource(id: String, selected: Boolean=true) {
-        val src = sources ?: throw MusicError("sources_unavailable")
-        synchronized(this) {
-            current = id
-            isSourceTrack = true
-            uploadId = null
-        }
-        val revision = generation
-        job = scope.launch {
-            try {
-                val (session, stream) = coroutineScope {
-                    val opening = async { openSession() }
-                    val resolved = src.resolvePlay(id)
-                    opening.await() to resolved
-                }
-                ensureActive()
-                check(stream.isLocal || stream.url.startsWith("http://") || stream.url.startsWith("https://"))
-                synchronized(this@Player) {
-                    ensureActive()
-                    active = session
-                    title = stream.title
-                    liked = stream.liked
-                    sourceFormat = stream.format.ifBlank { null }
-                    reportSource = stream.report && !stream.isLocal
-                    lastReportPos = 0.0
-                    integrations?.begin(
-                        TrackInfo(
-                            id,
-                            stream.title,
-                            stream.artist,
-                            stream.album,
-                            stream.cover,
-                            stream.durationSeconds,
-                            kind = if (stream.isLocal) "local" else "jellyfin"
-                        ),
-                        selected
-                    )
-                    session.set("volume", JsonPrimitive(volume))
-                    session.set("pause", JsonPrimitive(paused))
-                    session.set("vid", JsonPrimitive("no"))
-                    session.set("user-agent", JsonPrimitive("ii-Music/1.0"))
-                    session.set("referrer", JsonPrimitive(""))
-                    // Pass Jellyfin auth token strictly over mpv IPC socket, never argv.
-                    val hdr = stream.headers.entries.joinToString(",") { "${it.key}: ${it.value}" }
-                    session.set("http-header-fields", JsonPrimitive(hdr))
-                    session.command(JsonPrimitive("loadfile"), JsonPrimitive(stream.url))
-                    if (reportSource) {
-                        sourceReporter(id, "start", 0.0, paused)
-                    }
-                }
-            } catch (e: Exception) {
-                if (isActive) scope.launch {
-                    commands.withLock {
-                        if (generation == revision) {
-                            stop()
-                            playError(failureCode(e))
-                        }
-                    }
-                }
-            }
-        }
+    suspend fun handle(req: JsonObject): JsonObject = commands.withLock {
+        try { execute(req) } finally { checkArmed() }
     }
-
-    suspend fun handle(req: JsonObject): JsonObject = commands.withLock { execute(req) }
 
     private suspend fun execute(req: JsonObject): JsonObject {
         fun index(key:String) = req[key]?.jsonPrimitive?.intOrNull ?: throw IllegalArgumentException()
@@ -627,6 +760,28 @@ internal class Player(private val silent: Boolean, private val worker: String = 
                 recommendations.addAll(items)
                 return queue.state()
             }
+            "queueJump" -> {
+                val arr = req["ids"] as? JsonArray ?: throw IllegalArgumentException()
+                val expectedSize = (req["expectedSize"] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull
+                    ?: throw IllegalArgumentException()
+                val expectedIndex = (req["expectedIndex"] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull
+                    ?: throw IllegalArgumentException()
+                val currentId = (req["currentId"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                    ?: throw IllegalArgumentException()
+                require(arr.isNotEmpty())
+                require(queue.size == expectedSize && queue.index == expectedIndex && queue.current == currentId)
+                val prefix = ArrayList<String>(arr.size)
+                val seen = HashSet<String>(arr.size)
+                for (element in arr) {
+                    val id = (element as? JsonPrimitive)?.takeIf { it.isString }?.content
+                        ?: throw IllegalArgumentException()
+                    require(isPlayableId(id) && seen.add(id) && !queue.contains(id))
+                    prefix.add(id)
+                }
+                require(queue.size + prefix.size <= 2000)
+                prefix.forEach { queue.insert(it, false) }
+                play(queue.select(queue.size - 1), selected = true)
+            }
             "queueWindow" -> {
                 val arr = req["ids"] as? JsonArray ?: throw IllegalArgumentException()
                 val ids = arr.map { it.str() ?: throw IllegalArgumentException() }
@@ -660,6 +815,23 @@ internal class Player(private val silent: Boolean, private val worker: String = 
             "previous" -> {
                 val target = queue.previousTarget() ?: throw IllegalArgumentException()
                 play(queue.select(target))
+            }
+            "stopAfter","normalize" -> {
+                val enabled = optionalFlag("enabled",false)
+                synchronized(this) {
+                    if (operation=="stopAfter") stopAfter=enabled
+                    else {
+                        normalize=enabled
+                        active?.set("replaygain",JsonPrimitive(if (enabled) "track" else "no"))
+                    }
+                }
+                return buildJsonObject { put("enabled",enabled) }
+            }
+            "speed" -> {
+                val value = req["value"]?.jsonPrimitive?.doubleOrNull ?: throw IllegalArgumentException()
+                require(value in 0.5..3.0)
+                synchronized(this) { speed=value; active?.set("speed",JsonPrimitive(value)) }
+                return buildJsonObject { put("speed",value) }
             }
             "autoplay","video" -> {
                 val enabled = req["enabled"]
@@ -697,6 +869,7 @@ internal class Player(private val silent: Boolean, private val worker: String = 
                         put("index",queue.index)
                         put("video",video)
                         put("repeatMode",queue.repeatMode)
+                        put("armed",armed!=null)
                         val seconds = position.str()?.toDoubleOrNull()
                         put("lineIndex",if(seconds==null) -1 else lyrics?.lineAt((seconds*1000).toLong()) ?: -1)
                         if (current != null) {
@@ -741,7 +914,7 @@ internal class Player(private val silent: Boolean, private val worker: String = 
     }
 
     companion object {
-        val controls = setOf("trackMetadata","historySync","playUpload","queue","queueSet","queueInsert","queueMove","queueReorder","queueRestore","queueRecommendations","queueWindow","queueRemove","queueSelect","repeatMode","next","previous","autoplay","video","play","stop","pause","resume","volume","seek","status")
+        val controls = setOf("trackMetadata","historySync","playUpload","queue","queueSet","queueInsert","queueMove","queueReorder","queueRestore","queueRecommendations","queueJump","queueWindow","queueRemove","queueSelect","repeatMode","next","previous","autoplay","video","play","stop","pause","resume","volume","seek","status","stopAfter","normalize","speed")
     }
 }
 

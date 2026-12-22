@@ -54,20 +54,45 @@ GridLayout {
                 size: MusicStyle.dockFeatureCover
                 shape: "Sunny"
                 url: root.feature?.thumbnail || ""
+                scale: featureTitleHover.hovered ? 1.02 : 1
+                Behavior on scale {
+                    enabled: MusicStyle.animate
+                    NumberAnimation {
+                        duration: MusicStyle.motionFast.duration
+                        easing.type: MusicStyle.motionFast.type
+                        easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                    }
+                }
             }
             Item { Layout.fillHeight: true }
             MusicText {
+                id: featureTitleText
                 Layout.fillWidth: true
                 text: root.feature?.title || ""
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
-                color: MusicStyle.colOnSurface
+                color: featureTitleHover.hovered ? MusicStyle.colPrimary : MusicStyle.colOnSurface
+                Behavior on color {
+                    enabled: MusicStyle.animate
+                    ColorAnimation { duration: MusicStyle.motionFast.duration }
+                }
                 font.pixelSize: MusicStyle.textCardTitleLargeSize
                 font.weight: MusicStyle.textCardTitleLargeWeight
                 lineHeightMode: Text.FixedHeight
                 lineHeight: MusicStyle.textCardTitleLargeLineHeight
-                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                HoverHandler { id: featureTitleHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.featureActivated() }
+                MusicTapTarget { label: root.feature?.title || ""; onActivated: root.featureActivated() }
+
+                MusicLinkUnderline {
+                    anchors.left: parent.left
+                    anchors.bottom: parent.bottom
+                    active: featureTitleHover.hovered
+                    activeOpacity: 0.85
+                    lineWidth: Math.min(featureTitleText.paintedWidth, featureTitleText.width)
+                    thickness: 2
+                    color: featureTitleText.color
+                }
             }
             MusicArtistLinks {
                 visible: root.linkArtists && (hasLinks || fallbackText.length > 0)

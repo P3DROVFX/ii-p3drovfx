@@ -90,7 +90,7 @@ Rectangle {
                 radiusValue: compactSourceBtn.buttonEffectiveRadius
             }
 
-            StyledToolTip {
+            MusicToolTip {
                 requireOverlay: false
                 text: Translation.tr("Switch source (%1)").arg(MusicSources.name)
             }
@@ -167,7 +167,7 @@ Rectangle {
                     radiusValue: navBtn.topR
                 }
 
-                StyledToolTip {
+                MusicToolTip {
                     requireOverlay: false
                     text: navBtn.modelData.label
                 }
@@ -243,7 +243,7 @@ Rectangle {
                     radiusValue: plBtn.buttonEffectiveRadius
                 }
 
-                StyledToolTip {
+                MusicToolTip {
                     requireOverlay: false
                     text: plBtn.modelData.title ?? ""
                 }
@@ -298,7 +298,7 @@ Rectangle {
                 radiusValue: prefsBtn.buttonEffectiveRadius
             }
 
-            StyledToolTip {
+            MusicToolTip {
                 requireOverlay: false
                 text: Translation.tr("Preferences")
             }

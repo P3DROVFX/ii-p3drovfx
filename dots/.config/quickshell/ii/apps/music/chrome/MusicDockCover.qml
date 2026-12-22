@@ -67,6 +67,7 @@ Item {
                     lineHeight: MusicStyle.dockDisplayTitleLine
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.expandRequested() }
+                    MusicTapTarget { label: Translation.tr("Open Now playing"); onActivated: root.expandRequested() }
                 }
                 Rectangle {
                     visible: root.chipText.length > 0

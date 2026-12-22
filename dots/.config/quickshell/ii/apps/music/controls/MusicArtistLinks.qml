@@ -20,8 +20,10 @@ Item {
     property string partSeparator: " · "
     property color color: MusicStyle.colSubtext
     property color hoverColor: MusicStyle.colPrimary
+    property color pressedColor: root.hoverColor
     property real baseOpacity: 1.0
     property real hoverOpacity: 1.0
+    property real pressedOpacity: Math.min(root.hoverOpacity, 0.78)
     property int pixelSize: MusicStyle.textSmallSize
     property int weight: MusicStyle.textSmallWeight
     property int lineHeightMode: Text.FixedHeight
@@ -196,16 +198,41 @@ Item {
 
                     contentItem: MusicText {
                         id: linkLabel
+                        readonly property bool linkActive: linkBtn.hovered || linkBtn.visualFocus || linkBtn.down
                         text: tokenItem.modelData.text
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
-                        color: linkBtn.hovered || linkBtn.visualFocus ? root.hoverColor : root.color
-                        opacity: linkBtn.hovered || linkBtn.visualFocus ? root.hoverOpacity : root.baseOpacity
+                        color: linkBtn.down ? root.pressedColor : (linkActive ? root.hoverColor : root.color)
+                        opacity: linkBtn.down ? root.pressedOpacity : (linkActive ? root.hoverOpacity : root.baseOpacity)
                         font.pixelSize: root.pixelSize
                         font.weight: root.weight
-                        font.underline: linkBtn.hovered || linkBtn.visualFocus
                         lineHeightMode: root.lineHeightMode
                         lineHeight: root.lineHeight
+
+                        Behavior on color {
+                            enabled: MusicStyle.animate
+                            ColorAnimation {
+                                duration: MusicStyle.motionFast.duration
+                                easing.type: MusicStyle.motionFast.type
+                                easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                            }
+                        }
+                        Behavior on opacity {
+                            enabled: MusicStyle.animate
+                            NumberAnimation {
+                                duration: MusicStyle.motionFast.duration
+                                easing.type: MusicStyle.motionFast.type
+                                easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                            }
+                        }
+
+                        MusicLinkUnderline {
+                            anchors.left: parent.left
+                            anchors.bottom: parent.bottom
+                            active: linkLabel.linkActive
+                            color: linkBtn.down ? root.pressedColor : root.hoverColor
+                            activeOpacity: linkBtn.down ? root.pressedOpacity : root.hoverOpacity
+                        }
                     }
                 }
             }
@@ -279,16 +306,41 @@ Item {
 
                     contentItem: MusicText {
                         id: wrapLinkLabel
+                        readonly property bool linkActive: wrapLinkBtn.hovered || wrapLinkBtn.visualFocus || wrapLinkBtn.down
                         text: wrapToken.modelData.text
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
-                        color: wrapLinkBtn.hovered || wrapLinkBtn.visualFocus ? root.hoverColor : root.color
-                        opacity: wrapLinkBtn.hovered || wrapLinkBtn.visualFocus ? root.hoverOpacity : root.baseOpacity
+                        color: wrapLinkBtn.down ? root.pressedColor : (linkActive ? root.hoverColor : root.color)
+                        opacity: wrapLinkBtn.down ? root.pressedOpacity : (linkActive ? root.hoverOpacity : root.baseOpacity)
                         font.pixelSize: root.pixelSize
                         font.weight: root.weight
-                        font.underline: wrapLinkBtn.hovered || wrapLinkBtn.visualFocus
                         lineHeightMode: root.lineHeightMode
                         lineHeight: root.lineHeight
+
+                        Behavior on color {
+                            enabled: MusicStyle.animate
+                            ColorAnimation {
+                                duration: MusicStyle.motionFast.duration
+                                easing.type: MusicStyle.motionFast.type
+                                easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                            }
+                        }
+                        Behavior on opacity {
+                            enabled: MusicStyle.animate
+                            NumberAnimation {
+                                duration: MusicStyle.motionFast.duration
+                                easing.type: MusicStyle.motionFast.type
+                                easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                            }
+                        }
+
+                        MusicLinkUnderline {
+                            anchors.left: parent.left
+                            anchors.bottom: parent.bottom
+                            active: wrapLinkLabel.linkActive
+                            color: wrapLinkBtn.down ? root.pressedColor : root.hoverColor
+                            activeOpacity: wrapLinkBtn.down ? root.pressedOpacity : root.hoverOpacity
+                        }
                     }
                 }
             }

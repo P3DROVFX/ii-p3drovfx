@@ -62,7 +62,7 @@ function cleanRow(raw) {
     if (!raw || typeof raw !== "object") return null;
     var videoId = cleanString(raw.videoId, MAX_ID_LEN).trim();
     if (!videoId || URL_SCHEME_RE.test(videoId)) return null;
-    return {
+    var row = {
         videoId: videoId,
         title: cleanString(raw.title, MAX_STRING_LEN),
         artistsText: cleanString(raw.artistsText, MAX_STRING_LEN),
@@ -89,6 +89,8 @@ function cleanRow(raw) {
         transcodedBitrate: cleanNumber(raw.transcodedBitrate, 1000000),
         sourceKind: cleanString(raw.sourceKind, 128)
     };
+    if (raw.isRecommendation === true) row.isRecommendation = true;
+    return row;
 }
 
 function clampPositionMs(positionMs, row) {
@@ -161,7 +163,7 @@ function resolveLogicalLimit(maxSize) {
     return Math.max(1, Math.min(MAX_LOGICAL_QUEUE_ROWS, Math.floor(n)));
 }
 
-function buildSessionPayload(model, currentIndex, positionMs, maxSize, windowHead, windowTail) {
+function buildSessionPayload(model, currentIndex, positionMs, maxSize, windowHead, windowTail, recommendationUids) {
     var limit = resolveLogicalLimit(maxSize);
     var headLen = listLength(windowHead);
     var modelLen = listLength(model);
@@ -169,6 +171,7 @@ function buildSessionPayload(model, currentIndex, positionMs, maxSize, windowHea
     var total = headLen + modelLen + tailLen;
     if (total <= 0) return emptySession();
 
+    var recMap = (recommendationUids && typeof recommendationUids === "object") ? recommendationUids : null;
     var hasRawIndex = typeof currentIndex === "number" && isFinite(currentIndex) && currentIndex >= 0;
     var rawIndex = hasRawIndex ? headLen + Math.floor(currentIndex) : -1;
 
@@ -192,6 +195,11 @@ function buildSessionPayload(model, currentIndex, positionMs, maxSize, windowHea
         if (!row) {
             if (i === rawIndex) selectedDropped = true;
             continue;
+        }
+        if (!row.isRecommendation && recMap && src && src.uid
+                && Object.prototype.hasOwnProperty.call(recMap, src.uid)
+                && Boolean(recMap[src.uid])) {
+            row.isRecommendation = true;
         }
         if (i === rawIndex) mappedIndex = rows.length;
         rows.push(row);

@@ -111,7 +111,7 @@ RippleButton {
     Loader {
         anchors.fill: parent
         active: root.hovered && root.label.length > 0
-        sourceComponent: StyledToolTip {
+        sourceComponent: MusicToolTip {
             requireOverlay: false
             text: root.label
         }

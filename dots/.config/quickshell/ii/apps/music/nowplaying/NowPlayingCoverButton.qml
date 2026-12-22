@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import qs.modules.common.functions
 import qs.services
 import qs.music
 
@@ -47,10 +48,20 @@ MusicButton {
     stretch: true
     buttonRadius: MusicStyle.npCoverBtnRadius
     buttonRadiusPressed: MusicStyle.npCoverBtnRadiusPressed
+    readonly property color baseHoverBg: tonal
+        ? root.pal.tonal
+        : Qt.rgba(root.pal.tonal.r, root.pal.tonal.g, root.pal.tonal.b, root.pal.dark ? 0.66 : 0.70)
+    readonly property color baseActiveBg: tonal
+        ? root.pal.tonal
+        : Qt.rgba(root.pal.tonal.r, root.pal.tonal.g, root.pal.tonal.b, root.pal.dark ? 0.78 : 0.82)
     colBackground: tonal ? root.pal.tonal : root.pal.row
-    colBackgroundHover: Qt.rgba(root.pal.ink.r, root.pal.ink.g, root.pal.ink.b, 0.12 + (tonal ? 0.1 : 0))
-    colRipple: Qt.rgba(root.pal.ink.r, root.pal.ink.g, root.pal.ink.b, 0.22)
-    colBackgroundActive: colRipple
+    colBackgroundHover: ColorUtils.mix(root.baseHoverBg, root.pal.tonalInk, 0.92)
+    colBackgroundActive: ColorUtils.mix(root.baseActiveBg, root.pal.tonalInk, 0.88)
+    colRipple: Qt.rgba(root.pal.tonalInk.r, root.pal.tonalInk.g, root.pal.tonalInk.b, 0.2)
     customContentColor: root.pal.tonalInk
     iconSize: MusicStyle.iconNormal
+    Behavior on opacity {
+        enabled: MusicStyle.animate
+        NumberAnimation { duration: MusicStyle.motionFast.duration }
+    }
 }

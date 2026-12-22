@@ -4,54 +4,183 @@
 //@ pragma Env QT_QUICK_FLICKABLE_WHEEL_DECELERATION=10000
 
 // ii Música: player standalone Material 3 Expressive.
-//   qs -p ~/.config/quickshell/ii/apps/music.qml [ipc call music open|quit]
+//   qs -p ~/.config/quickshell/ii/apps/music.qml [ipc call music open|mini|background|quit]
 
 import QtQuick
-import QtQuick.Controls
 import Quickshell
 import Quickshell.Io
 import qs.modules.common
-import qs.modules.common.widgets
 import qs.services
 import qs.music
 
-ApplicationWindow {
+// What lives as long as the app: the player, MPRIS and one of three faces — the window, the
+// mini player or the tray icon. Leaving a face destroys it, so its memory comes back.
+Scope {
     id: root
-    visible: true
-    width: MusicStyle.initialWidth(Screen.width)
-    height: MusicStyle.initialHeight(Screen.height)
-    minimumWidth: MusicStyle.windowMinWidth
-    minimumHeight: MusicStyle.windowMinHeight
-    title: Translation.tr("Music")
-    color: MusicStyle.colBackground
-    Component.onCompleted: { MusicStore.start(); MusicMpris.start(); }
+    property var window: null
+    readonly property bool background: MusicStore.background
+    // Started by MusicHandoff to play from the tray: no window until one is asked for, and with it
+    // none of the memory that drawing takes.
+    property bool lean: MusicHandoff.incoming !== null
+    Component.onCompleted: {
+        if (root.lean) {
+            root.placement = MusicHandoff.incoming.placement || "";
+            MusicNav.adoptState(MusicHandoff.incoming.nav);
+            // Later: a loader inside its parent's completion has no item yet.
+            Qt.callLater(() => MusicStore.background = true);
+        } else root.makeWindow();
+        MusicStore.start();
+        MusicMpris.start();
+    }
+
+    MusicSwap { id: swapper }
+    Component {
+        id: windowComponent
+        MusicWindow { onCloseWanted: Qt.callLater(root.closeWindow) }
+    }
+    function makeWindow(): void { if (!root.window) root.window = windowComponent.createObject(root); }
+    function dropWindow(): void {
+        const old = root.window;
+        root.window = null;
+        if (old) old.destroy();
+    }
+    // By address, not by type: without a layer-shell compositor PanelWindow does not exist, and
+    // naming the mini player here would keep the whole app from opening.
+    LazyLoader { id: miniLoader }
+    LazyLoader { id: trayLoader }
+    Connections {
+        target: trayLoader.item
+        function onOpenWanted() { root.openWindow(); }
+        function onQuitWanted() { root.quitApp(); }
+    }
+
+    // ── Faces ────────────────────────────────────────────────────────────────
+    property string placement: ""       // where the window was, for the next one
+    property bool quitting: false
+    readonly property string appName: Qt.application.name
+    function closeWindow(): void {
+        if (root.quitting) return;      // quitting closes the window too
+        if (MusicStore.closeToTray && MusicPlayer.hasTrack) MusicStore.background = true;
+        else root.quitApp();
+    }
+    function openWindow(): void {
+        if (swapper.leaving) return;
+        root.lean = false;
+        MusicStore.background = false;
+        MusicStore.miniOpen = false;
+        placeReader.running = false;
+        // Later: the call may come from a button of the face that goes away.
+        Qt.callLater(root.dropFaces);
+        if (!root.window) {
+            root.makeWindow();
+            const p = root.placement.split(" ");
+            if (p.length === 5) Quickshell.execDetached([root.placeScript, "set", String(Quickshell.processId), ...p]);
+        }
+        root.window.raise();
+        root.window.requestActivate();
+    }
+    // To the tray in a fresh process; in this one if that fails.
+    function swap(): void {
+        Qt.callLater(root.dropFaces);
+        swapper.leave({ placement: root.placement }, () => {
+            if (!root.leaveWindow(trayLoader, "MusicTray.qml", Translation.tr("Could not keep the app in the system tray")))
+                MusicStore.background = false;
+        });
+    }
+    function dropFaces(): void {
+        if (!MusicStore.miniOpen) miniLoader.active = false;
+        if (!MusicStore.background) trayLoader.active = false;
+    }
+    // Leaves the window for `loader`; stays put when that face cannot load.
+    function leaveWindow(loader, file, failure): bool {
+        loader.source = Qt.resolvedUrl("music/chrome/" + file);
+        loader.active = true;
+        if (!loader.item) {
+            loader.active = false;
+            MusicStore.toast(failure, "error", "error", "", null);
+            return false;
+        }
+        Qt.callLater(root.dropFaces);
+        if (root.window) {
+            MusicStore.ambientOpen = false;
+            MusicStore.nowPlayingOpen = false;
+            MusicNav.keepView();
+            placeReader.running = true;
+        } else gcTimer.restart();
+        return true;
+    }
+    Connections {
+        target: MusicStore
+        function onMiniOpenChanged() {
+            if (MusicStore.miniOpen) {
+                root.lean = false;
+                if (root.leaveWindow(miniLoader, "MusicMiniPlayer.qml", Translation.tr("The mini player is not available on this desktop")))
+                    MusicStore.background = false;
+                else MusicStore.miniOpen = false;
+            } else if (!MusicStore.background) root.openWindow();
+        }
+        function onBackgroundChanged() {
+            // The tray names its items after the application. Only while it is there: the name
+            // also picks the cache folder that compiled pages are read from.
+            Qt.application.name = MusicStore.background ? "ii-music" : root.appName;
+            if (MusicStore.background && !root.lean && swapper.possible) {
+                MusicStore.miniOpen = false;
+                MusicStore.ambientOpen = false;
+                MusicStore.nowPlayingOpen = false;
+                MusicNav.keepView();
+                if (root.window) placeReader.running = true;
+                else root.swap();
+            } else if (MusicStore.background) {
+                if (root.leaveWindow(trayLoader, "MusicTray.qml", Translation.tr("Could not keep the app in the system tray")))
+                    MusicStore.miniOpen = false;
+                else MusicStore.background = false;
+            } else if (!MusicStore.miniOpen) root.openWindow();
+        }
+    }
+    readonly property string placeScript: Directories.scriptPath + "/ytmusic/window-place.sh"
+    Process {
+        id: placeReader
+        command: [root.placeScript, "get", String(Quickshell.processId)]
+        stdout: StdioCollector { id: placeText }
+        onExited: {
+            if (placeText.text.trim()) root.placement = placeText.text.trim();
+            if (!MusicStore.miniOpen && !MusicStore.background) return;
+            root.dropWindow();
+            MusicPlayer.windowVisible = MusicStore.miniOpen;
+            gcTimer.restart();
+            if (MusicStore.background && !trayLoader.active) root.swap();
+        }
+    }
+    // Twice: the first pass frees what the window owned, the second what that kept alive.
+    Timer {
+        id: gcTimer
+        property bool again: true
+        interval: 600
+        onTriggered: {
+            gc();
+            if (again) restart();
+            again = !again;
+        }
+    }
+
     Connections {
         target: MusicMpris
-        function onRaiseRequested() { root.show(); root.raise(); root.requestActivate(); }
+        function onRaiseRequested() { root.openWindow(); }
     }
-    onClosing: quitApp()
-    onVisibilityChanged: MusicPlayer.windowVisible = (root.visibility !== Window.Hidden && root.visibility !== Window.Minimized)
-
     function quitApp(): void {
+        if (root.quitting) return;
+        root.quitting = true;
         MusicStore.shutdown();
         Qt.quit();
     }
-
     IpcHandler {
         target: "music"
-        function open(): void {
-            root.show();
-            root.raise();
-            root.requestActivate();
-        }
+        function open(): void { root.openWindow(); }
+        function mini(): void { MusicStore.miniOpen = !MusicStore.miniOpen; }
+        function background(): void { MusicStore.background = true; }
         function quit(): void { root.quitApp(); }
         function toggle(): void { MusicPlayer.togglePlay(); }
         function next(): void { MusicPlayer.next(); }
         function previous(): void { MusicPlayer.previous(); }
-    }
-
-    MusicShell {
-        anchors.fill: parent
-        onCloseRequested: root.quitApp()
     }
 }

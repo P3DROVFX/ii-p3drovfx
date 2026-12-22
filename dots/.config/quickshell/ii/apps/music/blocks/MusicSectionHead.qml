@@ -9,10 +9,18 @@ RowLayout {
     property string subtitle: ""
     property int titleSize: MusicStyle.textSectionSize
     property var titleAxes: null
+    property string avatar: ""
     default property alias trailing: trail.data
 
     spacing: MusicStyle.sectionHeadGap
 
+    MusicCover {
+        visible: root.avatar.length > 0
+        size: MusicStyle.tileCover
+        radius: size / 2
+        url: root.avatar
+        fallbackSymbol: "person"
+    }
     ColumnLayout {
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignBottom

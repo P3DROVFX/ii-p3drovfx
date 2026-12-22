@@ -1,6 +1,5 @@
 import com.metrolist.innertubex.InnerTube
 import com.metrolist.innertubex.models.YouTubeClient
-import com.metrolist.innertubex.models.YouTubeLocale
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.java.Java
 import io.ktor.client.plugins.HttpTimeout
@@ -17,14 +16,14 @@ class Music : AutoCloseable {
         install(ContentNegotiation) { json(Json { encodeDefaults = true; explicitNulls = false }) }
         install(HttpTimeout) { requestTimeoutMillis = 15000; connectTimeoutMillis = 5000 }
     }
-    internal val tube = InnerTube(http).apply { locale = YouTubeLocale("BR","pt") }
+    internal val tube = InnerTube(http).apply { locale = Region.locale }
     val resolver by lazy { Resolver(tube) }
 
     fun webSession() = WebSession.open(tube)
 
     suspend fun browse(id: String?, continuation: String? = null, client: InnerTube = tube, params: String? = null): JsonObject {
         val response = client.browse(YouTubeClient.WEB_REMIX, browseId = id, continuation = continuation, params = params)
-        check(response.status.value == 200)
+        response.verify()
         val data = Json.parseToJsonElement(response.bodyAsText()).jsonObject
         if (id == "FEmusic_home") client.visitorData = data["responseContext"].field("visitorData").str()
         return data
@@ -32,7 +31,7 @@ class Music : AutoCloseable {
 
     suspend fun search(query: String, limit: Int): JsonArray {
         val response = tube.search(YouTubeClient.WEB_REMIX, query, params = "EgWKAQIIAWoMEA4QChADEAQQCRAF", setLogin = false)
-        check(response.status.value == 200)
+        response.verify()
         return songs(Json.parseToJsonElement(response.bodyAsText()).jsonObject,limit)
     }
 
@@ -50,7 +49,12 @@ private class Backend(private val args: Array<String>) : AutoCloseable {
     private val integrations = Integrations("--silent" in args,"--settings" in args)
     private val sources = Sources(args.first())
     private val player = Player("--silent" in args,args.first(),integrations,sources) { music.value }
+    private val radio = Radio { music.value }
+    init { player.relatedFetcher = { id,limit ->
+        if (integrations.privateMode) music.value.related(id,limit) else radio.onward(id,limit,player::queued)
+    } }
     private val pages = Pages()
+    private val feed = Feed()
     private val cache = PageCache()
     private var profileOwner = ""
     private var profileUntil = 0L
@@ -74,7 +78,8 @@ private class Backend(private val args: Array<String>) : AutoCloseable {
         Bridge(args.first(), true).use { it.send(req) }
 
     private suspend fun discovery(rows: Int, session: WebSession.Session? = null, params: String? = null,
-                                  preview: (suspend (List<JsonObject>)->Unit)? = null, onFilters: (JsonArray)->Unit = {}): List<JsonObject> {
+                                  preview: (suspend (List<JsonObject>)->Unit)? = null, onNext: (String?)->Unit = {},
+                                  onFilters: (JsonArray)->Unit = {}): List<JsonObject> {
         val result = mutableListOf<JsonObject>()
         var next: String? = null
         repeat(4) {
@@ -85,10 +90,8 @@ private class Backend(private val args: Array<String>) : AutoCloseable {
                 if (session==null) item else actions.decorate(session.owner,raw,item)
             }
             if (id!=null && result.isNotEmpty()) preview?.invoke(result)
-            val section = data.nodes("sectionListContinuation").firstOrNull()
-                ?: data.nodes("sectionListRenderer").firstOrNull()
-            next = section.field("continuations").nodes("nextContinuationData")
-                .firstOrNull().field("continuation").str()
+            next = nextSections(data)
+            onNext(next)
             if (next == null || result.size >= rows) return result
         }
         return result
@@ -104,8 +107,11 @@ private class Backend(private val args: Array<String>) : AutoCloseable {
             return@coroutineScope publicRows
         }
         val explore = async { runCatching { shelves(music.value.browse("FEmusic_explore")) }.getOrDefault(emptyList()) }
-        val primary = runCatching { discovery(rows) }.getOrDefault(emptyList())
+        var failure: Throwable? = null
+        val primary = runCatching { discovery(rows) }.onFailure { failure = it }.getOrDefault(emptyList())
         val extra = explore.await()
+        // Nothing at all: say why instead of answering an empty home.
+        if (primary.isEmpty() && extra.isEmpty() && publicRows.isEmpty()) failure?.let { throw it }
         val feed = primary.take(2) + extra + primary.drop(2)
         if (primary.isNotEmpty() && extra.isNotEmpty()) {
             publicRows = feed
@@ -120,7 +126,13 @@ private class Backend(private val args: Array<String>) : AutoCloseable {
         require(rows in 1..20)
         val guest = req["guest"] == JsonPrimitive(true)
         val personal = async {
-            if (guest) null else remote(JsonObject(req + ("op" to JsonPrimitive("personal"))))
+            // Only an older OAuth login has anything to add, and its helper takes seconds to start.
+            // The public home stands without it.
+            if (guest || !WebSession.oauth()) null else try {
+                remote(JsonObject(req + ("op" to JsonPrimitive("personal"))))
+            } catch (e: TimeoutCancellationException) { null } catch (e: CancellationException) { throw e } catch (_: Exception) {
+                buildJsonObject { put("error","recommendations_unavailable") }
+            }
         }
         val feed = publicFeed(rows, req["refresh"] == JsonPrimitive(true))
         val privateReply = personal.await()
@@ -140,8 +152,11 @@ private class Backend(private val args: Array<String>) : AutoCloseable {
     private suspend fun webResult(session: WebSession.Session, req: JsonObject, limit: Int): JsonElement {
         val web = session.api
         return when (req["op"].str()) {
-            "account" -> buildJsonObject { put("signedIn",true); put("mode","web") }
+            "account" -> buildJsonObject { put("signedIn",true); put("mode",if (WebSession.oauth()) "both" else "web") }
             "profile" -> profile(session,req["refresh"]==JsonPrimitive(true))
+            "feed" -> feed.home(music.value,web,session.owner,req["cursor"].str(),limit) { raw,item ->
+                actions.decorate(session.owner,raw,item)
+            }
             "feedback" -> actions.submit(session,requireNotNull(req["feedbackId"].str()))
             "recap" -> {
                 profile(session,false)
@@ -167,11 +182,14 @@ private class Backend(private val args: Array<String>) : AutoCloseable {
                     }.getOrDefault(emptyList())
                 }
                 var chips = JsonArray(emptyList())
+                var token: String? = null
+                // `whole` keeps every section already fetched: the feed continues after them.
+                val count = if (req["whole"]==JsonPrimitive(true)) 40 else rows
                 fun render(parts: List<JsonObject>) = buildJsonObject {
                     put("source","innertubex_web")
                     put("personalized",true)
                     put("filters",chips)
-                    put("sections",merge(parts,rows,limit))
+                    put("sections",merge(parts,count,limit))
                 }
                 val primary = discovery(rows,session,params,preview = { parts ->
                     validation.await()
@@ -182,11 +200,12 @@ private class Backend(private val args: Array<String>) : AutoCloseable {
                             put("event","homePreview"); put("id",req.getValue("id")); put("result",first)
                         })
                     }
-                }) { chips=it }
+                },onNext={ token=it }) { chips=it }
                 validation.await()
                 val combined = primary.take(4) + extra.await() + primary.drop(4)
                 check(combined.isNotEmpty())
-                render(combined)
+                val next = token?.let { feed.save(session.owner,it,web.visitorData) }
+                JsonObject(render(combined) + ("feedCursor" to JsonPrimitive(next)))
             }
             else -> pages.read(web,req,limit,session.owner)
         }
@@ -197,7 +216,7 @@ private class Backend(private val args: Array<String>) : AutoCloseable {
         if (op in Integrations.operations) return buildJsonObject { put("result",integrations.command(op!!,req)) }
         if (op in Sources.operations) return sources.command(req)
         val response=dispatch(req)
-        if (op in setOf("home","page","search","album","artist","playlist","library","explore","related","radio","podcast","episode","uploads"))
+        if (op in setOf("home","page","search","album","artist","playlist","library","explore","feed","related","radio","podcast","episode","uploads"))
             integrations.index.collect(response["result"])
         return response
     }
@@ -221,7 +240,7 @@ private class Backend(private val args: Array<String>) : AutoCloseable {
             require(req["guest"]!=JsonPrimitive(true))
             val reply = remote(req)
             if ("result" in reply) {
-                cache.clear()
+                cache.expire()
                 pages.clear()
                 if (op=="like") player.liked(req["videoId"].str(),req["enabled"]==JsonPrimitive(true))
             }
@@ -229,35 +248,54 @@ private class Backend(private val args: Array<String>) : AutoCloseable {
         }
         if (op == "webLogout" || op == "logout") {
             pages.clear()
+            feed.clear()
             cache.clear()
             profileUntil = 0
             profileData = null
             actions.clear()
             integrations.index.clear()
+            radio.clear()
             player.forgetAccount()
+            val other = op=="logout" && WebSession.oauth()
             WebSession.clear()
-            if (op == "webLogout") return buildJsonObject { put("result",JsonPrimitive(true)) }
+            if (!other) return buildJsonObject { putJsonObject("result") { put("signedIn",false) } }
         }
-        if (req["guest"] != JsonPrimitive(true) && op in setOf("home","library","account","profile","playlist","page","feedback","recap")) {
-            val web = music.value.webSession()
+        if (req["guest"] != JsonPrimitive(true) && (op in setOf("home","library","account","profile","playlist","page","feedback","recap") ||
+                op=="feed" && req["source"].str()=="home")) {
+            val web = try { music.value.webSession() } catch (e: MusicError) {
+                // Without a keyring there is no account to use, and a guest needs none. `account`
+                // is where the app learns the difference.
+                if (op=="account" || req["section"]!=null) throw e
+                null
+            }
             if (web != null) {
                 try {
+                    if (req["stale"]==JsonPrimitive(true)) {
+                        val saved = cache.last(web.owner,req) ?: throw MusicError("not_cached")
+                        return buildJsonObject { put("result",saved) }
+                    }
                     val data = cache.load(web.owner,req) { webResult(web,req,limit) }
-                    if (op=="feedback") cache.clear()
+                    if (op=="feedback") cache.expire()
                     if (op=="home") {
                         // A disk hit must still belong to a valid web session.
                         profile(web,false)
                         player.warm(data)
                     }
                     return buildJsonObject { put("result",data) }
-                } catch (e: CancellationException) { throw e } catch (e: IllegalStateException) {
-                    return buildJsonObject { put("error","web_session_unavailable") }
                 } finally {
                     web.close()
                 }
             }
         }
+        if (req["stale"]==JsonPrimitive(true)) {
+            val saved = if (op=="home") cache.last("guest",req) else null
+            return buildJsonObject { put("result",saved ?: throw MusicError("not_cached")) }
+        }
         val result = when {
+            op=="account" -> buildJsonObject {
+                val oauth = WebSession.oauth()
+                put("signedIn",oauth); if (oauth) put("mode","oauth")
+            }
             op in Player.controls -> player.handle(req)
             op in setOf("feedback","recap") || (op=="home" && !req["filter"].str().isNullOrBlank()) ->
                 throw MusicError("web_login_required")
@@ -273,7 +311,11 @@ private class Backend(private val args: Array<String>) : AutoCloseable {
             }
             op == "related" -> {
                 val id = req["videoId"].str() ?: player.now()
-                if (isSourceId(id)) sources.related(id) else music.value.related(id,limit)
+                if (isSourceId(id)) sources.related(id)
+                // The queue: signed in when possible, with the filters of the song's radio.
+                else if (req["queue"]==JsonPrimitive(true))
+                    radio.read(id,req["filter"].str().orEmpty(),req["more"]==JsonPrimitive(true),limit)
+                else music.value.related(id,limit)
             }
             op == "lyrics" -> {
                 val id = req["videoId"].str() ?: player.now()
@@ -281,7 +323,10 @@ private class Backend(private val args: Array<String>) : AutoCloseable {
                 res.also { player.remember(id,it) }
             }
             op == "ping" -> JsonPrimitive("innertubex")
-            op == "home" -> home(req,limit)
+            op == "home" -> cache.load("guest",req) { home(req,limit) }
+            op == "feed" && req["source"].str()=="home" ->
+                feed.home(music.value,music.value.tube,"guest",req["cursor"].str(),limit) { _,item -> item }
+            op == "feed" -> cache.load("public",req) { feed.public(music.value,req,limit) }
             op == "explore" -> cache.load("public",req) { merge(shelves(music.value.browse("FEmusic_explore")),20,limit) }
             op == "search" && (req["filter"].str() ?: "songs") == "songs" -> {
                 val query = req["query"].str()?.trim().orEmpty()
@@ -313,9 +358,14 @@ fun main(args: Array<String>) = runBlocking {
     val backlog = kotlinx.coroutines.sync.Semaphore(16)
     try {
         coroutineScope {
-            val input = System.`in`.bufferedReader()
+            var input = System.`in`.bufferedReader()
+            val handover = Handover(java.nio.file.Path.of(System.getenv("XDG_RUNTIME_DIR") ?: System.getProperty("java.io.tmpdir")))
             while (true) {
-                val line = withContext(Dispatchers.IO) { input.readLine() } ?: break
+                val line = withContext(Dispatchers.IO) { runCatching { input.readLine() }.getOrNull() }
+                if (line == null) {
+                    input = withContext(Dispatchers.IO) { handover.next() } ?: break
+                    continue
+                }
                 val req = runCatching { Json.parseToJsonElement(line).jsonObject }.getOrNull()
                 val id = req?.get("id") ?: JsonNull
                 if (req == null || id !is JsonPrimitive || req["op"]?.let { (it as? JsonPrimitive)?.isString } != true) {
@@ -323,19 +373,22 @@ fun main(args: Array<String>) = runBlocking {
                     continue
                 }
                 val op = req["op"].str()!!
+                if (op=="detach") {
+                    val path = runCatching { handover.open() }.getOrNull()
+                    println(buildJsonObject {
+                        put("id",id)
+                        if (path!=null) putJsonObject("result") { put("socket",path) } else put("error","request_failed")
+                    })
+                    continue
+                }
                 if (op=="cancel") {
                     val target = running[req["target"]]
                     target?.cancel()
                     println(buildJsonObject { put("id",id); put("result",target!=null) })
                     continue
                 }
-                val group = req["scope"].str()?.takeIf { op in catalog.reads && it.length in 1..80 }
-                    ?: when {
-                        id.isString -> null
-                        op=="search" -> "search:" + (req["filter"].str() ?: "songs")
-                        op=="home" -> "home"
-                        else -> null
-                    }
+                val saved = req["stale"]==JsonPrimitive(true)
+                val group = cancelGroup(req,catalog.reads)
                 group?.let { latest[it]?.cancel() }
                 if (!backlog.tryAcquire()) {
                     println(buildJsonObject { put("id",id); put("error","busy") })
@@ -347,20 +400,14 @@ fun main(args: Array<String>) = runBlocking {
                     if (group!=null) latest[group] = task
                     val response = try {
                         suspend fun work() = withContext(Dispatchers.IO) { backend.handle(req) }
-                        when (op) {
+                        if (saved) work() else when (op) {
                             in controls -> playback.withLock { work() }
                             in Integrations.operations -> social.withLock { work() }
                             in Sources.operations -> sourcesLock.withLock { work() }
                             else -> catalog.run(op) { work() }
                         }
-                    } catch (e: CancellationException) {
-                        buildJsonObject { put("error",if (task.isCancelled) "cancelled" else "request_failed") }
-                    } catch (e: MusicError) {
-                        buildJsonObject { put("error",e.code) }
-                    } catch (_: IllegalArgumentException) {
-                        buildJsonObject { put("error","invalid_request") }
-                    } catch (_: Exception) {
-                        buildJsonObject { put("error","request_failed") }
+                    } catch (e: Exception) {
+                        buildJsonObject { put("error",if (task.isCancelled) "cancelled" else requestError(e)) }
                     }
                     println(JsonObject(response + ("id" to id)))
                     running.remove(id,task)

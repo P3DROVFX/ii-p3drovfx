@@ -99,6 +99,7 @@ ClippingRectangle {
         }
         HoverHandler { id: artHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.openArtist(root.lead) }
+        MusicTapTarget { label: root.lead?.title || ""; radiusValue: MusicStyle.bannerRadius; onActivated: root.openArtist(root.lead) }
 
         // The lead's name, huge, on the photo.
         MusicText {
@@ -228,6 +229,7 @@ ClippingRectangle {
                 }
                 HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.openArtist(pill.modelData) }
+                MusicTapTarget { label: pill.modelData.title || ""; radiusValue: pill.radius; onActivated: root.openArtist(pill.modelData) }
             }
         }
     }

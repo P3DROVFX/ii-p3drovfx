@@ -31,6 +31,17 @@ AbstractButton {
     property string trend: ""             // up | down | new | same, only when the service says
     signal activated()
 
+    // Selection: Ctrl or the menu starts it, then plain clicks add and remove; Shift takes a range.
+    property bool selectable: true
+    readonly property bool picked: selectable && MusicSelection.active && MusicSelection.has(item)
+    readonly property bool lit: current || picked       // both sit on the secondary container
+    property int pressModifiers: 0
+    readonly property var pickItem: Object.assign({}, item, menuExtra || {})
+    function pick(range: bool): void {
+        if (range) MusicSelection.extendTo(root.pickItem, root.ListView.view?.model, root.menuExtra);
+        else MusicSelection.toggle(root.pickItem);
+    }
+
     readonly property var artistLinks: MusicNav.artistsOf(item)
     readonly property var albumInfo: MusicNav.albumOf(item)
     readonly property string albumName: albumInfo.name
@@ -72,6 +83,10 @@ AbstractButton {
         return parts.join(", ");
     }
     onClicked: {
+        const mods = root.pressModifiers;
+        root.pressModifiers = 0;
+        if (root.selectable && (MusicSelection.active || (mods & (Qt.ControlModifier | Qt.ShiftModifier))))
+            return root.pick(!!(mods & Qt.ShiftModifier));
         if (root.remoteOffline) MusicStore.toast(Translation.tr("Unavailable while offline"), "cloud_off", "info", "", null);
         else if (unavailable) MusicStore.toast(Translation.tr("This song is not available"), "block", "info", "", null);
         else if (current) MusicPlayer.togglePlay();
@@ -86,14 +101,34 @@ AbstractButton {
             MusicStore.openMenu(root.menuContext, Object.assign({}, root.item, root.menuExtra || {}), null, p.x, p.y, root.itemIndex);
         }
     }
+    PointHandler {
+        acceptedButtons: Qt.LeftButton
+        onActiveChanged: if (active) root.pressModifiers = point.modifiers
+    }
+    // Sideways starts a drag; up and down keeps scrolling the list.
+    DragHandler {
+        enabled: root.selectable && !root.unavailable && !!root.item?.videoId
+        target: null
+        yAxis.enabled: false
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        onActiveChanged: active ? MusicSelection.startDrag(root.pickItem, centroid.scenePosition) : MusicSelection.endDrag(true)
+        onCentroidChanged: if (active) MusicSelection.moveDrag(centroid.scenePosition)
+        onCanceled: MusicSelection.endDrag(false)
+    }
+    Accessible.selectable: root.selectable
+    Accessible.selected: root.picked
     HoverHandler {
         id: rowHover
         cursorShape: root.unavailable ? Qt.ArrowCursor : Qt.PointingHandCursor
     }
 
     background: Rectangle {
-        radius: MusicStyle.listRowRadius
-        color: root.current ? (root.down ? MusicStyle.sc(root.scheme, "colSecondaryContainerActive") : rowHover.hovered ? MusicStyle.sc(root.scheme, "colSecondaryContainerHover") : MusicStyle.sc(root.scheme, "colSecondaryContainer"))
+        radius: root.picked ? MusicStyle.listRowRadiusPicked : MusicStyle.listRowRadius
+        Behavior on radius {
+            enabled: MusicStyle.animate
+            NumberAnimation { duration: MusicStyle.motionFast.duration }
+        }
+        color: root.lit ? (root.down ? MusicStyle.sc(root.scheme, "colSecondaryContainerActive") : rowHover.hovered ? MusicStyle.sc(root.scheme, "colSecondaryContainerHover") : MusicStyle.sc(root.scheme, "colSecondaryContainer"))
             : root.down ? MusicStyle.sc(root.scheme, "colLayer2Active")
             : rowHover.hovered || root.visualFocus ? MusicStyle.sc(root.scheme, "colLayer2Hover") : MusicStyle.sc(root.scheme, "colLayer2")
         Behavior on color {
@@ -108,6 +143,16 @@ AbstractButton {
 
     contentItem: RowLayout {
         spacing: MusicStyle.gap
+        MusicShapeIcon {
+            visible: root.selectable && MusicSelection.active
+            Layout.leftMargin: root.numbered ? MusicStyle.gap : 0
+            size: MusicStyle.listPickMark
+            iconSize: MusicStyle.iconSmall
+            shape: root.picked ? "Cookie9Sided" : "Circle"
+            symbol: root.picked ? "check" : ""
+            backgroundColor: root.picked ? MusicStyle.sc(root.scheme, "colPrimary") : MusicStyle.sc(root.scheme, "colSurfaceHighest")
+            iconColor: MusicStyle.sc(root.scheme, "colOnPrimary")
+        }
         // Lead: the number, which gives way to play on hover and to the equalizer when playing.
         Item {
             visible: root.numbered
@@ -132,7 +177,7 @@ AbstractButton {
                 opacity: parent.iconShown ? 1 : 0
                 symbol: root.remoteOffline ? "cloud_off" : root.unavailable ? "block" : root.current ? (MusicPlayer.isPlaying ? (root.engaged ? "pause" : "graphic_eq") : "play_arrow") : "play_arrow"
                 size: MusicStyle.iconMedium
-                color: root.current ? MusicStyle.sc(root.scheme, "colOnSecondaryContainer") : root.unavailable ? MusicStyle.sc(root.scheme, "colSubtext") : MusicStyle.sc(root.scheme, "colPrimary")
+                color: root.lit ? MusicStyle.sc(root.scheme, "colOnSecondaryContainer") : root.unavailable ? MusicStyle.sc(root.scheme, "colSubtext") : MusicStyle.sc(root.scheme, "colPrimary")
                 Behavior on opacity {
                     enabled: MusicStyle.animate
                     NumberAnimation { duration: MusicStyle.motionFast.duration }
@@ -181,7 +226,7 @@ AbstractButton {
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                     axes: root.current ? MusicStyle.axesRowCurrent : MusicStyle.axesRowTitle
-                    color: root.current ? MusicStyle.sc(root.scheme, "colOnSecondaryContainer")
+                    color: root.lit ? MusicStyle.sc(root.scheme, "colOnSecondaryContainer")
                         : root.unavailable ? MusicStyle.sc(root.scheme, "colSubtext")
                         : MusicStyle.sc(root.scheme, "colOnSurface")
                     font.pixelSize: MusicStyle.listTitleSize
@@ -208,7 +253,7 @@ AbstractButton {
                     Layout.fillWidth: true
                     artists: root.artistLinks
                     fallbackText: MusicStore.subtitle(root.item) || Translation.tr("Unknown artist")
-                    color: root.current ? MusicStyle.sc(root.scheme, "colOnSecondaryContainer") : MusicStyle.sc(root.scheme, "colSubtext")
+                    color: root.lit ? MusicStyle.sc(root.scheme, "colOnSecondaryContainer") : MusicStyle.sc(root.scheme, "colSubtext")
                     hoverColor: MusicStyle.sc(root.scheme, "colPrimary")
                     pixelSize: MusicStyle.textSmallSize
                     weight: MusicStyle.listSubtitleWeight
@@ -223,19 +268,63 @@ AbstractButton {
             implicitHeight: albumText.implicitHeight
             MusicText {
                 id: albumText
+                readonly property bool albumClickable: root.metaText.length === 0 && root.albumName.length > 0
+                readonly property bool albumActive: albumClickable && (albumMouse.containsMouse || albumMouse.pressed || activeFocus)
                 width: Math.min(parent.width, implicitWidth)
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.metaText.length > 0 ? root.metaText : root.albumName
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
-                color: (root.metaText.length === 0 && albumMouse.containsMouse) ? MusicStyle.sc(root.scheme, "colPrimary") : root.current ? MusicStyle.sc(root.scheme, "colOnSecondaryContainer") : MusicStyle.sc(root.scheme, "colSubtext")
+                color: albumActive ? MusicStyle.sc(root.scheme, "colPrimary") : root.lit ? MusicStyle.sc(root.scheme, "colOnSecondaryContainer") : MusicStyle.sc(root.scheme, "colSubtext")
+                opacity: albumClickable && albumMouse.pressed ? 0.78 : 1.0
                 font.pixelSize: root.metaText.length > 0 ? MusicStyle.textSmallSize : MusicStyle.textBodySize
                 font.weight: MusicStyle.listSubtitleWeight
-                font.underline: root.metaText.length === 0 && albumMouse.containsMouse
+                activeFocusOnTab: albumClickable
+                Accessible.role: albumClickable ? Accessible.Link : Accessible.StaticText
+                Accessible.name: text
+                Keys.onReturnPressed: event => {
+                    if (!albumText.albumClickable) return;
+                    event.accepted = true;
+                    MusicNav.openAlbum(root.albumName, root.albumInfo.id);
+                }
+                Keys.onSpacePressed: event => {
+                    if (!albumText.albumClickable) return;
+                    event.accepted = true;
+                    MusicNav.openAlbum(root.albumName, root.albumInfo.id);
+                }
+
+                Behavior on color {
+                    enabled: MusicStyle.animate
+                    ColorAnimation {
+                        duration: MusicStyle.motionFast.duration
+                        easing.type: MusicStyle.motionFast.type
+                        easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                    }
+                }
+                Behavior on opacity {
+                    enabled: MusicStyle.animate
+                    NumberAnimation {
+                        duration: MusicStyle.motionFast.duration
+                        easing.type: MusicStyle.motionFast.type
+                        easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                    }
+                }
+
+                MusicLinkUnderline {
+                    anchors.left: parent.left
+                    anchors.bottom: parent.bottom
+                    active: albumText.albumActive
+                    color: MusicStyle.sc(root.scheme, "colPrimary")
+                    activeOpacity: albumMouse.pressed ? 0.78 : 1.0
+                }
+                MusicFocusRing {
+                    active: albumText.albumClickable && albumText.activeFocus && MusicStore.keyboardNav
+                    radiusValue: MusicStyle.radiusTiny
+                }
                 MouseArea {
                     id: albumMouse
                     anchors.fill: parent
-                    enabled: root.metaText.length === 0 && root.albumName.length > 0
+                    enabled: albumText.albumClickable
                     acceptedButtons: Qt.LeftButton
                     hoverEnabled: true
                     preventStealing: true
@@ -270,7 +359,7 @@ AbstractButton {
             Layout.rightMargin: root.reveal > 0 ? 0 : MusicStyle.gapSmall
             text: MusicStyle.formatTime(root.durationMs)
             horizontalAlignment: Text.AlignRight
-            color: root.current ? MusicStyle.sc(root.scheme, "colOnSecondaryContainer") : MusicStyle.sc(root.scheme, "colOnSurfaceVariant")
+            color: root.lit ? MusicStyle.sc(root.scheme, "colOnSecondaryContainer") : MusicStyle.sc(root.scheme, "colOnSurfaceVariant")
             font.pixelSize: MusicStyle.textBodySize
             font.weight: MusicStyle.textLabelWeight
             font.features: MusicStyle.tabular

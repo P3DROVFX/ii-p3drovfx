@@ -156,3 +156,11 @@ o teste chega ao comando de reprodução mais cedo e a preparação pode ainda
 estar em curso. Os 259 ms da primeira série não representam um clique
 imediato ao abrir. Também passaram cinco ciclos rápidos de criar fila,
 avançar, voltar e parar, sem filhos restantes.
+
+## Abertura com a última Home
+
+`{"op":"home","whole":true,"stale":true}` devolve na hora a última resposta salva
+da mesma conta, de qualquer idade, ou `not_cached`. Vale também para as seções
+da biblioteca (`page`). O app abre com ela e troca pela atual quando chega, se o
+usuário ainda estiver no topo. Alterações na conta vencem o cache sem apagar
+essa cópia. Sair da conta apaga tudo.

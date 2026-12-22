@@ -138,18 +138,54 @@ Item {
                     required property var modelData
                     required property int index
                     readonly property bool isItem: modelData.kind === "item"
+                    readonly property bool isPressed: rowMouse.pressed
+                    readonly property bool isHighlighted: isPressed || root.current === index || hover.hovered
                     Layout.fillWidth: true
                     implicitHeight: isItem ? MusicStyle.trackRowHeight : MusicStyle.searchSuggestionRow
                     radius: MusicStyle.trackInnerRadius * 3
-                    color: root.current === index || hover.hovered ? MusicStyle.colSurfaceHighest : "transparent"
+                    color: "transparent"
+                    Rectangle {
+                        id: rowFill
+                        anchors.fill: parent
+                        radius: row.radius
+                        color: row.isPressed ? MusicStyle.colSurfaceHighestActive : MusicStyle.colSurfaceHighest
+                        opacity: row.isHighlighted ? 1 : 0
+                        Behavior on opacity {
+                            enabled: MusicStyle.animate
+                            NumberAnimation {
+                                duration: MusicStyle.motionFast.duration
+                                easing.type: MusicStyle.motionFast.type
+                                easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                            }
+                        }
+                        Behavior on color {
+                            enabled: MusicStyle.animate
+                            ColorAnimation {
+                                duration: MusicStyle.motionFast.duration
+                                easing.type: MusicStyle.motionFast.type
+                                easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                            }
+                        }
+                    }
                     HoverHandler {
                         id: hover
                         cursorShape: Qt.PointingHandCursor
                     }
+                    Accessible.role: Accessible.ListItem
+                    Accessible.name: String(modelData.item?.title || modelData.text || modelData.query || "")
+                    Accessible.focused: root.current === index
+                    Accessible.onPressAction: root.activate(row.modelData)
                     MouseArea {
+                        id: rowMouse
                         anchors.fill: parent
                         acceptedButtons: Qt.LeftButton
+                        cursorShape: Qt.PointingHandCursor
                         onClicked: root.activate(row.modelData)
+                    }
+                    MusicFocusRing {
+                        active: root.current === row.index && MusicStore.keyboardNav
+                        inset: true
+                        radiusValue: row.radius
                     }
                     RowLayout {
                         anchors.fill: parent

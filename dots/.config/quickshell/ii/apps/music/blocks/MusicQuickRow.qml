@@ -53,6 +53,15 @@ AbstractButton {
             size: MusicStyle.quickRowCover
             radius: MusicStyle.quickRowCoverRadius
             url: root.item?.thumbnail || ""
+            scale: root.down ? 0.96 : (root.hovered || root.visualFocus ? 1.04 : 1)
+            Behavior on scale {
+                enabled: MusicStyle.animate
+                NumberAnimation {
+                    duration: MusicStyle.motionFast.duration
+                    easing.type: MusicStyle.motionFast.type
+                    easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                }
+            }
         }
         ColumnLayout {
             Layout.fillWidth: true
@@ -62,7 +71,12 @@ AbstractButton {
                 text: root.item?.title || ""
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
-                color: root.current ? MusicStyle.colOnSecondaryContainer : MusicStyle.colOnSurface
+                color: root.current ? MusicStyle.colOnSecondaryContainer
+                    : root.hovered || root.visualFocus ? MusicStyle.colPrimary : MusicStyle.colOnSurface
+                Behavior on color {
+                    enabled: MusicStyle.animate
+                    ColorAnimation { duration: MusicStyle.motionFast.duration }
+                }
                 font.pixelSize: MusicStyle.textLabelSize
                 font.weight: MusicStyle.textLabelWeight
             }

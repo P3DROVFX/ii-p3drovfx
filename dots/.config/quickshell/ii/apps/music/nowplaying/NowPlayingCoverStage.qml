@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import qs.modules.common.functions
 import qs.services
 import qs.music
 
@@ -16,6 +17,8 @@ Item {
     readonly property var cur: np.cur
     readonly property bool showVolume: width >= MusicStyle.npCoverVolumeMin
     readonly property bool showLabels: width >= MusicStyle.npCoverLabelsMin
+    // Phone widths: Music/Video as icons, so the top row keeps its buttons on screen.
+    readonly property bool compactTop: width < MusicStyle.npCoverCompactTop
 
     readonly property string caption: {
         const parts = [];
@@ -43,14 +46,14 @@ Item {
                 pal: root.pal
                 first: true
                 symbol: "music_note"
-                label: Translation.tr("Music")
+                label: root.compactTop ? "" : Translation.tr("Music")
                 selected: MusicPlayer.videoState === "off"
                 onActivated: MusicPlayer.setVideo(false)
             }
             NowPlayingCoverSegment {
                 pal: root.pal
                 symbol: "smart_display"
-                label: MusicPlayer.videoState === "loading" ? Translation.tr("Loading video") : Translation.tr("Video")
+                label: root.compactTop ? "" : MusicPlayer.videoState === "loading" ? Translation.tr("Loading video") : Translation.tr("Video")
                 selected: MusicPlayer.videoState !== "off"
                 onActivated: MusicPlayer.setVideo(true)
             }
@@ -65,8 +68,8 @@ Item {
             tooltip: label
             colBackground: root.pal.glass
             colBackgroundHover: Qt.rgba(root.pal.surface.r, root.pal.surface.g, root.pal.surface.b, 0.78)
+            colBackgroundActive: ColorUtils.mix(Qt.rgba(root.pal.surface.r, root.pal.surface.g, root.pal.surface.b, 0.86), root.pal.ink, 0.88)
             colRipple: Qt.rgba(root.pal.ink.r, root.pal.ink.g, root.pal.ink.b, 0.2)
-            colBackgroundActive: colRipple
             customContentColor: root.pal.ink
             onClicked: MusicNav.openPlayingSource()
         }
@@ -94,8 +97,10 @@ Item {
             Accessible.checked: mode !== "off"
             onClicked: MusicPlayer.cycleRepeat()
         }
+        // The phone layout has the queue, lyrics and related as tabs at the foot.
         NowPlayingCoverGlass {
             pal: root.pal
+            visible: !root.np.sheetMode
             symbol: "queue_music"
             label: Translation.tr("Queue")
             lit: root.np.shownTab !== ""
@@ -177,11 +182,22 @@ Item {
                 fillIcon: liked
                 size: MusicStyle.npCoverLike
                 iconPx: MusicStyle.dockPlayIcon
-                colBackground: root.pal.tonal
-                colBackgroundHover: Qt.rgba(root.pal.ink.r, root.pal.ink.g, root.pal.ink.b, 0.22)
-                colRipple: Qt.rgba(root.pal.ink.r, root.pal.ink.g, root.pal.ink.b, 0.3)
-                colBackgroundActive: colRipple
-                customIconColor: root.pal.tonalInk
+                // A toggle: liked fills with the accent (like play) and squares off; not
+                // liked stays the tonal circle with the outlined heart.
+                buttonRadius: liked ? Math.round(size * MusicStyle.npLikedRadius) : size / 2
+                colBackground: liked ? root.pal.accent : root.pal.tonal
+                colBackgroundHover: liked
+                    ? ColorUtils.mix(root.pal.accent, root.pal.accentInk, 0.92)
+                    : ColorUtils.mix(root.pal.tonal, root.pal.tonalInk, 0.92)
+                colBackgroundActive: liked
+                    ? ColorUtils.mix(root.pal.accent, root.pal.accentInk, 0.88)
+                    : ColorUtils.mix(root.pal.tonal, root.pal.tonalInk, 0.88)
+                colRipple: liked
+                    ? Qt.rgba(root.pal.accentInk.r, root.pal.accentInk.g, root.pal.accentInk.b, 0.2)
+                    : Qt.rgba(root.pal.tonalInk.r, root.pal.tonalInk.g, root.pal.tonalInk.b, 0.2)
+                customIconColor: liked ? root.pal.accentInk : root.pal.tonalInk
+                Accessible.checkable: true
+                Accessible.checked: liked
                 onClicked: MusicStore.toggleLike(root.cur)
             }
         }
@@ -293,9 +309,9 @@ Item {
                 buttonRadius: MusicStyle.npCoverPlayRadius
                 buttonRadiusPressed: MusicStyle.npCoverBtnRadius
                 colBackground: root.pal.accent
-                colBackgroundHover: Qt.lighter(root.pal.accent, 1.06)
+                colBackgroundHover: ColorUtils.mix(root.pal.accent, root.pal.accentInk, 0.92)
+                colBackgroundActive: ColorUtils.mix(root.pal.accent, root.pal.accentInk, 0.88)
                 colRipple: Qt.rgba(root.pal.accentInk.r, root.pal.accentInk.g, root.pal.accentInk.b, 0.2)
-                colBackgroundActive: colRipple
                 customIconColor: root.pal.accentInk
                 onClicked: MusicPlayer.togglePlay()
             }
@@ -387,11 +403,31 @@ Item {
                         Layout.fillWidth: true
                         spacing: MusicStyle.gapSmall
                         MusicIcon {
+                            id: volMuteIcon
                             symbol: MusicPlayer.muted || MusicPlayer.volume <= 0.001 ? "volume_off" : MusicPlayer.volume < 0.5 ? "volume_down" : "volume_up"
                             size: MusicStyle.iconMedium
-                            color: root.pal.tonalInk
-                            HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: MusicPlayer.toggleMute() }
+                            color: volMuteHover.hovered || volMuteIcon.activeFocus ? root.pal.ink : root.pal.tonalInk
+                            opacity: volMuteTap.pressed ? 0.65 : 1.0
+                            activeFocusOnTab: true
+                            Accessible.role: Accessible.Button
+                            Accessible.name: MusicPlayer.muted ? Translation.tr("Unmute") : Translation.tr("Mute")
+                            Keys.onReturnPressed: MusicPlayer.toggleMute()
+                            Keys.onSpacePressed: MusicPlayer.toggleMute()
+                            Behavior on color {
+                                enabled: MusicStyle.animate
+                                ColorAnimation { duration: MusicStyle.motionFast.duration }
+                            }
+                            Behavior on opacity {
+                                enabled: MusicStyle.animate
+                                NumberAnimation { duration: MusicStyle.motionFast.duration }
+                            }
+                            MusicFocusRing {
+                                target: volMuteIcon
+                                radiusValue: MusicStyle.radiusTiny
+                                ringColor: root.pal.ink
+                            }
+                            HoverHandler { id: volMuteHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { id: volMuteTap; onTapped: MusicPlayer.toggleMute() }
                         }
                         MusicText {
                             Layout.fillWidth: true
@@ -434,11 +470,17 @@ Item {
                                 height: 16
                                 radius: 2
                                 color: root.pal.accentInk
-                                opacity: 0.8
+                                opacity: volMouse.pressed ? 1.0 : volMouse.containsMouse ? 0.95 : 0.8
+                                Behavior on opacity {
+                                    enabled: MusicStyle.animate
+                                    NumberAnimation { duration: MusicStyle.motionFast.duration }
+                                }
                             }
                         }
                         MouseArea {
+                            id: volMouse
                             anchors.fill: parent
+                            hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             function apply(x) { MusicPlayer.setVolume(Math.max(0, Math.min(1, x / width))); }
                             onPressed: mouse => apply(mouse.x)

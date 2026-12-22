@@ -164,7 +164,7 @@ Rectangle {
                         Loader {
                             anchors.fill: parent
                             active: srcBtn.hovered
-                            sourceComponent: StyledToolTip {
+                            sourceComponent: MusicToolTip {
                                 requireOverlay: false
                                 text: srcBtn.modelData.label
                             }
@@ -249,8 +249,8 @@ Rectangle {
                             : (MusicSources.serverEmpty
                                 ? Translation.tr("Add a server")
                                 : (MusicSources.currentOffline
-                                    ? Translation.tr("Jellyfin · offline")
-                                    : Translation.tr("Jellyfin · connected")))
+                                    ? Translation.tr("%1 · offline").arg(MusicSources.serverTypeName(MusicSources.currentServer))
+                                    : Translation.tr("%1 · connected").arg(MusicSources.serverTypeName(MusicSources.currentServer))))
                         font.family: MusicStyle.fontMain
                         font.pixelSize: MusicStyle.textCaptionSize
                         font.weight: Font.Medium
@@ -476,6 +476,14 @@ Rectangle {
                     }
                 }
 
+                MusicDropZone {
+                    label: Translation.tr("Add")
+                    symbol: "playlist_add"
+                    radiusValue: MusicStyle.radiusRow
+                    accepts: items => plRow.modelData.editable !== false && !String(plRow.modelData.id ?? "").startsWith("m3u:")
+                        && !["LM", "SE"].includes(plRow.modelData.id) && items.every(t => MusicSources.sourceKindOf(t.videoId) === MusicSources.current)
+                    onDropped: items => MusicStore.dropOnPlaylist(plRow.modelData.id, plRow.modelData.title ?? "", items)
+                }
                 MusicFocusRing {
                     target: plRow
                     radiusValue: plRow.buttonEffectiveRadius

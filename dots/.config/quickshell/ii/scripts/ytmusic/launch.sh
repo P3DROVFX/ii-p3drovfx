@@ -5,6 +5,16 @@ base=$(cd "$(dirname "$0")" && pwd -P)
 entry=$(realpath "$base/../../apps/music.qml")
 cfg="${XDG_CONFIG_HOME:-$HOME/.config}/illogical-impulse/config.json"
 mode=${1:-auto}
+# The app starting its own windowless process (MusicHandoff.qml): the running one still holds the
+# lock, so it is taken once that one leaves. The waiting shell shares this file with the app.
+if [[ "$mode" == --swap ]]; then
+    if [[ -n ${XDG_RUNTIME_DIR:-} ]]; then
+        exec 9>"$XDG_RUNTIME_DIR/ii-music.lock"
+        ( flock -w 30 9 & ) >/dev/null 2>&1
+    fi
+    export QS_APP_ID=ii-music
+    exec qs -p "$entry"
+fi
 if [[ "$mode" == auto && -r "$cfg" ]]; then
     mode=$(jq -r 'if .musicApp.enable == false then "off" elif .musicApp.openFloating == false then "--tiling" else "--floating" end' "$cfg" 2>/dev/null || echo auto)
 fi

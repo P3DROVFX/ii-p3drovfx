@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.modules.common
+import qs.services
 
 // One JSONL process for the lifetime of the app. Only the adapter knows wire names.
 QtObject {
@@ -27,10 +28,18 @@ QtObject {
         blockLoading: true
         printErrors: false
     }
-    property int serial: 0
+    // A backend that changed hands may still answer the other process: never reuse its numbers.
+    property real serial: MusicHandoff.incoming ? Math.floor(Date.now() / 1000) : 0
     property var pending: ({})
     property bool started: false
     signal playbackEvent(var message)
+    signal workerStarted()          // a fresh process: it knows none of the audio settings
+
+    // The first time (and after an update that changed it) the backend is downloaded before it
+    // answers: { state: downloading | building | failed, percent, reason }, null otherwise.
+    property var setup: null
+    readonly property bool preparing: ["downloading", "building"].includes(setup?.state)
+    readonly property var region: ({ II_MUSIC_LANG: Translation.languageCode })
 
     function reply(data, error) {
         return { ok: !error, data: data, error: error || "", cursor: data?.cursor || "" };
@@ -43,6 +52,10 @@ QtObject {
         case "login_required":
         case "auth_expired": return "expired";
         case "network_error": return "network";
+        case "rate_limited":
+        case "server_error": return "server";
+        case "keyring_unavailable": return "keyring";
+        case "not_cached": return "notCached";
         case "cursor_expired": return "cursor_expired";
         case "feedback_expired": return "feedback_expired";
         case "change_unconfirmed": return "unconfirmed";
@@ -148,12 +161,17 @@ QtObject {
         request({ op: "account" }, cb);
     }
 
-    function home(filterId, cb) {
+    // stale: what the home showed last time, at once, or an error.
+    function home(filterId, cb, refresh, stale) {
         if (typeof filterId === "function") {
             cb = filterId;
             filterId = "";
         }
         if (fake) {
+            if (stale) {
+                Qt.callLater(() => cb(reply(null, "notCached")));
+                return;
+            }
             if (fake === "loading") return;
             if (fixture) {
                 Qt.callLater(() => cb(reply(fixture)));
@@ -163,7 +181,8 @@ QtObject {
             Qt.callLater(() => cb(reply({ sections: [], filters: [], partial: fake === "partial" }, error)));
             return;
         }
-        request({ op: "home", filter: filterId || "" }, cb);
+        // whole: every section already fetched; feedCursor continues after them (MusicHomeFeed).
+        request(Object.assign({ op: "home", filter: filterId || "", whole: true }, refresh ? { refresh: true } : {}, stale ? { stale: true } : {}), cb);
     }
 
     function library(section, limit, cb) {
@@ -211,6 +230,8 @@ QtObject {
         default: Qt.callLater(() => cb(reply(null, "notFound"))); return;
         }
         if (cursor) params.cursor = cursor;
+        if (args?.refresh) params.refresh = true;
+        if (args?.stale) params.stale = true;
         if (fake) {
             call(params, cb);
             return;
@@ -272,6 +293,7 @@ QtObject {
         case "library": return "library_" + (params.section || "playlists");
         case "search": return "search_" + (params.filter || "songs");
         case "releases": return "releases_" + (params.section || "albums");
+        case "feed": return "feed_" + (params.source || "home");
         case "playlistPermissions": return "perm";
         default: return params.op;
         }
@@ -314,10 +336,13 @@ QtObject {
         if (!fake) login.running = true;
     }
 
-    signal loginFinished()
+    signal loginOpened()
+    signal loginFinished(int code)      // 0 saved, 10 closed, 11 nobody finished it, else it never opened
     readonly property Process login: Process {
         command: [Directories.scriptPath + "/ytmusic/web-login.py"]
-        onExited: root.loginFinished()
+        environment: root.region
+        stdout: SplitParser { onRead: data => { if (data.trim() === "opened") root.loginOpened(); } }
+        onExited: code => root.loginFinished(code)
     }
 
     function play(ids, startIndex, cb) {
@@ -407,11 +432,12 @@ QtObject {
     }
 
     function setAutoplay(enabled, cb) {
+        const value = Boolean(enabled);
         if (fake) {
-            Qt.callLater(() => { if (cb) cb(reply({ autoplay: enabled })); });
+            Qt.callLater(() => { if (cb) cb(reply({ autoplay: value })); });
             return;
         }
-        request({ op: "autoplay", enabled: enabled }, cb || function() {});
+        request({ op: "autoplay", enabled: value }, cb || function() {});
     }
 
     function queueMove(fromIndex, toIndex, cb) {
@@ -458,6 +484,8 @@ QtObject {
         watchdog.start();
         if (started)
             send(id);
+        else if (root.attachPath)
+            link.connected = true;
         else if (!worker.running)
             worker.running = true;
     }
@@ -465,7 +493,10 @@ QtObject {
     function send(id) {
         const item = pending[id];
         if (item?.line) {
-            worker.write(item.line);
+            if (link.connected) {
+                link.write(item.line);
+                link.flush();
+            } else worker.write(item.line);
             item.line = "";
         }
     }
@@ -485,7 +516,11 @@ QtObject {
         } catch (_) {
             return; // Never log account data or a raw backend line.
         }
-        if (msg?.event)
+        if (msg?.event === "backendSetup") {
+            setup = msg.state === "ready" ? null : { state: msg.state, percent: msg.percent || 0, reason: msg.reason || "" };
+            // Whatever is waiting gets its full time once the backend can answer.
+            for (const id of Object.keys(pending)) pending[id].deadline = Date.now() + 90000;
+        } else if (msg?.event)
             playbackEvent(msg);
         else if (msg && typeof msg.id === "number") {
             const item = pending[msg.id];
@@ -502,6 +537,7 @@ QtObject {
         interval: 1000
         repeat: true
         onTriggered: {
+            if (root.preparing) return;
             const now = Date.now();
             for (const id of Object.keys(root.pending)) {
                 if (root.pending[id].deadline <= now)
@@ -510,24 +546,57 @@ QtObject {
         }
     }
 
+    // The backend of the process that left (MusicHandoff). If it goes away, the next request
+    // starts one of our own.
+    property string attachPath: MusicHandoff.incoming?.socket || ""
+    readonly property bool attached: link.connected
+    readonly property Socket link: Socket {
+        id: link
+        path: root.attachPath
+        parser: SplitParser { onRead: data => root.receive(data) }
+        onConnectedChanged: {
+            root.started = connected;
+            if (connected) {
+                root.workerStarted();
+                for (const id of Object.keys(root.pending)) root.send(id);
+                return;
+            }
+            root.attachPath = "";
+            for (const id of Object.keys(root.pending))
+                root.finish(id, root.reply(null, "unavailable"));
+        }
+        onError: if (!root.started) Qt.quit()   // nobody there: the other process kept the music
+    }
+
     readonly property Process worker: Process {
         command: [Directories.scriptPath + "/ytmusic/music"]
+        environment: root.region
         stdinEnabled: true
         stdout: SplitParser { onRead: data => root.receive(data) }
         onStarted: {
             root.started = true;
+            root.setup = null;
+            root.workerStarted();
             for (const id of Object.keys(root.pending)) root.send(id);
         }
         onExited: {
             root.started = false;
+            if (root.closing) return;
+            if (root.preparing) root.setup = { state: "failed", percent: 0, reason: "unknown" };
+            const error = !root.setup ? "unavailable" : root.setup.reason === "offline" ? "network" : "backend";
             for (const id of Object.keys(root.pending))
-                root.finish(id, root.reply(null, "unavailable"));
+                root.finish(id, root.reply(null, error));
+            root.workerLost();
         }
     }
 
+    property bool closing: false
+    signal workerLost()             // it ended by itself, and the music with it
     function shutdown(): void {
+        closing = true;
         watchdog.stop();
         pending = {};
+        link.connected = false;
         worker.stdinEnabled = false;
     }
 }

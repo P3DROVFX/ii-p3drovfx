@@ -65,6 +65,7 @@ Item {
                         else root.expandRequested();
                     }
                 }
+                MusicTapTarget { z: 0; label: Translation.tr("Open Now playing"); radiusValue: segment.radius; onActivated: root.expandRequested() }
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: MusicStyle.dockTabsPad

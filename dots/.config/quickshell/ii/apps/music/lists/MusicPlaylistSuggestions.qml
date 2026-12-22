@@ -35,6 +35,7 @@ Column {
     Repeater {
         model: root.items
         MusicTrackRow {
+            selectable: false
             id: row
             required property var modelData
             required property int index

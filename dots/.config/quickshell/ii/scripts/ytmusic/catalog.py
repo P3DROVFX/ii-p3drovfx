@@ -7,6 +7,7 @@ from ytmusicapi.parsers._utils import parse_duration
 import music_tv
 import music_web
 from account import Account, Failure, music_client
+from region import tr
 from youtube import YouTube
 
 
@@ -41,7 +42,7 @@ def track(
         else item.get("thumbnail")
     )
     result = {
-        "type": "video" if item.get("resultType") == "video" else "song",
+        "type": item["resultType"] if item.get("resultType") in ("video", "episode") else "song",
         "videoId": item["videoId"],
         "title": item.get("title"),
         "artists": artist_names,
@@ -76,6 +77,9 @@ def cards(items, limit):
             result.append(track(item))
         else:
             browse = item.get("browseId") or ""
+            # The top result of a search names its artist only in `artists`.
+            if not browse and item.get("resultType") == "artist" and item.get("artists"):
+                browse = item["artists"][0].get("id") or ""
             playlist = item.get("playlistId")
             if browse.startswith("VL"):
                 playlist = browse[2:]
@@ -84,6 +88,8 @@ def cards(items, limit):
                 browse = browse.removeprefix("MPLA")
             elif browse.startswith("MPRE"):
                 kind = "album"
+            elif browse.startswith("MPSP"):
+                kind = "podcast"
             elif playlist or browse.startswith(("VL", "VM", "RD")):
                 kind = "playlist"
                 if not playlist:
@@ -101,7 +107,8 @@ def cards(items, limit):
             )
             card = {
                 "type": kind,
-                "title": item.get("title") or item.get("artist") or item.get("name"),
+                "title": item.get("title") or item.get("artist") or item.get("name")
+                or (artist_names[0] if kind == "artist" and artist_names else None),
                 "browseId": browse or None,
                 "playlistId": playlist,
                 "thumbnail": music_web.pick_thumbnail(raw_thumbs),
@@ -246,19 +253,19 @@ class Catalog:
             if not songs:
                 songs = music_tv.fetch(api, "liked", limit)
             if songs:
-                personal.append({"title": "Da sua biblioteca", "items": songs})
+                personal.append({"title": tr("From your library"), "items": songs})
                 seed = songs[0]
                 mix = self.browse(
                     self.public, {"op": "radio", "videoId": seed["videoId"]}, limit
                 )
                 if mix:
                     personal.insert(
-                        0, {"title": "Rádio de " + seed["title"], "items": mix}
+                        0, {"title": tr("%1 radio").replace("%1", seed["title"]), "items": mix}
                     )
             if not personal_only and rows > len(personal):
                 playlists = music_tv.fetch(api, "playlists", limit)
                 if playlists:
-                    personal.append({"title": "Suas playlists", "items": playlists})
+                    personal.append({"title": tr("Your playlists"), "items": playlists})
         except Failure as exc:
             result["warning"] = str(exc)
         except (RequestException, YTMusicServerError):
@@ -419,11 +426,31 @@ class Catalog:
         if op == "suggestions":
             return api.get_search_suggestions(query.strip())[:limit]
         category = req.get("filter", "songs")
-        if category not in ("songs", "artists", "playlists", "albums", "videos"):
+        if category not in (
+            "all", "songs", "artists", "playlists", "albums", "videos", "podcasts", "episodes"
+        ):
             raise Failure("invalid_filter")
-        # The pt parser drops album/playlist results. Keep BR region and search these in English.
-        if category in ("albums", "playlists"):
+        # Other languages' parsers drop album/playlist results. Keep the region and search in English.
+        if category in ("all", "albums", "playlists", "podcasts", "episodes"):
             if self.search_en is None:
                 self.search_en = music_client(language="en")
             api = self.search_en
+        if category == "all":
+            found = api.search(query.strip(), limit=limit)
+            top = next((x for x in found if x.get("category") == "Top result"), None)
+            best = cards([top], 1) if top else []
+            # Songs listed inside the top result's card leave out the artist: it is the card's.
+            if best and best[0]["type"] == "artist":
+                for item in found[found.index(top) + 1 :]:
+                    if item.get("category"):
+                        break
+                    if not item.get("artists") and item.get("resultType") in ("song", "video"):
+                        item["artists"] = top.get("artists") or []
+            rest = cards([x for x in found if x is not top], 50)
+            # A mixed page always has a few songs, even when the service sends none.
+            if sum(x["type"] == "song" for x in rest) < 4:
+                have = {x.get("videoId") for x in rest}
+                extra = cards(api.search(query.strip(), filter="songs", limit=8), 8)
+                rest += [x for x in extra if x["videoId"] not in have]
+            return {"best": best[0] if best else None, "items": rest}
         return cards(api.search(query.strip(), filter=category, limit=limit), limit)

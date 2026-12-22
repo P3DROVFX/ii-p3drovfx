@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import qs.music
 import qs.services
@@ -35,6 +36,15 @@ Rectangle {
             url: root.item?.thumbnail || ""
             shape: root.coverShape
             radius: root.item?.type === "artist" ? MusicStyle.pill(root.cover) : MusicStyle.cardCoverRadius
+            scale: root.hasEntityNav && (titleBtn.hovered || titleBtn.visualFocus) ? (titleBtn.down ? 0.985 : 1.02) : 1
+            Behavior on scale {
+                enabled: MusicStyle.animate
+                NumberAnimation {
+                    duration: MusicStyle.motionFast.duration
+                    easing.type: MusicStyle.motionFast.type
+                    easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                }
+            }
         }
         ColumnLayout {
             Layout.fillWidth: true
@@ -51,32 +61,63 @@ Rectangle {
                 font.letterSpacing: MusicStyle.heroCaptionTracking
                 font.capitalization: Font.AllUppercase
             }
-            MusicText {
+            AbstractButton {
+                id: titleBtn
                 Layout.fillWidth: true
-                text: root.title
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                maximumLineCount: 2
-                elide: Text.ElideRight
-                color: root.foreground
-                font.pixelSize: root.titleSize
-                font.weight: MusicStyle.textCardTitleWeight
-                font.underline: featureTitleMouse.containsMouse
-                MouseArea {
-                    id: featureTitleMouse
-                    anchors.fill: parent
+                padding: 0
+                enabled: root.hasEntityNav
+                hoverEnabled: true
+                focusPolicy: root.hasEntityNav ? Qt.TabFocus : Qt.NoFocus
+                activeFocusOnTab: root.hasEntityNav
+                implicitWidth: featureTitle.implicitWidth
+                implicitHeight: featureTitle.implicitHeight
+                Accessible.role: root.hasEntityNav ? Accessible.Link : Accessible.StaticText
+                Accessible.name: root.title
+                onClicked: {
+                    if (root.item?.type === "artist")
+                        MusicNav.openArtist(root.item.title, root.item.browseId);
+                    else if (root.item?.type === "album")
+                        MusicNav.openAlbum(root.item.title, root.item.browseId);
+                    else if (root.item?.playlistId)
+                        MusicNav.openPlaylist(root.item.title, root.item.playlistId);
+                }
+
+                HoverHandler {
                     enabled: root.hasEntityNav
-                    acceptedButtons: Qt.LeftButton
-                    hoverEnabled: true
-                    preventStealing: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        if (root.item?.type === "artist")
-                            MusicNav.openArtist(root.item.title, root.item.browseId);
-                        else if (root.item?.type === "album")
-                            MusicNav.openAlbum(root.item.title, root.item.browseId);
-                        else if (root.item?.playlistId)
-                            MusicNav.openPlaylist(root.item.title, root.item.playlistId);
+                }
+
+                background: MusicFocusRing {
+                    active: titleBtn.visualFocus
+                    radiusValue: MusicStyle.radiusTiny
+                }
+
+                contentItem: MusicText {
+                    id: featureTitle
+                    text: root.title
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                    color: root.foreground
+                    opacity: !root.hasEntityNav ? 1
+                        : titleBtn.down ? 0.72
+                        : (titleBtn.hovered || titleBtn.visualFocus) ? 0.92 : 1
+                    Behavior on opacity {
+                        enabled: MusicStyle.animate
+                        NumberAnimation { duration: MusicStyle.motionFast.duration }
+                    }
+                    font.pixelSize: root.titleSize
+                    font.weight: MusicStyle.textCardTitleWeight
+
+                    MusicLinkUnderline {
+                        anchors.left: parent.left
+                        anchors.bottom: parent.bottom
+                        active: root.hasEntityNav && (titleBtn.hovered || titleBtn.visualFocus)
+                        activeOpacity: 0.85
+                        lineWidth: Math.min(featureTitle.paintedWidth, featureTitle.width)
+                        thickness: 2
+                        color: root.foreground
                     }
                 }
             }

@@ -206,18 +206,36 @@ ColumnLayout {
                                     color: MusicStyle.colOnPrimaryContainer
                                 }
                                 MusicText {
+                                    id: sourceLinkText
+                                    readonly property bool linkActive: sourceLink.hovered || sourceLink.visualFocus || sourceLink.down
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: Math.min(implicitWidth, 114)
                                     text: root.actionSourceLabel
                                     textFormat: Text.PlainText
                                     elide: Text.ElideRight
                                     color: MusicStyle.colOnPrimaryContainer
-                                    opacity: sourceLink.hovered || sourceLink.visualFocus ? 1.0 : 0.85
+                                    opacity: sourceLink.down ? 0.78 : (linkActive ? 1.0 : 0.85)
                                     font.pixelSize: 11
                                     font.weight: root.sourceDiffers ? Font.Medium : MusicStyle.textSmallWeight
-                                    font.underline: !root.sourceDiffers && (sourceLink.hovered || sourceLink.visualFocus)
                                     lineHeightMode: Text.FixedHeight
                                     lineHeight: MusicStyle.textSmallLineHeight
+
+                                    Behavior on opacity {
+                                        enabled: MusicStyle.animate
+                                        NumberAnimation {
+                                            duration: MusicStyle.motionFast.duration
+                                            easing.type: MusicStyle.motionFast.type
+                                            easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                                        }
+                                    }
+
+                                    MusicLinkUnderline {
+                                        anchors.left: parent.left
+                                        anchors.bottom: parent.bottom
+                                        active: !root.sourceDiffers && sourceLinkText.linkActive
+                                        color: MusicStyle.colOnPrimaryContainer
+                                        activeOpacity: sourceLink.down ? 0.78 : 1.0
+                                    }
                                 }
                             }
                         }
@@ -345,7 +363,10 @@ ColumnLayout {
                     labelWeight: selected ? MusicStyle.textSectionWeight : MusicStyle.textLabelWeight
                     symbol: modelData.symbol
                     fillIcon: selected
-                    label: modelData.label
+                    // Tight: only the current tab keeps its label (it gets the room the
+                    // icon-only ones leave); the others name themselves in a tooltip.
+                    label: !root.tight || selected ? modelData.label : ""
+                    tooltip: label.length > 0 ? "" : modelData.label
                     kind: selected ? "filled" : modelData.accent ? "tertiary-container" : "text-surface"
                     onClicked: MusicNav.go(modelData.id)
                 }

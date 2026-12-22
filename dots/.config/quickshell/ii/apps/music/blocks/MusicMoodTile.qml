@@ -44,7 +44,20 @@ AbstractButton {
             implicitSize: MusicStyle.moodOrnament
             shape: ornament.getShape(MusicStyle.moodShapes[root.colorIndex % MusicStyle.moodShapes.length])
             color: root.palette[1]
-            opacity: MusicStyle.ornamentOpacity
+            opacity: root.hovered || root.visualFocus ? Math.min(1, MusicStyle.ornamentOpacity * 1.4) : MusicStyle.ornamentOpacity
+            scale: root.down ? 0.96 : (root.hovered || root.visualFocus ? 1.06 : 1)
+            Behavior on opacity {
+                enabled: MusicStyle.animate
+                NumberAnimation { duration: MusicStyle.motionFast.duration }
+            }
+            Behavior on scale {
+                enabled: MusicStyle.animate
+                NumberAnimation {
+                    duration: MusicStyle.motion.duration
+                    easing.type: MusicStyle.motion.type
+                    easing.bezierCurve: MusicStyle.motion.bezierCurve
+                }
+            }
         }
         }
         MusicFocusRing {

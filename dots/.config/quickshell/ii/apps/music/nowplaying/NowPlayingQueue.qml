@@ -17,12 +17,13 @@ Item {
     property var scheme: null
     property bool sleepMenuOpen: false
     readonly property int current: MusicPlayer.currentIndex
+    property bool showModes: true     // shuffle and repeat, when the player beside does not show them
     readonly property int windowHeadCount: Array.isArray(MusicPlayer.windowHead) ? MusicPlayer.windowHead.length : 0
     readonly property int windowTailCount: Array.isArray(MusicPlayer.windowTail) ? MusicPlayer.windowTail.length : 0
     readonly property int totalCount: Math.max(list.count + root.windowHeadCount + root.windowTailCount, Number(MusicPlayer.queueTotalCount || 0))
     readonly property int globalCurrent: root.current >= 0 ? root.windowHeadCount + root.current : -1
     readonly property int iconOnlyPadX: Math.max(0, Math.round((MusicStyle.buttonHeightSmall - MusicStyle.iconSmall) / 2))
-    readonly property real fullControlsWidth: MusicStyle.buttonHeightSmall * 2 + MusicStyle.gapSmall * 3
+    readonly property real fullControlsWidth: (root.showModes ? MusicStyle.buttonHeightSmall * 2 + MusicStyle.gapSmall * 2 : 0) + MusicStyle.gapSmall
         + (MusicStyle.buttonPadSmall * 2 + MusicStyle.iconSmall + MusicStyle.buttonGap + Math.ceil(sleepLabelMetrics.advanceWidth))
         + (MusicStyle.buttonPadSmall * 2 + MusicStyle.iconSmall + MusicStyle.buttonGap + Math.ceil(saveLabelMetrics.advanceWidth))
     readonly property bool compactControls: width < root.fullControlsWidth
@@ -37,10 +38,8 @@ Item {
     readonly property string shuffleLabel: shuffled
         ? Translation.tr("Shuffle on · restore original order")
         : Translation.tr("Shuffle queue")
-    readonly property string sleepLabel: sleepMinutesLeft > 0
-        ? Translation.tr("Sleep timer · %1 min left").arg(sleepMinutesLeft)
-        : Translation.tr("Sleep timer")
-    readonly property var sleepOptions: [0, 15, 30, 45, 60]
+    readonly property string sleepLabel: MusicStore.sleepText
+    readonly property var sleepOptions: [0, -1, 15, 30, 45, 60]
     readonly property int sectionHeaderHeight: Math.round(MusicStyle.textCaptionSize + MusicStyle.gap + 2)
 
     // Single pass over the current queue for section headers, counts and recommendation dedup.
@@ -50,33 +49,53 @@ Item {
         void root.windowHeadCount;
         void root.windowTailCount;
         void MusicPlayer.queueHasMore;
+        const recUids = MusicPlayer.recommendationUids || ({});
         const queuedIds = ({});
         const curVid = MusicPlayer.current?.videoId || "";
         if (curVid) queuedIds[curVid] = true;
+        let manualHeadCount = 0;
         if (Array.isArray(MusicPlayer.windowHead)) {
             for (let i = 0; i < MusicPlayer.windowHead.length; i++) {
-                const v = MusicPlayer.windowHead[i]?.videoId || "";
+                const row = MusicPlayer.windowHead[i];
+                const v = row?.videoId || "";
                 if (v) queuedIds[v] = true;
+                const uid = row?.uid || "";
+                if (!(uid && recUids[uid])) manualHeadCount++;
             }
         }
+        let manualTailCount = 0;
         if (Array.isArray(MusicPlayer.windowTail)) {
             for (let i = 0; i < MusicPlayer.windowTail.length; i++) {
-                const v = MusicPlayer.windowTail[i]?.videoId || "";
+                const row = MusicPlayer.windowTail[i];
+                const v = row?.videoId || "";
                 if (v) queuedIds[v] = true;
+                const uid = row?.uid || "";
+                if (!(uid && recUids[uid])) manualTailCount++;
             }
         }
         let chosenNextCount = 0;
         let queueRecCount = 0;
         let firstChosenNextIndex = -1;
         let firstRecIndex = -1;
+        let manualInQueue = 0;
+        let manualCurrent = -1;
+        let currentIsRecommendation = false;
         const q = MusicPlayer.queue;
         const n = q ? q.count : 0;
         for (let i = 0; i < n; i++) {
             const row = q.get(i);
             const v = row?.videoId || "";
             if (v) queuedIds[v] = true;
+            const uid = row?.uid || "";
+            const isRec = Boolean(uid && recUids[uid]);
+            if (!isRec) {
+                if (i === root.current) manualCurrent = manualHeadCount + manualInQueue;
+                manualInQueue++;
+            } else if (i === root.current) {
+                currentIsRecommendation = true;
+            }
             if (i > root.current) {
-                if (MusicPlayer.isRecommendation(i)) {
+                if (isRec) {
                     queueRecCount++;
                     if (firstRecIndex < 0) firstRecIndex = i;
                 } else {
@@ -85,6 +104,7 @@ Item {
                 }
             }
         }
+        const manualTotalCount = manualHeadCount + manualInQueue + manualTailCount;
         const historyCount = root.current > 0 ? root.current + root.windowHeadCount : 0;
         const headers = ({});
         const headerIndices = [];
@@ -129,19 +149,15 @@ Item {
             queueRecCount: queueRecCount,
             firstChosenNextIndex: firstChosenNextIndex,
             firstRecIndex: firstRecIndex,
+            manualCurrent: manualCurrent,
+            manualTotalCount: manualTotalCount,
+            currentIsRecommendation: currentIsRecommendation,
             headers: headers,
             headerIndices: headerIndices,
             queuedIds: queuedIds
         };
     }
 
-    // Real recommendations block (footer): fetched only when panel is open and queue tail is reached.
-    readonly property string seedVideoId: MusicPlayer.current?.videoId || ""
-    readonly property string playingSourceKind: MusicSources.sourceKindOf(root.seedVideoId)
-    readonly property bool isSourceTrack: root.playingSourceKind !== "online"
-    readonly property bool isServerTrack: root.playingSourceKind.startsWith("jf-")
-    readonly property bool seedServerOffline: root.isServerTrack
-        && Boolean(MusicSources.serverById(root.playingSourceKind)?.offline)
     readonly property bool queueTailComplete: !MusicPlayer.queueHasMore && root.windowTailCount === 0
     readonly property bool privacyReady: Boolean(MusicStore.sessionPrivacyReady)
     readonly property bool isPrivate: Boolean(MusicStore.sessionPrivate)
@@ -149,25 +165,28 @@ Item {
         && MusicPlayer.windowVisible
         && Boolean(MusicStore.nowPlayingOpen)
         && MusicStore.nowPlayingTab === "queue"
-    readonly property bool recLoading: MusicPlayer.queueRecLoading && MusicPlayer.queueRecQueueSerial === MusicPlayer.queueSerial
-    readonly property string recError: MusicPlayer.queueRecQueueSerial === MusicPlayer.queueSerial ? MusicPlayer.queueRecError : ""
-    readonly property bool recLoadedForQueue: MusicPlayer.queueRecLoaded && MusicPlayer.queueRecQueueSerial === MusicPlayer.queueSerial
-    readonly property var rawRecommendations: MusicPlayer.queueRecQueueSerial === MusicPlayer.queueSerial ? MusicPlayer.queueRecRaw : []
-
-    readonly property var recommendations: {
-        const src = Array.isArray(root.rawRecommendations) ? root.rawRecommendations : [];
-        const queued = root.queueMeta.queuedIds;
-        const seen = ({});
-        const out = [];
-        for (let i = 0; i < src.length; i++) {
-            const item = src[i];
-            const vid = String(item?.videoId || "");
-            if (!vid || queued[vid] || seen[vid]) continue;
-            seen[vid] = true;
-            out.push(item);
-            if (out.length >= 10) break;
-        }
-        return out;
+    // The same recommendations as the other styles (NowPlayingMore).
+    readonly property NowPlayingSuggestions suggested: NowPlayingSuggestions {
+        active: root.panelActive
+        nearEnd: root.footerInView
+    }
+    readonly property var recommendations: root.suggested.items
+    readonly property QtObject look: QtObject {
+        readonly property bool big: false
+        readonly property bool narrow: true
+        readonly property int rowHeight: MusicStyle.trackRowHeight
+        readonly property int pitch: rowHeight + MusicStyle.rowGap
+        readonly property int coverSize: MusicStyle.trackCover
+        readonly property int coverRadius: MusicStyle.radiusSmall
+        readonly property int titleSize: MusicStyle.textLabelSize
+        readonly property real outer: MusicStyle.trackGroupRadius
+        readonly property color ink: MusicStyle.sc(root.scheme, "colOnSurface")
+        readonly property color sub: MusicStyle.sc(root.scheme, "colSubtext")
+        readonly property color rowColor: MusicStyle.sc(root.scheme, "colLayer2")
+        readonly property color rowHover: MusicStyle.sc(root.scheme, "colLayer2Hover")
+        readonly property color rowActive: MusicStyle.sc(root.scheme, "colLayer2Active")
+        readonly property color nowBg: MusicStyle.sc(root.scheme, "colSecondaryContainer")
+        readonly property color nowInk: MusicStyle.sc(root.scheme, "colOnSecondaryContainer")
     }
 
     readonly property bool footerInView: list.height > 0
@@ -177,49 +196,16 @@ Item {
         && (list.contentHeight <= list.height
             || (list.contentY + list.height >= list.queueContentEnd() - 24))
 
+    function playRecommendationAt(index: int): bool {
+        if (root.isPrivate || index < 0 || index >= root.recommendations.length) return false;
+        list.follow = true;
+        root.suggested.play(index);
+        Qt.callLater(list.recenter, true);
+        return true;
+    }
     function maybeFetchRecommendations(force: bool): void {
-        if (!root.panelActive || !root.privacyReady || root.isPrivate
-                || !root.seedVideoId || list.count === 0
-                || !root.queueTailComplete || root.seedServerOffline)
-            return;
-        if (!force && !root.footerInView)
-            return;
-        const exhausted = root.recLoadedForQueue
-            && root.rawRecommendations.length > 0
-            && root.recommendations.length === 0;
-        if (!force && root.recLoadedForQueue && !exhausted)
-            return;
-        MusicPlayer.fetchQueueRecommendations(force, root.seedVideoId, root.isSourceTrack, root.playingSourceKind, exhausted);
-    }
-
-    onRecommendationsChanged: {
-        if (root.recommendations.length === 0
-                && root.rawRecommendations.length > 0
-                && root.recLoadedForQueue
-                && !root.recLoading) {
-            Qt.callLater(() => root.maybeFetchRecommendations(false));
-        }
-    }
-    onSeedServerOfflineChanged: {
-        if (root.seedServerOffline) {
-            MusicPlayer.cancelQueueRecommendationsRequest();
-        } else {
-            Qt.callLater(() => root.maybeFetchRecommendations(false));
-        }
-    }
-    onQueueTailCompleteChanged: if (root.queueTailComplete) Qt.callLater(() => root.maybeFetchRecommendations(false))
-    onIsPrivateChanged: {
-        if (!root.isPrivate)
-            Qt.callLater(() => root.maybeFetchRecommendations(false));
-    }
-    onPrivacyReadyChanged: if (root.privacyReady) Qt.callLater(() => root.maybeFetchRecommendations(false))
-    onPanelActiveChanged: if (root.panelActive) Qt.callLater(() => root.maybeFetchRecommendations(false))
-    onFooterInViewChanged: if (root.footerInView) Qt.callLater(() => root.maybeFetchRecommendations(false))
-    Connections {
-        target: MusicPlayer
-        function onQueueSerialChanged() {
-            Qt.callLater(() => root.maybeFetchRecommendations(false));
-        }
+        if (!root.panelActive || !root.privacyReady || root.isPrivate || !root.queueTailComplete || list.count === 0) return;
+        root.suggested.load(force);
     }
 
     TextMetrics {
@@ -227,8 +213,8 @@ Item {
         font.family: MusicStyle.fontMain
         font.pixelSize: MusicStyle.textLabelSize
         font.weight: Font.DemiBold
-        text: root.sleepMinutesLeft > 0
-            ? Translation.tr("%1m").arg(root.sleepMinutesLeft)
+        text: MusicStore.sleepActive
+            ? MusicStore.sleepShort
             : Translation.tr("Timer")
     }
     TextMetrics {
@@ -314,6 +300,7 @@ Item {
             Layout.bottomMargin: MusicStyle.gapTiny
             spacing: MusicStyle.gapSmall
             MusicIconButton {
+                visible: root.showModes
                 scheme: root.scheme
                 symbol: "shuffle"
                 label: root.shuffleLabel
@@ -327,6 +314,7 @@ Item {
                 onClicked: MusicPlayer.toggleShuffle()
             }
             MusicIconButton {
+                visible: root.showModes
                 scheme: root.scheme
                 symbol: root.repeatMode === "one" ? "repeat_one" : "repeat"
                 label: root.repeatLabel
@@ -340,15 +328,15 @@ Item {
             }
             MusicButton {
                 id: sleepBtn
-                readonly property bool lit: root.sleepMinutesLeft > 0 || root.sleepMenuOpen
+                readonly property bool lit: MusicStore.sleepActive || root.sleepMenuOpen
                 kind: lit ? "filled" : "tonal"
                 size: MusicStyle.buttonHeightSmall
                 padX: root.compactControls
-                    ? (root.sleepMinutesLeft > 0 ? MusicStyle.gap : root.iconOnlyPadX)
+                    ? (MusicStore.sleepActive ? MusicStyle.gap : root.iconOnlyPadX)
                     : MusicStyle.buttonPadSmall
                 symbol: "bedtime"
-                label: root.sleepMinutesLeft > 0
-                    ? Translation.tr("%1m").arg(root.sleepMinutesLeft)
+                label: MusicStore.sleepActive
+                    ? MusicStore.sleepShort
                     : (root.compactControls ? "" : Translation.tr("Timer"))
                 tooltip: root.sleepLabel
                 colBackground: MusicStyle.sc(root.scheme, lit ? "colPrimary" : "colSecondaryContainer")
@@ -389,8 +377,9 @@ Item {
                     required property int modelData
                     scheme: root.scheme
                     exclusiveRole: true
-                    label: modelData === 0 ? Translation.tr("Off") : Translation.tr("%1m").arg(modelData)
-                    selected: (modelData === 0 && root.sleepMinutesLeft <= 0)
+                    label: modelData === 0 ? Translation.tr("Off") : modelData < 0 ? Translation.tr("End of track") : Translation.tr("%1m").arg(modelData)
+                    selected: (modelData === 0 && !MusicStore.sleepActive)
+                        || (modelData < 0 && MusicStore.sleepAtTrackEnd)
                         || (modelData > 0 && root.sleepMinutesLeft === modelData)
                     onClicked: {
                         MusicStore.setSleepTimer(modelData);
@@ -405,12 +394,14 @@ Item {
             visible: list.count > 0
             spacing: MusicStyle.gapSmall
             MusicText {
-                text: root.queueMeta.chosenNextCount > 0
-                    ? Translation.tr("Up next · %1").arg(
-                        (MusicPlayer.queueHasMore || root.windowTailCount > 0)
-                            ? ((root.queueMeta.chosenNextCount + root.windowTailCount) + "+")
-                            : String(root.queueMeta.chosenNextCount + root.windowTailCount))
-                    : Translation.tr("Queue")
+                text: root.queueMeta.currentIsRecommendation
+                    ? Translation.tr("Recommendations")
+                    : root.queueMeta.chosenNextCount > 0
+                        ? Translation.tr("Up next · %1").arg(
+                            (MusicPlayer.queueHasMore || root.windowTailCount > 0)
+                                ? ((root.queueMeta.chosenNextCount + root.windowTailCount) + "+")
+                                : String(root.queueMeta.chosenNextCount + root.windowTailCount))
+                        : Translation.tr("Queue")
                 color: MusicStyle.sc(root.scheme, "colSubtext")
                 font.pixelSize: MusicStyle.textCaptionSize
                 font.weight: MusicStyle.textCaptionWeight
@@ -419,9 +410,12 @@ Item {
             }
             Item { Layout.fillWidth: true }
             MusicText {
-                readonly property string totalLabel: MusicPlayer.queueHasMore ? (root.totalCount + "+") : String(root.totalCount)
-                text: root.globalCurrent >= 0
-                    ? Translation.tr("%1 of %2").arg(root.globalCurrent + 1).arg(totalLabel)
+                visible: !root.queueMeta.currentIsRecommendation
+                readonly property string totalLabel: MusicPlayer.queueHasMore
+                    ? (root.queueMeta.manualTotalCount + "+")
+                    : String(root.queueMeta.manualTotalCount)
+                text: root.queueMeta.manualCurrent >= 0
+                    ? Translation.tr("%1 of %2").arg(root.queueMeta.manualCurrent + 1).arg(totalLabel)
                     : Translation.tr("%1 songs").arg(totalLabel)
                 color: MusicStyle.sc(root.scheme, "colSubtext")
                 font.pixelSize: MusicStyle.textCaptionSize
@@ -544,22 +538,18 @@ Item {
             }
             onContentYChanged: {
                 list.checkMore();
-                if (root.footerInView) root.maybeFetchRecommendations(false);
             }
             onContentHeightChanged: {
                 if (list.follow) Qt.callLater(list.recenter, false);
                 Qt.callLater(list.checkMore);
-                if (root.footerInView) Qt.callLater(() => root.maybeFetchRecommendations(false));
             }
             onHeightChanged: {
                 if (list.follow) Qt.callLater(list.recenter, false);
                 Qt.callLater(list.checkMore);
-                if (root.footerInView) Qt.callLater(() => root.maybeFetchRecommendations(false));
             }
             Component.onCompleted: {
                 Qt.callLater(list.recenter, false);
                 Qt.callLater(list.checkMore);
-                Qt.callLater(() => root.maybeFetchRecommendations(false));
             }
             Connections {
                 target: MusicPlayer
@@ -796,7 +786,6 @@ Item {
                 readonly property bool showEnd: !showLoading && !showError && root.queueTailComplete
                     && !root.repeatActive && list.count > 0
                     && (!MusicPlayer.autoplay || !root.autoplayAvailable)
-                readonly property bool showRecs: list.count > 0 && root.seedVideoId.length > 0 && root.queueTailComplete
 
                 Item {
                     Layout.fillWidth: true
@@ -843,203 +832,12 @@ Item {
                     }
                 }
 
-                // Separate block of REAL recommendations at the end of the queue.
-                ColumnLayout {
-                    id: recsBlock
+                NowPlayingMore {
                     Layout.fillWidth: true
-                    Layout.topMargin: MusicStyle.gapSmall
                     Layout.bottomMargin: MusicStyle.gap
-                    visible: queueFooter.showRecs
-                    spacing: MusicStyle.rowGap
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Layout.leftMargin: MusicStyle.gap
-                        Layout.rightMargin: MusicStyle.gap
-                        Layout.bottomMargin: MusicStyle.gapTiny
-                        spacing: MusicStyle.gapSmall
-                        MusicIcon {
-                            symbol: "auto_awesome"
-                            size: MusicStyle.iconSmall
-                            color: MusicStyle.sc(root.scheme, "colPrimary")
-                        }
-                        MusicText {
-                            text: Translation.tr("Recommendations")
-                            color: MusicStyle.sc(root.scheme, "colOnSurface")
-                            font.pixelSize: MusicStyle.textCaptionSize
-                            font.weight: MusicStyle.textCaptionWeight
-                            font.letterSpacing: MusicStyle.textCaptionTracking
-                            font.capitalization: Font.AllUppercase
-                        }
-                        MusicText {
-                            visible: root.recommendations.length > 0
-                            text: String(root.recommendations.length)
-                            color: MusicStyle.sc(root.scheme, "colSubtext")
-                            font.pixelSize: MusicStyle.textCaptionSize
-                            font.weight: MusicStyle.textCaptionWeight
-                            font.features: MusicStyle.tabular
-                        }
-                        Item { Layout.fillWidth: true }
-                        MusicIconButton {
-                            visible: !root.isPrivate && !root.seedServerOffline && !root.recLoading && root.recLoadedForQueue
-                            symbol: "refresh"
-                            label: Translation.tr("Refresh recommendations")
-                            kind: "text-neutral"
-                            size: MusicStyle.iconButtonSmall
-                            iconPx: MusicStyle.iconSmall
-                            onClicked: root.maybeFetchRecommendations(true)
-                        }
-                    }
-
-                    MusicEndNote {
-                        Layout.fillWidth: true
-                        visible: root.isPrivate
-                        symbol: "visibility_off"
-                        text: Translation.tr("Suggestions paused in private mode")
-                    }
-
-                    MusicEndNote {
-                        Layout.fillWidth: true
-                        visible: !root.isPrivate && root.seedServerOffline
-                        symbol: "cloud_off"
-                        text: Translation.tr("Server is offline · suggestions unavailable")
-                    }
-
-                    RowLayout {
-                        Layout.alignment: Qt.AlignHCenter
-                        Layout.topMargin: MusicStyle.gapSmall
-                        Layout.bottomMargin: MusicStyle.gapSmall
-                        visible: !root.isPrivate && !root.seedServerOffline && root.recLoading
-                        spacing: MusicStyle.gap
-                        MaterialLoadingIndicator {
-                            loading: root.recLoading && !root.isPrivate && !root.seedServerOffline
-                            implicitSize: MusicStyle.listFooterSpinner
-                            color: "transparent"
-                            shapeColor: MusicStyle.sc(root.scheme, "colPrimary")
-                        }
-                        MusicText {
-                            text: Translation.tr("Loading suggestions")
-                            color: MusicStyle.sc(root.scheme, "colSubtext")
-                            font.pixelSize: MusicStyle.textBodySize
-                        }
-                    }
-
-                    MusicStatusRow {
-                        Layout.fillWidth: true
-                        visible: !root.isPrivate && !root.seedServerOffline && !root.recLoading && root.recError.length > 0
-                        symbol: "error"
-                        text: root.recError
-                        actionLabel: Translation.tr("Try again")
-                        onRetry: root.maybeFetchRecommendations(true)
-                    }
-
-                    MusicEndNote {
-                        Layout.fillWidth: true
-                        visible: !root.isPrivate && !root.seedServerOffline && !root.recLoading && root.recError.length === 0
-                            && root.recLoadedForQueue && root.recommendations.length === 0
-                        symbol: "explore"
-                        text: root.rawRecommendations.length > 0
-                            ? Translation.tr("All suggestions are already in the queue")
-                            : root.isSourceTrack
-                                ? Translation.tr("No similar songs available")
-                                : Translation.tr("No suggestions available")
-                    }
-
-                    Repeater {
-                        model: root.isPrivate || root.seedServerOffline ? [] : root.recommendations
-                        delegate: Rectangle {
-                            id: recRow
-                            required property var modelData
-                            required property int index
-                            readonly property bool firstRec: recRow.index === 0
-                            readonly property bool lastRec: recRow.index === root.recommendations.length - 1
-                            readonly property bool unavailable: recRow.modelData?.available === false
-                            readonly property real durationMs: Number(recRow.modelData?.durationMs || Number(recRow.modelData?.duration || 0) * 1000) || 0
-                            Layout.fillWidth: true
-                            implicitHeight: MusicStyle.trackRowHeight
-                            topLeftRadius: recRow.firstRec ? MusicStyle.trackGroupRadius : MusicStyle.trackInnerRadius
-                            topRightRadius: topLeftRadius
-                            bottomLeftRadius: recRow.lastRec ? MusicStyle.trackGroupRadius : MusicStyle.trackInnerRadius
-                            bottomRightRadius: bottomLeftRadius
-                            color: MusicStyle.sc(root.scheme, "colLayer1")
-                            border.width: 0
-                            Accessible.role: Accessible.ListItem
-                            Accessible.name: {
-                                const parts = [];
-                                if (recRow.modelData?.title) parts.push(recRow.modelData.title);
-                                const artist = MusicStore.subtitle(recRow.modelData) || "";
-                                if (artist) parts.push(artist);
-                                if (recRow.unavailable) parts.push(Translation.tr("Unavailable"));
-                                else parts.push(Translation.tr("Recommendation"));
-                                return parts.join(", ");
-                            }
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: (MusicStyle.trackRowHeight - MusicStyle.trackCover) / 2
-                                anchors.rightMargin: MusicStyle.trackRowPadRight
-                                spacing: MusicStyle.gap
-                                MusicCover {
-                                    size: MusicStyle.trackCover
-                                    radius: MusicStyle.radiusSmall
-                                    url: recRow.modelData?.thumbnail || recRow.modelData?.coverUrl || ""
-                                }
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 0
-                                    MusicText {
-                                        Layout.fillWidth: true
-                                        text: recRow.modelData?.title || ""
-                                        textFormat: Text.PlainText
-                                        elide: Text.ElideRight
-                                        color: recRow.unavailable
-                                            ? MusicStyle.sc(root.scheme, "colSubtext")
-                                            : MusicStyle.sc(root.scheme, "colOnSurface")
-                                        font.pixelSize: MusicStyle.textLabelSize
-                                        font.weight: MusicStyle.textLabelWeight
-                                    }
-                                    MusicText {
-                                        Layout.fillWidth: true
-                                        text: recRow.unavailable
-                                            ? Translation.tr("Unavailable")
-                                            : (MusicStore.subtitle(recRow.modelData) || Translation.tr("Unknown artist"))
-                                        textFormat: Text.PlainText
-                                        elide: Text.ElideRight
-                                        color: MusicStyle.sc(root.scheme, "colSubtext")
-                                        font.pixelSize: MusicStyle.textSmallSize
-                                        font.weight: MusicStyle.textSmallWeight
-                                    }
-                                }
-                                MusicIcon {
-                                    visible: recRow.unavailable
-                                    symbol: "block"
-                                    size: MusicStyle.iconSmall
-                                    color: MusicStyle.sc(root.scheme, "colSubtext")
-                                }
-                                MusicText {
-                                    visible: recRow.durationMs > 0 && !recRow.unavailable
-                                    Layout.preferredWidth: MusicStyle.trackDurationWidth
-                                    text: MusicStyle.formatTime(recRow.durationMs)
-                                    horizontalAlignment: Text.AlignRight
-                                    color: MusicStyle.sc(root.scheme, "colSubtext")
-                                    font.pixelSize: MusicStyle.textSmallSize
-                                    font.weight: MusicStyle.textLabelWeight
-                                    font.features: MusicStyle.tabular
-                                }
-                                MusicIconButton {
-                                    symbol: "add"
-                                    label: recRow.unavailable
-                                        ? Translation.tr("Unavailable")
-                                        : Translation.tr("Add %1 to queue").arg(recRow.modelData?.title || Translation.tr("song"))
-                                    kind: "tonal"
-                                    size: MusicStyle.iconButtonSmall
-                                    iconPx: MusicStyle.iconNormal
-                                    isEnabled: !recRow.unavailable
-                                    onClicked: MusicPlayer.enqueue(recRow.modelData, false)
-                                }
-                            }
-                        }
-                    }
+                    view: root.look
+                    suggestions: root.suggested
+                    onChosen: { list.follow = true; Qt.callLater(list.recenter, true); }
                 }
             }
         }

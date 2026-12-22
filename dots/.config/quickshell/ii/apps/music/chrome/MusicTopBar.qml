@@ -10,6 +10,8 @@ Item {
     id: root
     // Optional colour scheme: the cover Now Playing passes its palette.
     property var scheme: null
+    // The page scrolls under the header: its controls carry their own opaque surface.
+    property bool floating: false
 
     property string subtitle: ""
     property bool subtitleClickable: false
@@ -97,15 +99,17 @@ Item {
             }
 
             MusicText {
+                id: subtitleText
+                readonly property bool subtitleActive: root.subtitleClickable && (subtitleHover.hovered || subtitleTap.pressed || activeFocus)
                 width: parent.width
                 text: root.subtitle
                 font.family: MusicStyle.fontMain
                 font.pixelSize: MusicStyle.textBodySize
                 font.weight: MusicStyle.textBodyWeight
-                font.underline: root.subtitleClickable && (subtitleHover.hovered || activeFocus)
                 lineHeightMode: Text.FixedHeight
                 lineHeight: MusicStyle.textSmallLineHeight
-                color: root.subtitleClickable && (subtitleHover.hovered || activeFocus) ? MusicStyle.sc(root.scheme, "colOnSurface") : MusicStyle.sc(root.scheme, "colSubtext")
+                color: subtitleActive ? MusicStyle.sc(root.scheme, "colOnSurface") : MusicStyle.sc(root.scheme, "colSubtext")
+                opacity: root.subtitleClickable && subtitleTap.pressed ? 0.78 : 1.0
                 elide: Text.ElideRight
                 activeFocusOnTab: root.subtitleClickable
                 Accessible.role: root.subtitleClickable ? Accessible.Button : Accessible.StaticText
@@ -121,12 +125,38 @@ Item {
                     root.subtitleClicked();
                 }
 
+                Behavior on color {
+                    enabled: MusicStyle.animate
+                    ColorAnimation {
+                        duration: MusicStyle.motionFast.duration
+                        easing.type: MusicStyle.motionFast.type
+                        easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                    }
+                }
+                Behavior on opacity {
+                    enabled: MusicStyle.animate
+                    NumberAnimation {
+                        duration: MusicStyle.motionFast.duration
+                        easing.type: MusicStyle.motionFast.type
+                        easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                    }
+                }
+
+                MusicLinkUnderline {
+                    anchors.left: parent.left
+                    anchors.bottom: parent.bottom
+                    active: subtitleText.subtitleActive
+                    color: MusicStyle.sc(root.scheme, "colOnSurface")
+                    activeOpacity: subtitleTap.pressed ? 0.78 : 1.0
+                }
+
                 HoverHandler {
                     id: subtitleHover
                     enabled: root.subtitleClickable
                     cursorShape: root.subtitleClickable ? Qt.PointingHandCursor : Qt.ArrowCursor
                 }
                 TapHandler {
+                    id: subtitleTap
                     enabled: root.subtitleClickable
                     onTapped: root.subtitleClicked()
                 }
@@ -183,7 +213,7 @@ Item {
                 radius: MusicStyle.pill(MusicStyle.searchHeight)
                 color: (searchInput.activeFocus || searchInput.text.length > 0)
                     ? MusicStyle.sc(root.scheme, "colSurfaceHigh")
-                    : MusicStyle.sc(root.scheme, "colLayer1")
+                    : root.floating ? MusicStyle.colFieldOnSheet : MusicStyle.sc(root.scheme, "colLayer1")
 
                 Behavior on color {
                     enabled: MusicStyle.animate
@@ -317,6 +347,15 @@ Item {
             onClicked: MusicNav.go("signin")
         }
 
+        MusicIconButton {
+            symbol: "minimize"
+            label: Translation.tr("Minimize to the tray")
+            kind: root.floating ? "tonal" : "text"
+            scheme: root.scheme
+            size: MusicStyle.iconButton
+            iconPx: MusicStyle.iconNormal
+            onClicked: MusicStore.background = true
+        }
         MusicIconButton {
             symbol: "close"
             label: Translation.tr("Close")

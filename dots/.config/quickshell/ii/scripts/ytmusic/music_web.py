@@ -5,6 +5,7 @@ import subprocess
 from urllib.parse import urlsplit
 
 from requests import RequestException
+from ytmusicapi.constants import SUPPORTED_LOCATIONS
 from ytmusicapi.exceptions import YTMusicServerError, YTMusicUserError
 from ytmusicapi.helpers import initialize_headers
 from ytmusicapi.models.content.enums import LikeStatus
@@ -15,6 +16,7 @@ from ytmusicapi.navigation import (
     nav,
 )
 
+import region
 from account import Failure, music_client
 
 
@@ -322,7 +324,7 @@ def summary(item, kind):
 def discover(api, req, limit):
     op = req["op"]
     if op == "charts":
-        country = field(req, "country", r"[A-Z]{2}") if "country" in req else "BR"
+        country = field(req, "country", r"[A-Z]{2}") if "country" in req else region.country(SUPPORTED_LOCATIONS)
         charts = api.get_charts(country)
         regions = charts.pop("countries")
         if country not in regions["options"]:

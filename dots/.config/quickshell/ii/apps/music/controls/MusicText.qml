@@ -13,6 +13,8 @@ StyledText {
     property var axes: null
     property var autoAxes: MusicStyle.axesTable[0]
     shouldUseNumberFont: false
+    color: MusicStyle.colOnBackground
+    linkColor: MusicStyle.colPrimary
     font.family: MusicStyle.fontMain
     font.variableAxes: axes ?? autoAxes
     function syncAxes() {

@@ -7,46 +7,21 @@ import qs.services
 import qs.music
 
 // Início, estilo A (§9.1, quadro Main). The service sections in order; each kind gets
-// its own block. A vertical ListView of blocks keeps only what is near the viewport alive.
-ListView {
+// its own block. The endless feed follows them (MusicHomeList).
+MusicHomeList {
     id: root
     objectName: "musicHomeRail"
-    readonly property bool narrow: width < MusicStyle.narrowBreakpoint - MusicStyle.railCompactWidth
-    readonly property string status: MusicStore.homeStatus
-
-    model: status === "ready" || status === "partial" ? MusicStore.railBlocks : []
-    clip: true
-    boundsBehavior: MusicStyle.scrollBounce ? Flickable.DragOverBounds : Flickable.StopAtBounds
-    spacing: 0
-    bottomMargin: MusicPlayer.hasTrack ? MusicStyle.contentBottomRail : MusicStyle.contentBottomNoPlayer
-    cacheBuffer: height / 2
-    ScrollBar.vertical: ScrollBar {}
-    TouchpadScrollHandler {
-        id: scrollHandler
-        flickable: root
-        forceEnabled: true
-        bounce: MusicStyle.scrollBounce
-    }
-
-    Component.onCompleted: {
-        MusicNav.captureViewFn = () => ({ scrollY: root.contentY - root.originY });
-        restoreY = MusicNav.current?.view?.scrollY || 0;
-    }
-    property real restoreY: 0
-    onCountChanged: {
-        if (count > 0 && restoreY > 0) {
-            const y = restoreY;
-            restoreY = 0;
-            Qt.callLater(() => {
-                scrollHandler.stop();
-                root.contentY = root.originY + y;
-            });
-        }
-    }
+    look: "rail"
+    narrow: width < MusicStyle.narrowBreakpoint - MusicStyle.railCompactWidth
+    base: MusicStore.railBlocks
+    spacing: MusicStyle.gapLarge
+    bottomMargin: (MusicPlayer.hasTrack ? MusicStyle.contentBottomRail : MusicStyle.contentBottomNoPlayer)
+        + (topInset > 0 ? MusicStyle.windowPadding : 0)   // runs to the window's foot
 
     header: Column {
         width: root.width
         spacing: MusicStyle.gapLarge
+        topPadding: root.topInset
         bottomPadding: MusicStyle.gapTiny
         MusicChipRow {
             width: parent.width
@@ -55,8 +30,7 @@ ListView {
             selectedId: MusicStore.homeFilter
             showClear: true
             onSelected: itemId => {
-                scrollHandler.stop();
-                root.positionViewAtBeginning();
+                root.scrollToTop();
                 MusicStore.reload(itemId);
             }
             onCleared: MusicStore.reload("")
@@ -64,7 +38,7 @@ ListView {
         MusicSkeleton {
             width: parent.width
             height: visible ? root.height : 0
-            visible: root.status === "loading" || root.status === "idle"
+            visible: (root.status === "loading" || root.status === "idle") && !MusicStore.backend.preparing
         }
         MusicStatusRow {
             width: parent.width
@@ -73,52 +47,47 @@ ListView {
         }
     }
 
-    MusicEmptyState {
+    MusicHomeState {
         anchors.horizontalCenter: parent.horizontalCenter
         y: root.height * 0.3
-        visible: ["error", "expired", "empty"].includes(root.status)
-        kind: root.status === "empty" ? "empty" : root.status
-        text: root.status === "empty" ? Translation.tr("The service sent no sections for this filter") : ""
-        actionLabel: root.status === "empty" ? Translation.tr("Try again") : kind === "expired" ? Translation.tr("Reconnect") : Translation.tr("Try again")
-        onAction: root.status === "expired" ? MusicStore.backend.signIn() : MusicStore.reload(MusicStore.homeFilter)
+        status: root.status
     }
 
-    delegate: Loader {
-        id: block
-        required property var modelData
-        required property int index
-        width: root.width
-        sourceComponent: {
-            switch (modelData.kind) {
-            case "quick": return quickBlock;
-            case "moods": return moodsBlock;
-            case "episodes": return episodesBlock;
-            case "recap": return recapBlock;
-            default:
-                switch (root.shelfVariants[index]) {
-                case "tiles": return tilesBlock;
-                case "spotlight": return spotlightBlock;
-                default: return shelfBlock;
-                }
-            }
+    componentFor: (block, index) => {
+        switch (block.kind) {
+        case "quick": return quickBlock;
+        case "moods": return moodsBlock;
+        case "episodes": return episodesBlock;
+        case "recap": return recapBlock;
         }
-        onLoaded: item.block = Qt.binding(() => block.modelData)
+        switch (root.shelfVariants[index]) {
+        case "tiles": return tilesBlock;
+        case "spotlight": return spotlightBlock;
+        case "cards": return shelfBlock;
+        default: return null;
+        }
     }
+    variantFor: (block, index) => root.shelfVariants[index] ?? ""
 
     // Consecutive shelves never share a treatment: a dense grid of tiles, the card shelf,
-    // then a spotlight band with bigger covers, in turn. Video shelves keep 16:9 cards.
+    // a spotlight band with bigger covers and a mosaic, in turn. Listen again and Albums for you
+    // reuse the spotlight shelf (single horizontal scrollable row of ~200px square cards)
+    // while still consuming their cycle slot so neighboring shelves keep the same variant.
+    // Video shelves keep 16:9 cards.
     readonly property var shelfVariants: {
-        const cycle = ["tiles", "cards", "spotlight"];
+        const cycle = ["tiles", "cards", "spotlight", "bento"];
         const out = [];
         let n = 0;
-        for (const b of (root.model || [])) {
+        for (const b of root.base) {
             if (b.kind !== "shelf") {
                 out.push("");
                 continue;
             }
             const items = b.section?.items || [];
             const video = items.length > 0 && items.every(i => i.type === "video");
-            out.push(video ? "cards" : cycle[n % cycle.length]);
+            const spotlighted = b.listenAgain === true
+                || MusicStore.isAlbumsForYouSection(b.section);
+            out.push(spotlighted ? "spotlight" : (video ? "cards" : cycle[n % cycle.length]));
             n++;
         }
         return out;
@@ -290,7 +259,7 @@ ListView {
                         symbol: modelData.symbol
                         colorIndex: index
                         onClicked: {
-                            root.positionViewAtBeginning();
+                            root.scrollToTop();
                             MusicStore.reload(modelData.id);
                         }
                     }

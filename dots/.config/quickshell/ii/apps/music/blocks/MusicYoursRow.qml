@@ -50,7 +50,16 @@ GridLayout {
                 Layout.alignment: Qt.AlignVCenter
                 size: MusicStyle.yoursMosaic
                 urls: root.liked.slice(0, 4).map(t => t.thumbnail || "")
-                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                scale: likedMosaicHover.hovered || likedTitleHover.hovered ? 1.025 : 1
+                Behavior on scale {
+                    enabled: MusicStyle.animate
+                    NumberAnimation {
+                        duration: MusicStyle.motionFast.duration
+                        easing.type: MusicStyle.motionFast.type
+                        easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                    }
+                }
+                HoverHandler { id: likedMosaicHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: MusicNav.go("liked") }
             }
 
@@ -66,14 +75,31 @@ GridLayout {
                     tint: MusicStyle.colOnTertiaryContainer
                 }
                 MusicText {
+                    id: likedTitle
                     Layout.fillWidth: true
                     text: Translation.tr("Liked songs")
                     axes: MusicStyle.axesDisplay
                     color: MusicStyle.colOnTertiaryContainer
+                    opacity: likedTitleHover.hovered || likedMosaicHover.hovered ? 0.88 : 1
+                    Behavior on opacity {
+                        enabled: MusicStyle.animate
+                        NumberAnimation { duration: MusicStyle.motionFast.duration }
+                    }
                     font.pixelSize: MusicStyle.spotlightTitleSize
                     elide: Text.ElideRight
-                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    HoverHandler { id: likedTitleHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: MusicNav.go("liked") }
+                    MusicTapTarget { label: Translation.tr("Liked songs"); role: Accessible.Link; onActivated: MusicNav.go("liked") }
+
+                    MusicLinkUnderline {
+                        anchors.left: parent.left
+                        anchors.bottom: parent.bottom
+                        active: likedTitleHover.hovered || likedMosaicHover.hovered
+                        activeOpacity: 0.85
+                        lineWidth: Math.min(likedTitle.paintedWidth, likedTitle.width)
+                        thickness: 2
+                        color: MusicStyle.colOnTertiaryContainer
+                    }
                 }
                 // The newest likes, by name: what this block is about at a glance.
                 Repeater {
@@ -90,10 +116,25 @@ GridLayout {
                         elide: Text.ElideRight
                         color: MusicStyle.colOnTertiaryContainer
                         opacity: likedNameHover.hovered ? 1 : 0.8
+                        Behavior on opacity {
+                            enabled: MusicStyle.animate
+                            NumberAnimation { duration: MusicStyle.motionFast.duration }
+                        }
                         font.pixelSize: MusicStyle.textBodySize
                         font.weight: likedName.index === 0 ? Font.DemiBold : Font.Normal
                         HoverHandler { id: likedNameHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: MusicPlayer.playCollection(root.liked, likedName.index, Translation.tr("Liked songs"), "liked", "LM", root.likedContinuation()) }
+                        MusicTapTarget { label: likedName.text; onActivated: MusicPlayer.playCollection(root.liked, likedName.index, Translation.tr("Liked songs"), "liked", "LM", root.likedContinuation()) }
+
+                        MusicLinkUnderline {
+                            anchors.left: parent.left
+                            anchors.bottom: parent.bottom
+                            active: likedNameHover.hovered
+                            activeOpacity: 0.8
+                            lineWidth: Math.min(likedName.paintedWidth, likedName.width)
+                            thickness: 1
+                            color: MusicStyle.colOnTertiaryContainer
+                        }
                     }
                 }
                 Flow {

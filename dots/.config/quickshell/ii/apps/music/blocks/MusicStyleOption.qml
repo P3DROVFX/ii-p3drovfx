@@ -82,6 +82,59 @@ AbstractButton {
                     color: MusicStyle.colPrimaryContainer
                 }
             }
+            // Home C · Immersive: top nav pill + full-bleed hero + card strip + floating player pill.
+            Item {
+                anchors.fill: parent
+                anchors.margins: parent.u / 2
+                visible: root.styleId === "immersive"
+                Rectangle {
+                    anchors.top: parent.top
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: parent.width * 0.54
+                    height: parent.height * 0.14
+                    radius: height / 2
+                    color: MusicStyle.colLayer1
+                    Rectangle {
+                        x: 2; anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width * 0.28; height: parent.height - 4; radius: height / 2
+                        color: MusicStyle.colPrimary
+                    }
+                }
+                Rectangle {
+                    y: parent.height * 0.20
+                    width: parent.width
+                    height: parent.height * 0.36
+                    radius: parent.width / 22
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0; color: MusicStyle.colLayer2 }
+                        GradientStop { position: 0.6; color: MusicStyle.colSecondaryContainer }
+                        GradientStop { position: 1; color: MusicStyle.colTertiaryContainer }
+                    }
+                }
+                Row {
+                    y: parent.height * 0.61
+                    width: parent.width
+                    spacing: parent.width * 0.03
+                    Repeater {
+                        model: 4
+                        Rectangle {
+                            width: (parent.width - parent.spacing * 3) / 4
+                            height: parent.parent.height * 0.17
+                            radius: width / 6
+                            color: index % 2 ? MusicStyle.colSecondaryContainer : MusicStyle.colLayer2
+                        }
+                    }
+                }
+                Rectangle {
+                    anchors.bottom: parent.bottom
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: parent.width * 0.68
+                    height: parent.height * 0.16
+                    radius: height / 2
+                    color: MusicStyle.colSurfaceHighest
+                }
+            }
             // Now Playing, classic: cover shape beside title lines, transport, queue panel.
             Item {
                 anchors.centerIn: parent
@@ -159,6 +212,45 @@ AbstractButton {
                     Rectangle { width: parent.parent.height * 0.14; height: parent.parent.height * 0.14; radius: height / 2; color: MusicStyle.colSecondaryContainer }
                 }
                 Rectangle { x: parent.width * 0.7; width: parent.width * 0.3; height: parent.height; radius: parent.width / 30; color: MusicStyle.colLayer1 }
+            }
+            // Now Playing, marquee: a vivid page, two lines of title, lit up to the handle.
+            Rectangle {
+                id: marqueeMini
+                anchors.fill: parent
+                visible: root.styleId === "np-marquee"
+                radius: MusicStyle.quickRowRadius
+                color: MusicStyle.marqueeBg
+                readonly property real pad: height * 0.12
+                readonly property real line: height * 0.3
+                Rectangle { x: parent.pad; y: parent.pad; width: parent.width * 0.62; height: parent.line; radius: height / 3; color: MusicStyle.marqueeInk }
+                Rectangle { x: parent.width - parent.pad - width; y: parent.pad; width: parent.width * 0.16; height: parent.line; radius: height / 3; color: MusicStyle.colTertiaryContainer }
+                Rectangle { x: parent.pad; y: parent.pad * 1.6 + parent.line; width: parent.width * 0.34; height: parent.line; radius: height / 3; color: MusicStyle.marqueeInk }
+                Rectangle { x: parent.pad + parent.width * 0.36; y: parent.pad * 1.3 + parent.line; width: 3; height: parent.line + parent.pad * 0.6; radius: 1.5; color: MusicStyle.marqueeInk }
+                Rectangle { x: parent.pad + parent.width * 0.38 + 3; y: parent.pad * 1.6 + parent.line; width: parent.width - x - parent.pad; height: parent.line; radius: height / 3; color: MusicStyle.marqueeDim }
+                Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - height - parent.pad * 0.6; width: parent.width * 0.3; height: parent.height * 0.12; radius: height / 2; color: MusicStyle.marqueeWell }
+            }
+            // Now Playing, curtain: bars hanging from the top, the playing one solid and longest.
+            Item {
+                id: curtainMini
+                anchors.fill: parent
+                visible: root.styleId === "np-curtain"
+                Repeater {
+                    model: [0.42, 0.52, 0.47, 0.58, 0.5, 0.66, 0.5, 0.44, 0.55, 0.4]
+                    Rectangle {
+                        required property real modelData
+                        required property int index
+                        x: index * (width + 3)
+                        width: (curtainMini.width - 27) / 10
+                        height: curtainMini.height * modelData
+                        topLeftRadius: index === 0 ? MusicStyle.quickRowRadius : 0
+                        topRightRadius: index === 9 ? MusicStyle.quickRowRadius : 0
+                        bottomLeftRadius: width / 2
+                        bottomRightRadius: width / 2
+                        color: index === 5 ? MusicStyle.colPrimary : index < 5 ? MusicStyle.colTertiaryContainer : MusicStyle.colSecondaryContainer
+                    }
+                }
+                Rectangle { x: parent.width * 0.05; y: parent.height * 0.76; width: parent.width * 0.4; height: parent.height * 0.14; radius: height / 2; color: MusicStyle.colOnSurface }
+                Rectangle { x: parent.width * 0.7; y: parent.height * 0.74; width: parent.width * 0.25; height: parent.height * 0.18; radius: height / 2; color: MusicStyle.colPrimary }
             }
         }
         RowLayout {

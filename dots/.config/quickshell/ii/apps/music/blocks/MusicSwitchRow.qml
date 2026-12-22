@@ -13,6 +13,8 @@ MusicFormRow {
         id: rowSwitch
         checked: root.checked
         enabled: root.enabledSwitch
+        Accessible.name: root.title
+        Accessible.description: root.description
         onClicked: root.toggled(!root.checked)
     }
     // The shell switch keeps the shell's colours unless a scheme (album art) is on.

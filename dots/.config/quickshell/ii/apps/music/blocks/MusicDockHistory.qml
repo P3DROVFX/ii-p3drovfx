@@ -66,25 +66,49 @@ RowLayout {
             contentItem: ColumnLayout {
                 spacing: MusicStyle.gapTiny
                 MusicCover {
+                    id: histCover
                     Layout.alignment: Qt.AlignHCenter
                     size: MusicStyle.dockAgainCover
                     shape: MusicStyle.dockAgainShapes[tile.index % MusicStyle.dockAgainShapes.length]
                     url: tile.modelData?.thumbnail || ""
-                    scale: tile.hovered ? 1.05 : 1
+                    scale: tile.down ? 0.97 : (tile.hovered || tile.visualFocus ? 1.05 : 1)
                     Behavior on scale {
                         enabled: MusicStyle.animate
-                        NumberAnimation { duration: MusicStyle.motionFast.duration }
+                        NumberAnimation {
+                            duration: MusicStyle.motionFast.duration
+                            easing.type: MusicStyle.motionFast.type
+                            easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                        }
+                    }
+                    MusicFocusRing {
+                        active: tile.visualFocus
+                        radiusValue: MusicStyle.cardCoverRadius
                     }
                 }
                 MusicText {
+                    id: histTitle
                     Layout.fillWidth: true
                     Layout.topMargin: MusicStyle.gapTiny
                     text: tile.modelData?.title || ""
                     horizontalAlignment: Text.AlignHCenter
                     elide: Text.ElideRight
-                    color: MusicStyle.colOnSurface
+                    color: tile.hovered || tile.visualFocus ? MusicStyle.colPrimary : MusicStyle.colOnSurface
+                    Behavior on color {
+                        enabled: MusicStyle.animate
+                        ColorAnimation { duration: MusicStyle.motionFast.duration }
+                    }
                     font.pixelSize: MusicStyle.dockAgainTitleSize
                     font.weight: MusicStyle.textLabelWeight
+
+                    MusicLinkUnderline {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottom: parent.bottom
+                        active: tile.hovered || tile.visualFocus
+                        activeOpacity: 0.85
+                        lineWidth: Math.min(histTitle.paintedWidth, histTitle.width)
+                        thickness: 1
+                        color: histTitle.color
+                    }
                 }
                 MusicArtistLinks {
                     visible: root.linkArtists && (hasLinks || fallbackText.length > 0)

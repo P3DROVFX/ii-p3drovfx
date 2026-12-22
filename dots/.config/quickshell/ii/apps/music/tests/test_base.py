@@ -44,7 +44,7 @@ def run(root, mode, expected, values, expect_source="online"):
     ):
         raise AssertionError(log)
     assert "base fonts true" in log, log
-    assert "base narrow 720 720 560" in log, log
+    assert "base narrow 720 400 560" in log, log
     assert f"base state {expected} {values} false" in log, log
     if expect_source == "local":
         assert "base source local false true local online idle" in log, log
@@ -132,7 +132,11 @@ def main():
             "volume": 0.8,
             "railCollapsed": False,
             "muted": False,
-            "autoplay": False,
+            "autoplay": True,
+            "normalize": True,
+            "episodeSpeed": 1,
+            "miniCorner": "bottomRight",
+            "closeToTray": False,
             "recentSearches": [],
             "lyricsProvider": "auto",
             "lyricsTranslation": "",
@@ -148,7 +152,11 @@ def main():
             "volume": 0.35,
             "railCollapsed": True,
             "muted": True,
-            "autoplay": False,
+            "autoplay": True,
+            "normalize": True,
+            "episodeSpeed": 1,
+            "miniCorner": "bottomRight",
+            "closeToTray": False,
             "recentSearches": [],
             "lyricsProvider": "auto",
             "lyricsTranslation": "",

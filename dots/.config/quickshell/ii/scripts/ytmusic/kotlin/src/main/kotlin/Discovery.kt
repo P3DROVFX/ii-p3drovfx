@@ -62,7 +62,10 @@ internal fun card(wrapper: JsonElement): JsonObject? {
         item.field("menu").nodes("menuNavigationItemRenderer")
             .mapNotNull { it.browseId() }.firstOrNull { it.startsWith("MPRE") }
     } else null
-    val length = runs.lastOrNull().field("text").str()?.takeIf { it.matches(Regex("\\d{1,2}(:\\d{2}){1,2}")) }
+    // Search puts the length in the subtitle; playlists, liked and history in a fixed column.
+    val length = (sequenceOf(runs.lastOrNull().field("text").str()) + item.field("fixedColumns").list().asSequence()
+        .map { it.field("musicResponsiveListItemFixedColumnRenderer").field("text").label() })
+        .filterNotNull().firstOrNull { it.matches(Regex("\\d{1,2}(:\\d{2}){1,2}")) }
     return buildJsonObject {
         put("type",kind)
         put("title",title)

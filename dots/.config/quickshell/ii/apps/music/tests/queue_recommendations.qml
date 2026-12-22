@@ -90,6 +90,27 @@ ApplicationWindow {
         }
         return out;
     }
+    function queueJumpCalls() {
+        const calls = MusicStore.backend._fakeCalls || [];
+        const out = [];
+        for (let i = 0; i < calls.length; i++) {
+            if (calls[i]?.op === "queueJump") out.push(calls[i]);
+        }
+        return out;
+    }
+    function assertLastQueueJumpPayload(label, expectedIds, expectedSize, expectedIndex, expectedCurrentId) {
+        const calls = win.queueJumpCalls();
+        assertTrue(label + ": at least one queueJump call", calls.length >= 1);
+        const last = calls[calls.length - 1];
+        const gotIdsJson = JSON.stringify(Array.isArray(last?.ids) ? last.ids : []);
+        const expIdsJson = JSON.stringify(expectedIds);
+        if (gotIdsJson !== expIdsJson)
+            fail(label + ": ids expected=" + expIdsJson + " got=" + gotIdsJson);
+        win.checks++;
+        assertEq(label + ": expectedSize", Number(last?.expectedSize), expectedSize);
+        assertEq(label + ": expectedIndex", Number(last?.expectedIndex), expectedIndex);
+        assertEq(label + ": currentId", String(last?.currentId || ""), expectedCurrentId);
+    }
     function trackIds(tracks) {
         const list = Array.isArray(tracks) ? tracks : [];
         const out = [];
@@ -141,16 +162,13 @@ ApplicationWindow {
         }
         return null;
     }
-    function findAddButtonForTitle(rootItem, title) {
-        const targetLabel = "Add " + title + " to queue";
-        return findChild(rootItem, it => it && it.label === targetLabel && typeof it.clicked === "function");
-    }
 
     Loader {
         id: panelLoader
         anchors.fill: parent
         active: true
-        sourceComponent: NowPlayingQueue {}
+        // This suite counts requests: only ask again when none is left.
+        sourceComponent: NowPlayingQueue { Component.onCompleted: suggested.refillAt = 0 }
         onLoaded: {
             win.activeQueue = item;
         }
@@ -197,7 +215,8 @@ ApplicationWindow {
                 { videoId: "r2", title: "Rec 2", artist: "Artist R", durationSeconds: 190 },
                 { videoId: "r1", title: "Dup Rec 1", artist: "Artist R", durationSeconds: 180 },
                 { videoId: "r3", title: "Rec 3", artist: "Artist R", durationSeconds: 200 },
-                { videoId: "r4", title: "Rec 4", artist: "Artist R", durationSeconds: 210 }
+                { videoId: "r4", title: "Rec 4", artist: "Artist R", durationSeconds: 210 },
+                { videoId: "r5", title: "Rec 5", artist: "Artist R", durationSeconds: 220 }
             ]);
             MusicPlayer.playCollection(win.queueATracks, 0, "Queue A", "", "");
             win.scheduleNext();
@@ -208,8 +227,8 @@ ApplicationWindow {
             // 1. Initial fetch & order (also filters queued items and duplicates).
             qv.maybeFetchRecommendations(false);
             assertTrue("at least one related call for queue A", win.countRelatedCalls() >= 1);
-            assertIds("initial recommendations order", qv, ["r1", "r2", "r3", "r4"]);
-            win.assertLastQueueRecPayload("initial queueRecommendations", "qa-0", ["r1", "r2", "r3", "r4"]);
+            assertIds("initial recommendations order", qv, ["r1", "r2", "r3", "r4", "r5"]);
+            win.assertLastQueueRecPayload("initial queueRecommendations", "qa-0", ["r1", "r2", "r3", "r4", "r5"]);
             win.baselineCalls = win.countRelatedCalls();
             win.baselineQueueRecCalls = win.queueRecCalls().length;
             win.passMarker("initial_fetch_order");
@@ -225,7 +244,7 @@ ApplicationWindow {
             qv.maybeFetchRecommendations(false);
             assertEq("no new related call after first advance", win.countRelatedCalls(), win.baselineCalls);
             assertEq("no new queueRecommendations call after first advance", win.queueRecCalls().length, win.baselineQueueRecCalls);
-            assertIds("order preserved after first advance", qv, ["r1", "r2", "r3", "r4"]);
+            assertIds("order preserved after first advance", qv, ["r1", "r2", "r3", "r4", "r5"]);
 
             // Advance again (index 1 -> 2).
             MusicPlayer.next();
@@ -238,7 +257,7 @@ ApplicationWindow {
             qv.maybeFetchRecommendations(false);
             assertEq("no new related call after second advance", win.countRelatedCalls(), win.baselineCalls);
             assertEq("no new queueRecommendations call after second advance", win.queueRecCalls().length, win.baselineQueueRecCalls);
-            assertIds("order preserved after second advance", qv, ["r1", "r2", "r3", "r4"]);
+            assertIds("order preserved after second advance", qv, ["r1", "r2", "r3", "r4", "r5"]);
             win.passMarker("advance_keeps_order");
 
             // 3. Simulate `advanced` event appending r1 (which IS in the fetched batch).
@@ -259,7 +278,7 @@ ApplicationWindow {
             qv.maybeFetchRecommendations(false);
             assertEq("no new related call after autoplay advance", win.countRelatedCalls(), win.baselineCalls);
             assertEq("no new queueRecommendations call after autoplay advance", win.queueRecCalls().length, win.baselineQueueRecCalls);
-            assertIds("only consumed r1 removed after autoplay advance", qv, ["r2", "r3", "r4"]);
+            assertIds("only consumed r1 removed after autoplay advance", qv, ["r2", "r3", "r4", "r5"]);
             win.passMarker("advanced_autoplay_keeps_order");
 
             // 4. Destroy and recreate NowPlayingQueue panel.
@@ -280,48 +299,88 @@ ApplicationWindow {
             qv.maybeFetchRecommendations(false);
             assertEq("no new related call after panel recreate", win.countRelatedCalls(), win.baselineCalls);
             assertEq("no new queueRecommendations call after panel recreate", win.queueRecCalls().length, win.baselineQueueRecCalls);
-            assertIds("recreated panel preserves remaining order after r1", qv, ["r2", "r3", "r4"]);
+            assertIds("recreated panel preserves remaining order after r1", qv, ["r2", "r3", "r4", "r5"]);
             win.passMarker("recreate_panel_keeps_recs");
 
-            // 5. Add recommendation r2 via "+" button (or enqueue fallback if UI control is virtualized).
-            const addBtn = win.findAddButtonForTitle(qv, "Rec 2");
-            if (addBtn) {
-                addBtn.clicked();
-            } else {
-                const rec2 = qv.recommendations[0];
-                assertTrue("rec2 exists", !!rec2 && rec2.videoId === "r2");
-                MusicPlayer.enqueue(rec2, false);
-            }
+            // 5a. Direct click jump rejection must leave queue and recommendations intact.
+            MusicStore.backend._fakeQueueJumpMode = "reject";
+            MusicStore.backend._fakeQueueJumpBaseIds = ["qa-0", "qa-1", "qa-2", "r1"];
+            assertTrue("playRecommendationAt exists", typeof qv.playRecommendationAt === "function");
+            qv.playRecommendationAt(2);
             win.scheduleNext();
             return;
         }
 
         if (step === 7) {
-            qv.maybeFetchRecommendations(false);
-            assertEq("no new related call after adding recommendation", win.countRelatedCalls(), win.baselineCalls);
-            assertEq("no new queueRecommendations call after adding recommendation", win.queueRecCalls().length, win.baselineQueueRecCalls);
-            assertIds("only consumed r1 and r2 removed after +", qv, ["r3", "r4"]);
-            win.passMarker("add_rec_filters_only");
+            win.assertLastQueueJumpPayload("rejected queueJump payload", ["r2", "r3", "r4"], 4, 3, "r1");
+            assertEq("queue count unchanged after rejected jump", MusicPlayer.queue.count, 4);
+            assertEq("currentIndex unchanged after rejected jump", MusicPlayer.currentIndex, 3);
+            assertEq("current videoId unchanged after rejected jump", MusicPlayer.current?.videoId || "", "r1");
+            assertEq("no new related call after rejected jump", win.countRelatedCalls(), win.baselineCalls);
+            assertEq("no new queueRecommendations call after rejected jump", win.queueRecCalls().length, win.baselineQueueRecCalls);
+            assertIds("recommendations preserved after rejected jump", qv, ["r2", "r3", "r4", "r5"]);
+            win.passMarker("jump_rec_rejected_no_loss");
 
-            // Recreate panel again after consuming r2 to verify order stays intact.
-            panelLoader.active = false;
+            // 5b. Direct click jump to the 3rd suggestion (index 2 -> r4).
+            MusicStore.backend._fakeQueueJumpMode = "ok";
+            MusicStore.backend._fakeQueueJumpBaseIds = ["qa-0", "qa-1", "qa-2", "r1"];
+            qv.playRecommendationAt(2);
             win.scheduleNext();
             return;
         }
 
         if (step === 8) {
-            assertTrue("panel destroyed after +", !panelLoader.item && !win.activeQueue);
-            panelLoader.active = true;
+            win.assertLastQueueJumpPayload("accepted queueJump payload", ["r2", "r3", "r4"], 4, 3, "r1");
+            assertEq("queue count after jump to 3rd rec", MusicPlayer.queue.count, 7);
+            assertEq("currentIndex moved to jumped 3rd rec", MusicPlayer.currentIndex, 6);
+            assertEq("current videoId is clicked 3rd rec r4", MusicPlayer.current?.videoId || "", "r4");
+            assertEq("skipped r2 at index 4 marked as recommendation", MusicPlayer.isRecommendation(4), true);
+            assertEq("skipped r3 at index 5 marked as recommendation", MusicPlayer.isRecommendation(5), true);
+            assertEq("clicked r4 at index 6 marked as recommendation", MusicPlayer.isRecommendation(6), true);
+            assertEq("skipped r2 videoId", MusicPlayer.queue.get(4)?.videoId || "", "r2");
+            assertEq("skipped r3 videoId", MusicPlayer.queue.get(5)?.videoId || "", "r3");
+            assertEq("skipped recs outside manual Up Next", qv.queueMeta.chosenNextCount, 0);
+            assertEq("skipped recs counted in history", qv.queueMeta.historyCount, 6);
+            qv.maybeFetchRecommendations(false);
+            assertEq("no new related call after jumping to recommendation", win.countRelatedCalls(), win.baselineCalls);
+            assertEq("no new queueRecommendations call after jumping to recommendation", win.queueRecCalls().length, win.baselineQueueRecCalls);
+            assertIds("next suggestion r5 stays intact after jump to r4", qv, ["r5"]);
+            win.passMarker("jump_rec_third_history");
+
+            // 5c. Previous moves back into skipped recommendation history (r4 -> r3).
+            MusicPlayer.previous();
             win.scheduleNext();
             return;
         }
 
         if (step === 9) {
-            assertTrue("panel recreated after +", !!qv);
+            assertEq("currentIndex after previous", MusicPlayer.currentIndex, 5);
+            assertEq("current videoId after previous is r3", MusicPlayer.current?.videoId || "", "r3");
+            assertEq("previous r3 stays marked as recommendation", MusicPlayer.isRecommendation(5), true);
+            assertEq("no new related call after previous", win.countRelatedCalls(), win.baselineCalls);
+            assertEq("no new queueRecommendations call after previous", win.queueRecCalls().length, win.baselineQueueRecCalls);
+            assertIds("next suggestion r5 stays intact after previous", qv, ["r5"]);
+            win.passMarker("jump_rec_previous");
+
+            // Recreate panel again after jumping to verify remaining order stays intact.
+            panelLoader.active = false;
+            win.scheduleNext();
+            return;
+        }
+
+        if (step === 10) {
+            assertTrue("panel destroyed after jump", !panelLoader.item && !win.activeQueue);
+            panelLoader.active = true;
+            win.scheduleNext();
+            return;
+        }
+
+        if (step === 11) {
+            assertTrue("panel recreated after jump", !!qv);
             qv.maybeFetchRecommendations(false);
             assertEq("no new related call after second panel recreate", win.countRelatedCalls(), win.baselineCalls);
             assertEq("no new queueRecommendations call after second panel recreate", win.queueRecCalls().length, win.baselineQueueRecCalls);
-            assertIds("recreated panel preserves remaining order after r1 and r2", qv, ["r3", "r4"]);
+            assertIds("recreated panel preserves remaining r5 after jump", qv, ["r5"]);
 
             // 6. Manual refresh (force = true) fetches a fresh list.
             win.baselineCalls = win.countRelatedCalls();
@@ -333,7 +392,7 @@ ApplicationWindow {
             qv.maybeFetchRecommendations(true);
             assertEq("manual refresh triggers new related call", win.countRelatedCalls(), win.baselineCalls + 1);
             assertIds("manual refresh updates order", qv, ["r10", "r11", "r12"]);
-            win.assertLastQueueRecPayload("manual refresh queueRecommendations", "r1", ["r10", "r11", "r12"]);
+            win.assertLastQueueRecPayload("manual refresh queueRecommendations", "r3", ["r10", "r11", "r12"]);
             win.passMarker("manual_refresh");
 
             // 7. New queue fetches recommendations for the new queue.
@@ -348,7 +407,7 @@ ApplicationWindow {
             return;
         }
 
-        if (step === 10) {
+        if (step === 12) {
             qv.maybeFetchRecommendations(false);
             assertTrue("new queue triggers related call", win.countRelatedCalls() > win.baselineCalls);
             assertIds("new queue shows new recommendations", qv, ["n1", "n2", "n3"]);
@@ -374,7 +433,7 @@ ApplicationWindow {
             return;
         }
 
-        if (step === 11) {
+        if (step === 13) {
             win.baselineCalls = win.countRelatedCalls();
             qv.maybeFetchRecommendations(false);
             qv.maybeFetchRecommendations(true);
@@ -390,7 +449,7 @@ ApplicationWindow {
             return;
         }
 
-        if (step === 12) {
+        if (step === 14) {
             // 9. Delayed callback from previous queue must NOT overwrite new queue.
             qv.maybeFetchRecommendations(true);
             win.staleCallback = MusicStore.backend._pendingCb;
@@ -405,7 +464,7 @@ ApplicationWindow {
             return;
         }
 
-        if (step === 13) {
+        if (step === 15) {
             qv.maybeFetchRecommendations(false);
             assertIds("queue C recommendations loaded", qv, ["c1", "c2"]);
 
@@ -425,7 +484,7 @@ ApplicationWindow {
             return;
         }
 
-        if (step === 14) {
+        if (step === 16) {
             assertIds("stale callback did not overwrite queue C recommendations", qv, ["c1", "c2"]);
 
             // Also ensure a stale callback arriving during private mode is ignored.
@@ -446,7 +505,7 @@ ApplicationWindow {
             return;
         }
 
-        if (step === 15) {
+        if (step === 17) {
             assertIds("stale callback ignored in private mode", qv, []);
             win.passMarker("stale_callback_ignored");
 
@@ -460,7 +519,7 @@ ApplicationWindow {
             return;
         }
 
-        if (step === 16) {
+        if (step === 18) {
             qv.maybeFetchRecommendations(false);
             assertIds("exhaustion batch 1 loaded", qv, ["e1"]);
             assertEq("exhausted flag reset after new batch 1", MusicPlayer.queueRecExhaustedTried, false);
@@ -475,7 +534,7 @@ ApplicationWindow {
             return;
         }
 
-        if (step === 17) {
+        if (step === 19) {
             qv.maybeFetchRecommendations(false);
             assertEq("exhaustion 1 triggers single refetch", win.countRelatedCalls(), win.baselineCalls + 1);
             assertIds("exhaustion batch 2 loaded", qv, ["e2"]);
@@ -491,7 +550,7 @@ ApplicationWindow {
             return;
         }
 
-        if (step === 18) {
+        if (step === 20) {
             qv.maybeFetchRecommendations(false);
             assertEq("exhaustion 2 triggers single refetch", win.countRelatedCalls(), win.baselineCalls + 1);
             assertIds("exhaustion batch 3 loaded", qv, ["e3"]);
@@ -509,7 +568,8 @@ ApplicationWindow {
             return;
         }
 
-        if (step === 19) {
+        if (step === 21) {
+            qv.maybeFetchRecommendations(false);
             assertEq("duplicate-only exhaustion fetched once", win.countRelatedCalls(), win.baselineCalls + 1);
             assertEq("duplicate-only sets exhaustedTried", MusicPlayer.queueRecExhaustedTried, true);
             qv.maybeFetchRecommendations(false);

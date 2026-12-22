@@ -10,6 +10,10 @@ Item {
     property int size: MusicStyle.iconButtonSmall
     property int iconPx: MusicStyle.iconSmall
     property color tint: MusicStyle.colPrimary
+    // Toggle look (Now Playing): liked fills with primary and squares off, instead of only
+    // tinting the heart, which reads as the same button on a busy page.
+    property bool filledWhenLiked: false
+    readonly property bool asToggle: filledWhenLiked && state === "yes"
     readonly property string state: MusicStore.likeState(item)
     readonly property bool canLike: !!item?.videoId && MusicSources.canRemoteMutate(MusicSources.sourceKindOf(item.videoId))
     visible: MusicStore.caps.like && !!item?.videoId
@@ -26,7 +30,11 @@ Item {
         size: root.size
         iconPx: root.iconPx
         fillIcon: root.state === "yes"
-        customIconColor: root.state === "yes" ? root.tint : "transparent"
+        kind: root.asToggle ? "filled" : "text-neutral"
+        buttonRadius: root.asToggle ? Math.round(root.size * MusicStyle.npLikedRadius) : root.size / 2
+        customIconColor: root.asToggle ? "transparent" : root.state === "yes" ? root.tint : "transparent"
+        Accessible.checkable: true
+        Accessible.checked: root.state === "yes"
         onClicked: MusicStore.toggleLike(root.item)
     }
     DashedBorder {

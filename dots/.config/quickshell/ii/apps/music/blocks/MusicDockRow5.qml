@@ -100,21 +100,51 @@ GridLayout {
                         contentItem: ColumnLayout {
                             spacing: MusicStyle.gapTiny
                             MusicCover {
+                                id: relCover
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: width
                                 size: width
                                 radius: MusicStyle.cardCoverRadius
                                 shape: MusicStyle.dockReleaseShapes[rel.index % MusicStyle.dockReleaseShapes.length]
                                 url: rel.modelData?.thumbnail || ""
+                                scale: rel.down ? 0.97 : (rel.hovered || rel.visualFocus ? 1.03 : 1)
+                                Behavior on scale {
+                                    enabled: MusicStyle.animate
+                                    NumberAnimation {
+                                        duration: MusicStyle.motionFast.duration
+                                        easing.type: MusicStyle.motionFast.type
+                                        easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                                    }
+                                }
+                                MusicFocusRing {
+                                    active: rel.visualFocus
+                                    radiusValue: relCover.radius
+                                }
                             }
                             MusicText {
+                                id: relTitle
                                 Layout.fillWidth: true
                                 Layout.topMargin: MusicStyle.gapTiny
                                 text: rel.modelData?.title || ""
                                 elide: Text.ElideRight
                                 color: MusicStyle.colOnSecondaryContainer
+                                opacity: rel.down ? 0.72 : (rel.hovered || rel.visualFocus ? 0.92 : 1)
+                                Behavior on opacity {
+                                    enabled: MusicStyle.animate
+                                    NumberAnimation { duration: MusicStyle.motionFast.duration }
+                                }
                                 font.pixelSize: MusicStyle.textLabelSize
                                 font.weight: MusicStyle.textLabelWeight
+
+                                MusicLinkUnderline {
+                                    anchors.left: parent.left
+                                    anchors.bottom: parent.bottom
+                                    active: rel.hovered || rel.visualFocus
+                                    activeOpacity: 0.85
+                                    lineWidth: Math.min(relTitle.paintedWidth, relTitle.width)
+                                    thickness: 1
+                                    color: MusicStyle.colOnSecondaryContainer
+                                }
                             }
                             MusicArtistLinks {
                                 visible: root.linkArtists && (hasLinks || fallbackText.length > 0)
@@ -205,7 +235,18 @@ GridLayout {
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     background: Rectangle {
                         radius: MusicStyle.radiusSmall
-                        color: rank.hovered ? MusicStyle.colOnTertiaryContainerSoft : "transparent"
+                        color: rank.down ? MusicStyle.colOnTertiaryContainerSoftActive
+                            : rank.hovered || rank.visualFocus ? MusicStyle.colOnTertiaryContainerSoft
+                            : Qt.rgba(MusicStyle.colOnTertiaryContainerSoft.r, MusicStyle.colOnTertiaryContainerSoft.g, MusicStyle.colOnTertiaryContainerSoft.b, 0)
+                        Behavior on color {
+                            enabled: MusicStyle.animate
+                            ColorAnimation { duration: MusicStyle.motionFast.duration }
+                        }
+                        MusicFocusRing {
+                            active: rank.visualFocus
+                            radiusValue: parent.radius
+                            ringColor: MusicStyle.colOnTertiaryContainer
+                        }
                     }
                     contentItem: RowLayout {
                         spacing: MusicStyle.gap
@@ -222,6 +263,15 @@ GridLayout {
                             size: MusicStyle.dockChartCover
                             radius: MusicStyle.radiusCoverSmall
                             url: rank.modelData?.thumbnail || ""
+                            scale: rank.down ? 0.96 : (rank.hovered || rank.visualFocus ? 1.04 : 1)
+                            Behavior on scale {
+                                enabled: MusicStyle.animate
+                                NumberAnimation {
+                                    duration: MusicStyle.motionFast.duration
+                                    easing.type: MusicStyle.motionFast.type
+                                    easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                                }
+                            }
                         }
                         ColumnLayout {
                             Layout.fillWidth: true

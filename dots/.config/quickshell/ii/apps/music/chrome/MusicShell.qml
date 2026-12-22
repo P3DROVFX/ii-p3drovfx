@@ -12,16 +12,16 @@ import Quickshell.Io
 Rectangle {
     id: root
     color: MusicStyle.colBackground
-    // Cover Now Playing style: the current cover's palette themes the whole app (every
+    // Cover, marquee and curtain Now Playing: the current cover's palette themes the whole app (every
     // MusicStyle colour) and the player itself. Sampled once, here.
     NowPlayingPalette {
         id: coverPalette
-        coverUrl: MusicStore.npStyle === "cover" ? (MusicPlayer.current?.coverUrl || "") : ""
+        coverUrl: MusicStore.npArtColors ? (MusicPlayer.current?.coverUrl || "") : ""
     }
     Binding {
         target: MusicStyle
         property: "dynamic"
-        value: MusicStore.npStyle === "cover" && coverPalette.sampled && coverPalette.coverUrl ? coverPalette.m3 : null
+        value: MusicStore.npArtColors && coverPalette.sampled && coverPalette.coverUrl ? coverPalette.m3 : null
     }
 
     // The cover Now Playing's palette, for the header while it is open over it.
@@ -35,7 +35,12 @@ Rectangle {
     readonly property bool isNarrow: root.width < MusicStyle.narrowBreakpoint
     readonly property bool isMedium: !root.isWide && !root.isNarrow
     readonly property bool dockStyle: MusicStore.homeStyle === "dock"
+    readonly property bool immersiveStyle: MusicStore.homeStyle === "immersive"
+    readonly property var activeTopBar: root.immersiveStyle ? immersiveBar : (root.isNarrow ? narrowBar : wideBar)
     readonly property bool onHome: MusicNav.currentPage === "home"
+    // The classic home runs from edge to edge of the window, under the floating header and player.
+    readonly property bool homeBleeds: root.onHome && MusicSources.online && MusicStore.homeStyle === "rail"
+    readonly property bool headerFloats: root.homeBleeds && !MusicStore.nowPlayingOpen
     readonly property bool railIsCompact: !root.isWide || MusicStore.railCollapsed || root.sheetOpen
     readonly property bool playerIsCompact: root.isNarrow || root.sheetOpen
     readonly property bool isTextInputFocused: {
@@ -50,7 +55,8 @@ Rectangle {
         uploads: "UploadsPage", playlist: "PlaylistPage", album: "AlbumPage",
         artist: "ArtistPage", radio: "RadioPage", podcast: "PodcastPage",
         episode: "EpisodePage", recap: "RecapPage", account: "AccountPage",
-        signin: "SignInPage", preferences: "PreferencesPage", sources: "SourceSettingsPage"
+        signin: "SignInPage", preferences: "PreferencesPage", sources: "SourceSettingsPage",
+        stats: "StatsPage"
     })
     readonly property string pageSubtitle: {
         // Now playing has no header of its own: the window header says where it plays from.
@@ -69,7 +75,7 @@ Rectangle {
                         ? Translation.tr("Server")
                         : Translation.tr("Home · %1").arg(MusicSources.name));
             }
-            if (root.dockStyle) {
+            if (root.dockStyle || root.immersiveStyle) {
                 const h = new Date().getHours();
                 return Translation.tr("Home") + " · " + (h < 5 || h >= 18 ? Translation.tr("good evening")
                     : h < 12 ? Translation.tr("good morning") : Translation.tr("good afternoon"));
@@ -87,6 +93,7 @@ Rectangle {
         case "podcast": return Translation.tr("Podcast");
         case "episode": return Translation.tr("Episode");
         case "recap": return Translation.tr("Recap");
+        case "stats": return Translation.tr("Your listening");
         case "library": return Translation.tr("Library");
         case "liked": return Translation.tr("Liked songs");
         case "history": return Translation.tr("History");
@@ -116,8 +123,9 @@ Rectangle {
     }
 
     function focusSearch(): void {
-        if (root.isNarrow) narrowBar.focusSearch();
-        else wideBar.focusSearch();
+        // The search field is under a full-page player.
+        if (MusicStore.npFullPage) MusicStore.nowPlayingOpen = false;
+        root.activeTopBar.focusSearch();
     }
 
     // Rastreia botões laterais do mouse e cliques sem roubar cursorShape dos filhos (§11.1)
@@ -148,6 +156,12 @@ Rectangle {
     Shortcut {
         sequence: "Ctrl+F"
         onActivated: root.focusSearch()
+    }
+    Shortcut {
+        sequences: ["F5", "Ctrl+R"]
+        autoRepeat: false
+        enabled: !MusicStore.nowPlayingOpen
+        onActivated: MusicStore.refreshPage()
     }
     Shortcut {
         sequence: "Alt+Left"
@@ -188,12 +202,73 @@ Rectangle {
         onActivated: MusicPlayer.toggleMute()
     }
 
+    Shortcut {
+        sequence: "Ctrl+A"
+        enabled: !root.isTextInputFocused && !MusicStore.nowPlayingOpen
+        onActivated: {
+            const list = pageLoader.item?.model;
+            if (list && list.length && list[0]?.videoId) MusicSelection.add(list);
+        }
+    }
+    Shortcut {
+        sequence: "Escape"
+        enabled: MusicSelection.active && !root.isTextInputFocused && !MusicStore.ambientOpen
+        onActivated: MusicSelection.clear()
+    }
+    Shortcut {
+        sequences: ["F11", "F"]
+        enabled: !root.isTextInputFocused
+        onActivated: MusicStore.ambientOpen = !MusicStore.ambientOpen
+    }
+    Shortcut {
+        sequence: "Escape"
+        enabled: MusicStore.ambientOpen
+        onActivated: MusicStore.ambientOpen = false
+    }
+    Shortcut {
+        sequence: "Ctrl+B"
+        onActivated: MusicStore.background = true
+    }
+    Shortcut {
+        sequence: "Ctrl+M"
+        onActivated: MusicStore.miniOpen = true
+    }
+    Shortcut {
+        sequence: "L"
+        enabled: !root.isTextInputFocused && MusicPlayer.hasTrack
+        onActivated: MusicStore.toggleLike(MusicPlayer.current)
+    }
+    Shortcut {
+        sequence: "S"
+        enabled: !root.isTextInputFocused && MusicPlayer.hasTrack
+        onActivated: MusicPlayer.toggleShuffle()
+    }
+    Shortcut {
+        sequence: "R"
+        enabled: !root.isTextInputFocused && MusicPlayer.hasTrack
+        onActivated: MusicPlayer.cycleRepeat()
+    }
+    Shortcut {
+        sequence: "Q"
+        enabled: !root.isTextInputFocused && MusicPlayer.hasTrack
+        onActivated: {
+            if (MusicStore.npFullPage && MusicStore.nowPlayingOpen && MusicStore.nowPlayingTab === "queue")
+                MusicStore.nowPlayingTab = "";
+            else if (MusicStore.npFullPage)
+                MusicStore.openQueuePanel();
+            else {
+                MusicStore.nowPlayingTab = "queue";
+                MusicStore.nowPlayingOpen = true;
+            }
+        }
+    }
+
     // Cover Now Playing: its backdrop continues behind the header (the player covers only
     // what is below it). Same page geometry as the player's piece, so they meet seamlessly.
     NowPlayingBackdrop {
         readonly property var np: npLoader.item
-        visible: !!np && np.coverStyle && np.progress > 0 && opacity > 0
-        opacity: np ? np.contentProgress : 0
+        visible: !!np && np.coverStyle && np.open && np.progress >= 1 && opacity > 0
+        opacity: np ? np.headerBackdropProgress : 0
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
@@ -214,8 +289,10 @@ Rectangle {
 
         MusicTopBar {
             id: wideBar
+            z: 1
+            floating: root.headerFloats
             scheme: root.npScheme
-            visible: !root.isNarrow
+            visible: !root.isNarrow && !root.immersiveStyle
             suggestions: suggestionsPopup
             Layout.fillWidth: true
             subtitle: root.pageSubtitle
@@ -231,8 +308,10 @@ Rectangle {
 
         MusicTopBarNarrow {
             id: narrowBar
+            z: 1
+            floating: root.headerFloats
             scheme: root.npScheme
-            visible: root.isNarrow
+            visible: root.isNarrow && !root.immersiveStyle
             suggestions: suggestionsPopup
             Layout.fillWidth: true
             subtitle: root.pageSubtitle
@@ -240,6 +319,19 @@ Rectangle {
             railCollapsed: root.railIsCompact
             showRailToggle: !root.dockStyle
             onToggleRail: MusicStore.railCollapsed = !MusicStore.railCollapsed
+            onSubtitleClicked: root.openSource()
+            onCloseRequested: root.closeRequested()
+            onSearchSubmitted: query => MusicNav.go("search", { q: query })
+        }
+
+        MusicTopBarImmersive {
+            id: immersiveBar
+            scheme: root.npScheme
+            visible: root.immersiveStyle
+            suggestions: suggestionsPopup
+            Layout.fillWidth: true
+            subtitle: root.pageSubtitle
+            subtitleClickable: root.canOpenSource
             onSubtitleClicked: root.openSource()
             onCloseRequested: root.closeRequested()
             onSearchSubmitted: query => MusicNav.go("search", { q: query })
@@ -255,7 +347,8 @@ Rectangle {
             // jumping between layouts.
             Item {
                 id: railSlot
-                visible: !root.dockStyle
+                z: 1   // over the home's edge blur, which spreads behind it
+                visible: !root.dockStyle && !root.immersiveStyle
                 Layout.fillHeight: true
                 Layout.preferredWidth: root.railIsCompact ? railCompact.implicitWidth : railExpanded.implicitWidth
                 Behavior on Layout.preferredWidth {
@@ -304,7 +397,7 @@ Rectangle {
                 // A wide window makes room for the side sheet instead of covering the page.
                 Layout.rightMargin: root.sheetOpen ? MusicStyle.sheetWidth + MusicStyle.paneGap : 0
                 Layout.fillHeight: true
-                clip: true
+                clip: !root.homeBleeds
 
                 // Page entrance (§8.2 tab switch): the new page fades in rising 24 px on the
                 // emphasized-decelerate curve. Only the pages move; the player bar stays.
@@ -365,6 +458,7 @@ Rectangle {
                             if (q) {
                                 wideBar.searchField.text = q;
                                 narrowBar.searchField.text = q;
+                                immersiveBar.searchField.text = q;
                             }
                         }
                     }
@@ -378,6 +472,8 @@ Rectangle {
                 Loader {
                     id: homeLoader
                     anchors.fill: parent
+                    anchors.topMargin: root.homeBleeds ? -sheetHost.topInset : 0
+                    anchors.bottomMargin: root.homeBleeds ? -MusicStyle.windowPadding : 0
                     opacity: contentArea.pageEnter
                     transform: Translate { y: (1 - contentArea.pageEnter) * MusicStyle.pageEnterRise }
                     // Switching source (Online/Local/Server) swaps the home: same entrance.
@@ -385,7 +481,9 @@ Rectangle {
                     active: MusicNav.currentPage === "home" && !MusicSources.serverEmpty
                     sourceComponent: MusicSources.local
                         ? homeLocal
-                        : (MusicSources.isServer ? homeServer : (MusicStore.homeStyle === "dock" ? homeDock : homeRail))
+                        : (MusicSources.isServer ? homeServer
+                            : (MusicStore.homeStyle === "dock" ? homeDock
+                                : (MusicStore.homeStyle === "immersive" ? homeImmersive : homeRail)))
                 }
 
                 // Empty server background ("Conecte um servidor" per Servidor — adicionar@1x.png).
@@ -492,11 +590,52 @@ Rectangle {
                 }
                 Component {
                     id: homeRail
-                    HomeRailPage {}
+                    Item {
+                        id: railHome
+                        // Player and its margin: the band the foot's blur covers.
+                        property real playerBand: MusicPlayer.hasTrack ? MusicStyle.playerBarHeight + MusicStyle.windowPadding : 0
+                        Behavior on playerBand {
+                            enabled: MusicStyle.animate
+                            NumberAnimation {
+                                duration: MusicStyle.motion.duration
+                                easing.type: MusicStyle.motion.type
+                                easing.bezierCurve: MusicStyle.motion.bezierCurve
+                            }
+                        }
+                        HomeRailPage {
+                            id: railPage
+                            anchors.fill: parent
+                            topInset: sheetHost.topInset
+                            bottomInset: railHome.playerBand
+                            overlay: railHome
+                        }
+                        Loader {
+                            anchors.fill: parent
+                            active: contentArea.hardwareScene
+                            sourceComponent: MusicEdgeBlur {
+                                viewport: railPage
+                                topCovered: sheetHost.topInset
+                                bottomCovered: railHome.playerBand
+                                leftGutter: MusicStyle.windowPadding + contentArea.x
+                                rightGutter: root.width - leftGutter - contentArea.width
+                                topShown: 1 - (npLoader.item?.progress ?? 0)
+                            }
+                        }
+                        // Cards passing under the header are not hovered or clicked through it.
+                        MouseArea {
+                            width: parent.width
+                            height: sheetHost.topInset
+                            hoverEnabled: true
+                        }
+                    }
                 }
                 Component {
                     id: homeDock
                     HomeDockPage {}
+                }
+                Component {
+                    id: homeImmersive
+                    HomeImmersivePage {}
                 }
                 Component {
                     id: homeLocal
@@ -510,10 +649,18 @@ Rectangle {
                 // Barra do player flutuante sobre o conteúdo (§8.1, §8.6)
                 Item {
                     id: playerSlot
+                    MusicDropZone {
+                        label: Translation.tr("Add to queue")
+                        symbol: "add_to_queue"
+                        radiusValue: MusicStyle.pill(height)
+                        onDropped: items => MusicPlayer.enqueueMany(items, false)
+                    }
                     anchors.left: parent.left
                     anchors.right: parent.right
-                    anchors.leftMargin: root.playerIsCompact ? 0 : MusicStyle.windowPadding
-                    anchors.rightMargin: root.playerIsCompact ? 0 : MusicStyle.windowPadding
+                    anchors.leftMargin: root.immersiveStyle
+                        ? Math.max(MusicStyle.windowPadding, Math.round((parent.width - MusicStyle.immersivePlayerMaxWidth) / 2))
+                        : (root.playerIsCompact ? 0 : MusicStyle.windowPadding)
+                    anchors.rightMargin: anchors.leftMargin
                     anchors.bottom: parent.bottom
                     height: MusicStyle.playerBarHeight
                     visible: opacity > 0.01 && !root.dockStyle
@@ -570,6 +717,17 @@ Rectangle {
         onExpandRequested: MusicStore.nowPlayingOpen = true
         onContextMenuRequested: stopMenu.popup()
     }
+    Item {
+        anchors.fill: dock
+        z: 1
+        visible: root.dockStyle && !MusicStore.nowPlayingOpen
+        MusicDropZone {
+            label: Translation.tr("Add to queue")
+            symbol: "add_to_queue"
+            radiusValue: MusicStyle.radiusHuge
+            onDropped: items => MusicPlayer.enqueueMany(items, false)
+        }
+    }
     // Pages keep the dock's height free at their foot (taller docks: the cover widget).
     Binding {
         target: MusicStore
@@ -582,28 +740,55 @@ Rectangle {
     Loader {
         id: npLoader
         anchors.fill: parent
-        anchors.topMargin: sheetHost.topInset
+        // Marquee and curtain bring their own head and cover the app's too.
+        anchors.topMargin: MusicStore.npFullPage ? 0 : sheetHost.topInset
         z: 15
         active: MusicStore.nowPlayingOpen || item !== null
         sourceComponent: MusicNowPlaying {
             npPal: coverPalette
-            headerInset: sheetHost.topInset
+            headerInset: MusicStore.npFullPage ? 0 : sheetHost.topInset
             // Grows out of whichever player is on screen (bar, compact bar or dock).
             originProvider: target => {
                 const src = root.dockStyle ? dock.originItem : playerSlot;
-                if (!src || !src.visible || src.width <= 0) return null;
+                if (!src || !src.visible || src.opacity <= 0.01 || src.width <= 0 || src.height <= 0) return null;
+                if (!target || target.width <= 0 || target.height <= 0) return null;
                 const pt = src.mapToItem(target, 0, 0);
                 return Qt.rect(pt.x, pt.y, src.width, src.height);
             }
-            onOpenChanged: if (open) forceActiveFocus()
+            originRadiusProvider: () => {
+                const src = root.dockStyle ? dock.originItem : playerSlot;
+                if (!src || !src.visible || src.height <= 0) return MusicStyle.playerBarHeight / 2;
+                if (typeof src.radius === "number" && src.radius > 0) return src.radius;
+                if (typeof src.topLeftRadius === "number" && src.topLeftRadius > 0) return src.topLeftRadius;
+                return Math.min(src.height / 2, MusicStyle.dockMiniRadius);
+            }
+            onOpenChanged: {
+                if (open) forceActiveFocus();
+                else if (activeFocus) root.forceActiveFocus();
+            }
             Component.onCompleted: if (open) forceActiveFocus()
         }
+    }
+
+    MusicSelectionBar {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: root.dockStyle ? MusicStore.dockReserve : MusicPlayer.hasTrack ? MusicStyle.contentBottomRail : MusicStyle.contentBottomNoPlayer
+        z: 14
+    }
+    MusicDragGhost { z: 60 }
+    Loader {
+        anchors.fill: parent
+        z: 70
+        active: MusicStore.ambientOpen
+        sourceComponent: MusicAmbient { onCloseRequested: MusicStore.ambientOpen = false }
     }
 
     MusicToasts {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: (root.dockStyle ? MusicStore.dockReserve : MusicPlayer.hasTrack ? MusicStyle.contentBottomRail : MusicStyle.contentBottomNoPlayer)
+            + (MusicSelection.active ? MusicStyle.iconButtonMedium + MusicStyle.gapSmall * 3 : 0)
         width: Math.min(MusicStyle.toastWidth, root.width - MusicStyle.dockSideMargin)
         z: 20
     }
@@ -614,18 +799,19 @@ Rectangle {
             const val = String(text || "");
             if (wideBar.searchField.text !== val) wideBar.searchField.text = val;
             if (narrowBar.searchField.text !== val) narrowBar.searchField.text = val;
+            if (immersiveBar.searchField.text !== val) immersiveBar.searchField.text = val;
             suggestionsPopup.dismissed = true;
         }
     }
 
-    property var searchCaptureFn: () => String((root.isNarrow ? narrowBar : wideBar).searchField.text || "")
+    property var searchCaptureFn: () => String(root.activeTopBar.searchField.text || "")
     Component.onCompleted: MusicNav.captureSearchFn = root.searchCaptureFn
     Component.onDestruction: if (MusicNav.captureSearchFn === root.searchCaptureFn) MusicNav.captureSearchFn = null
 
     MusicSuggestions {
         id: suggestionsPopup
-        field: root.isNarrow ? narrowBar.searchField : wideBar.searchField
-        frame: root.isNarrow ? narrowBar.searchFrame : wideBar.searchFrame
+        field: root.activeTopBar.searchField
+        frame: root.activeTopBar.searchFrame
         onSubmitted: query => MusicNav.go("search", { q: query })
     }
 
@@ -646,7 +832,7 @@ Rectangle {
     }
     MusicSheetHost {
         id: sheetHost
-        topInset: (root.isNarrow ? narrowBar : wideBar).mapToItem(root, 0, 0).y + (root.isNarrow ? narrowBar : wideBar).height
+        topInset: root.activeTopBar.mapToItem(root, 0, 0).y + root.activeTopBar.height
         Connections {
             target: MusicStore
             function onSheetRequested(kind, args) {

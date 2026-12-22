@@ -135,6 +135,21 @@ Singleton {
         return root.current?.view ?? ({});
     }
 
+    function handoffState(): var {
+        return { current: root.current, back: root.backStack.slice(-10), forward: root.forwardStack.slice(-10) };
+    }
+    function adoptState(data): void {
+        if (!data?.current?.page) return;
+        root.backStack = data.back || [];
+        root.forwardStack = data.forward || [];
+        root.current = data.current;
+    }
+    // Before the window goes away: the page comes back where it was.
+    function keepView(): void {
+        const view = root.cloneValue(root.captureCurrentView(), {});
+        if (root.current) root.current = Object.assign({}, root.current, { view: view });
+    }
+
     function captureCurrentSearch(): string {
         if (typeof root.captureSearchFn === "function")
             return String(root.captureSearchFn() ?? "");

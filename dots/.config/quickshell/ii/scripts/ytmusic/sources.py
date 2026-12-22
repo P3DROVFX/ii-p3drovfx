@@ -26,6 +26,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from subsonic import SubsonicClient
+
 try:
     import mutagen
     from mutagen.flac import FLAC, Picture
@@ -912,6 +914,38 @@ def _extract_local_metadata(path: Path, cache_dir: Path, extract_embedded_cover:
     }
 
 
+def _measure_gain(path: str) -> float | None:
+    """EBU R128 pass with ffmpeg. Tagged files answer 0: mpv reads their ReplayGain itself."""
+    if mutagen is not None:
+        try:
+            tags = getattr(mutagen.File(path), "tags", None)
+            names = " ".join(str(k).lower() for k in (tags.keys() if tags else ()))
+            if "replaygain_track_gain" in names or "r128_track_gain" in names:
+                return 0.0
+        except Exception:  # noqa: BLE001
+            pass
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return None
+    try:
+        run = subprocess.run(
+            ["nice", "-n", "19", ffmpeg, "-hide_banner", "-nostdin", "-threads", "1", "-i", path,
+             "-map", "0:a:0", "-af", "ebur128=peak=sample:framelog=quiet", "-f", "null", "-"],
+            capture_output=True, text=True, errors="replace", timeout=180, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    summary = run.stderr[run.stderr.rfind("Summary:"):]
+    loud = re.search(r"\bI:\s*(-?[\d.]+) LUFS", summary)
+    peak = re.search(r"\bPeak:\s*(-?[\d.]+) dBFS", summary)
+    if run.returncode != 0 or not loud or float(loud[1]) <= -69:
+        return None
+    gain = -14.0 - float(loud[1])
+    if gain > 0:
+        gain = min(gain, max(0.0, -float(peak[1])) if peak else 0.0)
+    return round(max(-20.0, min(12.0, gain)), 2)
+
+
 def _parse_m3u(playlist_path: Path, path_to_id: dict[str, str]) -> list[str]:
     ids: list[str] = []
     seen: set[str] = set()
@@ -968,7 +1002,7 @@ class SecretStore:
                     [
                         "secret-tool",
                         "store",
-                        f"--label=ii Music - Jellyfin ({server_id})",
+                        f"--label=ii Music - server ({server_id})",
                         "application",
                         "ii-music",
                         "type",
@@ -1723,7 +1757,10 @@ class JellyfinClient:
         else:
             raise SourceError("invalid_action")
 
-    def stream_url(self, base_url: str, item_id: str, quality: str) -> str:
+    def stream_headers(self, token: str) -> dict[str, str]:
+        return {"X-Emby-Token": token}
+
+    def stream_url(self, base_url: str, item_id: str, quality: str, token: str = "") -> str:
         rid = urllib.parse.quote(item_id)
         if quality == "320":
             return (
@@ -1782,6 +1819,8 @@ class SourcesManager:
         self.cache_dir = cache_dir or _cache_dir()
         _ensure_private_dir(self.state_dir)
         _ensure_private_dir(self.cache_dir)
+        self._loudness: dict[str, Any] | None = None  # vid -> [mtime_ns, gain dB]
+        self._measuring: set[str] = set()
         self._lock = threading.RLock()
         self._config_path = self.state_dir / "config.json"
         self._index_path = self.state_dir / "local_index.json"
@@ -1799,6 +1838,11 @@ class SourcesManager:
         self._index: dict[str, dict[str, Any]] = self._load_index()
         self._local_state: dict[str, Any] = self._load_local_state()
         self.jf = JellyfinClient(self._config["deviceId"])
+        self.subsonic = SubsonicClient(
+            SourceError, _NO_REDIRECT_OPENER, _normalize_url, _format_badge,
+            lambda data, mime: _save_cover_bytes(data, mime, self.cache_dir), self.cache_dir,
+            lambda: self._emit_event(event="sourcesUpdated"),
+        )
         self._watch_stop = threading.Event()
         self._last_snapshot: dict[str, str] = {}
         self._watch_thread: threading.Thread | None = None
@@ -1807,6 +1851,7 @@ class SourcesManager:
             self._watch_thread.start()
 
     def close(self) -> None:
+        self.subsonic.close()
         self._watch_stop.set()
         current = threading.current_thread()
         if self._watch_thread is not None and self._watch_thread is not current:
@@ -1853,6 +1898,7 @@ class SourcesManager:
         for s in self._config["servers"]:
             clean_servers.append(
                 {
+                    "type": "subsonic" if s.get("type") == "subsonic" else "jellyfin",
                     "id": s["id"],
                     "name": s.get("name", ""),
                     "url": s.get("url", ""),
@@ -1904,6 +1950,9 @@ class SourcesManager:
                 return s
         raise SourceError("server_not_found")
 
+    def _client(self, server: dict[str, Any]) -> Any:
+        return self.subsonic if server.get("type") == "subsonic" else self.jf
+
     def _is_under_folder(self, file_path: str, folder: str) -> bool:
         try:
             fp = os.path.realpath(file_path)
@@ -1945,6 +1994,7 @@ class SourcesManager:
                 servers_out.append(
                     {
                         "id": s["id"],
+                        "type": "subsonic" if s.get("type") == "subsonic" else "jellyfin",
                         "name": s.get("name", ""),
                         "url": s.get("url", ""),
                         "username": s.get("username", ""),
@@ -2333,7 +2383,20 @@ class SourcesManager:
         return self.sources()
 
     def probe(self, url: str) -> dict[str, Any]:
-        return self.jf.probe(url)
+        """Says what answers at the address: Jellyfin first, then anything that speaks Subsonic."""
+        try:
+            found = self.jf.probe(url)
+            if found["version"]:
+                return {**found, "type": "jellyfin"}
+            first = SourceError("not_found")
+        except SourceError as exc:
+            if exc.code == "invalid_url" or exc.reason == "timeout":
+                raise
+            first = exc
+        try:
+            return self.subsonic.probe(url)
+        except SourceError:
+            raise first from None
 
     def quick(self, url: str) -> dict[str, str]:
         return self.jf.quick_initiate(url)
@@ -2348,7 +2411,8 @@ class SourcesManager:
         if quick_secret:
             auth = self.jf.login_quick(url, quick_secret)
         elif username:
-            auth = self.jf.login_password(url, username, password)
+            kind = str(req.get("type") or "") or self.probe(url).get("type")
+            auth = (self.subsonic if kind == "subsonic" else self.jf).login_password(url, username, password)
         else:
             raise SourceError("invalid_credentials")
         sid = _server_id(auth["url"])
@@ -2372,6 +2436,7 @@ class SourcesManager:
                         pass
             record = {
                 "id": sid,
+                "type": auth.get("type") or "jellyfin",
                 "name": auth["name"],
                 "url": auth["url"],
                 "username": auth["username"],
@@ -2418,7 +2483,7 @@ class SourcesManager:
             raise SourceError("auth_failed")
         token, user_id = creds
         try:
-            libs = self.jf.libraries(url, user_id, token)
+            libs = self._client(server).libraries(url, user_id, token)
             with self._lock:
                 server["offline"] = False
                 server["libraries"] = libs
@@ -2561,7 +2626,7 @@ class SourcesManager:
                 history = [v for v in self._local_state["history"] if v in self._index]
             return {"tracks": tracks, "playlists": playlists, "history": history}
 
-        # Jellyfin server
+        # Jellyfin or OpenSubsonic server
         with self._lock:
             server = self._find_server(src)
             url = server["url"]
@@ -2602,7 +2667,7 @@ class SourcesManager:
         )
         next_playlist_meta: dict[str, dict[str, Any]] = {}
         try:
-            data = self.jf.catalog(
+            data = self._client(server).catalog(
                 src,
                 url,
                 user_id,
@@ -2769,7 +2834,7 @@ class SourcesManager:
             raise SourceError("auth_failed")
         token, user_id = creds
         account_key = _account_cache_key(src, user_id)
-        mut_res = self.jf.playlist_action(
+        mut_res = self._client(server).playlist_action(
             url,
             user_id,
             token,
@@ -2807,7 +2872,7 @@ class SourcesManager:
         if title and action == "create":
             prev_meta["title"] = title
         try:
-            refreshed = self.jf.playlist_dto(src, url, user_id, token, target_pl_id, pl_meta=prev_meta or None)
+            refreshed = self._client(server).playlist_dto(src, url, user_id, token, target_pl_id, pl_meta=prev_meta or None)
             if action != "create" and prev_meta:
                 for key in ("editable", "canDelete", "readOnly"):
                     if key not in refreshed and key in prev_meta:
@@ -2839,7 +2904,7 @@ class SourcesManager:
             if not creds:
                 raise SourceError("auth_failed")
             token, user_id = creds
-            self.jf.set_favorite(url, user_id, token, item_id, bool(enabled))
+            self._client(server).set_favorite(url, user_id, token, item_id, bool(enabled))
             return {"videoId": vid, "liked": bool(enabled)}
         raise SourceError("invalid_id")
 
@@ -2939,7 +3004,7 @@ class SourcesManager:
             if not creds:
                 return {"kind": "unavailable", "lyrics": ""}
             token, _ = creds
-            return self.jf.lyrics(url, token, item_id)
+            return self._client(server).lyrics(url, token, item_id)
         return {"kind": "unavailable", "lyrics": ""}
 
     def related(self, video_id: str, instant_mix: bool = False) -> dict[str, Any]:
@@ -2977,10 +3042,38 @@ class SourcesManager:
             if not creds:
                 return {"tracks": []}
             token, user_id = creds
-            return {"tracks": self.jf.related(sid, url, user_id, token, item_id, instant_mix=instant_mix)}
+            return {"tracks": self._client(server).related(sid, url, user_id, token, item_id, instant_mix=instant_mix)}
         return {"tracks": []}
 
-    def resolve_play(self, video_id: str) -> dict[str, Any]:
+    def _measured_gain(self, vid: str, path: str, measure: bool) -> float:
+        """dB to reach -14 LUFS for a file without ReplayGain tags; 0 until it was measured."""
+        try:
+            stamp = os.stat(path).st_mtime_ns
+        except OSError:
+            return 0.0
+        with self._lock:
+            if self._loudness is None:
+                self._loudness = _read_json(_state_dir() / "loudness.json", {})
+            known = self._loudness.get(vid)
+            if isinstance(known, list) and len(known) == 2 and known[0] == stamp:
+                return float(known[1])
+            if not measure or vid in self._measuring:
+                return 0.0
+            self._measuring.add(vid)
+
+        def work() -> None:
+            gain = _measure_gain(path)
+            with self._lock:
+                self._measuring.discard(vid)
+                if gain is None:
+                    return
+                self._loudness[vid] = [stamp, gain]
+                _write_json_atomic(_state_dir() / "loudness.json", self._loudness)
+
+        threading.Thread(target=work, name="ii-loudness", daemon=True).start()
+        return 0.0
+
+    def resolve_play(self, video_id: str, measure: bool = False) -> dict[str, Any]:
         vid = (video_id or "").strip()
         if vid.startswith("local:"):
             with self._lock:
@@ -2989,6 +3082,7 @@ class SourcesManager:
                     raise SourceError("file_not_found")
                 dto = self._local_track_dto(item)
                 return {
+                    "gainDb": self._measured_gain(vid, item["path"], measure),
                     "url": item["path"],
                     "isLocal": True,
                     "videoId": vid,
@@ -3026,7 +3120,8 @@ class SourcesManager:
             track_meta = next(
                 (t for t in cached_tracks if t.get("videoId") == vid), {}
             )
-            stream = self.jf.stream_url(url, item_id, quality)
+            client = self._client(server)
+            stream = client.stream_url(url, item_id, quality, token)
             return {
                 "url": stream,
                 "isLocal": False,
@@ -3040,7 +3135,7 @@ class SourcesManager:
                 "durationSeconds": int(track_meta.get("durationSeconds") or 0),
                 "format": track_meta.get("format", ""),
                 "liked": bool(track_meta.get("liked", False)),
-                "headers": {"X-Emby-Token": token},
+                "headers": client.stream_headers(token),
                 "report": report,
             }
         raise SourceError("invalid_id")
@@ -3084,7 +3179,7 @@ class SourcesManager:
         if not creds:
             return {"ok": False}
         token, _ = creds
-        self.jf.report_playback(url, token, item_id, event, pos, paused, quality=quality)
+        self._client(server).report_playback(url, token, item_id, event, pos, paused, quality=quality)
         return {"ok": True}
 
     def handle(self, req: dict[str, Any], *, async_scan: bool = False) -> Any:
@@ -3122,7 +3217,7 @@ class SourcesManager:
         if op == "_sourceLike":
             return self.set_like(str(req.get("videoId") or ""), bool(req.get("enabled")))
         if op == "_sourceResolvePlay":
-            return self.resolve_play(str(req.get("videoId") or ""))
+            return self.resolve_play(str(req.get("videoId") or ""), req.get("measure") is True)
         if op == "_sourceReport":
             return self.report_playback(req)
         raise SourceError("unknown_op")

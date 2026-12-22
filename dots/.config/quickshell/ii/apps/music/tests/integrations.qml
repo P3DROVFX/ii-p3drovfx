@@ -22,7 +22,7 @@ ApplicationWindow {
     property int settleTicks: 0
     property bool finished: false
 
-    Component.onCompleted: MusicNav.reset("preferences")
+    Component.onCompleted: MusicNav.reset("preferences", { tab: "integrations" })
 
     PreferencesPage {
         id: page

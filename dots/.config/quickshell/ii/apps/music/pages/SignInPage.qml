@@ -25,7 +25,7 @@ MusicPage {
                 size: MusicStyle.heroActionSize
                 symbol: "login"
                 label: Translation.tr("Sign in")
-                busy: root.state === "waiting"
+                busy: root.state === "waiting" || root.state === "preparing"
                 onClicked: MusicStore.signIn()
             }
             MusicDashedButton {
@@ -96,9 +96,13 @@ MusicPage {
         Rectangle {
             id: card
             readonly property var look: ({
+                preparing: { bg: MusicStyle.colLayer1, fg: MusicStyle.colOnSurface, icon: "", title: Translation.tr("Opening the sign-in window"), text: Translation.tr("The first time it downloads a small browser, about 200 MB. It can take a few minutes."), action: Translation.tr("Cancel"), kind: "dashed" },
                 waiting: { bg: MusicStyle.colLayer1, fg: MusicStyle.colOnSurface, icon: "", title: Translation.tr("Finish signing in in the window that opened"), text: Translation.tr("This page updates when the login window closes."), action: Translation.tr("Cancel"), kind: "dashed" },
                 success: { bg: MusicStyle.colPrimaryContainer, fg: MusicStyle.colOnPrimaryContainer, icon: "check", shape: "Cookie12Sided", title: Translation.tr("Connected as %1").arg(MusicStore.profile?.accountName || MusicStore.account?.name || ""), text: Translation.tr("Your playlists, likes and history are ready."), action: Translation.tr("Go back"), kind: "onpc" },
                 cancelled: { bg: MusicStyle.colLayer1, fg: MusicStyle.colOnSurface, icon: "close", shape: "Circle", title: Translation.tr("Sign-in cancelled"), text: Translation.tr("Nothing changed. You can keep listening as a guest."), action: Translation.tr("Try again"), kind: "tonal" },
+                timeout: { bg: MusicStyle.colLayer1, fg: MusicStyle.colOnSurface, icon: "timer_off", shape: "Circle", title: Translation.tr("The sign-in window timed out"), text: Translation.tr("It closes by itself after a few minutes. Nothing changed."), action: Translation.tr("Try again"), kind: "tonal" },
+                failed: { bg: MusicStyle.colLayer1, fg: MusicStyle.colOnSurface, icon: "error", shape: "Circle", error: true, title: Translation.tr("Could not open the sign-in window"), text: Translation.tr("It needs uv and a connection to download it the first time."), action: Translation.tr("Try again"), kind: "error" },
+                keyring: { bg: MusicStyle.colLayer1, fg: MusicStyle.colOnSurface, icon: "key_off", shape: "Circle", error: true, title: Translation.tr("The system keyring did not answer"), text: Translation.tr("Your session is kept there. Unlock it and try again."), action: Translation.tr("Try again"), kind: "error" },
                 expired: { bg: MusicStyle.colTertiaryContainer, fg: MusicStyle.colOnTertiaryContainer, icon: "lock_clock", shape: "Sunny", title: Translation.tr("Your session expired"), text: Translation.tr("Sign in again to keep listening with your account."), action: Translation.tr("Reconnect"), kind: "ontc" },
                 network: { bg: MusicStyle.colLayer1, fg: MusicStyle.colOnSurface, icon: "wifi_off", shape: "Circle", error: true, title: Translation.tr("Could not reach the service"), text: Translation.tr("Check your connection and try again."), action: Translation.tr("Try again"), kind: "error" },
                 signedOut: { bg: MusicStyle.colLayer1, fg: MusicStyle.colOnSurface, icon: "logout", shape: "Circle", title: Translation.tr("You signed out"), text: Translation.tr("Library, likes, history and avatar were cleared from the screen."), action: Translation.tr("Sign in again"), kind: "tonal" }
@@ -156,6 +160,7 @@ MusicPage {
                     label: card.look.action || ""
                     onClicked: {
                         switch (root.state) {
+                        case "preparing":
                         case "waiting": MusicStore.cancelSignIn(); break;
                         case "success":
                             MusicStore.loginState = "";

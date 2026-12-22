@@ -48,13 +48,40 @@ AbstractButton {
             fallbackSymbol: "person"
         }
         MusicText {
+            readonly property bool linkActive: root.hovered || root.visualFocus || root.down
             Layout.fillWidth: true
             text: root.item?.title || ""
             textFormat: Text.PlainText
             elide: Text.ElideRight
             axes: MusicStyle.axesRowTitle
-            color: MusicStyle.colOnSurface
+            color: linkActive ? MusicStyle.colPrimary : MusicStyle.colOnSurface
+            opacity: root.down ? 0.78 : 1.0
             font.pixelSize: MusicStyle.listTitleSize
+
+            Behavior on color {
+                enabled: MusicStyle.animate
+                ColorAnimation {
+                    duration: MusicStyle.motionFast.duration
+                    easing.type: MusicStyle.motionFast.type
+                    easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                }
+            }
+            Behavior on opacity {
+                enabled: MusicStyle.animate
+                NumberAnimation {
+                    duration: MusicStyle.motionFast.duration
+                    easing.type: MusicStyle.motionFast.type
+                    easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                }
+            }
+
+            MusicLinkUnderline {
+                anchors.left: parent.left
+                anchors.bottom: parent.bottom
+                active: parent.linkActive
+                color: MusicStyle.colPrimary
+                activeOpacity: root.down ? 0.78 : 1.0
+            }
         }
         MusicIcon {
             visible: root.trend.length > 0

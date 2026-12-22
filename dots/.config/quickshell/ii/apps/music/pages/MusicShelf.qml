@@ -16,6 +16,7 @@ Column {
     property string moreLabel: ""     // "See more" only when the section has a destination
     property int cardOverride: 0       // spotlight shelves use bigger covers
     property bool display: false       // section title in the display face
+    property string avatar: ""         // round picture before the title (artist shelves)
     signal more()
     readonly property int card: video ? MusicStyle.videoCardWidth
         : root.cardOverride > 0 ? root.cardOverride
@@ -32,6 +33,7 @@ Column {
         width: parent.width
         title: root.section.title || ""
         subtitle: root.subtitle
+        avatar: root.avatar
         titleSize: root.display ? MusicStyle.spotlightTitleSize : MusicStyle.textSectionSize
         titleAxes: root.display ? MusicStyle.axesDisplay : null
         MusicButton {

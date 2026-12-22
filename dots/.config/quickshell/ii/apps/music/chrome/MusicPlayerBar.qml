@@ -200,9 +200,19 @@ Rectangle {
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         background: Rectangle {
                             radius: height / 2
-                            color: fullSourceChip.hovered
-                                ? MusicStyle.colPrimaryContainer
-                                : MusicStyle.colLayer2
+                            color: fullSourceChip.down
+                                ? MusicStyle.colPrimaryContainerActive
+                                : fullSourceChip.hovered
+                                    ? MusicStyle.colPrimaryContainer
+                                    : MusicStyle.colLayer2
+                            Behavior on color {
+                                enabled: MusicStyle.animate
+                                ColorAnimation {
+                                    duration: MusicStyle.motionFast.duration
+                                    easing.type: MusicStyle.motionFast.type
+                                    easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                                }
+                            }
                             MusicFocusRing {
                                 active: fullSourceChip.visualFocus
                                 radiusValue: height / 2
@@ -235,7 +245,7 @@ Rectangle {
             Item { Layout.fillWidth: true }
         }
 
-        StyledToolTip {
+        MusicToolTip {
             requireOverlay: false
             text: (root.cur?.title ?? "") + (MusicStore.subtitle(root.cur) ? " · " + MusicStore.subtitle(root.cur) : "")
             extraVisibleCondition: infoClickArea.containsMouse && titleText.truncated
@@ -367,6 +377,7 @@ Rectangle {
             positionMs: MusicPlayer.positionMs
             durationMs: MusicPlayer.durationMs
             playing: MusicPlayer.isPlaying
+            showHandle: true
             onSeeked: ms => MusicPlayer.seek(ms)
         }
         MusicText {
@@ -424,14 +435,54 @@ Rectangle {
             }
         }
         StyledSlider {
+            id: volumeSlider
             visible: root.sliderShown
             Layout.preferredWidth: MusicStyle.playerVolumeWidth
             Layout.rightMargin: MusicStyle.gapSmall
             configuration: StyledSlider.Configuration.XS
+            highlightColor: MusicStyle.colPrimary
+            trackColor: MusicStyle.colSecondaryContainer
+            handleColor: MusicStyle.colPrimary
+            dotColor: MusicStyle.colOnSecondaryContainer
+            dotColorHighlighted: MusicStyle.colOnPrimary
             from: 0
             to: 1
             value: MusicPlayer.muted ? 0 : MusicPlayer.volume
             onMoved: MusicPlayer.setVolume(value)
+
+            handle: Rectangle {
+                implicitWidth: volumeSlider.handleWidth
+                implicitHeight: volumeSlider.handleHeight
+                x: volumeSlider.leftPadding + (volumeSlider.visualPosition * volumeSlider.effectiveDraggingWidth) - (width / 2)
+                anchors.verticalCenter: parent?.verticalCenter
+                radius: MusicStyle.pill(Math.max(width, height))
+                color: volumeSlider.handleColor
+
+                Behavior on implicitWidth {
+                    enabled: MusicStyle.animate
+                    NumberAnimation {
+                        duration: MusicStyle.motionFast.duration
+                        easing.type: MusicStyle.motionFast.type
+                        easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                    }
+                }
+
+                Behavior on implicitHeight {
+                    enabled: MusicStyle.animate
+                    NumberAnimation {
+                        duration: MusicStyle.motionFast.duration
+                        easing.type: MusicStyle.motionFast.type
+                        easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                    }
+                }
+
+                MusicToolTip {
+                    requireOverlay: false
+                    extraVisibleCondition: volumeSlider.pressed
+                    text: volumeSlider.tooltipContent
+                    font.features: MusicStyle.tabular
+                }
+            }
         }
 
         MusicIconButton {

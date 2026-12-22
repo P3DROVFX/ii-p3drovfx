@@ -6,7 +6,7 @@ import qs.modules.common.widgets
 import qs.services
 import qs.music
 
-// Side sheet overlay for adding or editing a Jellyfin server.
+// Side sheet overlay for adding or editing a Jellyfin or OpenSubsonic server.
 // Contract: root Item fills parent (mounted by core), property string serverId default "", signal closed().
 Item {
     id: root
@@ -45,31 +45,40 @@ Item {
         case "connection_error":
         case "connection_refused":
         case "offline":
-            return Translation.tr("Não foi possível conectar ao servidor. Verifique o endereço e a rede.");
+            return Translation.tr("Could not connect to the server. Check the address and the network.");
         case "timeout":
-            return Translation.tr("A conexão com o servidor demorou demais.");
+            return Translation.tr("The connection to the server took too long.");
         case "invalid_url":
-            return Translation.tr("Endereço inválido. Use http:// ou https:// com a porta.");
+            return Translation.tr("Invalid address. Use http:// or https:// with the port.");
         case "unauthorized":
         case "auth_failed":
         case "invalid_credentials":
-            return Translation.tr("Usuário ou senha inválidos.");
+            return Translation.tr("Invalid username or password.");
+        case "token_unsupported":
+            return Translation.tr("This server does not accept hashed passwords (usual with LDAP accounts). Use a local account of the server.");
+        case "forbidden":
+            return Translation.tr("Access denied by the server.");
         case "quick_connect_disabled":
-            return Translation.tr("O Código rápido está desativado neste servidor Jellyfin.");
+            return Translation.tr("Quick Connect is disabled on this Jellyfin server.");
         case "quick_pending":
         case "authorization_pending":
-            return Translation.tr("Aprove o código rápido no app ou navegador do Jellyfin antes de conectar.");
+            return Translation.tr("Approve the Quick Connect code in the Jellyfin app or browser before connecting.");
         case "not_found":
-            return Translation.tr("Servidor não encontrado neste endereço.");
+            return Translation.tr("No server found at this address.");
         case "invalid_request":
-            return Translation.tr("Dados inválidos. Confira as informações e tente novamente.");
+            return Translation.tr("Invalid details. Check them and try again.");
         case "server_error":
-            return Translation.tr("O servidor retornou um erro. Tente novamente.");
+            return Translation.tr("The server returned an error. Try again.");
         default:
             return fallback;
         }
     }
 
+    // What answered at the address ("" until probed): decides the name shown and the sign-in ways.
+    property string serverType: String(existingServer?.type || "")
+    readonly property bool subsonic: serverType === "subsonic"
+    onSubsonicChanged: if (subsonic) authMode = "password"
+    readonly property string typeName: !subsonic ? "Jellyfin" : probeName && probeState === "ok" ? probeName : "OpenSubsonic"
     property bool submitting: false
     property string formError: ""
     property bool confirmDiscard: false
@@ -141,10 +150,11 @@ Item {
                 root.probeState = "error";
                 root.probeName = "";
                 root.probeVersion = "";
-                root.probeError = root.friendlyError(res.error, Translation.tr("Não foi possível alcançar o servidor."));
+                root.probeError = root.friendlyError(res.error, Translation.tr("Could not reach the server."));
                 return;
             }
             root.probeState = "ok";
+            root.serverType = String(res.data?.type || "jellyfin");
             root.probeName = String(res.data?.name || Translation.tr("Jellyfin"));
             root.probeVersion = String(res.data?.version || "");
             root.probeError = "";
@@ -167,7 +177,7 @@ Item {
             if (seq !== root.quickSeq) return;
             root.quickLoading = false;
             if (!res.ok) {
-                root.quickError = root.friendlyError(res.error, Translation.tr("Não foi possível gerar o código rápido."));
+                root.quickError = root.friendlyError(res.error, Translation.tr("Could not create the Quick Connect code."));
                 return;
             }
             root.quickCode = String(res.data?.code || "");
@@ -200,7 +210,7 @@ Item {
         MusicSources.mutate({ op: "sourceSettings", settings: currentSettings }, res => {
             root.submitting = false;
             if (!res.ok) {
-                root.formError = root.friendlyError(res.error, Translation.tr("Não foi possível salvar a seleção de bibliotecas."));
+                root.formError = root.friendlyError(res.error, Translation.tr("Could not save the library selection."));
                 return;
             }
             if (!root.editing && root.effectiveServerId)
@@ -245,14 +255,14 @@ Item {
                 userField.focusField();
                 return;
             }
-            payload = { op: "sourceLogin", url: u, username: usr, password: root.passwordText };
+            payload = { op: "sourceLogin", url: u, username: usr, password: root.passwordText, type: root.probeState === "ok" ? root.serverType : "" };
         }
 
         root.submitting = true;
         MusicSources.mutate(payload, res => {
             root.submitting = false;
             if (!res.ok) {
-                root.formError = root.friendlyError(res.error, Translation.tr("Não foi possível conectar ao servidor."));
+                root.formError = root.friendlyError(res.error, Translation.tr("Could not connect to the server."));
                 return;
             }
             const srvs = Array.isArray(res.data?.servers) ? res.data.servers : (MusicSources.servers || []);
@@ -290,7 +300,7 @@ Item {
             run: () => {
                 MusicSources.mutate({ op: "sourceRemoveServer", serverId: srv.id }, res => {
                     if (!res.ok) {
-                        root.formError = root.friendlyError(res.error, Translation.tr("Não foi possível remover o servidor."));
+                        root.formError = root.friendlyError(res.error, Translation.tr("Could not remove the server."));
                         return;
                     }
                     MusicStore.toast(Translation.tr("Server removed"), "check", "info", "", null);
@@ -394,7 +404,7 @@ Item {
                         }
 
                         MusicText {
-                            text: "Jellyfin"
+                            text: root.probeState === "ok" || root.editing ? root.typeName : Translation.tr("Detected automatically")
                             color: MusicStyle.colOnSecondaryContainer
                             font.pixelSize: MusicStyle.textLabelSize
                             font.weight: Font.DemiBold
@@ -404,7 +414,7 @@ Item {
 
                 MusicText {
                     Layout.fillWidth: true
-                    text: Translation.tr("Other types can be added later")
+                    text: Translation.tr("Jellyfin, or any server that speaks OpenSubsonic: Navidrome, Gonic, Airsonic, Funkwhale.")
                     wrapMode: Text.Wrap
                     color: MusicStyle.colSubtext
                     font.pixelSize: MusicStyle.textSmallSize
@@ -442,7 +452,7 @@ Item {
             MusicText {
                 Layout.fillWidth: true
                 text: root.editing
-                    ? Translation.tr("Para usar outro endereço, adicione um novo servidor.")
+                    ? Translation.tr("To use another address, add a new server.")
                     : Translation.tr("With http:// or https:// and the port")
                 wrapMode: Text.Wrap
                 color: MusicStyle.colSubtext
@@ -522,7 +532,7 @@ Item {
                         Layout.fillWidth: true
                         visible: !root.probing
                         text: root.probeState === "ok"
-                            ? ("Jellyfin"
+                            ? (root.typeName
                                 + (root.probeVersion ? " " + root.probeVersion : "")
                                 + " · "
                                 + (root.isHttps ? Translation.tr("secure connection") : Translation.tr("http connection")))
@@ -557,6 +567,7 @@ Item {
             }
 
             MusicSegmented {
+                visible: !root.subsonic
                 items: [
                     { id: "password", label: Translation.tr("Username and password") },
                     { id: "quick", label: Translation.tr("Quick code") }

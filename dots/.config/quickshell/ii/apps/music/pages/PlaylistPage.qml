@@ -42,6 +42,7 @@ MusicPage {
     property string sort: initialView.sort || "order"
     viewExtras: ({ sort: sort })
     pager: query
+    MusicLoadAll { query: query; active: root.sort !== "order" }
 
     readonly property var raw: query.items
     readonly property var tracks: {
@@ -144,7 +145,7 @@ MusicPage {
         MusicStore.openActions(groups, anchor);
     }
     function enqueueAll() {
-        for (const t of root.tracks) MusicPlayer.enqueue(t, false);
+        MusicPlayer.enqueueMany(root.tracks, false);
     }
 
     model: query.ok ? root.tracks : []
@@ -223,10 +224,15 @@ MusicPage {
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         background: Rectangle {
                             radius: height / 2
-                            color: chip.down ? MusicStyle.colSecondaryContainerActive : chip.hovered ? MusicStyle.colSecondaryContainerHover : MusicStyle.colSecondaryContainer
+                            color: chip.down ? MusicStyle.colSecondaryContainerActive
+                                : chip.hovered || chip.visualFocus ? MusicStyle.colSecondaryContainerHover : MusicStyle.colSecondaryContainer
                             Behavior on color {
                                 enabled: MusicStyle.animate
                                 ColorAnimation { duration: MusicStyle.motionFast.duration }
+                            }
+                            MusicFocusRing {
+                                active: chip.visualFocus
+                                radiusValue: parent.radius
                             }
                         }
                         contentItem: Item {
@@ -562,38 +568,52 @@ MusicPage {
                     url: root.cover
                 }
                 // Artist chip over the cover's lower-left corner.
-                Rectangle {
+                AbstractButton {
+                    id: albumArtistChip
                     visible: root.artistNames.length > 0
                     anchors.bottom: parent.bottom
                     x: parent.width - MusicStyle.heroSideCover - MusicStyle.gapHuge
                     width: chipRow.implicitWidth + MusicStyle.gapLarge * 2
                     height: MusicStyle.artistChipHeight
-                    radius: height / 2
-                    color: chipHover.hovered ? Qt.darker(MusicStyle.colTertiaryContainer, 1.05) : MusicStyle.colTertiaryContainer
-                    HoverHandler {
-                        id: chipHover
-                        cursorShape: Qt.PointingHandCursor
-                    }
-                    TapHandler {
-                        onTapped: MusicNav.openArtist(root.artistNames[0], root.artistIds[0])
-                    }
-                    RowLayout {
-                        id: chipRow
-                        anchors.verticalCenter: parent.verticalCenter
-                        x: (MusicStyle.artistChipHeight - MusicStyle.artistChipAvatar) / 2
-                        spacing: MusicStyle.gap
-                        MusicShapeIcon {
-                            size: MusicStyle.artistChipAvatar
-                            shape: "Circle"
-                            symbol: "person"
-                            backgroundColor: MusicStyle.colOnTertiaryContainer
-                            iconColor: MusicStyle.colTertiaryContainer
+                    padding: 0
+                    hoverEnabled: true
+                    Accessible.role: Accessible.Link
+                    Accessible.name: root.artistNames[0] || ""
+                    onClicked: MusicNav.openArtist(root.artistNames[0], root.artistIds[0])
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    background: Rectangle {
+                        radius: height / 2
+                        color: albumArtistChip.down ? MusicStyle.colTertiaryContainerActive
+                            : albumArtistChip.hovered || albumArtistChip.visualFocus ? MusicStyle.colTertiaryContainerHover
+                            : MusicStyle.colTertiaryContainer
+                        Behavior on color {
+                            enabled: MusicStyle.animate
+                            ColorAnimation { duration: MusicStyle.motionFast.duration }
                         }
-                        MusicText {
-                            text: root.artistNames[0] || ""
-                            color: MusicStyle.colOnTertiaryContainer
-                            font.pixelSize: MusicStyle.textLabelSize
-                            font.weight: MusicStyle.textLabelWeight
+                        MusicFocusRing {
+                            active: albumArtistChip.visualFocus
+                            radiusValue: parent.radius
+                        }
+                    }
+                    contentItem: Item {
+                        RowLayout {
+                            id: chipRow
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: (MusicStyle.artistChipHeight - MusicStyle.artistChipAvatar) / 2
+                            spacing: MusicStyle.gap
+                            MusicShapeIcon {
+                                size: MusicStyle.artistChipAvatar
+                                shape: "Circle"
+                                symbol: "person"
+                                backgroundColor: MusicStyle.colOnTertiaryContainer
+                                iconColor: MusicStyle.colTertiaryContainer
+                            }
+                            MusicText {
+                                text: root.artistNames[0] || ""
+                                color: MusicStyle.colOnTertiaryContainer
+                                font.pixelSize: MusicStyle.textLabelSize
+                                font.weight: MusicStyle.textLabelWeight
+                            }
                         }
                     }
                 }
@@ -615,7 +635,7 @@ MusicPage {
             Item { Layout.fillWidth: true }
             MusicText {
                 visible: root.sort !== "order" && query.hasMore
-                text: Translation.tr("Sorting what is already loaded")
+                text: Translation.tr("Loading the rest…")
                 color: MusicStyle.colSubtext
                 font.pixelSize: MusicStyle.textSmallSize
             }

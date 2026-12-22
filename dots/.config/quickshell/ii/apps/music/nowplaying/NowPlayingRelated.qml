@@ -82,6 +82,7 @@ ListView {
     }
     model: root.currentItems
     delegate: MusicTrackRow {
+        selectable: false
         scheme: root.scheme
         required property var modelData
         required property int index

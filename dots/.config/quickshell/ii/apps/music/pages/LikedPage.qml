@@ -3,17 +3,28 @@ import QtQuick
 import qs.services
 import qs.music
 import "SourceHelpers.js" as SH
+import "ListLogic.js" as ListLogic
 
 // 08 Músicas curtidas (§9.9): automatic playlist, numbered, paged. The first page size is
 // never shown as a total. Rows whose like was removed leave the list.
 MusicPage {
     id: root
     pager: query
+    property string sort: initialView.sort || "order"
+    property string filter: initialView.filter || ""
+    readonly property bool arranged: sort !== "order" || filter.trim().length > 0
+    viewExtras: ({ sort: sort, filter: filter })
+    MusicLoadAll {
+        id: loadAll
+        query: query
+        active: root.arranged
+    }
     readonly property var sourceTracks: MusicSources.online ? [] : SH.normalizeTracks(MusicSources.tracks, MusicSources.current).filter(t => {
         const st = MusicStore.likeState(t);
         return st === "yes" || (st === "unknown" && t.liked);
     })
-    readonly property var tracks: MusicSources.online ? query.items.filter(t => MusicStore.likeState(t) !== "no") : sourceTracks
+    readonly property var all: MusicSources.online ? query.items.filter(t => MusicStore.likeState(t) !== "no") : sourceTracks
+    readonly property var tracks: arranged ? ListLogic.apply(all, sort, filter, t => MusicStats.playsOf(t.videoId)) : all
     readonly property var playableTracks: root.tracks.filter(t => MusicSources.isTrackPlayable(t))
     function playableIndexFor(trackIndex) {
         if (trackIndex < 0 || trackIndex >= root.tracks.length) return -1;
@@ -29,7 +40,7 @@ MusicPage {
         params: MusicSources.online && MusicStore.signedIn ? { op: "page", section: "liked" } : null
     }
     function playContinuation() {
-        return MusicSources.online ? { query: query, filter: t => MusicStore.likeState(t) !== "no" } : null;
+        return MusicSources.online && !root.arranged ? { query: query, filter: t => MusicStore.likeState(t) !== "no" } : null;
     }
     model: (!MusicSources.online || query.ok) ? root.tracks : []
     delegate: MusicTrackRow {
@@ -118,9 +129,26 @@ MusicPage {
                 symbol: "queue_music"
                 label: Translation.tr("Add to queue")
                 onClicked: {
-                    for (const t of root.playableTracks) MusicPlayer.enqueue(t, false);
+                    MusicPlayer.enqueueMany(root.playableTracks, false);
                 }
             }
+        }
+        MusicListTools {
+            width: parent.width
+            visible: root.all.length > 1
+            sort: root.sort
+            filter: root.filter
+            loadingAll: loadAll.working
+            onSortPicked: id => root.sort = id
+            onFilterPicked: text => root.filter = text
+        }
+        Item { width: 1; height: MusicStyle.gapSmall }
+        MusicEmptyState {
+            width: parent.width
+            visible: root.all.length > 0 && root.tracks.length === 0 && !loadAll.working
+            kind: "empty"
+            symbol: "search_off"
+            title: Translation.tr("No song matches the filter")
         }
         MusicQueryState {
             width: parent.width
@@ -132,7 +160,7 @@ MusicPage {
         }
         MusicEmptyState {
             width: parent.width
-            visible: !MusicSources.online && !MusicSources.loading && root.tracks.length === 0
+            visible: !MusicSources.online && !MusicSources.loading && root.all.length === 0
             kind: "empty"
             symbol: "favorite"
             title: Translation.tr("No liked songs yet")

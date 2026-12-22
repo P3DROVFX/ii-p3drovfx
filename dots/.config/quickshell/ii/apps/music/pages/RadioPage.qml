@@ -36,16 +36,34 @@ MusicPage {
         property string title: ""
         property string text: ""
         signal activated()
+        readonly property bool focused: card.activeFocus && MusicStore.keyboardNav
         Layout.fillWidth: true
         Layout.preferredWidth: 1
         implicitHeight: col.implicitHeight + MusicStyle.explainCardPad * 2
         radius: MusicStyle.trackGroupRadius
-        color: hover.hovered ? MusicStyle.colSurfaceHigh : MusicStyle.colLayer1
+        color: cardTap.pressed ? MusicStyle.colSurfaceHighest
+            : hover.hovered || card.focused ? MusicStyle.colSurfaceHigh : MusicStyle.colLayer1
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Button
+        Accessible.name: card.title
+        Keys.onReturnPressed: card.activated()
+        Keys.onSpacePressed: card.activated()
+        Behavior on color {
+            enabled: MusicStyle.animate
+            ColorAnimation { duration: MusicStyle.motionFast.duration }
+        }
         HoverHandler {
             id: hover
             cursorShape: Qt.PointingHandCursor
         }
-        TapHandler { onTapped: card.activated() }
+        TapHandler {
+            id: cardTap
+            onTapped: card.activated()
+        }
+        MusicFocusRing {
+            active: card.focused
+            radiusValue: card.radius
+        }
         ColumnLayout {
             id: col
             anchors.left: parent.left
@@ -62,7 +80,11 @@ MusicPage {
                 }
                 MusicText {
                     text: card.title
-                    color: MusicStyle.colOnSurface
+                    color: hover.hovered || card.focused ? MusicStyle.colPrimary : MusicStyle.colOnSurface
+                    Behavior on color {
+                        enabled: MusicStyle.animate
+                        ColorAnimation { duration: MusicStyle.motionFast.duration }
+                    }
                     font.pixelSize: MusicStyle.textLabelSize
                     font.weight: MusicStyle.textSectionWeight
                 }
@@ -122,7 +144,7 @@ MusicPage {
                 title: Translation.tr("Add to the current queue")
                 text: Translation.tr("Adds the suggestions to the end of the queue without stopping what is playing.")
                 onActivated: {
-                    for (const t of root.tracks.slice(root.seed ? 1 : 0)) MusicPlayer.enqueue(t, false);
+                    MusicPlayer.enqueueMany(root.tracks.slice(root.seed ? 1 : 0), false);
                 }
             }
         }

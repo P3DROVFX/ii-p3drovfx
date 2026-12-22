@@ -20,7 +20,7 @@ ShellRoot {
             Qt.quit();
             return;
         }
-        window = entry.createObject(test);
+        window = entry.createObject(test).window;
         window.width = 720;
         window.height = 800;
     }

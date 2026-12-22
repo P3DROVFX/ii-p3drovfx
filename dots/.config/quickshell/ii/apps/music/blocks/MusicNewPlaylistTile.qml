@@ -24,15 +24,25 @@ AbstractButton {
             Rectangle {
                 anchors.fill: parent
                 radius: MusicStyle.cardCoverRadius
-                color: root.hovered ? MusicStyle.colLayer1 : "transparent"
+                color: root.down ? MusicStyle.colLayer2Active
+                    : root.hovered || root.visualFocus ? MusicStyle.colLayer1
+                    : Qt.rgba(MusicStyle.colLayer1.r, MusicStyle.colLayer1.g, MusicStyle.colLayer1.b, 0)
+                Behavior on color {
+                    enabled: MusicStyle.animate
+                    ColorAnimation { duration: MusicStyle.motionFast.duration }
+                }
             }
             DashedBorder {
                 anchors.fill: parent
                 radius: MusicStyle.cardCoverRadius
-                color: MusicStyle.colOutline
+                color: root.hovered || root.visualFocus ? MusicStyle.colPrimary : MusicStyle.colOutline
                 borderWidth: MusicStyle.dashedBorderWidth
                 dashLength: MusicStyle.dashedDashLength
                 gapLength: MusicStyle.dashedGapLength
+                Behavior on color {
+                    enabled: MusicStyle.animate
+                    ColorAnimation { duration: MusicStyle.motionFast.duration }
+                }
             }
             MusicShapeIcon {
                 anchors.centerIn: parent
@@ -42,6 +52,19 @@ AbstractButton {
                 symbol: "add"
                 backgroundColor: MusicStyle.colSecondaryContainer
                 iconColor: MusicStyle.colOnSecondaryContainer
+                scale: root.down ? 0.94 : (root.hovered || root.visualFocus ? 1.06 : 1)
+                Behavior on scale {
+                    enabled: MusicStyle.animate
+                    NumberAnimation {
+                        duration: MusicStyle.motionFast.duration
+                        easing.type: MusicStyle.motionFast.type
+                        easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                    }
+                }
+            }
+            MusicFocusRing {
+                active: root.visualFocus
+                radiusValue: MusicStyle.cardCoverRadius
             }
         }
         Column {
@@ -50,7 +73,11 @@ AbstractButton {
                 width: parent.width
                 text: Translation.tr("New playlist")
                 elide: Text.ElideRight
-                color: MusicStyle.colOnSurface
+                color: root.hovered || root.visualFocus ? MusicStyle.colPrimary : MusicStyle.colOnSurface
+                Behavior on color {
+                    enabled: MusicStyle.animate
+                    ColorAnimation { duration: MusicStyle.motionFast.duration }
+                }
                 font.pixelSize: MusicStyle.textLabelSize
                 font.weight: MusicStyle.textLabelWeight
             }

@@ -45,7 +45,17 @@ QtObject {
         cursorExpired = false;
     }
 
-    function load(force: bool): void {
+    readonly property Connections refresher: Connections {
+        target: MusicStore
+        function onRefreshRequested() {
+            if (!root.params || root.status === "idle") return;
+            MusicStore.refreshAnswers++;
+            if (!root.busy) root.load(true, true);
+        }
+    }
+
+    // `force` skips the pages remembered here; `fresh` also the ones the backend saved.
+    function load(force: bool, fresh): void {
         if (!params) {
             reset();
             return;
@@ -72,7 +82,7 @@ QtObject {
         }
         if (keyChanged || (!items.length && !hasData(data)) || status === "error" || status === "expired")
             status = "loading";
-        MusicStore.backend.call(params, result => {
+        MusicStore.backend.call(fresh ? Object.assign({}, params, { refresh: true }) : params, result => {
             if (id !== serial) return;
             if (!result.ok) {
                 error = result.error || "";

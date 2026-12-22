@@ -42,6 +42,15 @@ class DiscoveryTest {
         assertEquals("321",item.field("duration").str())
     }
 
+    @Test fun readsDurationFromFixedColumn() {
+        val item = card(Json.parseToJsonElement("""
+          {"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":"wU26xVT_vBU"},
+            "flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"One"}]}}}],
+            "fixedColumns":[{"musicResponsiveListItemFixedColumnRenderer":{"text":{"runs":[{"text":"3:05"}]}}}]}}
+        """))
+        assertEquals("185",item!!["duration"].str())
+    }
+
     @Test fun recognizesBothArtistKinds() {
         for (id in listOf("UCabc","MPLAabc")) {
             val data = Json.parseToJsonElement("""

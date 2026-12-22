@@ -10,6 +10,9 @@ MusicPage {
     id: root
     readonly property var ep: query.data || args.item || ({})
     readonly property bool current: !!ep.videoId && ep.videoId === MusicPlayer.current?.videoId
+    readonly property real stoppedAt: MusicStats.episodePosition(ep.videoId)
+    readonly property real shownPos: current ? MusicPlayer.positionMs : stoppedAt
+    readonly property real shownDur: current ? MusicPlayer.durationMs : MusicStats.episodeDuration(ep.videoId)
     readonly property var more: (showQuery.data?.episodes || []).filter(e => e.videoId !== ep.videoId).slice(0, MusicStyle.dockEpisodes)
     MusicQuery {
         id: query
@@ -65,7 +68,7 @@ MusicPage {
                 }
                 Rectangle {
                     Layout.fillWidth: true
-                    visible: root.current
+                    visible: root.current || root.stoppedAt > 0
                     implicitHeight: progressCol.implicitHeight + MusicStyle.sideCardPad * 2
                     radius: MusicStyle.bannerRadius
                     color: MusicStyle.colSecondaryContainer
@@ -77,24 +80,39 @@ MusicPage {
                         RowLayout {
                             MusicText {
                                 Layout.fillWidth: true
-                                text: MusicPlayer.isPlaying
+                                text: root.current && MusicPlayer.isPlaying
                                     ? Translation.tr("Playing · %1").arg(MusicStyle.formatTime(MusicPlayer.positionMs))
-                                    : MusicPlayer.isLoading
+                                    : root.current && MusicPlayer.isLoading
                                         ? Translation.tr("Loading…")
-                                        : Translation.tr("You stopped at %1").arg(MusicStyle.formatTime(MusicPlayer.positionMs))
+                                        : Translation.tr("You stopped at %1").arg(MusicStyle.formatTime(root.shownPos))
                                 color: MusicStyle.colOnSecondaryContainer
                                 font.pixelSize: MusicStyle.textLabelSize
                                 font.weight: MusicStyle.textLabelWeight
                             }
                             MusicText {
-                                text: Translation.tr("%1 left").arg(MusicStyle.longDuration(Math.max(0, Math.round((MusicPlayer.durationMs - MusicPlayer.positionMs) / 1000))))
+                                visible: root.shownDur > 0
+                                text: Translation.tr("%1 left").arg(MusicStyle.longDuration(Math.max(0, Math.round((root.shownDur - root.shownPos) / 1000))))
                                 color: MusicStyle.colOnSecondaryContainer
                                 font.pixelSize: MusicStyle.textSmallSize
                                 font.weight: MusicStyle.textCardTitleWeight
                             }
                         }
                         MusicSeekBar {
+                            visible: root.current
                             Layout.fillWidth: true
+                        }
+                        Rectangle {
+                            visible: !root.current && root.shownDur > 0
+                            Layout.fillWidth: true
+                            implicitHeight: 4
+                            radius: 2
+                            color: MusicStyle.colLayer2
+                            Rectangle {
+                                width: parent.width * Math.min(1, root.shownPos / Math.max(1, root.shownDur))
+                                height: parent.height
+                                radius: 2
+                                color: MusicStyle.colPrimary
+                            }
                         }
                     }
                 }
@@ -103,7 +121,7 @@ MusicPage {
                 kind: "filled"
                 size: MusicStyle.heroActionSize
                 symbol: root.current && MusicPlayer.isPlaying ? "pause" : "play_arrow"
-                label: root.current && MusicPlayer.isPlaying ? Translation.tr("Pause") : Translation.tr("Play")
+                label: root.current && MusicPlayer.isPlaying ? Translation.tr("Pause") : !root.current && root.stoppedAt > 0 ? Translation.tr("Continue") : Translation.tr("Play")
                 onClicked: root.current ? MusicPlayer.togglePlay() : MusicPlayer.playCollection([root.ep], 0, showQuery.data?.title || "")
             }
             MusicButton {

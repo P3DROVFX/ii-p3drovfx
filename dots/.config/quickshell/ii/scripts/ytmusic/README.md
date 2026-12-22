@@ -10,10 +10,23 @@ enquanto o app estiver aberto. O tema CSS existente continua independente.
 
 ## Backend Kotlin e compilação nativa
 
-O lançador `music` prefere o binário nativo local atualizado. Sem ele, usa
-a JVM e compila com o Gradle Wrapper se necessário. Use JDK 21 ou 25 para a
-JVM. A primeira compilação requer acesso à rede. O binário gerado fica em
-`kotlin/build/native/ii-music` e não é versionado. Em scripts/ytmusic:
+Quem só usa o app não precisa de Java. O lançador `music` escolhe, nesta ordem:
+o binário nativo ou a compilação locais, se forem mais novos que o código, o
+pacote publicado pelo CI e, sem pacote para este código, uma compilação local
+com JDK 21 ou mais novo.
+
+O pacote (`backend-bundle.sh`, `.github/workflows/music-backend.yml`) traz o
+backend e um Java mínimo, cerca de 35 MB, em uma pré-release com o hash do
+código. É baixado na primeira abertura para `~/.local/share/ii-music/backend`,
+conferido por SHA-256 e só é baixado de novo se o backend mudar. Enquanto isso o
+processo emite `{"event":"backendSetup","state":"downloading","percent":40}`
+(também `building`, `ready` e `failed` com `reason`). `II_HELPERS_REPO` troca o
+repositório das pré-releases.
+
+Idioma e país vêm de `env.sh`: o idioma do shell e o país do fuso horário.
+`II_MUSIC_LANG` e `II_MUSIC_COUNTRY` têm prioridade.
+
+Para trabalhar no backend, em scripts/ytmusic:
 
 ```sh
 (cd kotlin && ./gradlew --no-daemon test installDist)

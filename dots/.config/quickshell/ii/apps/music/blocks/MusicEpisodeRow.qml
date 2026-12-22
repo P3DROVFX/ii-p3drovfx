@@ -29,7 +29,17 @@ AbstractButton {
         topRightRadius: topLeftRadius
         bottomLeftRadius: root.itemIndex === root.count - 1 ? MusicStyle.trackGroupRadius : MusicStyle.trackInnerRadius
         bottomRightRadius: bottomLeftRadius
-        color: root.current ? MusicStyle.colSecondaryContainer : root.hovered ? MusicStyle.colSurfaceHigh : MusicStyle.colLayer2
+        color: root.current ? MusicStyle.colSecondaryContainer
+            : root.down ? MusicStyle.colSurfaceHighest
+            : root.hovered || root.visualFocus ? MusicStyle.colSurfaceHigh : MusicStyle.colLayer2
+        Behavior on color {
+            enabled: MusicStyle.animate
+            ColorAnimation { duration: MusicStyle.motionFast.duration }
+        }
+        MusicFocusRing {
+            active: root.visualFocus
+            radiusValue: Math.max(topLeftRadius, bottomLeftRadius)
+        }
     }
 
     contentItem: RowLayout {
@@ -40,6 +50,15 @@ AbstractButton {
             radius: MusicStyle.episodeCardCoverRadius
             url: root.item?.thumbnail || ""
             fallbackSymbol: "podcasts"
+            scale: root.down ? 0.97 : (root.hovered || root.visualFocus ? 1.03 : 1)
+            Behavior on scale {
+                enabled: MusicStyle.animate
+                NumberAnimation {
+                    duration: MusicStyle.motionFast.duration
+                    easing.type: MusicStyle.motionFast.type
+                    easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                }
+            }
         }
         ColumnLayout {
             Layout.fillWidth: true
@@ -51,7 +70,12 @@ AbstractButton {
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
                 elide: Text.ElideRight
-                color: root.current ? MusicStyle.colOnSecondaryContainer : MusicStyle.colOnSurface
+                color: root.current ? MusicStyle.colOnSecondaryContainer
+                    : root.hovered || root.visualFocus ? MusicStyle.colPrimary : MusicStyle.colOnSurface
+                Behavior on color {
+                    enabled: MusicStyle.animate
+                    ColorAnimation { duration: MusicStyle.motionFast.duration }
+                }
                 font.pixelSize: MusicStyle.episodeRowTitleSize
                 font.weight: MusicStyle.textCardTitleWeight
             }

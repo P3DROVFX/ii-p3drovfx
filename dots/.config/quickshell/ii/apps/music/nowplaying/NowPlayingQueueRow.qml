@@ -118,6 +118,10 @@ AbstractButton {
             radius: root.current ? MusicStyle.trackCover / 2 : MusicStyle.radiusSmall
             url: root.item?.thumbnail || root.item?.coverUrl || ""
             shape: root.current ? "Cookie12Sided" : ""
+            Behavior on radius {
+                enabled: MusicStyle.animate
+                NumberAnimation { duration: MusicStyle.motionFast.duration }
+            }
             Rectangle {
                 anchors.fill: parent
                 radius: cover.radius
@@ -164,6 +168,10 @@ AbstractButton {
                 font.pixelSize: root.current ? MusicStyle.textTitleRowSize : MusicStyle.textLabelSize
                 lineHeightMode: Text.FixedHeight
                 lineHeight: MusicStyle.textLabelLineHeight + (root.current ? 2 : 0)
+                Behavior on color {
+                    enabled: MusicStyle.animate
+                    ColorAnimation { duration: MusicStyle.motionFast.duration }
+                }
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -211,6 +219,10 @@ AbstractButton {
             font.pixelSize: MusicStyle.textSmallSize
             font.weight: MusicStyle.textLabelWeight
             font.features: MusicStyle.tabular
+            Behavior on color {
+                enabled: MusicStyle.animate
+                ColorAnimation { duration: MusicStyle.motionFast.duration }
+            }
         }
         MusicIconButton {
             id: more

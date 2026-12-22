@@ -12,7 +12,12 @@ AbstractButton {
     HoverHandler { cursorShape: Qt.PointingHandCursor }
     background: Rectangle {
         radius: MusicStyle.trackGroupRadius
-        color: root.down ? MusicStyle.colSurfaceHighest : root.hovered ? MusicStyle.colSurfaceHigh : MusicStyle.colLayer2
+        color: root.down ? MusicStyle.colSurfaceHighest
+            : root.hovered || root.visualFocus ? MusicStyle.colSurfaceHigh : MusicStyle.colLayer2
+        Behavior on color {
+            enabled: MusicStyle.animate
+            ColorAnimation { duration: MusicStyle.motionFast.duration }
+        }
         MusicFocusRing {
             active: root.visualFocus
             radiusValue: parent.radius
@@ -25,7 +30,11 @@ AbstractButton {
         text: root.label
         textFormat: Text.PlainText
         elide: Text.ElideRight
-        color: MusicStyle.colOnSurface
+        color: root.hovered || root.visualFocus ? MusicStyle.colPrimary : MusicStyle.colOnSurface
+        Behavior on color {
+            enabled: MusicStyle.animate
+            ColorAnimation { duration: MusicStyle.motionFast.duration }
+        }
         font.pixelSize: MusicStyle.genreTileTextSize
         font.weight: MusicStyle.textSectionWeight
     }

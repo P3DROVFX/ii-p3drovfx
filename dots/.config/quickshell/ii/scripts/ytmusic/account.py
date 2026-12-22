@@ -9,6 +9,9 @@ from getpass import getpass
 
 from requests import Session
 from ytmusicapi import OAuthCredentials, YTMusic
+from ytmusicapi.constants import SUPPORTED_LANGUAGES, SUPPORTED_LOCATIONS
+
+import region
 
 
 class Failure(Exception):
@@ -56,14 +59,14 @@ def configure():
 locale_lock = threading.Lock()
 
 
-def music_client(language="pt", **kwargs):
+def music_client(language=None, **kwargs):
     # YTMusic changes LC_ALL on construction. libmpv requires LC_NUMERIC=C.
     with locale_lock:
         try:
             return YTMusic(
                 requests_session=BoundedSession(),
-                language=language,
-                location="BR",
+                language=language or region.language(SUPPORTED_LANGUAGES),
+                location=region.country(SUPPORTED_LOCATIONS),
                 **kwargs,
             )
         finally:
@@ -157,7 +160,12 @@ class Account:
 
     def logout(self):
         self.pending = self.api = self.identity = None
-        data = keyring("lookup")
+        try:
+            data = keyring("lookup")
+        except Failure as exc:
+            if str(exc) != "setup_required":
+                raise
+            return {"signedIn": False}
         data.pop("token", None)
         keyring("store", data)
         return {"signedIn": False}

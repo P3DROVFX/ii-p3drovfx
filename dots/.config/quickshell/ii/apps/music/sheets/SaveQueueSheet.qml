@@ -154,7 +154,12 @@ MusicSideSheet {
     function snapshotQueue() {
         const q = MusicPlayer.queue;
         const out = [];
+        let recsSkipped = 0;
         for (let i = 0; i < (q?.count || 0); i++) {
+            if (typeof MusicPlayer.isRecommendation === "function" && MusicPlayer.isRecommendation(i)) {
+                recsSkipped++;
+                continue;
+            }
             const row = q.get(i);
             const id = String(row?.videoId || "");
             if (!id) continue;
@@ -167,7 +172,7 @@ MusicSideSheet {
         }
         snapshot = out;
         windowTruncated = Boolean(MusicPlayer.hasWindowMore);
-        totalQueueCount = Math.max(out.length, Number(MusicPlayer.queueTotalCount || out.length));
+        totalQueueCount = Math.max(out.length, Number(MusicPlayer.queueTotalCount || out.length) - recsSkipped);
     }
 
     function pickDefaultSource() {
@@ -459,12 +464,21 @@ MusicSideSheet {
                 color: selected ? MusicStyle.colSecondaryContainer : MusicStyle.colLayer2
                 opacity: selectable || selected ? 1.0 : 0.6
 
+                function choose(): void {
+                    root.selectedSource = destRow.modelData.id;
+                    root.error = "";
+                }
                 TapHandler {
                     enabled: destRow.selectable
-                    onTapped: {
-                        root.selectedSource = destRow.modelData.id;
-                        root.error = "";
-                    }
+                    onTapped: destRow.choose()
+                }
+                MusicTapTarget {
+                    label: String(destRow.modelData.name || destRow.modelData.label || destRow.modelData.id)
+                    role: Accessible.RadioButton
+                    focusable: destRow.selectable
+                    radiusValue: MusicStyle.trackInnerRadius
+                    Accessible.checked: destRow.selected
+                    onActivated: if (destRow.selectable) destRow.choose()
                 }
                 HoverHandler {
                     enabled: destRow.selectable

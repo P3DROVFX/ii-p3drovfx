@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import qs.services
 import qs.music
 
 // Title + artists of the dock's track. The title opens Now Playing; artists are links.
@@ -31,6 +32,7 @@ ColumnLayout {
         lineHeight: root.titleLine
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.activated() }
+        MusicTapTarget { label: Translation.tr("Open Now playing"); onActivated: root.activated() }
     }
     MusicArtistLinks {
         Layout.fillWidth: true

@@ -17,8 +17,13 @@ Item {
     readonly property real side: Math.max(pageWidth * MusicStyle.npCoverArtScale, pageHeight * MusicStyle.npCoverArtMinH)
     function tint(a: real): color { return Qt.rgba(root.surface.r, root.surface.g, root.surface.b, a); }
 
+    // The prototype's crop sits the cover left of centre, for a landscape page. Once the page's
+    // height sets the size (portrait, the phone layout) that crop would push the cover aside:
+    // centre it there. Whichever crop reaches further left wins, so the switch has no jump.
+    readonly property real coverX: Math.min(-root.side * MusicStyle.npCoverArtX, (root.pageWidth - root.side) / 2)
+
     Image {
-        x: -root.side * MusicStyle.npCoverArtX - root.offsetX
+        x: root.coverX - root.offsetX
         y: -root.side * MusicStyle.npCoverArtY - root.offsetY
         width: root.side
         height: root.side

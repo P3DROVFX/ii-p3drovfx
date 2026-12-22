@@ -21,7 +21,13 @@ AbstractButton {
 
     background: Rectangle {
         radius: MusicStyle.cardCoverRadius
-        color: root.current ? MusicStyle.colSecondaryContainer : root.hovered || root.visualFocus ? MusicStyle.colLayer2 : MusicStyle.colLayer1
+        color: root.current ? MusicStyle.colSecondaryContainer
+            : root.down ? MusicStyle.colLayer2Active
+            : root.hovered || root.visualFocus ? MusicStyle.colLayer2Hover : MusicStyle.colLayer1
+        Behavior on color {
+            enabled: MusicStyle.animate
+            ColorAnimation { duration: MusicStyle.motionFast.duration }
+        }
         MusicFocusRing {
             active: root.visualFocus
             radiusValue: parent.radius
@@ -35,6 +41,15 @@ AbstractButton {
             radius: MusicStyle.episodeCardCoverRadius
             url: root.item?.thumbnail || ""
             fallbackSymbol: "podcasts"
+            scale: root.down ? 0.97 : (root.hovered || root.visualFocus ? 1.03 : 1)
+            Behavior on scale {
+                enabled: MusicStyle.animate
+                NumberAnimation {
+                    duration: MusicStyle.motionFast.duration
+                    easing.type: MusicStyle.motionFast.type
+                    easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                }
+            }
         }
         ColumnLayout {
             Layout.fillWidth: true
@@ -57,7 +72,12 @@ AbstractButton {
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
                 elide: Text.ElideRight
-                color: MusicStyle.colOnSurface
+                color: root.current ? MusicStyle.colOnSecondaryContainer
+                    : root.hovered || root.visualFocus ? MusicStyle.colPrimary : MusicStyle.colOnSurface
+                Behavior on color {
+                    enabled: MusicStyle.animate
+                    ColorAnimation { duration: MusicStyle.motionFast.duration }
+                }
                 font.pixelSize: MusicStyle.textLabelSize
                 font.weight: MusicStyle.textSectionWeight
                 lineHeightMode: Text.FixedHeight

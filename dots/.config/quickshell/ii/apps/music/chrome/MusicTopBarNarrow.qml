@@ -8,6 +8,8 @@ Item {
     id: root
     // Optional colour scheme: the cover Now Playing passes its palette.
     property var scheme: null
+    // The page scrolls under the header: its controls carry their own opaque surface.
+    property bool floating: false
 
     property string subtitle: ""
     property bool subtitleClickable: false
@@ -22,6 +24,12 @@ Item {
     readonly property Item searchFrame: searchBox
 
     implicitHeight: MusicStyle.topBarHeight
+
+    // Phone widths: the search folds into a round button; focused (or holding a query) it
+    // takes the title's place.
+    readonly property bool compact: width < MusicStyle.topBarCompactWidth
+    readonly property bool searchActive: searchInput.activeFocus || searchInput.text.length > 0
+    readonly property bool searchFolded: compact && !searchActive
 
     function focusSearch(): void {
         searchInput.forceActiveFocus();
@@ -58,6 +66,7 @@ Item {
         }
 
         Column {
+            visible: !(root.compact && root.searchActive)
             Layout.leftMargin: MusicStyle.gapTiny / 2
             Layout.rightMargin: MusicStyle.topBarNarrowGap
             Layout.alignment: Qt.AlignVCenter
@@ -73,15 +82,55 @@ Item {
             }
 
             MusicText {
+                id: subtitleText
+                readonly property bool subtitleActive: root.subtitleClickable && (subtitleHover.hovered || subtitleTap.pressed || activeFocus)
                 text: root.subtitle
                 font.family: MusicStyle.fontMain
                 font.pixelSize: MusicStyle.textSmallSize
                 font.weight: MusicStyle.textSmallWeight
-                font.underline: root.subtitleClickable && subtitleHover.hovered
                 lineHeightMode: Text.FixedHeight
                 lineHeight: MusicStyle.textCaptionLineHeight
-                color: root.subtitleClickable && subtitleHover.hovered ? MusicStyle.sc(root.scheme, "colOnSurface") : MusicStyle.sc(root.scheme, "colSubtext")
+                color: subtitleActive ? MusicStyle.sc(root.scheme, "colOnSurface") : MusicStyle.sc(root.scheme, "colSubtext")
+                opacity: root.subtitleClickable && subtitleTap.pressed ? 0.78 : 1.0
                 elide: Text.ElideRight
+                activeFocusOnTab: root.subtitleClickable
+                Accessible.role: root.subtitleClickable ? Accessible.Button : Accessible.StaticText
+                Accessible.name: root.subtitle
+                Keys.onReturnPressed: event => {
+                    if (!root.subtitleClickable) return;
+                    event.accepted = true;
+                    root.subtitleClicked();
+                }
+                Keys.onSpacePressed: event => {
+                    if (!root.subtitleClickable) return;
+                    event.accepted = true;
+                    root.subtitleClicked();
+                }
+
+                Behavior on color {
+                    enabled: MusicStyle.animate
+                    ColorAnimation {
+                        duration: MusicStyle.motionFast.duration
+                        easing.type: MusicStyle.motionFast.type
+                        easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                    }
+                }
+                Behavior on opacity {
+                    enabled: MusicStyle.animate
+                    NumberAnimation {
+                        duration: MusicStyle.motionFast.duration
+                        easing.type: MusicStyle.motionFast.type
+                        easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                    }
+                }
+
+                MusicLinkUnderline {
+                    anchors.left: parent.left
+                    anchors.bottom: parent.bottom
+                    active: subtitleText.subtitleActive
+                    color: MusicStyle.sc(root.scheme, "colOnSurface")
+                    activeOpacity: subtitleTap.pressed ? 0.78 : 1.0
+                }
 
                 HoverHandler {
                     id: subtitleHover
@@ -89,20 +138,27 @@ Item {
                     cursorShape: root.subtitleClickable ? Qt.PointingHandCursor : Qt.ArrowCursor
                 }
                 TapHandler {
+                    id: subtitleTap
                     enabled: root.subtitleClickable
                     onTapped: root.subtitleClicked()
                 }
             }
         }
 
+        Item {
+            Layout.fillWidth: true
+            visible: root.searchFolded
+        }
+
         Rectangle {
             id: searchBox
-            Layout.fillWidth: true
+            Layout.fillWidth: !root.searchFolded
+            Layout.preferredWidth: root.searchFolded ? MusicStyle.searchHeight : -1
             implicitHeight: MusicStyle.searchHeight
             radius: MusicStyle.pill(MusicStyle.searchHeight)
             color: (searchInput.activeFocus || searchInput.text.length > 0)
                 ? MusicStyle.sc(root.scheme, "colSurfaceHigh")
-                : MusicStyle.sc(root.scheme, "colLayer1")
+                : root.floating ? MusicStyle.colFieldOnSheet : MusicStyle.sc(root.scheme, "colLayer1")
 
             // The whole pill is the field: text cursor over it, a click anywhere focuses.
             HoverHandler {
@@ -114,8 +170,9 @@ Item {
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: MusicStyle.searchPadLeft
-                anchors.rightMargin: MusicStyle.searchPadRight
+                // Folded: the icon alone, centred in the circle.
+                anchors.leftMargin: root.searchFolded ? (MusicStyle.searchHeight - MusicStyle.iconNormal) / 2 : MusicStyle.searchPadLeft
+                anchors.rightMargin: root.searchFolded ? 0 : MusicStyle.searchPadRight
                 spacing: MusicStyle.searchGap
 
                 MusicIcon {
@@ -154,7 +211,7 @@ Item {
                     MusicText {
                         anchors.fill: parent
                         verticalAlignment: Text.AlignVCenter
-                        visible: searchInput.text.length === 0
+                        visible: searchInput.text.length === 0 && !root.searchFolded
                         text: MusicSources.online
                             ? Translation.tr("Search")
                             : MusicSources.local

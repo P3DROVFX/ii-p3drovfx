@@ -34,6 +34,8 @@ Item {
         implicitHeight: col.implicitHeight + MusicStyle.dialogPadding * 2
         radius: MusicStyle.bannerRadius
         color: MusicStyle.colFloatingSurface
+        Accessible.role: Accessible.Dialog
+        Accessible.name: root.spec?.title || ""
         Keys.onEscapePressed: root.close()
         MouseArea { anchors.fill: parent }
         ColumnLayout {

@@ -6,7 +6,7 @@ import qs.services
 import qs.music
 
 // 20 Preferências — Fontes: startup source selector, local folders & scan settings,
-// Jellyfin servers, streaming quality & playback reporting, online account summary.
+// Jellyfin and OpenSubsonic servers, streaming quality & playback reporting, online account summary.
 MusicPage {
     id: root
     model: []
@@ -65,23 +65,23 @@ MusicPage {
         case "connection_error":
         case "connection_refused":
         case "offline":
-            return Translation.tr("Não foi possível conectar. Verifique a rede e tente novamente.");
+            return Translation.tr("Could not connect. Check the network and try again.");
         case "timeout":
-            return Translation.tr("A conexão demorou demais para responder.");
+            return Translation.tr("The connection took too long to answer.");
         case "invalid_url":
-            return Translation.tr("Endereço inválido. Use http:// ou https:// com a porta.");
+            return Translation.tr("Invalid address. Use http:// or https:// with the port.");
         case "unauthorized":
         case "auth_failed":
         case "invalid_credentials":
-            return Translation.tr("Usuário ou senha inválidos.");
+            return Translation.tr("Invalid username or password.");
         case "not_found":
-            return Translation.tr("Item não encontrado.");
+            return Translation.tr("Item not found.");
         case "invalid_request":
-            return Translation.tr("Solicitação inválida. Confira os dados e tente novamente.");
+            return Translation.tr("Invalid request. Check the details and try again.");
         case "server_error":
-            return Translation.tr("O servidor retornou um erro. Tente novamente.");
+            return Translation.tr("The server returned an error. Try again.");
         default:
-            return Translation.tr("Não foi possível atualizar as fontes. Tente novamente.");
+            return Translation.tr("Could not update the sources. Try again.");
         }
     }
 
@@ -243,13 +243,27 @@ MusicPage {
                         topRightRadius: topLeftRadius
                         bottomLeftRadius: isLast ? MusicStyle.radiusRow : MusicStyle.radiusTiny
                         bottomRightRadius: bottomLeftRadius
+                        readonly property bool focused: optRow.activeFocus && MusicStore.keyboardNav
                         color: selected
                             ? MusicStyle.colSecondaryContainer
-                            : (optMouse.containsMouse ? MusicStyle.colLayer2Hover : MusicStyle.colLayer2)
+                            : optMouse.pressed ? MusicStyle.colLayer2Active
+                            : (optMouse.containsMouse || optRow.focused ? MusicStyle.colLayer2Hover : MusicStyle.colLayer2)
+                        Behavior on color {
+                            enabled: MusicStyle.animate
+                            ColorAnimation { duration: MusicStyle.motionFast.duration }
+                        }
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: MusicSources.startup = optRow.modelData.id
+                        Keys.onSpacePressed: MusicSources.startup = optRow.modelData.id
 
                         Accessible.role: Accessible.RadioButton
                         Accessible.name: optRow.modelData.label
                         Accessible.checked: optRow.selected
+
+                        MusicFocusRing {
+                            active: optRow.focused
+                            radiusValue: optRow.topLeftRadius
+                        }
 
                         RowLayout {
                             anchors.fill: parent
@@ -623,7 +637,7 @@ MusicPage {
                                         MusicText {
                                             Layout.fillWidth: true
                                             text: {
-                                                const parts = ["Jellyfin"];
+                                                const parts = [MusicSources.serverTypeName(srvRow.modelData)];
                                                 if (srvRow.srvUser) parts.push(srvRow.srvUser);
                                                 parts.push(srvRow.offline ? Translation.tr("offline") : Translation.tr("connected"));
                                                 return parts.join(" · ");

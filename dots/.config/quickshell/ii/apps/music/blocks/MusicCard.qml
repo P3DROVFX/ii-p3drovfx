@@ -57,6 +57,7 @@ AbstractButton {
             // Hover morphs the corners (shape is state): squares round further, circles square off.
             radius: root.item?.type === "artist" ? (root.engaged ? MusicStyle.cardCoverRadiusHover : MusicStyle.pill(size))
                 : (root.engaged ? MusicStyle.cardCoverRadiusHover : MusicStyle.cardCoverRadius)
+            scale: root.down ? 0.985 : (root.engaged ? 1.02 : 1)
             Behavior on radius {
                 enabled: MusicStyle.animate
                 NumberAnimation {
@@ -64,6 +65,18 @@ AbstractButton {
                     easing.type: MusicStyle.motion.type
                     easing.bezierCurve: MusicStyle.motion.bezierCurve
                 }
+            }
+            Behavior on scale {
+                enabled: MusicStyle.animate
+                NumberAnimation {
+                    duration: MusicStyle.motionFast.duration
+                    easing.type: MusicStyle.motionFast.type
+                    easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                }
+            }
+            MusicFocusRing {
+                active: root.visualFocus
+                radiusValue: cover.radius
             }
 
             // Duration over a 16:9 thumbnail: the one fixed colour (scrim over arbitrary art).
@@ -108,19 +121,35 @@ AbstractButton {
             width: root.cardWidth
             spacing: 0
             MusicText {
+                id: cardTitle
                 width: parent.width
                 text: root.item?.title || ""
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
                 color: root.current || root.engaged ? MusicStyle.colPrimary : MusicStyle.colOnSurface
+                opacity: root.down ? 0.76 : 1
                 Behavior on color {
                     enabled: MusicStyle.animate
                     ColorAnimation { duration: MusicStyle.motionFast.duration }
+                }
+                Behavior on opacity {
+                    enabled: MusicStyle.animate
+                    NumberAnimation { duration: MusicStyle.motionFast.duration }
                 }
                 font.pixelSize: MusicStyle.textLabelSize
                 font.weight: MusicStyle.textLabelWeight
                 lineHeightMode: Text.FixedHeight
                 lineHeight: MusicStyle.textLabelLineHeight
+
+                MusicLinkUnderline {
+                    anchors.left: parent.left
+                    anchors.bottom: parent.bottom
+                    active: root.engaged
+                    activeOpacity: 0.85
+                    lineWidth: Math.min(cardTitle.paintedWidth, cardTitle.width)
+                    thickness: 1
+                    color: cardTitle.color
+                }
             }
             MusicArtistLinks {
                 width: parent.width

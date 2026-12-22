@@ -44,6 +44,11 @@ def main():
         else:
             (user / "generated/colors.json").write_text("{}")
 
+        # MUSIC_STATS: a music-stats.json to start from (real play counts in screenshots).
+        if os.environ.get("MUSIC_STATS"):
+            (user / "apps").mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(os.environ["MUSIC_STATS"], user / "apps/music-stats.json")
+
         env = {
             **os.environ,
             "QT_QPA_PLATFORM": "offscreen",

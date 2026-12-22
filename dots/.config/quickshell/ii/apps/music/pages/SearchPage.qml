@@ -4,26 +4,48 @@ import qs.services
 import qs.music
 
 // 02 Busca (§9.3): hero with the term, exclusive filter chips that keep the term and each
-// tab's position (query cache per q + type), best result only when the service sends it,
-// list for songs/videos, grid for albums/artists/playlists, end note (no infinite scroll).
+// tab's position (query cache per q + type), best result only when the service sends it.
+// "All" groups a few of each kind; list for songs/videos/episodes, grid for the others, end note (no infinite scroll).
 MusicPage {
     id: root
-    readonly property var validFilters: MusicSources.online ? ["songs", "videos", "albums", "artists", "playlists"] : ["songs", "albums", "artists", "playlists"]
+    readonly property var validFilters: MusicSources.online ? ["all", "songs", "videos", "albums", "artists", "playlists", "podcasts", "episodes"] : ["all", "songs", "albums", "artists", "playlists"]
     readonly property string term: args.q || ""
     readonly property string initialArgFilter: validFilters.includes(args.filter) ? args.filter : ""
-    property string filter: initialView.filter || initialArgFilter || "songs"
+    property string filter: initialView.filter || initialArgFilter || "all"
     property var tabScroll: initialView.tabScroll || ({})
     viewExtras: ({ filter: filter, tabScroll: tabScroll })
-    readonly property bool rows: filter === "songs" || filter === "videos"
+    readonly property bool all: filter === "all"
+    readonly property bool rows: ["songs", "videos", "episodes"].includes(filter)
     readonly property var sourceSearch: {
         if (MusicSources.online) return { items: [], best: null };
         void MusicCatalogIndex.catalogVersion;
         if (filter === "playlists")
             void MusicCatalogIndex.playlistsVersion;
+        if (all) {
+            void MusicCatalogIndex.playlistsVersion;
+            const parts = ["songs", "artists", "albums", "playlists"].map(id => MusicCatalogIndex.searchCatalog(term, id, MusicStyle.searchGroupMax * 2));
+            return { items: [].concat(...parts.map(p => p.items || [])), best: parts.map(p => p.best).find(b => b) || null };
+        }
         return MusicCatalogIndex.searchCatalog(term, filter, 0);
     }
     readonly property var best: MusicSources.online ? (Array.isArray(query.data) ? null : query.data?.best || null) : sourceSearch.best
     readonly property var results: MusicSources.online ? query.items : sourceSearch.items
+    // "All": one short group per kind, in a fixed order, each with a way to see the rest.
+    readonly property var groups: {
+        if (!all) return [];
+        const kinds = [["songs", "song"], ["artists", "artist"], ["albums", "album"], ["playlists", "playlist"],
+            ["videos", "video"], ["podcasts", "podcast"], ["episodes", "episode"]];
+        const out = [];
+        for (const [id, type] of kinds) {
+            const found = results.filter(i => (i.type || (i.videoId ? "song" : "")) === type);
+            if (!found.length) continue;
+            const track = ["songs", "videos", "episodes"].includes(id);
+            out.push({ kind: "head", id: id, first: out.length === 0 });
+            if (track) found.slice(0, MusicStyle.searchGroupMax).forEach((item, i, list) => out.push({ kind: "track", id: id, item: item, index: i, list: list }));
+            else out.push({ kind: "cards", items: found.slice(0, grid.columns), offset: 0, list: found });
+        }
+        return out;
+    }
     readonly property bool isServerOffline: MusicSources.currentOffline
 
     function isTrackPlayable(item) {
@@ -53,29 +75,52 @@ MusicPage {
         id: grid
         width: root.width
     }
-    model: (MusicSources.online && !query.ok) ? [] : root.rows ? root.results : grid.rows(root.results)
-    spacing: root.rows ? MusicStyle.listRowGap : 0
+    model: (MusicSources.online && !query.ok) ? [] : root.all ? root.groups : root.rows ? root.results : grid.rows(root.results)
+    spacing: root.rows || root.all ? MusicStyle.listRowGap : 0
     delegate: Loader {
         id: cell
         required property var modelData
         required property int index
         width: root.width
-        sourceComponent: root.rows ? trackRow : cardRow
+        sourceComponent: modelData?.kind === "head" ? headRow : root.rows || modelData?.kind === "track" ? trackRow : cardRow
+        Component {
+            id: headRow
+            Item {
+                implicitHeight: head.implicitHeight + MusicStyle.gap + (cell.modelData.first ? 0 : MusicStyle.gapLarge)
+                MusicSectionHead {
+                    id: head
+                    width: parent.width
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: MusicStyle.gap
+                    title: root.filterLabel(cell.modelData.id)
+                    MusicButton {
+                        kind: "text"
+                        size: MusicStyle.buttonHeightSmall
+                        label: Translation.tr("See all")
+                        tooltip: root.filterLabel(cell.modelData.id)
+                        onClicked: root.selectFilter(cell.modelData.id)
+                    }
+                }
+            }
+        }
         Component {
             id: trackRow
             MusicTrackRow {
-                item: cell.modelData
-                itemIndex: cell.index
-                count: root.results.length
-                showAlbum: root.filter === "songs"
-                badge: cell.modelData?.localCopy ? Translation.tr("Local") : ""
-                current: !!cell.modelData.videoId && cell.modelData.videoId === MusicPlayer.current?.videoId
+                id: found
+                readonly property var entry: root.all ? cell.modelData : null
+                readonly property var list: entry ? entry.list : root.results
+                item: entry ? entry.item : cell.modelData
+                itemIndex: entry ? entry.index : cell.index
+                count: list.length
+                showAlbum: root.filter === "songs" || entry?.id === "songs"
+                badge: item?.localCopy ? Translation.tr("Local") : ""
+                current: !!item?.videoId && item.videoId === MusicPlayer.current?.videoId
                 onActivated: {
-                    if (!root.isTrackPlayable(cell.modelData)) {
+                    if (!root.isTrackPlayable(found.item)) {
                         MusicStore.toast(Translation.tr("Unavailable while offline"), "cloud_off", "info", "", null);
                         return;
                     }
-                    MusicStore.activate(cell.modelData, root.results, cell.index, Translation.tr("Search · “%1”").arg(root.term));
+                    MusicStore.activate(found.item, found.list, found.itemIndex, Translation.tr("Search · “%1”").arg(root.term));
                 }
             }
         }
@@ -84,7 +129,7 @@ MusicPage {
             MusicCardRow {
                 items: cell.modelData.items
                 offset: cell.modelData.offset
-                list: root.results
+                list: cell.modelData.list || root.results
                 cardWidth: grid.cellWidth
             }
         }
@@ -100,7 +145,8 @@ MusicPage {
             spec: MusicStyle.heroSpec.search
             caption: Translation.tr("Search · Enter to search")
             title: "“" + root.term + "”"
-            meta: Translation.tr("Showing %1. Change the filter to see other kinds; the term stays the same.").arg(root.filterLabel(root.filter).toLowerCase())
+            meta: root.all ? Translation.tr("The best of each kind. Pick a filter to see more of one.")
+                : Translation.tr("Showing %1. Change the filter to see other kinds; the term stays the same.").arg(root.filterLabel(root.filter).toLowerCase())
             side: root.best ? bestCard : null
         }
         Component {
@@ -148,7 +194,7 @@ MusicPage {
             width: parent.width
             visible: MusicSources.online
             query: query
-            skeleton: root.rows ? "rows" : "cards"
+            skeleton: root.rows || root.all ? "rows" : "cards"
             emptySymbol: "search_off"
             emptyTitle: Translation.tr("No results for “%1”").arg(root.term)
             emptyText: Translation.tr("Check the spelling or try another filter. The term stays in the field for you to adjust.")
@@ -173,6 +219,9 @@ MusicPage {
 
     function filterLabel(id) {
         switch (id) {
+        case "all": return Translation.tr("All");
+        case "podcasts": return Translation.tr("Podcasts");
+        case "episodes": return Translation.tr("Episodes");
         case "videos": return Translation.tr("Videos");
         case "albums": return Translation.tr("Albums");
         case "artists": return Translation.tr("Artists");

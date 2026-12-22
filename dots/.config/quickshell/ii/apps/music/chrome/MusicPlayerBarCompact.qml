@@ -191,9 +191,19 @@ Rectangle {
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
                             background: Rectangle {
                                 radius: height / 2
-                                color: sourceChip.hovered
-                                    ? MusicStyle.colPrimaryContainer
-                                    : MusicStyle.colLayer2
+                                color: sourceChip.down
+                                    ? MusicStyle.colPrimaryContainerActive
+                                    : sourceChip.hovered
+                                        ? MusicStyle.colPrimaryContainer
+                                        : MusicStyle.colLayer2
+                                Behavior on color {
+                                    enabled: MusicStyle.animate
+                                    ColorAnimation {
+                                        duration: MusicStyle.motionFast.duration
+                                        easing.type: MusicStyle.motionFast.type
+                                        easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                                    }
+                                }
                                 MusicFocusRing {
                                     active: sourceChip.visualFocus
                                     radiusValue: height / 2
@@ -233,7 +243,7 @@ Rectangle {
             Loader {
                 anchors.fill: parent
                 active: infoClickArea.containsMouse && titleText.truncated && root.fullInfoText.length > 0
-                sourceComponent: StyledToolTip {
+                sourceComponent: MusicToolTip {
                     requireOverlay: false
                     text: root.fullInfoText
                 }

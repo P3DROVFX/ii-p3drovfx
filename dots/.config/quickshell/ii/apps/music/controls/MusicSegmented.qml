@@ -50,7 +50,12 @@ Row {
             colBackground: isSelected ? MusicStyle.colPrimary : MusicStyle.colSecondaryContainer
             colBackgroundHover: isSelected ? MusicStyle.colPrimaryHover : MusicStyle.colSecondaryContainerHover
             colBackgroundActive: isSelected ? MusicStyle.colPrimaryActive : MusicStyle.colSecondaryContainerActive
+            colBackgroundToggled: MusicStyle.colPrimary
+            colBackgroundToggledHover: MusicStyle.colPrimaryHover
+            colBackgroundToggledActive: MusicStyle.colPrimaryActive
             colRipple: isSelected ? MusicStyle.colPrimaryActive : MusicStyle.colSecondaryContainerActive
+            colRippleToggled: MusicStyle.colPrimaryActive
+            borderColor: MusicStyle.colOutline
 
             Accessible.role: Accessible.RadioButton
             Accessible.name: modelData.label ?? ""

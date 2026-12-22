@@ -31,7 +31,7 @@ private val releases = mapOf("albums" to "FEmusic_new_releases_albums",
 class Pages {
     private data class Cursor(val owner: String, val id: String, val batch: Batch, val deadline: Long)
     private val cursors = linkedMapOf<String,Cursor>()
-    fun clear() = cursors.clear()
+    fun clear() = synchronized(cursors) { cursors.clear() }
 
     suspend fun read(api: InnerTube, req: JsonObject, limit: Int, owner: String): JsonElement {
         val playlist = req["op"].str()=="playlist" || req["playlistId"] != null
@@ -48,7 +48,7 @@ class Pages {
         val batch = slice(owner,id,cursor,limit,paged) { token ->
             val response = api.browse(YouTubeClient.WEB_REMIX,if(token==null) id else null,
                 continuation=token,setLogin=api.hasSapCookieAuth())
-            check(response.status.value==200)
+            response.verify()
             parseBatch(Json.parseToJsonElement(response.bodyAsText()))
         }
         val items = JsonArray(if (release && kind=="videos") batch.items.map {
@@ -66,9 +66,12 @@ class Pages {
 
     internal suspend fun slice(owner: String, id: String, cursor: String?, limit: Int, paged: Boolean,
                                fetch: suspend (String?) -> Batch): Batch {
-        cursors.entries.removeIf { it.value.deadline < System.nanoTime() }
-        val saved = cursor?.let { cursors[it]?.takeIf { state -> state.owner==owner && state.id==id }
-            ?: throw MusicError("cursor_expired") }
+        // Sections are read two at a time: the map is shared, a fetch never holds it.
+        val saved = synchronized(cursors) {
+            cursors.entries.removeIf { it.value.deadline < System.nanoTime() }
+            cursor?.let { cursors[it]?.takeIf { state -> state.owner==owner && state.id==id }
+                ?: throw MusicError("cursor_expired") }
+        }
         var batch = saved?.batch ?: fetch(null)
         val title = batch.title
         val items = mutableListOf<JsonObject>()
@@ -82,13 +85,15 @@ class Pages {
             if (!seen.add(token)) throw MusicError("invalid_continuation")
             batch = fetch(token)
         }
-        cursors.remove(cursor)
-        val next = if (paged && (batch.items.isNotEmpty() || batch.next!=null)) {
-            if (cursors.size>=8) cursors.remove(cursors.keys.first())
-            UUID.randomUUID().toString().also {
-                cursors[it]=Cursor(owner,id,batch,System.nanoTime()+300_000_000_000L)
-            }
-        } else null
+        val next = synchronized(cursors) {
+            cursors.remove(cursor)
+            if (paged && (batch.items.isNotEmpty() || batch.next!=null)) {
+                if (cursors.size>=8) cursors.remove(cursors.keys.first())
+                UUID.randomUUID().toString().also {
+                    cursors[it]=Cursor(owner,id,batch,System.nanoTime()+300_000_000_000L)
+                }
+            } else null
+        }
         return Batch(items,next,title)
     }
 }

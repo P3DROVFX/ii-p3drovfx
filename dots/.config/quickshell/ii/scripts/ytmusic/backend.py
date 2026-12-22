@@ -12,6 +12,8 @@ import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
+from requests import RequestException
+
 from account import Failure, configure, locale_lock
 from catalog import Catalog, video_id
 
@@ -107,6 +109,8 @@ def respond(handler, req):
         result = handler(req)
     except Failure as exc:
         emit(id=req.get("id"), error=str(exc))
+    except RequestException:
+        emit(id=req.get("id"), error="network_error")
     except Exception:  # noqa: BLE001
         # Provider errors may contain OAuth data or signed URLs.
         emit(id=req.get("id"), error="request_failed")

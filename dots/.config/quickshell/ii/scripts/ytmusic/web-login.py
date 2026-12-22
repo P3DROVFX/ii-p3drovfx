@@ -15,6 +15,12 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtWebEngineQuick import QQuickWebEngineProfile, QtWebEngineQuick
 
+from region import tr
+
+# The app tells them apart: closed by the user, and nobody finished in time.
+CLOSED = 10
+TIMED_OUT = 11
+
 
 class Session(QObject):
     result = Signal(str)
@@ -22,6 +28,7 @@ class Session(QObject):
     def __init__(self, profile):
         super().__init__()
         self.values = {}
+        self.saved = False
         store = profile.cookieStore()
         store.cookieAdded.connect(self.add)
         store.cookieRemoved.connect(self.remove)
@@ -61,7 +68,7 @@ class Session(QObject):
             or url.host() != "music.youtube.com"
             or not (self.values.get("SAPISID") or self.values.get("__Secure-3PAPISID"))
         ):
-            self.result.emit("Conclua o login no YouTube Music antes de conectar.")
+            self.result.emit(tr("Finish signing in to YouTube Music before connecting."))
             return
         data = b"; ".join(k.encode() + b"=" + v for k, v in self.values.items())
         try:
@@ -81,8 +88,9 @@ class Session(QObject):
                 check=True,
             )
         except (OSError, subprocess.SubprocessError):
-            self.result.emit("Não foi possível salvar a sessão no chaveiro.")
+            self.result.emit(tr("Could not save the session in the system keyring."))
             return
+        self.saved = True
         QGuiApplication.exit(0)
 
 
@@ -97,7 +105,16 @@ def main():
     session = Session(profile)
     engine = QQmlApplicationEngine()
     engine.setInitialProperties(
-        {"webProfile": profile, "session": session, "testMode": test}
+        {
+            "webProfile": profile,
+            "session": session,
+            "testMode": test,
+            "texts": {
+                "title": tr("ii Music · Connect YouTube Music"),
+                "intro": tr("Sign in on the YouTube Music site. Connect saves this player's session in the keyring."),
+                "connect": tr("Connect"),
+            },
+        }
     )
     engine.load(
         QUrl.fromLocalFile(str(Path(__file__).with_name("WebLogin.qml").resolve()))
@@ -107,8 +124,11 @@ def main():
     if test:
         QTimer.singleShot(750, app.quit)
     else:
-        QTimer.singleShot(300000, app.quit)
+        print("opened", flush=True)
+        QTimer.singleShot(300000, lambda: app.exit(TIMED_OUT))
     code = app.exec()
+    if not test and code == 0 and not session.saved:
+        code = CLOSED
     del engine
     return code
 

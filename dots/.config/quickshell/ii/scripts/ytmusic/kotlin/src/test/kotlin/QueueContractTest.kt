@@ -480,4 +480,164 @@ class QueueContractTest {
             assertEquals(listOf(a, stableId), player.handle(req("""{"op":"queue"}"""))["ids"]!!.jsonArray.map { it.jsonPrimitive.content })
         }
     }
+
+    @Test fun queueJumpAppendsPrefixPreservesStateAndDoesNotEmitAdvanced(): Unit = runBlocking {
+        assertTrue("queueJump" in Player.controls)
+        val r1 = "11111111111"
+        val r2 = "22222222222"
+        val r3 = "33333333333"
+        val r4 = "44444444444"
+        val localSourceId = "local:12345678"
+        val jfSourceId = "jf-server1:item123"
+        val meta1 = buildJsonObject { put("videoId", r1); put("title", "Rec 1") }
+        val meta2 = buildJsonObject { put("videoId", r2); put("title", "Rec 2") }
+        val meta3 = buildJsonObject { put("videoId", r3); put("title", "Rec 3") }
+        val meta4 = buildJsonObject { put("videoId", r4); put("title", "Rec 4") }
+
+        val events = mutableListOf<JsonObject>()
+        var fetchCalls = 0
+        Player(true) { error("resolver must not be called") }.use { player ->
+            player.eventSink = { synchronized(events) { events.add(it) } }
+            player.relatedFetcher = { _, _ ->
+                fetchCalls++
+                JsonArray(emptyList())
+            }
+
+            // Prepare queue with autoplay=false and repeatMode=one
+            player.handle(req("""{"op":"queueRestore","ids":["$a","$b"],"index":1}"""))
+            player.handle(req("""{"op":"autoplay","enabled":false}"""))
+            player.handle(req("""{"op":"repeatMode","mode":"one"}"""))
+            player.handle(buildJsonObject {
+                put("op", "queueRecommendations")
+                put("currentId", b)
+                put("tracks", buildJsonArray { add(meta1); add(meta2); add(meta3); add(meta4) })
+            })
+
+            // Jump to r2 with prefix [r1, r2] regardless of autoplay=false / repeat=one
+            val jumped = player.handle(req("""{"op":"queueJump","ids":["$r1","$r2"],"expectedSize":2,"expectedIndex":1,"currentId":"$b"}"""))
+            assertEquals(listOf(a, b, r1, r2), jumped["ids"]!!.jsonArray.map { it.jsonPrimitive.content })
+            assertEquals(3, jumped["index"]!!.jsonPrimitive.int)
+            assertEquals(false, jumped["autoplay"]!!.jsonPrimitive.boolean)
+            assertEquals("one", jumped["repeatMode"]!!.jsonPrimitive.content)
+            assertEquals(jumped, player.handle(req("""{"op":"queue"}""")))
+            assertTrue(events.none { it["event"]?.jsonPrimitive?.content == "advanced" })
+
+            // Previous navigates skipped tracks backwards
+            val prev1 = player.handle(req("""{"op":"previous"}"""))
+            assertEquals(2, prev1["index"]!!.jsonPrimitive.int)
+            assertEquals(r1, prev1["ids"]!!.jsonArray[prev1["index"]!!.jsonPrimitive.int].jsonPrimitive.content)
+            val prev2 = player.handle(req("""{"op":"previous"}"""))
+            assertEquals(1, prev2["index"]!!.jsonPrimitive.int)
+            assertEquals(b, prev2["ids"]!!.jsonArray[prev2["index"]!!.jsonPrimitive.int].jsonPrimitive.content)
+
+            // Remaining recommendations (r3, r4) are preserved and not consumed
+            player.handle(req("""{"op":"queueSelect","index":3}"""))
+            player.handle(req("""{"op":"repeatMode","mode":"off"}"""))
+            player.handle(req("""{"op":"autoplay","enabled":true}"""))
+            events.clear()
+            player.advance(true)
+            val adv3 = awaitEvent(events) { it["event"]?.jsonPrimitive?.content == "advanced" }
+            assertEquals(4, adv3["index"]!!.jsonPrimitive.int)
+            assertEquals(meta3, adv3["track"])
+            assertEquals(0, fetchCalls)
+
+            events.clear()
+            player.advance(true)
+            val adv4 = awaitEvent(events) { it["event"]?.jsonPrimitive?.content == "advanced" }
+            assertEquals(5, adv4["index"]!!.jsonPrimitive.int)
+            assertEquals(meta4, adv4["track"])
+            assertEquals(0, fetchCalls)
+
+            // Accepts local and Jellyfin IDs alongside online IDs in prefix
+            val mixed = player.handle(req("""{"op":"queueJump","ids":["$localSourceId","$jfSourceId","$c"],"expectedSize":6,"expectedIndex":5,"currentId":"$r4"}"""))
+            assertEquals(listOf(a, b, r1, r2, r3, r4, localSourceId, jfSourceId, c), mixed["ids"]!!.jsonArray.map { it.jsonPrimitive.content })
+            assertEquals(8, mixed["index"]!!.jsonPrimitive.int)
+            assertTrue(events.none { it["event"]?.jsonPrimitive?.content == "advanced" && it["index"]?.jsonPrimitive?.int == 8 })
+            // Offline Player has sources=null, so selecting source tracks throws sources_unavailable after updating index.
+            assertEquals("sources_unavailable", assertFailsWith<MusicError> { player.handle(req("""{"op":"previous"}""")) }.code)
+            assertEquals(7, player.handle(req("""{"op":"queue"}"""))["index"]!!.jsonPrimitive.int)
+            assertEquals("sources_unavailable", assertFailsWith<MusicError> { player.handle(req("""{"op":"previous"}""")) }.code)
+            assertEquals(6, player.handle(req("""{"op":"queue"}"""))["index"]!!.jsonPrimitive.int)
+
+            // Works with repeatMode=all without mutating repeatMode
+            player.handle(req("""{"op":"repeatMode","mode":"all"}"""))
+            player.handle(req("""{"op":"queueRestore","ids":["$a","$b"],"index":1}"""))
+            player.handle(req("""{"op":"repeatMode","mode":"all"}"""))
+            val jumpedAll = player.handle(req("""{"op":"queueJump","ids":["$r1"],"expectedSize":2,"expectedIndex":1,"currentId":"$b"}"""))
+            assertEquals(listOf(a, b, r1), jumpedAll["ids"]!!.jsonArray.map { it.jsonPrimitive.content })
+            assertEquals(2, jumpedAll["index"]!!.jsonPrimitive.int)
+            assertEquals("all", jumpedAll["repeatMode"]!!.jsonPrimitive.content)
+
+            // Boundary: total size == 2000 succeeds
+            val base1998 = List(1998) { a }
+            player.handle(buildJsonObject {
+                put("op", "queueRestore")
+                put("ids", JsonArray(base1998.map(::JsonPrimitive)))
+                put("index", 1997)
+            })
+            val boundary = player.handle(req("""{"op":"queueJump","ids":["$r1","$r2"],"expectedSize":1998,"expectedIndex":1997,"currentId":"$a"}"""))
+            assertEquals(2000, boundary["ids"]!!.jsonArray.size)
+            assertEquals(1999, boundary["index"]!!.jsonPrimitive.int)
+        }
+    }
+
+    @Test fun queueJumpRejectsInvalidRequestsAtomically(): Unit = runBlocking {
+        val r1 = "11111111111"
+        val r2 = "22222222222"
+        val events = mutableListOf<JsonObject>()
+        Player(true) { error("resolver must not be called") }.use { player ->
+            player.eventSink = { synchronized(events) { events.add(it) } }
+
+            // Empty queue rejects
+            assertFailsWith<IllegalArgumentException> {
+                player.handle(req("""{"op":"queueJump","ids":["$r1"],"expectedSize":0,"expectedIndex":-1,"currentId":"$a"}"""))
+            }
+
+            player.handle(req("""{"op":"queueRestore","ids":["$a","$b"],"index":1}"""))
+            val before = player.handle(req("""{"op":"queue"}"""))
+
+            val badRequests = listOf(
+                // Missing / malformed ids
+                """{"op":"queueJump","expectedSize":2,"expectedIndex":1,"currentId":"$b"}""",
+                """{"op":"queueJump","ids":"$r1","expectedSize":2,"expectedIndex":1,"currentId":"$b"}""",
+                """{"op":"queueJump","ids":[],"expectedSize":2,"expectedIndex":1,"currentId":"$b"}""",
+                """{"op":"queueJump","ids":[123],"expectedSize":2,"expectedIndex":1,"currentId":"$b"}""",
+                // Mismatched / malformed expectedSize, expectedIndex, currentId
+                """{"op":"queueJump","ids":["$r1"],"expectedSize":3,"expectedIndex":1,"currentId":"$b"}""",
+                """{"op":"queueJump","ids":["$r1"],"expectedSize":"2","expectedIndex":1,"currentId":"$b"}""",
+                """{"op":"queueJump","ids":["$r1"],"expectedSize":2,"expectedIndex":0,"currentId":"$b"}""",
+                """{"op":"queueJump","ids":["$r1"],"expectedSize":2,"expectedIndex":"1","currentId":"$b"}""",
+                """{"op":"queueJump","ids":["$r1"],"expectedSize":2,"expectedIndex":1,"currentId":"$a"}""",
+                """{"op":"queueJump","ids":["$r1"],"expectedSize":2,"expectedIndex":1,"currentId":123}""",
+                // Invalid playable ID
+                """{"op":"queueJump","ids":["bad!"],"expectedSize":2,"expectedIndex":1,"currentId":"$b"}""",
+                """{"op":"queueJump","ids":["$r1","http://invalid"],"expectedSize":2,"expectedIndex":1,"currentId":"$b"}""",
+                // Duplicate within ids
+                """{"op":"queueJump","ids":["$r1","$r1"],"expectedSize":2,"expectedIndex":1,"currentId":"$b"}""",
+                // Already present in queue
+                """{"op":"queueJump","ids":["$r1","$a"],"expectedSize":2,"expectedIndex":1,"currentId":"$b"}""",
+                """{"op":"queueJump","ids":["$b"],"expectedSize":2,"expectedIndex":1,"currentId":"$b"}""",
+            )
+            for (json in badRequests) {
+                assertFailsWith<IllegalArgumentException>(json) {
+                    player.handle(req(json))
+                }
+                assertEquals(before, player.handle(req("""{"op":"queue"}""")), json)
+            }
+
+            // Exceeding 2000 total rejects atomically
+            val base1999 = List(1999) { a }
+            player.handle(buildJsonObject {
+                put("op", "queueRestore")
+                put("ids", JsonArray(base1999.map(::JsonPrimitive)))
+                put("index", 1998)
+            })
+            val beforeMax = player.handle(req("""{"op":"queue"}"""))
+            assertFailsWith<IllegalArgumentException> {
+                player.handle(req("""{"op":"queueJump","ids":["$r1","$r2"],"expectedSize":1999,"expectedIndex":1998,"currentId":"$a"}"""))
+            }
+            assertEquals(beforeMax, player.handle(req("""{"op":"queue"}""")))
+            assertTrue(events.isEmpty())
+        }
+    }
 }

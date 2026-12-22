@@ -4,6 +4,9 @@ singleton MusicStore 1.0 MusicStore.qml
 singleton MusicNav 1.0 MusicNav.qml
 singleton MusicLyricsTranslation 1.0 MusicLyricsTranslation.qml
 singleton MusicPlayer 1.0 MusicPlayer.qml
+singleton MusicStats 1.0 MusicStats.qml
+singleton MusicSelection 1.0 MusicSelection.qml
+singleton MusicHandoff 1.0 MusicHandoff.qml
 singleton MusicMpris 1.0 MusicMpris.qml
 singleton MusicIntegrations 1.0 MusicIntegrations.qml
 singleton MusicSources 1.0 MusicSources.qml
@@ -11,7 +14,18 @@ singleton MusicCatalogIndex 1.0 MusicCatalogIndex.qml
 MusicBackend 1.0 MusicBackend.qml
 MusicText 1.0 controls/MusicText.qml
 MusicArtistLinks 1.0 controls/MusicArtistLinks.qml
+MusicLinkUnderline 1.0 controls/MusicLinkUnderline.qml
 MusicIcon 1.0 controls/MusicIcon.qml
+MusicSpeedButton 1.0 controls/MusicSpeedButton.qml
+MusicSwap 1.0 MusicSwap.qml
+MusicWindow 1.0 chrome/MusicWindow.qml
+MusicAmbient 1.0 nowplaying/MusicAmbient.qml
+MusicDropZone 1.0 controls/MusicDropZone.qml
+MusicSelectionBar 1.0 overlays/MusicSelectionBar.qml
+MusicDragGhost 1.0 overlays/MusicDragGhost.qml
+MusicListTools 1.0 lists/MusicListTools.qml
+MusicLoadAll 1.0 lists/MusicLoadAll.qml
+MusicTapTarget 1.0 controls/MusicTapTarget.qml
 MusicFocusRing 1.0 controls/MusicFocusRing.qml
 MusicButton 1.0 controls/MusicButton.qml
 MusicIconButton 1.0 controls/MusicIconButton.qml
@@ -22,11 +36,13 @@ MusicSegmented 1.0 controls/MusicSegmented.qml
 MusicField 1.0 controls/MusicField.qml
 MusicKeycap 1.0 controls/MusicKeycap.qml
 MusicBadge 1.0 controls/MusicBadge.qml
+MusicToolTip 1.0 controls/MusicToolTip.qml
 MusicCover 1.0 media/MusicCover.qml
 MusicShapeIcon 1.0 media/MusicShapeIcon.qml
 MusicSeekBar 1.0 media/MusicSeekBar.qml
 MusicTopBar 1.0 chrome/MusicTopBar.qml
 MusicTopBarNarrow 1.0 chrome/MusicTopBarNarrow.qml
+MusicTopBarImmersive 1.0 chrome/MusicTopBarImmersive.qml
 MusicRail 1.0 chrome/MusicRail.qml
 MusicRailCompact 1.0 chrome/MusicRailCompact.qml
 MusicPlayerBar 1.0 chrome/MusicPlayerBar.qml
@@ -42,10 +58,12 @@ MusicEpisodeCard 1.0 blocks/MusicEpisodeCard.qml
 MusicBanner 1.0 blocks/MusicBanner.qml
 MusicTrackRow 1.0 lists/MusicTrackRow.qml
 MusicEmptyState 1.0 states/MusicEmptyState.qml
+MusicHomeState 1.0 states/MusicHomeState.qml
 MusicSkeleton 1.0 states/MusicSkeleton.qml
 MusicStatusRow 1.0 states/MusicStatusRow.qml
 HomeRailPage 1.0 pages/HomeRailPage.qml
 HomeDockPage 1.0 pages/HomeDockPage.qml
+HomeImmersivePage 1.0 pages/HomeImmersivePage.qml
 MusicDock 1.0 chrome/MusicDock.qml
 MusicDockHost 1.0 chrome/MusicDockHost.qml
 MusicDockNav 1.0 chrome/MusicDockNav.qml
@@ -120,10 +138,25 @@ NowPlayingCoverButton 1.0 nowplaying/NowPlayingCoverButton.qml
 NowPlayingCoverSegment 1.0 nowplaying/NowPlayingCoverSegment.qml
 NowPlayingCleanStage 1.0 nowplaying/NowPlayingCleanStage.qml
 NowPlayingCookieRing 1.0 nowplaying/NowPlayingCookieRing.qml
+NowPlayingSheetTabs 1.0 nowplaying/NowPlayingSheetTabs.qml
 NowPlayingLyrics 1.0 nowplaying/NowPlayingLyrics.qml
 NowPlayingRelated 1.0 nowplaying/NowPlayingRelated.qml
 MediaModeLyrics 1.0 nowplaying/MediaModeLyrics.qml
 NowPlayingQueueRow 1.0 nowplaying/NowPlayingQueueRow.qml
+NowPlayingMarquee 1.0 nowplaying/NowPlayingMarquee.qml
+MarqueeText 1.0 nowplaying/MarqueeText.qml
+MarqueeLyrics 1.0 nowplaying/MarqueeLyrics.qml
+MarqueeRelated 1.0 nowplaying/MarqueeRelated.qml
+NowPlayingCurtain 1.0 nowplaying/NowPlayingCurtain.qml
+MusicSpectrum 1.0 MusicSpectrum.qml
+NowPlayingSuggestions 1.0 nowplaying/NowPlayingSuggestions.qml
+NowPlayingUpNextRow 1.0 nowplaying/NowPlayingUpNextRow.qml
+CurtainBars 1.0 nowplaying/CurtainBars.qml
+NowPlayingMore 1.0 nowplaying/NowPlayingMore.qml
+NowPlayingUpNext 1.0 nowplaying/NowPlayingUpNext.qml
+NowPlayingClock 1.0 nowplaying/NowPlayingClock.qml
+NowPlayingStageButton 1.0 nowplaying/NowPlayingStageButton.qml
+NowPlayingErrorBar 1.0 nowplaying/NowPlayingErrorBar.qml
 SignInPage 1.0 pages/SignInPage.qml
 AccountPage 1.0 pages/AccountPage.qml
 PreferencesPage 1.0 pages/PreferencesPage.qml
@@ -143,3 +176,26 @@ MusicDockCard 1.0 blocks/MusicDockCard.qml
 MusicDockHistory 1.0 blocks/MusicDockHistory.qml
 MusicDockRow4 1.0 blocks/MusicDockRow4.qml
 MusicDockRow5 1.0 blocks/MusicDockRow5.qml
+ImmersiveHero 1.0 blocks/ImmersiveHero.qml
+ImmersiveContinueRow 1.0 blocks/ImmersiveContinueRow.qml
+ImmersiveTopArtistsRow 1.0 blocks/ImmersiveTopArtistsRow.qml
+ImmersiveReleaseBanner 1.0 blocks/ImmersiveReleaseBanner.qml
+ImmersiveMixRow 1.0 blocks/ImmersiveMixRow.qml
+ImmersiveRecapStatsRow 1.0 blocks/ImmersiveRecapStatsRow.qml
+MusicHomeFeed 1.0 MusicHomeFeed.qml
+MusicEdgeBlur 1.0 chrome/MusicEdgeBlur.qml
+MusicHomeList 1.0 pages/MusicHomeList.qml
+HomeCoverCard 1.0 blocks/HomeCoverCard.qml
+HomeStrip 1.0 blocks/HomeStrip.qml
+HomeHead 1.0 blocks/HomeHead.qml
+HomeCarousel 1.0 blocks/HomeCarousel.qml
+HomeBento 1.0 blocks/HomeBento.qml
+HomeWideShelf 1.0 blocks/HomeWideShelf.qml
+HomePosters 1.0 blocks/HomePosters.qml
+HomeArtistShapes 1.0 blocks/HomeArtistShapes.qml
+HomeBecause 1.0 blocks/HomeBecause.qml
+HomeChart 1.0 blocks/HomeChart.qml
+HomeArtistCard 1.0 blocks/HomeArtistCard.qml
+HomeScenePhoto 1.0 blocks/HomeScenePhoto.qml
+HomeGenreBand 1.0 blocks/HomeGenreBand.qml
+HomeFeedBlock 1.0 blocks/HomeFeedBlock.qml

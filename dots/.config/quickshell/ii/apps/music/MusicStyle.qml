@@ -9,7 +9,7 @@ Singleton {
     id: root
 
     // Album-art scheme (cover Now Playing style): set by the shell to a palette's `m3`
-    // (m3colors names), null for the shell theme. Every col* below follows it; errors don't.
+    // (m3colors names), null for the shell theme. Every col* below follows it.
     // Read inline, never through a `var` property: that is still undefined while the
     // singleton's colours first evaluate.
     property var dynamic: null
@@ -55,16 +55,16 @@ Singleton {
     readonly property color colTertiaryContainerHover: root.dynamic ? ColorUtils.mix(root.dynamic.m3tertiaryContainer, root.dynamic.m3onTertiaryContainer, 0.9) : Appearance.colors.colTertiaryContainerHover
     readonly property color colTertiaryContainerActive: root.dynamic ? ColorUtils.mix(root.dynamic.m3tertiaryContainer, root.dynamic.m3onTertiaryContainer, 0.8) : Appearance.colors.colTertiaryContainerActive
     readonly property color colOnTertiaryContainer: root.dynamic ? root.dynamic.m3onTertiaryContainer : Appearance.colors.colOnTertiaryContainer
-    readonly property color colError: Appearance.colors.colError
-    readonly property color colOnError: Appearance.colors.colOnError
-    readonly property color colErrorContainer: Appearance.colors.colErrorContainer
-    readonly property color colErrorContainerHover: Appearance.colors.colErrorContainerHover
-    readonly property color colErrorContainerActive: Appearance.colors.colErrorContainerActive
-    readonly property color colOnErrorContainer: Appearance.colors.colOnErrorContainer
+    readonly property color colError: root.dynamic?.m3error !== undefined ? root.dynamic.m3error : Appearance.colors.colError
+    readonly property color colOnError: root.dynamic?.m3onError !== undefined ? root.dynamic.m3onError : Appearance.colors.colOnError
+    readonly property color colErrorContainer: root.dynamic?.m3errorContainer !== undefined ? root.dynamic.m3errorContainer : Appearance.colors.colErrorContainer
+    readonly property color colErrorContainerHover: root.dynamic?.m3errorContainer !== undefined && root.dynamic?.m3onErrorContainer !== undefined ? ColorUtils.mix(root.dynamic.m3errorContainer, root.dynamic.m3onErrorContainer, 0.90) : Appearance.colors.colErrorContainerHover
+    readonly property color colErrorContainerActive: root.dynamic?.m3errorContainer !== undefined && root.dynamic?.m3onErrorContainer !== undefined ? ColorUtils.mix(root.dynamic.m3errorContainer, root.dynamic.m3onErrorContainer, 0.70) : Appearance.colors.colErrorContainerActive
+    readonly property color colOnErrorContainer: root.dynamic?.m3onErrorContainer !== undefined ? root.dynamic.m3onErrorContainer : Appearance.colors.colOnErrorContainer
     readonly property color colLayer2Hover: root.dynamic ? Qt.rgba(root.dynHover.r, root.dynHover.g, root.dynHover.b, Appearance.colors.colLayer2.a) : Appearance.colors.colLayer2Hover
     readonly property color colLayer2Active: root.dynamic ? Qt.rgba(root.dynActive.r, root.dynActive.g, root.dynActive.b, Appearance.colors.colLayer2.a) : Appearance.colors.colLayer2Active
-    readonly property color colErrorHover: Appearance.colors.colErrorHover
-    readonly property color colErrorActive: Appearance.colors.colErrorActive
+    readonly property color colErrorHover: root.dynamic?.m3error !== undefined ? ColorUtils.mix(root.dynamic.m3error, root.dynamic.m3surfaceContainerHigh, 0.85) : Appearance.colors.colErrorHover
+    readonly property color colErrorActive: root.dynamic?.m3error !== undefined ? ColorUtils.mix(root.dynamic.m3error, root.dynamic.m3surfaceContainerHigh, 0.70) : Appearance.colors.colErrorActive
     readonly property color colInverseSurface: root.dynamic ? root.dynamic.m3inverseSurface : Appearance.m3colors.m3inverseSurface
     readonly property color colInverseOnSurface: root.dynamic ? root.dynamic.m3inverseOnSurface : Appearance.m3colors.m3inverseOnSurface
     readonly property color colInversePrimary: root.dynamic ? root.dynamic.m3inversePrimary : Appearance.m3colors.m3inversePrimary
@@ -218,6 +218,11 @@ Singleton {
     readonly property int contentBottomRail: 112
     readonly property int contentBottomDock: 176
     readonly property int contentBottomNoPlayer: 24
+    // Progressive blur under the floating chrome (MusicEdgeBlur).
+    readonly property int edgeBlurFeather: 40       // transition past the chrome
+    readonly property int edgeBlurMargin: 64        // extra page sampled by the blur
+    readonly property real edgeBlurSolid: 0.45      // share of the covered band fully blurred
+    readonly property real edgeBlurScrim: 0.62
 
     readonly property int narrowBreakpoint: 900
     readonly property int wideBreakpoint: 1100
@@ -227,11 +232,12 @@ Singleton {
     function initialHeight(screenHeight: real): int {
         return Math.round(Math.min(700, Math.max(460, 0.62 * (screenHeight || 1080))) + 100);
     }
-    readonly property int windowMinWidth: 720
+    readonly property int windowMinWidth: 400
     readonly property int windowMinHeight: 560
     readonly property int topBarHeight: 64
     readonly property int searchHeight: 48
     readonly property int searchMaxWidth: 520
+    readonly property int topBarCompactWidth: 520   // narrow header: search folds into a button
     readonly property int railWidth: 232
     readonly property int railCompactWidth: 76
     readonly property int railPadding: 12
@@ -511,7 +517,7 @@ Singleton {
         recap:      { title: 88,  right: 440, min: 340, max: 520 },
         account:    { title: 104, right: 440, min: 280 },
         signin:     { title: 112, right: 420, min: 280 },
-        preferences:{ title: 80,  right: 430, min: 240 }
+        preferences:{ title: 80,  right: 580, min: 240 }
     })
     readonly property int chartBannerTitle: 30
     readonly property int featureTitleSize: 28
@@ -634,6 +640,10 @@ Singleton {
     readonly property int npArtWidth: 400
     readonly property int npArtCompact: 300
     readonly property int npArtNarrow: 240
+    readonly property int npArtMin: 140              // phone layout: the cover shrinks to fit the height
+    readonly property int npSheetTabs: 52             // phone layout: queue/lyrics/related strip at the foot
+    readonly property int npSheetGrabber: 28          // phone layout: the sheet's drag handle band
+    readonly property real npSheetDismiss: 0.22       // … a drag past this share of its height closes it
     readonly property int npPanelWidth: 392
     readonly property int npPanelPad: 16
     readonly property int npColumnGap: 24
@@ -666,7 +676,23 @@ Singleton {
     readonly property real npTitleLineRatio: 0.9
     readonly property int npTitleLines: 3
     readonly property real npTitleMinFit: 0.4
+    readonly property int listRowRadiusPicked: 30
+    readonly property int listPickMark: 28
+    readonly property int listFilterWidth: 300
+    readonly property int dragGhostText: 220
+    readonly property int miniWidth: 400
+    readonly property int miniPad: 10
+    readonly property int miniCover: 80
+    readonly property int miniHeight: miniCover + miniPad * 2
+    readonly property int miniRadius: 30
+    readonly property int miniFlick: 60
+    readonly property int ambientMargin: 88
+    readonly property int ambientTitleMax: 96
+    readonly property int ambientControls: 620
+    readonly property int searchGroupMax: 5         // rows per kind in the "All" search
     readonly property int npControl: 88
+    readonly property int npControlCompact: 64      // phone layout transport
+    readonly property real npLikedRadius: 0.3        // liked toggle: circle → rounded square (share of its size)
     readonly property int npPlayIcon: 30
     readonly property int npLyricWeight: 600
     readonly property int npLyricActiveWeight: 750
@@ -813,6 +839,7 @@ Singleton {
     readonly property int npCoverVolumeBar: 36
     readonly property int npCoverVolumeMin: 780       // stage width under which the volume card hides
     readonly property int npCoverLabelsMin: 600       // … and the action labels
+    readonly property int npCoverCompactTop: 440      // … and the Music/Video labels
     // Clean Now Playing (Tocando agora — limpo): centered Cookie12Sided cover with progress ring,
     // display title, artist + time, connected transport bar, and clean lyrics panel.
     readonly property int npCleanRingMax: 440
@@ -853,6 +880,27 @@ Singleton {
     readonly property int npCleanLyricActiveSize: 34
     readonly property int npCleanLyricActiveLine: 38
     readonly property int npCleanLyricGap: 18
+    // Immersive Home (Início C — mídia): top pill nav, 520 hero, continue cards, top-4
+    // overlap posters, release banner, made-for-you mixes, recap + stats, 5-col shelves.
+    readonly property int immersiveHeaderHeight: 76
+    readonly property int immersiveNavHeight: 60
+    readonly property int immersiveNavItemHeight: 48
+    readonly property int immersiveNavItemPad: 18
+    readonly property int immersiveHeroHeight: 520
+    readonly property int immersiveHeroNarrow: 430
+    readonly property int immersiveHeroTitle: 112
+    readonly property int immersiveHeroTitleMin: 48
+    readonly property int immersiveHeroTopCard: 320
+    readonly property int immersiveSectionTop: 36
+    readonly property int immersiveSectionTitle: 28
+    readonly property int immersiveContinueHeight: 200
+    readonly property int immersiveTopRankSize: 200
+    readonly property int immersiveReleaseHeight: 360
+    readonly property int immersiveReleaseCover: 312
+    readonly property int immersiveMixHeight: 260
+    readonly property int immersiveMixMosaic: 128
+    readonly property int immersiveRecapMinHeight: 220
+    readonly property int immersivePlayerMaxWidth: 1000
     readonly property int dockSearchWidth: 380
     readonly property int dockLogo: 44
     readonly property int heroDockHeight: 372
@@ -903,6 +951,39 @@ Singleton {
         { x: 432, y: 195, w: 150, h: 150, radius: 0, rotation: 0, shape: "Sunny" },
         { x: 114, y: 235, w: 104, h: 104, radius: 0, rotation: 0, shape: "Cookie7Sided" }
     ]
+    // Endless home feed: loading, then the blocks shared by the three layouts.
+    readonly property int feedMaxBlocks: 160
+    readonly property int feedBatch: 3
+    readonly property int feedMaxMisses: 10
+    readonly property int feedItems: 20
+    readonly property int feedMinItems: 4
+    readonly property int feedChartItems: 12
+    readonly property real feedAhead: 2.5        // screens left before the next batch loads
+    readonly property int feedTopButtonAfter: 3   // screens scrolled before "Back to top"
+    readonly property int feedPad: 24
+    readonly property int feedTitleSize: 40
+    readonly property int feedTitleMin: 26
+    readonly property real feedDisplayRatio: 0.52   // average glyph width of axesDisplay, in ems
+    readonly property int feedSideWidth: 300
+    readonly property int feedSeedCover: 168
+    readonly property int feedSceneHeight: 460
+    readonly property int feedSceneTitle: 128
+    readonly property int feedSceneCard: 148
+    readonly property int feedArtistWidth: 340
+    readonly property int feedGenreHeight: 208
+    readonly property int feedGenreTitle: 88
+    readonly property int feedGenreCard: 148
+    readonly property int feedGenreShape: 260
+    readonly property int feedBentoCell: 188
+    readonly property int feedPosterWidth: 168
+    readonly property int feedPosterNumber: 170
+    readonly property int feedPodiumHeight: 236
+    readonly property int feedPodiumCover: 132
+    readonly property int feedPodiumNumber: 120
+    readonly property int feedWideWidth: 340
+    readonly property int feedWideHeight: 200
+    readonly property int feedArtistShape: 168
+    readonly property var feedShapes: ["Cookie9Sided", "Sunny", "Clover4Leaf", "Cookie12Sided", "Flower", "Cookie7Sided", "SoftBurst", "Circle"]
     readonly property int heroCaptionSize: 13
     readonly property real heroCaptionTracking: 1.6
     readonly property int dockRow2Height: 168
@@ -959,6 +1040,23 @@ Singleton {
     readonly property var axesRowTitle: ({ "wght": 700, "wdth": 100, "ROND": rond })
     readonly property var axesRowCurrent: ({ "wght": 800, "wdth": 125, "ROND": rond })
     readonly property var axesDisplay: ({ "wght": 900, "wdth": 45, "ROND": 100 })
+    // Marquee Now Playing: the widths a line can be set in before the last small stretch.
+    // One face each, so a handful of constant steps (MarqueeLayout.js picks one per line).
+    readonly property var axesMarquee: [88, 100, 112, 130, 151].map(w => ({ "wght": 900, "wdth": w, "ROND": 100, "opsz": 144 }))
+    // The same letters at list and heading sizes (112 wide).
+    readonly property var axesMarqueeText: axesMarquee[2]
+    readonly property real marqueeTracking: -0.02      // em
+    // The marquee page is one vivid colour with its ink on top. Light schemes keep the vivid
+    // tone in the container (intense, fidelity) or, when that is a pastel, in the primary.
+    readonly property bool marqueeOnContainer: Appearance.m3colors.darkmode
+        || ColorUtils.relativeLuminance(root.colPrimaryContainer) < 0.3
+    readonly property color marqueeBg: { const c = root.marqueeOnContainer ? root.colPrimaryContainer : root.colPrimary; return Qt.rgba(c.r, c.g, c.b, 1); }
+    readonly property color marqueeInk: ColorUtils.mostReadable(root.marqueeBg,
+        [root.marqueeOnContainer ? root.colOnPrimaryContainer : root.colOnPrimary, "#ffffff", "#000000"], 4.5)
+    readonly property color marqueeDim: ColorUtils.mix(root.marqueeInk, root.marqueeBg, 0.34)
+    readonly property color marqueeWell: ColorUtils.mix(root.marqueeBg, "#000000", 0.8)
+    readonly property color marqueeWellHover: ColorUtils.mix(root.marqueeBg, "#000000", 0.7)
+    readonly property color marqueeWellActive: ColorUtils.mix(root.marqueeBg, "#000000", 0.6)
     readonly property real textCaptionTracking: 1.2
     readonly property int textCaptionSize: 12
     readonly property int textCaptionLineHeight: 16
