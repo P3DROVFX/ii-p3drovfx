@@ -2,6 +2,7 @@
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -218,6 +219,15 @@ for _ in range(100):
                 expect(["metadata", "artist"], "Artist")
                 expect(["metadata", "album"], "Album")
                 expect(["metadata", "mpris:artUrl"], "https://lh3.googleusercontent.com/abc=w1200-h1200-l90-rj")
+                # The shell finds the queue through this path; the queue is not on the bus.
+                queue = ctl("metadata", "ii:queue")
+                assert queue.startswith(str(root / "runtime")), queue
+                with socket.socket(socket.AF_UNIX) as sock:
+                    sock.settimeout(3)
+                    sock.connect(queue)
+                    sock.sendall(b'{"op":"watch","before":0,"after":5}\n')
+                    rows = json.loads(sock.makefile("r").readline())["rows"]
+                assert [r["title"] for r in rows] == ["Canção"], rows
                 for _ in range(50):
                     if (root / "observed").exists():
                         break

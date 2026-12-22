@@ -391,7 +391,7 @@ phone; the app's own switch). The phone's own players (`iitools_` buses) are nev
 
 | Direction | Message | |
 | --- | --- | --- |
-| shell → phone | `{"t":"pcMedia","on":true,"id":"<bus>","app","title","artist","album","playing","position":ms,"length":ms,"rate","canPlay","canPause","canNext","canPrevious","canSeek","art":"<md5>","track":"<md5>"}` | On change (coalesced 150 ms) and on connect; `{"t":"pcMedia","on":false}` when nothing plays. The position is only re-sent when it jumps (a seek): the phone runs the clock from `position`, `playing` and `rate`. |
+| shell → phone | `{"t":"pcMedia","on":true,"id":"<bus>","app","title","artist","album","playing","position":ms,"length":ms,"rate","canPlay","canPause","canNext","canPrevious","canSeek","art":"<md5>","track":"<md5>","url","queue":bool}` | On change (coalesced 150 ms) and on connect; `{"t":"pcMedia","on":false}` when nothing plays. The position is only re-sent when it jumps (a seek): the phone runs the clock from `position`, `playing` and `rate`. `queue`: this player shares its queue (below). |
 | shell → phone | `sendFile` purpose `pcMediaArt`, name `<md5>` | The cover, once per image per connection, unless the phone lists it in `caps.have.pcMediaArt`; `art` names it. |
 | phone → shell | `cmd` `pcMedia`, arg `{"a":"play"\|"pause"\|"toggle"\|"next"\|"previous"\|"seek","value"?:ms}` | The phone's buttons. `unsupported` for a seek the player cannot do. |
 
@@ -406,6 +406,22 @@ for as long as a phone does.
 | --- | --- | --- |
 | phone → shell | `cmd` `pcLyrics`, arg `{"a":"watch","on":true\|false}` | Media Mode opened or closed. The phone asks again after a reconnect. |
 | shell → phone | `{"t":"pcLyrics","track":"<md5>","state":"synced"\|"plain"\|"instrumental"\|"searching"\|"none","source","offset":ms,"lines":[{"ms","end"?,"text","words"?:[{"ms","end","text"}]}],"plain"?}` | `track` is the same id as in `pcMedia` (`track`), so the phone drops lyrics that belong to another song. `lines` comes with `synced` (word timing when the source has it, each word keeping its trailing space), `plain` with `plain`. `offset` is the shell's own sync nudge (`background.mediaMode.lyricsOffsetMs`). Resent on any change. |
+
+### The PC's queue
+
+MPRIS carries no queue, so only players that share one have it: today ii Music, whatever its
+source (YouTube Music, local files, a media server). Its MPRIS metadata names a unix socket
+(`ii:queue`, in `$XDG_RUNTIME_DIR`), which the shell opens only while a phone watches
+(`apps/music/MusicQueueLink.qml` has that side's messages). Needs `pcQueue` in the shell's caps,
+offered together with `pcMedia`; `queue` in `pcMedia` says whether the current player has one.
+
+| Direction | Message | |
+| --- | --- | --- |
+| phone → shell | `cmd` `pcQueue`, arg `{"a":"watch","on":true\|false,"after"?:n}` | The queue is on the phone's screen or not, with `n` rows (0–400) wanted after the current one. Asked again with a larger `n` as the list is scrolled, and after a reconnect. |
+| shell → phone | `{"t":"pcQueue","on":true,"index","total","start","more":bool,"items":[{"id","title","artist","length":ms,"art":"<md5>"}]}` | On `watch` and on every change of the queue or the current row: at most 400 rows, up to 20 of them before the current one. `index` (−1: none) and `start` (of `items[0]`) count from the queue's first row. `more`: the player adds songs by itself as it goes. `{"t":"pcQueue","on":false}` when the player has no queue. |
+| phone → shell | `cmd` `pcQueue`, arg `{"a":"select","id"}` | Plays that row. `id` names the row, not the song, so a queue that moved meanwhile still plays what was tapped. `not_found` when the player is gone. |
+| phone → shell | `cmd` `pcQueue`, arg `{"a":"art","keys":["<md5>"]}` | Covers for rows on screen that the phone does not keep (at most 64). |
+| shell → phone | `sendFile` purpose `pcQueueArt`, name `<md5>` | One per cover asked for: a 160 px square JPEG. A cover that cannot be made is not answered. |
 
 ## The shell's look
 

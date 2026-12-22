@@ -119,8 +119,10 @@ Singleton {
     }
     readonly property bool pcMediaEnabled: root.opts?.pcMedia?.enable ?? true
     onPcMediaEnabledChanged: {
-        if (!root.pcMediaEnabled)
+        if (!root.pcMediaEnabled) {
             root._clearPcLyricsWatchers();
+            root._pcQueueWatchers = ({});
+        }
     }
     readonly property bool lookEnabled: root.opts?.look?.enable ?? true
     readonly property bool filesEnabled: root.opts?.files?.enable ?? true
@@ -759,7 +761,7 @@ Singleton {
         .concat(root.voiceEnabled ? ["voice"] : [])
         .concat(root.perfEnabled ? ["perf"] : [])
         .concat(root.mediaEnabled ? ["media"] : [])
-        .concat(root.pcMediaEnabled ? ["pcMedia", "pcLyrics"] : [])
+        .concat(root.pcMediaEnabled ? ["pcMedia", "pcLyrics", "pcQueue"] : [])
         .concat(root.filesEnabled ? ["files"] : [])
         .concat(root.galleryEnabled ? ["gallery"] : [])
         .concat(root.touchpadEnabled ? ["touchpad"] : [])
@@ -3112,7 +3114,9 @@ Singleton {
             canSeek: (p.canSeek ?? false) && MprisController.hasTrackLength(p),
             art: root._pcArt,
             // The page being played (browsers, YouTube…): lets the phone continue it.
-            url: root.playerUrl(p)
+            url: root.playerUrl(p),
+            // This player shares its queue: the phone may ask for it (`pcQueue`).
+            queue: root._pcQueuePath !== ""
         };
     }
 
@@ -3474,6 +3478,169 @@ Singleton {
             root._sentKeys["pcLyrics"] = key;
             root.sendTo(root.pcLyricsDev, JSON.parse(key));
         }
+    }
+
+    // ── The PC's queue on the phone ─────────────────────────────────────
+    // MPRIS has no queue, so a player that shares one (ii Music, MusicQueueLink.qml) names a
+    // socket in its metadata (`ii:queue`). It is open only while a phone shows the queue
+    // (`cmd pcQueue {a: "watch"}`); the rows around the current one go whole on every change,
+    // and covers only when the phone asks for them, since most rows are never scrolled to.
+
+    readonly property string _pcQueuePath: {
+        const path = String(root.pcMediaPlayer?.metadata?.["ii:queue"] ?? "");
+        return path.startsWith(`${Quickshell.env("XDG_RUNTIME_DIR")}/ii-`) ? path : "";
+    }
+    readonly property int _pcQueueBefore: 20
+    /// dev id -> how many rows after the current one it wants
+    property var _pcQueueWatchers: ({})
+    readonly property int _pcQueueAfter: Object.values(root._pcQueueWatchers).reduce((a, b) => Math.max(a, b), -1)
+    /// The topic as last sent, and the address of each cover it names.
+    property var _pcQueue: null
+    property var _pcQueueCovers: ({})
+    property Socket _pcQueueSocket: null
+
+    on_PcQueueAfterChanged: root._askPcQueue()
+    on_PcQueuePathChanged: root._dropPcQueue()
+
+    Variants {
+        model: root._pcQueueAfter >= 0 && root._pcQueuePath !== "" ? [root._pcQueuePath] : []
+        Socket {
+            id: pcQueueSocket
+            required property string modelData
+            path: modelData
+            connected: true
+            parser: SplitParser {
+                onRead: line => root._receivePcQueue(line)
+            }
+            onConnectedChanged: {
+                if (pcQueueSocket.connected) {
+                    root._pcQueueSocket = pcQueueSocket;
+                    root._askPcQueue();
+                } else if (root._pcQueueSocket === pcQueueSocket) {
+                    root._pcQueueSocket = null;
+                    root._dropPcQueue();
+                }
+            }
+        }
+    }
+
+    function _tellPcQueue(m): bool {
+        if (!root._pcQueueSocket?.connected)
+            return false;
+        root._pcQueueSocket.write(JSON.stringify(m) + "\n");
+        root._pcQueueSocket.flush();
+        return true;
+    }
+    function _askPcQueue(): void {
+        if (root._pcQueueAfter >= 0)
+            root._tellPcQueue({ op: "watch", before: root._pcQueueBefore, after: root._pcQueueAfter });
+        else
+            root._pcQueue = null;
+    }
+    function _sendPcQueue(dev): void {
+        root.sendTo(dev, root._pcQueue ?? { t: "pcQueue", on: false });
+    }
+    function _dropPcQueue(): void {
+        if (!root._pcQueue)
+            return;
+        root._pcQueue = null;
+        Object.keys(root._pcQueueWatchers).forEach(root._sendPcQueue);
+    }
+    function _receivePcQueue(line): void {
+        let q = null;
+        try {
+            q = JSON.parse(line);
+        } catch (e) {
+            return;
+        }
+        if (!Array.isArray(q?.rows))
+            return;
+        const covers = ({});
+        const items = q.rows.map(r => {
+            const cover = String(r.cover ?? "");
+            const art = cover !== "" ? Qt.md5(cover) : "";
+            if (art !== "")
+                covers[art] = cover;
+            return { id: String(r.id ?? ""), title: String(r.title ?? ""), artist: String(r.artist ?? ""), length: Number(r.length ?? 0), art: art };
+        });
+        root._pcQueueCovers = covers;
+        root._pcQueue = { t: "pcQueue", on: true, index: q.index, total: q.total, start: q.start, more: q.more === true, items: items };
+        Object.keys(root._pcQueueWatchers).forEach(root._sendPcQueue);
+    }
+
+    function _releasePcQueueDev(dev): void {
+        if (root._pcQueueWatchers[dev] === undefined)
+            return;
+        const next = Object.assign({}, root._pcQueueWatchers);
+        delete next[dev];
+        root._pcQueueWatchers = next;
+        root._pcQueueArtJobs = root._pcQueueArtJobs.filter(j => j.dev !== dev);
+    }
+
+    /// The queue on the phone: {a: "watch", on, after} | {a: "select", id} | {a: "art", keys}.
+    function _runPcQueue(dev, arg): string {
+        switch (String(arg?.a ?? "")) {
+        case "watch": {
+            if (typeof arg.on !== "boolean")
+                return "bad_arg";
+            if (!arg.on) {
+                root._releasePcQueueDev(dev);
+                return "";
+            }
+            const next = Object.assign({}, root._pcQueueWatchers);
+            next[dev] = Math.max(0, Math.min(400, Math.round(Number(arg.after ?? 0)) || 0));
+            root._pcQueueWatchers = next;
+            // What is already known shows at once; the player's answer follows.
+            if (root._pcQueue || root._pcQueuePath === "")
+                root._sendPcQueue(dev);
+            return "";
+        }
+        case "select": {
+            const id = String(arg.id ?? "");
+            if (id === "")
+                return "bad_arg";
+            return root._tellPcQueue({ op: "select", id: id }) ? "" : "not_found";
+        }
+        case "art": {
+            if (!Array.isArray(arg.keys))
+                return "bad_arg";
+            for (const k of arg.keys.slice(0, 64)) {
+                const key = String(k);
+                const src = root._pcQueueCovers[key];
+                if (src && !root._pcQueueArtJobs.some(j => j.dev === dev && j.key === key))
+                    root._pcQueueArtJobs.push({ dev: dev, key: key, src: src });
+            }
+            root._nextPcQueueArt();
+            return "";
+        }
+        }
+        return "bad_arg";
+    }
+
+    property var _pcQueueArtJobs: []
+    readonly property string pcQueueArtDir: `${FileUtils.trimFileProtocol(Directories.cache)}/iilink/queuecovers`
+    function _nextPcQueueArt(): void {
+        if (pcQueueArtProc.running || root._pcQueueArtJobs.length === 0)
+            return;
+        pcQueueArtProc.jobs = root._pcQueueArtJobs.splice(0, 64);
+        pcQueueArtProc.running = true;
+    }
+    Process {
+        id: pcQueueArtProc
+        property var jobs: []
+        command: ["python3", `${root.helperDir}/render_queue_covers.py`, root.pcQueueArtDir]
+        stdinEnabled: true
+        onStarted: pcQueueArtProc.write(JSON.stringify(pcQueueArtProc.jobs.map(j => ({ key: j.key, src: j.src }))) + "\n")
+        stdout: SplitParser {
+            onRead: line => {
+                const key = line.trim();
+                for (const j of pcQueueArtProc.jobs) {
+                    if (j.key === key && root.connections[j.dev])
+                        root.send({ op: "sendFile", dev: j.dev, id: 770000 + root._fileSerial++, path: `${root.pcQueueArtDir}/${key}.jpg`, name: key, purpose: "pcQueueArt" });
+                }
+            }
+        }
+        onExited: Qt.callLater(root._nextPcQueueArt)
     }
 
     // ── The shell's look on the phone ───────────────────────────────────
@@ -5367,6 +5534,8 @@ Singleton {
                 why = root.pcMediaEnabled ? root._runPcMedia(m.arg) : "disabled";
             else if (action === "pcLyrics")
                 why = root.pcMediaEnabled ? root._runPcLyrics(dev, m.arg) : "disabled";
+            else if (action === "pcQueue")
+                why = root.pcMediaEnabled ? root._runPcQueue(dev, m.arg) : "disabled";
             else if (action === "clip")
                 why = !root.clipEnabled ? "disabled" : (GlobalStates.screenLocked ? "locked" : root._clipFromPhone(dev, m.arg));
             else if (action === "clipPull") {
@@ -5686,6 +5855,7 @@ Singleton {
             if (root._presentDev === ev.dev)
                 root._presentDev = "";
             root._releasePcLyricsDev(String(ev.dev));
+            root._releasePcQueueDev(String(ev.dev));
             root._setRinging(String(ev.dev), false);
             IiCameraService.handleDisconnect(String(ev.dev));
             IiMicService.handleDisconnect(String(ev.dev));
@@ -6080,6 +6250,7 @@ Singleton {
             ringFallbackTimer.stop();
             root.pairing = null;
             root._clearPcLyricsWatchers();
+            root._pcQueueWatchers = ({});
             if (root._restartPending) {
                 root._restartPending = false;
                 backoff.stop();

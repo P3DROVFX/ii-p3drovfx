@@ -77,7 +77,9 @@ class Player(service.Object):
     def update(self, data):
         active = data["state"] in ("playing", "paused")
         meta = dbus.Dictionary({}, signature="sv")
-        if active:
+        # A track still loading keeps its metadata: without it every skip looks to the
+        # shell (and the phone it feeds) as the player going away and coming back.
+        if active or data["state"] == "loading":
             meta["mpris:trackid"] = dbus.ObjectPath(PATH + "/track/" + str(int(data["serial"])))
             meta["xesam:title"] = data["title"]
             meta["xesam:artist"] = dbus.Array(data["artists"], signature="s")
@@ -90,8 +92,14 @@ class Player(service.Object):
             art_url = safe_art_url(data.get("cover", ""))
             if art_url:
                 meta["mpris:artUrl"] = art_url
+            # Where the shell reads the queue (MusicQueueLink.qml): a socket in the user's
+            # own runtime folder, so the queue itself never goes on the bus.
+            if data.get("queue"):
+                meta["ii:queue"] = data["queue"]
         pos = round(data["position"] * 1000)
         jumped = active and meta == self.props["Metadata"] and abs(self.position() - pos) > 1500000
+        # Loading is over: clients that counted from the metadata start counting now.
+        started = active and meta == self.props["Metadata"] and self.props["PlaybackStatus"] == "Stopped"
         self.start, self.offset = time.monotonic(), pos
         loop_status = data.get("loopStatus", "None")
         if loop_status not in LOOP_STATUSES:
@@ -108,7 +116,7 @@ class Player(service.Object):
         self.props.update(changed)
         if changed:
             self.PropertiesChanged(PLAYER, changed, [])
-        if jumped or data.get("seeked"):
+        if jumped or started or data.get("seeked"):
             self.Seeked(pos)
         if not data["external"]:
             self.stop_external()
@@ -128,7 +136,10 @@ class Player(service.Object):
 
     def external_data(self):
         # 0.5.10 rejects empty albums. Keep the public metadata unchanged.
-        return dict(self.latest, external=False, album=self.latest["album"] or "Unknown Album")
+        data = dict(self.latest, external=False, album=self.latest["album"] or "Unknown Album", queue="")
+        if data["state"] == "loading":
+            data["state"] = "stopped"
+        return data
 
     def stop_external(self):
         if self.daemon:

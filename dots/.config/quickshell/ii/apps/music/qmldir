@@ -19,6 +19,7 @@ MusicLinkUnderline 1.0 controls/MusicLinkUnderline.qml
 MusicIcon 1.0 controls/MusicIcon.qml
 MusicSpeedButton 1.0 controls/MusicSpeedButton.qml
 MusicSwap 1.0 MusicSwap.qml
+MusicQueueLink 1.0 MusicQueueLink.qml
 MusicWindow 1.0 chrome/MusicWindow.qml
 MusicAmbient 1.0 nowplaying/MusicAmbient.qml
 MusicDropZone 1.0 controls/MusicDropZone.qml

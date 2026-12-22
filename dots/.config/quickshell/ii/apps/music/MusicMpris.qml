@@ -106,6 +106,7 @@ Singleton {
         volume: MusicPlayer.muted ? 0 : MusicPlayer.volume,
         loopStatus: root.loopStatusOf(MusicPlayer.repeatMode),
         shuffle: Boolean(MusicPlayer.shuffled),
+        queue: queueLink.address,
         external: available && connected && !paused && !prefs.lastfm && !failed
     })
     onSnapshotChanged: Qt.callLater(publish)
@@ -154,6 +155,9 @@ Singleton {
         function onSeekRequested() { root.publish(true); }
         function onPositionMsChanged() { Qt.callLater(root.publish); }
     }
+
+    // Open for as long as the player is on the bus, so private listening hides the queue too.
+    MusicQueueLink { id: queueLink; open: bridge.running }
 
     Process {
         id: bridge
