@@ -35,6 +35,17 @@ class ResolverTest {
         assertEquals("network",failureCode(e))
     }
 
+    @Test fun ageLimitIsAskedAgainWithTheAccount() = runBlocking {
+        val limit = refused(StreamResolveException.Reason.AGE_RESTRICTED)
+        var signed = 0
+        assertEquals("a",orSigned({ "a" }) { signed++; "b" })
+        assertFails { orSigned<String>({ throw refused(StreamResolveException.Reason.UNAVAILABLE) }) { signed++; "b" } }
+        assertEquals(0,signed)
+        assertEquals("b",orSigned({ throw limit }) { "b" })
+        assertEquals("age_restricted",failureCode(assertFails { orSigned<String>({ throw limit }) { throw NoWebSession() } }))
+        assertEquals("age_unconfirmed",failureCode(assertFails { orSigned<String>({ throw limit }) { throw limit } }))
+    }
+
     @Test fun ytDlpVerdictEndsTheWait() = runBlocking {
         val gone = StreamResolveException.Reason.UNAVAILABLE
         assertEquals(gone,verdict("ERROR: [youtube] aaaaaaaaaaa: This video is unavailable"))

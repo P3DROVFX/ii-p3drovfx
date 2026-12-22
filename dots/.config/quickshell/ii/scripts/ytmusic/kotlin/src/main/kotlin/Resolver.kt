@@ -41,10 +41,33 @@ class Resolver(tube: InnerTube, private val visitor: suspend (Boolean) -> Unit =
      * "unavailable", of a song that plays at once with another id. So the first try is short, the
      * second brings a new visitor, and yt-dlp, which asks in another way, has the last word.
      */
-    internal suspend fun sound(id: String, worker: String): Sound = firstThatPlays(listOf(
-        { resolve(id,budgetMs=2500).sound() },
-        { visitor(true); resolve(id,progressive=true,budgetMs=12_000).sound() },
-    )) { external(id,worker) }
+    internal suspend fun sound(id: String, worker: String): Sound = orSigned({
+        firstThatPlays(listOf(
+            { resolve(id,budgetMs=2500).sound() },
+            { visitor(true); resolve(id,progressive=true,budgetMs=12_000).sound() },
+        )) { external(id,worker) }
+    }) { external(id,worker,"--audio-signed") }
+}
+
+/** The worker found no web session in the keyring. */
+internal class NoWebSession : Exception()
+
+/**
+ * Songs are asked for anonymously; one with an age limit is asked again as the listener's own
+ * account, which is who YouTube delivers it to. Without an account the limit stands, and with one
+ * whose age YouTube does not know the listener has to confirm it there.
+ */
+internal suspend fun <T> orSigned(anonymous: suspend () -> T, signed: suspend () -> T): T {
+    val limited = attempt(anonymous)
+    val e = limited.exceptionOrNull() ?: return limited.getOrThrow()
+    if (streamReason(e)!=StreamResolveException.Reason.AGE_RESTRICTED) throw e
+    return attempt(signed).getOrElse {
+        throw when {
+            it is NoWebSession -> e
+            streamReason(it)==StreamResolveException.Reason.AGE_RESTRICTED -> MusicError("age_unconfirmed")
+            else -> it
+        }
+    }
 }
 
 /**
@@ -105,8 +128,8 @@ internal fun verdict(message: String): StreamResolveException.Reason? = when {
 }
 
 /** Last resort: slower (about 3 s), and needs uv. */
-private suspend fun external(id: String, worker: String): Sound {
-    val lines = workerLines(worker,"--audio",id,25)
+private suspend fun external(id: String, worker: String, mode: String = "--audio"): Sound {
+    val lines = workerLines(worker,mode,id,25)
     fun line(i: Int) = lines.getOrNull(i)?.takeIf { it!="NA" }.orEmpty()
     check(line(0).startsWith("https://"))
     return Sound(line(0),title=line(1),author=line(2).removeSuffix(" - Topic"),seconds=line(3).toDoubleOrNull(),cover=line(4))
@@ -116,6 +139,7 @@ private suspend fun workerLines(worker: String, mode: String, id: String, second
     val child = ProcessBuilder(worker,mode,validId(id)).start()
     try {
         val ok = runInterruptible(Dispatchers.IO) { child.waitFor(seconds,TimeUnit.SECONDS) }
+        if (ok && mode=="--audio-signed" && child.exitValue()==3) throw NoWebSession()
         if (ok && child.exitValue()!=0) verdict(child.errorStream.bufferedReader().use { it.readText() })
             ?.let { throw StreamResolveException(it,"yt-dlp") }
         check(ok && child.exitValue()==0)

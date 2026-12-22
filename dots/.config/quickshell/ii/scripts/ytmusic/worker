@@ -4,16 +4,21 @@ set -eu
 base=$(cd "$(dirname "$0")" && pwd)
 python=$("$base/backend.py" --python-path)
 export PATH="${python%/*}:$PATH"
+# yt-dlp solves the signatures of YouTube with node, which runs out of memory with 160 MB.
+[[ ${1:-} != --audio* && ${1:-} != --clip ]] || export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=384 --max-semi-space-size=4}"
 if [[ ${1:-} == --audio ]]; then
     [[ $2 =~ ^[A-Za-z0-9_-]{11}$ ]] || exit 2
-    export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=160 --max-semi-space-size=4}"
     exec yt-dlp --ignore-config --no-playlist --no-warnings --js-runtimes node --socket-timeout 8 --retries 1 --extractor-retries 1 \
         -f "ba[ext=webm]/ba/b" --print url --print title --print "%(artist,uploader)s" --print duration --print thumbnail \
         "https://www.youtube.com/watch?v=$2"
 fi
+# The same lines, asked with the saved web session: age-restricted songs. Exits 3 without one.
+if [[ ${1:-} == --audio-signed ]]; then
+    [[ $2 =~ ^[A-Za-z0-9_-]{11}$ ]] || exit 2
+    exec "$python" "$base/signed_audio.py" "$2"
+fi
 if [[ ${1:-} == --clip ]]; then
     [[ $2 =~ ^[A-Za-z0-9_-]{11}$ ]] || exit 2
-    export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=160 --max-semi-space-size=4}"
     exec yt-dlp --ignore-config --no-playlist --no-warnings --js-runtimes node --check-formats -f "bv[height<=720][ext=mp4]/bv[height<=720]" --get-url "https://www.youtube.com/watch?v=$2"
 fi
 exec "$python" "$base/backend.py" "$@"

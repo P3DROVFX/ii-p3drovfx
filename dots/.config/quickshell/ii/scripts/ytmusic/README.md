@@ -167,6 +167,9 @@ Secret Service (application ii-ytmusic, type web). Ela tem acesso à conta.
 Não copie cookies para o config.json ou para logs. A sessão permite consultas e alterações na conta.
 O comando account indica a presença da sessão. Profile e home
 compartilham a validação remota por até 60 segundos. Se expirar, faça novo login. A sessão web tem prioridade.
+A reprodução é anônima. Só uma faixa com restrição de idade é pedida de novo com
+essa sessão (`worker --audio-signed`, `signed_audio.py`). Sem sessão o erro é
+`age_restricted`; com uma conta sem idade confirmada, `age_unconfirmed`.
 `{"op":"webLogout"}` remove apenas a sessão web e restaura o OAuth se existir.
 `{"op":"logout"}` remove as sessões locais dos dois métodos.
 

@@ -129,7 +129,9 @@ Singleton {
         case "unavailable":
             return Translation.tr("This song was removed or is not available in your country");
         case "age_restricted":
-            return Translation.tr("This song is age-restricted, and YouTube does not deliver it to other players");
+            return Translation.tr("This song is age-restricted. Sign in with your YouTube account to play it");
+        case "age_unconfirmed":
+            return Translation.tr("This song is age-restricted. Confirm your age on YouTube with this account, then try again");
         case "not_delivered":
             return Translation.tr("YouTube did not deliver this song now. Try again in a moment");
         case "stream_failed":
