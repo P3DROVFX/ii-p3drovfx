@@ -484,8 +484,9 @@ def crawl(shell_root: str, pages: list[dict], blocks: dict | None = None,
         queue += [(configs + sub, sub, 0, configs + sub, "") for sub in page.get("subPages") or []]
         # Sections drawn outside the page file (tabs, progressive sections) show on
         # the page, or on the sub-page they stand in for.
-        queue += [(configs + src, (page.get("searchSubPages") or {}).get(src, ""), 0, configs + src, "")
-                  for src in page.get("searchSources") or []]
+        sources = {configs + src: src for src in page.get("searchSources") or []}
+        queue += [(path, (page.get("searchSubPages") or {}).get(src, ""), 0, path, "")
+                  for path, src in sources.items()]
         visited: set[tuple[str, str]] = set()
         while queue:
             path, sub_page, depth, root_path, via = queue.pop(0)
@@ -513,6 +514,9 @@ def crawl(shell_root: str, pages: list[dict], blocks: dict | None = None,
                     continue
                 seen.add((sub_page, key))
                 landmark = {"pageId": page["id"], "subPage": sub_page, "key": key}
+                # A child component belongs to the tab that loaded it.
+                if root_path in sources:
+                    landmark["sourceKey"] = sources[root_path]
                 if blocks is not None:
                     block_id = component_for(root_path, via, key)
                     if block_id:

@@ -88,6 +88,23 @@ function show(q) {
 const custom = process.argv.slice(2);
 if (custom.length) { custom.forEach(show); process.exit(0); }
 
+// "Icon pack" is a row under "Icons", not a section title. Following its
+// search result must switch away from the default Input tab.
+{
+    const hub = fs.readFileSync(CONFIGS + "HyprlandConfig.qml", "utf8");
+    const tabs = vm.runInNewContext(hub.split("readonly property var allTabs: ")[1].split("\n    ]")[0] + "\n]");
+    const hubRoot = { tabs: tabs.filter(t => !t.advanced), currentTab: 0 };
+    const methods = ["tabIndexForSource", "selectTab", "revealSection"];
+    vm.runInNewContext(`${methods.map(n => liftFunction(hub, n).replace(/\): int/, ")")).join("\n")}
+        Object.assign(hubRoot, { ${methods.join(", ")} });`, { hubRoot, SearchRegistry: ctx.root });
+    const result = search("icon pack")[0];
+    assert.equal(result.pageId, "hyprland");
+    hubRoot.revealSection(result.landmarks[0].text);
+    assert.equal(hubRoot.tabs[hubRoot.currentTab].id, "environment");
+    hubRoot.revealSection("Window rules");
+    assert.equal(hubRoot.tabs[hubRoot.currentTab].id, "rules");
+}
+
 // The first result for these is on the page the user sees them on.
 const expectTop = [
     ["color scheme", "colors", "Color scheme"],
