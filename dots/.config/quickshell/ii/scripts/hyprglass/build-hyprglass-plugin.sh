@@ -21,7 +21,7 @@ PANELS_LUA="$II_ROOT/integrations/hyprglass/panels.lua"
 
 UPSTREAM_REPO="https://github.com/hyprnux/hyprglass.git"
 UPSTREAM_COMMIT="7fc328064c63d9fbaaac8d8204eadf85dcdeae19"
-II_VERSION="0.11.0-ii.12"
+II_VERSION="0.11.0-ii.13"
 BUILD_COMPATIBILITY_ERROR=""
 
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/quickshell-ii/hyprglass-build"
@@ -76,7 +76,7 @@ select_build_profile() {
         0.57.[012]|0.57.[012]-*)
             UPSTREAM_COMMIT="56714382e7ee6a46826bc8586f6d68b662c60c8a"
             PATCH_FILE="$PATCH_DIR/0001-smooth-contour-lens-hyprland-0.57.patch"
-            II_VERSION="1.2.0-ii.12"
+            II_VERSION="1.2.0-ii.13"
             ;;
         *) BUILD_COMPATIBILITY_ERROR="Hyprland $version is unsupported by ii Hyprglass. Supported releases: 0.56.x and 0.57.0–0.57.2." ;;
     esac
@@ -359,6 +359,68 @@ for p in seen:
 PY
 }
 
+# Every Hyprglass copy Hyprland lists, as JSON [{version, paused}]. A copy that refuses to
+# run (duplicate, other Hyprland version) stays listed, with "Paused (...)" as description.
+hyprglass_copies() {
+    python3 - <<'PY'
+import json, subprocess
+copies = []
+try:
+    text = subprocess.check_output(["hyprctl", "plugin", "list"], text=True, stderr=subprocess.DEVNULL)
+    current = None
+    for line in text.splitlines():
+        if line.startswith("Plugin "):
+            current = {"version": "", "paused": ""} if "hyprglass" in line.lower() else None
+            if current is not None:
+                copies.append(current)
+        elif current is not None and "Version:" in line:
+            current["version"] = line.split("Version:", 1)[1].strip()
+        elif current is not None and "Description:" in line:
+            description = line.split("Description:", 1)[1].strip()
+            if description.startswith("Paused"):
+                current["paused"] = description
+except Exception:
+    pass
+print(json.dumps(copies))
+PY
+}
+
+# Loads the ii copy and checks that it really runs: `hyprctl plugin load` exits 0 even
+# when Hyprland refuses the file, and a duplicate loads but pauses itself.
+load_ii_copy() {
+    local so_path="$1" attempt output state other
+    for attempt in 1 2; do
+        output="$(hyprctl plugin load "$so_path" 2>&1 || true)"
+        sleep 0.25
+        state="$(hyprglass_copies | python3 -c '
+import json, sys
+copies = json.load(sys.stdin)
+paused = [c["paused"] for c in copies if c["paused"]]
+if paused:
+    print(paused[-1])
+elif any("-ii." in c["version"] for c in copies):
+    print("running")
+')"
+        [[ "$state" == "running" ]] && return 0
+        if [[ -z "$state" ]]; then
+            echo "Hyprland did not load the plugin: ${output//$'\n'/ }" >&2
+            return 1
+        fi
+        hyprctl plugin unload "$so_path" >/dev/null 2>&1 || true
+        # The other copy was loaded through a path /proc/<pid>/maps cannot show (a symlink);
+        # the pause message carries the exact path Hyprland knows it by.
+        other="${state#*already loaded from }"
+        if (( attempt == 1 )) && [[ "$other" != "$state" ]]; then
+            echo "Unloading existing Hyprglass: $other"
+            hyprctl plugin unload "$other" >/dev/null 2>&1 || true
+            sleep 0.15
+            continue
+        fi
+        echo "Hyprland loaded the plugin but it is not running. $state" >&2
+        return 1
+    done
+}
+
 detect_hyprpm_conflict() {
     command -v hyprpm >/dev/null 2>&1 || return 1
     hyprpm list 2>/dev/null | python3 -c '
@@ -409,11 +471,13 @@ PY
     detect_hyprpm_conflict && hyprpm_conflict="true"
     local loaded_paths
     loaded_paths="$(find_loaded_hyprglass_paths)"
+    local copies
+    copies="$(hyprglass_copies)"
 
-    python3 - "$DISTRO" "$labels_json" "$inst_cmd" "$hl_info" "$META_FILE" "$ENABLED_MARKER" "$II_VERSION" "$hyprpm_conflict" "$loaded_paths" "$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")" <<'PY'
-import json, os, re, subprocess, sys
+    python3 - "$DISTRO" "$labels_json" "$inst_cmd" "$hl_info" "$META_FILE" "$ENABLED_MARKER" "$II_VERSION" "$hyprpm_conflict" "$loaded_paths" "$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")" "$copies" "${XDG_CONFIG_HOME:-$HOME/.config}/hypr" <<'PY'
+import glob, json, os, re, subprocess, sys
 
-distro, labels_json, inst_cmd, hl_info_raw, meta_file, enabled_marker, target_ver, hyprpm_conflict, loaded_paths_raw, build_script = sys.argv[1:11]
+distro, labels_json, inst_cmd, hl_info_raw, meta_file, enabled_marker, target_ver, hyprpm_conflict, loaded_paths_raw, build_script, copies_raw, hypr_dir = sys.argv[1:13]
 hl_info = json.loads(hl_info_raw)
 missing = json.loads(labels_json)
 
@@ -431,20 +495,32 @@ built_abi = meta.get("hyprlandAbi", "") if built else ""
 cur_abi = hl_info.get("abi", "")
 abi_match = bool(built and cur_abi and built_abi == cur_abi)
 
-loaded = False
-loaded_version = ""
-try:
-    plist = subprocess.check_output(["hyprctl", "plugin", "list"], text=True, stderr=subprocess.DEVNULL)
-    in_hg = False
-    for line in plist.splitlines():
-        if line.startswith("Plugin "):
-            in_hg = ("hyprglass" in line.lower())
-            if in_hg:
-                loaded = True
-        elif in_hg and "Version:" in line:
-            loaded_version = line.split("Version:", 1)[1].strip()
-except Exception:
-    pass
+# Only a copy that runs counts as loaded: a paused one draws nothing.
+copies = json.loads(copies_raw)
+running = [c for c in copies if not c["paused"]]
+paused = [c["paused"] for c in copies if c["paused"]]
+loaded = bool(running)
+loaded_version = running[-1]["version"] if running else ""
+
+def lua_ok(expression):
+    try:
+        out = subprocess.run(["hyprctl", "eval", "assert(" + expression + ")"], text=True, capture_output=True, timeout=5).stdout
+        return out.strip() == "ok"
+    except Exception:
+        return False
+
+# Whether a Hyprland config file loads panels.lua, ignoring commented-out lines.
+def hook_installed():
+    files = [os.path.join(hypr_dir, "hyprland.lua"), os.path.join(hypr_dir, "hyprland", "general.lua")]
+    for path in files + glob.glob(os.path.join(hypr_dir, "custom", "*.lua")):
+        try:
+            with open(path) as f:
+                code = [line.split("--", 1)[0] for line in f]
+        except Exception:
+            continue
+        if any("hyprglass/panels.lua" in line for line in code) and any("dofile" in line for line in code):
+            return True
+    return False
 
 hg_status = {}
 if loaded:
@@ -454,6 +530,7 @@ if loaded:
     except Exception:
         hg_status = {}
 
+layers = (hg_status.get("features") or {}).get("layers") or {}
 loaded_is_ii = bool(loaded and "-ii." in loaded_version)
 loaded_is_upstream = bool(loaded and not loaded_is_ii)
 loaded_paths = [p for p in loaded_paths_raw.splitlines() if p.strip()]
@@ -478,6 +555,12 @@ print(json.dumps({
     "loadedPaths": loaded_paths,
     "hyprpmConflict": hyprpm_conflict == "true",
     "active": bool(hg_status.get("active", False)),
+    "pausedReason": paused[-1] if paused else "",
+    "layersActive": bool(layers.get("active", False)),
+    "layersReason": layers.get("reason") or "",
+    "adapterLoaded": loaded and lua_ok("ii_set_liquid_glass_enabled"),
+    "canCommit": loaded and lua_ok("hl.plugin.hyprglass.ii_commit"),
+    "hookInstalled": hook_installed(),
     "shadersReady": hg_status.get("shaders") == "ready",
     "buildScript": build_script,
 }))
@@ -595,14 +678,12 @@ do_load() {
         return 2
     fi
 
-    mkdir -p "$INSTALL_DIR"
-    touch "$ENABLED_MARKER"
-
     # Unload ANY previous copy (upstream, hyprpm, or older ii build) BEFORE loading the new one.
     unload_any_loaded_hyprglass
     sleep 0.15
-    hyprctl plugin load "$so_path"
-    sleep 0.25
+    load_ii_copy "$so_path"
+    # Before the reload: general.lua loads the presets only when the marker exists.
+    touch "$ENABLED_MARKER"
     hyprctl reload >/dev/null 2>&1 || true
     cleanup_stale_binaries "$so_path"
 }
@@ -638,8 +719,7 @@ do_autoload() {
         exit 0
     fi
 
-    hyprctl plugin load "$so_path" >/dev/null 2>&1 || exit 0
-    sleep 0.25
+    load_ii_copy "$so_path" >/dev/null 2>&1 || exit 0
     hyprctl reload >/dev/null 2>&1 || true
 }
 

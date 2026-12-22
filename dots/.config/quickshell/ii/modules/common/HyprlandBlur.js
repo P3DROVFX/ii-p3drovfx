@@ -85,7 +85,18 @@ function resolveWindowClasses(liquidGlass) {
     return result;
 }
 
-function buildScript(size, options, liquidGlass) {
+// The presets normally come from ~/.config/hypr/hyprland/general.lua. When that file is older,
+// edited or was never installed, load them from here. Only the ii build has ii_commit, so an
+// independent Hyprglass setup is never touched.
+function presetLoader(panelsPath) {
+    if (typeof panelsPath !== "string" || panelsPath === "")
+        return "";
+    const quoted = "\"" + panelsPath.replace(/[\\"]/g, "\\$&").replace(/\n/g, "\\n") + "\"";
+    return "\nif not ii_set_liquid_glass_enabled and hl.plugin and hl.plugin.hyprglass and hl.plugin.hyprglass.ii_commit then"
+        + " if pcall(dofile, " + quoted + ") then hl.plugin.hyprglass.ii_commit() end end";
+}
+
+function buildScript(size, options, liquidGlass, panelsPath) {
     const values = configValues(size, options);
     const blurScript = "hl.config({ decoration = { blur = { " + Object.keys(values).map(function(key) {
         return key + " = " + String(values[key]);
@@ -104,7 +115,7 @@ function buildScript(size, options, liquidGlass) {
         return "\"" + cls + "\"";
     }).join(", ") + "}";
 
-    return blurScript
+    return blurScript + presetLoader(panelsPath)
         + "\nif ii_set_liquid_glass_enabled then ii_set_liquid_glass_enabled(" + String(enabled) + ") end"
         + "\nif ii_set_liquid_glass_controls then ii_set_liquid_glass_controls("
         + [frost, refraction, depth, dispersion, splay].join(", ") + ") end"

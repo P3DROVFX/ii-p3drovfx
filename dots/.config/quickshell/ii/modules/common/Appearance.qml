@@ -358,7 +358,8 @@ Singleton {
     readonly property string _liquidGlassClassesKey: (Config.options.appearance.liquidGlass?.windowClasses ?? []).join(",")
     readonly property string blurConfigScript: {
         void root._liquidGlassClassesKey;
-        return HyprlandBlur.buildScript(root.blurSize, Config.options.appearance.blur, Config.options.appearance.liquidGlass);
+        return HyprlandBlur.buildScript(root.blurSize, Config.options.appearance.blur, Config.options.appearance.liquidGlass,
+            FileUtils.trimFileProtocol(Quickshell.shellPath("integrations/hyprglass/panels.lua")));
     }
     onBlurConfigScriptChanged: root.scheduleBlurUpdate()
     property bool _liquidGlassAutoloaded: false

@@ -343,7 +343,7 @@ index 10b2279..71484d4 100644
      SP<Render::IFramebuffer> blurTempFramebuffer;
  
 diff --git a/src/PluginConfig.cpp b/src/PluginConfig.cpp
-index df2b23b..0bd7a87 100644
+index df2b23b..884f923 100644
 --- a/src/PluginConfig.cpp
 +++ b/src/PluginConfig.cpp
 @@ -1,9 +1,11 @@
@@ -358,13 +358,26 @@ index df2b23b..0bd7a87 100644
  #include <charconv>
  #include <cmath>
  #include <cstring>
-@@ -265,6 +267,41 @@ void registerConfig(HANDLE handle) {
+@@ -265,6 +267,54 @@ void registerConfig(HANDLE handle) {
      // Legacy config keyword plus Lua-config callbacks for custom presets and layers.
      HyprlandAPI::addConfigKeyword(handle, ConfigKeys::PRESET_KEYWORD, handlePresetKeyword, Hyprlang::SHandlerOptions{});
      HyprlandAPI::addLuaFunction(handle, "hyprglass", "preset", handleLuaPreset);
 +    HyprlandAPI::addLuaFunction(handle, "hyprglass", "ii_contour_lens", [](lua_State* L) -> int {
 +        lua_pushboolean(L, true);
 +        return 1;
++    });
++    // hg.preset()/hg.layer() only take effect on a config reload. The shell loads its
++    // panels.lua through `hyprctl eval` when no config file does, and commits them here.
++    HyprlandAPI::addLuaFunction(handle, "hyprglass", "ii_commit", [](lua_State* L) -> int {
++        commitPendingPresets();
++        commitPendingLayers();
++        if (g_pGlobalState) {
++            for (const auto& dec : g_pGlobalState->decorations) {
++                if (auto* d = dec.get())
++                    d->damageEntire();
++            }
++        }
++        return 0;
 +    });
 +    HyprlandAPI::addLuaFunction(handle, "hyprglass", "ii_window_classes", [](lua_State* L) -> int {
 +        if (!g_pGlobalState)

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Quickshell
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -108,7 +109,7 @@ ColumnLayout {
                         anchors.centerIn: parent
                         iconSize: 19
                         text: setup.busy ? "progress_activity"
-                            : (setup.loadedIsIi ? "check_circle"
+                            : (setup.loadedIsIi ? (setup.working ? "check_circle" : (setup.settling ? "pending" : "error"))
                                 : (setup.loadedIsUpstream ? "swap_horiz" : "build"))
                         color: setup.loadedIsIi && !setup.iiUpdateAvailable
                             ? Appearance.colors.colOnPrimaryContainer
@@ -131,10 +132,10 @@ ColumnLayout {
                             if (setup.building)
                                 return Translation.tr("Building ii Liquid Glass plugin…");
                             if (setup.loadedIsIi && setup.iiUpdateAvailable)
-                                return Translation.tr("ii Liquid Glass %1 active (update %2 available)")
+                                return (setup.working ? Translation.tr("ii Liquid Glass %1 active (update %2 available)") : Translation.tr("ii Liquid Glass %1 loaded (update %2 available)"))
                                     .arg(setup.loadedVersion).arg(setup.targetVersion);
                             if (setup.loadedIsIi)
-                                return Translation.tr("ii Liquid Glass %1 active").arg(setup.loadedVersion);
+                                return (setup.working ? Translation.tr("ii Liquid Glass %1 active") : Translation.tr("ii Liquid Glass %1 loaded")).arg(setup.loadedVersion);
                             if (setup.loadedIsUpstream)
                                 return Translation.tr("Upstream Hyprglass %1 detected").arg(setup.loadedVersion);
                             if (setup.pluginBuilt && !setup.abiMatch)
@@ -155,7 +156,7 @@ ColumnLayout {
                                 return setup.buildLine.length > 0 ? setup.buildLine : Translation.tr("Preparing build…");
                             if (setup.buildFailed)
                                 return setup.buildLine.length > 0
-                                    ? Translation.tr("Build failed: %1").arg(setup.buildLine)
+                                    ? Translation.tr("Failed: %1").arg(setup.buildLine)
                                     : Translation.tr("Build failed. Try running in a terminal to see the full output.");
                             if (setup.buildStatus === null)
                                 return Translation.tr("Inspecting Hyprland ABI and installed plugins.");
@@ -167,6 +168,9 @@ ColumnLayout {
                                 return Translation.tr("Hyprland was updated since the last build. Rebuild locally to match the current compositor ABI.");
                             if (setup.loadedIsIi && setup.iiUpdateAvailable)
                                 return Translation.tr("A newer ii Liquid Glass patch is available in this shell. Rebuild to apply window lens and live app controls.");
+                            if (setup.loadedIsIi && !setup.working)
+                                return setup.settling ? Translation.tr("Checking whether the glass reaches the panels…")
+                                    : Translation.tr("Hyprland is running the plugin, but the glass is not fully applied. See what is wrong below.");
                             if (setup.loadedIsIi)
                                 return Translation.tr("Running the Figma-calibrated ii Hyprglass engine across shell panels and selected apps.");
                             if (setup.pluginBuilt)
@@ -325,6 +329,63 @@ ColumnLayout {
                         StyledText { text: Translation.tr("Build in terminal"); font.pixelSize: Appearance.font.pixelSize.smaller; color: Appearance.colors.colOnLayer1 }
                     }
                 }
+            }
+        }
+    }
+
+    // ── Diagnosis: what keeps the glass from showing, with its fix ──────────
+    AppSettingsSection {
+        visible: setup.problems.length > 0 || setup.buildFailed
+        title: Translation.tr("What is wrong")
+        symbol: "troubleshoot"
+
+        Repeater {
+            model: setup.problems
+            delegate: AppSettingRow {
+                id: problemRow
+                required property var modelData
+                symbol: modelData.symbol
+                title: modelData.title
+                description: modelData.text
+
+                RippleButton {
+                    visible: problemRow.modelData.action !== ""
+                    implicitHeight: 34
+                    implicitWidth: fixLabel.implicitWidth + 28
+                    buttonRadius: Appearance.rounding.full
+                    colBackground: Appearance.colors.colPrimary
+                    colBackgroundHover: Appearance.colors.colPrimaryHover
+                    colBackgroundActive: Appearance.colors.colPrimaryActive
+                    onClicked: setup.fixProblem(problemRow.modelData.id)
+                    contentItem: Item {
+                        StyledText {
+                            id: fixLabel
+                            anchors.centerIn: parent
+                            text: problemRow.modelData.action
+                            font.pixelSize: Appearance.font.pixelSize.smaller
+                            color: Appearance.colors.colOnPrimary
+                        }
+                    }
+                }
+            }
+        }
+
+        AppSettingRow {
+            id: reportRow
+            property bool copied: false
+            symbol: reportRow.copied ? "check" : "content_copy"
+            title: reportRow.copied ? Translation.tr("Diagnosis copied") : Translation.tr("Copy diagnosis")
+            description: Translation.tr("Versions and plugin state as text, to paste when asking for help")
+            clickable: true
+            onClicked: {
+                Quickshell.clipboardText = setup.reportText();
+                reportRow.copied = true;
+                copiedTimer.restart();
+            }
+            Timer {
+                id: copiedTimer
+                interval: 2000
+                onTriggered: reportRow.copied = false
             }
         }
     }

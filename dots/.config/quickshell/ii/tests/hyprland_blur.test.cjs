@@ -83,7 +83,7 @@ test('reapplying appearance does not re-enable blur disabled by Game Mode', () =
 });
 
 test('Liquid Glass values apply only to the ii integration, sanitize app classes, and keep zero valid', () => {
-    const preferences = {frost: 0, refraction: 1.25};
+    const preferences = {enable: true, frost: 0, refraction: 1.25};
     const live = evaluate(10, {}, preferences, true);
     assert.equal(live.glass_enabled, true);
     assert.equal(live.frost, 0);
@@ -110,6 +110,20 @@ test('Liquid Glass values apply only to the ii integration, sanitize app classes
     assert.equal(optics.splay, 0.25);
 });
 
+test('panel presets load from the shell only for an ii build whose config did not load them', () => {
+    const run = (plugin, preloaded) => execFileSync('lua', ['-e', `
+        hl = {config = function() end, plugin = ${plugin}}
+        ${preloaded ? 'function ii_set_liquid_glass_enabled() end' : ''}
+        dofile = function(path) io.write('load ', path, ';') end
+        assert(load(io.read('*a')))()
+    `], {input: context.buildScript(10, {}, {enable: true}, '/tmp/a "b"\\c/panels.lua'), encoding: 'utf8'});
+    const ii = "{hyprglass = {ii_commit = function() io.write('commit') end}}";
+    assert.equal(run(ii, false), 'load /tmp/a "b"\\c/panels.lua;commit');
+    assert.equal(run(ii, true), '');
+    assert.equal(run('{hyprglass = {}}', false), '');
+    assert.equal(run('nil', false), '');
+});
+
 test('X-ray follows optimization availability without changing its saved preference', () => {
     const options = {xray: true, newOptimizations: false, ignoreOpacity: false, special: true, popups: true, inputMethods: false};
     const values = evaluate(10, options);
@@ -128,7 +142,8 @@ test('blur keys have one settings owner, and every new label is translated', () 
     for (const key of Object.keys(evaluate(10, {})))
         assert.ok(gui.includes(`"decoration:blur:${key}": "windows"`), key);
     const page = fs.readFileSync(path.join(root, 'modules/settings/configs/WindowsConfig.qml'), 'utf8').split('title: Translation.tr("Gaps")')[0]
-        + '\n' + fs.readFileSync(path.join(root, 'modules/settings/configs/windows/LiquidGlassSection.qml'), 'utf8');
+        + '\n' + fs.readFileSync(path.join(root, 'modules/settings/configs/windows/LiquidGlassSection.qml'), 'utf8')
+        + '\n' + fs.readFileSync(path.join(root, 'modules/settings/configs/windows/LiquidGlassSetup.qml'), 'utf8');
     for (const lang of ['en_US', 'pt_BR']) {
         const translations = JSON.parse(fs.readFileSync(path.join(root, `translations/${lang}.json`), 'utf8'));
         for (const [, label] of page.matchAll(/Translation\.tr\("([^"]+)"\)/g))
