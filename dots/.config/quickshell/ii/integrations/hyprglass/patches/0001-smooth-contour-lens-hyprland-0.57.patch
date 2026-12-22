@@ -533,7 +533,7 @@ index 4f22892..9f268f7 100644
  };
  
 diff --git a/src/Shaders.hpp b/src/Shaders.hpp
-index 66ce430..8cc0715 100644
+index 66ce430..0e31ce2 100644
 --- a/src/Shaders.hpp
 +++ b/src/Shaders.hpp
 @@ -113,6 +113,32 @@ uniform float lensReflectionReachPx; // farthest the rim mirrors outside the gla
@@ -656,7 +656,7 @@ index 66ce430..8cc0715 100644
 -        float rise = sqrt(max(1.0 - u * u, 0.0));
 -        lensSurfacePx = lensHeightPx * rise;
 -        lensNormal    = normalize(vec2(-u / bezelWidthPx, rise / max(lensHeightPx, 1e-3)));
--
+ 
 -#ifdef HYPRGLASS_FEATURE_CONTOUR
 -        lensInward = inwardDir;
 -#else
@@ -664,7 +664,7 @@ index 66ce430..8cc0715 100644
 -                         lensEdgeSDF(uv + vec2(0.0, invFullSize.y)) - bevelSdf);
 -        float gradLen = length(grad);
 -        if (gradLen > 1e-4) lensInward = -grad / gradLen;
- 
+-
 -        lensCornerWeight = lensCornerFade(uv, bezelWidthPx);
 -#endif
 -        float gain   = refractionStrength / LENS_REFERENCE_STRENGTH * lensCornerWeight;
@@ -785,12 +785,18 @@ index 66ce430..8cc0715 100644
      // grain-free copy for the rim tints, so the grain does not speckle their hue
      vec3 tintSource = color;
  
-@@ -641,6 +755,80 @@ void main() {
+@@ -641,6 +755,98 @@ void main() {
      if (noiseStrength > 0.001)
          color += (pixelHash(floor(uv * fullSize)) - 0.5) * noiseStrength * 0.1;
  
++    // Share of the glass an outline pixel may show, see below.
++    float outlineGlass = 1.0;
++#ifdef HYPRGLASS_FEATURE_LENS_EDGE
++    // Splay 0 is no directional light. Narrowing it alone left a white scratch on every corner.
++    float lineStrength = bevelStrength * smoothstep(0.0, 0.2, specularStrength);
++#endif
 +#if defined(HYPRGLASS_FEATURE_LENS_EDGE) && defined(HYPRGLASS_FEATURE_CONTOUR)
-+    if (hasMask && bevelStrength > 0.001 && contourGradLen > 0.05 && abs(cornerSdf) <= max(bevelSize * 2.0 + 3.0, 5.0) * monitorScale) {
++    if (hasMask && contourGradLen > 0.05 && abs(cornerSdf) <= max(bevelSize * 2.0 + 3.0, 5.0) * monitorScale) {
 +        vec2 maskUV = uv * maskUVScale + maskUVOffset;
 +        vec2 pxUV = invFullSize * maskUVScale;
 +        vec2 dx = vec2(pxUV.x, 0.0);
@@ -826,6 +832,18 @@ index 66ce430..8cc0715 100644
 +        vec2 outStep = outward * pxUV * stepPx;
 +        float out1 = clamp((texture(maskTex, clamp(maskUV + outStep * 0.95, 0.001, 0.999)).a - occMin) / occSpan, 0.0, 1.0);
 +        float out2 = clamp((texture(maskTex, clamp(maskUV + outStep * 1.75, 0.001, 0.999)).a - occMin) / occSpan, 0.0, 1.0);
++
++        // An antialiased outline pixel is part panel, part nothing, and the glass belongs only
++        // behind the panel part. Its own alpha cannot tell half of an opaque card from a
++        // translucent one, so take the panel's alpha from just inside: behind an opaque card
++        // no glass shows, instead of a dotted white line along its corners.
++        vec2 inStep = outward * pxUV;
++        float bodyAlpha = max(surfacePixel.a, min(texture(maskTex, clamp(maskUV - inStep * 1.5, 0.001, 0.999)).a,
++                                                  texture(maskTex, clamp(maskUV - inStep * 2.5, 0.001, 0.999)).a));
++        float outside = 1.0 - clamp((texture(maskTex, clamp(maskUV + inStep * 1.5, 0.001, 0.999)).a - occMin) / occSpan, 0.0, 1.0);
++        float covered = clamp(surfacePixel.a / max(bodyAlpha, 0.001), 0.0, 1.0);
++        outlineGlass = mix(1.0, clamp(covered * (1.0 - bodyAlpha) / max(1.0 - surfacePixel.a, 0.001), 0.0, 1.0), outside);
++
 +        float core = selfOcc * (1.0 - out1);
 +        float soft = selfOcc * (1.0 - out2);
 +        float line = clamp(0.78 * core + 0.28 * soft, 0.0, 1.0);
@@ -838,11 +856,11 @@ index 66ce430..8cc0715 100644
 +            vec3 reflected = sampleBlurred(uv + outward * invFullSize * (5.0 * monitorScale)).rgb;
 +            float reflectedLight = max(reflected.r, max(reflected.g, reflected.b));
 +            float light = clamp(directional + 0.12 * reflectedLight * (0.15 + 0.85 * directional), 0.0, 1.0);
-+            color = mix(color, vec3(1.0, 0.99, 0.97), line * light * bevelStrength);
++            color = mix(color, vec3(1.0, 0.99, 0.97), line * light * lineStrength);
 +        }
 +    }
 +#elif defined(HYPRGLASS_FEATURE_LENS_EDGE)
-+    if (bevelStrength > 0.001 && cornerSdf <= 0.5 && cornerSdf >= -max(bevelSize * 2.2 + 2.0, 4.5) * monitorScale) {
++    if (lineStrength > 0.001 && cornerSdf <= 0.5 && cornerSdf >= -max(bevelSize * 2.2 + 2.0, 4.5) * monitorScale) {
 +        float sizePx = max(bevelSize * monitorScale, 1.0);
 +        float core = smoothstep(-sizePx * 1.05 - 0.6, -sizePx * 0.30, cornerSdf) *
 +                     (1.0 - smoothstep(-0.20 * sizePx, 0.35, cornerSdf));
@@ -859,14 +877,14 @@ index 66ce430..8cc0715 100644
 +            vec3 reflected = sampleBlurred(uv + outward * invFullSize * (5.0 * monitorScale)).rgb;
 +            float reflectedLight = max(reflected.r, max(reflected.g, reflected.b));
 +            float light = clamp(directional + 0.12 * reflectedLight * (0.15 + 0.85 * directional), 0.0, 1.0);
-+            color = mix(color, vec3(1.0, 0.99, 0.97), line * light * bevelStrength);
++            color = mix(color, vec3(1.0, 0.99, 0.97), line * light * lineStrength);
 +        }
 +    }
 +#else
      // ========================================
      // BEVEL — thin lit line hugging the edge, brightest on the side facing the light
      // ========================================
-@@ -722,6 +910,8 @@ void main() {
+@@ -722,6 +928,8 @@ void main() {
          color *= 1.0 - shadow;
      }
  
@@ -875,7 +893,16 @@ index 66ce430..8cc0715 100644
  #ifdef HYPRGLASS_FEATURE_FOCUS_LIGHT
      // ========================================
      // FOCUS LIGHT — the active window's edge lit all the way round: a bright
-@@ -914,16 +1104,18 @@ void main() {
+@@ -749,7 +957,7 @@ void main() {
+     // float framebuffers (FP16 under wide-gamut cm) store unbounded values and
+     // the glass re-samples its own output: unclamped color diverges over frames
+     color = clamp(color, 0.0, 1.0);
+-    float glassA = clamp(glassOpacity * cornerAlpha * maskRamp, 0.0, 1.0);
++    float glassA = clamp(glassOpacity * cornerAlpha * min(maskRamp, outlineGlass), 0.0, 1.0);
+ 
+     if (hasMask) {
+         // Layers only: composite the rendered surface over the glass effect
+@@ -914,16 +1122,18 @@ void main() {
          // an outside texel has best.x == 0: its own squared distance to "outside" is nothing
          float signedPx = best.x > 0.0 ? -(sqrt(best.x) - 0.5) * texelPx
                                        :  (sqrt(best.y) - 0.5) * texelPx;
@@ -898,7 +925,7 @@ index 66ce430..8cc0715 100644
      {"contoursmooth.frag", R"GLSL(
  #version 300 es
  precision highp float;
-@@ -935,6 +1127,8 @@ uniform vec2 fieldSize;
+@@ -935,6 +1145,8 @@ uniform vec2 fieldSize;
  uniform vec2 direction;
  uniform int radius;           // taps each side
  uniform float negHalfInvSigmaSq;
@@ -907,7 +934,7 @@ index 66ce430..8cc0715 100644
  
  layout(location = 0) out vec4 fragColor;
  
-@@ -942,19 +1136,71 @@ void main() {
+@@ -942,19 +1154,71 @@ void main() {
      ivec2 p = ivec2(gl_FragCoord.xy);
      ivec2 last = ivec2(fieldSize) - 1;
      ivec2 axis = ivec2(direction);
@@ -987,7 +1014,7 @@ index 66ce430..8cc0715 100644
      {"contourfield.frag", R"GLSL(
  #version 300 es
  precision highp float;
-@@ -962,20 +1208,93 @@ precision highp int;
+@@ -962,20 +1226,93 @@ precision highp int;
  precision highp sampler2D;
  
  uniform sampler2D tex;

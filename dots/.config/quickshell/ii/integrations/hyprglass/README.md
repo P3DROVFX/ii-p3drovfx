@@ -19,7 +19,7 @@
 - **Refraction** (`0–6`, padrão `3,20`): lente convexa cúbica apontando para o centro/eixo de estádio de cada painel ou janela.
 - **Depth** (`0–1`, padrão `0,90`): alcance da lente a partir da borda (proporcional ao `localHalfSpanPx` de cada cartão).
 - **Dispersion** (`0–1`, padrão `0,15`): dispersão prismática espectral de 5 taps (quase nula no padrão, suave em valores altos sem faixas RGB artificiais).
-- **Splay** (`0–1`, padrão `0,35`): espalhamento da luz especular direcional na borda em resolução total.
+- **Splay** (`0–1`, padrão `0,35`): espalhamento da luz especular direcional na borda em resolução total; `0` desliga a linha. Pixels de antialiasing só recebem vidro na proporção do painel que cobrem, então cards opacos não mostram a linha nos cantos.
 - **Refracted light border** (`edgeLight`, `0–1`, padrão `0,5`, `0` desliga): comprime o fundo nos últimos pixels do vidro e o clareia, formando uma borda luminosa com as cores do que está atrás. A curva e o brilho são adaptados do [LiquidGlass de OverShifted](https://github.com/OverShifted/LiquidGlass) (licença abaixo).
 
 ## Máscara e transparência
