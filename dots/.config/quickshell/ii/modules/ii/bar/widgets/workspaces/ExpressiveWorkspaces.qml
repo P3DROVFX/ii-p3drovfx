@@ -62,10 +62,20 @@ Item {
             blur: root.blur
         }
 
-    // ── Mouse Area (wheel only, right-click/back removed) ────────────────────
+        Behavior on opacity {
+            animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+        }
+
+    // ── Mouse Area (right-click/forward: overview, back/middle: scratchpad, wheel: scroll) ──
     MouseArea {
         anchors.fill: parent
-        acceptedButtons: Qt.NoButton
+        acceptedButtons: Qt.RightButton | Qt.MiddleButton | Qt.BackButton | Qt.ForwardButton
+        onPressed: event => {
+            if (event.button === Qt.BackButton || event.button === Qt.MiddleButton)
+                wsModel.toggleScratchpad();
+            else if (event.button === Qt.RightButton || event.button === Qt.ForwardButton)
+                GlobalStates.toggleOverview();
+        }
         onWheel: wheel => {
             wheel.accepted = true;
             wsModel.scroll(wheel.angleDelta.y);
@@ -221,8 +231,6 @@ Item {
                         opacity: {
                             if (wsDelegate.isActive)
                                 return 1;
-                            if (root.scratchpadOpen)
-                                return hover.hovered ? 0.5 : 0.15;
                             if (hover.hovered)
                                 return 0.9;
                             return wsDelegate.isOccupied ? 0.75 : 0.3;
@@ -268,8 +276,19 @@ Item {
                     width: parent.width + hitAreaPadding * 2
                     height: parent.height + hitAreaPadding * 2
                     cursorShape: Qt.PointingHandCursor
-                    acceptedButtons: Qt.LeftButton
-                    onClicked: wsModel.focus(wsDelegate.wsId)
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton | Qt.BackButton | Qt.ForwardButton
+                    onPressed: event => {
+                        if (event.button === Qt.LeftButton)
+                            wsModel.focus(wsDelegate.wsId);
+                        else if (event.button === Qt.BackButton || event.button === Qt.MiddleButton)
+                            wsModel.toggleScratchpad();
+                        else if (event.button === Qt.RightButton || event.button === Qt.ForwardButton)
+                            GlobalStates.toggleOverview();
+                    }
+                    onWheel: wheel => {
+                        wheel.accepted = true;
+                        wsModel.scroll(wheel.angleDelta.y);
+                    }
                 }
             }
         }
@@ -279,12 +298,19 @@ Item {
             id: activePositionHelper
             readonly property real indicatorSize: root.shapeDiameter
             readonly property real pillLen: root.pillLength
-            readonly property Item activeItem: wsModel.activeIndex >= 0 ? listView.itemAtIndex(wsModel.activeIndex) : null
+            readonly property Item activeItem: {
+                void listView.count;
+                return wsModel.activeIndex >= 0 ? listView.itemAtIndex(wsModel.activeIndex) : null;
+            }
 
-            x: activeItem ? root.vertical ? (root.width - indicatorSize) / 2 : activeItem.x + listView.x + (activeItem.width - indicatorSize) / 2 : 0
-            y: activeItem ? root.vertical ? activeItem.y + listView.y + (activeItem.height - indicatorSize) / 2 : (root.height - indicatorSize) / 2 : 0
             width: root.vertical ? indicatorSize : pillLen
             height: root.vertical ? pillLen : indicatorSize
+            x: activeItem
+                ? container.x + listView.x + (activeItem.x - listView.contentX) + (activeItem.width - width) / 2
+                : 0
+            y: activeItem
+                ? container.y + listView.y + (activeItem.y - listView.contentY) + (activeItem.height - height) / 2
+                : 0
             visible: false
         }
     }
@@ -301,7 +327,7 @@ Item {
 
         readonly property bool _show: root.scratchpadOpen && wsModel.activeIndex >= 0
         color: widgetPalette.colAccent
-        visible: _show
+        visible: opacity > 0.01
         opacity: _show ? 1.0 : 0.0
         scale: _show ? 1.0 : 0.7
 
@@ -319,6 +345,11 @@ Item {
             font.weight: Font.Bold
             font.family: Appearance.font.family.numbers
             color: widgetPalette.colOnAccent
+            opacity: wsModel.showNumbers ? 1 : 0
+
+            Behavior on opacity {
+                animation: Appearance.animation.elementMoveSlow.numberAnimation.createObject(this)
+            }
         }
     }
 }
