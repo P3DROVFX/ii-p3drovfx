@@ -52,11 +52,11 @@ MusicPage {
         id: grid
         width: root.width
     }
-    model: root.isSourceCollection ? root.sourceTracks : (query.ok ? grid.rows(query.items) : [])
+    listRows: root.isSourceCollection ? root.sourceTracks : (query.ok ? grid.rows(query.items) : [])
     spacing: root.isSourceCollection ? MusicStyle.listRowGap : 0
     delegate: Loader {
         id: itemLoader
-        required property var modelData
+        readonly property var modelData: root.rowData[index] ?? ({})
         required property int index
         width: root.width
         sourceComponent: root.isSourceCollection ? genreTrackRow : moodCardRow
@@ -76,8 +76,8 @@ MusicPage {
         Component {
             id: moodCardRow
             MusicCardRow {
-                items: itemLoader.modelData.items
-                offset: itemLoader.modelData.offset
+                items: itemLoader.modelData.items ?? []
+                offset: itemLoader.modelData.offset ?? 0
                 list: query.items
                 cardWidth: grid.cellWidth
                 sourceName: root.name

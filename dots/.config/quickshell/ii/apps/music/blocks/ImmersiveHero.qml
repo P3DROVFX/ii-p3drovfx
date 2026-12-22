@@ -398,8 +398,8 @@ ClippingRectangle {
                                 NumberAnimation { duration: MusicStyle.motionFast.duration }
                             }
                             onClicked: {
-                                const items = root.topTracks.map(t => t.item).filter(Boolean);
-                                if (items.length > 0) MusicPlayer.playCollection(items, topTrackRow.index, root.slide?.title || "");
+                                const item = topTrackRow.modelData.item;
+                                if (item) MusicPlayer.playRadio(item, root.slide?.title || "");
                             }
                         }
                     }
@@ -409,8 +409,8 @@ ClippingRectangle {
                     Accessible.name: topTrackRow.modelData.title || ""
                     TapHandler {
                         onTapped: {
-                            const items = root.topTracks.map(t => t.item).filter(Boolean);
-                            if (items.length > 0) MusicPlayer.playCollection(items, topTrackRow.index, root.slide?.title || "");
+                            const item = topTrackRow.modelData.item;
+                            if (item) MusicPlayer.playRadio(item, root.slide?.title || "");
                         }
                     }
                 }

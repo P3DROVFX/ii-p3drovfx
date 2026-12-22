@@ -26,6 +26,7 @@ Column {
     HomeHead {
         width: parent.width
         look: root.look
+        section: root.section
         title: root.section?.title || ""
         subtitle: root.section?.subtitle || ""
         arrows: root.pages > 1

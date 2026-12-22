@@ -150,10 +150,10 @@ MusicPage {
             MusicStore.openActions([items], anchor);
     }
 
-    model: root.tracks
+    listRows: root.tracks
     delegate: RowLayout {
         id: rowWrap
-        required property var modelData
+        readonly property var modelData: root.rowData[index] ?? ({})
         required property int index
         width: root.width
         spacing: MusicStyle.gapTiny

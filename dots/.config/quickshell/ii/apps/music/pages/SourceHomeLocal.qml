@@ -73,7 +73,7 @@ ListView {
     bottomMargin: MusicStore.homeStyle === "dock" ? MusicStore.dockReserve
         : MusicPlayer.hasTrack ? MusicStyle.contentBottomRail : MusicStyle.contentBottomNoPlayer
     cacheBuffer: height / 2
-    ScrollBar.vertical: ScrollBar {}
+    ScrollBar.vertical: MusicScrollBar {}
     TouchpadScrollHandler {
         id: scrollHandler
         flickable: root
@@ -176,8 +176,6 @@ ListView {
                 items: root.historyTracks.slice(0, 12)
             })
             subtitle: Translation.tr("From this computer's history")
-            moreLabel: Translation.tr("See more")
-            onMore: MusicNav.go("history")
         }
     }
 

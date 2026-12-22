@@ -73,6 +73,7 @@ Scope {
         Qt.callLater(root.dropFaces);
         if (!root.window) {
             root.makeWindow();
+            MusicStore.renewHome();
             const p = root.placement.split(" ");
             if (p.length === 5) Quickshell.execDetached([root.placeScript, "set", String(Quickshell.processId), ...p]);
         }

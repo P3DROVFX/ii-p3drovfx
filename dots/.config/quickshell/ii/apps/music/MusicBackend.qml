@@ -475,10 +475,13 @@ QtObject {
     function request(payload, cb) {
         const id = ++serial;
         payload.id = id;
+        // The endless home goes one request at a time: a lost one must not hold the page for long.
+        const patience = payload.op === "feed" || payload.scope === "mood" ? 25000 : 90000;
         pending[id] = {
             cb: cb,
             line: JSON.stringify(payload) + "\n",
-            deadline: Date.now() + 90000,
+            deadline: Date.now() + patience,
+            cancels: patience < 90000,
             errorScope: isIntegrationOp(payload.op) ? "integration" : isSourceOp(payload.op) ? "source" : ""
         };
         watchdog.start();
@@ -540,8 +543,10 @@ QtObject {
             if (root.preparing) return;
             const now = Date.now();
             for (const id of Object.keys(root.pending)) {
-                if (root.pending[id].deadline <= now)
-                    root.finish(id, root.reply(null, "unavailable"));
+                if (root.pending[id].deadline > now) continue;
+                // Off the backend's queue too, or the next one waits behind it.
+                if (root.pending[id].cancels && !root.pending[id].line) root.request({ op: "cancel", target: Number(id) }, () => {});
+                root.finish(id, root.reply(null, "unavailable"));
             }
         }
     }

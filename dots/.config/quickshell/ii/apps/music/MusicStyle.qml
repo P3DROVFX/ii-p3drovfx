@@ -440,7 +440,19 @@ Singleton {
     readonly property int sectionHeadGap: 12
     readonly property int sectionSubSize: 13
     readonly property int cardCoverRadius: 23
-    readonly property real cardCoverRadiusHover: 44 * Appearance.rounding.scale
+    // Cards that keep their rectangle (text on the picture, 16:9): corners open this much on hover.
+    readonly property int hoverRadiusStep: 4
+    // Square covers turn into a shape on hover, one per kind of item.
+    function hoverShape(type: string): string {
+        switch (type) {
+        case "artist": return "Cookie7Sided";
+        case "album": return "Cookie12Sided";
+        case "playlist": return "Clover4Leaf";
+        case "podcast":
+        case "episode": return "Sunny";
+        default: return "Cookie9Sided";
+        }
+    }
     readonly property int cardPlayMargin: 10
     readonly property int quickRowRadius: 18
     readonly property int quickRowPadLeft: 8
@@ -507,6 +519,7 @@ Singleton {
         library:    { title: 92,  right: 440, min: 220 },
         liked:      { title: 96,  right: 340, min: 300, max: 560 },
         history:    { title: 112, right: 400, min: 280 },
+        listenagain:{ title: 104, right: 320, min: 280 },
         uploads:    { title: 112, right: 400, min: 260 },
         playlist:   { title: 96,  right: 410, min: 300 },
         album:      { title: 96,  right: 330, min: 300 },
@@ -533,6 +546,8 @@ Singleton {
     readonly property int playlistSuggestions: 5
     readonly property int artistSongs: 5
     readonly property int radioLimit: 25
+    readonly property int homeSongsShown: 12       // songs of a section that fit on screen
+    readonly property int homeRenewAfter: 120000   // ms
     readonly property int emptyMargin: 40
     readonly property int emptyMaxWidth: 520
     readonly property int moodColumnsWide: 3
@@ -960,6 +975,8 @@ Singleton {
     readonly property int feedChartItems: 12
     readonly property real feedAhead: 2.5        // screens left before the next batch loads
     readonly property int feedTopButtonAfter: 3   // screens scrolled before "Back to top"
+    readonly property int pullDistance: 64        // overshoot that refreshes the home when let go
+    readonly property int pullIndicator: 48
     readonly property int feedPad: 24
     readonly property int feedTitleSize: 40
     readonly property int feedTitleMin: 26
@@ -1115,6 +1132,9 @@ Singleton {
     readonly property QtObject motionSmall: Appearance.animation.elementMoveSmall
     readonly property QtObject motionEnter: Appearance.animation.elementMoveEnter
     readonly property QtObject motionExit: Appearance.animation.elementMoveExit
+    // Side panel of Now playing: the page makes room for it, so it eases at both ends.
+    readonly property QtObject motionResize: Appearance.animation.elementResize
+    readonly property int panelDuration: Math.round(motionResize.duration * 1.4)
 
     function normalizeImageUrl(url: string): string {
         const u = (url || "").trim();

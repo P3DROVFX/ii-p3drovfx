@@ -52,15 +52,13 @@ AbstractButton {
         MusicCover {
             size: MusicStyle.quickRowCover
             radius: MusicStyle.quickRowCoverRadius
+            hoverShape: MusicStyle.hoverShape(root.item?.type || "")
+            lifted: root.hovered || root.visualFocus
             url: root.item?.thumbnail || ""
             scale: root.down ? 0.96 : (root.hovered || root.visualFocus ? 1.04 : 1)
             Behavior on scale {
                 enabled: MusicStyle.animate
-                NumberAnimation {
-                    duration: MusicStyle.motionFast.duration
-                    easing.type: MusicStyle.motionFast.type
-                    easing.bezierCurve: MusicStyle.motionFast.bezierCurve
-                }
+                MusicSpring { epsilon: 0.0005 }
             }
         }
         ColumnLayout {

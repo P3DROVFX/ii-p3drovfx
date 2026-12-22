@@ -1,6 +1,8 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import Quickshell.Widgets
+import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.services
 import qs.music
@@ -15,8 +17,7 @@ Rectangle {
             { id: "home", label: Translation.tr("Home"), symbol: "home" },
             { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },
             { id: "library", label: Translation.tr("Library"), symbol: "library_music" },
-            { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" },
-            { id: "history", label: Translation.tr("History"), symbol: "history" }
+            { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" }
         ]
         : [
             { id: "home", label: Translation.tr("Home"), symbol: "home" },
@@ -69,12 +70,71 @@ Rectangle {
 
             // Selection indicator: one pill that slides to the chosen source (the buttons
             // themselves stay transparent when selected), so switching mode moves instead of
-            // blinking from one button to the other.
+            // blinking from one button to the other. It can also be dragged: it follows the hand
+            // and, let go, settles on the nearest source.
+            property bool sliding: false
+            property bool follow: false      // off first on release, so the pill glides to rest
+            property real slideX: 0
+            readonly property int slideIndex: {
+                if (!sliding) return -1;
+                let best = 0, gap = Infinity;
+                for (let i = 0; i < sourceRepeater.count; i++) {
+                    const d = Math.abs((sourceRepeater.itemAt(i)?.x ?? 0) - slideX);
+                    if (d < gap) { gap = d; best = i; }
+                }
+                return best;
+            }
+            function choose(id: string, anchor: Item): void {
+                if (id !== "server") {
+                    MusicSources.select(id);
+                } else if (MusicSources.servers.length === 0) {
+                    MusicSources.select("server");
+                    MusicSources.addServer("");
+                } else if (!MusicSources.isServer) {
+                    MusicSources.select(MusicSources.servers[0].id);
+                } else if (anchor) {
+                    MusicSources.openServerMenu(anchor);
+                }
+            }
+            DragHandler {
+                id: sourceDrag
+                target: null
+                yAxis.enabled: false
+                cursorShape: active ? Qt.ClosedHandCursor : undefined
+                property real grabX: 0
+                onActiveChanged: {
+                    if (active) {
+                        // Grabbed by the pill it keeps its offset; from elsewhere the pill comes under the hand.
+                        const rest = sourceIndicator.x - sourceRow.x;
+                        const press = centroid.pressPosition.x - sourceRow.x;
+                        grabX = press >= rest && press <= rest + sourceIndicator.width ? rest : press - sourceIndicator.width / 2;
+                        sourceSwitcher.follow = true;
+                        slide();
+                        sourceSwitcher.sliding = true;
+                        return;
+                    }
+                    const at = sourceSwitcher.slideIndex;
+                    sourceSwitcher.follow = false;
+                    if (at >= 0 && at !== sourceIndicator.selectedIndex)
+                        sourceSwitcher.choose(sourceSwitcher.options[at].id, null);
+                    sourceSwitcher.sliding = false;
+                }
+                onTranslationChanged: if (active) slide()
+                function slide(): void {
+                    const last = sourceRepeater.itemAt(sourceRepeater.count - 1);
+                    sourceSwitcher.slideX = Math.max(0, Math.min(last ? last.x : 0, grabX + translation.x));
+                }
+            }
+            readonly property var options: [
+                { id: "online", label: Translation.tr("Online"), symbol: "language" },
+                { id: "local", label: Translation.tr("Local"), symbol: "computer" },
+                { id: "server", label: Translation.tr("Server"), symbol: "dns" }
+            ]
             Rectangle {
                 id: sourceIndicator
                 readonly property int selectedIndex: MusicSources.online ? 0 : (MusicSources.local ? 1 : 2)
                 readonly property Item target: sourceRepeater.count > selectedIndex ? sourceRepeater.itemAt(selectedIndex) : null
-                x: sourceRow.x + (target ? target.x : 0)
+                x: sourceRow.x + (sourceSwitcher.sliding ? sourceSwitcher.slideX : target ? target.x : 0)
                 y: sourceRow.y + (target ? target.y : 0)
                 width: target ? target.width : 0
                 height: target ? target.height : 0
@@ -82,7 +142,7 @@ Rectangle {
                 color: MusicStyle.colPrimary
                 visible: target !== null
                 Behavior on x {
-                    enabled: MusicStyle.animate && sourceIndicator.width > 0
+                    enabled: MusicStyle.animate && sourceIndicator.width > 0 && !sourceSwitcher.follow
                     NumberAnimation {
                         duration: MusicStyle.motion.duration
                         easing.type: MusicStyle.motion.type
@@ -99,14 +159,13 @@ Rectangle {
 
                 Repeater {
                     id: sourceRepeater
-                    model: [
-                        { id: "online", label: Translation.tr("Online"), symbol: "language", selected: MusicSources.online },
-                        { id: "local", label: Translation.tr("Local"), symbol: "computer", selected: MusicSources.local },
-                        { id: "server", label: Translation.tr("Server"), symbol: "dns", selected: MusicSources.isServer }
-                    ]
+                    model: sourceSwitcher.options
                     delegate: RippleButton {
                         id: srcBtn
                         required property var modelData
+                        required property int index
+                        // While sliding, the icon under the pill is the lit one.
+                        readonly property bool picked: index === (sourceSwitcher.sliding ? sourceSwitcher.slideIndex : sourceIndicator.selectedIndex)
                         Layout.fillWidth: true
                         implicitHeight: MusicStyle.railSourceHeight
                         padding: 0
@@ -120,27 +179,17 @@ Rectangle {
                         bottomInset: 0
                         buttonRadius: MusicStyle.pill(MusicStyle.railSourceHeight)
                         animationsEnabled: MusicStyle.animate
-                        colBackground: "transparent"
-                        colBackgroundHover: srcBtn.modelData.selected ? "transparent" : MusicStyle.colLayer2Hover
-                        colBackgroundActive: srcBtn.modelData.selected ? "transparent" : MusicStyle.colLayer2Active
-                        colRipple: srcBtn.modelData.selected ? MusicStyle.colPrimaryActive : MusicStyle.colLayer2Active
+                        // Clear versions of the same colour: "transparent" is black, and the hover
+                        // fade went through it.
+                        readonly property bool plain: picked || sourceSwitcher.sliding
+                        colBackground: ColorUtils.transparentize(MusicStyle.colLayer2Hover, 1)
+                        colBackgroundHover: plain ? colBackground : MusicStyle.colLayer2Hover
+                        colBackgroundActive: plain ? colBackground : MusicStyle.colLayer2Active
+                        colRipple: srcBtn.picked ? MusicStyle.colPrimaryActive : MusicStyle.colLayer2Active
                         Accessible.name: srcBtn.modelData.label
                         Accessible.checkable: true
-                        Accessible.checked: srcBtn.modelData.selected
-                        onClicked: {
-                            if (srcBtn.modelData.id === "server") {
-                                if (MusicSources.servers.length === 0) {
-                                    MusicSources.select("server");
-                                    MusicSources.addServer("");
-                                } else if (MusicSources.isServer) {
-                                    MusicSources.openServerMenu(srcBtn);
-                                } else {
-                                    MusicSources.select(MusicSources.servers[0].id);
-                                }
-                            } else {
-                                MusicSources.select(srcBtn.modelData.id);
-                            }
-                        }
+                        Accessible.checked: index === sourceIndicator.selectedIndex
+                        onClicked: sourceSwitcher.choose(srcBtn.modelData.id, srcBtn)
 
                         // Icons only: three labels in the rail's width read cramped; the name
                         // lives in the tooltip and the accessible name.
@@ -149,7 +198,7 @@ Rectangle {
                                 anchors.centerIn: parent
                                 symbol: srcBtn.modelData.symbol
                                 size: MusicStyle.iconMedium
-                                color: srcBtn.modelData.selected ? MusicStyle.colOnPrimary : MusicStyle.colOnSurface
+                                color: srcBtn.picked ? MusicStyle.colOnPrimary : MusicStyle.colOnSurface
                                 Behavior on color {
                                     enabled: MusicStyle.animate
                                     ColorAnimation {
@@ -163,7 +212,7 @@ Rectangle {
 
                         Loader {
                             anchors.fill: parent
-                            active: srcBtn.hovered
+                            active: srcBtn.hovered && !sourceSwitcher.sliding
                             sourceComponent: MusicToolTip {
                                 requireOverlay: false
                                 text: srcBtn.modelData.label
@@ -388,105 +437,139 @@ Rectangle {
             }
         }
 
-        // Lista de playlists
-        ListView {
-            id: playlistList
+        // Lista de playlists: a grouped list like the navigation above. The mask rounds what is
+        // on screen, so all four corners match wherever the list is scrolled.
+        ClippingRectangle {
             visible: root.showPlaylists
             Layout.fillWidth: true
             Layout.fillHeight: true
-            clip: true
-            spacing: MusicStyle.rowGap
-            boundsBehavior: MusicStyle.scrollBounce ? Flickable.DragOverBounds : Flickable.StopAtBounds
-            model: root.activePlaylists
-            TouchpadScrollHandler {
-                flickable: playlistList
-                forceEnabled: true
-                bounce: MusicStyle.scrollBounce
-            }
+            color: "transparent"
+            radius: MusicStyle.radiusLarge
 
-            delegate: RippleButton {
-                id: plRow
-                required property var modelData
-                readonly property bool selected: MusicNav.currentPage === "playlist"
-                    && (MusicNav.currentArgs?.id ?? "") === (modelData.id ?? "")
-
-                width: ListView.view.width
-                implicitHeight: MusicStyle.railPlaylistRow
-                padding: 0
-                leftPadding: 0
-                rightPadding: 0
-                topPadding: 0
-                bottomPadding: 0
-                leftInset: 0
-                rightInset: 0
-                topInset: 0
-                bottomInset: 0
-                buttonRadius: MusicStyle.radiusRow
-                buttonRadiusPressed: MusicStyle.radiusSmall
-                animationsEnabled: MusicStyle.animate
-
-                colBackground: selected ? MusicStyle.colSecondaryContainer : MusicStyle.colLayer2Transparent
-                colBackgroundHover: selected ? MusicStyle.colSecondaryContainerHover : MusicStyle.colLayer2
-                colBackgroundActive: selected ? MusicStyle.colSecondaryContainerActive : MusicStyle.colLayer2Active
-                colRipple: selected ? MusicStyle.colSecondaryContainerActive : MusicStyle.colLayer2Active
-
-                Accessible.name: modelData.title ?? ""
-                onClicked: MusicNav.openPlaylist(modelData.title ?? "", modelData.id ?? "")
-
-                contentItem: RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: MusicStyle.railPlaylistPadX
-                    anchors.rightMargin: MusicStyle.railPlaylistPadX
-                    spacing: MusicStyle.gap
-
-                    MusicCover {
-                        url: plRow.modelData.coverUrl ?? ""
-                        size: MusicStyle.railPlaylistCover
-                        radius: MusicStyle.radiusCoverSmall
-                    }
-
-                    Column {
-                        Layout.fillWidth: true
-                        Layout.alignment: Qt.AlignVCenter
-
-                        MusicText {
-                            width: parent.width
-                            text: plRow.modelData.title ?? ""
-                            font.family: MusicStyle.fontMain
-                            font.pixelSize: MusicStyle.textLabelSize
-                            font.weight: Font.DemiBold
-                            lineHeightMode: Text.FixedHeight
-                            lineHeight: MusicStyle.textLabelLineHeight
-                            color: plRow.selected ? MusicStyle.colOnSecondaryContainer : MusicStyle.colOnSurface
-                            elide: Text.ElideRight
-                        }
-
-                        MusicText {
-                            width: parent.width
-                            visible: (plRow.modelData.subtitle ?? "").length > 0
-                            text: plRow.modelData.subtitle ?? ""
-                            font.family: MusicStyle.fontMain
-                            font.pixelSize: MusicStyle.textCaptionSize
-                            font.weight: Font.Medium
-                            lineHeightMode: Text.FixedHeight
-                            lineHeight: MusicStyle.textCaptionLineHeight
-                            color: MusicStyle.colSubtext
-                            elide: Text.ElideRight
-                        }
-                    }
+            ListView {
+                id: playlistList
+                width: parent.width
+                height: Math.min(parent.height, contentHeight)
+                spacing: MusicStyle.rowGap
+                boundsBehavior: MusicStyle.scrollBounce ? Flickable.DragOverBounds : Flickable.StopAtBounds
+                model: root.activePlaylists
+                TouchpadScrollHandler {
+                    flickable: playlistList
+                    forceEnabled: true
+                    bounce: MusicStyle.scrollBounce
                 }
 
-                MusicDropZone {
-                    label: Translation.tr("Add")
-                    symbol: "playlist_add"
-                    radiusValue: MusicStyle.radiusRow
-                    accepts: items => plRow.modelData.editable !== false && !String(plRow.modelData.id ?? "").startsWith("m3u:")
-                        && !["LM", "SE"].includes(plRow.modelData.id) && items.every(t => MusicSources.sourceKindOf(t.videoId) === MusicSources.current)
-                    onDropped: items => MusicStore.dropOnPlaylist(plRow.modelData.id, plRow.modelData.title ?? "", items)
-                }
-                MusicFocusRing {
-                    target: plRow
-                    radiusValue: plRow.buttonEffectiveRadius
+                delegate: RippleButton {
+                    id: plRow
+                    required property var modelData
+                    required property int index
+                    readonly property bool selected: MusicNav.currentPage === "playlist"
+                        && (MusicNav.currentArgs?.id ?? "") === (modelData.id ?? "")
+                    function selectedAt(at: int): bool {
+                        return MusicNav.currentPage === "playlist" && at >= 0 && at < root.activePlaylists.length
+                            && (MusicNav.currentArgs?.id ?? "") === (root.activePlaylists[at]?.id ?? "");
+                    }
+                    readonly property bool topGroupEdge: index === 0 || selectedAt(index - 1)
+                    readonly property bool bottomGroupEdge: index === root.activePlaylists.length - 1 || selectedAt(index + 1)
+                    property real topR: selected ? MusicStyle.pill(height) : topGroupEdge ? MusicStyle.radiusLarge : MusicStyle.radiusTiny
+                    property real botR: selected ? MusicStyle.pill(height) : bottomGroupEdge ? MusicStyle.radiusLarge : MusicStyle.radiusTiny
+                    Behavior on topR {
+                        enabled: MusicStyle.animate
+                        NumberAnimation {
+                            duration: MusicStyle.motionFast.duration
+                            easing.type: MusicStyle.motionFast.type
+                            easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                        }
+                    }
+                    Behavior on botR {
+                        enabled: MusicStyle.animate
+                        NumberAnimation {
+                            duration: MusicStyle.motionFast.duration
+                            easing.type: MusicStyle.motionFast.type
+                            easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                        }
+                    }
+
+                    width: ListView.view.width
+                    implicitHeight: MusicStyle.railPlaylistRow
+                    padding: 0
+                    leftPadding: 0
+                    rightPadding: 0
+                    topPadding: 0
+                    bottomPadding: 0
+                    leftInset: 0
+                    rightInset: 0
+                    topInset: 0
+                    bottomInset: 0
+                    topLeftRadius: topR
+                    topRightRadius: topR
+                    bottomLeftRadius: botR
+                    bottomRightRadius: botR
+                    animationsEnabled: MusicStyle.animate
+
+                    colBackground: selected ? MusicStyle.colPrimary : MusicStyle.colLayer2
+                    colBackgroundHover: selected ? MusicStyle.colPrimaryHover : MusicStyle.colLayer2Hover
+                    colBackgroundActive: selected ? MusicStyle.colPrimaryActive : MusicStyle.colLayer2Active
+                    colRipple: selected ? MusicStyle.colPrimaryActive : MusicStyle.colLayer2Active
+
+                    Accessible.name: modelData.title ?? ""
+                    onClicked: MusicNav.openPlaylist(modelData.title ?? "", modelData.id ?? "")
+
+                    contentItem: RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: MusicStyle.railPlaylistPadX
+                        anchors.rightMargin: MusicStyle.railPlaylistPadX
+                        spacing: MusicStyle.gap
+
+                        MusicCover {
+                            url: plRow.modelData.coverUrl ?? ""
+                            size: MusicStyle.railPlaylistCover
+                            radius: MusicStyle.radiusCoverSmall
+                        }
+
+                        Column {
+                            Layout.fillWidth: true
+                            Layout.alignment: Qt.AlignVCenter
+
+                            MusicText {
+                                width: parent.width
+                                text: plRow.modelData.title ?? ""
+                                font.family: MusicStyle.fontMain
+                                font.pixelSize: MusicStyle.textLabelSize
+                                font.weight: Font.DemiBold
+                                lineHeightMode: Text.FixedHeight
+                                lineHeight: MusicStyle.textLabelLineHeight
+                                color: plRow.selected ? MusicStyle.colOnPrimary : MusicStyle.colOnSurface
+                                elide: Text.ElideRight
+                            }
+
+                            MusicText {
+                                width: parent.width
+                                visible: (plRow.modelData.subtitle ?? "").length > 0
+                                text: plRow.modelData.subtitle ?? ""
+                                font.family: MusicStyle.fontMain
+                                font.pixelSize: MusicStyle.textCaptionSize
+                                font.weight: Font.Medium
+                                lineHeightMode: Text.FixedHeight
+                                lineHeight: MusicStyle.textCaptionLineHeight
+                                color: plRow.selected ? MusicStyle.colOnPrimary : MusicStyle.colSubtext
+                                elide: Text.ElideRight
+                            }
+                        }
+                    }
+
+                    MusicDropZone {
+                        label: Translation.tr("Add")
+                        symbol: "playlist_add"
+                        radiusValue: Math.min(plRow.topR, plRow.botR)
+                        accepts: items => plRow.modelData.editable !== false && !String(plRow.modelData.id ?? "").startsWith("m3u:")
+                            && !["LM", "SE"].includes(plRow.modelData.id) && items.every(t => MusicSources.sourceKindOf(t.videoId) === MusicSources.current)
+                        onDropped: items => MusicStore.dropOnPlaylist(plRow.modelData.id, plRow.modelData.title ?? "", items)
+                    }
+                    MusicFocusRing {
+                        target: plRow
+                        radiusValue: plRow.topR
+                    }
                 }
             }
         }

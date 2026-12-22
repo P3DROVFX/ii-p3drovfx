@@ -6,7 +6,7 @@ import qs.services
 import qs.music
 
 // Full-bleed cover with its text on a foot scrim: the picture is the card. The parent sets
-// the size. Hover rounds the corners a step (shape is state) and shows ▶.
+// the size. Hover opens the corners a little and shows ▶.
 AbstractButton {
     id: root
     property var item: ({})
@@ -37,15 +37,11 @@ AbstractButton {
 
     background: ClippingRectangle {
         id: frame
-        radius: root.engaged ? Math.min(MusicStyle.cardCoverRadiusHover, height / 2) : root.radius
+        radius: Math.min(root.radius + (root.engaged ? MusicStyle.hoverRadiusStep : 0), height / 2)
         color: MusicStyle.colSurfaceHighest
         Behavior on radius {
             enabled: MusicStyle.animate
-            NumberAnimation {
-                duration: MusicStyle.motion.duration
-                easing.type: MusicStyle.motion.type
-                easing.bezierCurve: MusicStyle.motion.bezierCurve
-            }
+            MusicSpring { epsilon: 0.05 }
         }
         MusicIcon {
             anchors.centerIn: parent
@@ -64,11 +60,7 @@ AbstractButton {
             scale: root.down ? 1 : root.engaged ? 1.04 : 1
             Behavior on scale {
                 enabled: MusicStyle.animate
-                NumberAnimation {
-                    duration: MusicStyle.motion.duration
-                    easing.type: MusicStyle.motion.type
-                    easing.bezierCurve: MusicStyle.motion.bezierCurve
-                }
+                MusicSpring { epsilon: 0.0005 }
             }
         }
         // Any picture, any theme: fixed dark scrim under light text.
@@ -139,9 +131,14 @@ AbstractButton {
             anchors.bottom: parent.bottom
             anchors.margins: MusicStyle.gap
             width: shown ? MusicStyle.iconButton : 0
+            Behavior on width {
+                enabled: MusicStyle.animate
+                NumberAnimation { duration: MusicStyle.motionFast.duration; easing.type: MusicStyle.motionFast.type; easing.bezierCurve: MusicStyle.motionFast.bezierCurve }
+            }
             height: MusicStyle.iconButton
-            Loader {
-                active: playSlot.shown
+            MusicReveal {
+                anchors.right: parent.right
+                shown: playSlot.shown
                 sourceComponent: MusicIconButton {
                     kind: "filled"
                     fillIcon: true

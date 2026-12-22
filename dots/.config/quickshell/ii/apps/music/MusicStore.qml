@@ -380,11 +380,13 @@ Singleton {
     // halves of the new one (sections and taste) go in together, and only while the user is still
     // at the top: past that the page stays as it is, and the new one opens the app next time.
     property bool homeStale: false
+    property real homeAt: 0                 // when the service last answered
     property bool homeScrolled: false       // MusicHomeList
     property string homeDataFilter: ""
     property var _nextHome: null
     property var _nextTaste: null
     function forgetHome(): void {
+        familiar.clear();
         homeData = null;
         homeStale = false;
         _nextHome = null;
@@ -397,11 +399,41 @@ Singleton {
         return Array.from(list || []).map(i => i.videoId || i.playlistId || i.browseId || i.title).join(" ");
     }
     // A section with the same content keeps its object, and what is drawn of it stays.
-    function _setHome(data): void {
+    function _setHome(data, renewed = false): void {
+        if (signedIn && !homeFilter) {
+            const forgotten = (data?.sections || []).find(s => familiar.isForgotten(s));
+            if (forgotten) familiar.takeForgotten(forgotten);
+            if (!familiar.dealt || familiar.stale) familiar.deal(data, forgotten);
+            // Ours holds its items; without ours it stays where the service put it.
+            if (forgotten && familiar.opening.some(s => s.id === "while"))
+                data = Object.assign({}, data, { sections: data.sections.filter(s => s !== forgotten) });
+        }
         const old = homeData?.sections || [];
         const sections = capsAll ? data.sections : (data.sections || []).map(s =>
-            old.find(o => o.title === s.title && _listKey(o.items) === _listKey(s.items)) ?? s);
+            old.find(o => o.title === s.title && _listKey(o.items) === _listKey(s.items)) ?? s)
+            .map(s => renewed ? _unseenFirst(s, old) : s);
+        if (renewed) homeAt = Date.now();
         homeData = Object.assign({}, data, { sections: sections });
+    }
+    // The service sends more songs than fit and repeats most of them from one time to the next:
+    // the ones that were not on screen come first.
+    function _unseenFirst(section, old): var {
+        if (sectionKind(section) !== "tracks" || isChartSection(section) || isListenAgainSection(section)) return section;
+        const before = Array.from(old.find(o => o.title === section.title)?.items || []).slice(0, MusicStyle.homeSongsShown);
+        if (!before.length) return section;
+        const seen = new Set(before.map(i => i.videoId));
+        const items = Array.from(section.items);
+        return Object.assign({}, section, {
+            items: items.filter(i => !seen.has(i.videoId)).concat(items.filter(i => seen.has(i.videoId)))
+        });
+    }
+    // The window is back after a while (tray, mini player): a new home, as when the app opens.
+    // What is there stays until the answer, and for good if the user has scrolled by then.
+    function renewHome(): void {
+        if (!MusicSources.online || onlineLoadInFlight || homeFilter || !homeData?.sections?.length
+                || Date.now() - homeAt < MusicStyle.homeRenewAfter) return;
+        reload("", true, true);
+        homeStale = true;
     }
     function _openStale(rev: int): void {
         const found = {};
@@ -433,16 +465,17 @@ Singleton {
         if (!homeStale || !_nextHome || tastePending) return;
         const home = _nextHome;
         const taste = _nextTaste;
+        const asked = homeRefreshing;   // by the user: it goes in wherever the page is
         _nextHome = null;
         _nextTaste = null;
         homeStale = false;
-        if (homeScrolled) {
+        if (homeScrolled && !asked) {
             homeData = Object.assign({}, homeData, { feedCursor: home.feedCursor, filters: home.filters });
             if (taste && _listKey(taste.liked) === _listKey(tasteData.liked))
                 tasteData = Object.assign({}, tasteData, { likedCursor: taste.likedCursor, likedHasMore: taste.likedHasMore });
         } else {
             if (taste) tasteData = taste;
-            _setHome(home);
+            _setHome(home, true);
         }
         homeStatus = _homeStatusOf(home);
     }
@@ -480,6 +513,32 @@ Singleton {
 
     // Endless continuation of the home, shared by the three layouts.
     readonly property MusicHomeFeed homeFeed: MusicHomeFeed { store: root }
+    // Shelves of what the user already likes, among the first sections and along the feed.
+    readonly property MusicFamiliar familiar: MusicFamiliar { store: root }
+    // The familiar shelves between a layout's own blocks: after the first `lead`, one every `step`.
+    function withFamiliar(blocks, lead: int, step: int): var {
+        const mine = homeFilter || !signedIn ? [] : familiar.opening.map(s => ({ kind: "shelf", section: s }));
+        const out = [];
+        blocks.forEach((b, i) => {
+            out.push(b);
+            if (mine.length && i + 1 >= lead && (i + 1 - lead) % step === 0) out.push(mine.shift());
+        });
+        return out.concat(mine);
+    }
+
+    // Pulled down at the top: everything again, past the caches, with the page left in place
+    // until the new one is whole.
+    property bool _refreshAsked: false
+    readonly property bool homeRefreshing: _refreshAsked && (onlineLoadInFlight || homeStale)
+    function refreshHome(): void {
+        if (onlineLoadInFlight || homeRefreshing || !MusicSources.online) return;
+        homeRetry.tries = 0;
+        const shown = homeData?.sections?.length > 0;
+        reload(homeFilter, true, shown);
+        if (!shown) return;
+        homeStale = true;
+        _refreshAsked = true;
+    }
 
     readonly property alias backend: backend
     MusicBackend {
@@ -548,7 +607,11 @@ Singleton {
             // Offline: nothing arrived, so what is known stays.
             if (MusicSources.online && (got > 0 || !tasteData.ready)) {
                 if (homeStale) _nextTaste = out;
-                else tasteData = out;
+                else {
+                    tasteData = out;
+                    // The first run has no saved songs: the shelves come from these.
+                    if (!familiar.dealt && homeData && !homeFilter) familiar.deal(homeData);
+                }
             }
             tastePending = false;
             _settleHome();
@@ -786,7 +849,7 @@ Singleton {
             if (count === 4 && !homeFilter && moods.length) out.push({ kind: "moods" });
         }
         if (count > 0 && count < 4 && !homeFilter && moods.length) out.push({ kind: "moods" });
-        return out;
+        return count > 0 ? withFamiliar(out, 1, 1) : out;
     }
 
     // Início B: the same sections, mapped to the expressive blocks (§9.2). Nothing is dropped.
@@ -828,6 +891,9 @@ Singleton {
         mine.forEach(x => { used.add(x.i); out.push({ kind: kindOf(x.s) === "episodes" ? "episodes" : "shelf", section: x.s }); });
         if (hasTaste && taste.albums.length >= 2)
             out.push({ kind: "shelf", section: { title: Translation.tr("Albums in your library"), items: taste.albums, kind: "albums" } });
+        // What they know well goes in right after "Listen again".
+        const lead = out.filter(b => ["hero", "again"].includes(b.kind)).length;
+        const known = sections.length ? withFamiliar(out, Math.max(1, lead), 1) : out;
         // Discover: everything else, after a caption.
         const albumIdx = sections.map((s, i) => i).filter(i => !used.has(i) && kindOf(sections[i]) === "albums");
         const releases = albumIdx.length ? take((s, i) => i === albumIdx[albumIdx.length - 1]) : null;
@@ -837,7 +903,7 @@ Singleton {
         const discover = [];
         if (!hasTaste) {
             const hero = take(s => kindOf(s) === "playlists") || take(s => ["albums", "mixed"].includes(kindOf(s)));
-            if (hero) out.unshift({ kind: "heroFeed", section: hero });
+            if (hero) known.unshift({ kind: "heroFeed", section: hero });
         }
         if (releases || moods.length || caps.recap) discover.push({ kind: "row2", section: releases });
         if (releases && releases.items.length > 1 || chart) discover.push({ kind: "row5", section: releases, chart: chart });
@@ -845,8 +911,8 @@ Singleton {
             if (!used.has(i)) discover.push({ kind: kindOf(s) === "episodes" ? "episodes" : "shelf", section: s });
         });
         if (episodes) discover.push({ kind: "episodes", section: episodes });
-        if (discover.length && out.length) out.push({ kind: "divider" });
-        return out.concat(discover);
+        if (discover.length && known.length) known.push({ kind: "divider" });
+        return known.concat(discover);
     }
 
 
@@ -854,7 +920,7 @@ Singleton {
     function playContainer(item, sourceName): void {
         if (!item) return;
         if (item.videoId) {
-            MusicPlayer.playCollection([item], 0, sourceName || "");
+            MusicPlayer.playRadio(item, sourceName);
             return;
         }
         if (!MusicSources.online) {
@@ -961,12 +1027,17 @@ Singleton {
         return item.artistsText || (item.artists || []).map(a => typeof a === "string" ? a : a?.name || "").join(", ") || item.album || "";
     }
 
-    function activate(item, list, index, title): void {
+    // A song starts its own radio; `inOrder` is for lists that are meant to be heard as they are
+    // (charts, library), and songs of your files always play with their list.
+    function activate(item, list, index, title, inOrder): void {
         if (!item) return;
         if (item.type === "episode" && item.videoId && !list) {
             MusicNav.go("episode", { id: item.videoId, title: item.title });
         } else if (item.videoId) {
-            MusicPlayer.playCollection(list || [item], list ? index : 0, title);
+            if (inOrder || item.type === "episode" || MusicSources.sourceKindOf(item.videoId) !== "online")
+                MusicPlayer.playCollection(list || [item], list ? index : 0, title);
+            else
+                MusicPlayer.playRadio(item, title);
         } else if (item.type === "artist") {
             MusicNav.openArtist(item.title, item.browseId);
         } else if (item.type === "album") {
@@ -1157,9 +1228,13 @@ Singleton {
     function reload(filterId = "", fresh = false, quiet = false): void {
         if (!MusicSources.online) return;
         const current = ++revision;
+        // Opening shows the last home at once, so the one asked for can always be a new one.
+        const opening = !filterId && !homeData;
         homeFilter = filterId;
         homeFeed.reset();
         homeFeed.fresh = fresh;
+        _refreshAsked = false;
+        if (fresh) familiar.reshuffle();
         homeRetry.stop();
         if (!quiet) {
             homeRetry.tries = 0;
@@ -1201,6 +1276,7 @@ Singleton {
                     return;
                 }
                 if (!filterId) loadPlaylists(fresh);
+                if (!filterId && response.ok) familiar.collect(fresh);
                 if (!response.ok) {
                     _homeFailed(response.error, filterId);
                     return;
@@ -1214,8 +1290,8 @@ Singleton {
                 }
                 homeDataFilter = filterId;
                 homeStatus = _homeStatusOf(response.data);
-                _setHome(response.data);
-            }, fresh);
+                _setHome(response.data, true);
+            }, fresh || opening);
         });
     }
 

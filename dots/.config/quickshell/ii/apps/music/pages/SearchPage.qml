@@ -75,11 +75,12 @@ MusicPage {
         id: grid
         width: root.width
     }
-    model: (MusicSources.online && !query.ok) ? [] : root.all ? root.groups : root.rows ? root.results : grid.rows(root.results)
+    listRows: (MusicSources.online && !query.ok) ? [] : root.all ? root.groups : root.rows ? root.results : grid.rows(root.results)
+    rowsKey: root.filter + "|" + root.term
     spacing: root.rows || root.all ? MusicStyle.listRowGap : 0
     delegate: Loader {
         id: cell
-        required property var modelData
+        readonly property var modelData: root.rowData[index] ?? ({})
         required property int index
         width: root.width
         sourceComponent: modelData?.kind === "head" ? headRow : root.rows || modelData?.kind === "track" ? trackRow : cardRow
@@ -107,7 +108,7 @@ MusicPage {
             id: trackRow
             MusicTrackRow {
                 id: found
-                readonly property var entry: root.all ? cell.modelData : null
+                readonly property var entry: cell.modelData?.kind === "track" ? cell.modelData : null
                 readonly property var list: entry ? entry.list : root.results
                 item: entry ? entry.item : cell.modelData
                 itemIndex: entry ? entry.index : cell.index
@@ -127,8 +128,8 @@ MusicPage {
         Component {
             id: cardRow
             MusicCardRow {
-                items: cell.modelData.items
-                offset: cell.modelData.offset
+                items: cell.modelData.items ?? []
+                offset: cell.modelData.offset ?? 0
                 list: cell.modelData.list || root.results
                 cardWidth: grid.cellWidth
             }

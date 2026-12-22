@@ -105,16 +105,16 @@ GridLayout {
                                 Layout.preferredHeight: width
                                 size: width
                                 radius: MusicStyle.cardCoverRadius
-                                shape: MusicStyle.dockReleaseShapes[rel.index % MusicStyle.dockReleaseShapes.length]
+                                readonly property bool lit: rel.hovered || rel.visualFocus
+                                readonly property string restShape: MusicStyle.dockReleaseShapes[rel.index % MusicStyle.dockReleaseShapes.length]
+                                shape: lit && restShape.length > 0 ? (restShape === "Circle" ? "Cookie9Sided" : "Sunny") : restShape
+                                hoverShape: MusicStyle.hoverShape("album")
+                                lifted: lit
                                 url: rel.modelData?.thumbnail || ""
                                 scale: rel.down ? 0.97 : (rel.hovered || rel.visualFocus ? 1.03 : 1)
                                 Behavior on scale {
                                     enabled: MusicStyle.animate
-                                    NumberAnimation {
-                                        duration: MusicStyle.motionFast.duration
-                                        easing.type: MusicStyle.motionFast.type
-                                        easing.bezierCurve: MusicStyle.motionFast.bezierCurve
-                                    }
+                                    MusicSpring { epsilon: 0.0005 }
                                 }
                                 MusicFocusRing {
                                     active: rel.visualFocus
@@ -266,11 +266,7 @@ GridLayout {
                             scale: rank.down ? 0.96 : (rank.hovered || rank.visualFocus ? 1.04 : 1)
                             Behavior on scale {
                                 enabled: MusicStyle.animate
-                                NumberAnimation {
-                                    duration: MusicStyle.motionFast.duration
-                                    easing.type: MusicStyle.motionFast.type
-                                    easing.bezierCurve: MusicStyle.motionFast.bezierCurve
-                                }
+                                MusicSpring { epsilon: 0.0005 }
                             }
                         }
                         ColumnLayout {

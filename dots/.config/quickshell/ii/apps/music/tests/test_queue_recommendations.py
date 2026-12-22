@@ -31,6 +31,7 @@ EXPECTED_PASS_MARKERS = [
     "PASS stale_callback_ignored",
     "PASS consecutive_exhaustion_refetch",
     "PASS duplicate_only_no_loop",
+    "PASS song_starts_its_radio",
 ]
 
 ERROR_NEEDLES = (

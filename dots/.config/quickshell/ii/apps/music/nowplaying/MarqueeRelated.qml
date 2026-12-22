@@ -63,7 +63,7 @@ Item {
             if (!once("s:" + it.videoId)) continue;
             const by = MusicNav.artistsOf(it);
             songs.push({ kind: "song", title: it.title, sub: Translation.tr("Song") + (by.length ? " · " + by.map(a => a.name).join(", ") : ""),
-                cover: cover, item: it, run: () => MusicPlayer.playCollection(root.songItems, root.songItems.findIndex(i => i.videoId === it.videoId), Translation.tr("Related")) });
+                cover: cover, item: it, run: () => MusicPlayer.playRadio(it, Translation.tr("Related")) });
             const lead = by[0];
             if (lead?.id && !playing.includes(lead.name) && once("a:" + lead.name))
                 artists.push({ kind: "artist", title: lead.name, sub: Translation.tr("Artist"), cover: cover, run: () => MusicNav.openArtist(lead.name, lead.id) });
@@ -143,7 +143,7 @@ Item {
         spacing: root.gap
         model: root.rows
         boundsBehavior: MusicStyle.scrollBounce ? Flickable.DragOverBounds : Flickable.StopAtBounds
-        ScrollBar.vertical: ScrollBar {}
+        ScrollBar.vertical: MusicScrollBar {}
         TouchpadScrollHandler {
             flickable: list
             forceEnabled: true

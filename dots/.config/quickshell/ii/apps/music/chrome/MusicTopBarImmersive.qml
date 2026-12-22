@@ -9,7 +9,7 @@ import qs.music
 
 // Top header for Home C · Immersive (Início C — mídia):
 // Left: Cookie9Sided logo + title/subtitle (or Collapse button when Now Playing is open).
-// Center: floating 60 px pill nav bar (Home · Explore · Library · Liked · History),
+// Center: floating 60 px pill nav bar (Home · Explore · Library · Liked),
 // smoothly swapping to an inline search pill when Search / Ctrl+F is activated.
 // Right: Search, Source, Account (or Preferences when guest), and Close circular buttons.
 Item {
@@ -33,14 +33,12 @@ Item {
         { id: "home", label: Translation.tr("Home"), symbol: "home" },
         { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },
         { id: "library", label: Translation.tr("Library"), symbol: "library_music" },
-        { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" },
-        { id: "history", label: Translation.tr("History"), symbol: "history" }
+        { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" }
     ] : [
         { id: "home", label: Translation.tr("Home"), symbol: "home" },
         { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },
         { id: "library", label: Translation.tr("Library"), symbol: "library_music" },
-        { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" },
-        { id: "history", label: Translation.tr("History"), symbol: "history" }
+        { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" }
     ]
 
     function focusSearch(): void {

@@ -84,7 +84,7 @@ Item {
                     isExplicitUnavailable ? "block" : "cloud_off", "info", "", null);
                 return;
             }
-            MusicPlayer.playCollection([row.item], 0, "");
+            MusicPlayer.playRadio(row.item, "");
             return;
         }
         field.text = row.text;

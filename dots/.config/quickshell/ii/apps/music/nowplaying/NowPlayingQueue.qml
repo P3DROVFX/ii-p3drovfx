@@ -454,7 +454,7 @@ Item {
             boundsBehavior: MusicStyle.scrollBounce ? Flickable.DragOverBounds : Flickable.StopAtBounds
             model: MusicPlayer.queue
             reuseItems: true
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: MusicScrollBar {}
             TouchpadScrollHandler {
                 id: scrollHandler
                 flickable: list

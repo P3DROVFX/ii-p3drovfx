@@ -52,20 +52,18 @@ ClippingRectangle {
         anchors.margins: 24
         spacing: 28
 
-        // Left cover (312x312, r28 -> r36 on hover)
+        // Left cover (312x312, r28 -> the shape of its kind on hover)
         MusicCover {
             Layout.alignment: Qt.AlignVCenter
             size: root.narrow ? 180 : MusicStyle.immersiveReleaseCover
-            radius: relCoverHover.hovered ? 36 : 28
+            radius: 28
+            hoverShape: MusicStyle.hoverShape(root.item?.type || "album")
+            lifted: relCoverHover.hovered
             url: root.coverUrl
             scale: relCoverHover.hovered ? 1.03 : 1.0
-            Behavior on radius {
-                enabled: MusicStyle.animate
-                NumberAnimation { duration: MusicStyle.motionFast.duration; easing.type: MusicStyle.motionFast.type; easing.bezierCurve: MusicStyle.motionFast.bezierCurve }
-            }
             Behavior on scale {
                 enabled: MusicStyle.animate
-                NumberAnimation { duration: MusicStyle.motion.duration; easing.type: MusicStyle.motion.type; easing.bezierCurve: MusicStyle.motion.bezierCurve }
+                MusicSpring { epsilon: 0.0005 }
             }
             HoverHandler { id: relCoverHover; cursorShape: Qt.PointingHandCursor }
             TapHandler {

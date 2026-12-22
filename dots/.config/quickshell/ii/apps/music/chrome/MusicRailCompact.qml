@@ -15,8 +15,7 @@ Rectangle {
             { id: "home", label: Translation.tr("Home"), symbol: "home" },
             { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },
             { id: "library", label: Translation.tr("Library"), symbol: "library_music" },
-            { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" },
-            { id: "history", label: Translation.tr("History"), symbol: "history" }
+            { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" }
         ]
         : [
             { id: "home", label: Translation.tr("Home"), symbol: "home" },

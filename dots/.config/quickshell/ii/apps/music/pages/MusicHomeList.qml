@@ -37,9 +37,9 @@ ListView {
     onBlocksChanged: syncSlots()
 
     clip: true
-    boundsBehavior: MusicStyle.scrollBounce ? Flickable.DragOverBounds : Flickable.StopAtBounds
+    boundsBehavior: Flickable.DragOverBounds   // pulling at the top refreshes
     cacheBuffer: height / 2
-    ScrollBar.vertical: ScrollBar {
+    ScrollBar.vertical: MusicScrollBar {
         topPadding: root.topInset
         bottomPadding: root.bottomInset
     }
@@ -48,6 +48,50 @@ ListView {
         flickable: root
         forceEnabled: true
         bounce: MusicStyle.scrollBounce
+    }
+
+    // ── Pull to refresh: drag the page down at the top and let go ────────────
+    readonly property bool canPull: ready && !MusicStore.homeRefreshing && !MusicStore.onlineLoadInFlight
+    readonly property real pull: canPull && dragging ? Math.min(1, Math.max(0, -verticalOvershoot) / MusicStyle.pullDistance) : 0
+    property bool armed: false
+    onPullChanged: if (dragging) armed = pull >= 1
+    onDraggingChanged: {
+        if (dragging) return;
+        const go = armed;
+        armed = false;
+        if (go) MusicStore.refreshHome();
+    }
+    MaterialLoadingIndicator {
+        parent: root.overlay
+        z: 6
+        readonly property bool working: MusicStore.homeRefreshing
+        readonly property real reveal: working ? 1 : root.pull
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: root.topInset + MusicStyle.gap - (1 - reveal) * (height + MusicStyle.gap)
+        opacity: Math.min(1, reveal * 2)
+        visible: opacity > 0
+        loading: working
+        pullProgress: root.pull / 2
+        implicitSize: MusicStyle.pullIndicator
+        color: root.armed || working ? MusicStyle.colPrimary : MusicStyle.colFloatingPrimaryContainer
+        shapeColor: root.armed || working ? MusicStyle.colOnPrimary : MusicStyle.colOnPrimaryContainer
+        Behavior on color {
+            enabled: MusicStyle.animate
+            ColorAnimation { duration: MusicStyle.motionFast.duration }
+        }
+        // While held it follows the hand; only the way back is animated.
+        Behavior on y {
+            enabled: MusicStyle.animate && !root.dragging
+            NumberAnimation {
+                duration: MusicStyle.motion.duration
+                easing.type: MusicStyle.motion.type
+                easing.bezierCurve: MusicStyle.motion.bezierCurve
+            }
+        }
+        Behavior on opacity {
+            enabled: MusicStyle.animate && !root.dragging
+            NumberAnimation { duration: MusicStyle.motionFast.duration }
+        }
     }
 
     // ── Endless loading ──────────────────────────────────────────────────────

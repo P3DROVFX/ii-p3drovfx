@@ -262,17 +262,6 @@ MusicPage {
                     foreground: MusicStyle.colOnPrimaryContainer
                     onClicked: MusicNav.go("liked")
                 }
-                MusicShortcutCard {
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    title: Translation.tr("History")
-                    subtitle: MusicSources.local ? Translation.tr("From this computer") : Translation.tr("From the server")
-                    symbol: "history"
-                    shape: "Cookie9Sided"
-                    fill: MusicStyle.colTertiaryContainer
-                    foreground: MusicStyle.colOnTertiaryContainer
-                    onClicked: MusicNav.go("history")
-                }
             }
             MusicButton {
                 kind: "filled"

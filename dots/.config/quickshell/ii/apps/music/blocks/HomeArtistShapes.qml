@@ -50,7 +50,7 @@ Column {
                     scale: artist.down ? 0.96 : 1
                     Behavior on scale {
                         enabled: MusicStyle.animate
-                        NumberAnimation { duration: MusicStyle.motionFast.duration }
+                        MusicSpring { epsilon: 0.0005 }
                     }
                 }
                 MusicText {

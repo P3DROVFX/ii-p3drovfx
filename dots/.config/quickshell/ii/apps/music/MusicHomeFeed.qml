@@ -5,8 +5,9 @@ import qs.music
 
 // The endless half of the home, shared by the three layouts. Pages show their own opening
 // blocks (the first service sections) and then `blocks`, which grows as the user scrolls.
-// Each step asks the backend for one source: the rest of the service's home, songs related
-// to what the user plays, their artists, local charts, genres. When the user's own seeds run
+// Shelves of what the user already knows (MusicFamiliar) come at every other step and need no
+// request, so the page grows at once. The other steps ask the backend for one source: the rest of
+// the service's home, their moods, songs related to what they play, their artists, charts, genres. When the user's own seeds run
 // out, songs and artists found along the way become the next seeds.
 //
 // Block kinds: because { seed, reason, section } · artist { artist, albums, tracks } ·
@@ -28,7 +29,8 @@ QtObject {
     // Never bound: steps mutate them freely.
     property var _state: null
 
-    readonly property var pattern: ["home", "song", "chart", "artist", "genre", "home", "song", "chartArtists", "artist", "genre"]
+    readonly property var pattern: ["yours", "home", "yours", "song", "mood", "yours", "artist", "chart",
+        "yours", "genre", "yours", "home", "song", "yours", "mood", "chartArtists", "yours", "artist", "genre"]
 
     function reset(): void {
         revision++;
@@ -72,9 +74,12 @@ QtObject {
         const s = {
             turn: 0, cursor: String(store.homeData?.feedCursor || ""), homeStarted: false, homeDone: false,
             seen: new Set(), titles: new Set(), songs: [], artists: [], usedSongs: new Set(), usedArtists: new Set(),
-            seedArtists: new Set(), genres: null, charts: null, chartArtists: null, filtered: !!store.homeFilter
+            seedArtists: new Set(), genres: null, moods: null, charts: null, chartArtists: null, filtered: !!store.homeFilter
         };
         _state = s;
+        store.familiar.begin();
+        if (!s.filtered)
+            for (const section of store.familiar.opening) for (const item of section.items) s.seen.add(idOf(item));
         for (const section of (store.homeData?.sections || [])) {
             s.titles.add(store.normalizeSectionTitle(section.title));
             for (const item of (section.items || [])) s.seen.add(idOf(item));
@@ -140,6 +145,8 @@ QtObject {
                 : kind === "song" ? _songStep()
                 : kind === "artist" ? _artistStep()
                 : kind === "genre" ? _genreStep()
+                : kind === "yours" ? _yoursStep()
+                : kind === "mood" ? _moodStep()
                 : _chartStep(kind);
             if (step) return step;
         }
@@ -154,7 +161,7 @@ QtObject {
             loading = false;
             return;
         }
-        store.backend.call(fresh ? Object.assign({}, step.params, { refresh: true }) : step.params, result => {
+        const done = result => {
             if (rev !== revision) return;
             const broken = !result.ok && !["cursor_expired", "notFound"].includes(result.error);
             errors = broken ? errors + 1 : 0;
@@ -177,7 +184,45 @@ QtObject {
                 return;
             }
             Qt.callLater(() => root._run(rev, goal, misses));
-        });
+        };
+        if (!step.params) return done({ ok: true });
+        store.backend.call(fresh ? Object.assign({}, step.params, { refresh: true }) : step.params, done);
+    }
+
+    // No request: the songs are already here.
+    function _yoursStep(): var {
+        const s = _state;
+        const section = store.signedIn ? store.familiar.next(s.seen) : null;
+        if (!section) return null;
+        for (const item of section.items) s.seen.add(idOf(item));
+        return { undo: () => {}, build: () => [{ kind: "shelf", section: section }] };
+    }
+
+    // The user's own mix for a mood: the songs of the service's home under that filter, the ones
+    // they know first.
+    function _moodStep(): var {
+        const s = _state;
+        if (!store.signedIn) return null;
+        if (!s.moods) {
+            const all = store.moods.filter(m => m.symbol !== "podcasts");
+            const at = all.length ? Math.floor(Date.now() / 86400000) % all.length : 0;
+            s.moods = all.slice(at).concat(all.slice(0, at));
+        }
+        const mood = s.moods.shift();
+        if (!mood) return null;
+        return {
+            params: { op: "home", filter: mood.id, whole: true, scope: "mood" },
+            undo: () => s.moods.unshift(mood),
+            build: data => {
+                const songs = (data?.sections || []).reduce((list, x) => list.concat(x.items || []), [])
+                    .filter(i => i.type === "song" && i.videoId);
+                const known = songs.filter(i => store.familiar.knows(i));
+                const items = _fresh(known.concat(songs.filter(i => !known.includes(i))), MusicStyle.feedItems, MusicStyle.feedMinItems);
+                if (!items.length) return [];
+                return [{ kind: "shelf", section: { title: Translation.tr("%1 for you").arg(mood.label),
+                    subtitle: Translation.tr("Picked from what you listen to"), items: items, yours: true } }];
+            }
+        };
     }
 
     function _homeStep(): var {
@@ -199,7 +244,7 @@ QtObject {
                 s.homeDone = !s.cursor;
                 return (data?.sections || []).map(section => {
                     const title = store.normalizeSectionTitle(section.title);
-                    if (s.titles.has(title)) return null;
+                    if (s.titles.has(title) || (!s.filtered && store.familiar.takeForgotten(section))) return null;
                     const items = _fresh(section.items, MusicStyle.feedItems, MusicStyle.feedMinItems);
                     if (!items.length) return null;
                     s.titles.add(title);

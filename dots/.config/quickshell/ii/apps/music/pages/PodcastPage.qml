@@ -15,9 +15,9 @@ MusicPage {
         params: root.args.id ? { op: "podcast", browseId: root.args.id } : null
         extract: d => d?.episodes || []
     }
-    model: query.ok ? root.episodes : []
+    listRows: query.ok ? root.episodes : []
     delegate: MusicEpisodeRow {
-        required property var modelData
+        readonly property var modelData: root.rowData[index] ?? ({})
         required property int index
         width: root.width
         item: Object.assign({ podcast: root.show.title || root.args.title || "" }, modelData)

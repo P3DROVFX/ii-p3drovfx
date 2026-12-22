@@ -36,14 +36,12 @@ Rectangle {
             url: root.item?.thumbnail || ""
             shape: root.coverShape
             radius: root.item?.type === "artist" ? MusicStyle.pill(root.cover) : MusicStyle.cardCoverRadius
+            hoverShape: MusicStyle.hoverShape(root.item?.type || "")
+            lifted: root.hasEntityNav && (titleBtn.hovered || titleBtn.visualFocus)
             scale: root.hasEntityNav && (titleBtn.hovered || titleBtn.visualFocus) ? (titleBtn.down ? 0.985 : 1.02) : 1
             Behavior on scale {
                 enabled: MusicStyle.animate
-                NumberAnimation {
-                    duration: MusicStyle.motionFast.duration
-                    easing.type: MusicStyle.motionFast.type
-                    easing.bezierCurve: MusicStyle.motionFast.bezierCurve
-                }
+                MusicSpring { epsilon: 0.0005 }
             }
         }
         ColumnLayout {

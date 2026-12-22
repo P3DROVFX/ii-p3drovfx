@@ -32,10 +32,12 @@ Column {
     MusicSectionHead {
         width: parent.width
         title: root.section.title || ""
-        subtitle: root.subtitle
+        subtitle: root.subtitle || root.section.subtitle || ""
         avatar: root.avatar
         titleSize: root.display ? MusicStyle.spotlightTitleSize : MusicStyle.textSectionSize
         titleAxes: root.display ? MusicStyle.axesDisplay : null
+        HomePlayAll { section: root.section }
+        HomeSeeAll { section: root.section }
         MusicButton {
             visible: root.moreLabel.length > 0
             kind: "text"

@@ -1185,34 +1185,63 @@ Singleton {
         });
     }
 
-    // Explicit radio fill when autoplay is active and requested for an online seed.
-    function fillUpNext(seedId: string): void {
-        if (!root.autoplay || !root.autoplayAvailable) return;
-        if (MusicSources.sourceKindOf(seedId) !== "online") return;
+    // A song picked on its own (home, search, related): it plays at once and its own radio
+    // becomes the queue, instead of the other songs of the card it was in.
+    function playRadio(item, sourceName): void {
+        const seedId = String(item?.videoId || "");
+        if (!seedId) return;
+        const kind = MusicSources.sourceKindOf(seedId);
+        if (item.type === "episode" || kind === "local") {
+            root.playCollection([item], 0, sourceName || "");
+            return;
+        }
+        root.playCollection([item], 0, Translation.tr("Radio of %1").arg(item.title || ""));
+        if (root.current?.videoId !== seedId) return;
         const serial = root.queueSerial;
-        MusicStore.backend.call({ op: "radio", videoId: seedId, limit: MusicStyle.radioLimit }, res => {
-            if (serial !== root.queueSerial || !root.autoplay || !root.autoplayAvailable) return;
-            if (!res || !res.ok || queueModel.count !== 1 || root.current?.videoId !== seedId) return;
-            const source = root.current.source;
-            let added = 0;
-            for (const t of res.data || []) {
-                if (queueModel.count >= root.maxQueueSize) break;
-                if (!t?.videoId || t.videoId === seedId) continue;
-                const norm = normalizeTrack(t, source, "", "");
-                if (!norm) continue;
-                queueModel.append(norm);
-                root.markRecommendation(norm.uid);
-                added++;
-                const vid = t.videoId;
-                root.enqueueBackendOp(done => {
-                    MusicStore.backend.queueInsert(vid, false, insRes => {
-                        if (done) done();
-                        if (serial !== root.queueSerial) return;
-                        if (!insRes || !insRes.ok) root.reconcileQueue(serial, "");
-                    });
+        const fill = res => {
+            if (serial !== root.queueSerial || !res?.ok) return;
+            const raw = Array.isArray(res.data) ? res.data : res.data?.tracks || [];
+            root.appendRadio(kind === "online" ? raw
+                : raw.map(t => MusicSources.trackById(String(t?.videoId || "")) || MusicSources.normalizeTrack(t, kind) || t));
+        };
+        if (kind === "online")
+            MusicStore.backend.call({ op: "related", queue: !MusicStore.sessionPrivate, videoId: seedId, limit: MusicStyle.radioLimit }, fill);
+        else
+            MusicSources.request({ op: "sourceRelated", videoId: seedId, instantMix: true }, fill);
+    }
+
+    function appendRadio(items): void {
+        const serial = root.queueSerial;
+        const known = root.queuedVideoIds();
+        const source = root.current?.source || "";
+        const order = root.shuffled ? root.originalQueueOrder.slice() : null;
+        const ids = [];
+        for (const t of items) {
+            if (queueModel.count >= root.maxQueueSize) break;
+            const vid = String(t?.videoId || "");
+            if (!vid || known[vid] || !MusicSources.isTrackPlayable(t)) continue;
+            const norm = root.normalizeTrack(t, source, "", "");
+            if (!norm?.videoId) continue;
+            known[vid] = true;
+            queueModel.append(norm);
+            if (order) order.push(norm.uid);
+            ids.push(norm.videoId);
+        }
+        if (!ids.length) return;
+        if (order) root.originalQueueOrder = order;
+        root.syncQueueTotal();
+        root.bumpQueueVersion();
+        root.enqueueBackendOp(done => {
+            let left = ids.length;
+            let failed = false;
+            for (const vid of ids) {
+                MusicStore.backend.queueInsert(vid, false, res => {
+                    if (!res?.ok) failed = true;
+                    if (--left > 0) return;
+                    if (done) done();
+                    if (failed && serial === root.queueSerial) root.reconcileQueue(serial, "");
                 });
             }
-            if (added > 0) root.bumpQueueVersion();
         });
     }
 

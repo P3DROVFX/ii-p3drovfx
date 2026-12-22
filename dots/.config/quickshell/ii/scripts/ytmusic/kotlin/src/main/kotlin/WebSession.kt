@@ -68,6 +68,7 @@ internal val libraryIds = mapOf(
     "songs" to "FEmusic_liked_videos", "liked" to "VLLM",
     "playlists" to "FEmusic_liked_playlists", "albums" to "FEmusic_liked_albums",
     "artists" to "FEmusic_library_corpus_artists",
-    "trackArtists" to "FEmusic_library_corpus_track_artists", "history" to "FEmusic_history"
+    "trackArtists" to "FEmusic_library_corpus_track_artists", "history" to "FEmusic_history",
+    "listenAgain" to "FEmusic_listen_again"
 )
 

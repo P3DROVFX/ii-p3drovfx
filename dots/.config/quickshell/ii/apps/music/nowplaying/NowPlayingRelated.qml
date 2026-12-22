@@ -65,7 +65,7 @@ ListView {
     spacing: MusicStyle.listRowGap
     boundsBehavior: MusicStyle.scrollBounce ? Flickable.DragOverBounds : Flickable.StopAtBounds
     reuseItems: true
-    ScrollBar.vertical: ScrollBar {}
+    ScrollBar.vertical: MusicScrollBar {}
     TouchpadScrollHandler {
         id: scrollHandler
         flickable: root
@@ -91,7 +91,7 @@ ListView {
         itemIndex: index
         count: root.currentItems.length
         showLike: false
-        onActivated: MusicPlayer.playCollection(root.currentItems, index, Translation.tr("Related"))
+        onActivated: MusicPlayer.playRadio(item, Translation.tr("Related"))
     }
     header: Item {
         width: root.width

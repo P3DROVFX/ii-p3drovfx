@@ -42,9 +42,9 @@ MusicPage {
     function playContinuation() {
         return MusicSources.online && !root.arranged ? { query: query, filter: t => MusicStore.likeState(t) !== "no" } : null;
     }
-    model: (!MusicSources.online || query.ok) ? root.tracks : []
+    listRows: (!MusicSources.online || query.ok) ? root.tracks : []
     delegate: MusicTrackRow {
-        required property var modelData
+        readonly property var modelData: root.rowData[index] ?? ({})
         required property int index
         width: root.width
         item: modelData

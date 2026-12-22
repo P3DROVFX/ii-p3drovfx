@@ -49,7 +49,7 @@ MusicPage {
         trend: modelData.trend === "neutral" ? "same" : modelData.trend || ""
         showAlbum: true
         current: !!modelData.videoId && modelData.videoId === MusicPlayer.current?.videoId
-        onActivated: MusicStore.activate(modelData, root.songs, index, Translation.tr("Charts"))
+        onActivated: MusicStore.activate(modelData, root.songs, index, Translation.tr("Charts"), true)
     }
 
     header: Column {

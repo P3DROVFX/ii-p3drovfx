@@ -108,6 +108,8 @@ MusicHomeList {
             MusicSectionHead {
                 width: parent.width
                 title: tiles.block?.section?.title || ""
+                subtitle: tiles.block?.section?.subtitle || ""
+                HomePlayAll { section: tiles.block?.section ?? null }
                 MusicButton {
                     visible: tiles.items.length > tiles.columns * MusicStyle.tileRows
                     kind: "text"

@@ -12,6 +12,7 @@ singleton MusicIntegrations 1.0 MusicIntegrations.qml
 singleton MusicSources 1.0 MusicSources.qml
 singleton MusicCatalogIndex 1.0 MusicCatalogIndex.qml
 MusicBackend 1.0 MusicBackend.qml
+MusicFamiliar 1.0 MusicFamiliar.qml
 MusicText 1.0 controls/MusicText.qml
 MusicArtistLinks 1.0 controls/MusicArtistLinks.qml
 MusicLinkUnderline 1.0 controls/MusicLinkUnderline.qml
@@ -33,6 +34,9 @@ MusicDashedButton 1.0 controls/MusicDashedButton.qml
 MusicChip 1.0 controls/MusicChip.qml
 MusicChipRow 1.0 controls/MusicChipRow.qml
 MusicSegmented 1.0 controls/MusicSegmented.qml
+MusicReveal 1.0 controls/MusicReveal.qml
+MusicSpring 1.0 controls/MusicSpring.qml
+MusicScrollBar 1.0 controls/MusicScrollBar.qml
 MusicField 1.0 controls/MusicField.qml
 MusicKeycap 1.0 controls/MusicKeycap.qml
 MusicBadge 1.0 controls/MusicBadge.qml
@@ -101,6 +105,7 @@ MusicEpisodeGrid 1.0 blocks/MusicEpisodeGrid.qml
 MusicQueryState 1.0 states/MusicQueryState.qml
 ChartsPage 1.0 pages/ChartsPage.qml
 NewReleasesPage 1.0 pages/NewReleasesPage.qml
+ListenAgainPage 1.0 pages/ListenAgainPage.qml
 MusicRankRow 1.0 lists/MusicRankRow.qml
 MusicFeatureCard 1.0 blocks/MusicFeatureCard.qml
 MoodsPage 1.0 pages/MoodsPage.qml
@@ -188,6 +193,8 @@ MusicHomeList 1.0 pages/MusicHomeList.qml
 HomeCoverCard 1.0 blocks/HomeCoverCard.qml
 HomeStrip 1.0 blocks/HomeStrip.qml
 HomeHead 1.0 blocks/HomeHead.qml
+HomePlayAll 1.0 blocks/HomePlayAll.qml
+HomeSeeAll 1.0 blocks/HomeSeeAll.qml
 HomeCarousel 1.0 blocks/HomeCarousel.qml
 HomeBento 1.0 blocks/HomeBento.qml
 HomeWideShelf 1.0 blocks/HomeWideShelf.qml

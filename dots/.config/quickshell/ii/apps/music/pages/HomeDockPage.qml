@@ -416,6 +416,7 @@ MusicHomeList {
         id: againBlock
         MusicDockHistory {
             property var block
+            section: block?.section ?? null
             title: block?.section?.title || ""
             subtitle: Translation.tr("From your recent history")
             items: block?.section?.items || []
@@ -439,9 +440,9 @@ MusicHomeList {
             listSubtitle: Translation.tr("Each song starts a radio")
             tracks: items.slice(1, 1 + MusicStyle.dockQuickRows)
             onFeatureActivated: MusicStore.activate(items[0] || null, items, 0, block?.section?.title || "")
-            onFeaturePlayed: MusicPlayer.playCollection(items, 0, block.section.title)
+            onFeaturePlayed: MusicPlayer.playRadio(items[0], block.section.title)
             onPlayAllActivated: MusicPlayer.playCollection(items, 0, block.section.title)
-            onTrackActivated: (item, index) => MusicPlayer.playCollection(items, index + 1, block.section.title)
+            onTrackActivated: (item, index) => MusicPlayer.playRadio(item, block.section.title)
         }
     }
 

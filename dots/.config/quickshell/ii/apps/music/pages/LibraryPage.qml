@@ -68,11 +68,12 @@ Item {
                 const rest = grid.rows(onlinePage.items.slice(grid.columns - 1)).map(r => ({ offset: r.offset + first.length, items: r.items }));
                 return [{ offset: 0, items: first, leadingNew: true }].concat(rest);
             }
-            model: !MusicStore.signedIn || !query.ok ? [] : onlinePage.listTab ? onlinePage.items : onlinePage.gridRows
+            listRows: !MusicStore.signedIn || !query.ok ? [] : onlinePage.listTab ? onlinePage.items : onlinePage.gridRows
+            rowsKey: onlinePage.tab
             spacing: onlinePage.listTab ? MusicStyle.listRowGap : 0
             delegate: Loader {
                 id: cell
-                required property var modelData
+                readonly property var modelData: onlinePage.rowData[index] ?? ({})
                 required property int index
                 width: onlinePage.width
                 sourceComponent: onlinePage.listTab ? trackRow : cardRow
@@ -83,14 +84,14 @@ Item {
                         itemIndex: cell.index
                         count: onlinePage.items.length
                         showAlbum: true
-                        onActivated: MusicStore.activate(cell.modelData, onlinePage.items, cell.index, Translation.tr("Library"))
+                        onActivated: MusicStore.activate(cell.modelData, onlinePage.items, cell.index, Translation.tr("Library"), true)
                     }
                 }
                 Component {
                     id: cardRow
                     MusicCardRow {
-                        items: cell.modelData.items
-                        offset: cell.modelData.offset
+                        items: cell.modelData.items ?? []
+                        offset: cell.modelData.offset ?? 0
                         leadingNew: !!cell.modelData.leadingNew
                         list: onlinePage.items
                         cardWidth: grid.cellWidth
@@ -118,17 +119,6 @@ Item {
                             fill: MusicStyle.colPrimaryContainer
                             foreground: MusicStyle.colOnPrimaryContainer
                             onClicked: MusicNav.go("liked")
-                        }
-                        MusicShortcutCard {
-                            Layout.fillWidth: true
-                            Layout.preferredWidth: 1
-                            title: Translation.tr("History")
-                            subtitle: Translation.tr("What played last")
-                            symbol: "history"
-                            shape: "Cookie9Sided"
-                            fill: MusicStyle.colTertiaryContainer
-                            foreground: MusicStyle.colOnTertiaryContainer
-                            onClicked: MusicNav.go("history")
                         }
                     }
                     MusicButton {

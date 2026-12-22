@@ -17,6 +17,36 @@ ListView {
     // Paged query: the next page loads when the end is less than one screen away.
     property MusicQuery pager: null
 
+    // Lists that grow (paged songs, card grids): pages bind `listRows` and read
+    // `rowData[index]` in the delegate. A new array on `model` would rebuild the view and
+    // throw the scroll back to the top; this only adds or removes rows at the end.
+    // Another `rowsKey` (a tab) is another list and starts over.
+    property var listRows: []
+    property string rowsKey: ""
+    property var rowData: []
+    property string _syncedKey: ""
+    function _sameRow(a, b): bool {
+        if (a === b) return true;
+        return !!a?.items && !!b?.items && a.offset === b.offset && a.leadingNew === b.leadingNew
+            && a.items.length === b.items.length && a.items.every((it, i) => it === b.items[i]);
+    }
+    function syncRows(): void {
+        if (rowsKey !== _syncedKey) {
+            _syncedKey = rowsKey;
+            rowModel.clear();
+            rowData = [];
+        }
+        const next = Array.from(listRows || []).map((row, i) => _sameRow(row, rowData[i]) ? rowData[i] : row);
+        if (rowModel.count > next.length) rowModel.remove(next.length, rowModel.count - next.length);
+        rowData = next;
+        if (rowModel.count < next.length)
+            rowModel.append(Array.from({ length: next.length - rowModel.count }, () => ({ row: 0 })));
+    }
+    onListRowsChanged: syncRows()
+    onRowsKeyChanged: syncRows()
+    ListModel { id: rowModel }
+    model: rowModel
+
     function checkMore() {
         if (pager && pager.hasMore && !pager.loadingMore && !pager.moreError && pager.status === "ready"
                 && contentY + height * 2 >= originY + contentHeight)
@@ -31,7 +61,7 @@ ListView {
     spacing: MusicStyle.listRowGap
     bottomMargin: MusicStore.homeStyle === "dock" ? MusicStore.dockReserve
         : MusicPlayer.hasTrack ? MusicStyle.contentBottomRail : MusicStyle.contentBottomNoPlayer
-    ScrollBar.vertical: ScrollBar {}
+    ScrollBar.vertical: MusicScrollBar {}
     TouchpadScrollHandler {
         id: scrollHandler
         flickable: root
@@ -44,6 +74,7 @@ ListView {
     }, root.viewExtras)
     Component.onCompleted: {
         MusicNav.captureViewFn = captureFn;
+        syncRows();
         restoreTimer.start();
     }
     // Destruction can land after the next page registered: only clear our own.

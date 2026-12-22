@@ -64,7 +64,7 @@ ListView {
     spacing: 0
     model: MusicPlayer.queue
     boundsBehavior: MusicStyle.scrollBounce ? Flickable.DragOverBounds : Flickable.StopAtBounds
-    ScrollBar.vertical: ScrollBar {}
+    ScrollBar.vertical: MusicScrollBar {}
     TouchpadScrollHandler {
         id: scrollHandler
         flickable: root

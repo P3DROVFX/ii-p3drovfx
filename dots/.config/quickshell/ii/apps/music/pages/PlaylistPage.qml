@@ -148,9 +148,9 @@ MusicPage {
         MusicPlayer.enqueueMany(root.tracks, false);
     }
 
-    model: query.ok ? root.tracks : []
+    listRows: query.ok ? root.tracks : []
     delegate: MusicTrackRow {
-        required property var modelData
+        readonly property var modelData: root.rowData[index] ?? ({})
         required property int index
         width: root.listWidth
         item: modelData

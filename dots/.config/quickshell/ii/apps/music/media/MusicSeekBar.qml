@@ -11,10 +11,11 @@ Item {
     property real durationMs: 0
     property bool playing: false
     property bool flat: false
-    // Colours and a resting handle for surfaces with their own scheme (cover Now Playing).
+    // Colours for surfaces with their own scheme (cover Now Playing). The wave leaves a gap
+    // where the handle sits, so the handle is always drawn there.
     property color indicatorColor: MusicStyle.colPrimary
     property color trackColor: MusicStyle.colOutline
-    property bool showHandle: false
+    property bool showHandle: true
     property real handleWidth: MusicStyle.playerHandleWidth
     property real handleHeight: MusicStyle.playerHandleHeight
     property real strokeWidth: root.flat ? MusicStyle.playerSeekFlatStroke : MusicStyle.playerSeekStroke

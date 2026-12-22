@@ -11,9 +11,8 @@ ColumnLayout {
     id: root
     property string title: Translation.tr("Your most listened")
     property string subtitle: Translation.tr("Artists by how much you listen")
-    property var artists: [] // [{ title, subtitle, thumbnail, browseId, item }]
+    property var artists: [] // in rank order: [{ title, subtitle, thumbnail, browseId, item }]
     property bool narrow: false
-    property bool ranked: true          // numerals claim an order: only with real counts
     property bool canSeeAll: true
     signal seeAllClicked()
 
@@ -85,7 +84,6 @@ ColumnLayout {
                     anchors.rightMargin: -14
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: -12
-                    visible: root.ranked
                     text: String(slot.index + 1)
                     axes: MusicStyle.axesHero
                     color: slotHover.hovered ? MusicStyle.colPrimary : MusicStyle.colSecondaryContainer
@@ -112,7 +110,7 @@ ColumnLayout {
                     id: posterCol
                     z: 1
                     anchors.right: parent.right
-                    anchors.rightMargin: Math.max(0, (parent.width - width - (root.ranked ? slot.numPx * 0.36 : 0)) / 2)
+                    anchors.rightMargin: Math.max(0, (parent.width - width - slot.numPx * 0.36) / 2)
                     anchors.bottom: parent.bottom
                     width: slot.posterW
                     spacing: MusicStyle.gapSmall
@@ -127,7 +125,7 @@ ColumnLayout {
                     ClippingRectangle {
                         width: parent.width
                         height: slot.posterH
-                        radius: slotHover.hovered ? 34 : 28
+                        radius: 28 + (slotHover.hovered ? MusicStyle.hoverRadiusStep : 0)
                         color: MusicStyle.colLayer2
                         Behavior on radius {
                             enabled: MusicStyle.animate

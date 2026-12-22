@@ -73,6 +73,7 @@ ApplicationWindow {
             fail(label + ": expected=" + expJson + " got=" + gotJson);
         win.checks++;
     }
+    property var card: []
     function countRelatedCalls() {
         const calls = MusicStore.backend._fakeCalls || [];
         let c = 0;
@@ -576,6 +577,28 @@ ApplicationWindow {
             assertEq("duplicate-only does not loop on retry", win.countRelatedCalls(), win.baselineCalls + 1);
             assertIds("duplicate-only leaves recommendations empty", qv, []);
             win.passMarker("duplicate_only_no_loop");
+
+            // 12. A song of a home card starts its own radio, not the rest of the card.
+            win.setFakeTracks([
+                { videoId: "card-1", title: "Seed again", artist: "Artist F" },
+                { videoId: "radio-1", title: "Radio 1", artist: "Artist F" },
+                { videoId: "radio-1", title: "Radio 1 twice", artist: "Artist F" },
+                { videoId: "radio-2", title: "Radio 2", artist: "Artist F" }
+            ]);
+            win.card = [0, 1, 2].map(i => ({ videoId: "card-" + i, title: "Card " + i, artist: "Artist F", type: "song" }));
+            MusicStore.activate(win.card[1], win.card, 1, "Quick picks");
+            assertEq("song plays at once", MusicPlayer.current?.videoId, "card-1");
+            win.scheduleNext();
+            return;
+        }
+
+        if (step === 22) {
+            assertEq("queue is the song's radio", MusicPlayer.queueRowsCopy().map(r => r.videoId).join(","), "card-1,radio-1,radio-2");
+            assertEq("seed asked for", (MusicStore.backend._fakeCalls || []).some(c => c.op === "related" && c.videoId === "card-1"), true);
+            assertEq("next is ready", MusicPlayer.canNext, true);
+            MusicStore.activate(win.card[1], win.card, 1, "Charts", true);
+            assertEq("an ordered list keeps its songs", MusicPlayer.queueRowsCopy().map(r => r.videoId).join(","), "card-0,card-1,card-2");
+            win.passMarker("song_starts_its_radio");
 
             console.info("PASS queue_recommendations checks=" + win.checks);
             Qt.exit(0);

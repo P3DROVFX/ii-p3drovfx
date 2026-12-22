@@ -18,6 +18,7 @@ ColumnLayout {
     property bool narrow: false
     signal seeMoreClicked()
 
+    property bool canSeeMore: true
     property int page: 0
     readonly property int perPage: narrow ? 2 : 4
     readonly property int maxPage: Math.max(0, Math.ceil((items ? items.length : 0) / perPage) - 1)
@@ -59,6 +60,7 @@ ColumnLayout {
         MusicButton {
             kind: "text"
             size: MusicStyle.buttonHeightSmall
+            visible: root.canSeeMore
             label: Translation.tr("See more")
             onClicked: root.seeMoreClicked()
         }
@@ -96,7 +98,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
                 Layout.preferredHeight: MusicStyle.immersiveContinueHeight
-                radius: cardTap.pressed ? 22 : (cardHover.hovered ? 32 : 28)
+                radius: cardTap.pressed ? 22 : (28 + (cardHover.hovered ? MusicStyle.hoverRadiusStep : 0))
                 color: MusicStyle.colLayer1
                 Behavior on radius {
                     enabled: MusicStyle.animate

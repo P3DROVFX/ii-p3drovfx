@@ -68,6 +68,18 @@ ShellRoot {
             s._homeFailed("server", "");
             test.check("without a page it says why", s.homeStatus === "error" && s.homeError === "server");
 
+            // A new home puts first the songs that were not on screen.
+            test.open(false);
+            const songs = ids => ({ personalized: true, filters: [], sections: [
+                { title: "Song mixes", items: ids.map(i => ({ type: "song", title: "s" + i, videoId: "v" + i })) },
+                { title: "Top songs", items: ids.map(i => ({ type: "song", title: "s" + i, videoId: "v" + i })) }] });
+            const range = (a, b) => Array.from({ length: b - a }, (_, i) => a + i);
+            s._setHome(songs(range(0, 20)), true);
+            s._setHome(songs(range(0, 14).concat(range(20, 26))), true);
+            const first = s.homeData.sections[0].items.map(i => i.videoId);
+            test.check("unseen songs come first", first.slice(0, 8).join() === "v12,v13,v20,v21,v22,v23,v24,v25" && first.length === 20);
+            test.check("a chart keeps its order", s.homeData.sections[1].items[0].videoId === "v0");
+
             const b = s.backend;
             b.receive('{"event":"backendSetup","state":"downloading","percent":40}');
             test.check("download on screen", b.preparing && b.setup.percent === 40);

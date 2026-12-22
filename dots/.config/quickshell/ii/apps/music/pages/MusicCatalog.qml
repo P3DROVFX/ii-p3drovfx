@@ -49,7 +49,7 @@ ListView {
     bottomMargin: MusicStore.homeStyle === "dock" ? MusicStore.dockReserve : MusicPlayer.hasTrack ? MusicStyle.contentBottomRail : MusicStyle.contentBottomNoPlayer
     reuseItems: true
     cacheBuffer: height / 2
-    ScrollBar.vertical: ScrollBar {}
+    ScrollBar.vertical: MusicScrollBar {}
     TouchpadScrollHandler {
         id: scrollHandler
         flickable: root
@@ -208,7 +208,7 @@ ListView {
             menuContext: queuePage ? "queue" : "track"
             onActivated: {
                 if (queuePage) MusicPlayer.selectTrack(index);
-                else MusicStore.activate(item, root.entries, index, root.heading);
+                else MusicStore.activate(item, root.entries, index, root.heading, true);
             }
         }
     }

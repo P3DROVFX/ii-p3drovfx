@@ -146,8 +146,8 @@ internal class PageCache(private val dir: Path = System.getenv("II_MUSIC_CACHE_D
         if ("cursor" in req || req["section"].str()=="history") return fetch()
         val name = key(owner,req)
         if (req["refresh"]==JsonPrimitive(true)) synchronized(this) {
+            // The file stays until the new one replaces it: the app opens with it meanwhile.
             recent.remove(name)
-            runCatching { Files.deleteIfExists(dir.resolve(name)) }
         }
         if (req["refresh"]!=JsonPrimitive(true)) runCatching { read(name,ttl) }.getOrNull()?.let { return it }
         val result = fetch()

@@ -54,25 +54,19 @@ AbstractButton {
             size: root.cardWidth
             url: root.item?.thumbnail || ""
             shape: root.shape
-            // Hover morphs the corners (shape is state): squares round further, circles square off.
-            radius: root.item?.type === "artist" ? (root.engaged ? MusicStyle.cardCoverRadiusHover : MusicStyle.pill(size))
-                : (root.engaged ? MusicStyle.cardCoverRadiusHover : MusicStyle.cardCoverRadius)
+            // Hover turns the cover into the shape of its kind; 16:9 videos only open their corners.
+            hoverShape: MusicStyle.hoverShape(root.item?.type || "")
+            lifted: root.engaged
+            radius: root.item?.type === "artist" ? MusicStyle.pill(size)
+                : MusicStyle.cardCoverRadius + (root.engaged && !canMorph ? MusicStyle.hoverRadiusStep : 0)
             scale: root.down ? 0.985 : (root.engaged ? 1.02 : 1)
             Behavior on radius {
                 enabled: MusicStyle.animate
-                NumberAnimation {
-                    duration: MusicStyle.motion.duration
-                    easing.type: MusicStyle.motion.type
-                    easing.bezierCurve: MusicStyle.motion.bezierCurve
-                }
+                MusicSpring { epsilon: 0.05 }
             }
             Behavior on scale {
                 enabled: MusicStyle.animate
-                NumberAnimation {
-                    duration: MusicStyle.motionFast.duration
-                    easing.type: MusicStyle.motionFast.type
-                    easing.bezierCurve: MusicStyle.motionFast.bezierCurve
-                }
+                MusicSpring { epsilon: 0.0005 }
             }
             MusicFocusRing {
                 active: root.visualFocus
@@ -99,13 +93,12 @@ AbstractButton {
                 }
             }
 
-            Loader {
+            MusicReveal {
                 id: playButton
-                readonly property bool hovered: item?.hovered ?? false
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
                 anchors.margins: MusicStyle.cardPlayMargin
-                active: root.showPlay && root.item?.type !== "artist"
+                shown: root.showPlay && root.item?.type !== "artist"
                 sourceComponent: MusicIconButton {
                 size: MusicStyle.iconButton
                 iconPx: MusicStyle.iconLarge

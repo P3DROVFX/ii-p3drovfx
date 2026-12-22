@@ -63,7 +63,7 @@ Item {
                 g1.push({ icon: "radio", label: radioLabel, run: () => MusicStore.startRadio(it) });
         } else if (track) {
             if (canPlayItem) {
-                g1.push({ icon: "play_arrow", label: Translation.tr("Play"), shortcut: "Enter", run: () => MusicPlayer.playCollection([it], 0, "") });
+                g1.push({ icon: "play_arrow", label: Translation.tr("Play"), shortcut: "Enter", run: () => MusicPlayer.playRadio(it, "") });
                 g1.push({ icon: "queue_play_next", label: Translation.tr("Play next"), run: () => MusicPlayer.enqueue(it, true) });
                 g1.push({ icon: "add_to_queue", label: Translation.tr("Add to queue"), run: () => MusicPlayer.enqueue(it, false) });
             }
@@ -357,7 +357,7 @@ Item {
             interactive: contentHeight > height
             boundsBehavior: MusicStyle.scrollBounce ? Flickable.DragOverBounds : Flickable.StopAtBounds
             flickableDirection: Flickable.VerticalFlick
-            ScrollBar.vertical: ScrollBar {
+            ScrollBar.vertical: MusicScrollBar {
                 visible: menuFlick.contentHeight > menuFlick.height
             }
             TouchpadScrollHandler {

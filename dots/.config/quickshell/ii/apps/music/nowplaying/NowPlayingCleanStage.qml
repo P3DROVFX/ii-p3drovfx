@@ -171,6 +171,7 @@ Item {
                     id: cleanArt
                     anchors.centerIn: parent
                     size: centerArea.coverSize
+                    decodeSize: MusicStyle.npCleanRingMax * MusicStyle.npCleanCoverRatio
                     shape: "Cookie12Sided"
                     shapeRotation: 15
                     url: root.cur?.coverUrl || ""

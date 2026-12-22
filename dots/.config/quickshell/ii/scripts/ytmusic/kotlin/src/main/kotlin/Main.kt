@@ -13,6 +13,9 @@ import kotlinx.serialization.json.*
 
 class Music : AutoCloseable {
     private val http = HttpClient(Java) {
+        // Not HTTP/2: Java's client loses a little of the shared connection with every answer
+        // that is not read to its last byte, until pages hang halfway for good.
+        engine { protocolVersion = java.net.http.HttpClient.Version.HTTP_1_1 }
         install(ContentNegotiation) { json(Json { encodeDefaults = true; explicitNulls = false }) }
         install(HttpTimeout) { requestTimeoutMillis = 15000; connectTimeoutMillis = 5000 }
     }
@@ -193,9 +196,10 @@ private class Backend(private val args: Array<String>) : AutoCloseable {
                 require(params==null || params.length<=4096)
                 val validation = async { profile(session,req["refresh"]==JsonPrimitive(true)) }
                 val extra = async {
-                    if (params!=null) emptyList() else runCatching {
+                    // A complement: the home does not wait long for it.
+                    if (params!=null) emptyList() else withTimeoutOrNull(4000) { runCatching {
                         shelves(music.value.browse("FEmusic_explore"))
-                    }.getOrDefault(emptyList())
+                    }.getOrDefault(emptyList()) }.orEmpty()
                 }
                 var chips = JsonArray(emptyList())
                 var token: String? = null

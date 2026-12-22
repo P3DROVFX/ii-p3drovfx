@@ -48,16 +48,14 @@ AbstractButton {
         MusicCover {
             size: MusicStyle.episodeRowCover
             radius: MusicStyle.episodeCardCoverRadius
+            hoverShape: MusicStyle.hoverShape("episode")
+            lifted: root.hovered || root.visualFocus
             url: root.item?.thumbnail || ""
             fallbackSymbol: "podcasts"
             scale: root.down ? 0.97 : (root.hovered || root.visualFocus ? 1.03 : 1)
             Behavior on scale {
                 enabled: MusicStyle.animate
-                NumberAnimation {
-                    duration: MusicStyle.motionFast.duration
-                    easing.type: MusicStyle.motionFast.type
-                    easing.bezierCurve: MusicStyle.motionFast.bezierCurve
-                }
+                MusicSpring { epsilon: 0.0005 }
             }
         }
         ColumnLayout {

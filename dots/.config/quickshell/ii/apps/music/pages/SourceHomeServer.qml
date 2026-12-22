@@ -135,7 +135,7 @@ ListView {
     bottomMargin: MusicStore.homeStyle === "dock" ? MusicStore.dockReserve
         : MusicPlayer.hasTrack ? MusicStyle.contentBottomRail : MusicStyle.contentBottomNoPlayer
     cacheBuffer: height / 2
-    ScrollBar.vertical: ScrollBar {}
+    ScrollBar.vertical: MusicScrollBar {}
     TouchpadScrollHandler {
         id: scrollHandler
         flickable: root
@@ -700,7 +700,10 @@ ListView {
                 if (root.playableQuickTracks.length === 0) return;
                 MusicPlayer.playCollection(root.playableQuickTracks, 0, Translation.tr("Quick picks"));
             }
-            onTrackActivated: (item, index) => root.playListAt(root.quickTracks, index, Translation.tr("Quick picks"))
+            onTrackActivated: (item, index) => {
+                if (root.canRemoteMutate && MusicSources.isTrackPlayable(item)) MusicPlayer.playRadio(item, Translation.tr("Quick picks"));
+                else root.playListAt(root.quickTracks, index, Translation.tr("Quick picks"));
+            }
         }
     }
 
@@ -715,12 +718,10 @@ ListView {
             leftItems: root.albums.slice(0, root.narrow ? 2 : MusicStyle.dockReleasesCount)
             rightCaption: Translation.tr("Most played") + " · " + MusicSources.name
             rightTitle: Translation.tr("Your most played")
-            rightActionLabel: Translation.tr("History")
             rightItems: root.mostPlayed
             showPlayCount: true
             onLeftAction: MusicNav.go("library", { tab: "albums" })
             onLeftItemActivated: (item, index) => MusicNav.openAlbum(item.title, item.id)
-            onRightAction: MusicNav.go("history")
             onRightItemActivated: (item, index) => root.playListAt(root.mostPlayed, index, Translation.tr("Most played"))
         }
     }

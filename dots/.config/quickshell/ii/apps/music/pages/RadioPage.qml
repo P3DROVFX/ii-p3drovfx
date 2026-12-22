@@ -17,9 +17,9 @@ MusicPage {
             : { op: "radio", videoId: root.args.id, limit: MusicStyle.radioLimit }) : null
         useCache: false
     }
-    model: query.ok ? root.tracks : []
+    listRows: query.ok ? root.tracks : []
     delegate: MusicTrackRow {
-        required property var modelData
+        readonly property var modelData: root.rowData[index] ?? ({})
         required property int index
         width: root.width
         item: modelData

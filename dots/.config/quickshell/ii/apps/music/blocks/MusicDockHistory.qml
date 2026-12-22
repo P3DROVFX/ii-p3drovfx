@@ -12,6 +12,7 @@ RowLayout {
     property var items: []
     property bool narrow: false
     property bool linkArtists: false
+    property var section: null         // with a page of its own: "See all" under the title
     signal itemActivated(var item, int index)
 
     readonly property int fit: Math.max(1, Math.min(MusicStyle.dockAgainMax,
@@ -48,6 +49,11 @@ RowLayout {
             font.pixelSize: MusicStyle.textSmallSize
             font.weight: MusicStyle.textSmallWeight
         }
+        HomeSeeAll {
+            section: root.section
+            kind: "tonal"
+            Layout.topMargin: MusicStyle.gapTiny
+        }
     }
 
     Repeater {
@@ -69,16 +75,12 @@ RowLayout {
                     id: histCover
                     Layout.alignment: Qt.AlignHCenter
                     size: MusicStyle.dockAgainCover
-                    shape: MusicStyle.dockAgainShapes[tile.index % MusicStyle.dockAgainShapes.length]
+                    shape: MusicStyle.dockAgainShapes[(tile.index + (tile.hovered || tile.visualFocus ? 1 : 0)) % MusicStyle.dockAgainShapes.length]
                     url: tile.modelData?.thumbnail || ""
                     scale: tile.down ? 0.97 : (tile.hovered || tile.visualFocus ? 1.05 : 1)
                     Behavior on scale {
                         enabled: MusicStyle.animate
-                        NumberAnimation {
-                            duration: MusicStyle.motionFast.duration
-                            easing.type: MusicStyle.motionFast.type
-                            easing.bezierCurve: MusicStyle.motionFast.bezierCurve
-                        }
+                        MusicSpring { epsilon: 0.0005 }
                     }
                     MusicFocusRing {
                         active: tile.visualFocus

@@ -86,7 +86,7 @@ ShellRoot {
             const next = () => {
                 if (++test.step >= test.screens) {
                     test.before = list.captureFn();
-                    MusicNav.go("history");
+                    MusicNav.go("liked");
                 } else list.contentY = Math.min(list.contentY + list.height * 0.92, list.originY + list.contentHeight - list.height);
                 test.busy = false;
             };

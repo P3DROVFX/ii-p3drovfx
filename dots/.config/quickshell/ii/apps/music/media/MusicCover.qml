@@ -4,6 +4,7 @@ import Qt5Compat.GraphicalEffects
 import Quickshell.Widgets
 import qs.modules.common.widgets
 import qs.music
+import "MusicShapeMorph.js" as MusicShapeMorph
 
 Item {
     id: root
@@ -22,6 +23,21 @@ Item {
     // Static rotation of the shape outline (the picture stays upright).
     property real shapeRotation: 0
 
+    // While `lifted` (hover), a square cover turns from its rounded corners into this
+    // MaterialShape and back. The mask only exists while the shape is on screen.
+    property string hoverShape: ""
+    property bool lifted: false
+    readonly property bool canMorph: !root.useShape && root.hoverShape.length > 0 && root.width > 0 && Math.abs(root.width - root.height) < 1
+    property real morph: root.lifted && root.canMorph ? 1 : 0
+    Behavior on morph {
+        enabled: MusicStyle.animate
+        MusicSpring {}
+    }
+    readonly property bool morphing: root.canMorph && (root.lifted || root.morph !== 0)
+    readonly property bool morphShown: root.morphing && morphLoader.item !== null && morphLoader.item.painted
+
+    // Set by covers that resize while they are on screen, so the picture is decoded once.
+    property real decodeSize: 0
     property bool thumbFailed: false
     onUrlChanged: thumbFailed = false
 
@@ -29,11 +45,18 @@ Item {
     readonly property real dpr: Screen.devicePixelRatio || 1
     readonly property int pxW: Math.max(1, Math.round((root.width || root.size) * root.dpr))
     readonly property int pxH: Math.max(1, Math.round((root.height || root.size) * root.dpr))
-    readonly property int decodePx: Math.min(1200, Math.max(60, Math.ceil(Math.max(root.pxW, root.pxH) / 60) * 60))
+    readonly property int decodePx: Math.min(1200, Math.max(60, Math.ceil((root.decodeSize > 0 ? root.decodeSize * root.dpr : Math.max(root.pxW, root.pxH)) / 60) * 60))
     readonly property string rawUrl: MusicStyle.normalizeImageUrl(root.url)
     readonly property string resizedUrl: MusicStyle.thumb(root.url, root.decodePx)
     readonly property string effectiveUrl: (root.thumbFailed || !root.resizedUrl) ? root.rawUrl : root.resizedUrl
     readonly property bool hasImage: root.effectiveUrl.length > 0 && sourceImage.status === Image.Ready
+
+    // From one shape to another: MaterialShape's own morph, eased to the pace of the hover spring.
+    component ShapeSwap: NumberAnimation {
+        duration: Math.round(MusicStyle.motion.duration * 0.8)
+        easing.type: Easing.BezierSpline
+        easing.bezierCurve: [0.3, 0.35, 0.2, 1.02, 1, 1]
+    }
 
     implicitWidth: root.size
     implicitHeight: root.size
@@ -41,7 +64,7 @@ Item {
     // Rounded rectangle backdrop & clip for non-shaped covers.
     ClippingRectangle {
         anchors.fill: parent
-        visible: !root.useShape
+        visible: !root.useShape && !root.morphShown
         radius: root.radius
         color: root.fallbackBackground
     }
@@ -56,7 +79,7 @@ Item {
         asynchronous: true
         cache: true
         visible: false
-        layer.enabled: root.useShape
+        layer.enabled: root.useShape || root.morphing
         sourceSize: Qt.size(root.decodePx, root.decodePx)
         onStatusChanged: {
             if (status === Image.Error && !root.thumbFailed
@@ -69,7 +92,7 @@ Item {
     // Non-shaped cover clipped cleanly to root.radius.
     ClippingRectangle {
         anchors.fill: parent
-        visible: !root.useShape && root.hasImage
+        visible: !root.useShape && root.hasImage && !root.morphShown
         radius: root.radius
         color: "transparent"
         Image {
@@ -89,6 +112,7 @@ Item {
             // Visible fallback shape while loading or on error.
             MaterialShape {
                 id: fallbackShape
+                animation: ShapeSwap {}
                 anchors.fill: parent
                 visible: !root.hasImage
                 implicitSize: root.size
@@ -104,6 +128,7 @@ Item {
                 layer.enabled: true
                 MaterialShape {
                     id: mask
+                    animation: ShapeSwap {}
                     anchors.fill: parent
                     implicitSize: root.size
                     shape: mask.getShape(root.shape)
@@ -124,6 +149,51 @@ Item {
                 source: sourceImage
                 maskSource: maskBox
                 visible: root.hasImage
+            }
+        }
+    }
+
+    Loader {
+        id: morphLoader
+        anchors.fill: parent
+        active: root.morphing
+        sourceComponent: Item {
+            // The rounded rectangle stays until the first outline is painted.
+            property bool painted: false
+            Item {
+                id: morphMask
+                anchors.fill: parent
+                visible: false
+                layer.enabled: true
+                Canvas {
+                    readonly property var from: MusicShapeMorph.square(root.radius / Math.max(1, root.width))
+                    readonly property var to: MusicShapeMorph.shape(root.hoverShape)
+                    readonly property real progress: Math.max(0, root.morph)
+                    anchors.fill: parent
+                    onFromChanged: requestPaint()
+                    onToChanged: requestPaint()
+                    onProgressChanged: requestPaint()
+                    onPaint: {
+                        const ctx = getContext("2d");
+                        ctx.clearRect(0, 0, width, height);
+                        ctx.fillStyle = "black";
+                        MusicShapeMorph.fill(ctx, from, to, progress, Math.min(width, height));
+                    }
+                    onPainted: parent.parent.painted = true
+                }
+            }
+            Rectangle {
+                id: morphFallback
+                anchors.fill: parent
+                visible: false
+                color: root.fallbackBackground
+                layer.enabled: !root.hasImage
+            }
+            OpacityMask {
+                anchors.fill: parent
+                visible: parent.painted
+                source: root.hasImage ? sourceImage : morphFallback
+                maskSource: morphMask
             }
         }
     }

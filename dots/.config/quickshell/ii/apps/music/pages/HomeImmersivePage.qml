@@ -34,9 +34,11 @@ MusicHomeList {
         const lead = (section.items || []).slice(0, 6);
         return continueItems.length > 1 && lead.filter(x => shown.has(idOf(x))).length >= Math.max(2, lead.length / 2);
     }
-    readonly property var rest: sections.filter(s => (s.items || []).length > 0 && !repeatsContinue(s)).map((s, i) =>
-        ({ kind: MusicStore.sectionKind(s) === "artists" ? "artists" : "shelf", n: i, section: s }))
-    base: openers.filter((_, i) => openersShown[i]).concat(rest)
+    readonly property var rest: sections.filter(s => (s.items || []).length > 0 && !repeatsContinue(s)).map(s =>
+        ({ kind: MusicStore.sectionKind(s) === "artists" ? "artists" : "shelf", section: s }))
+    // Neighbours never share a treatment: it follows the place on the page.
+    base: MusicStore.withFamiliar(openers.filter((_, i) => openersShown[i]).concat(rest), 2, 2)
+        .map((b, i) => b.kind.startsWith("own:") ? b : Object.assign({}, b, { n: i }))
     componentFor: (block, index) => {
         switch (block.kind) {
         case "own:hero": return heroBlock;
@@ -178,9 +180,8 @@ MusicHomeList {
             }));
         const fromTaste = MusicStore.taste.topArtists || [];
         const list = fromTaste.length >= 2 ? fromTaste : allItems.filter(it => it.type === "artist");
-        // The hero already shows the first ones; prefer artists it does not.
-        const shown = new Set(heroSlides.map(s => s.title));
-        return list.filter(a => !shown.has(a.title)).concat(list.filter(a => shown.has(a.title))).slice(0, 4).map(a => ({
+        // Best match first: the row numbers them.
+        return list.slice(0, 4).map(a => ({
             title: a.title || "",
             subtitle: root.tracksBy(a) > 1 ? Translation.tr("%1 tracks").arg(root.tracksBy(a)) : Translation.tr("Artist"),
             thumbnail: a.thumbnail || "",
@@ -310,7 +311,8 @@ MusicHomeList {
             property var block
             items: root.continueItems
             narrow: root.narrow
-            onSeeMoreClicked: MusicNav.go("history")
+            canSeeMore: MusicStore.signedIn
+            onSeeMoreClicked: MusicNav.go("listenagain")
         }
     }
     Component {
@@ -318,9 +320,8 @@ MusicHomeList {
         ImmersiveTopArtistsRow {
             property var block
             artists: root.topArtists
-            ranked: root.artistsRanked
-            title: ranked ? Translation.tr("Your most listened") : Translation.tr("Artists for you")
-            subtitle: ranked ? Translation.tr("Artists by plays on this computer")
+            title: root.artistsRanked ? Translation.tr("Your most listened") : Translation.tr("Artists for you")
+            subtitle: root.artistsRanked ? Translation.tr("Artists by plays on this computer")
                 : MusicStore.taste.topArtists?.length ? Translation.tr("From your likes, subscriptions and history") : ""
             narrow: root.narrow
             onSeeAllClicked: MusicNav.go("library")

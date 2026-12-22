@@ -55,12 +55,12 @@ Rectangle {
     readonly property var pageFiles: ({
         explore: "ExplorePage", charts: "ChartsPage", releases: "NewReleasesPage",
         moods: "MoodsPage", mood: "MoodCategoryPage", search: "SearchPage",
-        library: "LibraryPage", liked: "LikedPage", history: "HistoryPage",
+        library: "LibraryPage", liked: "LikedPage",
         uploads: "UploadsPage", playlist: "PlaylistPage", album: "AlbumPage",
         artist: "ArtistPage", radio: "RadioPage", podcast: "PodcastPage",
         episode: "EpisodePage", recap: "RecapPage", account: "AccountPage",
         signin: "SignInPage", preferences: "PreferencesPage", sources: "SourceSettingsPage",
-        stats: "StatsPage"
+        stats: "StatsPage", listenagain: "ListenAgainPage"
     })
     readonly property string pageSubtitle: {
         // Now playing has no header of its own: the window header says where it plays from.
@@ -100,7 +100,7 @@ Rectangle {
         case "stats": return Translation.tr("Your listening");
         case "library": return Translation.tr("Library");
         case "liked": return Translation.tr("Liked songs");
-        case "history": return Translation.tr("History");
+        case "listenagain": return Translation.tr("Listen again");
         case "search": return MusicNav.currentArgs.q ? Translation.tr("Search · “%1”").arg(MusicNav.currentArgs.q) : Translation.tr("Search");
         case "queue": return Translation.tr("Queue");
         case "album": return Translation.tr("Album");

@@ -100,6 +100,7 @@ Item {
             HomeHead {
                 width: parent.width
                 look: root.look
+                section: root.block?.section ?? null
                 title: root.block?.section?.title || ""
                 subtitle: root.block?.section?.subtitle || ""
             }

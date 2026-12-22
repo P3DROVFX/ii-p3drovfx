@@ -21,11 +21,12 @@ MusicPage {
         width: root.width
         cell: root.tab === "videos" ? MusicStyle.videoCardWidth : MusicStyle.cardWidth
     }
-    model: !query.ok ? [] : root.episodes ? query.items : grid.rows(query.items)
+    listRows: !query.ok ? [] : root.episodes ? query.items : grid.rows(query.items)
+    rowsKey: root.tab
     spacing: root.episodes ? MusicStyle.rowGap : 0
     delegate: Loader {
         id: cell
-        required property var modelData
+        readonly property var modelData: root.rowData[index] ?? ({})
         required property int index
         width: root.width
         sourceComponent: root.episodes ? episodeRow : cardRow
@@ -40,8 +41,8 @@ MusicPage {
         Component {
             id: cardRow
             MusicCardRow {
-                items: cell.modelData.items
-                offset: cell.modelData.offset
+                items: cell.modelData.items ?? []
+                offset: cell.modelData.offset ?? 0
                 list: query.items
                 cardWidth: grid.cellWidth
                 coverHeight: root.tab === "videos" ? Math.round(grid.cellWidth * MusicStyle.videoRatio) : grid.cellWidth

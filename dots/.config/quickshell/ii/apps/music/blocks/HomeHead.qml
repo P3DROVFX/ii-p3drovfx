@@ -6,12 +6,15 @@ import qs.music
 MusicSectionHead {
     id: root
     property string look: "rail"
+    property var section: null
     property bool arrows: false
     property bool atStart: false
     property bool atEnd: false
     signal shift(int direction)
 
     titleSize: look === "immersive" ? MusicStyle.immersiveSectionTitle : MusicStyle.textSectionSize
+    HomePlayAll { section: root.section }
+    HomeSeeAll { section: root.section }
     MusicIconButton {
         visible: root.arrows
         symbol: "chevron_left"

@@ -23,6 +23,7 @@ Column {
         width: parent.width
         visible: title.length > 0
         look: root.look
+        section: root.section
         title: root.section?.title || ""
         subtitle: root.section?.subtitle || ""
         arrows: root.pages > 1

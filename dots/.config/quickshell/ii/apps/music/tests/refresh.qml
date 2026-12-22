@@ -61,7 +61,7 @@ ShellRoot {
                 test.check("other reloads may use the cache", !feed.fresh);
                 break;
             case 4:
-                MusicNav.go("history");
+                MusicNav.go("liked");
                 break;
             case 5: {
                 const before = feed.revision;

@@ -52,15 +52,15 @@ Column {
                 // First place is wider.
                 width: (root.width - MusicStyle.gap * 2) * (index === 0 ? 0.4 : 0.3)
                 height: MusicStyle.feedPodiumHeight
-                radius: placeHover.hovered ? MusicStyle.cardCoverRadiusHover : MusicStyle.bannerRadius
+                radius: MusicStyle.bannerRadius + (placeHover.hovered ? MusicStyle.hoverRadiusStep : 0)
                 Behavior on radius {
                     enabled: MusicStyle.animate
                     NumberAnimation { duration: MusicStyle.motion.duration }
                 }
                 color: [MusicStyle.colPrimaryContainer, MusicStyle.colSecondaryContainer, MusicStyle.colTertiaryContainer][index]
                 HoverHandler { id: placeHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: MusicStore.activate(place.modelData, root.items, place.index, root.block?.title || "") }
-                MusicTapTarget { label: (place.index + 1) + ". " + (place.modelData.title || ""); radiusValue: place.radius; onActivated: MusicStore.activate(place.modelData, root.items, place.index, root.block?.title || "") }
+                TapHandler { onTapped: MusicStore.activate(place.modelData, root.items, place.index, root.block?.title || "", true) }
+                MusicTapTarget { label: (place.index + 1) + ". " + (place.modelData.title || ""); radiusValue: place.radius; onActivated: MusicStore.activate(place.modelData, root.items, place.index, root.block?.title || "", true) }
                 TapHandler {
                     acceptedButtons: Qt.RightButton
                     onTapped: point => {
@@ -148,6 +148,7 @@ Column {
                     list: root.items
                     itemIndex: root.first + entry.index
                     sourceName: root.block?.title || ""
+                    inOrder: true
                 }
             }
         }

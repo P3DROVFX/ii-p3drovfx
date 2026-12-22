@@ -66,7 +66,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
                 Layout.preferredHeight: MusicStyle.immersiveMixHeight
-                radius: mixHover.hovered ? 36 : MusicStyle.bannerRadius
+                radius: MusicStyle.bannerRadius + (mixHover.hovered ? MusicStyle.hoverRadiusStep : 0)
                 color: bg
                 clip: true
                 Behavior on radius {
