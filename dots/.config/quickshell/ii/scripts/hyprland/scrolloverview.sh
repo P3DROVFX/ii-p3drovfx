@@ -25,8 +25,13 @@ hypr_tag() { hyprctl version -j 2>/dev/null | jq -r '.tag // empty'; }
 # Read from origin's newest copy: the checked-out (pinned) commit's list is older.
 # Pins upstream has ported to but not yet listed in hyprpm.toml (each is a commit
 # on its main branch). Upstream's own list wins once it has the entry.
-#   v0.57.0 -> dcdd3b5 (PR #88 port; pin pending in PR #89)
-KNOWN_PINS="0aa6745f705f2c4b0a5004eb019ef76e5bbdb426 dcdd3b502617e70fb3a9fd3b568d20440048008a"
+# Upstream leaves its newest supported Hyprland unpinned (hyprpm then builds main),
+# so every new release needs a line here.
+#   v0.57.0 -> dcdd3b5 (PR #88 port)
+#   v0.57.1, v0.57.2 -> 3f8df16
+KNOWN_PINS="0aa6745f705f2c4b0a5004eb019ef76e5bbdb426 dcdd3b502617e70fb3a9fd3b568d20440048008a
+acc1aa0bfd4bd575dcb0f76c35ccf12b660a1ab9 3f8df16649dc13ddf6015003f05c6739704f69d0
+11cbc6c577b84ffb1edf4df3fc5b6128c3ae6947 3f8df16649dc13ddf6015003f05c6739704f69d0"
 
 pinned_for() {
     local pin=""
