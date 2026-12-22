@@ -151,10 +151,19 @@ Item {
                     symbol: "eco"
                     shapeOn: MaterialShape.Shape.Clover4Leaf
                     title: Translation.tr("Charge limit")
-                    checked: ChargeLimit.limitOn
+                    // A Framework sets it through its EC (ii-fand), on its own page: the kernel driver
+                    // stays out of the way there, so ii-charge usually finds nothing to write to
+                    readonly property bool framework: FanControl.frameworkReady || (FanControl.isFramework && !ChargeLimit.supported)
+                    readonly property int frameworkLimit: FanControl.frameworkStatus?.chargeLimit ?? (Battery.chargeLimitActive ? Battery.chargeLimit : 100)
+                    checked: framework ? (ChargeLimit.wantedOn ?? frameworkLimit < 100) : ChargeLimit.limitOn
                     configurable: true
-                    readonly property string page: FanControl.frameworkReady ? "power/FrameworkConfig.qml" : "power/ChargeLimitConfig.qml"
+                    readonly property string page: framework ? "power/FrameworkConfig.qml" : "power/ChargeLimitConfig.qml"
                     summary: {
+                        if (framework && !FanControl.frameworkReady)
+                            return Translation.tr("Setup needed");
+                        if (framework)
+                            return frameworkLimit < 100 ? Translation.tr("Stops at %1 % to spare the battery.").arg(frameworkLimit)
+                                                        : Translation.tr("Off. Charges to 100 %. A limit slows the battery's ageing.");
                         if (ChargeLimit.ready && !ChargeLimit.supported)
                             return Translation.tr("Not available: the kernel offers no control for this battery.");
                         if (ChargeLimit.fullOnce)
@@ -168,8 +177,9 @@ Item {
                                        : Translation.tr("On. The firmware stops early to spare the battery.");
                     }
                     onToggled: value => {
-                        const direct = ChargeLimit.canApply && !FanControl.frameworkReady;
-                        if (direct) {
+                        if (framework && FanControl.frameworkReady && FanControl.daemonRunning && !FanControl.busy) {
+                            FanControl.applyFramework({ "chargeLimit": value ? 80 : 100 });
+                        } else if (!framework && ChargeLimit.canApply) {
                             ChargeLimit.setEnabled(value);
                         } else {
                             ChargeLimit.bounce(value);
