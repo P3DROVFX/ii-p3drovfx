@@ -1591,7 +1591,17 @@ Item {
         anchors.centerIn: parent
         width: root.hostOwnsSurface ? parent.width : (root.exiting ? root.exitWidth : implicitWidth)
         height: root.hostOwnsSurface ? parent.height : (root.exiting ? root.exitHeight : implicitHeight)
-        contentUnderBorder: true
+        /**
+         * Turned on once the build has finished, so the clip looks its mask up again.
+         *
+         * The island builds this asynchronously. A frame drawn between the clip's shader
+         * completing and its mask's layer starting binds an empty mask, which Qt never
+         * looks up again: the launcher then stayed blank until the shell restarted. A new
+         * shader does look it up, and with no border the two shaders draw the same.
+         */
+        property bool built: false
+        contentUnderBorder: searchWidgetContent.built
+        Component.onCompleted: searchWidgetContent.built = true
         antialiasing: true
 
         MouseArea {
