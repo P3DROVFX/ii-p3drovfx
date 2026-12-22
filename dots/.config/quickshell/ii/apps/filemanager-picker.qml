@@ -68,7 +68,6 @@ ApplicationWindow {
     property string searchQuery: ""
     property bool editingPath: false
     property bool creatingFolder: false
-    property bool overwriteConfirmed: false
     property bool _submitted: false
 
     property var rawItems: []
@@ -245,7 +244,7 @@ ApplicationWindow {
         return out;
     }
 
-    // ── SaveFile overwrite detection ────────────────────────────────────
+    // ── Save targets and name conflicts ────────────────────────────────────
     readonly property string resolvedSavePath: {
         if (root.mode !== "save") return "";
         const raw = String(saveNameInput.text ?? "").trim();
@@ -266,16 +265,100 @@ ApplicationWindow {
         return base + "/" + finalName;
     }
 
-    readonly property bool saveTargetExists: {
-        if (root.mode !== "save" || root.resolvedSavePath.length === 0)
-            return false;
-        const want = root.resolvedSavePath;
-        const list = root.rawItems ?? [];
-        for (let i = 0; i < list.length; i++) {
-            if (String(list[i]?.path ?? "") === want)
-                return true;
+    // Paths the app asked for: one in "save", one per file in "save_files".
+    readonly property var saveTargets: {
+        if (root.mode === "save")
+            return root.resolvedSavePath.length > 0 ? [root.resolvedSavePath] : [];
+        if (root.mode !== "save_files")
+            return [];
+        const base = root.currentDir === "/" ? "" : root.currentDir;
+        return (root.saveFilesList ?? [])
+            .map(f => String(f ?? "").replace(/^.*\//, ""))
+            .filter(fn => fn.length > 0)
+            .map(fn => base + "/" + fn);
+    }
+    readonly property string saveTargetsKey: JSON.stringify(root.saveTargets)
+    onSaveTargetsKeyChanged: saveProbeTimer.restart()
+
+    // Last disk check (scripts/filemanager/save_target.py), used only while it still
+    // describes the current targets.
+    property var saveProbe: ({ key: "", targets: [] })
+    readonly property var saveConflicts: root.saveProbe.key === root.saveTargetsKey
+        ? root.saveProbe.targets.filter(t => t.exists) : []
+    readonly property bool canOverwrite: root.saveConflicts.length > 0
+        && !root.saveConflicts.some(t => t.isDir)
+
+    readonly property string saveTargetScript: `${Directories.scriptPath}/filemanager/save_target.py`
+
+    Timer {
+        id: saveProbeTimer
+        interval: 120
+        onTriggered: {
+            if (root.saveTargets.length === 0)
+                return;
+            if (saveProbeProc.running) {
+                saveProbeTimer.restart();
+                return;
+            }
+            saveProbeProc.key = root.saveTargetsKey;
+            saveProbeProc.command = ["python3", root.saveTargetScript].concat(root.saveTargets);
+            saveProbeProc.running = true;
         }
-        return false;
+    }
+
+    Process {
+        id: saveProbeProc
+        property string key: ""
+        stdout: StdioCollector {
+            onStreamFinished: root.saveProbe = { key: saveProbeProc.key, targets: root._parseTargets(text) }
+        }
+    }
+
+    // Runs once more on accept, so the name handed to the app is free at that moment
+    // even when the check above is stale or still pending.
+    Process {
+        id: saveResolveProc
+        property bool overwrite: false
+        stdout: StdioCollector {
+            onStreamFinished: root._finishSave(root._parseTargets(text), saveResolveProc.overwrite)
+        }
+    }
+
+    function _parseTargets(text: string): var {
+        try {
+            const targets = JSON.parse(text).targets;
+            return Array.isArray(targets) ? targets : [];
+        } catch (e) {
+            return [];
+        }
+    }
+
+    // Save keeps existing files and numbers the new one; replacing them is only ever
+    // the explicit Overwrite entry of the split button.
+    function submitSave(overwrite: bool): void {
+        if (!root.canAccept || root._submitted || saveResolveProc.running)
+            return;
+        saveResolveProc.overwrite = overwrite;
+        saveResolveProc.command = ["python3", root.saveTargetScript].concat(root.saveTargets);
+        saveResolveProc.running = true;
+    }
+
+    function _finishSave(targets, overwrite: bool): void {
+        if (targets.length === 0) {
+            console.warn("[FilePicker] could not check the save target; nothing was saved");
+            return;
+        }
+        // A folder can't be replaced by a file.
+        if (overwrite && targets.some(t => t.isDir)) {
+            saveProbeTimer.restart();
+            return;
+        }
+        root._writeResponseAndQuit({
+            response: 0,
+            paths: targets.map(t => overwrite ? t.path : t.free),
+            current_filter_index: root.currentFilterIndex,
+            choices: root._buildChoicesResult()
+        });
     }
 
     readonly property bool canAccept: {
@@ -305,8 +388,6 @@ ApplicationWindow {
     }
 
     readonly property string effectiveAcceptLabel: {
-        if (root.mode === "save" && root.saveTargetExists && !root.overwriteConfirmed)
-            return Translation.tr("Overwrite");
         if (root.acceptLabel.length > 0) return root.acceptLabel;
         if (root.mode === "save" || root.mode === "save_files") return Translation.tr("Save");
         if (root.directoryMode) return Translation.tr("Select Folder");
@@ -404,7 +485,6 @@ ApplicationWindow {
         root.selectedPaths = [];
         root.anchorPath = "";
         root.searchQuery = "";
-        root.overwriteConfirmed = false;
         root.reloadDir();
     }
 
@@ -412,7 +492,6 @@ ApplicationWindow {
         if (root.historyIdx <= 0) return;
         root.historyIdx -= 1;
         root.selectedPaths = [];
-        root.overwriteConfirmed = false;
         root.reloadDir();
     }
 
@@ -420,7 +499,6 @@ ApplicationWindow {
         if (root.historyIdx >= (root.history ?? []).length - 1) return;
         root.historyIdx += 1;
         root.selectedPaths = [];
-        root.overwriteConfirmed = false;
         root.reloadDir();
     }
 
@@ -438,6 +516,7 @@ ApplicationWindow {
         FileManagerService.listDir(root.currentDir, root.showHidden, res => {
             if (seq !== root._loadSeq) return;
             root.loading = false;
+            saveProbeTimer.restart();
             if (res && res.ok && Array.isArray(res.items)) {
                 root.rawItems = res.items;
                 FileManagerService.requestThumbs(root.rawItems);
@@ -453,7 +532,6 @@ ApplicationWindow {
         const isDir = !!(item.isDir || item.kind === "folder");
         if (root.mode === "save" && !isDir) {
             saveNameInput.text = String(item.name ?? "");
-            root.overwriteConfirmed = false;
         }
         const ctrl = !!(mods & Qt.ControlModifier);
         const shift = !!(mods & Qt.ShiftModifier);
@@ -495,7 +573,6 @@ ApplicationWindow {
         }
         if (root.mode === "save") {
             saveNameInput.text = String(item.name ?? "");
-            root.overwriteConfirmed = false;
             return;
         }
         if (!root.directoryMode) {
@@ -537,33 +614,14 @@ ApplicationWindow {
     function acceptAndQuit(): void {
         if (!root.canAccept)
             return;
-        if (root.mode === "save") {
-            if (root.saveTargetExists && !root.overwriteConfirmed) {
-                root.overwriteConfirmed = true;
-                return;
-            }
-            root._writeResponseAndQuit({
-                response: 0,
-                paths: [root.resolvedSavePath],
-                current_filter_index: root.currentFilterIndex,
-                choices: root._buildChoicesResult()
-            });
+        if (root.saveTargets.length > 0) {
+            root.submitSave(false);
             return;
         }
         if (root.mode === "save_files") {
-            const base = root.currentDir === "/" ? "" : root.currentDir;
-            const outPaths = [];
-            const files = root.saveFilesList ?? [];
-            for (let i = 0; i < files.length; i++) {
-                const fn = String(files[i] ?? "").replace(/^.*\//, "");
-                if (fn.length > 0)
-                    outPaths.push(base + "/" + fn);
-            }
-            if (outPaths.length === 0)
-                outPaths.push(root.currentDir);
             root._writeResponseAndQuit({
                 response: 0,
-                paths: outPaths,
+                paths: [root.currentDir],
                 current_filter_index: root.currentFilterIndex,
                 choices: root._buildChoicesResult()
             });
@@ -717,6 +775,7 @@ ApplicationWindow {
     Shortcut {
         sequence: "Escape"
         onActivated: {
+            if (pickerMenu.opened) { pickerMenu.close(); return; }
             if (root.editingPath) { root.editingPath = false; return; }
             if (root.creatingFolder) { root.creatingFolder = false; return; }
             if (root.searchQuery.length > 0) { root.searchQuery = ""; return; }
@@ -759,7 +818,7 @@ ApplicationWindow {
     Shortcut { sequence: "Alt+Up"; onActivated: root.goUp() }
     Shortcut {
         sequence: "Return"
-        enabled: !pathInput.activeFocus && !newFolderInput.activeFocus && !searchInput.activeFocus
+        enabled: !pickerMenu.opened && !pathInput.activeFocus && !newFolderInput.activeFocus && !searchInput.activeFocus
         onActivated: root.acceptAndQuit()
     }
 
@@ -1428,7 +1487,7 @@ ApplicationWindow {
                             anchors.rightMargin: 14
                             spacing: 10
 
-                            // SaveFile filename bar + overwrite warning banner
+                            // SaveFile filename bar + name conflict banner
                             ColumnLayout {
                                 visible: root.mode === "save"
                                 Layout.fillWidth: true
@@ -1459,20 +1518,17 @@ ApplicationWindow {
                                             font.pixelSize: 13
                                             font.weight: Font.DemiBold
                                             color: FileManagerStyle.colOnSurface
-                                            onTextChanged: root.overwriteConfirmed = false
                                             onAccepted: root.acceptAndQuit()
                                         }
                                     }
                                 }
 
                                 Rectangle {
-                                    visible: root.saveTargetExists
+                                    visible: root.saveConflicts.length > 0
                                     Layout.fillWidth: true
                                     implicitHeight: 38
                                     radius: 14
-                                    color: root.overwriteConfirmed
-                                        ? FileManagerStyle.colErrorContainer
-                                        : FileManagerStyle.colTertiaryContainer
+                                    color: FileManagerStyle.colTertiaryContainer
 
                                     RowLayout {
                                         anchors.fill: parent
@@ -1481,24 +1537,19 @@ ApplicationWindow {
                                         spacing: 8
 
                                         MaterialSymbol {
-                                            text: "warning"
+                                            text: "file_copy"
                                             iconSize: 18
-                                            color: root.overwriteConfirmed
-                                                ? FileManagerStyle.colOnErrorContainer
-                                                : FileManagerStyle.colOnTertiaryContainer
+                                            color: FileManagerStyle.colOnTertiaryContainer
                                         }
 
                                         StyledText {
                                             Layout.fillWidth: true
                                             elide: Text.ElideRight
-                                            text: root.overwriteConfirmed
-                                                ? Translation.tr("Confirmed — click Save again to replace existing file.")
-                                                : Translation.tr("A file with this name already exists. Click Overwrite to replace it.")
+                                            text: Translation.tr("This name is already in use. It will be saved as “%1”.")
+                                                .arg(String(root.saveConflicts[0]?.free ?? "").replace(/^.*\//, ""))
                                             font.pixelSize: 12
                                             font.weight: Font.DemiBold
-                                            color: root.overwriteConfirmed
-                                                ? FileManagerStyle.colOnErrorContainer
-                                                : FileManagerStyle.colOnTertiaryContainer
+                                            color: FileManagerStyle.colOnTertiaryContainer
                                         }
                                     }
                                 }
@@ -1521,6 +1572,9 @@ ApplicationWindow {
                                     text: Translation.tr("Saving %1 files into %2")
                                         .arg((root.saveFilesList ?? []).length)
                                         .arg(root.currentDir)
+                                        + (root.saveConflicts.length > 0
+                                            ? " · " + Translation.tr("%1 already there, will be numbered").arg(root.saveConflicts.length)
+                                            : "")
                                     font.pixelSize: 12
                                     font.weight: Font.DemiBold
                                     color: FileManagerStyle.colOnSurface
@@ -1652,9 +1706,9 @@ ApplicationWindow {
                                 }
 
                                 RippleButton {
-                                    implicitHeight: 42
+                                    implicitHeight: saveSplit.visible ? saveSplit.implicitHeight : 42
                                     implicitWidth: 104
-                                    buttonRadius: 21
+                                    buttonRadius: implicitHeight / 2
                                     padding: 0
                                     colBackground: FileManagerStyle.colSecondaryContainer
                                     colBackgroundHover: FileManagerStyle.colSecondaryContainerHover
@@ -1670,19 +1724,14 @@ ApplicationWindow {
                                 }
 
                                 RippleButton {
+                                    visible: !saveSplit.visible
                                     implicitHeight: 42
                                     implicitWidth: Math.max(120, acceptTxt.implicitWidth + 36)
                                     buttonRadius: 21
                                     padding: 0
                                     enabled: root.canAccept
-                                    colBackground: root.canAccept
-                                        ? (root.mode === "save" && root.saveTargetExists && !root.overwriteConfirmed
-                                            ? FileManagerStyle.colError
-                                            : FileManagerStyle.colPrimary)
-                                        : FileManagerStyle.colSurfaceHigh
-                                    colBackgroundHover: root.mode === "save" && root.saveTargetExists && !root.overwriteConfirmed
-                                        ? FileManagerStyle.colError
-                                        : FileManagerStyle.colPrimaryHover
+                                    colBackground: root.canAccept ? FileManagerStyle.colPrimary : FileManagerStyle.colSurfaceHigh
+                                    colBackgroundHover: FileManagerStyle.colPrimaryHover
                                     onClicked: root.acceptAndQuit()
                                     contentItem: StyledText {
                                         id: acceptTxt
@@ -1691,12 +1740,24 @@ ApplicationWindow {
                                         text: root.effectiveAcceptLabel
                                         font.pixelSize: 13
                                         font.weight: Font.Bold
-                                        color: root.canAccept
-                                            ? (root.mode === "save" && root.saveTargetExists && !root.overwriteConfirmed
-                                                ? FileManagerStyle.colOnError
-                                                : FileManagerStyle.colOnPrimary)
-                                            : FileManagerStyle.colSubtext
+                                        color: root.canAccept ? FileManagerStyle.colOnPrimary : FileManagerStyle.colSubtext
                                     }
+                                }
+
+                                M3EActionSplitButton {
+                                    id: saveSplit
+                                    visible: root.mode === "save" || root.mode === "save_files"
+                                    enabled: root.canAccept
+                                    opacity: enabled ? 1 : 0.4
+                                    symbol: "save"
+                                    label: root.effectiveAcceptLabel
+                                    menuHost: pickerMenu
+                                    menuTooltip: Translation.tr("More save options")
+                                    onClicked: root.acceptAndQuit()
+                                    groups: [
+                                        [{ icon: "save", label: root.effectiveAcceptLabel, onClick: () => root.acceptAndQuit() }],
+                                        [{ icon: "file_save", label: Translation.tr("Overwrite"), danger: true, disabled: !root.canOverwrite, onClick: () => root.submitSave(true) }]
+                                    ]
                                 }
                             }
                         }

@@ -18348,5 +18348,8 @@
     "Forgotten favorites": "Forgotten favorites",
     "Listen again": "Listen again",
     "What you have been playing, all in one place.": "What you have been playing, all in one place.",
-    "Nothing played yet": "Nothing played yet"
+    "Nothing played yet": "Nothing played yet",
+    "This name is already in use. It will be saved as “%1”.": "This name is already in use. It will be saved as “%1”.",
+    "%1 already there, will be numbered": "%1 already there, will be numbered",
+    "More save options": "More save options"
 }

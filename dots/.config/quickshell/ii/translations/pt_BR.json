@@ -18850,5 +18850,9 @@
     "Picked from what you listen to": "Escolhidas pelo que você ouve",
     "Forgotten favorites": "Favoritos esquecidos",
     "What you have been playing, all in one place.": "O que você tem ouvido, tudo em um só lugar.",
-    "Nothing played yet": "Nada tocado ainda"
+    "Nothing played yet": "Nada tocado ainda",
+    "This name is already in use. It will be saved as “%1”.": "Este nome já está em uso. Será salvo como “%1”.",
+    "%1 already there, will be numbered": "%1 já existem e serão numerados",
+    "More save options": "Mais opções para salvar",
+    "Overwrite": "Sobrescrever"
 }

@@ -26,6 +26,8 @@ Item {
     // colour (a side sheet on surfaceContainerHigh) raise it one step.
     property color surfaceColor: Appearance.m3colors.m3surfaceContainerHigh
     property var groups: []           // array of arrays: [[{ icon, label, shortcut, checked, danger, disabled, onClick }]]
+    // Bottom edge for the menu when it has no room below its item; -1 = never flip.
+    property real flipY: -1
     property var _onCloseCallback: null
 
     signal closed()
@@ -42,6 +44,7 @@ Item {
         }
         root.anchorX = x;
         root.anchorY = y;
+        root.flipY = -1;
         root.groups = Array.isArray(menuGroups) ? menuGroups : [];
         root.align = (opts && opts.align) ? String(opts.align) : "left";
         root.menuWidth = (opts && opts.width) ? Number(opts.width) : 240;
@@ -55,6 +58,7 @@ Item {
         const alignMode = (opts && opts.align) ? String(opts.align) : "left";
         const pt = targetItem.mapToItem(root, alignMode === "right" ? targetItem.width : 0, targetItem.height + 6);
         root.openAtPoint(pt.x, pt.y, menuGroups, opts);
+        root.flipY = targetItem.mapToItem(root, 0, -6).y;
     }
 
     function close(): void {
@@ -95,7 +99,12 @@ Item {
                 const raw = root.align === "right" ? (root.anchorX - root.menuWidth) : root.anchorX;
                 return Math.max(12, Math.min(raw, overlay.width - root.menuWidth - 12));
             }
-            readonly property real clampedY: Math.max(12, Math.min(root.anchorY, overlay.height - menuCol.implicitHeight - 12))
+            readonly property real clampedY: {
+                const h = menuCol.implicitHeight;
+                if (root.anchorY + h > overlay.height - 12 && root.flipY - h >= 12)
+                    return root.flipY - h;
+                return Math.max(12, Math.min(root.anchorY, overlay.height - h - 12));
+            }
 
             Column {
                 id: menuCol
