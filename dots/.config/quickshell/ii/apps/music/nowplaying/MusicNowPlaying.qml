@@ -31,6 +31,10 @@ Rectangle {
     readonly property bool marqueeStyle: MusicStore.npStyle === "marquee"
     readonly property bool curtainStyle: MusicStore.npStyle === "curtain"
     readonly property bool fullPage: MusicStore.npFullPage
+    // Classic and clean sit on the window's own background, which may be translucent: the shell
+    // fades the page out under the growing surface, and only then does the surface clear.
+    readonly property bool onWindowBackground: !coverStyle && !marqueeStyle && !curtainStyle
+    readonly property real pageHidden: onWindowBackground ? Math.max(0, Math.min(1, (progress - 0.35) / 0.4)) : 0
     readonly property bool canLike: !!root.playingId && root.sameSource && (root.isSourceTrack || MusicStore.caps.like)
     readonly property string albumName: String(cur?.albumName || (typeof cur?.album === "string" ? cur.album : "") || "").trim()
     readonly property string caption: [root.albumName !== cur?.title ? root.albumName : "", root.techBadgeText].filter(Boolean).join(" · ")
@@ -281,7 +285,11 @@ Rectangle {
         opacity: p < 1 ? Math.min(1, p / 0.12) : 1
         readonly property color base: root.coverStyle ? root.npPal.surface : root.marqueeStyle ? MusicStyle.marqueeBg
             : root.curtainStyle ? Qt.rgba(MusicStyle.colBackground.r, MusicStyle.colBackground.g, MusicStyle.colBackground.b, 1) : MusicStyle.colBackground
-        color: p < 1 ? ColorUtils.mix(base, MusicStyle.colFloatingSurface, p) : base
+        // On the window's background: opaque until the page is gone, then clear, so the open
+        // player has exactly the window's colour and transparency (one layer, not two).
+        readonly property real baseAlpha: root.onWindowBackground ? 1 - Math.max(0, Math.min(1, (p - 0.75) / 0.25)) : 1
+        readonly property color morph: p < 1 ? ColorUtils.mix(base, MusicStyle.colFloatingSurface, p) : base
+        color: root.onWindowBackground ? Qt.rgba(morph.r, morph.g, morph.b, baseAlpha) : morph
     }
 
     // Clip animated contents to the morphing surface bounds without resizing inner layouts

@@ -64,7 +64,7 @@ MusicPage {
                             font.weight: MusicStyle.textCardTitleWeight
                         }
                         MusicText {
-                            text: Translation.tr("Existing login window")
+                            text: Translation.tr("On Google's own page")
                             color: MusicStyle.colSubtext
                             font.pixelSize: MusicStyle.textSmallSize
                         }
@@ -72,7 +72,7 @@ MusicPage {
                 }
                 MusicText {
                     Layout.fillWidth: true
-                    text: Translation.tr("A separate window opens with the service's own login page. This app never sees your password.")
+                    text: Translation.tr("A private window opens with Google's own sign-in, and shows its address at the top. ii Music does not read your password.\n\nWhy not your usual browser? YouTube Music has no official way for other apps to sign in, and taking the session from your browser would mean reading its private data. That is also why Google may list it as a new device.")
                     wrapMode: Text.Wrap
                     color: MusicStyle.colSubtext
                     font.pixelSize: MusicStyle.textBodySize

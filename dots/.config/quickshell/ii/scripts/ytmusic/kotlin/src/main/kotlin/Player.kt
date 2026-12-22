@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0
+import com.metrolist.innertubex.extraction.StreamResolveException
 import java.net.StandardProtocolFamily
 import java.net.UnixDomainSocketAddress
 import java.nio.ByteBuffer
@@ -108,11 +109,12 @@ internal fun serviceGain(loudnessDb: Double?): Double =
 internal class Player(private val silent: Boolean, private val worker: String = "", private val integrations: Integrations?=null, private val sources: Sources?=null, private val music: () -> Music) : AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob()+Dispatchers.IO)
     private val queue = TrackQueue()
-    private val streams = Streams(scope,music)
+    private val streams = Streams(scope,worker,music)
     private var reader: Job? = null
     private var audio: AudioSession? = null
     private var started = false
     private var warmed = false
+    private var reopened: String? = null
 
     suspend fun warm(home: JsonElement) = commands.withLock {
         if (warmed || synchronized(this) { current!=null } || System.getenv("II_MUSIC_PRELOAD")=="0") return@withLock
@@ -227,14 +229,12 @@ internal class Player(private val silent: Boolean, private val worker: String = 
         val stream = if (upload) {
             streams.cancel()
             val web = music().webSession() ?: throw MusicError("web_login_required")
-            web.use { Resolver(it.api).resolve(id,uploaded=true) }
+            web.use { Resolver(it.api).resolve(id,uploaded=true).sound() }
         } else streams.get(id)
-        check(stream.audioUrl.startsWith("https://"))
+        check(stream.url.startsWith("https://"))
         fun header(name: String) = stream.headers.entries.firstOrNull { it.key.equals(name,true) }?.value.orEmpty()
-        val meta = stream.mediaMetadata
-        return Prepared(id,stream.audioUrl,header("User-Agent"),header("Referer"),"",serviceGain(stream.loudnessDb),
-            TrackInfo(id,meta?.title.orEmpty(),meta?.author.orEmpty().removeSuffix(" - Topic"),
-                cover=meta?.thumbnails?.lastOrNull()?.url.orEmpty(),seconds=meta?.durationSeconds?.toDouble(),
+        return Prepared(id,stream.url,header("User-Agent"),header("Referer"),"",serviceGain(stream.loudnessDb),
+            TrackInfo(id,stream.title,stream.author,cover=stream.cover,seconds=stream.seconds,
                 kind=if (upload) "upload" else "song"))
     }
 
@@ -588,6 +588,7 @@ internal class Player(private val silent: Boolean, private val worker: String = 
         when (msg["event"].str()) {
             "file-loaded" -> {
                 loaded = true
+                reopened = null
                 val seekTo = pendingSeek
                 pendingSeek = null
                 if (seekTo != null && seekTo > 0.0) {
@@ -618,7 +619,8 @@ internal class Player(private val silent: Boolean, private val worker: String = 
                 if (msg["reason"].str()=="stop") return
                 val fileError = msg["file_error"].str().orEmpty()
                 val next = armed
-                val failed = current.takeIf { adopted && !loaded }
+                val failed = current.takeIf { !loaded && (adopted || !isSourceTrack && reopened!=it) }
+                val startAt = pendingSeek
                 if (msg["reason"].str()=="error") streams.invalidate(current)
                 clear()
                 if (next!=null && msg["reason"].str()=="eof") {
@@ -630,9 +632,14 @@ internal class Player(private val silent: Boolean, private val worker: String = 
                     return
                 }
                 val revision = generation
-                // A track opened ahead of time may have gone stale: resolve it again, once.
+                // The address may have gone stale, or been refused: resolve it again, once.
                 if (msg["reason"].str()=="error" && failed!=null) scope.launch {
-                    commands.withLock { if (generation==revision && failed==queue.current) play(failed,false) }
+                    commands.withLock { 
+                        if (generation==revision && failed==queue.current) {
+                            reopened = failed
+                            play(failed,false,startAt)
+                        }
+                    }
                 }
                 else if (msg["reason"].str() == "eof") scope.launch {
                     commands.withLock { if (generation==revision) advance(true) }
@@ -975,15 +982,16 @@ internal fun safeDetail(detail: String): String =
     detail.replace(Regex("""\S+://\S+"""),"").trim().take(160)
 
 internal fun failureCode(e: Throwable): String {
-    var t: Throwable? = e
-    while (t != null) {
-        when (t) {
-            is MusicError -> return t.code
-            is TimeoutCancellationException -> return "timeout"
-            is java.io.IOException -> return "network"
-        }
-        t = t.cause
+    val causes = generateSequence(e) { it.cause }.take(8).toList()
+    causes.filterIsInstance<MusicError>().firstOrNull()?.let { return it.code }
+    if (causes.any { it is TimeoutCancellationException }) return "timeout"
+    if (causes.any { it is java.io.IOException || it is java.nio.channels.UnresolvedAddressException }) return "network"
+    val refused = streamFailure(e)
+    return when (refused?.reason) {
+        StreamResolveException.Reason.AGE_RESTRICTED -> "age_restricted"
+        // Only when every client was heard: one that failed to answer may be the one that has it.
+        StreamResolveException.Reason.UNAVAILABLE ->
+            if (refused.diagnostics?.attempts.orEmpty().any { "Exception" in it.outcome && it.clientName!="WATCH_PAGE" }) "not_delivered" else "unavailable"
+        else -> "not_delivered"
     }
-    // The extractor answers null (checkNotNull) when YouTube offers no playable stream.
-    return "unavailable"
 }

@@ -17,7 +17,23 @@ class Music : AutoCloseable {
         install(HttpTimeout) { requestTimeoutMillis = 15000; connectTimeoutMillis = 5000 }
     }
     internal val tube = InnerTube(http).apply { locale = Region.locale }
-    val resolver by lazy { Resolver(tube) }
+    val resolver by lazy { Resolver(tube,::visitor) }
+    private val visiting = Mutex()
+
+    /** The home page brings it, but the first song may be asked for before any page. */
+    private suspend fun visitor(renew: Boolean) {
+        val had = tube.visitorData
+        if (had!=null && !renew) return
+        visiting.withLock {
+            if (tube.visitorData!=had) return
+            if (renew) tube.visitorData = null
+            for (budget in longArrayOf(2500,6000)) {
+                try { withTimeout(budget) { browse("FEmusic_home") } } catch (_: Exception) { currentCoroutineContext().ensureActive() }
+                if (tube.visitorData!=null) break
+            }
+            if (tube.visitorData==null) tube.visitorData = had
+        }
+    }
 
     fun webSession() = WebSession.open(tube)
 

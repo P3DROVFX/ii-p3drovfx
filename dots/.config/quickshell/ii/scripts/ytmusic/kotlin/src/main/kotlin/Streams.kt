@@ -1,26 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0
-import com.metrolist.innertubex.extraction.ExtractedStream
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** One speculative resolution at a time. Never persist credentials or URLs. */
-internal class Streams(private val scope: CoroutineScope, private val music: () -> Music) {
-    private data class Entry(val stream: ExtractedStream, val until: Long)
+internal class Streams(private val scope: CoroutineScope, private val worker: String, private val music: () -> Music) {
+    private data class Entry(val stream: Sound, val until: Long)
     private val entries = linkedMapOf<String,Entry>()
     private val serial = Mutex()
-    private var future: Deferred<ExtractedStream>? = null
+    private var future: Deferred<Sound>? = null
     private var target: String? = null
 
-    @Synchronized private fun cached(id: String): ExtractedStream? {
+    @Synchronized private fun cached(id: String): Sound? {
         entries.entries.removeIf { it.value.until <= System.currentTimeMillis() }
         return entries[id]?.stream
     }
 
-    private suspend fun fetch(id: String): ExtractedStream = serial.withLock {
+    private suspend fun fetch(id: String): Sound = serial.withLock {
         cached(id)?.let { return@withLock it }
-        val stream = music().resolver.resolve(id)
-        val deadline = minOf(stream.expiresAt?.toEpochMilliseconds()?.minus(60_000) ?: (System.currentTimeMillis()+120_000), System.currentTimeMillis()+600_000)
+        val stream = music().resolver.sound(id,worker)
+        val deadline = minOf(stream.expiresAtMs?.minus(60_000) ?: (System.currentTimeMillis()+120_000), System.currentTimeMillis()+600_000)
         val context = currentCoroutineContext()
         synchronized(this) {
             context.ensureActive()
@@ -38,7 +37,7 @@ internal class Streams(private val scope: CoroutineScope, private val music: () 
         future=scope.async { fetch(id) }
     }
 
-    suspend fun get(id: String): ExtractedStream {
+    suspend fun get(id: String): Sound {
         val pending = synchronized(this) {
             if (target!=id) cancel()
             future

@@ -9,7 +9,7 @@ repositories {
 }
 
 dependencies {
-    implementation("com.github.MetrolistGroup.innertubex:innertubex:v0.11.9")
+    implementation("com.github.MetrolistGroup.innertubex:innertubex:v0.14.0")
     implementation("io.ktor:ktor-client-java:3.6.0")
     implementation("io.ktor:ktor-client-content-negotiation:3.6.0")
     implementation("io.ktor:ktor-serialization-kotlinx-json:3.6.0")

@@ -1021,6 +1021,7 @@ ApplicationWindow {
 
     Timer {
         id: driver
+        property int waited: 0
         interval: 140
         repeat: true
         running: !win.done && !win.failed
@@ -1030,6 +1031,13 @@ ApplicationWindow {
                 Qt.exit(0);
                 return;
             }
+            // A closing Now Playing gives the page back at the end of its morph: click then,
+            // as a person would. Bounded, so a page that never comes back still fails.
+            if (!MusicStore.nowPlayingOpen && shell.pageOpacity < 1 && driver.waited < 10) {
+                driver.waited++;
+                return;
+            }
+            driver.waited = 0;
             const step = win.steps[win.stepIndex++];
             try {
                 step.run();

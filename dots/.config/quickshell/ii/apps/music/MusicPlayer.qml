@@ -127,7 +127,11 @@ Singleton {
         case "backend":
             return Translation.tr("The playback engine could not be installed");
         case "unavailable":
-            return Translation.tr("This song has no playable stream (removed, region or age locked)");
+            return Translation.tr("This song was removed or is not available in your country");
+        case "age_restricted":
+            return Translation.tr("This song is age-restricted, and YouTube does not deliver it to other players");
+        case "not_delivered":
+            return Translation.tr("YouTube did not deliver this song now. Try again in a moment");
         case "stream_failed":
             return detail ? Translation.tr("The audio could not be read: %1").arg(detail)
                 : Translation.tr("The audio could not be read");

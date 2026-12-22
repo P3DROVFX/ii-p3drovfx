@@ -78,6 +78,19 @@ ShellRoot {
         },
         () => MusicStore.nowPlayingTab = "related",
         () => MusicStore.npStyle = "clean",
+        () => MusicStore.nowPlayingOpen = false,
+        () => { MusicStore.npStyle = "clean"; MusicStore.nowPlayingOpen = true; },
+        () => {
+            const shell = test.find(test.window.contentItem, i => i.pageOpacity !== undefined);
+            test.check("clean hides the page under it", shell?.pageOpacity === 0, shell?.pageOpacity);
+            MusicStore.npStyle = "classic";
+            test.check("classic hides the page under it", shell?.pageOpacity === 0, shell?.pageOpacity);
+            MusicStore.nowPlayingOpen = false;
+        },
+        () => {
+            const shell = test.find(test.window.contentItem, i => i.pageOpacity !== undefined);
+            test.check("closing brings the page back", shell?.pageOpacity === 1, shell?.pageOpacity);
+        },
         () => {
             console.info(test.failures === 0 ? "RESULT PASS" : "RESULT FAIL " + test.failures);
             Qt.exit(test.failures === 0 ? 0 : 1);

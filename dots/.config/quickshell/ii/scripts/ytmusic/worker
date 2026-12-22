@@ -4,6 +4,13 @@ set -eu
 base=$(cd "$(dirname "$0")" && pwd)
 python=$("$base/backend.py" --python-path)
 export PATH="${python%/*}:$PATH"
+if [[ ${1:-} == --audio ]]; then
+    [[ $2 =~ ^[A-Za-z0-9_-]{11}$ ]] || exit 2
+    export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=160 --max-semi-space-size=4}"
+    exec yt-dlp --ignore-config --no-playlist --no-warnings --js-runtimes node --socket-timeout 8 --retries 1 --extractor-retries 1 \
+        -f "ba[ext=webm]/ba/b" --print url --print title --print "%(artist,uploader)s" --print duration --print thumbnail \
+        "https://www.youtube.com/watch?v=$2"
+fi
 if [[ ${1:-} == --clip ]]; then
     [[ $2 =~ ^[A-Za-z0-9_-]{11}$ ]] || exit 2
     export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=160 --max-semi-space-size=4}"

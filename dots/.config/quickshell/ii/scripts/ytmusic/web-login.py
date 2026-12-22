@@ -5,6 +5,7 @@
 # ///
 """One-time, off-the-record web login. No browser profile or persistent WebEngine data."""
 
+import json
 import os
 import subprocess
 import sys
@@ -20,6 +21,24 @@ from region import tr
 # The app tells them apart: closed by the user, and nobody finished in time.
 CLOSED = 10
 TIMED_OUT = 11
+
+
+def palette():
+    """The shell's colors, so the window looks like part of it."""
+    path = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    try:
+        found = json.loads((path / "quickshell/user/generated/colors.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        found = {}
+    names = {
+        "surface": ("surface", "#141218"),
+        "field": ("surface_container_high", "#2b2930"),
+        "text": ("on_surface", "#e6e0e9"),
+        "subtext": ("on_surface_variant", "#cac4d0"),
+        "primary": ("primary", "#d0bcff"),
+        "onPrimary": ("on_primary", "#381e72"),
+    }
+    return {name: found.get(key) or default for name, (key, default) in names.items()}
 
 
 class Session(QObject):
@@ -109,9 +128,14 @@ def main():
             "webProfile": profile,
             "session": session,
             "testMode": test,
+            "colors": palette(),
             "texts": {
                 "title": tr("ii Music · Connect YouTube Music"),
-                "intro": tr("Sign in on the YouTube Music site. Connect saves this player's session in the keyring."),
+                "intro": tr(
+                    "This is Google's own page, in a private window. ii Music does not read your password: "
+                    "it keeps only the YouTube session, in your system keyring."
+                ),
+                "ready": tr("Signed in? Press Connect to finish. Nothing else from this window is kept."),
                 "connect": tr("Connect"),
                 "blocked": tr("The sign-in tried to open %1, which is not a Google page, so it stopped there."),
             },
