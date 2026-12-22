@@ -5,6 +5,8 @@ import qs
 import qs.services
 import qs.modules.common
 import qs.modules.ii.dynamicIsland.core
+// Opened by address below: stock Quickshell finds what these folders use only if they are imported.
+import qs.modules.ii.dynamicIsland.styles.notch.resting as RestingFiles
 
 /**
  * The island at rest: the time, and the ongoing activities that sit beside it.

@@ -1,5 +1,7 @@
 import qs
 import qs.modules.common
+// Opened by address below: stock Quickshell finds what these folders use only if they are imported.
+import qs.modules.ii.bar.styles as BarStyleFiles
 import QtQuick
 
 // Dispatches bar style based on cornerStyle via lazy URL loading so only the

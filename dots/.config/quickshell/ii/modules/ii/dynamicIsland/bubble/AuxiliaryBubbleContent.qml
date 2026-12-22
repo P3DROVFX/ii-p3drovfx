@@ -3,6 +3,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs
 import qs.modules.common
+// Opened by address below: stock Quickshell finds what these folders use only if they are imported.
+import qs.modules.ii.dynamicIsland.bubble.glances as GlanceFiles
 
 /**
  * What an auxiliary bubble shows: a glance at an activity, never the activity itself.

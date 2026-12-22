@@ -10,6 +10,8 @@ import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.ii.bar.core
 import qs.modules.ii.bar.shared
+// Opened by address below: stock Quickshell finds what these folders use only if they are imported.
+import qs.modules.ii.verticalBar as VerticalBarFiles
 import qs.modules.settings.configs.colors
 
 /**

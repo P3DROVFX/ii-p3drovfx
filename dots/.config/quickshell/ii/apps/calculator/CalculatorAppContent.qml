@@ -3,6 +3,8 @@ import QtQuick
 import QtQuick.Layouts
 import qs.services
 import qs.calculator.components
+// Opened by address below: stock Quickshell finds what these folders use only if they are imported.
+import qs.calculator.pages as PageFiles
 import QtQuick.Window
 import Quickshell
 

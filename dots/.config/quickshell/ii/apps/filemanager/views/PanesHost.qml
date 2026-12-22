@@ -7,6 +7,8 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import ".."
+// Opened by address below: stock Quickshell finds what these folders use only if they are imported.
+import "../repos" as ReposFiles
 
 /**
  * Dual side-by-side split-pane host matching Expressive File Manager's Panes.tsx.

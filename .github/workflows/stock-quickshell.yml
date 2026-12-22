@@ -1,0 +1,29 @@
+# The shell and its apps on an unpatched Quickshell: every component they use must be found
+# through a qmldir or an import. Our patched build finds more, so this never shows up locally.
+name: Stock Quickshell
+
+on:
+  push:
+    branches: [main, dev]
+    paths:
+      - "dots/.config/quickshell/ii/**"
+      - ".github/workflows/stock-quickshell.yml"
+  pull_request:
+    paths:
+      - "dots/.config/quickshell/ii/**"
+      - ".github/workflows/stock-quickshell.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  components:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Every component can be found
+        run: |
+          python3 dots/.config/quickshell/ii/scripts/tests/test_stock_quickshell.py
+          python3 dots/.config/quickshell/ii/apps/music/tests/test_qmldir.py

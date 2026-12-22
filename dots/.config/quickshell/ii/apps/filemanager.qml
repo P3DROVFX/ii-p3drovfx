@@ -20,6 +20,8 @@ import qs.modules.common.widgets
 import "./filemanager"
 import "./filemanager/chrome"
 import "./filemanager/views"
+// Opened by address below: stock Quickshell finds what these folders use only if they are imported.
+import "./filemanager/details" as DetailsFiles
 
 ApplicationWindow {
     id: root

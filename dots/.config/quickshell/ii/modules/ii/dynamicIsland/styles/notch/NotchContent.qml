@@ -8,6 +8,8 @@ import qs
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.ii.dynamicIsland.core
+// Opened by address below: stock Quickshell finds what these folders use only if they are imported.
+import qs.modules.ii.sessionScreen as SessionScreenFiles
 import qs.services
 
 /**

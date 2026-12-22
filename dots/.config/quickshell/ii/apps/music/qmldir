@@ -51,6 +51,7 @@ MusicRail 1.0 chrome/MusicRail.qml
 MusicRailCompact 1.0 chrome/MusicRailCompact.qml
 MusicPlayerBar 1.0 chrome/MusicPlayerBar.qml
 MusicPlayerBarCompact 1.0 chrome/MusicPlayerBarCompact.qml
+MusicPlayerOverflowMenu 1.0 chrome/MusicPlayerOverflowMenu.qml
 MusicShell 1.0 chrome/MusicShell.qml
 MusicCatalog 1.0 pages/MusicCatalog.qml
 MusicShelf 1.0 pages/MusicShelf.qml
@@ -116,7 +117,6 @@ SearchPage 1.0 pages/SearchPage.qml
 LibraryPage 1.0 pages/LibraryPage.qml
 MusicNewPlaylistTile 1.0 blocks/MusicNewPlaylistTile.qml
 LikedPage 1.0 pages/LikedPage.qml
-HistoryPage 1.0 pages/HistoryPage.qml
 UploadsPage 1.0 pages/UploadsPage.qml
 PlaylistPage 1.0 pages/PlaylistPage.qml
 AlbumPage 1.0 pages/AlbumPage.qml
