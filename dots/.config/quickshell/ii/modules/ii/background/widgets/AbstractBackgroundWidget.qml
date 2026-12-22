@@ -303,6 +303,11 @@ AbstractWidget {
     // Loader is ready - at login ~1-2 s after the widget exists. Entering before
     // that showed every widget stacked on the default spot, then sliding to its
     // own. Wait for it (bounded, in case a host never sets one).
+    // Set by the host (WidgetDelegate / BackgroundWidgetsWindow) once the
+    // surface has presented its first frame and the widget is actually shown
+    // (e.g. not hidden behind a startup lockscreen). Defaults to true for
+    // previews, tests, and standalone callers.
+    property bool entryReady: true
     property bool _instanceWaitExpired: false
     Timer {
         interval: 3000
@@ -315,7 +320,7 @@ AbstractWidget {
         // entryProgress animates 0 -> 1 (avoids first-frame pop-in) and stays
         // aligned with moving widgets' staggerTimer.
         interval: Math.max(16, root.staggerDelay)
-        running: !root.isPreview && !root.entryDone && !GlobalStates.presetHoldMotion
+        running: !root.isPreview && !root.entryDone && root.entryReady && !GlobalStates.presetHoldMotion
             && (root.widgetInstance !== null || root._instanceWaitExpired)
         repeat: false
         onTriggered: {
