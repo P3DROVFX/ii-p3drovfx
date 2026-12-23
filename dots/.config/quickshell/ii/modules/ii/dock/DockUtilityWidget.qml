@@ -23,6 +23,9 @@ import "utilities/UtilityFiles.js" as UtilityFiles
  *   function activate(): bool           a click; false opens the panel
  *   function menuAction(id)
  *   function dropFiles(urls)            for kinds with `drops`
+ *   folderPanel: bool                   the panel is a folder the tile grows
+ *                                       into (DockMorphPopup), with
+ *   folderPictures, folderPicture(i)    the pictures that fly into it
  *   function exportPaths(): [path]      files handed over when the widget is
  *                                       dragged off the dock
  */
@@ -85,6 +88,27 @@ Item {
     function closePanel() {
         panelLoaderHost.item?.close();
     }
+
+    // A folder panel hides the tile's pictures while it holds them, and gets
+    // its surface ready once the pointer rests on the tile.
+    readonly property bool panelCovering: panelLoaderHost.item?.covering ?? false
+    function warmPanel(pointerInside) {
+        if (!(root.tile?.folderPanel ?? false) || !root.hasPanel)
+            return;
+        if (!panelLoaderHost.item) {
+            if (!pointerInside)
+                return;
+            root._panelWarmOnly = true;
+            root._panelWanted = true;
+            return;
+        }
+        if (pointerInside)
+            panelLoaderHost.item.warm();
+        else
+            panelLoaderHost.item.cool();
+    }
+    property bool _panelWarmOnly: false
+    onHoveredChanged: root.warmPanel(root.hovered)
 
     function openWidgetMenu() {
         if (widgetMenuLoader.item) {
@@ -260,7 +284,36 @@ Item {
     Loader {
         id: panelLoaderHost
         active: root.hasPanel && root._panelWanted
-        sourceComponent: DockContextMenuBase {
+        sourceComponent: (root.tile?.folderPanel ?? false) ? folderPanelComponent : menuPanelComponent
+    }
+
+    Component {
+        id: folderPanelComponent
+        DockMorphPopup {
+            id: folder
+            anchorItem: root
+            originItem: root.tile
+            originColor: root.tile?.surfaceColor ?? Appearance.colors.colLayer1Base
+            originRadius: root.bodyRadius
+            originCount: root.tile?.folderPictures ?? 0
+            originItemAt: index => root.tile?.folderPicture(index) ?? null
+            contentComponent: Loader {
+                id: folderContent
+                Component.onCompleted: folderContent.setSource(Qt.resolvedUrl("utilities/" + root.info.file + "Panel.qml"), { host: root, popup: folder })
+            }
+            Component.onCompleted: {
+                if (root._panelWarmOnly)
+                    folder.warm();
+                else
+                    folder.open();
+                root._panelWarmOnly = false;
+            }
+        }
+    }
+
+    Component {
+        id: menuPanelComponent
+        DockContextMenuBase {
             id: panel
             anchorItem: root
             headerText: root.title

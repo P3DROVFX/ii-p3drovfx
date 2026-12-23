@@ -35,20 +35,21 @@ def main():
         colors = {key: '#807090' for key in set(re.findall(r'(?:colors|m3colors)\.([A-Za-z0-9_]+)', '\n'.join(p.read_text() for p in (ROOT / 'modules/ii/dock').rglob('*.qml'))))}
         anim = 'property int duration: 120; property int type: Easing.InOutQuad; property var bezierCurve: [0,0,1,1,1,1]; property Component colorAnimation: ColorAnimation { duration: 120 }; property Component numberAnimation: NumberAnimation { duration: 120 }'
         module('qs.modules.common', {
-            'Appearance': singleton('property var colors: ' + json.dumps(colors) + '\nproperty var m3colors: colors\nproperty bool reducedMotion: false\nproperty var rounding: ({verysmall:6,small:8,normal:17,windowRounding:18,full:9999})\nproperty var sizes: ({dockButtonSize:48,elevationMargin:8})\nproperty var font: ({pixelSize:{small:15,smaller:13,normal:16,large:22}})\nproperty QtObject animation: QtObject {' + '\n'.join('property QtObject '+n+': QtObject {'+anim+'}' for n in ['elementMoveEnter','elementMoveFast','elementMoveSmall','elementMoveExit','elementMove','elementResize','dockMagnification']) + '}'),
+            'Appearance': singleton('property var colors: ' + json.dumps(colors) + '\nproperty var m3colors: colors\nproperty bool reducedMotion: false\nproperty var rounding: ({verysmall:6,small:8,normal:17,windowRounding:18,full:9999})\nproperty var sizes: ({dockButtonSize:48,elevationMargin:8,hyprlandGapsOut:5})\nproperty real animMultiplier: 1\nproperty var font: ({family:{main:"sans"},pixelSize:{small:15,smallie:14,smaller:13,normal:16,large:22}})\nproperty QtObject animation: QtObject {' + '\n'.join('property QtObject '+n+': QtObject {'+anim+'}' for n in ['elementMoveEnter','elementMoveFast','elementMoveSmall','elementMoveExit','elementMove','popupEnter','popupExit','elementResize','dockMagnification']) + '}'),
             'Config': singleton('property var options: ({dock:{enablePreview:false},appearance:{transparency:{popups:true}}})')})
         module('qs', {'GlobalStates': singleton('property bool editMode: false; property real editProgress: 0')})
         module('qs.services', {
+            'ContextMenus': singleton('signal dismissAllRequested()\nproperty bool compact: false; property real scale: 1; property real compactPadding: 6; property real compactMinWidth: 200; property real compactMaxWidth: 220\nfunction barLayout(n, w) { return ({height: 0}); }\nfunction barNaturalWidth(n) { return 0; }\nfunction arrange(id, entries) { return ({rows: entries, bar: []}); }\nfunction groupsOf(rows) { return [rows]; }\nfunction customEntriesFor(id) { return []; }'),
             'TaskbarApps': singleton('function getCachedDesktopEntry(id) { return null; }\nfunction isPinned(id) { return false; }'),
             'HyprlandData': singleton('function toplevelOnScreen(window) { return true; }'),
             'Notifications': singleton('signal notify(var notification)'),
             'Translation': singleton('function tr(text) { return text; }')})
-        module('qs.modules.common.functions', {'ColorUtils': singleton('function transparentize(color, alpha) { return color; }')})
+        module('qs.modules.common.functions', {'ColorUtils': singleton('function transparentize(color, alpha) { return color; }\nfunction applyAlpha(color, alpha) { return color; }\nfunction mix(a, b, t) { return t > 0.5 ? a : b; }')})
         module('qs.modules.ii.editMode', {
             'EditRemoveBadge': 'import QtQuick\nItem { signal clicked() }',
             'EditAddBadge': 'import QtQuick\nItem { signal clicked() }',
-            'EditPanelRow': 'import QtQuick\nItem { property string symbol; property string iconSource; property string title; property string subtitle; property bool destructive; property bool rowEnabled: true; property string trailingKind; property bool switchChecked; property bool first; property bool last; property real hostRadius; property real hostPadding; signal activated() }'})
-        module('qs.modules.common.dock', {'DockIcon': 'import QtQuick\nItem { property string appId; property var desktopEntry; property bool isRunning; property real renderScale: 1 }'})
+            'EditPanelRow': 'import QtQuick\nItem { property string symbol; property string iconSource; property string title; property string subtitle; property bool destructive; property bool rowEnabled: true; property string trailingKind; property bool switchChecked; property bool dense; property bool selected; property string valueText; property bool stepUpEnabled; property bool stepDownEnabled; signal stepped(int direction); signal stepUp(); signal stepDown(); property bool first; property bool last; property real hostRadius; property real hostPadding; signal activated() }'})
+        module('qs.modules.common.dock', {'DockRunningIndicator': 'import QtQuick\nItem { property var toplevels; property int focusedIndex; property string edge; property real edgeExtent; property real scaleFactor; property real margin }', 'AppNotificationBadge': 'import QtQuick\nItem { property int count }', 'DockIcon': 'import QtQuick\nItem { property string appId; property var desktopEntry; property bool isRunning; property real renderScale: 1 }'})
         module('qs.modules.common.widgets', {
             'DashedBorder': 'import QtQuick\nRectangle { property real borderWidth; property real dashLength; property real gapLength }',
             'StyledText': 'import QtQuick\nText {}',
@@ -60,6 +61,7 @@ import QtQuick.Controls
 Button {
  property real buttonRadius: 0
  property bool rippleEnabled: false
+ property bool opacityBehaviorEnabled: true
  property color colBackgroundToggled: "transparent"
  property color colBackgroundToggledHover: "transparent"
  property color colBackground: "transparent"
@@ -73,6 +75,9 @@ Button {
  property var positionChangedAction
  property var canceledAction
 }'''})
+        module('qs.modules.ii.contextMenu', {
+            'ContextMenuMotion': (ROOT / 'modules/ii/contextMenu/ContextMenuMotion.qml').read_text(),
+            'ContextMenuIconBar': 'import QtQuick\nItem { property var entries; property real hostPadding; signal activated(var entry, var button) }'})
         module('Quickshell.Widgets', {'IconImage': 'import QtQuick\nImage { property real implicitSize: 18 }'})
         module('Quickshell', {'Quickshell': singleton('function iconPath(name,fallback) { return ""; }')})
         dock = tmp / 'dock'
@@ -85,6 +90,12 @@ Button {
         source = source[:start] + '        function requestAnchorUpdate() {}\n' + source[end:]
         source = re.sub(r'        HyprlandFocusGrab \{.*?\n        \}', '', source, flags=re.S)
         base.write_text(source)
+        # The morph popup: its window becomes an Item in the test's scene.
+        morph = dock / 'widgets/DockMorphPopup.qml'
+        source = morph.read_text().replace('import Quickshell.Hyprland', '')
+        source = source.replace('sourceComponent: PopupWindow {', 'sourceComponent: Item {\n            property color color\n            property var anchor: ({ updateAnchor: () => {} })')
+        source = re.sub(r'            (?:anchor|mask: Region|HyprlandFocusGrab) \{.*?\n            \}', '', source, flags=re.S)
+        morph.write_text(source)
         (dock / 'widgets/DockTooltipHost.qml').write_text('import QtQuick\nItem { property var dockContent; function requestShow(s) {} function release(s) {} function updateText(s) {} }')
         (dock / 'widgets/DockPreviewPopup.qml').write_text('import QtQuick\nItem { property var dockRoot; property var dockWindow; property var anchorItem; property bool compactMode; property var appTopLevel }')
         (dock / 'widgets/DockTooltip.qml').write_text('import QtQuick\nItem { property var parentItem; property string text; property bool showTooltip; property real tooltipOffset }')

@@ -168,8 +168,11 @@ DockButton {
             anchors.centerIn: parent
             width: root.cellSize * 2 + root.gridGap
             height: width
+            // They are in the open folder.
+            opacity: groupPopup.covering ? 0 : 1
 
             Repeater {
+                id: memberRepeater
                 model: memberModel
                 delegate: Item {
                     id: member
@@ -227,7 +230,7 @@ DockButton {
         }
 
         Rectangle {
-            visible: root.apps.length > 4
+            visible: root.apps.length > 4 && !groupPopup.covering
             width: Math.max(root.buttonSize * 0.25, Appearance.font.pixelSize.small)
             height: width
             anchors.right: parent.right
@@ -261,12 +264,14 @@ DockButton {
 
         onEntered: {
             root.groupHovered = true
+            groupPopup.warm()
             if (root.dockContent?.suppressHover)
                 return
             root.dockContent?.onButtonEntered(root)
         }
         onExited: {
             root.groupHovered = false
+            groupPopup.cool()
             root.dockContent?.onButtonExited(root)
         }
         onPressed: event => {
@@ -324,6 +329,10 @@ DockButton {
     DockGroupPopup {
         id: groupPopup
         anchorItem: root
+        originItem: groupSurface
+        originColor: groupSurface.color
+        originRadius: groupSurface.radius
+        originItemAt: index => memberRepeater.itemAt(index)
         apps: root.apps
         groupId: root.groupId
         autoGroup: root.autoGroup
@@ -335,7 +344,7 @@ DockButton {
         text: root.autoGroup
             ? Translation.tr("Apps that don't fit on the dock")
             : Translation.tr("Right click to dissolve group\nRight click an app to remove it from the group")
-        showTooltip: root.groupHovered
+        showTooltip: root.groupHovered && !groupPopup.active
         tooltipOffset: -root.dotMargin
     }
 

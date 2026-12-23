@@ -11,7 +11,8 @@ import qs.modules.ii.clock.components
  * Favorites: the sites opened every day, one click each. Square: one site
  * fills the tile; two to four sit in a 2×2 grid, like a folder. Wide: as many
  * as fit in a row at the tile's full height. Each icon opens its site; the
- * rest of the tile opens the list. Empty, a bookmark on a clover.
+ * rest of the tile opens the folder, which grows out of the tile with these
+ * same icons (DockMorphPopup). Empty, a bookmark on a clover.
  */
 UtilityTile {
     id: tile
@@ -32,6 +33,14 @@ UtilityTile {
     tooltipText: tile.sites.length === 0 ? Translation.tr("Favorites · add your sites in Settings")
         : Translation.tr("Favorites · %1 sites").arg(tile.sites.length)
     panelSubtitle: tile.sites.length === 1 ? Translation.tr("1 site") : Translation.tr("%1 sites").arg(tile.sites.length)
+
+    // The dock host opens the panel as a folder growing out of this tile.
+    readonly property bool folderPanel: true
+    readonly property int folderPictures: tile.sites.length === 0 ? 0
+        : tile.wide ? Math.min(tile.sites.length, wideRow.fits) : squareGrid.shown
+    function folderPicture(index) {
+        return index < tile.folderPictures ? (tile.wide ? wideSites : squareSites).itemAt(index) : null;
+    }
 
     component SiteButton: Item {
         id: button
@@ -56,6 +65,7 @@ UtilityTile {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: tile.open(button.site)
+            onContainsMouseChanged: tile.host?.warmPanel(containsMouse)
         }
         StyledToolTip {
             text: button.site?.title || button.site?.url || ""
@@ -75,7 +85,9 @@ UtilityTile {
         anchors.centerIn: parent
         columns: squareGrid.shown === 1 ? 1 : 2
         spacing: Math.max(2, Math.round(tile.side * 0.05))
+        opacity: tile.host?.panelCovering ? 0 : 1
         Repeater {
+            id: squareSites
             model: tile.sites.slice(0, 4)
             delegate: SiteButton {
                 required property var modelData
@@ -110,7 +122,9 @@ UtilityTile {
         readonly property int fits: Math.max(1, Math.floor((tile.width - tile.pad * 2 + wideRow.spacing) / (wideRow.cell + wideRow.spacing)))
         anchors.centerIn: parent
         spacing: tile.pad
+        opacity: tile.host?.panelCovering ? 0 : 1
         Repeater {
+            id: wideSites
             model: tile.sites.slice(0, wideRow.fits)
             delegate: SiteButton {
                 required property var modelData

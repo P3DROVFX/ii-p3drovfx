@@ -1,6 +1,4 @@
 import QtQuick
-import QtQuick.Effects
-import QtQuick.Layouts
 import Quickshell
 import qs
 import qs.services
@@ -10,7 +8,9 @@ import qs.modules.common.dock
 
 import ".."
 
-DockContextMenuBase {
+// An app group opened like a phone folder: the tile's icons fly into the grid
+// (see DockMorphPopup).
+DockMorphPopup {
     id: root
 
     property var apps: []
@@ -38,12 +38,42 @@ DockContextMenuBase {
             return Qt.point(0, 0)
         return item.mapToItem(null, item.width / 2, item.height / 2)
     }
-    readonly property real appButtonSize: Appearance.sizes.dockButtonSize
+    readonly property real appButtonSize: root.cellIcon
 
     motionMargin: root.appButtonSize
-    useDockSlideAnimation: true
-    showHeader: false
-    symmetricContentMargins: true
+
+    // An icon that passes under the pointer on its way is not being hovered:
+    // the window preview waits for the grid to land.
+    property Item pointedButton: null
+    onPointedButtonChanged: root.syncHoveredButton()
+    onRestingChanged: root.syncHoveredButton()
+    function syncHoveredButton() {
+        root.hoveredAppButton = root.resting ? root.pointedButton : null;
+        if (root.hoveredAppButton)
+            root.lastHoveredButton = root.hoveredAppButton;
+    }
+
+    faceComponent: Item {
+        id: face
+        // The tile's "+N", at its size and place (DockAppGroupButton).
+        readonly property real unit: face.width / 0.92
+        Rectangle {
+            visible: root.apps.length > 4
+            width: Math.max(face.unit * 0.25, Appearance.font.pixelSize.small)
+            height: width
+            x: face.width - width * 0.82
+            y: face.height - height * 0.82
+            radius: Appearance.rounding.full
+            color: Appearance.colors.colPrimary
+            StyledText {
+                anchors.centerIn: parent
+                text: "+" + String(root.apps.length - 4)
+                color: Appearance.colors.colOnPrimary
+                font.pixelSize: Appearance.font.pixelSize.smaller
+                font.weight: Font.DemiBold
+            }
+        }
+    }
 
     function launchApp(appData) {
         if (!appData)
@@ -101,15 +131,16 @@ DockContextMenuBase {
         for (const appData of pending)
             root.removeDraggedApp(appData);
         root.draggingAppId = "";
+        root.pointedButton = null;
         root.hoveredAppButton = null;
         root.lastHoveredButton = null;
     }
 
     contentComponent: Item {
         id: appGrid
-        readonly property real gap: Appearance.sizes.elevationMargin * 0.5
-        implicitWidth: root.appButtonSize * 3 + gap * 2
-        implicitHeight: Math.max(0, Math.ceil(appModel.count / 3) * (root.appButtonSize + gap) - gap)
+        readonly property int columns: root.columnsFor(appModel.count)
+        implicitWidth: root.cellWidth * columns
+        implicitHeight: Math.max(0, Math.ceil(appModel.count / columns) * (root.cellHeight + root.rowGap) - root.rowGap)
 
         Repeater {
             model: appModel
@@ -118,8 +149,6 @@ DockContextMenuBase {
                 required property string entryKey
                 required property int index
                 readonly property var appData: appModel.itemsByKey[entryKey] ?? null
-                readonly property real popupReveal: root.contentProgress(index)
-                readonly property real reveal: popupReveal * memberMotion.progress
                 property real removalX: 0
                 property real removalY: 0
                 property real dragX: 0
@@ -131,14 +160,36 @@ DockContextMenuBase {
                 property bool suppressClick: false
                 readonly property bool appHovered: root.hoveredAppButton === appButton
 
-                x: (index % 3) * (root.appButtonSize + appGrid.gap)
-                y: Math.floor(index / 3) * (root.appButtonSize + appGrid.gap)
+                DockMorphFlight {
+                    id: flight
+                    popup: root
+                    index: appButton.index
+                    restX: appButton.x
+                    restY: appButton.y
+                    size: root.appButtonSize
+                }
+                transform: [
+                    Scale {
+                        xScale: flight.scale
+                        yScale: flight.scale
+                    },
+                    Translate {
+                        x: flight.x
+                        y: flight.y
+                    }
+                ]
+
+                x: (index % appGrid.columns) * root.cellWidth + (root.cellWidth - root.appButtonSize) / 2
+                y: Math.floor(index / appGrid.columns) * (root.cellHeight + root.rowGap)
                 width: root.appButtonSize
                 height: root.appButtonSize
                 z: dragActive || removing ? 2 : 0
                 enabled: !removing && !root.isClosing
-                opacity: reveal
+                opacity: flight.opacity * memberMotion.progress
+                // Follows the motion's own clock, frame by frame.
+                opacityBehaviorEnabled: false
                 Behavior on x {
+                    enabled: root.resting
                     NumberAnimation {
                         duration: Appearance.animation.elementMoveFast.duration
                         easing.type: Appearance.animation.elementMoveFast.type
@@ -146,6 +197,7 @@ DockContextMenuBase {
                     }
                 }
                 Behavior on y {
+                    enabled: root.resting
                     NumberAnimation {
                         duration: Appearance.animation.elementMoveFast.duration
                         easing.type: Appearance.animation.elementMoveFast.type
@@ -183,7 +235,7 @@ DockContextMenuBase {
                     appButton.removalY = length > 0 ? appButton.dragY / length : root.motionY;
                     root.pendingRemovals = root.pendingRemovals.concat([appButton.appData]);
                     appButton.removing = true;
-                    root.hoveredAppButton = null;
+                    root.pointedButton = null;
                     root.lastHoveredButton = null;
                     root.draggingAppId = "";
                     memberMotion.animateTo(0);
@@ -201,19 +253,23 @@ DockContextMenuBase {
                     appId: appButton.appData?.appId ?? ""
                     desktopEntry: TaskbarApps.getCachedDesktopEntry(appButton.appData?.appId ?? "")
                     isRunning: (appButton.appData?.toplevels?.length ?? 0) > 0
-                    // Unfold from the compact grid. Shared icons retain identity
-                    // while spreading into their individual popup slots.
-                    scale: 0.36 + 0.64 * appButton.reveal
+                    scale: 0.6 + 0.4 * memberMotion.progress
                     transform: Translate {
-                        x: appButton.dragX + (1 - appButton.popupReveal) * (appGrid.width / 2 - appButton.x - appButton.width / 2) + (1 - memberMotion.progress) * appButton.removalX * root.appButtonSize * 0.35
-                        y: appButton.dragY + (1 - appButton.popupReveal) * (root.motionY * root.appButtonSize + appGrid.height / 2 - appButton.y - appButton.height / 2) + (1 - memberMotion.progress) * appButton.removalY * root.appButtonSize * 0.35
+                        x: appButton.dragX + (1 - memberMotion.progress) * appButton.removalX * root.appButtonSize * 0.35
+                        y: appButton.dragY + (1 - memberMotion.progress) * appButton.removalY * root.appButtonSize * 0.35
                     }
-                    layer.enabled: appButton.reveal > 0 && appButton.reveal < 1
-                    layer.effect: MultiEffect {
-                        blurEnabled: true
-                        blurMax: 8
-                        blur: 1 - appButton.reveal
-                    }
+                }
+
+                StyledText {
+                    x: (root.appButtonSize - width) / 2
+                    y: root.appButtonSize + root.labelGap
+                    width: root.cellWidth - 6
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
+                    text: TaskbarApps.getCachedDesktopEntry(appButton.appData?.appId ?? "")?.name || (appButton.appData?.appId ?? "")
+                    font.pixelSize: root.labelPixelSize
+                    color: Appearance.colors.colOnSurface
+                    opacity: appButton.dragActive ? 0 : root.labelReveal
                 }
 
                 Behavior on dragX {
@@ -243,13 +299,12 @@ DockContextMenuBase {
                 enteredAction: () => {
                     if (root.dragging)
                         return
-                    root.hoveredAppButton = appButton
-                    root.lastHoveredButton = appButton
+                    root.pointedButton = appButton
                 }
 
                 exitedAction: () => {
-                    if (root.hoveredAppButton === appButton)
-                        root.hoveredAppButton = null
+                    if (root.pointedButton === appButton)
+                        root.pointedButton = null
                 }
 
                 altAction: event => {
@@ -269,7 +324,7 @@ DockContextMenuBase {
                     if (!appButton.dragActive && distance > dragThreshold) {
                         appButton.dragActive = true
                         root.draggingAppId = appButton.appData?.appId ?? ""
-                        root.hoveredAppButton = null
+                        root.pointedButton = null
                     }
                     if (appButton.dragActive) {
                         appButton.dragX = dx;
@@ -294,8 +349,8 @@ DockContextMenuBase {
                         return;
                     appButton.suppressClick = true;
                     appButton.resetDrag();
-                    if (root.hoveredAppButton === appButton)
-                        root.hoveredAppButton = null;
+                    if (root.pointedButton === appButton)
+                        root.pointedButton = null;
                 }
 
                 onClicked: {
@@ -320,7 +375,7 @@ DockContextMenuBase {
                 sourceComponent: DockPreviewPopup {
                     dockRoot: root
                     // This Loader owns the actual PopupWindow created by
-                    // DockContextMenuBase. Use it as the preview host so the
+                    // DockMorphPopup. Use it as the preview host so the
                     // child preview coordinates stay in the popup's scene.
                     dockWindow: root.item ?? root.QsWindow?.window ?? null
                     anchorItem: root.lastHoveredButton

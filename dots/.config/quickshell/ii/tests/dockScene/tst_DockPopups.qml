@@ -213,6 +213,75 @@ TestCase {
         verify(surface);
         compare(surface.color, Appearance.colors.colLayer0);
     }
+    function morphOf(item) {
+        const items = item.data;
+        for (let i = 0; i < items.length; i++) {
+            if (items[i]?.homeRect !== undefined && items[i].covering !== undefined)
+                return items[i];
+        }
+        return null;
+    }
+    function groupTile() {
+        const tile = createTemporaryObject(tileComponent, testCase, {
+            x: 300, y: 500, dockContent: fakeDock, groupId: "test",
+            apps: [{appId:"a",toplevels:[]},{appId:"b",toplevels:[]},{appId:"c",toplevels:[]}]
+        });
+        verify(tile);
+        wait(140);
+        return tile;
+    }
+    // The card starts as the tile, icon over icon, ends as the grid, and comes
+    // back to the same place.
+    function test_tileBecomesTheFolder() {
+        const tile = groupTile();
+        const popup = morphOf(tile);
+        popup.open();
+        const home = popup.homeRect;
+        compare(popup.liveRect, home);
+        fuzzyCompare(home.width, tile.buttonSize * 0.92, 0.01);
+        const icon = findApp(popup.item, "b");
+        const picture = popup.sourceRects[1];
+        fuzzyCompare(icon.mapToItem(popup.item, 0, 0).x, picture.x, 0.01);
+        fuzzyCompare(icon.mapToItem(popup.item, icon.width, 0).x, picture.x + picture.width, 0.01);
+        settle(popup);
+        compare(popup.liveRect.width, popup.cardWidth);
+        compare(popup.covering, true);
+        // Flush with the tile's dock-side edge.
+        verify(Math.abs(popup.liveRect.y + popup.liveRect.height - home.y - home.height) <= 1);
+        compare(fakeDock.openMenus, 1);
+        popup.close();
+        tryCompare(popup, "active", false);
+        compare(popup.liveRect, home);
+        compare(popup.covering, false);
+        compare(fakeDock.openMenus, 0);
+    }
+    function test_folderReversesMidFlight() {
+        const popup = morphOf(groupTile());
+        popup.open();
+        settle(popup);
+        popup.close();
+        tryVerify(() => popup.popupProgress < 0.8);
+        const at = popup.popupProgress;
+        verify(at > 0);
+        popup.open();
+        compare(popup.popupProgress, at);
+        verify(!popup.isClosing);
+        settle(popup);
+        popup.close();
+        tryCompare(popup, "active", false);
+    }
+    function test_warmingDoesNotOpen() {
+        const popup = morphOf(groupTile());
+        const menus = fakeDock.openMenus;
+        popup.warm();
+        tryVerify(() => popup.item !== null);
+        wait(60);
+        compare(popup.active, false);
+        compare(popup.covering, false);
+        compare(fakeDock.openMenus, menus);
+        popup.cool();
+        tryVerify(() => popup.item === null);
+    }
     function menuRows(item, result) {
         if (item.title !== undefined && item.trailingKind !== undefined && item.first !== undefined)
             result.push(item);
