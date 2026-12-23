@@ -15,8 +15,8 @@ IconImage {
     property real size: 32
     property string downloadUserAgent: Config.options?.networking.userAgent ?? ""
     property string faviconDownloadPath: Directories.favicons
-    property string domainName: url.includes("vertexaisearch") ? displayText : StringUtils.getDomain(url)
-    property string faviconUrl: `https://www.google.com/s2/favicons?domain=${domainName}&sz=32`
+    property string domainName: StringUtils.getDomain(url.includes("vertexaisearch") ? displayText : url)
+    property string faviconUrl: `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domainName)}&sz=32`
     property string fileName: `${domainName}.ico`
     property string faviconFilePath: `${faviconDownloadPath}/${fileName}`
     property string urlToLoad
@@ -24,7 +24,8 @@ IconImage {
     Process {
         id: faviconDownloadProcess
         running: false
-        command: ["bash", "-c", `[ -f ${faviconFilePath} ] || curl -s '${root.faviconUrl}' -o '${faviconFilePath}' -L -H 'User-Agent: ${downloadUserAgent}'`]
+        // The domain comes from untrusted links: pass it as an argument, never inside the script.
+        command: ["bash", "-c", '[ -f "$1" ] || curl -s "$2" -o "$1" -L -H "User-Agent: $3"', "favicon", root.faviconFilePath, root.faviconUrl, root.downloadUserAgent]
         onExited: (exitCode, exitStatus) => {
             root.urlToLoad = root.faviconFilePath
         }
