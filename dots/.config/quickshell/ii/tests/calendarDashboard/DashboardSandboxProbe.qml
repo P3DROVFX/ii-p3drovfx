@@ -41,7 +41,8 @@ Item {
         const h = probe.host();
         const [kind, arg] = step.split(":");
         if (kind === "night" || kind === "marked") {
-            // night: the timeline at 22:00; marked: today's first special date in the sidebar.
+            // night: the timeline at 22:00; marked: today's first special date in the sidebar;
+            // marked:next: one on another day, whose day list is then built out of sight.
             probe.calendarWindow.setSection("calendar");
             const grid = probe.find(probe.target, item => typeof item.nightBands === "function");
             const sidebar = probe.find(probe.target, item => typeof item.showEvent === "function" && typeof item.showDay === "function");
@@ -49,6 +50,8 @@ Item {
                 grid.viewport.contentY = grid.viewport.contentHeight - grid.viewport.height;
             else if (arg === "day")
                 sidebar.showDay(new Date());
+            else if (arg === "next")
+                sidebar.showEvent(BirthdaysService.birthdaysForDate(SpecialDates.upcoming(new Date()).find(item => item.days > 0).date)[0]);
             else
                 sidebar.showEvent(BirthdaysService.birthdaysForDate(new Date())[0]);
             return;
