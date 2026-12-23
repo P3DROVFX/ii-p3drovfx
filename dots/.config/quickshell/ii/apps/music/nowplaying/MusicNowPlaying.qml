@@ -427,7 +427,8 @@ Rectangle {
                     shape: MusicStyle.npArtShapes[root.shapeIndex % MusicStyle.npArtShapes.length]
                     url: root.cur?.coverUrl || ""
                     // The outline turns once per 60 s; paused keeps the angle. A click morphs to the next shape.
-                    spinning: root.open && MusicStyle.animate && hasImage
+                    // Hidden under another style it must not turn: it would redraw the window every frame.
+                    spinning: root.open && visible && MusicStyle.animate && hasImage
                     spinPaused: !MusicPlayer.isPlaying
                     Accessible.role: Accessible.Button
                     Accessible.name: Translation.tr("Change cover shape")

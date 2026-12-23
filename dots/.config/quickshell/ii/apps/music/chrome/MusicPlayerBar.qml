@@ -376,7 +376,8 @@ Rectangle {
             Layout.preferredHeight: MusicStyle.playerSeekHeight
             positionMs: MusicPlayer.positionMs
             durationMs: MusicPlayer.durationMs
-            playing: MusicPlayer.isPlaying
+            // Covered by a full-page Now Playing, its wave would redraw the window 60 times a second.
+            playing: MusicPlayer.isPlaying && !(MusicStore.nowPlayingOpen && MusicStore.npFullPage)
             showHandle: true
             onSeeked: ms => MusicPlayer.seek(ms)
         }
