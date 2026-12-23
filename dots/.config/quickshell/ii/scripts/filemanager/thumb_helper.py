@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -106,6 +107,13 @@ def main() -> int:
     ap.add_argument("--size", type=int, default=320)
     args, _ = ap.parse_known_args()
 
+    # Stopped when its folder is left: the decoders it started must not go on downloading.
+    try:
+        os.setpgid(0, 0)
+        signal.signal(signal.SIGTERM, lambda *_: os.killpg(0, signal.SIGKILL))
+    except OSError:
+        pass
+
     try:
         items = json.loads(args.items_json or "[]")
     except Exception:
@@ -122,10 +130,13 @@ def main() -> int:
         k = str(it.get("kind") or "")
         if not p or k not in ("image", "video"):
             continue
-        try:
-            mtime_sec = int(os.stat(p).st_mtime)
-        except OSError:
-            continue
+        # Sent for files behind a network, where asking again is a round trip each.
+        mtime_sec = int(it.get("mtime") or 0)
+        if mtime_sec <= 0:
+            try:
+                mtime_sec = int(os.stat(p).st_mtime)
+            except OSError:
+                continue
 
         # 1. Check fm_thumbs cache first
         dst = cdir / f"{thumb_key(p, mtime_sec)}.jpg"

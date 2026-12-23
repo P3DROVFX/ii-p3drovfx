@@ -384,7 +384,7 @@ Item {
                 elide: Text.ElideRight
                 text: root.isDir
                     ? (root.childCount >= 0 ? `${root.childCount} ${root.childCount === 1 ? "item" : "items"}` : "—")
-                    : Fmt.fmtSize(root.item?.size ?? 0)
+                    : (root.item?.pending ? "" : Fmt.fmtSize(root.item?.size ?? 0))
                 font.family: FileManagerStyle.fontMain
                 font.pixelSize: 13
                 font.weight: Font.DemiBold

@@ -4,7 +4,10 @@
 //
 // Commands (JSON stdout, exit 0 on ok / 1 on error):
 //   ping
-//   list          --path <dir> [--hidden 0|1]
+//   list          --path <dir> [--hidden 0|1] [--stream 1 [--snapshot 1]] [--rev <rev>]
+//                 --stream prints {"partial":true,…} lines while a slow folder loads; the
+//                 last line is always the whole answer. --rev is the `rev` the caller
+//                 already shows: the same content answers {"unchanged":true} with no items.
 //   search        --root <dir> --query <q> [--hidden 0|1] [--limit 200]
 //   roots
 //   trash-list
@@ -33,6 +36,7 @@
 #include <ctime>
 #include <deque>
 #include <dirent.h>
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
@@ -42,6 +46,8 @@
 #include <poll.h>
 #include <thread>
 #include <iostream>
+#include <map>
+#include <memory>
 #include <pwd.h>
 #include <sstream>
 #include <string>
@@ -490,62 +496,512 @@ static bool read_image_dimensions(const std::string &path, int &w, int &h) {
 
 // ── Commands ─────────────────────────────────────────────────────────────
 
-static int cmd_list(const std::string &raw_path, bool show_hidden) {
-    std::string path = expand_path(raw_path);
-    struct stat dst {};
-    if (stat(path.c_str(), &dst) != 0 || !S_ISDIR(dst.st_mode)) {
-        std::cout << "{\"ok\":false,\"error\":" << jstr("Directory not readable: " + path) << "}\n";
-        return 1;
+// ── Mounts: which folders are behind a network ───────────────────────────
+// On those every lstat or opendir can cost a round trip, and one made against a
+// server that is gone blocks. Answered from mountinfo, which never asks the server.
+
+struct MountInfo { std::string mount, fstype; };
+
+static std::string mountinfo_unescape(const std::string &in) {
+    std::string out;
+    out.reserve(in.size());
+    for (size_t i = 0; i < in.size(); ++i) {
+        if (in[i] == '\\' && i + 3 < in.size() && in[i + 1] >= '0' && in[i + 1] <= '3') {
+            out.push_back(static_cast<char>(((in[i + 1] - '0') << 6) | ((in[i + 2] - '0') << 3) | (in[i + 3] - '0')));
+            i += 3;
+        } else {
+            out.push_back(in[i]);
+        }
     }
-    DIR *d = opendir(path.c_str());
+    return out;
+}
+
+static std::vector<MountInfo> read_mounts() {
+    std::vector<MountInfo> out;
+    const char *override_file = std::getenv("II_FM_MOUNTINFO");   // tests
+    std::ifstream f(override_file ? override_file : "/proc/self/mountinfo");
+    std::string line;
+    while (std::getline(f, line)) {
+        std::istringstream iss(line);
+        std::string id, parent, dev, root, mnt, tok, fstype;
+        if (!(iss >> id >> parent >> dev >> root >> mnt)) continue;
+        while (iss >> tok && tok != "-") {}
+        if (!(iss >> fstype)) continue;
+        out.push_back({mountinfo_unescape(mnt), fstype});
+    }
+    return out;
+}
+
+static bool is_network_fstype(const std::string &t) {
+    static const std::unordered_set<std::string> remote = {
+        "nfs", "nfs4", "cifs", "smb3", "smb", "smbfs", "9p", "ceph", "afs", "kafs", "coda", "ncpfs",
+        "davfs", "lustre", "glusterfs", "beegfs", "orangefs", "pvfs2", "fuse"};
+    static const std::unordered_set<std::string> local_fuse = {
+        "fuse.mergerfs", "fuse.unionfs", "fuse.unionfs-fuse", "fuse.fuse-overlayfs", "fuse.bindfs", "fuse.portal",
+        "fuse.gocryptfs", "fuse.cryfs", "fuse.encfs", "fuse.veracrypt", "fuse.securefs", "fuse.lxcfs",
+        "fuse.ntfs", "fuse.ntfs-3g", "fuse.exfat", "fuse.apfs", "fuse.hfsplus", "fuse.ext2", "fuse.squashfuse",
+        "fuse.squashfuse_ll", "fuse.archivemount", "fuse.fuseiso", "fuse.dwarfs", "fuse.ratarmount", "fuse.zfs-fuse"};
+    if (remote.count(t)) return true;
+    return t.rfind("fuse.", 0) == 0 && !local_fuse.count(t);
+}
+
+static bool path_under(const std::string &p, const std::string &base) {
+    if (base == "/") return true;
+    return p.compare(0, base.size(), base) == 0 && (p.size() == base.size() || p[base.size()] == '/');
+}
+
+static bool is_network_path(const std::string &real, const std::vector<MountInfo> &mounts) {
+    const MountInfo *best = nullptr;
+    for (const auto &m : mounts)
+        if (path_under(real, m.mount) && (!best || m.mount.size() >= best->mount.size())) best = &m;
+    return best && is_network_fstype(best->fstype);
+}
+
+// The folder a path really is (through symlinks), without reading it.
+static std::string real_dir_path(const std::string &path) {
+    int fd = open(path.c_str(), O_PATH | O_CLOEXEC);
+    if (fd < 0) return path;
+    char buf[4096];
+    ssize_t n = readlink(("/proc/self/fd/" + std::to_string(fd)).c_str(), buf, sizeof(buf));
+    close(fd);
+    return n > 0 && buf[0] == '/' ? std::string(buf, static_cast<size_t>(n)) : path;
+}
+
+static bool is_network_dir(const std::string &path) {
+    return is_network_path(real_dir_path(path), read_mounts());
+}
+
+// ── GIO, loaded at run time (the binary links to nothing extra) ──────────
+// A GVFS mount (smb://, sftp://, dav://…) lists a folder with every attribute in one
+// request, but its FUSE side only remembers them for about a second: past that, each
+// lstat is a round trip of its own, one after the other. Asking GIO keeps them.
+struct GioApi {
+    void *(*file_new_for_path)(const char *) = nullptr;
+    int (*file_is_native)(void *) = nullptr;
+    void *(*enumerate)(void *, const char *, int, void *, void **) = nullptr;
+    void *(*next_file)(void *, void *, void **) = nullptr;
+    const char *(*info_name)(void *) = nullptr;
+    int (*info_type)(void *) = nullptr;
+    int (*info_bool)(void *, const char *) = nullptr;
+    unsigned int (*info_u32)(void *, const char *) = nullptr;
+    unsigned long long (*info_u64)(void *, const char *) = nullptr;
+    void (*unref)(void *) = nullptr;
+    bool ok = false;
+
+    GioApi() {
+        void *gio = dlopen("libgio-2.0.so.0", RTLD_LAZY | RTLD_LOCAL);
+        void *gobj = dlopen("libgobject-2.0.so.0", RTLD_LAZY | RTLD_LOCAL);
+        if (!gio || !gobj) return;
+        ok = load(gio, "g_file_new_for_path", file_new_for_path) && load(gio, "g_file_is_native", file_is_native) &&
+             load(gio, "g_file_enumerate_children", enumerate) && load(gio, "g_file_enumerator_next_file", next_file) &&
+             load(gio, "g_file_info_get_name", info_name) && load(gio, "g_file_info_get_file_type", info_type) &&
+             load(gio, "g_file_info_get_attribute_boolean", info_bool) &&
+             load(gio, "g_file_info_get_attribute_uint32", info_u32) &&
+             load(gio, "g_file_info_get_attribute_uint64", info_u64) && load(gobj, "g_object_unref", unref);
+    }
+    template <typename F> static bool load(void *lib, const char *name, F &fn) {
+        fn = reinterpret_cast<F>(dlsym(lib, name));
+        return fn != nullptr;
+    }
+};
+
+// ── Folder listing ───────────────────────────────────────────────────────
+
+struct ListEntry {
+    std::string name;
+    bool is_dir = false, is_sym = false;
+    bool type_known = false;   // readdir said what it is; size and date still to come
+    bool done = false;         // everything below is filled
+    bool gone = false;
+    bool peek = false;         // a local subfolder whose contents get counted
+    bool peeked = false;
+    bool remote_mount = false; // a network mount point (or a sleeping automount)
+    long long size = 0, mtime = 0;
+    int child_count = -1;
+    std::vector<std::string> previews;
+};
+
+class Lister {
+public:
+    Lister(std::string path, bool hidden, bool stream) : path_(std::move(path)), hidden_(hidden), stream_(stream) {}
+
+    int run(const std::string &known_rev, bool want_snapshot);
+
+private:
+    using Clock = std::chrono::steady_clock;
+
+    std::string full(const std::string &name) const { return (path_ == "/" ? "" : path_) + "/" + name; }
+
+    void append(std::string &out, const ListEntry &e) const {
+        std::string ext = e.is_dir ? "" : ext_of(e.name);
+        for (char &c : ext) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        out += "{\"path\":"; out += jstr(full(e.name));
+        out += ",\"name\":"; out += jstr(e.name);
+        out += ",\"isDir\":"; out += e.is_dir ? "true" : "false";
+        out += ",\"isSymlink\":"; out += e.is_sym ? "true" : "false";
+        out += ",\"hidden\":"; out += e.name[0] == '.' ? "true" : "false";
+        out += ",\"size\":"; out += std::to_string(e.is_dir ? 0LL : e.size);
+        out += ",\"mtime\":"; out += std::to_string(e.mtime);
+        out += ",\"kind\":"; out += jstr(kind_from_name(e.name, e.is_dir));
+        out += ",\"ext\":"; out += jstr(ext);
+        if (!e.done) out += ",\"pending\":true";
+        if (e.is_dir) {
+            out += ",\"childCount\":"; out += std::to_string(e.child_count);
+            out += ",\"previews\":[";
+            for (size_t i = 0; i < e.previews.size(); ++i) {
+                if (i) out.push_back(',');
+                out += jstr(e.previews[i]);
+            }
+            out.push_back(']');
+        }
+        out.push_back('}');
+    }
+
+    std::string dir_json() const {
+        std::string base = path_ == "/" ? "/" : fs::path(path_).filename().string();
+        return "\"dir\":{\"path\":" + jstr(path_) + ",\"name\":" + jstr(base) + ",\"mtime\":" + std::to_string(dir_mtime_) +
+               ",\"network\":" + (network_ ? "true" : "false") + ",\"totalBytes\":" + std::to_string(total_b_) +
+               ",\"freeBytes\":" + std::to_string(free_b_) + "}";
+    }
+
+    // Prints what is known so far. Called with `mtx_` held (or before any worker runs).
+    void emit_partial() {
+        std::string out = "{\"ok\":true,\"backend\":\"cpp\",\"partial\":true," + dir_json() + ",\"items\":[";
+        bool first = true;
+        for (const auto &e : entries_) {
+            if (e.gone || !(e.done || e.type_known)) continue;
+            if (!first) out.push_back(',');
+            first = false;
+            append(out, e);
+        }
+        out += "]}\n";
+        if (first) return;
+        fwrite(out.data(), 1, out.size(), stdout);
+        fflush(stdout);
+    }
+
+    // Partial lines at 120 ms, then each time twice as far apart: every one is a new
+    // model for the view, and a big folder must not spend its time redrawing.
+    bool partial_due() {
+        const auto now = Clock::now();
+        if (!stream_ || now < next_emit_) return false;
+        if (entries_.size() < 24 && now - start_ < std::chrono::seconds(1)) {   // not worth a redraw yet
+            next_emit_ = now + std::chrono::milliseconds(60);
+            return false;
+        }
+        step_ = std::min(step_ * 2, std::chrono::milliseconds(8000));
+        next_emit_ = now + step_;
+        return true;
+    }
+
+    void stat_entry(ListEntry &e) {
+        const std::string p = full(e.name);
+        struct stat lst {}, st {};
+        // A mount point's cached attributes will do: its server may be gone.
+        const int flags = AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT | (e.remote_mount ? AT_STATX_DONT_SYNC : 0);
+        struct statx sx {};
+        bool have = false;
+        if (statx(AT_FDCWD, p.c_str(), flags, STATX_BASIC_STATS, &sx) == 0) {
+            lst.st_mode = sx.stx_mode;
+            lst.st_size = static_cast<off_t>(sx.stx_size);
+            lst.st_mtim.tv_sec = sx.stx_mtime.tv_sec;
+            lst.st_mtim.tv_nsec = sx.stx_mtime.tv_nsec;
+            have = true;
+        } else if (errno == ENOSYS || errno == EINVAL) {
+            have = lstat(p.c_str(), &lst) == 0;
+        }
+        ListEntry r = e;
+        if (!have) {
+            r.gone = true;
+        } else {
+            r.is_sym = S_ISLNK(lst.st_mode);
+            const bool ok = !r.is_sym || stat(p.c_str(), &st) == 0;
+            const struct stat &t = r.is_sym && ok ? st : lst;
+            r.is_dir = ok && S_ISDIR(t.st_mode);
+            r.size = static_cast<long long>(t.st_size);
+            r.mtime = stat_mtime_ms(lst);
+            r.peek = r.is_dir && !network_ && !r.remote_mount && !(r.is_sym && is_network_path(real_dir_path(p), mounts_));
+        }
+        r.done = true;
+        std::lock_guard<std::mutex> lk(mtx_);
+        e = std::move(r);
+    }
+
+    void peek_entry(ListEntry &e) {
+        int count = 0;
+        std::vector<std::string> previews;
+        peek_folder(full(e.name), hidden_, count, previews);
+        std::lock_guard<std::mutex> lk(mtx_);
+        e.child_count = count;
+        e.previews = std::move(previews);
+        e.peeked = true;
+    }
+
+    // Runs `fn` over `todo` in `workers` threads, printing partial lines meanwhile.
+    template <typename F> void parallel(const std::vector<size_t> &todo, unsigned workers, F fn) {
+        if (todo.empty()) return;
+        std::atomic<size_t> next{0};
+        size_t finished = 0;
+        std::condition_variable cv;
+        auto work = [&]() {
+            for (size_t i; (i = next.fetch_add(1)) < todo.size();) fn(entries_[todo[i]]);
+            std::lock_guard<std::mutex> lk(mtx_);
+            ++finished;
+            cv.notify_one();
+        };
+        workers = static_cast<unsigned>(std::min<size_t>(workers, todo.size()));
+        std::vector<std::thread> pool;
+        for (unsigned i = 0; i < workers; ++i) {
+            try { pool.emplace_back(work); } catch (const std::system_error &) { break; }
+        }
+        if (pool.empty()) { work(); return; }
+        {
+            std::unique_lock<std::mutex> lk(mtx_);
+            while (finished < pool.size()) {
+                if (!stream_) { cv.wait(lk); continue; }
+                cv.wait_until(lk, next_emit_);
+                if (finished < pool.size() && partial_due()) emit_partial();
+            }
+        }
+        for (auto &t : pool) t.join();
+    }
+
+    bool read_gio();
+    bool read_posix(std::string &error);
+    void mark_mount_points(const std::string &real);
+    std::string snapshot_path() const;
+    void print_snapshot(const std::string &file) const;
+    void save_snapshot(const std::string &file, const std::string &body) const;
+
+    std::string path_;
+    bool hidden_, stream_;
+    bool network_ = false;
+    std::vector<MountInfo> mounts_;
+    std::vector<ListEntry> entries_;
+    std::mutex mtx_;
+    long long dir_mtime_ = 0;
+    unsigned long long total_b_ = 0, free_b_ = 0;
+    std::chrono::milliseconds step_{240};
+    const Clock::time_point start_ = Clock::now();
+    Clock::time_point next_emit_ = start_ + std::chrono::milliseconds(120);
+};
+
+// Every attribute from one enumeration. False when GIO cannot serve this folder.
+bool Lister::read_gio() {
+    static GioApi g;
+    if (!g.ok) return false;
+    void *file = g.file_new_for_path(path_.c_str());
+    if (!file) return false;
+    if (g.file_is_native(file)) { g.unref(file); return false; }
+    void *err = nullptr;
+    void *en = g.enumerate(file,
+        "standard::name,standard::type,standard::size,standard::is-symlink,time::modified,time::modified-usec",
+        1 /* NOFOLLOW_SYMLINKS */, nullptr, &err);
+    g.unref(file);
+    if (!en) return false;
+    while (void *info = g.next_file(en, nullptr, &err)) {
+        ListEntry e;
+        if (const char *nm = g.info_name(info)) e.name = nm;
+        const int type = g.info_type(info);   // 2 directory, 3 symbolic link
+        e.is_sym = type == 3 || g.info_bool(info, "standard::is-symlink");
+        e.is_dir = type == 2;
+        e.size = static_cast<long long>(g.info_u64(info, "standard::size"));
+        e.mtime = static_cast<long long>(g.info_u64(info, "time::modified")) * 1000LL +
+                  g.info_u32(info, "time::modified-usec") / 1000;
+        e.done = !e.is_sym;   // a link's target still has to be looked at
+        g.unref(info);
+        if (e.name.empty() || (!hidden_ && e.name[0] == '.')) continue;
+        entries_.push_back(std::move(e));
+        if (partial_due()) emit_partial();
+    }
+    g.unref(en);
+    if (err) entries_.clear();   // cut short: let the plain path answer, or say why not
+    return err == nullptr;
+}
+
+bool Lister::read_posix(std::string &error) {
+    DIR *d = opendir(path_.c_str());
     if (!d) {
-        std::cout << "{\"ok\":false,\"error\":" << jstr(std::string("opendir failed: ") + std::strerror(errno)) << "}\n";
-        return 1;
+        error = errno == ENOENT || errno == ENOTDIR ? "Directory not readable: " + path_
+                                                    : std::string("opendir failed: ") + std::strerror(errno);
+        return false;
     }
-
-    struct statvfs vfs {};
-    unsigned long long total_b = 0, free_b = 0;
-    if (statvfs(path.c_str(), &vfs) == 0) {
-        total_b = static_cast<unsigned long long>(vfs.f_blocks) * vfs.f_frsize;
-        free_b  = static_cast<unsigned long long>(vfs.f_bavail) * vfs.f_frsize;
-    }
-
-    // Skip per-subfolder opendir/readdir peeks on GVFS/MTP/SFTP FUSE mounts:
-    // each subfolder peek is a synchronous USB/network roundtrip (turns 15ms into 15+ seconds).
-    const bool is_remote = (path.find("/gvfs/") != std::string::npos || path.find("/ii-tools/") != std::string::npos);
-
-    std::vector<std::string> entries;
-    entries.reserve(128);
+    struct stat dst {};
+    if (fstat(dirfd(d), &dst) == 0) dir_mtime_ = stat_mtime_ms(dst);
     struct dirent *ent;
     while ((ent = readdir(d)) != nullptr) {
         const char *nm = ent->d_name;
         if (nm[0] == '.' && (nm[1] == '\0' || (nm[1] == '.' && nm[2] == '\0'))) continue;
-        if (!show_hidden && nm[0] == '.') continue;
-        std::string name(nm);
-        std::string full = (path == "/" ? "" : path) + "/" + name;
-        struct stat lst {}, st {};
-        if (lstat(full.c_str(), &lst) != 0) continue;
-        bool is_sym = S_ISLNK(lst.st_mode);
-        bool stat_ok = is_sym ? (stat(full.c_str(), &st) == 0) : (st = lst, true);
-        bool is_dir = stat_ok && S_ISDIR(st.st_mode);
-        entries.push_back(serialize_item(full, name, lst, stat_ok ? st : lst, is_dir, is_sym, show_hidden, !is_remote));
+        if (!hidden_ && nm[0] == '.') continue;
+        ListEntry e;
+        e.name = nm;
+        e.type_known = ent->d_type != DT_UNKNOWN && ent->d_type != DT_LNK;
+        e.is_dir = ent->d_type == DT_DIR;
+        entries_.push_back(std::move(e));
+        if (partial_due()) emit_partial();
     }
     closedir(d);
+    return true;
+}
 
-    std::string base = path == "/" ? "/" : fs::path(path).filename().string();
-    std::cout << "{\"ok\":true,\"backend\":\"cpp\",\"dir\":{"
-              << "\"path\":" << jstr(path)
-              << ",\"name\":" << jstr(base)
-              << ",\"mtime\":" << stat_mtime_ms(dst)
-              << ",\"totalBytes\":" << total_b
-              << ",\"freeBytes\":" << free_b
-              << "},\"items\":[";
-    for (size_t i = 0; i < entries.size(); ++i) {
-        if (i) std::cout << ",";
-        std::cout << entries[i];
+// Opening an automount point mounts it, and a dead server's mount never answers.
+void Lister::mark_mount_points(const std::string &real) {
+    std::map<std::string, bool> under;
+    const std::string prefix = real == "/" ? "/" : real + "/";
+    for (const auto &m : mounts_) {
+        if (m.mount.size() <= prefix.size() || m.mount.compare(0, prefix.size(), prefix) != 0) continue;
+        const std::string name = m.mount.substr(prefix.size());
+        if (name.find('/') == std::string::npos)
+            under[name] = m.fstype == "autofs" || is_network_fstype(m.fstype);   // the last mount is the visible one
     }
-    std::cout << "]}\n";
-    return 0;
+    if (under.empty()) return;
+    for (auto &e : entries_) {
+        auto it = under.find(e.name);
+        if (it != under.end()) e.remote_mount = it->second;
+    }
+}
+
+// The last listing of each network folder, for the next window to show while it asks
+// the server again. In the runtime directory: private, in memory, gone at logout.
+std::string Lister::snapshot_path() const {
+    const char *run = std::getenv("XDG_RUNTIME_DIR");
+    if (!run || run[0] != '/') return "";
+    unsigned long long h = 1469598103934665603ULL;
+    for (unsigned char c : path_ + (hidden_ ? "\n1" : "\n0")) h = (h ^ c) * 1099511628211ULL;
+    char name[32];
+    std::snprintf(name, sizeof(name), "%016llx.json", h);
+    return std::string(run) + "/ii-filemanager/dirs/" + name;
+}
+
+void Lister::print_snapshot(const std::string &file) const {
+    std::ifstream f(file, std::ios::binary);
+    if (!f) return;
+    std::string head, body;
+    if (!std::getline(f, head) || head != path_ || !std::getline(f, body) || body.empty() || body.back() != '}') return;
+    const std::string out = "{\"partial\":true,\"snapshot\":true," + body.substr(1) + "\n";
+    fwrite(out.data(), 1, out.size(), stdout);
+    fflush(stdout);
+}
+
+void Lister::save_snapshot(const std::string &file, const std::string &body) const {
+    constexpr size_t max_files = 48, max_bytes = 2 * 1024 * 1024;
+    std::error_code ec;
+    if (body.size() > max_bytes || path_.find('\n') != std::string::npos) { fs::remove(file, ec); return; }
+    const fs::path dir = fs::path(file).parent_path();
+    fs::create_directories(dir, ec);
+    if (ec) return;
+    const std::string tmp = file + "." + std::to_string(getpid());
+    int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (fd < 0) return;
+    const std::string data = path_ + "\n" + body;
+    size_t off = 0;
+    while (off < data.size()) {
+        ssize_t n = write(fd, data.data() + off, data.size() - off);
+        if (n <= 0) break;
+        off += static_cast<size_t>(n);
+    }
+    close(fd);
+    if (off != data.size() || rename(tmp.c_str(), file.c_str()) != 0) { unlink(tmp.c_str()); return; }
+
+    std::vector<std::pair<fs::file_time_type, fs::path>> files;
+    for (const auto &de : fs::directory_iterator(dir, ec)) {
+        auto t = de.last_write_time(ec);
+        if (!ec) files.emplace_back(t, de.path());
+    }
+    if (files.size() <= max_files) return;
+    std::sort(files.begin(), files.end());
+    for (size_t i = 0; i + max_files < files.size(); ++i) fs::remove(files[i].second, ec);
+}
+
+int Lister::run(const std::string &known_rev, bool want_snapshot) {
+    const std::string real = real_dir_path(path_);
+    mounts_ = read_mounts();
+    network_ = is_network_path(real, mounts_);
+    const std::string snapshot = network_ && stream_ ? snapshot_path() : "";
+    if (want_snapshot && !snapshot.empty()) print_snapshot(snapshot);
+
+    // Free space is one more round trip, and the one a slow server answers last: ask
+    // alongside, and do not hold the listing for it.
+    struct Space { std::mutex m; std::condition_variable cv; bool done = false; unsigned long long total = 0, free = 0; };
+    auto space = std::make_shared<Space>();
+    auto ask_space = [space, p = path_]() {
+        struct statvfs vfs {};
+        const bool ok = statvfs(p.c_str(), &vfs) == 0;
+        std::lock_guard<std::mutex> lk(space->m);
+        if (ok) {
+            space->total = static_cast<unsigned long long>(vfs.f_blocks) * vfs.f_frsize;
+            space->free = static_cast<unsigned long long>(vfs.f_bavail) * vfs.f_frsize;
+        }
+        space->done = true;
+        space->cv.notify_one();
+    };
+    if (network_) {
+        try { std::thread(ask_space).detach(); } catch (const std::system_error &) { space->done = true; }
+    } else {
+        ask_space();
+    }
+
+    std::string error;
+    if (!(network_ && real.find("/gvfs/") != std::string::npos && read_gio()) && !read_posix(error)) {
+        std::cout << "{\"ok\":false,\"error\":" << jstr(error) << "}\n";
+        return 1;
+    }
+    mark_mount_points(real);
+
+    std::vector<size_t> todo;
+    for (size_t i = 0; i < entries_.size(); ++i)
+        if (!entries_[i].done) todo.push_back(i);
+    if (network_) {
+        parallel(todo, 24, [this](ListEntry &e) { stat_entry(e); });
+    } else {
+        for (size_t i : todo) stat_entry(entries_[i]);
+        todo.clear();
+        for (size_t i = 0; i < entries_.size(); ++i)
+            if (entries_[i].peek) todo.push_back(i);
+        if (todo.size() < 24) {
+            for (size_t i : todo) {
+                peek_entry(entries_[i]);
+                if (partial_due()) emit_partial();
+            }
+        } else {
+            parallel(todo, 8, [this](ListEntry &e) { peek_entry(e); });
+        }
+    }
+
+    {
+        std::unique_lock<std::mutex> lk(space->m);
+        space->cv.wait_for(lk, std::chrono::milliseconds(150), [&] { return space->done; });
+        total_b_ = space->total;
+        free_b_ = space->free;
+    }
+
+    // Order-independent: a server may answer the same folder in another order.
+    unsigned long long sum = 0;
+    std::string items;
+    items.reserve(entries_.size() * 256);
+    for (const auto &e : entries_) {
+        if (e.gone) continue;
+        const size_t at = items.size() + (items.empty() ? 0 : 1);
+        if (!items.empty()) items.push_back(',');
+        append(items, e);
+        unsigned long long h = 1469598103934665603ULL;
+        for (size_t i = at; i < items.size(); ++i) h = (h ^ static_cast<unsigned char>(items[i])) * 1099511628211ULL;
+        sum += h;
+    }
+    char rev[40];
+    std::snprintf(rev, sizeof(rev), "c%zu-%016llx", entries_.size(), sum);
+
+    std::string out = "{\"ok\":true,\"backend\":\"cpp\",\"rev\":\"" + std::string(rev) + "\"," + dir_json();
+    if (!snapshot.empty()) save_snapshot(snapshot, out + ",\"items\":[" + items + "]}");
+    out += known_rev == rev ? ",\"unchanged\":true,\"items\":[]}\n" : ",\"items\":[" + items + "]}\n";
+    fwrite(out.data(), 1, out.size(), stdout);
+    fflush(stdout);
+    // A statvfs still waiting on a dead server must not keep the process.
+    _exit(0);
+}
+
+static int cmd_list(const std::string &raw_path, bool show_hidden, bool stream, bool snapshot, const std::string &rev) {
+    return Lister(expand_path(raw_path), show_hidden, stream).run(rev, snapshot);
 }
 
 static inline bool icontains_cstr(const char *hay, const char *needle_lower, size_t nlen) {
@@ -1495,7 +1951,7 @@ static int cmd_du_fuse_parallel(const std::string &path, int limit) {
 
 static int cmd_du(const std::string &raw_path, int limit) {
     std::string path = expand_path(raw_path);
-    if (path.find("/ii-tools/") != std::string::npos || path.find("/gvfs/") != std::string::npos) {
+    if (is_network_dir(path)) {
         return cmd_du_fuse_parallel(path, limit);
     }
     std::string out;
@@ -1547,6 +2003,9 @@ static int cmd_dirsize(const std::string &raw_path, long long budget, int ms, in
         return 0;
     }
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    // Local folders read thousands of entries between two looks at the clock; over a
+    // network one entry can be a round trip.
+    const bool network = is_network_dir(path);
     struct Child { std::string name; long long size; bool is_dir; };
     std::vector<Child> children;   // direct entries; folders accumulate their subtree
     struct Node { std::string path; int child; };   // child: index in `children`, -1 = root
@@ -1559,7 +2018,7 @@ static int cmd_dirsize(const std::string &raw_path, long long budget, int ms, in
     while (!level.empty() && complete) {
         std::vector<Node> next;
         for (size_t li = 0; li < level.size(); ++li) {
-            if (seen >= budget || ((li & 31) == 0 && std::chrono::steady_clock::now() >= deadline)) {
+            if (seen >= budget || ((network || (li & 31) == 0) && std::chrono::steady_clock::now() >= deadline)) {
                 complete = false;
                 break;
             }
@@ -1575,6 +2034,10 @@ static int cmd_dirsize(const std::string &raw_path, long long budget, int ms, in
                 const char *nm = ent->d_name;
                 if (nm[0] == '.' && (nm[1] == '\0' || (nm[1] == '.' && nm[2] == '\0'))) continue;
                 ++seen;
+                if (network && (seen & 15) == 0 && std::chrono::steady_clock::now() >= deadline) {
+                    complete = false;
+                    break;
+                }
                 bool is_dir = ent->d_type == DT_DIR;
                 bool is_reg = ent->d_type == DT_REG;
                 long long sz = 0;
@@ -3021,7 +3484,8 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (cmd == "list") {
-        return cmd_list(arg_val("--path", home_dir()), arg_val("--hidden", "0") == "1");
+        return cmd_list(arg_val("--path", home_dir()), arg_val("--hidden", "0") == "1", arg_val("--stream", "0") == "1",
+                        arg_val("--snapshot", "0") == "1", arg_val("--rev", ""));
     }
     if (cmd == "search") {
         return cmd_search(arg_val("--root", home_dir()), arg_val("--query", ""),

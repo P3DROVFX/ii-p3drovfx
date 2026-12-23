@@ -140,9 +140,6 @@ Singleton {
     property var _spaceLensCb: null
     property int _spaceLensSeq: 0
     property var _pendingSpaceLens: null
-    property var _listCb: null
-    property int _listSeq: 0
-    property var _pendingList: null
     property var _searchCb: null
     property int _searchSeq: 0
     property var _pendingSearch: null
@@ -291,6 +288,8 @@ Singleton {
     property int thumbRev: 0
     property var _thumbPending: []
     property var _thumbInFlight: ({})
+    property var _thumbChunk: []
+    property var _thumbVisible: []
     property bool _thumbActive: false
     property var _homeMediaCbs: []
     property bool _homeMediaActive: false
@@ -370,6 +369,9 @@ Singleton {
             const k = String(it.kind ?? "");
             if (k !== "image" && k !== "video")
                 continue;
+            // A thumbnail there means downloading the file: only for tiles on screen.
+            if (root.isNetworkPath(p))
+                continue;
             if (root.thumbMap[p] || root._thumbInFlight[p])
                 continue;
             root._thumbInFlight[p] = true;
@@ -383,9 +385,46 @@ Singleton {
         root._pumpThumbs();
     }
 
+    // A tile on screen showing a file behind a network, which has no thumbnail yet.
+    readonly property real networkThumbMaxBytes: 24 * 1024 * 1024
+    function requestVisibleThumb(item): void {
+        const p = String(item?.path ?? "");
+        const k = String(item?.kind ?? "");
+        if (p.length === 0 || (k !== "image" && k !== "video") || root.thumbMap[p] || root._thumbInFlight[p])
+            return;
+        if (k === "image" && Number(item.size ?? 0) > root.networkThumbMaxBytes)
+            return;
+        root._thumbInFlight[p] = true;
+        const req = { path: p, kind: k };
+        if (!item.isSymlink && Number(item.mtime ?? 0) > 0)
+            req.mtime = Math.floor(Number(item.mtime) / 1000);
+        root._thumbVisible.push(req);
+        thumbVisibleTimer.restart();
+    }
+
+    Timer {
+        id: thumbVisibleTimer
+        interval: 120
+        onTriggered: {
+            // Small batches, the newest tiles first: a scroll leaves the older ones behind.
+            const list = root._thumbVisible;
+            root._thumbVisible = [];
+            const chunks = [];
+            for (let i = 0; i < list.length; i += 8)
+                chunks.push(list.slice(i, i + 8));
+            root._thumbPending = chunks.concat(root._thumbPending);
+            root._pumpThumbs();
+        }
+    }
+
     function cancelPendingThumbs(): void {
         root._thumbPending = [];
+        root._thumbVisible = [];
         root._thumbInFlight = ({});
+        thumbVisibleTimer.stop();
+        // Downloads for a folder no longer shown would hold up the next one's listing.
+        if (thumbProc.running && root._thumbChunk.some(it => root.isNetworkPath(it.path)))
+            thumbProc.running = false;
     }
 
     function _pumpThumbs(): void {
@@ -393,6 +432,7 @@ Singleton {
             return;
         root._thumbActive = true;
         const chunk = root._thumbPending.shift();
+        root._thumbChunk = chunk;
         thumbProc.command = ["python3", root.thumbScriptPath, "--items-json", JSON.stringify(chunk), "--size", "320"];
         thumbProc.running = true;
     }
@@ -517,40 +557,205 @@ Singleton {
     }
 
     // ── High-level filesystem API ───────────────────────────────────────
-    function listDir(path: string, showHidden: bool, cb): void {
-        const seq = ++root._listSeq;
-        const req = {
-            seq: seq,
-            cb: cb || null,
-            args: ["list", "--path", String(path ?? ""), "--hidden", showHidden ? "1" : "0"]
-        };
-        if (listProc.running) {
-            root._pendingList = req;
-            listProc.running = false;
+    // Folder listings: one process per folder being read, shared by whoever asks for it,
+    // and never the shared queue. The last listing of each folder is kept, so entering it
+    // again shows it at once while the disk or the server is asked for what changed.
+    property var _listJobs: []
+    property var _dirCache: ({})        // "<hidden>|<path>" -> { dir, items, rev, tick }
+    property int _dirCacheTick: 0
+    readonly property int dirCacheMaxDirs: 64
+    readonly property int dirCacheMaxItems: 10000
+    // Folders known to be behind a network (nothing below them is added again).
+    property var _networkDirs: ({})
+
+    function isNetworkPath(path: string): bool {
+        if (path.indexOf("/gvfs/") >= 0 || path.indexOf("/ii-tools/") >= 0 || path.indexOf("/ii-rclone/") >= 0)
+            return true;
+        const dirs = root._networkDirs;
+        for (const d in dirs) {
+            if (path === d || path.startsWith(d + "/"))
+                return true;
+        }
+        return false;
+    }
+
+    function _noteNetwork(dir): void {
+        const p = String(dir?.path ?? "");
+        if (p.length === 0 || dir.network === undefined || dir.network === root.isNetworkPath(p))
+            return;
+        const next = Object.assign({}, root._networkDirs);
+        if (dir.network) {
+            next[p] = true;
+        } else {
+            for (const d in next) {     // unmounted since
+                if (p === d || p.startsWith(d + "/"))
+                    delete next[d];
+            }
+        }
+        root._networkDirs = next;
+    }
+
+    // opts:
+    //   owner    a caller has one listing at a time: asking again drops its previous one,
+    //            whose callback is then never called
+    //   partial  called with what is known before the answer: the kept listing (at once,
+    //            inside this call) or, from a slow folder, what has arrived so far
+    //   fresh    the folder just changed: do not join a listing already under way
+    // Results carry `rev`: two listings with the same one have the same items.
+    function listDir(path: string, showHidden: bool, cb, opts): void {
+        const p = String(path ?? "");
+        const key = `${showHidden ? 1 : 0}|${p}`;
+        const sub = { owner: opts?.owner ?? "", cb: cb || null, partial: opts?.partial || null };
+        root.cancelList(sub.owner);
+
+        const kept = root._dirCache[key] ?? null;
+        let job = opts?.fresh ? null : root._listJobs.find(j => j.key === key);
+        if (job)
+            job.subs.push(sub);
+        else
+            job = root._startListJob(key, p, showHidden, [sub], kept, root.helperReady);
+        if (!sub.partial)
+            return;
+        if (kept) {
+            kept.tick = ++root._dirCacheTick;
+            sub.partial({ ok: true, dir: kept.dir, items: kept.items, rev: kept.rev });
+        } else if (job.lastPartial) {
+            sub.partial(job.lastPartial);
+        }
+    }
+
+    function cancelList(owner): void {
+        for (const job of root._listJobs.slice()) {
+            job.subs = job.subs.filter(x => x.owner !== owner);
+            if (job.subs.length === 0) {
+                root._listJobs = root._listJobs.filter(j => j !== job);
+                job.running = false;
+            }
+        }
+    }
+
+    function _startListJob(key: string, path: string, showHidden: bool, subs, kept, useCpp: bool): var {
+        const args = ["list", "--path", path, "--hidden", showHidden ? "1" : "0"];
+        const streams = subs.some(x => x.partial);
+        if (kept?.rev)
+            args.push("--rev", kept.rev);
+        if (streams)
+            args.push("--stream", "1", "--snapshot", kept ? "0" : "1");
+        const job = listJobComponent.createObject(root, {
+            key: key, path: path, showHidden: showHidden, usedCpp: useCpp,
+            command: (useCpp ? [root.helperBinPath] : ["python3", root.helperPyPath]).concat(args)
+        });
+        // Not through createObject(), which would turn them into copies (QVariant lists,
+        // no longer arrays).
+        job.subs = subs;
+        job.kept = kept;
+        root._listJobs = root._listJobs.concat([job]);
+        root._yieldDirSize();
+        job.running = true;
+        return job;
+    }
+
+    function _onListLine(job, line: string): void {
+        if (job.subs.length === 0 || job.settled || line.length === 0)
+            return;
+        let res = null;
+        try { res = JSON.parse(line); } catch (e) { return; }
+        if (!res)
+            return;
+        if (!res.partial) {
+            root._settleList(job, res);
             return;
         }
-        root._startList(req);
+        // What came with the snapshot (or is kept) is more than a part of the same folder.
+        if (job.kept || (job.lastPartial?.snapshot && !res.snapshot))
+            return;
+        root._noteNetwork(res.dir);
+        job.lastPartial = res;
+        for (const sub of job.subs.slice()) {
+            if (sub.partial) {
+                try { sub.partial(res); } catch (e) { console.warn("[FileManagerService] list callback error:", e); }
+            }
+        }
     }
 
-    function _startList(req): void {
-        root._pendingList = null;
-        root._listCb = req.cb;
-        listProc._seq = req.seq;
-        listProc._req = req;
-        listProc._buf = "";
-        listProc._awaitingExit = true;
-        const useCpp = (req.allowFallback !== false) && root.helperReady;
-        listProc._usedCpp = useCpp;
-        listProc.command = useCpp
-            ? [root.helperBinPath].concat(req.args)
-            : ["python3", root.helperPyPath].concat(req.args);
-        listProc.running = true;
+    function _settleList(job, res): void {
+        job.settled = true;
+        root._listJobs = root._listJobs.filter(j => j !== job);
+        if (res.unchanged && job.kept)
+            res.items = job.kept.items;
+        if (res.ok && Array.isArray(res.items)) {
+            root._noteNetwork(res.dir);
+            root._keepListing(job.key, res);
+        } else {
+            delete root._dirCache[job.key];
+        }
+        for (const sub of job.subs) {
+            if (sub.cb) {
+                try { sub.cb(res); } catch (e) { console.warn("[FileManagerService] list callback error:", e); }
+            }
+        }
     }
 
-    // Non-canceling directory peek for secondary consumers (e.g. ItemDetails) so they
-    // never abort FolderView's active `listDir()` request in `listProc`.
+    function _keepListing(key: string, res): void {
+        const cache = root._dirCache;
+        cache[key] = { dir: res.dir || null, items: res.items, rev: String(res.rev ?? ""), tick: ++root._dirCacheTick };
+        const keys = Object.keys(cache).sort((a, b) => cache[b].tick - cache[a].tick);
+        let total = 0;
+        for (let i = 0; i < keys.length; i++) {
+            total += cache[keys[i]].items.length;
+            if (i > 0 && (i >= root.dirCacheMaxDirs || total > root.dirCacheMaxItems))
+                delete cache[keys[i]];
+        }
+    }
+
+    // The process ended. Without an answer, the native helper is not usable here.
+    function _onListEnded(job): void {
+        if (!job.settled && job.subs.length > 0) {
+            root._listJobs = root._listJobs.filter(j => j !== job);
+            if (job.usedCpp) {
+                root.helperReady = false;
+                root.helperStatusChanged();
+                root._startListJob(job.key, job.path, job.showHidden, job.subs, job.kept, false);
+            } else {
+                root._settleList(job, { ok: false, error: "The folder could not be listed" });
+            }
+        }
+        job.destroy();
+    }
+
+    Component {
+        id: listJobComponent
+        Process {
+            id: listJob
+            property string key: ""
+            property string path: ""
+            property bool showHidden: false
+            property var subs: []
+            property var kept: null
+            property var lastPartial: null
+            property bool usedCpp: false
+            property bool settled: false
+            property bool _ended: false
+            stdout: SplitParser {
+                onRead: line => root._onListLine(listJob, line)
+            }
+            // After the event that ended it, so the last lines are read first.
+            function end(): void {
+                if (listJob._ended)
+                    return;
+                listJob._ended = true;
+                root._onListEnded(listJob);
+            }
+            onRunningChanged: {
+                if (!running)
+                    Qt.callLater(listJob.end);
+            }
+        }
+    }
+
+    // A secondary reader (the Details panel): it joins the folder's listing when there is one.
     function peekDir(path: string, showHidden: bool, cb): void {
-        root._enqueue(["list", "--path", String(path ?? ""), "--hidden", showHidden ? "1" : "0"], cb);
+        root.listDir(path, showHidden, cb, { owner: "peek" });
     }
 
     function cancelSearch(): void {
@@ -804,12 +1009,63 @@ Singleton {
             return;
         }
         const req = { path: key, cb: cb || null, useCpp: root.helperReady };
+        root._waitingDirSize = null;
+        dirSizeDelay.stop();
+        if (root._listJobs.length > 0 || root.isNetworkPath(key)) {
+            if (dirSizeProc.running) {
+                root._pendingDirSize = null;
+                dirSizeProc._req = null;
+                dirSizeProc.running = false;
+            }
+            root._waitDirSize(req);
+            return;
+        }
+        root._runDirSize(req);
+    }
+
+    function _runDirSize(req): void {
         if (dirSizeProc.running) {
             root._pendingDirSize = req;
             dirSizeProc.running = false;
             return;
         }
         root._startDirSize(req);
+    }
+
+    // The walk shares the disk, or the one connection to a server, with the listing the
+    // user is waiting for: it starts after it, and over a network only on a folder that
+    // stays open or selected.
+    property var _waitingDirSize: null
+
+    function _waitDirSize(req): void {
+        root._waitingDirSize = req;
+        dirSizeDelay.interval = root.isNetworkPath(req.path) ? 900 : 60;
+        dirSizeDelay.restart();
+    }
+
+    function _yieldDirSize(): void {
+        const req = dirSizeProc._req;
+        if (!dirSizeProc.running || !req || !root.isNetworkPath(req.path))
+            return;
+        dirSizeProc._req = null;
+        dirSizeProc.running = false;
+        if (root._pendingDirSize === null)
+            root._waitDirSize(req);
+    }
+
+    Timer {
+        id: dirSizeDelay
+        onTriggered: {
+            const req = root._waitingDirSize;
+            if (!req)
+                return;
+            if (root._listJobs.length > 0) {
+                root._waitDirSize(req);
+                return;
+            }
+            root._waitingDirSize = null;
+            root._runDirSize(req);
+        }
     }
 
     function _startDirSize(req): void {
@@ -1580,7 +1836,7 @@ Singleton {
                     if (parsed && parsed.ok && parsed.thumbs) {
                         const prev = root.thumbMap ?? {};
                         const prevKeys = Object.keys(prev);
-                        const base = prevKeys.length > 300 ? {} : Object.assign({}, prev);
+                        const base = prevKeys.length > 4000 ? {} : Object.assign({}, prev);
                         const next = Object.assign(base, parsed.thumbs);
                         root.thumbMap = next;
                         root.thumbRev += 1;
@@ -2017,58 +2273,6 @@ Singleton {
         }
     }
 
-    Process {
-        id: listProc
-        property string _buf: ""
-        property int _seq: 0
-        property bool _usedCpp: false
-        property var _req: null
-        property bool _awaitingExit: false
-        stdout: StdioCollector {
-            id: listStdout
-            onStreamFinished: listProc._buf = text
-        }
-        function _handleExit(exitCode: int): void {
-            const seq = listProc._seq;
-            const usedCpp = listProc._usedCpp;
-            const prevReq = listProc._req;
-            const raw = (listProc._buf || listStdout.text || "").trim();
-            listProc._buf = "";
-            if (root._pendingList !== null) {
-                const nextReq = root._pendingList;
-                root._startList(nextReq);
-                return;
-            }
-            if (seq !== root._listSeq)
-                return;
-            let parsed = null;
-            if (raw.length > 0) {
-                try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
-            }
-            if (usedCpp && prevReq && prevReq.allowFallback !== false && (parsed === null || (exitCode !== 0 && !parsed.error))) {
-                root.helperReady = false;
-                root.helperStatusChanged();
-                root._startList(Object.assign({}, prevReq, { allowFallback: false }));
-                return;
-            }
-            const cb = root._listCb;
-            root._listCb = null;
-            if (cb) {
-                try { cb(parsed || { ok: false, error: `List exited with code ${exitCode}` }); } catch (e) {}
-            }
-        }
-        onExited: (exitCode, exitStatus) => {
-            listProc._awaitingExit = false;
-            listProc._handleExit(exitCode);
-        }
-        onRunningChanged: {
-            if (!running && listProc._awaitingExit) {
-                listProc._awaitingExit = false;
-                listProc._buf = "";
-                listProc._handleExit(127);
-            }
-        }
-    }
     Process {
         id: duProc
         property string _buf: ""

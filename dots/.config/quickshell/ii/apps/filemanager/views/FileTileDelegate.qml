@@ -587,7 +587,7 @@ Item {
                     ? root.subText
                     : (root.isDir
                         ? (root.childCount >= 0 ? `${root.childCount} ${root.childCount === 1 ? "item" : "items"}` : Translation.tr("Folder"))
-                        : [Fmt.fmtSize(root.item?.size ?? 0, 0), Fmt.fmtAgo(root.item?.mtime ?? 0)].filter(t => t.length > 0).join(" · "))
+                        : [root.item?.pending ? "" : Fmt.fmtSize(root.item?.size ?? 0, 0), Fmt.fmtAgo(root.item?.mtime ?? 0)].filter(t => t.length > 0).join(" · "))
                 font.family: FileManagerStyle.fontMain
                 font.pixelSize: 11
                 color: root.selected

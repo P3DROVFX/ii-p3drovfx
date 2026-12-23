@@ -108,6 +108,7 @@ FocusScope {
     }
     Component.onDestruction: {
         root._stopWatcher();
+        FileManagerService.cancelList(root);
         FileManagerService.cancelPendingThumbs();
         root.rawItems = [];
     }
@@ -184,6 +185,11 @@ FocusScope {
     property var rawItems: []
     property var _dirItemsCache: []
     property string _dirItemsLoc: ""
+    property string _dirItemsRev: ""
+    property bool _dirItemsFinal: false     // the folder answered; not a kept or partial listing
+    // `rev` of the folder listing in rawItems ("" while it holds anything else): the same
+    // content arriving again leaves the model, and with it the tiles, alone.
+    property string _shownRev: ""
     property bool _dirItemsHidden: false
     property var dirInfo: null
     property bool loading: false
@@ -352,9 +358,14 @@ FocusScope {
         const isSearch = q.length > 0 && writable;
         root.loadError = "";
         root.loading = true;
+        if (!keepScroll || isSearch || !writable)
+            root._shownRev = "";
         if (!keepScroll && !isSearch)
             root.rawItems = [];
-        FileManagerService.cancelPendingThumbs();
+        if (!keepScroll)
+            FileManagerService.cancelPendingThumbs();
+        if (isSearch || !writable)
+            FileManagerService.cancelList(root);
 
         if (isSearch) {
             FileManagerService.searchDir(target, q, hidden, 200, res => {
@@ -467,22 +478,44 @@ FocusScope {
             root.loading = false;
             if (res && res.ok) {
                 root.loadError = "";
-                root.dirInfo = res.dir || null;
-                const loadedItems = Array.isArray(res.items) ? res.items : [];
-                root._dirItemsCache = loadedItems;
-                root._dirItemsLoc = target;
-                root._dirItemsHidden = hidden;
-                root.rawItems = loadedItems;
-                if (keepScroll) root._restoreScroll(savedY);
+                root._showListing(res, target, hidden, true);
                 FileManagerService.requestThumbs(root.rawItems);
                 root.applyPendingReveal();
             } else {
+                root._shownRev = "";
                 root.rawItems = [];
                 root.loadError = String(res?.error ?? Translation.tr("Could not open folder"));
                 if (!root.isPermissionDenied)
                     root.store.showToast(root.loadError, "error", "", null);
             }
+        }, {
+            owner: root,
+            fresh: keepScroll,
+            // The last listing of this folder, or the part of a slow one that arrived.
+            partial: keepScroll ? null : res => {
+                if (token === root._loadToken)
+                    root._showListing(res, target, hidden, false);
+            }
         });
+    }
+
+    function _showListing(res, target: string, hidden: bool, isFinal: bool): void {
+        const items = Array.isArray(res.items) ? res.items : [];
+        const rev = String(res.rev ?? "");
+        root.dirInfo = res.dir || null;
+        root._dirItemsCache = items;
+        root._dirItemsLoc = target;
+        root._dirItemsHidden = hidden;
+        root._dirItemsRev = rev;
+        root._dirItemsFinal = isFinal;
+        if (rev.length > 0 && rev === root._shownRev)
+            return;
+        const replaces = root.rawItems.length > 0;
+        const y = replaces ? (root.viewMode === "grid" ? fileGrid.contentY : fileList.contentY) : 0;
+        root._shownRev = rev;
+        root.rawItems = items;
+        if (replaces)
+            root._restoreScroll(y);
     }
 
     function applyPendingReveal(): void {
@@ -538,9 +571,10 @@ FocusScope {
         if (q.length === 0) {
             searchDebounce.stop();
             FileManagerService.cancelSearch();
-            if (writable && root._dirItemsLoc === root.loc && root._dirItemsHidden === hidden) {
+            if (writable && root._dirItemsFinal && root._dirItemsLoc === root.loc && root._dirItemsHidden === hidden) {
                 ++root._loadToken;
                 root.loading = false;
+                root._shownRev = root._dirItemsRev;
                 root.rawItems = root._dirItemsCache;
                 return;
             }
@@ -555,8 +589,10 @@ FocusScope {
                 if (String(src[i]?.name ?? "").toLowerCase().indexOf(ql) >= 0)
                     instant.push(src[i]);
             }
-            if (instant.length > 0)
+            if (instant.length > 0) {
+                root._shownRev = "";
                 root.rawItems = instant;
+            }
         }
         searchDebounce.restart();
     }
@@ -2243,7 +2279,8 @@ FocusScope {
                 text: {
                     const freeB = Number(root.dirInfo?.freeBytes ?? 0);
                     return `${root.visibleItems.length} ${Translation.tr("items")}` +
-                           (freeB > 0 ? ` · ${Fmt.fmtSize(freeB, 0)} ${Translation.tr("free")}` : "");
+                           (freeB > 0 ? ` · ${Fmt.fmtSize(freeB, 0)} ${Translation.tr("free")}` : "") +
+                           (root.showLoadingIndicator && root.visibleItems.length > 0 ? ` · ${Translation.tr("Loading…")}` : "");
                 }
                 font.pixelSize: 12
                 font.weight: Font.DemiBold

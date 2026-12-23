@@ -71,6 +71,7 @@ ApplicationWindow {
     property bool _submitted: false
 
     property var rawItems: []
+    property string _shownListing: ""
     property bool loading: false
     property int _loadSeq: 0
     property var selectedPaths: []
@@ -509,6 +510,15 @@ ApplicationWindow {
         root.navigateTo(sl <= 0 ? "/" : cur.slice(0, sl));
     }
 
+    // The same listing arriving again (kept, then confirmed) leaves the tiles alone.
+    function _showListing(res): void {
+        const key = res.rev ? `${root.currentDir}|${res.rev}` : "";
+        if (key.length > 0 && key === root._shownListing)
+            return;
+        root._shownListing = key;
+        root.rawItems = res.items;
+    }
+
     function reloadDir(): void {
         const seq = ++root._loadSeq;
         root.loading = true;
@@ -518,10 +528,17 @@ ApplicationWindow {
             root.loading = false;
             saveProbeTimer.restart();
             if (res && res.ok && Array.isArray(res.items)) {
-                root.rawItems = res.items;
+                root._showListing(res);
                 FileManagerService.requestThumbs(root.rawItems);
             } else {
+                root._shownListing = "";
                 root.rawItems = [];
+            }
+        }, {
+            owner: root,
+            partial: res => {
+                if (seq === root._loadSeq && Array.isArray(res.items))
+                    root._showListing(res);
             }
         });
     }

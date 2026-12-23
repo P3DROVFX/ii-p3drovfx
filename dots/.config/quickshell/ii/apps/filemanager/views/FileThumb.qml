@@ -54,6 +54,17 @@ ClippingRectangle {
         return p.indexOf("/gvfs/mtp:") >= 0 || p.indexOf("/gvfs/gphoto2:") >= 0 || p.indexOf("/gvfs/afc:") >= 0;
     }
 
+    // Behind a network the original is a download: these tiles wait for their thumbnail.
+    readonly property bool isNetworkMedia: (isImage || isVideo) && !isUsbMediaPath
+        && FileManagerService.isNetworkPath(String(root.item?.path ?? ""))
+    readonly property bool wantsThumb: isNetworkMedia && cachedThumb.length === 0
+    function askThumb(): void {
+        if (root.wantsThumb)
+            FileManagerService.requestVisibleThumb(root.item);
+    }
+    onItemChanged: root.askThumb()
+    onWantsThumbChanged: root.askThumb()
+
     readonly property string cachedThumb: {
         void FileManagerService.thumbRev;
         return (isImage || isVideo) ? FileManagerService.thumbFor(root.item?.path ?? "") : "";
@@ -61,7 +72,7 @@ ClippingRectangle {
     readonly property string mediaSource: {
         if (cachedThumb.length > 0)
             return "file://" + cachedThumb;
-        if (isImage && !isUsbMediaPath)
+        if (isImage && !isUsbMediaPath && !isNetworkMedia)
             return "file://" + String(root.item?.path ?? "");
         return "";
     }
