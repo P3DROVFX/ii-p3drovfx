@@ -52,6 +52,11 @@ class Extraction(unittest.TestCase):
         self.assertEqual(L.sub_page_titles(text, "/r/c/Page.qml"), {"/r/c/widgets/OpenRGBConfig.qml": "OpenRGB"})
         self.assertEqual(L.fallback_title("widgets/WallpaperEngineConfig.qml"), "Wallpaper Engine")
 
+    def test_own_title_is_the_root_objects(self):
+        text = 'HyprSubPage {\n    title: Translation.tr("Input")\n    Pane {\n        title: Translation.tr("Mouse")\n    }\n}'
+        self.assertEqual(L.own_title(text), "Input")
+        self.assertEqual(L.own_title("Item {\n    title: page.name\n}"), "")
+
 
 class RealPages(unittest.TestCase):
     @classmethod

@@ -785,7 +785,7 @@ Singleton {
     }
 
     /// Set when something outside Settings has asked for the editor to open on a draft it has
-    /// already filled in. The Shortcuts tab reads it whenever it next exists, which is usually
+    /// already filled in. The Shortcuts page reads it whenever it next exists, which is usually
     /// after the settings window has finished building - so this waits rather than being
     /// delivered.
     property bool pendingEditor: false
@@ -890,7 +890,7 @@ Singleton {
 
     /**
      * Re-parsing costs four processes, so it happens when someone is reading rather than on
-     * every reload for the rest of the session. The Shortcuts tab holds the page open; a
+     * every reload for the rest of the session. The Shortcuts page holds the page open; a
      * routine's trigger form asks for itself with ensureFresh().
      */
     property bool stale: false

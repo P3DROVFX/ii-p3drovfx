@@ -10,8 +10,8 @@ import qs.modules.common.widgets
 /**
  * The whole option list, filtered by section and by search.
  *
- * This is the tab's escape hatch, so it is deliberately the one page in the hub that does not
- * explain anything: the curated tabs are where an option gets a name, a range and a sentence
+ * This is the hub's escape hatch, so it is deliberately the one page in the hub that does not
+ * explain anything: the curated pages are where an option gets a name, a range and a sentence
  * about what it does. Here the key is the label, because the key is what Hyprland's own
  * documentation is written in and what a search for help will turn up.
  *
@@ -26,10 +26,9 @@ Item {
     signal goBack
     property bool showBackButton: false
 
-    /// Which section the tab opened this on. "" is everything.
+    /// Which section the page before opened this on. "" is everything.
     property string section: ""
-    property string rawQuery: ""
-    readonly property string query: subPageRoot.rawQuery.trim()
+    readonly property string query: search.text.trim()
     /// One row is open at a time: two editors on screen at once is two places to look.
     property string expandedKey: ""
 
@@ -96,15 +95,15 @@ Item {
 
         readonly property bool current: chip.entry.id === subPageRoot.section
 
-        implicitHeight: 34
+        implicitHeight: 40
         implicitWidth: chipRow.implicitWidth + 24
         buttonRadius: Appearance.rounding.full
-        colBackground: chip.current ? Appearance.colors.colPrimaryContainer
-            : Appearance.colors.colLayer2
-        colBackgroundHover: chip.current ? Appearance.colors.colPrimaryContainerHover
-            : Appearance.colors.colLayer2Hover
-        colRipple: chip.current ? Appearance.colors.colPrimaryContainerActive
-            : Appearance.colors.colLayer2Active
+        colBackground: chip.current ? Appearance.colors.colSecondaryContainer
+            : Appearance.colors.colLayer1
+        colBackgroundHover: chip.current ? Appearance.colors.colSecondaryContainerHover
+            : Appearance.colors.colLayer1Hover
+        colRipple: chip.current ? Appearance.colors.colSecondaryContainerActive
+            : Appearance.colors.colLayer1Active
         onClicked: subPageRoot.section = chip.entry.id
 
         contentItem: RowLayout {
@@ -114,76 +113,37 @@ Item {
 
             MaterialSymbol {
                 text: chip.entry.icon
-                iconSize: 16
-                color: chip.current ? Appearance.colors.colOnPrimaryContainer
+                iconSize: 18
+                color: chip.current ? Appearance.colors.colOnSecondaryContainer
                     : Appearance.colors.colSubtext
             }
 
             StyledText {
                 text: Translation.tr(chip.entry.title)
                 font.pixelSize: Appearance.font.pixelSize.smaller
-                color: chip.current ? Appearance.colors.colOnPrimaryContainer
-                    : Appearance.colors.colOnLayer2
+                color: chip.current ? Appearance.colors.colOnSecondaryContainer
+                    : Appearance.colors.colOnLayer1
             }
         }
     }
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: 10
+        spacing: 12
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 12
-
-            RippleButton {
-                visible: subPageRoot.showBackButton
-                implicitWidth: implicitHeight
-                implicitHeight: 40
-                buttonRadius: Appearance.rounding.full
-                colBackground: Appearance.colors.colSecondaryContainer
-                colBackgroundHover: Appearance.colors.colSecondaryContainerHover
-                colRipple: Appearance.colors.colSecondaryContainerActive
-                onClicked: subPageRoot.goBack()
-
-                MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: "arrow_back"
-                    iconSize: Appearance.font.pixelSize.large
-                    color: Appearance.colors.colOnSecondaryContainer
-                }
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 0
-
-                StyledText {
-                    text: Translation.tr("Every option")
-                    font.pixelSize: Appearance.font.pixelSize.large
-                    font.family: Appearance.font.family.title
-                    color: Appearance.colors.colOnLayer0
-                }
-
-                StyledText {
-                    Layout.fillWidth: true
-                    text: subPageRoot.filtered.length === HyprlandCatalog.entries.length
-                        ? Translation.tr("%1 options, straight from the compositor")
-                            .arg(HyprlandCatalog.entries.length)
-                        : Translation.tr("%1 of %2 options")
-                            .arg(subPageRoot.filtered.length).arg(HyprlandCatalog.entries.length)
-                    font.pixelSize: Appearance.font.pixelSize.smaller
-                    color: Appearance.colors.colSubtext
-                    elide: Text.ElideRight
-                }
-            }
+        HyprHeader {
+            visible: subPageRoot.showBackButton
+            title: Translation.tr("Every option")
+            subtitle: subPageRoot.filtered.length === HyprlandCatalog.entries.length
+                ? Translation.tr("%1 options, straight from the compositor").arg(HyprlandCatalog.entries.length)
+                : Translation.tr("%1 of %2 options")
+                    .arg(subPageRoot.filtered.length).arg(HyprlandCatalog.entries.length)
+            onBack: subPageRoot.goBack()
         }
 
-        MaterialTextField {
-            Layout.fillWidth: true
-            wrapMode: TextInput.NoWrap
+        HyprSearchField {
+            id: search
             placeholderText: Translation.tr("Search every option")
-            onTextChanged: subPageRoot.rawQuery = text
         }
 
         // Twenty-two of these do not fit at any window width worth having, so the row scrolls
@@ -191,7 +151,7 @@ Item {
         Flickable {
             id: chipFlick
             Layout.fillWidth: true
-            implicitHeight: 34
+            implicitHeight: 40
             contentWidth: chipStrip.implicitWidth
             contentHeight: height
             flickableDirection: Flickable.HorizontalFlick
@@ -254,7 +214,7 @@ Item {
         StyledText {
             Layout.fillWidth: true
             visible: subPageRoot.hiddenDebug > 0
-            text: Translation.tr("%1 debugging options are hidden. They are switched on under Advanced, back on the All options tab.")
+            text: Translation.tr("%1 debugging options are hidden. Turn them on from the All options page.")
                 .arg(subPageRoot.hiddenDebug)
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
@@ -263,7 +223,7 @@ Item {
         }
     }
 
-    /// Land where the tab asked for, opened and in view. Done here rather than through bindings
+    /// Land where the page before asked for, opened and in view. Done here rather than through bindings
     /// so that the first tap on a chip takes the page over for good.
     Component.onCompleted: {
         const key = HyprlandCatalog.browseKey;

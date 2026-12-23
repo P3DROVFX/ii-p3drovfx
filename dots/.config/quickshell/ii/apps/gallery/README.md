@@ -60,7 +60,7 @@ When launched from the shell (`GlobalStates.openGalleryApp()`), it first tries t
 - **Search / Launcher:** Registered in `modules/common/ShellActionRegistry.qml` (`id: "gallery"`, icon `photo_library`, listed in `appIds`).
 - **Config:** `Config.options.galleryApp` (`enable: true`, `openFloating: true`) in `modules/common/Config.qml`.
 - **Settings → Apps & Overlays:** `AppCard` in `modules/settings/configs/OverlaysConfig.qml` with enable switch, **Floating / Tiling** chip, **Set shortcut** chip, and **Open** button.
-- **Settings → Hyprland → Shortcuts:** 1-click toggle in `modules/settings/configs/hyprland/ShortcutsTab.qml` to bind/unbind `Super + Alt + G` → `quickshell:galleryOpen` in `custom/keybinds.lua`.
+- **Settings → Hyprland → Shortcuts:** 1-click toggle in `modules/settings/configs/hyprland/HyprShortcutsPage.qml` to bind/unbind `Super + Alt + G` → `quickshell:galleryOpen` in `custom/keybinds.lua`.
 - **Shell IPC bridges:** `GlobalStates.qml` (`gallery` target: `open`, `openTab`, `openPath`, `quit`, `setAvatar`), `services/PhoneGalleryService.qml` (`phoneGallery` target), and `services/Wallpapers.qml` (`wallpapers` target).
 
 ## Benchmark (PSS / Pss_Anon / Children)

@@ -18,12 +18,11 @@ import qs.modules.common.widgets
  * Hyprland matching a window, so it can say "this pattern catches these three windows" and it
  * cannot say "Hyprland will therefore apply the rule".
  */
-Rectangle {
+AppSettingRow {
     id: root
 
     /// The rule's match table.
     property var match: ({})
-    property bool showEmptyHint: true
 
     readonly property var report: HyprlandRules.matchReport(root.match)
     readonly property int total: HyprlandData.windowList?.length ?? 0
@@ -51,68 +50,13 @@ Rectangle {
             .arg(root.report.windows.length).arg(root.total);
     }
 
-    visible: root.showEmptyHint || !root.report.empty
-    Layout.fillWidth: true
-    implicitHeight: visible ? layout.implicitHeight + 20 : 0
-    color: root.report.broken.length > 0
-        ? Appearance.colors.colSurfaceContainerHigh : Appearance.colors.colLayer2
+    symbol: root.report.broken.length > 0 ? "error" : "search"
+    title: root.headline
 
-    // Same rule as the section footer: this row is never the first of a group, so only its
-    // bottom corners depend on what follows it.
-    readonly property bool isLast: {
-        const owner = root.parent;
-        if (!owner) return true;
-        const siblings = owner.children;
-        let seen = false;
-        for (let i = 0; i < siblings.length; i++) {
-            if (siblings[i] === root) {
-                seen = true;
-                continue;
-            }
-            if (!seen || !siblings[i].visible) continue;
-            return typeof siblings[i].topLeftRadius === "undefined";
-        }
-        return true;
-    }
-
-    topLeftRadius: Appearance.rounding.verysmall
-    topRightRadius: Appearance.rounding.verysmall
-    bottomLeftRadius: root.isLast ? Appearance.rounding.large : Appearance.rounding.verysmall
-    bottomRightRadius: root.isLast ? Appearance.rounding.large : Appearance.rounding.verysmall
-
-    ColumnLayout {
-        id: layout
-        anchors {
-            left: parent.left
-            right: parent.right
-            top: parent.top
-            leftMargin: 16
-            rightMargin: 16
-            topMargin: 10
-        }
+    below: ColumnLayout {
+        Layout.fillWidth: true
+        visible: root.matched.length > 0 || root.report.unknown.length > 0
         spacing: 6
-
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 8
-
-            MaterialSymbol {
-                Layout.alignment: Qt.AlignTop
-                text: root.report.broken.length > 0 ? "error" : "search"
-                iconSize: Appearance.font.pixelSize.normal
-                color: root.report.broken.length > 0
-                    ? Appearance.colors.colError : Appearance.colors.colSubtext
-            }
-
-            StyledText {
-                Layout.fillWidth: true
-                text: root.headline
-                font.pixelSize: Appearance.font.pixelSize.smaller
-                color: root.report.broken.length > 0
-                    ? Appearance.colors.colError : Appearance.colors.colSubtext
-                wrapMode: Text.WordWrap
-            }
-        }
 
         Repeater {
             model: root.matched
@@ -121,7 +65,7 @@ Rectangle {
                 required property var modelData
 
                 Layout.fillWidth: true
-                Layout.leftMargin: 24
+                Layout.leftMargin: 34
                 spacing: 8
 
                 MaterialSymbol {
@@ -134,7 +78,7 @@ Rectangle {
                     text: String(modelData.class ?? "")
                     font.pixelSize: Appearance.font.pixelSize.smaller
                     font.weight: Font.DemiBold
-                    color: Appearance.colors.colOnLayer2
+                    color: Appearance.colors.colOnLayer1
                 }
 
                 StyledText {

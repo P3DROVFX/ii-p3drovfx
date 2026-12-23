@@ -10,15 +10,15 @@ import qs.modules.common.widgets
  * Settings -> Hyprland -> Layout -> More focus settings.
  *
  * How the move-focus shortcuts pick their target once the everyday cases - an app asking for
- * attention, the edge of a screen - are handled on the Layout tab.
+ * attention, the edge of a screen - are handled on the Layout page.
  */
 HyprSubPage {
     title: Translation.tr("More focus settings")
     subtitle: Translation.tr("Which neighbour is picked, fullscreen and groups")
 
-    ContentSection {
+    AppSettingsSection {
         title: Translation.tr("Moving focus")
-        icon: "center_focus_strong"
+        symbol: "center_focus_strong"
 
         HyprSelect {
             optionKey: "binds:focus_preferred_method"
@@ -26,8 +26,8 @@ HyprSubPage {
             title: Translation.tr("Moving focus in a direction picks")
             icon: "open_in_full"
             options: [
-                { "displayName": Translation.tr("The nearest window"), "value": 0 },
-                { "displayName": Translation.tr("The one sharing the longest edge"), "value": 1 }
+                { "label": Translation.tr("The nearest window"), "value": 0 },
+                { "label": Translation.tr("The one sharing the longest edge"), "value": 1 }
             ]
         }
 
@@ -44,9 +44,10 @@ HyprSubPage {
         }
     }
 
-    ContentSection {
+    AppSettingsSection {
+        Layout.topMargin: 12
         title: Translation.tr("Groups")
-        icon: "tab_group"
+        symbol: "tab_group"
 
         HyprSwitch {
             optionKey: "binds:movefocus_cycles_groupfirst"

@@ -11,7 +11,7 @@ import qs.modules.common.widgets
  * Settings -> Hyprland -> Review.
  *
  * What the hub owns on disk, and what it would write next. This used to be a dialog opened from
- * a permanently visible strip at the top of every tab; both are gone. The facts the strip was
+ * a permanently visible strip at the top of every page; both are gone. The facts the strip was
  * spending four lines of prose on - how much is written, where, how old the backup is - are three
  * numbers, so they are three numbers, and the Lua itself gets the room a page can give it.
  */
@@ -98,7 +98,7 @@ HyprSubPage {
         Layout.fillWidth: true
         implicitHeight: statColumn.implicitHeight + 32
         radius: Appearance.rounding.normal
-        color: stat.accent ? Appearance.colors.colPrimaryContainer : Appearance.colors.colLayer2
+        color: stat.accent ? Appearance.colors.colPrimaryContainer : Appearance.colors.colLayer1
 
         ColumnLayout {
             id: statColumn
@@ -119,7 +119,7 @@ HyprSubPage {
                 font.pixelSize: Appearance.font.pixelSize.large
                 font.family: Appearance.font.family.title
                 color: stat.accent ? Appearance.colors.colOnPrimaryContainer
-                    : Appearance.colors.colOnLayer2
+                    : Appearance.colors.colOnLayer1
             }
 
             StyledText {
@@ -140,7 +140,7 @@ HyprSubPage {
         Layout.fillWidth: true
         implicitHeight: blockColumn.implicitHeight + 28
         radius: Appearance.rounding.normal
-        color: Appearance.colors.colLayer2
+        color: Appearance.colors.colLayer1
 
         ColumnLayout {
             id: blockColumn
@@ -170,7 +170,7 @@ HyprSubPage {
                     text: block.modelData.file
                     font.pixelSize: Appearance.font.pixelSize.small
                     font.weight: Font.DemiBold
-                    color: Appearance.colors.colOnLayer2
+                    color: Appearance.colors.colOnLayer1
                 }
             }
 
@@ -178,7 +178,7 @@ HyprSubPage {
                 Layout.fillWidth: true
                 implicitHeight: blockText.implicitHeight + 24
                 radius: Appearance.rounding.small
-                color: Appearance.colors.colSurfaceContainerHigh
+                color: Appearance.colors.colLayer2
 
                 StyledText {
                     id: blockText
@@ -194,9 +194,9 @@ HyprSubPage {
         }
     }
 
-    ContentSection {
+    AppSettingsSection {
         title: Translation.tr("At a glance")
-        icon: "insights"
+        symbol: "insights"
 
         RowLayout {
             Layout.fillWidth: true
@@ -223,9 +223,10 @@ HyprSubPage {
         }
     }
 
-    ContentSection {
+    AppSettingsSection {
+        Layout.topMargin: 12
         title: Translation.tr("Not saved yet")
-        icon: "pending"
+        symbol: "pending"
         visible: page.staged.length > 0
 
         Repeater {
@@ -235,9 +236,10 @@ HyprSubPage {
         }
     }
 
-    ContentSection {
+    AppSettingsSection {
+        Layout.topMargin: 12
         title: Translation.tr("On disk")
-        icon: "folder"
+        symbol: "folder"
 
         StyledText {
             Layout.fillWidth: true

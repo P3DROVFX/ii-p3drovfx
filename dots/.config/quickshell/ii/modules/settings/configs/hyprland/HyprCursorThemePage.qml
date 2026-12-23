@@ -14,31 +14,19 @@ import qs.modules.common.widgets
  * then /usr/share/icons - and the first theme of a given name wins, which is what would really
  * happen. Bibata-Modern-Classic exists three times over on this machine and only one of them is
  * ever used, so listing all three would be a lie.
- *
- * There is no picture of the cursor here. XCursor files are a binary image format and hyprcursor
- * ships compressed archives; neither is something QML can draw. Choosing one applies it
- * immediately instead, which is a better preview than a thumbnail would be.
  */
-Item {
-    id: subPageRoot
-    anchors.fill: parent
+HyprSubPage {
+    id: page
 
-    signal goBack
-    property bool showBackButton: false
+    title: Translation.tr("Cursor theme")
+    subtitle: Translation.tr("Changes as soon as you pick one.")
 
-    property string rawQuery: ""
-    readonly property string query: subPageRoot.rawQuery.trim().toLowerCase()
-
-    function matchesTheme(theme: var): bool {
-        return subPageRoot.query === ""
-            || theme.title.toLowerCase().indexOf(subPageRoot.query) >= 0
-            || theme.name.toLowerCase().indexOf(subPageRoot.query) >= 0;
-    }
-
-    /// Only for the empty-state text: the rows themselves hide rather than being rebuilt on
-    /// every letter typed into the search box.
-    readonly property int matchCount: Array.from(HyprlandEnv.themes)
-        .filter(theme => subPageRoot.matchesTheme(theme)).length
+    readonly property string query: search.text.trim().toLowerCase()
+    readonly property var shown: Array.from(HyprlandEnv.themes)
+        .filter(theme => page.query === ""
+            || theme.title.toLowerCase().indexOf(page.query) >= 0
+            || theme.name.toLowerCase().indexOf(page.query) >= 0)
+        .map(theme => theme.name)
 
     /// Fresh from disk each time the picker opens, so a theme installed since the shell
     /// started still shows up - the walk no longer runs on every config reload.
@@ -49,166 +37,126 @@ Item {
         return home !== "" && dir.startsWith(home) ? "~" + dir.slice(home.length) : dir;
     }
 
-    ContentPage {
-        anchors.fill: parent
-        forceWidth: false
+    HyprSearchField {
+        id: search
+        placeholderText: Translation.tr("Search themes")
+    }
 
-        RowLayout {
-            visible: subPageRoot.showBackButton
-            Layout.fillWidth: true
-            spacing: 12
+    StyledText {
+        Layout.fillWidth: true
+        Layout.margins: 12
+        visible: HyprlandEnv.themesReady && page.shown.length === 0
+        horizontalAlignment: Text.AlignHCenter
+        text: HyprlandEnv.themes.length === 0
+            ? Translation.tr("No cursor themes were found. They live in ~/.icons, ~/.local/share/icons or /usr/share/icons, in a folder holding a cursors or hyprcursors directory.")
+            : Translation.tr("Nothing matches \"%1\".").arg(search.text.trim())
+        font.pixelSize: Appearance.font.pixelSize.small
+        color: Appearance.colors.colSubtext
+        wrapMode: Text.WordWrap
+    }
 
-            RippleButton {
-                implicitWidth: implicitHeight
-                implicitHeight: 40
-                buttonRadius: Appearance.rounding.full
-                colBackground: Appearance.colors.colSecondaryContainer
-                colBackgroundHover: Appearance.colors.colSecondaryContainerHover
-                colRipple: Appearance.colors.colSecondaryContainerActive
-                onClicked: subPageRoot.goBack()
+    // Placed by hand, and the tiles hide rather than being rebuilt: a letter typed into the
+    // search box would otherwise load every picture again.
+    Item {
+        id: grid
 
-                MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: "arrow_back"
-                    iconSize: Appearance.font.pixelSize.large
-                    color: Appearance.colors.colOnSecondaryContainer
-                }
-            }
+        readonly property int columns: Math.max(2, Math.min(4, Math.floor(width / 240)))
+        readonly property real cellWidth: (width - (columns - 1) * 12) / columns
+        readonly property real cellHeight: 128
 
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 0
+        Layout.fillWidth: true
+        implicitHeight: Math.ceil(page.shown.length / columns) * (cellHeight + 12) - 12
+        visible: page.shown.length > 0
 
-                StyledText {
-                    text: Translation.tr("Cursor theme")
-                    font.pixelSize: Appearance.font.pixelSize.large
-                    font.family: Appearance.font.family.title
-                    color: Appearance.colors.colOnLayer0
-                }
+        Repeater {
+            model: HyprlandEnv.themes
 
-                StyledText {
-                    Layout.fillWidth: true
-                    text: Translation.tr("Changes as soon as you pick one.")
-                    font.pixelSize: Appearance.font.pixelSize.smaller
-                    color: Appearance.colors.colSubtext
-                    elide: Text.ElideRight
-                }
-            }
-        }
+            delegate: ThemeTile {
+                required property var modelData
+                readonly property int place: page.shown.indexOf(modelData.name)
 
-        ContentSection {
-            title: Translation.tr("Installed themes")
-            icon: "arrow_selector_tool"
-
-            MaterialTextField {
-                Layout.fillWidth: true
-                placeholderText: Translation.tr("Search themes")
-                onTextChanged: subPageRoot.rawQuery = text
-            }
-
-            StyledText {
-                Layout.fillWidth: true
-                visible: HyprlandEnv.themesReady && subPageRoot.matchCount === 0
-                text: HyprlandEnv.themes.length === 0
-                    ? Translation.tr("No cursor themes were found. They live in ~/.icons, ~/.local/share/icons or /usr/share/icons, in a folder holding a cursors or hyprcursors directory.")
-                    : Translation.tr("Nothing matches \"%1\".").arg(subPageRoot.rawQuery.trim())
-                font.pixelSize: Appearance.font.pixelSize.small
-                color: Appearance.colors.colSubtext
-                wrapMode: Text.WordWrap
-            }
-
-            Repeater {
-                model: HyprlandEnv.themes
-
-                delegate: ThemeRow {
-                    required property var modelData
-
-                    visible: subPageRoot.matchesTheme(modelData)
-                    theme: modelData
-                }
-            }
-
-            HyprOptionNote {
-                notes: [
-                    { "icon": "bolt", "text": Translation.tr("Picking one tells the compositor straight away and brings every other copy of the setting along: GTK, KDE apps, the X11 fallback Steam reads, and flatpaks. With xsettingsd installed, running X11 apps follow at once; the rest keep the old pointer until they are restarted.") },
-                    { "icon": "layers", "text": Translation.tr("A theme with both formats is drawn by hyprcursor, which scales without blurring. X11 windows always use the older format.") }
-                ]
+                theme: modelData
+                visible: place >= 0
+                x: (place % grid.columns) * (grid.cellWidth + 12)
+                y: Math.floor(place / grid.columns) * (grid.cellHeight + 12)
+                width: grid.cellWidth
+                height: grid.cellHeight
             }
         }
     }
 
-    component ThemeRow: RippleButton {
-        id: themeRow
+    HyprOptionNote {
+        notes: [
+            { "icon": "bolt", "text": Translation.tr("Picking one tells the compositor straight away and brings every other copy of the setting along: GTK, KDE apps, the X11 fallback Steam reads, and flatpaks. With xsettingsd installed, running X11 apps follow at once; the rest keep the old pointer until they are restarted.") },
+            { "icon": "layers", "text": Translation.tr("A theme with both formats is drawn by hyprcursor, which scales without blurring. X11 windows always use the older format.") }
+        ]
+    }
+
+    component ThemeTile: RippleButton {
+        id: tile
 
         required property var theme
 
-        readonly property bool current: themeRow.theme.name === HyprlandEnv.cursorTheme
+        readonly property bool current: tile.theme.name === HyprlandEnv.cursorTheme
+        readonly property color ink: tile.current ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer1
 
-        Layout.fillWidth: true
-        implicitHeight: themeLayout.implicitHeight + 20
-        useDynamicRadius: true
+        buttonRadius: Appearance.rounding.large
+        colBackground: tile.current ? Appearance.colors.colSecondaryContainer : Appearance.colors.colLayer1
+        colBackgroundHover: tile.current ? Appearance.colors.colSecondaryContainerHover : Appearance.colors.colLayer1Hover
+        colRipple: tile.current ? Appearance.colors.colSecondaryContainerActive : Appearance.colors.colLayer1Active
 
-        colBackground: themeRow.current ? Appearance.colors.colSecondaryContainer
-            : Appearance.colors.colLayer2
-        colBackgroundHover: themeRow.current ? Appearance.colors.colSecondaryContainerHover
-            : Appearance.colors.colLayer2Hover
-        colRipple: themeRow.current ? Appearance.colors.colSecondaryContainerActive
-            : Appearance.colors.colLayer2Active
+        onClicked: HyprlandEnv.applyCursor(tile.theme.name, HyprlandEnv.cursorSize)
 
-        onClicked: HyprlandEnv.applyCursor(themeRow.theme.name, HyprlandEnv.cursorSize)
+        contentItem: ColumnLayout {
+            spacing: 2
 
-        contentItem: Item {
-            anchors.fill: parent
+            HyprCursorShapes {
+                Layout.topMargin: 8
+                Layout.leftMargin: 6
+                Layout.fillHeight: true
+                theme: tile.theme.name
+                shapes: ["left_ptr", "hand2", "xterm", "watch"]
+                size: 36
+                spacing: 8
+            }
 
             RowLayout {
-                id: themeLayout
-                anchors.fill: parent
-                anchors.leftMargin: 16
-                anchors.rightMargin: 16
-                anchors.topMargin: 10
-                anchors.bottomMargin: 10
-                spacing: 12
+                Layout.leftMargin: 8
+                Layout.rightMargin: 8
+                spacing: 6
 
-                ColumnLayout {
+                StyledText {
                     Layout.fillWidth: true
-                    spacing: 2
-
-                    StyledText {
-                        Layout.fillWidth: true
-                        text: themeRow.theme.title
-                        elide: Text.ElideRight
-                        font.pixelSize: Appearance.font.pixelSize.small
-                        color: themeRow.current ? Appearance.colors.colOnSecondaryContainer
-                            : Appearance.colors.colOnLayer2
-                    }
-
-                    StyledText {
-                        Layout.fillWidth: true
-                        text: {
-                            const parts = [];
-                            if (themeRow.theme.title !== themeRow.theme.name) parts.push(themeRow.theme.name);
-                            parts.push(themeRow.theme.hypr && themeRow.theme.xcursor
-                                ? Translation.tr("hyprcursor and X11")
-                                : (themeRow.theme.hypr ? Translation.tr("hyprcursor only")
-                                    : Translation.tr("X11 only")));
-                            if (themeRow.theme.shapes > 0)
-                                parts.push(Translation.tr("%1 shapes").arg(themeRow.theme.shapes));
-                            parts.push(subPageRoot.shortDir(themeRow.theme.dir));
-                            return parts.join(" · ");
-                        }
-                        elide: Text.ElideRight
-                        font.pixelSize: Appearance.font.pixelSize.smaller
-                        color: Appearance.colors.colSubtext
-                    }
+                    text: tile.theme.title
+                    elide: Text.ElideRight
+                    font.pixelSize: Appearance.font.pixelSize.small
+                    color: tile.ink
                 }
 
                 MaterialSymbol {
-                    Layout.alignment: Qt.AlignVCenter
-                    visible: themeRow.current
+                    visible: tile.current
                     text: "check"
-                    iconSize: Appearance.font.pixelSize.large
-                    color: Appearance.colors.colOnSecondaryContainer
+                    iconSize: Appearance.font.pixelSize.larger
+                    color: tile.ink
                 }
+            }
+
+            StyledText {
+                Layout.fillWidth: true
+                Layout.leftMargin: 8
+                Layout.rightMargin: 8
+                Layout.bottomMargin: 6
+                text: {
+                    const parts = [tile.theme.hypr && tile.theme.xcursor ? Translation.tr("hyprcursor and X11")
+                        : tile.theme.hypr ? Translation.tr("hyprcursor only") : Translation.tr("X11 only")];
+                    // Two themes can share a title; the folder tells them apart.
+                    if (Config.options.hyprland.advancedSettings)
+                        parts.push(page.shortDir(tile.theme.dir));
+                    return parts.join(" · ");
+                }
+                elide: Text.ElideRight
+                font.pixelSize: Appearance.font.pixelSize.smaller
+                color: tile.current ? tile.ink : Appearance.colors.colSubtext
             }
         }
     }

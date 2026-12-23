@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Layouts
 import Quickshell.Hyprland
 import qs.services
 import qs.modules.common
@@ -15,13 +14,43 @@ import qs.modules.common.widgets
  * layout does over an empty workspace and draws the result; the highlighted window is the one
  * that just opened. The screen box is the focused monitor's real aspect ratio, because on
  * dwindle the aspect is what decides whether a split is side by side or stacked.
+ *
+ * It fits whatever size it is given, so the same drawing serves as the Layout page's diagram,
+ * as the small pictures its engine picker shows and as the card on the hub's overview.
  */
-ColumnLayout {
+Item {
     id: root
 
     /// Which layout to draw. Anything unrecognised falls back to a single full-screen window.
     property string engine: "dwindle"
     property int windowCount: 4
+
+    property bool labels: true
+    property real gap: 4
+    property real windowRadius: Appearance.rounding.small
+    property color colScreen: Appearance.colors.colLayer2
+    property color colWindow: Appearance.colors.colLayer3
+
+    /// The engine's name, and what it does in one line - what the page's header, the picker and
+    /// the overview card each say about it.
+    readonly property string engineName: ({
+        "dwindle": Translation.tr("Dwindle"), "master": Translation.tr("Master"),
+        "scrolling": Translation.tr("Scrolling"), "lua:zscroll": Translation.tr("Rows (zscroll)"),
+        "monocle": Translation.tr("Monocle")
+    })[root.engine] ?? root.engine
+    readonly property string engineSummary: {
+        if (root.engine === "dwindle") {
+            if (root.smartSplit) return Translation.tr("New windows take the nearest quarter");
+            return [Translation.tr("New windows follow the pointer"),
+                Translation.tr("New windows go to the left or top"),
+                Translation.tr("New windows go to the right or bottom")][root.forceSplit] ?? "";
+        }
+        if (root.engine === "master") return Translation.tr("One large window, the rest stacked beside it");
+        if (root.engine === "scrolling") return Translation.tr("A row of columns that scrolls sideways");
+        if (root.engine === "lua:zscroll") return Translation.tr("Rows of windows that scroll up and down");
+        if (root.engine === "monocle") return Translation.tr("One window at a time, filling the screen");
+        return "";
+    }
 
     readonly property var optionKeys: [
         "dwindle:default_split_ratio", "dwindle:split_width_multiplier", "dwindle:force_split",
@@ -203,10 +232,8 @@ ColumnLayout {
         if (root.engine === "dwindle") return root.dwindleWindows();
         if (root.engine === "master") return root.masterWindows();
         if (root.engine === "scrolling") return root.scrollingWindows();
-        // Monocle stacks every window full-screen with only the focused one showing, so the
-        // single rect needs a label - an unlabelled full-bleed block with a border barely
-        // distinguishable from its own fill (colPrimary on colPrimaryContainer) just reads as a
-        // blank rectangle. The count says what is actually stacked behind the visible one.
+        // Monocle stacks every window full-screen with only the focused one showing. The count
+        // says what is stacked behind it.
         const label = root.windowCount > 1 ? Translation.tr("1 of %1").arg(root.windowCount) : "1";
         return [{ "x": 0, "y": 0, "w": 1, "h": 1, "label": label, "isNew": true }];
     }
@@ -287,9 +314,6 @@ ColumnLayout {
         return Translation.tr("left");
     }
 
-    Layout.fillWidth: true
-    spacing: 10
-
     Component.onCompleted: HyprlandGui.watch(root.optionKeys)
 
     /// Scrolling is the one layout whose row runs off the screen, so its diagram keeps a margin
@@ -299,91 +323,69 @@ ColumnLayout {
     /// zscroll's tape runs off the top and bottom instead.
     readonly property real verticalOverhang: root.engine === "lua:zscroll" ? 0.3 : 0
 
-    Item {
-        id: stage
+    readonly property real aspect: Math.max(0.2, root.screenAspect)
+    readonly property real screenWidth: Math.min(root.width / (1 + 2 * root.overhang),
+        root.height / (1 + root.verticalOverhang) * root.aspect)
 
-        Layout.alignment: Qt.AlignHCenter
-        Layout.fillWidth: true
-        Layout.maximumWidth: 380 * (1 + 2 * root.overhang)
-        implicitHeight: Math.round(screenRect.height * (1 + root.verticalOverhang))
-        clip: true
+    implicitHeight: Math.round(root.width / (1 + 2 * root.overhang) / root.aspect * (1 + root.verticalOverhang))
+    clip: true
 
-        Rectangle {
-            id: screenRect
+    Rectangle {
+        id: screenRect
 
-            x: Math.round(stage.width * root.overhang / (1 + 2 * root.overhang))
-            width: Math.round(stage.width / (1 + 2 * root.overhang))
-            y: Math.round(height * root.verticalOverhang)
-            height: Math.round(width / Math.max(0.2, root.screenAspect))
-            radius: Appearance.rounding.small
-            color: Appearance.colors.colLayer3
-            border.width: root.overhang > 0 || root.verticalOverhang > 0 ? 1 : 0
-            border.color: Appearance.colors.colOutlineVariant
-
-            Behavior on x { animation: Appearance?.animation.elementMoveFast.numberAnimation.createObject(screenRect) }
-            Behavior on width { animation: Appearance?.animation.elementMoveFast.numberAnimation.createObject(screenRect) }
-        }
-
-        Repeater {
-            // The count as the model: a value change then moves the rectangles that already
-            // exist - which is what lets the Behaviors below actually animate - instead of
-            // tearing every delegate down because the array is a fresh one.
-            model: root.windows.length
-
-            delegate: Rectangle {
-                id: windowRect
-                required property int index
-
-                readonly property var slot: root.windows[windowRect.index]
-                    ?? ({ "x": 0, "y": 0, "w": 1, "h": 1, "label": "", "isNew": false })
-                readonly property bool offScreen:
-                    windowRect.slot.x < -0.001 || windowRect.slot.x + windowRect.slot.w > 1.001
-                    || windowRect.slot.y < -0.001 || windowRect.slot.y + windowRect.slot.h > 1.001
-
-                x: screenRect.x + Math.round(windowRect.slot.x * screenRect.width) + 3
-                y: screenRect.y + Math.round(windowRect.slot.y * screenRect.height) + 3
-                width: Math.max(6, Math.round(windowRect.slot.w * screenRect.width) - 6)
-                height: Math.max(6, Math.round(windowRect.slot.h * screenRect.height) - 6)
-                radius: Appearance.rounding.verysmall
-                opacity: windowRect.offScreen ? 0.35 : 1
-                color: windowRect.slot.isNew
-                    ? Appearance.colors.colPrimaryContainer : Appearance.colors.colLayer2
-                border.width: 1
-                border.color: windowRect.slot.isNew
-                    ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
-
-                Behavior on x { animation: Appearance?.animation.elementMoveFast.numberAnimation.createObject(windowRect) }
-                Behavior on y { animation: Appearance?.animation.elementMoveFast.numberAnimation.createObject(windowRect) }
-                Behavior on width { animation: Appearance?.animation.elementMoveFast.numberAnimation.createObject(windowRect) }
-                Behavior on height { animation: Appearance?.animation.elementMoveFast.numberAnimation.createObject(windowRect) }
-                Behavior on opacity { animation: Appearance?.animation.elementMoveFast.numberAnimation.createObject(windowRect) }
-
-                StyledText {
-                    anchors.centerIn: parent
-                    visible: windowRect.slot.label !== "" && windowRect.width > 22
-                        && windowRect.height > 18
-                    text: windowRect.slot.label
-                    font.pixelSize: Appearance.font.pixelSize.smaller
-                    color: windowRect.slot.isNew
-                        ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colSubtext
-                }
-            }
-        }
+        width: Math.round(root.screenWidth)
+        height: Math.round(root.screenWidth / root.aspect)
+        x: Math.round((root.width - width) / 2)
+        y: Math.round((root.height - height * (1 - root.verticalOverhang)) / 2)
+        radius: root.windowRadius + root.gap
+        color: root.colScreen
     }
 
     Repeater {
-        // Count-modelled for the same reason as the windows above: the sentences change in
-        // place instead of the whole footer being rebuilt on every slider release.
-        model: root.captionLines.length
+        // The count as the model: a value change then moves the rectangles that already
+        // exist - which is what lets the Behaviors below actually animate - instead of
+        // tearing every delegate down because the array is a fresh one.
+        model: root.windows.length
 
-        delegate: StyledText {
+        delegate: Rectangle {
+            id: windowRect
             required property int index
 
-            Layout.fillWidth: true
-            text: root.captionLines[index] ?? ""
-            font.pixelSize: Appearance.font.pixelSize.smaller
-            color: Appearance.colors.colSubtext
-            wrapMode: Text.WordWrap
+            readonly property var slot: root.windows[windowRect.index]
+                ?? ({ "x": 0, "y": 0, "w": 1, "h": 1, "label": "", "isNew": false })
+            readonly property bool offScreen:
+                windowRect.slot.x < -0.001 || windowRect.slot.x + windowRect.slot.w > 1.001
+                || windowRect.slot.y < -0.001 || windowRect.slot.y + windowRect.slot.h > 1.001
+            readonly property real inset: root.gap / 2
+            // The gap between two windows is the gap at the edge of the screen too.
+            readonly property real innerWidth: screenRect.width - root.gap
+            readonly property real innerHeight: screenRect.height - root.gap
+
+            x: screenRect.x + root.gap / 2 + Math.round(windowRect.slot.x * windowRect.innerWidth) + windowRect.inset
+            y: screenRect.y + root.gap / 2 + Math.round(windowRect.slot.y * windowRect.innerHeight) + windowRect.inset
+            width: Math.max(2, Math.round(windowRect.slot.w * windowRect.innerWidth) - root.gap)
+            height: Math.max(2, Math.round(windowRect.slot.h * windowRect.innerHeight) - root.gap)
+            radius: root.windowRadius
+            opacity: windowRect.offScreen ? 0.35 : 1
+            color: windowRect.slot.isNew ? Appearance.colors.colPrimary : root.colWindow
+
+            Behavior on x { animation: Appearance?.animation.elementMoveFast.numberAnimation.createObject(windowRect) }
+            Behavior on y { animation: Appearance?.animation.elementMoveFast.numberAnimation.createObject(windowRect) }
+            Behavior on width { animation: Appearance?.animation.elementMoveFast.numberAnimation.createObject(windowRect) }
+            Behavior on height { animation: Appearance?.animation.elementMoveFast.numberAnimation.createObject(windowRect) }
+            Behavior on opacity { animation: Appearance?.animation.elementMoveFast.numberAnimation.createObject(windowRect) }
+            Behavior on color { animation: Appearance?.animation.elementMoveFast.colorAnimation.createObject(windowRect) }
+
+            StyledText {
+                anchors.centerIn: parent
+                visible: root.labels && windowRect.slot.label !== "" && windowRect.width > 22
+                    && windowRect.height > 18
+                text: windowRect.slot.label
+                font.family: Appearance.font.family.title
+                font.variableAxes: Appearance.font.variableAxes.titleRounded
+                font.pixelSize: Math.round(Math.max(12, Math.min(44, windowRect.height * 0.35, windowRect.width * 0.3)))
+                color: windowRect.slot.isNew ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer3
+            }
         }
     }
 }

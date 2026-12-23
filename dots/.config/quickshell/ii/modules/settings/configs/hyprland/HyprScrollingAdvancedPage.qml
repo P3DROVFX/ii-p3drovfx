@@ -16,9 +16,9 @@ HyprSubPage {
     title: Translation.tr("More scrolling settings")
     subtitle: Translation.tr("A lone column, following focus and preset widths")
 
-    ContentSection {
+    AppSettingsSection {
         title: Translation.tr("Columns")
-        icon: "view_column"
+        symbol: "view_column"
 
         HyprSwitch {
             optionKey: "scrolling:fullscreen_on_one_column"
@@ -43,9 +43,10 @@ HyprSubPage {
         }
     }
 
-    ContentSection {
+    AppSettingsSection {
+        Layout.topMargin: 12
         title: Translation.tr("Following focus")
-        icon: "center_focus_weak"
+        symbol: "center_focus_weak"
 
         HyprSwitch {
             optionKey: "scrolling:follow_focus"
@@ -61,7 +62,7 @@ HyprSubPage {
             defaultValue: 0.4
             buttonIcon: "visibility"
             text: Translation.tr("How much of a window must show before it counts as visible")
-            tooltipContent: `${Math.round(value * 100)}%`
+            valueText: `${Math.round(value * 100)}%`
             from: 0
             to: 1
             stepSize: 0.05
@@ -73,8 +74,8 @@ HyprSubPage {
             title: Translation.tr("Bring a focused column into view by")
             icon: "fit_screen"
             options: [
-                { "displayName": Translation.tr("Centring it"), "value": 0 },
-                { "displayName": Translation.tr("Scrolling the least it can"), "value": 1 }
+                { "label": Translation.tr("Centring it"), "value": 0 },
+                { "label": Translation.tr("Scrolling the least it can"), "value": 1 }
             ]
         }
 

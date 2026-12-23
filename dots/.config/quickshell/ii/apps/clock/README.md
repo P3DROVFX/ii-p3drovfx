@@ -44,7 +44,7 @@ When launched from the shell (`GlobalStates.openClockApp(tab)`), it first attemp
 - **Search / Launcher:** registered in `modules/common/ShellActionRegistry.qml` (`id: "clock"`, included in `appIds`).
 - **GlobalStates & Hyprland:** `GlobalStates.openClockApp(tab)`, `IpcHandler` (`target: "clock"`), and `GlobalShortcut` (`quickshell:clockOpen`, `quickshell:clockToggle`, `quickshell:clockClose`). The old in-process `PanelUrlLoader` for `modules/ii/clock/ClockApp.qml` was removed from `panelFamilies/IllogicalImpulseFamily.qml`.
 - **Settings → Apps & Overlays:** `AppCard` in `modules/settings/configs/OverlaysConfig.qml` with enable switch (`Config.options.clockApp.enable`), **Floating / Tiling** chip (`Config.options.clockApp.openFloating`), **Set shortcut** chip linking to **Settings → Hyprland → Shortcuts**, and **Open** button.
-- **Settings → Hyprland → Shortcuts:** 1-click toggle in `modules/settings/configs/hyprland/ShortcutsTab.qml` to bind/unbind `Super + Alt + T` (`quickshell:clockOpen`) in `custom/keybinds.lua`.
+- **Settings → Hyprland → Shortcuts:** 1-click toggle in `modules/settings/configs/hyprland/HyprShortcutsPage.qml` to bind/unbind `Super + Alt + T` (`quickshell:clockOpen`) in `custom/keybinds.lua`.
 
 ## Verification & footprint
 

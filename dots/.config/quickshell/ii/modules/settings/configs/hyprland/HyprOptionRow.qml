@@ -14,7 +14,7 @@ import qs.modules.common.widgets
  * here, so a key added by a future release gets a working control the day it appears. That does
  * mean the controls are deliberately plain: nothing here knows that `input:follow_mouse` takes
  * 0 to 3, so it offers a number rather than four buttons pretending to know better. Where a key
- * does have a control that understands it, the row says which tab that is on instead of guessing.
+ * does have a control that understands it, the row says which page that is on instead of guessing.
  *
  * Only the switch sits in the closed row. Everything else needs a value typed and confirmed, and
  * every write costs a file write and a config reload, so it waits behind the disclosure.
@@ -146,14 +146,14 @@ Item {
         RippleButton {
             id: header
             Layout.fillWidth: true
-            implicitHeight: headerRow.implicitHeight + 18
+            implicitHeight: Math.max(52, headerRow.implicitHeight + 18)
             buttonRadius: root.expanded ? Appearance.rounding.large : Appearance.rounding.small
             colBackground: root.expanded ? Appearance.colors.colSecondaryContainer
-                : Appearance.colors.colLayer2
+                : Appearance.colors.colLayer1
             colBackgroundHover: root.expanded ? Appearance.colors.colSecondaryContainerHover
-                : Appearance.colors.colLayer2Hover
+                : Appearance.colors.colLayer1Hover
             colRipple: root.expanded ? Appearance.colors.colSecondaryContainerActive
-                : Appearance.colors.colLayer2Active
+                : Appearance.colors.colLayer1Active
             onClicked: root.toggled()
 
             contentItem: RowLayout {
@@ -182,7 +182,7 @@ Item {
                         font.pixelSize: Appearance.font.pixelSize.small
                         font.family: Appearance.font.family.monospace
                         color: root.expanded ? Appearance.colors.colOnSecondaryContainer
-                            : Appearance.colors.colOnLayer2
+                            : Appearance.colors.colOnLayer1
                     }
 
                     StyledText {
@@ -211,8 +211,6 @@ Item {
                             height: 18
                             radius: Appearance.rounding.verysmall
                             color: modelData
-                            border.width: 1
-                            border.color: Appearance.colors.colOutlineVariant
                         }
                     }
                 }
@@ -265,7 +263,7 @@ Item {
             topRightRadius: Appearance.rounding.verysmall
             bottomLeftRadius: Appearance.rounding.large
             bottomRightRadius: Appearance.rounding.large
-            color: Appearance.colors.colLayer2
+            color: Appearance.colors.colLayer1
 
             ColumnLayout {
                 id: editorColumn
@@ -318,9 +316,9 @@ Item {
                 if (!root.known)
                     out.push({ "icon": "help", "text": Translation.tr("Hyprland will not report this one, so the value shown is only what has been written for it. Setting it still works.") });
                 if (root.curatedTab === "input")
-                    out.push({ "icon": "widgets", "text": Translation.tr("The Input tab has a control for this that knows what its values mean.") });
+                    out.push({ "icon": "widgets", "text": Translation.tr("The Input page has a control for this that knows what its values mean.") });
                 if (root.curatedTab === "layout")
-                    out.push({ "icon": "widgets", "text": Translation.tr("The Layout tab has a control for this that knows what its values mean.") });
+                    out.push({ "icon": "widgets", "text": Translation.tr("The Layout page has a control for this that knows what its values mean.") });
                 if (root.kind === "gradient")
                     out.push({ "icon": "info", "text": Translation.tr("Colours are written AARRGGBB, several of them make a gradient, and a trailing angle such as 45deg turns it. Hyprland prints them one way and reads them back another; the translation happens here.") });
                 if (root.kind === "gaps")

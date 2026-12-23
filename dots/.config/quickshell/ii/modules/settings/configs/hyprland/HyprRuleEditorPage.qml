@@ -20,12 +20,8 @@ import qs.modules.common.widgets
  * any of them. Numbers are converted on the way out so the Lua stays typed, and an empty box
  * means the setting is not in the rule at all.
  */
-Item {
+HyprSubPage {
     id: subPageRoot
-    anchors.fill: parent
-
-    signal goBack
-    property bool showBackButton: false
 
     readonly property string kind: HyprlandRules.editKind
     readonly property string ruleId: HyprlandRules.editId
@@ -33,7 +29,6 @@ Item {
     readonly property var match: subPageRoot.spec.match ?? ({})
     readonly property var effects: HyprlandRules.effectsOf(subPageRoot.kind, subPageRoot.spec)
     readonly property var catalogue: HyprlandRules.effectsFor(subPageRoot.kind)
-    property string addQuery: ""
 
     /// Settings added on this visit but still empty. Without this an added text setting would
     /// vanish the moment it appeared, because nothing is written until you type into it.
@@ -69,12 +64,12 @@ Item {
     /// per keystroke was what made typing in the add box stutter.
     function offerable(effect: var): bool {
         if (subPageRoot.shownKeys.includes(effect.key)) return false;
-        const query = subPageRoot.addQuery.trim().toLowerCase();
+        const query = addSearch.text.trim().toLowerCase();
         if (query === "") return true;
         return effect.key.indexOf(query) >= 0 || effect.label.toLowerCase().indexOf(query) >= 0;
     }
 
-    readonly property string title: {
+    title: {
         if (subPageRoot.kind === "layerrule")
             return Translation.tr("Layer rule");
         if (subPageRoot.kind === "workspacerule")
@@ -146,144 +141,63 @@ Item {
         return "";
     }
 
-    // ------------------------------------------------------------------ shared rows
-
-    /// A rule setting as a text box. Empty takes the setting out of the rule entirely.
-    component EffectField: ConfigTextField {
-        id: effectField
-
-        required property var effect
-        readonly property string currentValue: {
-            const held = subPageRoot.effects[effectField.effect.key];
-            return held === undefined ? "" : String(held);
-        }
-
-        icon: effectField.effect.icon
-        text: effectField.effect.label
-        placeholderText: effectField.effect.placeholder ?? Translation.tr("Not set")
-        tooltip: subPageRoot.hintFor(effectField.effect)
-
-        onCurrentValueChanged: {
-            if (effectField.textField.activeFocus) return;
-            effectField.inputText = effectField.currentValue;
-        }
-        Component.onCompleted: effectField.inputText = effectField.currentValue
-
-        rightAction: RippleButton {
-            implicitWidth: 30
-            implicitHeight: 30
-            buttonRadius: Appearance.rounding.full
-            colBackground: "transparent"
-            colBackgroundHover: Appearance.colors.colLayer2Hover
-            onClicked: subPageRoot.drop(effectField.effect.key)
-
-            MaterialSymbol {
-                anchors.centerIn: parent
-                text: "close"
-                iconSize: 16
-                color: Appearance.colors.colSubtext
-            }
-        }
-
-        Connections {
-            target: effectField.textField
-
-            function onEditingFinished() {
-                if (effectField.inputText === effectField.currentValue) return;
-                subPageRoot.put(effectField.effect.key,
-                    effectField.inputText === "" ? undefined : effectField.inputText);
-            }
-        }
+    appIcon: {
+        const cls = HyprlandRules.patternLabel(String(subPageRoot.match.class ?? ""));
+        return subPageRoot.kind === "windowrule" && cls !== "" ? AppSearch.guessIcon(cls) : "";
     }
+    subtitle: Translation.tr("%1 of %2 settings in use")
+        .arg(Object.keys(subPageRoot.effects).length).arg(subPageRoot.catalogue.length)
 
-    component MatchField: ConfigTextField {
-        id: matchField
+    GridLayout {
+        Layout.fillWidth: true
+        visible: subPageRoot.kind === "windowrule"
+        columns: subPageRoot.wide ? 2 : 1
+        columnSpacing: 12
+        rowSpacing: 20
+        uniformCellWidths: true
 
-        required property var field
-        readonly property string currentValue: String(subPageRoot.match[matchField.field.key] ?? "")
-
-        icon: matchField.field.icon
-        text: matchField.field.label
-        placeholderText: matchField.field.placeholder ?? Translation.tr("Any")
-
-        onCurrentValueChanged: {
-            if (matchField.textField.activeFocus) return;
-            matchField.inputText = matchField.currentValue;
-        }
-        Component.onCompleted: matchField.inputText = matchField.currentValue
-
-        Connections {
-            target: matchField.textField
-
-            function onEditingFinished() {
-                if (matchField.inputText === matchField.currentValue) return;
-                subPageRoot.putMatch(matchField.field.key, matchField.inputText);
-            }
-        }
-    }
-
-    ContentPage {
-        id: page
-        anchors.fill: parent
-        forceWidth: false
-
-        RowLayout {
-            visible: subPageRoot.showBackButton
-            Layout.fillWidth: true
-            spacing: 12
-
-            RippleButton {
-                implicitWidth: implicitHeight
-                implicitHeight: 40
-                buttonRadius: Appearance.rounding.full
-                colBackground: Appearance.colors.colSecondaryContainer
-                colBackgroundHover: Appearance.colors.colSecondaryContainerHover
-                colRipple: Appearance.colors.colSecondaryContainerActive
-                onClicked: subPageRoot.goBack()
-
-                MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: "arrow_back"
-                    iconSize: Appearance.font.pixelSize.large
-                    color: Appearance.colors.colOnSecondaryContainer
-                }
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 0
-
-                StyledText {
-                    text: subPageRoot.title
-                    font.pixelSize: Appearance.font.pixelSize.large
-                    font.family: Appearance.font.family.title
-                    color: Appearance.colors.colOnLayer0
-                }
-
-                StyledText {
-                    Layout.fillWidth: true
-                    text: Translation.tr("%1 of %2 settings in use")
-                        .arg(Object.keys(subPageRoot.effects).length).arg(subPageRoot.catalogue.length)
-                    font.pixelSize: Appearance.font.pixelSize.smaller
-                    color: Appearance.colors.colSubtext
-                    elide: Text.ElideRight
-                }
-            }
-        }
-
-        // ── What it selects ───────────────────────────────────────────────────
-        ContentSection {
+        AppSettingsSection {
+            Layout.alignment: Qt.AlignTop
             title: Translation.tr("What it matches")
-            icon: "filter_alt"
-            visible: subPageRoot.kind === "windowrule"
+            symbol: "filter_alt"
 
             Repeater {
                 model: HyprlandRules.windowMatchFields.filter(field => field.type === "regex")
 
-                delegate: MatchField {
+                delegate: HyprField {
                     required property var modelData
 
-                    field: modelData
+                    icon: modelData.icon
+                    text: modelData.label
+                    placeholderText: modelData.placeholder ?? Translation.tr("Any")
+                    value: String(subPageRoot.match[modelData.key] ?? "")
+                    onEdited: text => subPageRoot.putMatch(modelData.key, text)
+                }
+            }
+        }
+
+        AppSettingsSection {
+            Layout.alignment: Qt.AlignTop
+            title: Translation.tr("Only when the window is")
+            symbol: "select_window"
+
+            Repeater {
+                model: HyprlandRules.windowMatchFields.filter(field => field.type === "tri")
+
+                delegate: HyprSelect {
+                    required property var modelData
+
+                    title: modelData.label
+                    icon: modelData.icon
+                    currentOverride: subPageRoot.match[modelData.key] === undefined
+                        ? "" : String(subPageRoot.match[modelData.key])
+                    options: [
+                        { "label": Translation.tr("Either"), "value": "" },
+                        { "label": Translation.tr("Yes"), "value": "1" },
+                        { "label": Translation.tr("No"), "value": "0" }
+                    ]
+                    onSelected: newValue => subPageRoot.putMatch(modelData.key,
+                        newValue === "" ? undefined : Number(newValue))
                 }
             }
 
@@ -291,257 +205,203 @@ Item {
                 match: subPageRoot.match
             }
         }
+    }
 
-        Repeater {
-            model: subPageRoot.kind === "windowrule"
-                ? HyprlandRules.windowMatchFields.filter(field => field.type === "tri") : []
+    AppSettingsSection {
+        Layout.topMargin: 12
+        title: Translation.tr("Which layer")
+        symbol: "layers"
+        visible: subPageRoot.kind === "layerrule"
 
-            delegate: HyprSelect {
-                required property var modelData
-
-                title: modelData.label
-                icon: modelData.icon
-                currentOverride: subPageRoot.match[modelData.key] === undefined
-                    ? "" : String(subPageRoot.match[modelData.key])
-                options: [
-                    { "displayName": Translation.tr("Either"), "value": "" },
-                    { "displayName": Translation.tr("Yes"), "value": "1" },
-                    { "displayName": Translation.tr("No"), "value": "0" }
-                ]
-                onSelected: newValue => subPageRoot.putMatch(modelData.key,
-                    newValue === "" ? undefined : Number(newValue))
-            }
+        HyprField {
+            icon: "label"
+            text: Translation.tr("Namespace")
+            placeholderText: "^(waybar)$"
+            tooltip: Translation.tr("A regular expression over the layer surface's namespace.")
+            value: String(subPageRoot.match.namespace ?? "")
+            onEdited: text => subPageRoot.putMatch("namespace", text)
         }
 
-        ContentSection {
-            title: Translation.tr("Which layer")
-            icon: "layers"
-            visible: subPageRoot.kind === "layerrule"
-
-            ConfigTextField {
-                id: namespaceField
-
-                readonly property string currentValue: String(subPageRoot.match.namespace ?? "")
-
-                icon: "label"
-                text: Translation.tr("Namespace")
-                placeholderText: "^(waybar)$"
-                tooltip: Translation.tr("A regular expression over the layer surface's namespace.")
-
-                onCurrentValueChanged: {
-                    if (namespaceField.textField.activeFocus) return;
-                    namespaceField.inputText = namespaceField.currentValue;
-                }
-                Component.onCompleted: namespaceField.inputText = namespaceField.currentValue
-
-                Connections {
-                    target: namespaceField.textField
-
-                    function onEditingFinished() {
-                        if (namespaceField.inputText === namespaceField.currentValue) return;
-                        subPageRoot.putMatch("namespace", namespaceField.inputText);
-                    }
-                }
-            }
-
-            HyprOptionNote {
-                notes: {
-                    const pattern = String(subPageRoot.match.namespace ?? "");
-                    if (pattern === "") return [];
-                    const out = [];
-                    if (HyprlandGui.shellOwnedNamespace(pattern))
-                        out.push({ "icon": "lock", "text": Translation.tr("This shell re-applies its own rules for quickshell: namespaces after every reload, so anything set here is overwritten within the second. Change these on the shell's own pages instead.") });
-                    const regex = HyprlandRules.compile(pattern);
-                    if (regex === null) {
-                        out.push({ "icon": "error", "text": Translation.tr("That is not a valid pattern.") });
-                        return out;
-                    }
-                    const hits = HyprlandRules.liveNamespaces.filter(name => regex.test(name));
-                    out.push(hits.length === 0
-                        ? { "icon": "search",
-                            "text": Translation.tr("No layer on screen right now has a matching namespace.") }
-                        : { "icon": "check",
-                            "text": Translation.tr("Matches on screen now: %1").arg(hits.join(", ")) });
+        HyprOptionNote {
+            notes: {
+                const pattern = String(subPageRoot.match.namespace ?? "");
+                if (pattern === "") return [];
+                const out = [];
+                if (HyprlandGui.shellOwnedNamespace(pattern))
+                    out.push({ "icon": "lock", "text": Translation.tr("This shell re-applies its own rules for quickshell: namespaces after every reload, so anything set here is overwritten within the second. Change these on the shell's own pages instead.") });
+                const regex = HyprlandRules.compile(pattern);
+                if (regex === null) {
+                    out.push({ "icon": "error", "text": Translation.tr("That is not a valid pattern.") });
                     return out;
                 }
+                const hits = HyprlandRules.liveNamespaces.filter(name => regex.test(name));
+                out.push(hits.length === 0
+                    ? { "icon": "search",
+                        "text": Translation.tr("No layer on screen right now has a matching namespace.") }
+                    : { "icon": "check",
+                        "text": Translation.tr("Matches on screen now: %1").arg(hits.join(", ")) });
+                return out;
+            }
+        }
+    }
+
+    AppSettingsSection {
+        Layout.topMargin: 12
+        title: Translation.tr("Which workspace")
+        symbol: "space_dashboard"
+        visible: subPageRoot.kind === "workspacerule"
+
+        HyprField {
+            icon: "tag"
+            text: Translation.tr("Workspace")
+            placeholderText: "3"
+            tooltip: Translation.tr("A number, a name, or special:magic.")
+            value: String(subPageRoot.spec.workspace ?? "")
+            onEdited: text => subPageRoot.putSelector(text)
+        }
+
+        HyprOptionNote {
+            notes: HyprlandRules.workspaceIsMapped(String(subPageRoot.spec.workspace ?? ""))
+                && subPageRoot.effects.monitor !== undefined
+                ? [{ "icon": "info", "text": Translation.tr("hyprland/lib/init.lua already writes a screen for workspaces 1 to 100 on every start. This rule loads afterwards, so the screen chosen here wins - but both are setting it.") }]
+                : []
+        }
+    }
+
+    // ── Settings ──────────────────────────────────────────────────────────
+    AppSettingsSection {
+        Layout.topMargin: 12
+        title: Translation.tr("Settings in use")
+        symbol: "tune"
+
+        StyledText {
+            Layout.fillWidth: true
+            visible: subPageRoot.shownKeys.length === 0
+            text: Translation.tr("This rule does nothing yet. Add a setting below.")
+            font.pixelSize: Appearance.font.pixelSize.small
+            color: Appearance.colors.colSubtext
+            wrapMode: Text.WordWrap
+        }
+
+        Repeater {
+            model: subPageRoot.shownSwitches
+
+            delegate: HyprToggle {
+                required property var modelData
+
+                buttonIcon: modelData.icon
+                text: modelData.label
+                switchOn: subPageRoot.effects[modelData.key] === true
+                onRequested: wanted => {
+                    if (wanted) subPageRoot.put(modelData.key, true);
+                    else subPageRoot.drop(modelData.key);
+                }
             }
         }
 
-        ContentSection {
-            title: Translation.tr("Which workspace")
-            icon: "space_dashboard"
-            visible: subPageRoot.kind === "workspacerule"
+        Repeater {
+            model: subPageRoot.shownFields
 
-            ConfigTextField {
-                id: workspaceField
+            /// A rule setting as a text box. Empty takes the setting out of the rule entirely.
+            delegate: HyprField {
+                id: effectField
 
-                readonly property string currentValue: String(subPageRoot.spec.workspace ?? "")
+                required property var modelData
 
-                icon: "tag"
-                text: Translation.tr("Workspace")
-                placeholderText: "3"
-                tooltip: Translation.tr("A number, a name, or special:magic.")
+                icon: modelData.icon
+                text: modelData.label
+                placeholderText: modelData.placeholder ?? Translation.tr("Not set")
+                tooltip: subPageRoot.hintFor(modelData)
+                value: String(subPageRoot.effects[modelData.key] ?? "")
+                onEdited: text => subPageRoot.put(modelData.key, text === "" ? undefined : text)
 
-                onCurrentValueChanged: {
-                    if (workspaceField.textField.activeFocus) return;
-                    workspaceField.inputText = workspaceField.currentValue;
-                }
-                Component.onCompleted: workspaceField.inputText = workspaceField.currentValue
+                RippleButton {
+                    Accessible.name: Translation.tr("Remove")
+                    implicitWidth: 36
+                    implicitHeight: 36
+                    buttonRadius: Appearance.rounding.full
+                    colBackground: "transparent"
+                    colBackgroundHover: Appearance.colors.colLayer1Hover
+                    onClicked: subPageRoot.drop(effectField.modelData.key)
 
-                Connections {
-                    target: workspaceField.textField
-
-                    function onEditingFinished() {
-                        if (workspaceField.inputText === workspaceField.currentValue) return;
-                        subPageRoot.putSelector(workspaceField.inputText);
+                    MaterialSymbol {
+                        anchors.centerIn: parent
+                        text: "close"
+                        iconSize: 18
+                        color: Appearance.colors.colSubtext
                     }
                 }
             }
+        }
+    }
 
-            HyprOptionNote {
-                notes: HyprlandRules.workspaceIsMapped(String(subPageRoot.spec.workspace ?? ""))
-                    && subPageRoot.effects.monitor !== undefined
-                    ? [{ "icon": "info", "text": Translation.tr("hyprland/lib/init.lua already writes a screen for workspaces 1 to 100 on every start. This rule loads afterwards, so the screen chosen here wins - but both are setting it.") }]
-                    : []
-            }
+    AppSettingsSection {
+        Layout.topMargin: 12
+        title: Translation.tr("Add a setting")
+        symbol: "add"
+
+        HyprSearchField {
+            id: addSearch
+            Layout.bottomMargin: 8
+            placeholderText: Translation.tr("Search %1 settings").arg(subPageRoot.catalogue.length)
         }
 
-        // ── Settings ──────────────────────────────────────────────────────────
-        ContentSection {
-            title: Translation.tr("Settings in use")
-            icon: "tune"
-
-            StyledText {
-                Layout.fillWidth: true
-                visible: subPageRoot.shownKeys.length === 0
-                text: Translation.tr("This rule does nothing yet. Add a setting below.")
-                font.pixelSize: Appearance.font.pixelSize.small
-                color: Appearance.colors.colSubtext
-                wrapMode: Text.WordWrap
-            }
+        Flow {
+            Layout.fillWidth: true
+            spacing: 6
 
             Repeater {
-                model: subPageRoot.shownSwitches
+                model: subPageRoot.catalogue
 
-                delegate: HyprToggle {
+                delegate: RippleButton {
                     required property var modelData
 
-                    buttonIcon: modelData.icon
-                    text: modelData.label
-                    switchOn: subPageRoot.effects[modelData.key] === true
-                    onRequested: wanted => {
-                        if (wanted) subPageRoot.put(modelData.key, true);
-                        else subPageRoot.drop(modelData.key);
-                    }
-                }
-            }
+                    visible: subPageRoot.offerable(modelData)
+                    implicitHeight: 36
+                    implicitWidth: addRow.implicitWidth + 22
+                    buttonRadius: Appearance.rounding.full
+                    colBackground: Appearance.colors.colLayer1
+                    colBackgroundHover: Appearance.colors.colLayer1Hover
+                    colRipple: Appearance.colors.colLayer1Active
+                    onClicked: subPageRoot.reveal(modelData.key)
 
-            Repeater {
-                model: subPageRoot.shownFields
+                    contentItem: RowLayout {
+                        id: addRow
+                        spacing: 5
 
-                delegate: EffectField {
-                    required property var modelData
+                        MaterialSymbol {
+                            Layout.leftMargin: 11
+                            text: modelData.icon
+                            iconSize: 18
+                            color: Appearance.colors.colSubtext
+                        }
 
-                    effect: modelData
-                }
-            }
-        }
-
-        ContentSection {
-            title: Translation.tr("Add a setting")
-            icon: "add"
-
-            MaterialTextField {
-                Layout.fillWidth: true
-                placeholderText: Translation.tr("Search %1 settings").arg(subPageRoot.catalogue.length)
-                onTextChanged: subPageRoot.addQuery = text
-            }
-
-            Flow {
-                Layout.fillWidth: true
-                spacing: 6
-
-                Repeater {
-                    model: subPageRoot.catalogue
-
-                    delegate: RippleButton {
-                        required property var modelData
-
-                        visible: subPageRoot.offerable(modelData)
-                        implicitHeight: 32
-                        implicitWidth: addRow.implicitWidth + 22
-                        buttonRadius: Appearance.rounding.full
-                        colBackground: Appearance.colors.colLayer2
-                        colBackgroundHover: Appearance.colors.colLayer2Hover
-                        colRipple: Appearance.colors.colLayer2Active
-                        onClicked: subPageRoot.reveal(modelData.key)
-
-                        contentItem: RowLayout {
-                            id: addRow
-                            spacing: 5
-
-                            MaterialSymbol {
-                                Layout.leftMargin: 11
-                                text: modelData.icon
-                                iconSize: 15
-                                color: Appearance.colors.colSubtext
-                            }
-
-                            StyledText {
-                                Layout.rightMargin: 11
-                                text: modelData.label
-                                font.pixelSize: Appearance.font.pixelSize.smaller
-                                color: Appearance.colors.colOnLayer2
-                            }
+                        StyledText {
+                            Layout.rightMargin: 11
+                            text: modelData.label
+                            font.pixelSize: Appearance.font.pixelSize.smaller
+                            color: Appearance.colors.colOnLayer1
                         }
                     }
                 }
             }
         }
+    }
 
-        // ── The rule itself ───────────────────────────────────────────────────
-        ContentSection {
-            title: Translation.tr("This rule")
-            icon: "code"
+    // ── The rule itself ───────────────────────────────────────────────────
+    AppSettingsSection {
+        Layout.topMargin: 12
+        title: Translation.tr("This rule")
+        symbol: "code"
+        description: Translation.tr("Written to the block at the end of ~/.config/hypr/custom/rules.lua, which loads after the shell's own rules and after anything you wrote above it.")
 
-            StyledText {
-                Layout.fillWidth: true
-                text: Translation.tr("Written to the block at the end of ~/.config/hypr/custom/rules.lua, which loads after the shell's own rules and after anything you wrote above it.")
-                font.pixelSize: Appearance.font.pixelSize.small
-                color: Appearance.colors.colSubtext
-                wrapMode: Text.WordWrap
-            }
-
-            RippleButton {
-                Layout.fillWidth: true
-                implicitHeight: 40
-                useDynamicRadius: true
-                colBackground: Appearance.colors.colLayer2
-                colBackgroundHover: Appearance.colors.colErrorContainer
-                colRipple: Appearance.colors.colErrorContainerActive
-                onClicked: {
-                    HyprlandRules.remove(subPageRoot.kind, subPageRoot.ruleId);
-                    subPageRoot.goBack();
-                }
-
-                contentItem: RowLayout {
-                    spacing: 8
-
-                    MaterialSymbol {
-                        Layout.leftMargin: 16
-                        text: "delete"
-                        iconSize: 18
-                        color: Appearance.colors.colError
-                    }
-
-                    StyledText {
-                        Layout.fillWidth: true
-                        Layout.rightMargin: 16
-                        text: Translation.tr("Delete this rule")
-                        font.pixelSize: Appearance.font.pixelSize.small
-                        color: Appearance.colors.colError
-                    }
-                }
+        AppSettingRow {
+            symbol: "delete"
+            title: Translation.tr("Delete this rule")
+            clickable: true
+            onClicked: {
+                HyprlandRules.remove(subPageRoot.kind, subPageRoot.ruleId);
+                subPageRoot.goBack();
             }
         }
     }

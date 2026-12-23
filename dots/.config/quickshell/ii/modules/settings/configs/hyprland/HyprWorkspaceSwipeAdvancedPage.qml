@@ -10,23 +10,23 @@ import qs.modules.common.widgets
  * Settings -> Hyprland -> Layout -> Advanced workspace swipe.
  *
  * When a swipe commits, direction locking, touchscreen behaviour and the rarer wrap options for
- * the touchpad workspace gesture - left off the Layout tab because the distance and direction
+ * the touchpad workspace gesture - left off the Layout page because the distance and direction
  * there cover what almost everyone actually tunes.
  */
 HyprSubPage {
     title: Translation.tr("Advanced workspace swipe")
     subtitle: Translation.tr("Committing, direction lock, touchscreen and wrap-around")
 
-    ContentSection {
+    AppSettingsSection {
         title: Translation.tr("Behaviour")
-        icon: "swipe"
+        symbol: "swipe"
 
         HyprSlider {
             optionKey: "gestures:workspace_swipe_cancel_ratio"
             defaultValue: 0.5
             buttonIcon: "undo"
             text: Translation.tr("How far to swipe before it commits")
-            tooltipContent: `${Math.round(value * 100)}%`
+            valueText: `${Math.round(value * 100)}%`
             from: 0
             to: 1
             stepSize: 0.05
@@ -38,7 +38,7 @@ HyprSubPage {
             integer: true
             buttonIcon: "bolt"
             text: Translation.tr("Speed that commits a swipe regardless")
-            tooltipContent: value < 1 ? Translation.tr("Off") : `${Math.round(value)} px`
+            valueText: value < 1 ? Translation.tr("Off") : `${Math.round(value)} px`
             from: 0
             to: 200
             stepSize: 1
@@ -76,9 +76,10 @@ HyprSubPage {
         }
     }
 
-    ContentSection {
+    AppSettingsSection {
+        Layout.topMargin: 12
         title: Translation.tr("Direction lock")
-        icon: "lock"
+        symbol: "lock"
 
         HyprSwitch {
             optionKey: "gestures:workspace_swipe_direction_lock"
@@ -95,7 +96,7 @@ HyprSubPage {
             integer: true
             buttonIcon: "straighten"
             text: Translation.tr("Travel before the lock takes hold")
-            tooltipContent: `${Math.round(value)} px`
+            valueText: `${Math.round(value)} px`
             from: 0
             to: 200
             stepSize: 1
@@ -107,9 +108,10 @@ HyprSubPage {
         }
     }
 
-    ContentSection {
+    AppSettingsSection {
+        Layout.topMargin: 12
         title: Translation.tr("Touchscreen")
-        icon: "touch_app"
+        symbol: "touch_app"
 
         HyprSwitch {
             optionKey: "gestures:workspace_swipe_touch"

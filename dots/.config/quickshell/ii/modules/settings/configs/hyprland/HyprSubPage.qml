@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 
@@ -8,8 +9,8 @@ import qs.modules.common.widgets
  * scrolling column the sections go in.
  *
  * The overlay that slides a sub-page in expects the page's root to carry `showBackButton` and a
- * `goBack` signal, and sets the first and listens to the second. Nine pages each carried forty
- * lines of the same header for that; this is the header, once.
+ * `goBack` signal, and sets the first and listens to the second. Pages with a list of their own
+ * to scroll use `HyprPickPage` instead.
  */
 Item {
     id: root
@@ -24,6 +25,13 @@ Item {
 
     property string title: ""
     property string subtitle: ""
+    property alias appIcon: header.appIcon
+    property alias alert: header.alert
+    /// What goes at the right end of the header.
+    property alias headerActions: header.actions
+    property alias flickable: page.flickable
+    /// Room for the page's columns: two panes side by side need about 720.
+    readonly property bool wide: root.width >= 720
 
     default property alias content: page.contentData
 
@@ -33,48 +41,12 @@ Item {
         forceWidth: false
         opacity: subPageOverlay.slideProgress
 
-        RowLayout {
+        HyprHeader {
+            id: header
             visible: root.showBackButton
-            Layout.fillWidth: true
-            spacing: 12
-
-            RippleButton {
-                implicitWidth: implicitHeight
-                implicitHeight: 40
-                buttonRadius: Appearance.rounding.full
-                colBackground: Appearance.colors.colSecondaryContainer
-                colBackgroundHover: Appearance.colors.colSecondaryContainerHover
-                colRipple: Appearance.colors.colSecondaryContainerActive
-                onClicked: root.goBack()
-
-                MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: "arrow_back"
-                    iconSize: Appearance.font.pixelSize.large
-                    color: Appearance.colors.colOnSecondaryContainer
-                }
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 0
-
-                StyledText {
-                    text: root.title
-                    font.pixelSize: Appearance.font.pixelSize.large
-                    font.family: Appearance.font.family.title
-                    color: Appearance.colors.colOnLayer0
-                }
-
-                StyledText {
-                    Layout.fillWidth: true
-                    visible: root.subtitle.length > 0
-                    text: root.subtitle
-                    font.pixelSize: Appearance.font.pixelSize.smaller
-                    color: Appearance.colors.colSubtext
-                    elide: Text.ElideRight
-                }
-            }
+            title: root.title
+            subtitle: root.subtitle
+            onBack: root.goBack()
         }
     }
 

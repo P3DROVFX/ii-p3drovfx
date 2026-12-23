@@ -46,7 +46,7 @@ When launched from the shell (`GlobalStates.openNotes(noteId)`), it first attemp
 - **Search / Launcher:** registered in `modules/common/ShellActionRegistry.qml` (`id: "notes"`), plus full note search in `services/LauncherSearch.qml`.
 - **GlobalStates & Hyprland:** `GlobalStates.openNotes(noteId)`, `closeNotesApp()`, `toggleNotesApp()`, `IpcHandler` (`target: "notes"` and `target: "aiTask"`), and `GlobalShortcut` (`quickshell:notesOpen`, `quickshell:notesToggle`, `quickshell:notesClose`). The old in-process `PanelUrlLoader` for `modules/ii/notes/NotesApp.qml` was removed from `panelFamilies/IllogicalImpulseFamily.qml`.
 - **Settings → Apps & Overlays:** `AppCard` in `modules/settings/configs/OverlaysConfig.qml` with enable switch (`Config.options.notes.enable`), **Floating / Tiling** chip (`Config.options.notes.openFloating`), **Shortcut / Set shortcut** chip, and **Open** button.
-- **Settings → Hyprland → Shortcuts:** 1-click toggle in `modules/settings/configs/hyprland/ShortcutsTab.qml` to bind/unbind `Super + Alt + N` (`quickshell:notesOpen`) in `custom/keybinds.lua`.
+- **Settings → Hyprland → Shortcuts:** 1-click toggle in `modules/settings/configs/hyprland/HyprShortcutsPage.qml` to bind/unbind `Super + Alt + N` (`quickshell:notesOpen`) in `custom/keybinds.lua`.
 - **External surfaces:** `NotesWidget`, `NotesWidget2x1`, `NotesDashboardWidget`, `NotesToggle`, `overlay/notes/NotesContent`, and `AiNotesIntegration` continue reading/creating notes via the shell's `NotesService` and open the standalone app when launching a note.
 
 ## Verification & footprint

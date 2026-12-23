@@ -48,7 +48,7 @@ Rectangle {
     Layout.fillWidth: true
     implicitHeight: content.implicitHeight + (card.compact ? 24 : 40)
     radius: Appearance.rounding.large
-    color: card.compact ? Appearance.colors.colLayer2
+    color: card.compact ? Appearance.colors.colLayer1
         : (card.failure !== "" ? Appearance.colors.colErrorContainer : Appearance.colors.colPrimaryContainer)
 
     Behavior on color {

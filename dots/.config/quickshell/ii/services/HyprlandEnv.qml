@@ -147,6 +147,43 @@ Singleton {
         return root.themes.find(theme => theme.name === name) ?? null;
     }
 
+    // ---------------------------------------------------------------- pictures of the pointer
+
+    /// theme -> { shape: png path }, for every theme a page has asked for. A theme with nothing
+    /// but hyprcursors maps to an empty table.
+    property var cursorPictures: ({})
+    property var _wantedPictures: []
+
+    function drawCursor(theme: string) {
+        if (theme === "" || root.cursorPictures[theme] !== undefined
+            || root._wantedPictures.indexOf(theme) >= 0) return;
+        root._wantedPictures.push(theme);
+        Qt.callLater(root._drawWanted);
+    }
+
+    function _drawWanted() {
+        if (pictureProc.running || root._wantedPictures.length === 0) return;
+        pictureProc.command = [Quickshell.shellPath("scripts/hyprland/cursor_pictures.py"),
+            Directories.cursorPictures].concat(root._wantedPictures);
+        pictureProc.running = true;
+    }
+
+    Process {
+        id: pictureProc
+        stdout: SplitParser {
+            onRead: line => {
+                const drawn = JSON.parse(line);
+                root.cursorPictures = Object.assign({}, root.cursorPictures, { [drawn.theme]: drawn.pictures });
+            }
+        }
+        onExited: {
+            // A theme asked for while this ran is still waiting for its turn.
+            root._wantedPictures = root._wantedPictures
+                .filter(theme => pictureProc.command.indexOf(theme) < 0);
+            root._drawWanted();
+        }
+    }
+
     /// Everything else on the machine that keeps its own copy of the pointer setting: GTK's ini
     /// files, KDE's kcminputrc, the X resource database, the X11 default theme that Steam and
     /// SDL games fall back to, a flatpak override for sandboxed apps, and - when xsettingsd is
@@ -532,7 +569,7 @@ Singleton {
     }
 
     /**
-     * Only the Environment tab reads any of this, and one of the four reads walks every cursor
+     * Only the Cursor & icons page reads any of this, and one of the four reads walks every cursor
      * theme directory on the machine. Doing that after every reload for the rest of the session
      * - and a reload happens whenever Modes, Game Mode or the theme changes anything - was work
      * nobody was waiting for.

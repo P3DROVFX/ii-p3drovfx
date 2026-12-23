@@ -10,15 +10,15 @@ import qs.modules.common.widgets
  * Settings -> Hyprland -> Layout -> More master settings.
  *
  * Everything about the master engine past the size, side and role of the master area - the
- * three things the diagram on the Layout tab draws.
+ * three things the diagram on the Layout page draws.
  */
 HyprSubPage {
     title: Translation.tr("More master settings")
     subtitle: Translation.tr("The stack, a centred master, dragging and the scratchpad")
 
-    ContentSection {
+    AppSettingsSection {
         title: Translation.tr("Stack")
-        icon: "view_list"
+        symbol: "view_list"
 
         HyprSwitch {
             optionKey: "master:new_on_top"
@@ -34,9 +34,9 @@ HyprSubPage {
             title: Translation.tr("Place new windows relative to the focused one")
             icon: "swap_vert"
             options: [
-                { "displayName": Translation.tr("Before it"), "value": "before" },
-                { "displayName": Translation.tr("After it"), "value": "after" },
-                { "displayName": Translation.tr("Not at all"), "value": "none" }
+                { "label": Translation.tr("Before it"), "value": "before" },
+                { "label": Translation.tr("After it"), "value": "after" },
+                { "label": Translation.tr("Not at all"), "value": "none" }
             ]
         }
 
@@ -71,9 +71,10 @@ HyprSubPage {
         }
     }
 
-    ContentSection {
+    AppSettingsSection {
+        Layout.topMargin: 12
         title: Translation.tr("Centred master")
-        icon: "align_horizontal_center"
+        symbol: "align_horizontal_center"
 
         HyprSpinBox {
             optionKey: "master:slave_count_for_center_master"
@@ -91,10 +92,10 @@ HyprSubPage {
             title: Translation.tr("Until then, a centred master sits")
             icon: "west"
             options: [
-                { "displayName": Translation.tr("Left"), "value": "left" },
-                { "displayName": Translation.tr("Right"), "value": "right" },
-                { "displayName": Translation.tr("Top"), "value": "top" },
-                { "displayName": Translation.tr("Bottom"), "value": "bottom" }
+                { "label": Translation.tr("Left"), "value": "left" },
+                { "label": Translation.tr("Right"), "value": "right" },
+                { "label": Translation.tr("Top"), "value": "top" },
+                { "label": Translation.tr("Bottom"), "value": "bottom" }
             ]
         }
 
@@ -112,9 +113,10 @@ HyprSubPage {
         }
     }
 
-    ContentSection {
+    AppSettingsSection {
+        Layout.topMargin: 12
         title: Translation.tr("Mouse drag")
-        icon: "drag_pan"
+        symbol: "drag_pan"
 
         HyprSwitch {
             optionKey: "master:smart_resizing"
@@ -139,16 +141,17 @@ HyprSubPage {
         }
     }
 
-    ContentSection {
+    AppSettingsSection {
+        Layout.topMargin: 12
         title: Translation.tr("Scratchpad")
-        icon: "photo_size_select_small"
+        symbol: "photo_size_select_small"
 
         HyprSlider {
             optionKey: "master:special_scale_factor"
             defaultValue: 1
             buttonIcon: "photo_size_select_small"
             text: Translation.tr("Size of scratchpad windows")
-            tooltipContent: `${Math.round(value * 100)}%`
+            valueText: `${Math.round(value * 100)}%`
             from: 0.3
             to: 1
             stepSize: 0.01

@@ -225,6 +225,12 @@ def sub_page_titles(text: str, file_path: str) -> dict[str, str]:
     return titles
 
 
+def own_title(text: str) -> str:
+    """The title a sub-page gives itself, on its root object."""
+    title = re.search(r'^ {4}title\s*:\s*Translation\.tr\(\s*("(?:\\.|[^"\\])*")\s*\)\s*$', strip_comments(text), re.M)
+    return unquote(title.group(1)) if title else ""
+
+
 def fallback_title(sub_page: str) -> str:
     """"widgets/WallpaperEngineConfig.qml" -> "Wallpaper Engine", for a sub-page no row names."""
     base = re.sub(r"Config$", "", Path(sub_page).stem)
@@ -524,7 +530,8 @@ def crawl(shell_root: str, pages: list[dict], blocks: dict | None = None,
 
     for lm in landmarks:
         sub = lm["subPage"]
-        lm["subPageTitle"] = (titles.get(os.path.normpath(configs + sub)) or fallback_title(sub)) if sub else ""
+        path = os.path.normpath(configs + sub)
+        lm["subPageTitle"] = (titles.get(path) or own_title(read(path) or "") or fallback_title(sub)) if sub else ""
     return landmarks
 
 

@@ -9,7 +9,7 @@ import qs.modules.common.widgets
 /**
  * Settings -> Hyprland -> Input -> Advanced touchpad.
  *
- * Gestures and click-mapping past tap-to-click and natural scrolling. Left off the Input tab
+ * Gestures and click-mapping past tap-to-click and natural scrolling. Left off the Input page
  * itself because almost nobody changes these after the first time they get the touchpad
  * feeling right.
  */
@@ -17,9 +17,9 @@ HyprSubPage {
     title: Translation.tr("Advanced touchpad")
     subtitle: Translation.tr("Gestures, clicks and orientation")
 
-    ContentSection {
+    AppSettingsSection {
         title: Translation.tr("Gestures")
-        icon: "gesture"
+        symbol: "gesture"
 
         HyprSwitch {
             optionKey: "input:touchpad:tap_and_drag"
@@ -36,9 +36,9 @@ HyprSubPage {
             title: Translation.tr("Drag lock")
             icon: "lock_open"
             options: [
-                { "displayName": Translation.tr("Off"), "value": 0 },
-                { "displayName": Translation.tr("Until a timeout"), "value": 1 },
-                { "displayName": Translation.tr("Until the next tap"), "value": 2 }
+                { "label": Translation.tr("Off"), "value": 0 },
+                { "label": Translation.tr("Until a timeout"), "value": 1 },
+                { "label": Translation.tr("Until the next tap"), "value": 2 }
             ]
         }
 
@@ -48,9 +48,9 @@ HyprSubPage {
             title: Translation.tr("Three-finger drag")
             icon: "3d_rotation"
             options: [
-                { "displayName": Translation.tr("Off"), "value": 0 },
-                { "displayName": Translation.tr("Three fingers"), "value": 1 },
-                { "displayName": Translation.tr("Four fingers"), "value": 2 }
+                { "label": Translation.tr("Off"), "value": 0 },
+                { "label": Translation.tr("Three fingers"), "value": 1 },
+                { "label": Translation.tr("Four fingers"), "value": 2 }
             ]
         }
 
@@ -59,7 +59,7 @@ HyprSubPage {
             defaultValue: 1
             buttonIcon: "unfold_more"
             text: Translation.tr("Scroll distance")
-            tooltipContent: `${value.toFixed(2)}×`
+            valueText: `${value.toFixed(2)}×`
             from: 0.05
             to: 3
             stepSize: 0.05
@@ -71,9 +71,10 @@ HyprSubPage {
         }
     }
 
-    ContentSection {
+    AppSettingsSection {
+        Layout.topMargin: 12
         title: Translation.tr("Clicks & orientation")
-        icon: "touch_app"
+        symbol: "touch_app"
 
         HyprSwitch {
             optionKey: "input:touchpad:clickfinger_behavior"
@@ -96,9 +97,9 @@ HyprSubPage {
             title: Translation.tr("Two and three finger taps")
             icon: "touch_app"
             options: [
-                { "displayName": Translation.tr("libinput default"), "value": "" },
-                { "displayName": Translation.tr("Right, then middle"), "value": "lrm" },
-                { "displayName": Translation.tr("Middle, then right"), "value": "lmr" }
+                { "label": Translation.tr("libinput default"), "value": "" },
+                { "label": Translation.tr("Right, then middle"), "value": "lrm" },
+                { "label": Translation.tr("Middle, then right"), "value": "lmr" }
             ]
         }
 

@@ -268,7 +268,7 @@ scripts/filemanager/
   - `apps/filemanager/qmldir` — Registers `FileManagerStyle` singleton and `FileManagerStore`.
   - `apps/filemanager/FileManagerStyle.qml` — Live `Appearance`/`colors.json` surface ladder, M3 accents, light/dark-safe harmonized semantic hues (`blue`, `amber`, `rose`, `violet` via `ColorUtils.colorWithHueOf`), fixed small set of variable-font axis presets (to prevent FreeType mmap bloat), radii helpers, and motion tokens.
   - `apps/filemanager/FileManagerStore.qml` — Tab/pane/history/selection/clipboard/details/home-blocks state model with atomic JSON persistence to `${Directories.appsState}/filemanager.json` (`FileView` with `printErrors: false`).
-  - Shell integrations (no `.desktop`): `modules/common/Config.qml` (`fileManagerApp`), `modules/common/ShellActionRegistry.qml` (`id: "filemanager"`, `icon: "folder_open"`, `appIds`, search keywords), `GlobalStates.qml` (`openFileManagerApp`, IPC `filemanager`, `GlobalShortcut` `quickshell:fileManagerOpen`), `modules/settings/configs/OverlaysConfig.qml` (`AppCard` with Floating/Tiling & Set shortcut chips), `modules/settings/configs/hyprland/ShortcutsTab.qml` (1-click `Super + Alt + F` toggle).
+  - Shell integrations (no `.desktop`): `modules/common/Config.qml` (`fileManagerApp`), `modules/common/ShellActionRegistry.qml` (`id: "filemanager"`, `icon: "folder_open"`, `appIds`, search keywords), `GlobalStates.qml` (`openFileManagerApp`, IPC `filemanager`, `GlobalShortcut` `quickshell:fileManagerOpen`), `modules/settings/configs/OverlaysConfig.qml` (`AppCard` with Floating/Tiling & Set shortcut chips), `modules/settings/configs/hyprland/HyprShortcutsPage.qml` (1-click `Super + Alt + F` toggle).
 - **Verification & Metrics:**
   - Logs: **0 warnings, 0 errors** (`qs -p apps/filemanager.qml`).
   - Floating launch via shell IPC (`qs -c ii ipc call filemanager open`): verified in Hyprland as `floating: true`, `size: [1440, 860]`, `class: org.quickshell`.
@@ -302,7 +302,7 @@ scripts/filemanager/
    - `modules/common/ShellActionRegistry.qml`: Register `{ id: "filemanager", name: "File Manager", icon: "folder_open", category: "shell", searchable: true, enabled: () => Config.options.fileManagerApp?.enable ?? true }` + add `"filemanager"` to `appIds` + keywords (`files`, `file manager`, `explorer`, `folders`, `directories`).
    - `GlobalStates.qml`: Add `openFileManagerApp(path = "")` (reuses running instance via `qs -p apps/filemanager.qml ipc call filemanager open <path>`; otherwise launches floating `[float; center]` via `hyprctl dispatch 'hl.dsp.exec_cmd(...)'` or tiling), IPC target `filemanager`, and `GlobalShortcut { name: "fileManagerOpen" }`.
    - `modules/settings/configs/OverlaysConfig.qml`: Add `AppCard` with enable switch, **Floating / Tiling** chip, live shortcut display, **Set shortcut** link, and **Open** button.
-   - `modules/settings/configs/hyprland/ShortcutsTab.qml`: Add 1-click toggle to bind/unbind `Super + Alt + F` → `quickshell:fileManagerOpen` in `~/.config/hypr/custom/keybinds.lua`.
+   - `modules/settings/configs/hyprland/HyprShortcutsPage.qml`: Add 1-click toggle to bind/unbind `Super + Alt + F` → `quickshell:fileManagerOpen` in `~/.config/hypr/custom/keybinds.lua`.
 
 **Exit Criteria:** App launches from Launcher, Settings `AppCard`, IPC, and `Super + Alt + F` in Floating & Tiling; reacts live to `colors.json` theme change; `0` warnings; PSS ≤ 115 MB; `0` children; `0` RAM retained after close.
 
@@ -850,7 +850,7 @@ scripts/filemanager/
 3. **Hyprland `Super + E` Keybind & Window Rules:**
    - Update `dots/.config/hypr/hyprland/variables.lua` (and user's `~/.config/hypr/custom/variables.lua`) so `fileManager` invokes `~/.local/bin/ii-filemanager` / `scripts/filemanager/launch.sh` first, falling back to `nautilus`/`nemo`/`thunar`/`yazi` via `launch_first_available.sh`.
    - Because `~/.config/hypr/hyprland/keybinds.lua` already binds `SUPER + E` → `hl.dsp.exec_cmd(fileManager)`, `Super + E` immediately launches Expressive File Manager **even when Quickshell `ii` is stopped**.
-   - Update `modules/settings/configs/hyprland/ShortcutsTab.qml` and `OverlaysConfig.qml` to reflect `Super + E` and the standalone launcher.
+   - Update `modules/settings/configs/hyprland/HyprShortcutsPage.qml` and `OverlaysConfig.qml` to reflect `Super + E` and the standalone launcher.
    - Add clean window rules in `dots/.config/hypr/hyprland/rules.lua` for `"File Manager"` and floating centered modal rules for `"File Chooser — Files"` (Phase 14C).
 4. **In-App Controls (`apps/filemanager/views/SettingsView.qml`):**
    - Add a **"System Integration"** section in `SettingsView.qml` showing live status and 1-click toggles for:

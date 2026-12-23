@@ -10,26 +10,26 @@ import qs.modules.common.widgets
  * Settings -> Hyprland -> Input -> Advanced keyboard.
  *
  * XKB quirks and multi-layout setup: things almost nobody touches after the first time they set
- * them up, which is why they live behind a tap rather than sitting open on the Input tab for
+ * them up, which is why they live behind a tap rather than sitting open on the Input page for
  * every visit.
  */
 HyprSubPage {
     title: Translation.tr("Advanced keyboard")
     subtitle: Translation.tr("XKB quirks and multiple layouts at once")
 
-    ContentSection {
+    AppSettingsSection {
         title: Translation.tr("Key behaviour")
-        icon: "keyboard_option_key"
+        symbol: "keyboard_option_key"
 
         HyprXkbChoice {
             title: Translation.tr("Caps Lock acts as")
             icon: "keyboard_capslock"
             group: ["caps:escape", "caps:ctrl_modifier", "caps:swapescape"]
             options: [
-                { "displayName": Translation.tr("Caps Lock"), "value": "" },
-                { "displayName": Translation.tr("Escape"), "value": "caps:escape" },
-                { "displayName": Translation.tr("Control"), "value": "caps:ctrl_modifier" },
-                { "displayName": Translation.tr("Escape, and Escape as Caps Lock"), "value": "caps:swapescape" }
+                { "label": Translation.tr("Caps Lock"), "value": "" },
+                { "label": Translation.tr("Escape"), "value": "caps:escape" },
+                { "label": Translation.tr("Control"), "value": "caps:ctrl_modifier" },
+                { "label": Translation.tr("Escape, and Escape as Caps Lock"), "value": "caps:swapescape" }
             ]
         }
 
@@ -70,9 +70,10 @@ HyprSubPage {
         }
     }
 
-    ContentSection {
+    AppSettingsSection {
+        Layout.topMargin: 12
         title: Translation.tr("Several layouts at once")
-        icon: "list"
+        symbol: "list"
 
         HyprTextField {
             optionKey: "input:kb_layout"

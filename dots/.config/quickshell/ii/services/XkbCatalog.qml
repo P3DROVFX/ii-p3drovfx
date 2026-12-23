@@ -62,6 +62,14 @@ Singleton {
         { "code": "latam", "label": "Español (Latinoamérica)" }
     ]
 
+    /// What to call a `kb_layout` value: the layout's name, or how many there are. The full XKB
+    /// catalogue is only read once the picker opens, so a rare layout shows its code.
+    function layoutLabel(codes: string): string {
+        if (codes.indexOf(",") >= 0)
+            return Translation.tr("%1 layouts").arg(codes.split(",").length);
+        return root.commonLayouts.find(entry => entry.code === codes)?.label ?? codes;
+    }
+
     /// Read the catalogue if it has not been read yet. Safe to call from every onCompleted.
     function load() {
         root.requested = true;

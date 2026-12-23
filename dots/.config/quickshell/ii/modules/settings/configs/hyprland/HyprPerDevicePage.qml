@@ -18,19 +18,14 @@ import qs.modules.common.widgets
  * own now, and this is the list you pick from, which is the shape every other list in Settings
  * already has.
  */
-Item {
+HyprSubPage {
     id: subPageRoot
-    anchors.fill: parent
-
-    signal goBack
-    property bool showBackButton: false
-    property alias activeSubPage: subPageOverlay.activeSubPage
 
     readonly property url devicePage: Qt.resolvedUrl("HyprDevicePage.qml")
 
     function edit(name: string, kind: string) {
         HyprlandDevices.beginEdit(name, kind);
-        subPageOverlay.activeSubPage = subPageRoot.devicePage;
+        subPageRoot.activeSubPage = subPageRoot.devicePage;
     }
 
     /// One device: what it is, whether it has settings of its own, and a way in.
@@ -55,141 +50,93 @@ Item {
         onOpenSubPage: subPageRoot.edit(deviceRow.deviceName, deviceRow.deviceKind)
     }
 
-    ContentPage {
-        anchors.fill: parent
-        forceWidth: false
-        opacity: subPageOverlay.slideProgress
+    title: Translation.tr("Per device")
+    subtitle: Translation.tr("Settings for one device instead of all of them")
 
-        RowLayout {
-            visible: subPageRoot.showBackButton
-            Layout.fillWidth: true
-            spacing: 12
+    AppSettingsSection {
+        title: Translation.tr("Keyboards")
+        symbol: "keyboard"
+        visible: HyprlandDevices.realKeyboards.length > 0
 
-            RippleButton {
-                implicitWidth: implicitHeight
-                implicitHeight: 40
-                buttonRadius: Appearance.rounding.full
-                colBackground: Appearance.colors.colSecondaryContainer
-                colBackgroundHover: Appearance.colors.colSecondaryContainerHover
-                colRipple: Appearance.colors.colSecondaryContainerActive
-                onClicked: subPageRoot.goBack()
+        Repeater {
+            model: HyprlandDevices.realKeyboards
 
-                MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: "arrow_back"
-                    iconSize: Appearance.font.pixelSize.large
-                    color: Appearance.colors.colOnSecondaryContainer
-                }
-            }
+            delegate: DeviceRow {
+                required property var modelData
 
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 0
-
-                StyledText {
-                    text: Translation.tr("Per device")
-                    font.pixelSize: Appearance.font.pixelSize.large
-                    font.family: Appearance.font.family.title
-                    color: Appearance.colors.colOnLayer0
-                }
-
-                StyledText {
-                    Layout.fillWidth: true
-                    text: Translation.tr("Settings for one device instead of all of them")
-                    font.pixelSize: Appearance.font.pixelSize.smaller
-                    color: Appearance.colors.colSubtext
-                    elide: Text.ElideRight
-                }
-            }
-        }
-
-        ContentSection {
-            title: Translation.tr("Keyboards")
-            icon: "keyboard"
-            visible: HyprlandDevices.realKeyboards.length > 0
-
-            Repeater {
-                model: HyprlandDevices.realKeyboards
-
-                delegate: DeviceRow {
-                    required property var modelData
-
-                    device: modelData
-                    deviceKind: "keyboard"
-                }
-            }
-        }
-
-        ContentSection {
-            title: Translation.tr("Pointers")
-            icon: "mouse"
-            visible: HyprlandDevices.realMice.length > 0
-
-            Repeater {
-                model: HyprlandDevices.realMice
-
-                delegate: DeviceRow {
-                    required property var modelData
-
-                    device: modelData
-                    deviceKind: "pointer"
-                }
-            }
-        }
-
-        ContentSection {
-            title: Translation.tr("Tablets and touch")
-            icon: "stylus"
-            visible: HyprlandDevices.realTablets.length > 0 || HyprlandDevices.realTouch.length > 0
-
-            Repeater {
-                model: HyprlandDevices.realTablets
-
-                delegate: DeviceRow {
-                    required property var modelData
-
-                    device: modelData
-                    deviceKind: "tablet"
-                }
-            }
-
-            Repeater {
-                model: HyprlandDevices.realTouch
-
-                delegate: DeviceRow {
-                    required property var modelData
-
-                    device: modelData
-                    deviceKind: "touch"
-                }
-            }
-        }
-
-        ContentSection {
-            title: Translation.tr("Devices")
-            icon: "devices"
-            visible: !HyprlandDevices.ready || HyprlandDevices.hiddenCount > 0
-
-            StyledText {
-                Layout.fillWidth: true
-                visible: !HyprlandDevices.ready
-                text: Translation.tr("Asking Hyprland what is plugged in…")
-                font.pixelSize: Appearance.font.pixelSize.small
-                color: Appearance.colors.colSubtext
-            }
-
-            HyprOptionNote {
-                notes: HyprlandDevices.hiddenCount > 0
-                    ? [{ "icon": "visibility_off", "text": Translation.tr("%1 device(s) Hyprland reports are not hardware — keyd, ydotool, logiops and the lid switch each register one — so they are left out.")
-                        .arg(HyprlandDevices.hiddenCount) }]
-                    : []
+                device: modelData
+                deviceKind: "keyboard"
             }
         }
     }
 
-    ConfigSubPageHost {
-        id: subPageOverlay
-        anchors.fill: parent
-        z: 10
+    AppSettingsSection {
+        Layout.topMargin: 12
+        title: Translation.tr("Pointers")
+        symbol: "mouse"
+        visible: HyprlandDevices.realMice.length > 0
+
+        Repeater {
+            model: HyprlandDevices.realMice
+
+            delegate: DeviceRow {
+                required property var modelData
+
+                device: modelData
+                deviceKind: "pointer"
+            }
+        }
+    }
+
+    AppSettingsSection {
+        Layout.topMargin: 12
+        title: Translation.tr("Tablets and touch")
+        symbol: "stylus"
+        visible: HyprlandDevices.realTablets.length > 0 || HyprlandDevices.realTouch.length > 0
+
+        Repeater {
+            model: HyprlandDevices.realTablets
+
+            delegate: DeviceRow {
+                required property var modelData
+
+                device: modelData
+                deviceKind: "tablet"
+            }
+        }
+
+        Repeater {
+            model: HyprlandDevices.realTouch
+
+            delegate: DeviceRow {
+                required property var modelData
+
+                device: modelData
+                deviceKind: "touch"
+            }
+        }
+    }
+
+    AppSettingsSection {
+        Layout.topMargin: 12
+        title: Translation.tr("Devices")
+        symbol: "devices"
+        visible: !HyprlandDevices.ready || hiddenNote.hasProse
+
+        StyledText {
+            Layout.fillWidth: true
+            visible: !HyprlandDevices.ready
+            text: Translation.tr("Asking Hyprland what is plugged in…")
+            font.pixelSize: Appearance.font.pixelSize.small
+            color: Appearance.colors.colSubtext
+        }
+
+        HyprOptionNote {
+            id: hiddenNote
+            notes: HyprlandDevices.hiddenCount > 0
+                ? [{ "icon": "visibility_off", "text": Translation.tr("%1 device(s) Hyprland reports are not hardware — keyd, ydotool, logiops and the lid switch each register one — so they are left out.")
+                    .arg(HyprlandDevices.hiddenCount) }]
+                : []
+        }
     }
 }

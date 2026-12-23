@@ -21,7 +21,7 @@ import qs.modules.common.widgets
  * same rounded group, and it hides itself when there is nothing to say (an invisible sibling
  * does not break the grouping, so an untouched section looks exactly as it did before).
  */
-Rectangle {
+AppSettingRow {
     id: root
 
     /// Every key the section owns. The note reports on whichever of them has something to say.
@@ -103,7 +103,7 @@ Rectangle {
      * Advanced mode is the difference between a footer that explains and one that acts.
      *
      * The prose here is true and occasionally useful, and it was on screen under every section
-     * of every tab whether or not it had anything to do with what was being changed. Reading a
+     * of every page whether or not it had anything to do with what was being changed. Reading a
      * settings page should not be reading. So without advanced mode this footer is only the
      * buttons - reset, clean up, let this page win - and the reset is one button for the whole
      * section rather than one per key, because "which of these four keys do I want back" is a
@@ -117,56 +117,9 @@ Rectangle {
         || (root.advanced && (root.summary !== "" || root.inherited.length > 0))
 
     visible: root.hasActions || root.hasProse
-    Layout.fillWidth: true
-    implicitHeight: visible ? layout.implicitHeight + 20 : 0
-    color: root.shellOwned.length > 0 || root.shadowed.length > 0
-        ? Appearance.colors.colSurfaceContainerHigh : Appearance.colors.colLayer2
 
-    // Only the bottom corners need thinking about: the note is the last row of its group, and
-    // never the first, because a section always has controls above it.
-    readonly property bool isLast: {
-        const owner = root.parent;
-        if (!owner) return true;
-        const siblings = owner.children;
-        let seen = false;
-        for (let i = 0; i < siblings.length; i++) {
-            if (siblings[i] === root) {
-                seen = true;
-                continue;
-            }
-            if (!seen || !siblings[i].visible) continue;
-            return typeof siblings[i].topLeftRadius === "undefined";
-        }
-        return true;
-    }
-
-    topLeftRadius: Appearance.rounding.verysmall
-    topRightRadius: Appearance.rounding.verysmall
-    bottomLeftRadius: root.isLast ? Appearance.rounding.large : Appearance.rounding.verysmall
-    bottomRightRadius: root.isLast ? Appearance.rounding.large : Appearance.rounding.verysmall
-
-    /// The confirmation lives on the hub, which is the only thing here that can host a dialog.
-    function askToRemove(key: string) {
-        let node = root.parent;
-        while (node) {
-            if (node.requestDropInherited !== undefined) {
-                node.requestDropInherited(key);
-                return;
-            }
-            node = node.parent;
-        }
-    }
-
-    ColumnLayout {
-        id: layout
-        anchors {
-            left: parent.left
-            right: parent.right
-            top: parent.top
-            leftMargin: 16
-            rightMargin: 16
-            topMargin: 10
-        }
+    below: ColumnLayout {
+        Layout.fillWidth: true
         spacing: 6
 
         RowLayout {
@@ -291,7 +244,7 @@ Rectangle {
 
                     label: Translation.tr("Remove the old %1 line").arg(root.shortName(modelData.key))
                     buttonIcon: "delete_sweep"
-                    onClicked: root.askToRemove(modelData.key)
+                    onClicked: HyprNavigation.hub(root)?.requestDropInherited(modelData.key)
                 }
             }
 

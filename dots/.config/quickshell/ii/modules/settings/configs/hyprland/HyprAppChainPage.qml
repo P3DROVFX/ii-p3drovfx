@@ -17,12 +17,8 @@ import qs.modules.common.widgets
  * here once. So the list is shown in order, each entry says whether it is installed, and the one
  * that would actually run is named at the top.
  */
-Item {
+HyprSubPage {
     id: subPageRoot
-    anchors.fill: parent
-
-    signal goBack
-    property bool showBackButton: false
 
     readonly property string name: HyprlandBinds.editApp
     readonly property var entry: HyprlandBinds.appEntry(subPageRoot.name)
@@ -56,7 +52,7 @@ Item {
         subPageRoot.commit(Array.from(subPageRoot.chain.candidates).concat([text]));
     }
 
-    function appIcon(candidate: string): string {
+    function iconFor(candidate: string): string {
         return AppSearch.guessIcon(HyprlandBinds.probeWord(candidate));
     }
 
@@ -69,8 +65,8 @@ Item {
         implicitHeight: 34
         buttonRadius: Appearance.rounding.full
         colBackground: "transparent"
-        colBackgroundHover: Appearance.colors.colLayer2Hover
-        colRipple: Appearance.colors.colLayer2Active
+        colBackgroundHover: Appearance.colors.colLayer1Hover
+        colRipple: Appearance.colors.colLayer1Active
 
         MaterialSymbol {
             anchors.centerIn: parent
@@ -103,12 +99,12 @@ Item {
 
         implicitHeight: 52
         useDynamicRadius: true
-        colBackground: candidateRow.winning ? Appearance.colors.colPrimaryContainer
-            : Appearance.colors.colLayer2
-        colBackgroundHover: candidateRow.winning ? Appearance.colors.colPrimaryContainerHover
-            : Appearance.colors.colLayer2Hover
-        colRipple: candidateRow.winning ? Appearance.colors.colPrimaryContainerActive
-            : Appearance.colors.colLayer2Active
+        colBackground: candidateRow.winning ? Appearance.colors.colSecondaryContainer
+            : Appearance.colors.colLayer1
+        colBackgroundHover: candidateRow.winning ? Appearance.colors.colSecondaryContainerHover
+            : Appearance.colors.colLayer1Hover
+        colRipple: candidateRow.winning ? Appearance.colors.colSecondaryContainerActive
+            : Appearance.colors.colLayer1Active
 
         contentItem: RowLayout {
             anchors.fill: parent
@@ -139,7 +135,7 @@ Item {
                     anchors.centerIn: parent
                     text: "drag_indicator"
                     iconSize: 20
-                    color: candidateRow.winning ? Appearance.colors.colOnPrimaryContainer
+                    color: candidateRow.winning ? Appearance.colors.colOnSecondaryContainer
                         : Appearance.colors.colSubtext
                     opacity: candidateRow.hovered || handle.containsMouse || candidateRow.ghost ? 1 : 0.35
 
@@ -155,15 +151,15 @@ Item {
                     : (candidateRow.installed === false ? "cancel" : "help")
                 iconSize: Appearance.font.pixelSize.large
                 color: candidateRow.installed === true
-                    ? (candidateRow.winning ? Appearance.colors.colOnPrimaryContainer
+                    ? (candidateRow.winning ? Appearance.colors.colOnSecondaryContainer
                         : Appearance.colors.colPrimary)
-                        : Appearance.colors.colSubtext
+                    : Appearance.colors.colSubtext
             }
 
             IconImage {
                 Layout.alignment: Qt.AlignVCenter
                 implicitSize: 24
-                source: Quickshell.iconPath(subPageRoot.appIcon(candidateRow.candidate), "application-x-executable")
+                source: Quickshell.iconPath(subPageRoot.iconFor(candidateRow.candidate), "application-x-executable")
                 opacity: candidateRow.installed === false ? 0.4 : 1
             }
 
@@ -173,9 +169,9 @@ Item {
                 elide: Text.ElideRight
                 font.family: Appearance.font.family.monospace
                 font.pixelSize: Appearance.font.pixelSize.smaller
-                color: candidateRow.winning ? Appearance.colors.colOnPrimaryContainer
+                color: candidateRow.winning ? Appearance.colors.colOnSecondaryContainer
                     : (candidateRow.installed === false ? Appearance.colors.colSubtext
-                        : Appearance.colors.colOnLayer2)
+                        : Appearance.colors.colOnLayer1)
             }
 
             RowButton {
@@ -186,213 +182,144 @@ Item {
         }
     }
 
-    ContentPage {
-        id: page
-        anchors.fill: parent
-        forceWidth: false
+    title: subPageRoot.entry.label
+    subtitle: subPageRoot.selectedCommand === "" ? Translation.tr("Nothing in this list is installed.")
+        : Translation.tr("Opens %1").arg(subPageRoot.selectedCommand)
+    alert: subPageRoot.selectedCommand === ""
+    appIcon: subPageRoot.selectedCommand === "" ? "" : subPageRoot.iconFor(subPageRoot.selectedCommand)
 
-        RowLayout {
-            visible: subPageRoot.showBackButton
+    // ── The list ──────────────────────────────────────────────────────────
+    AppSettingsSection {
+        title: Translation.tr("Tried in this order")
+        symbol: "list"
+        visible: subPageRoot.chain.chain
+
+        DragOrderList {
+            id: chainList
             Layout.fillWidth: true
-            spacing: 12
+            count: subPageRoot.chain.candidates.length
+            flick: subPageRoot.flickable
+            onMoved: (from, to) => subPageRoot.move(from, to)
 
-            RippleButton {
-                implicitWidth: implicitHeight
-                implicitHeight: 40
-                buttonRadius: Appearance.rounding.full
-                colBackground: Appearance.colors.colSecondaryContainer
-                colBackgroundHover: Appearance.colors.colSecondaryContainerHover
-                colRipple: Appearance.colors.colSecondaryContainerActive
-                onClicked: subPageRoot.goBack()
+            delegate: CandidateRow {
+                id: chainRow
 
-                MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: "arrow_back"
-                    iconSize: Appearance.font.pixelSize.large
-                    color: Appearance.colors.colOnSecondaryContainer
-                }
-            }
-
-            IconImage {
-                Layout.alignment: Qt.AlignVCenter
-                visible: subPageRoot.selectedCommand !== ""
-                implicitSize: 32
-                source: Quickshell.iconPath(subPageRoot.appIcon(subPageRoot.selectedCommand), "application-x-executable")
-            }
-
-            ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 0
+                candidate: String(subPageRoot.chain.candidates[chainRow.index] ?? "")
+                draggable: chainList.count > 1
+                opacity: chainList.dragFrom === chainRow.index ? 0 : 1
 
-                StyledText {
-                    text: subPageRoot.entry.label
-                    font.pixelSize: Appearance.font.pixelSize.large
-                    font.family: Appearance.font.family.title
-                    color: Appearance.colors.colOnLayer0
+                transform: Translate {
+                    y: chainList.shiftFor(chainRow.index)
+
+                    Behavior on y {
+                        enabled: chainList.dragging
+                        animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+                    }
                 }
 
-                StyledText {
-                    Layout.fillWidth: true
-                    text: subPageRoot.selectedCommand === "" ? Translation.tr("Nothing in this list is installed.")
-                        : Translation.tr("Opens %1").arg(subPageRoot.selectedCommand)
-                    font.pixelSize: Appearance.font.pixelSize.smaller
-                    color: subPageRoot.selectedCommand === "" ? Appearance.colors.colError
-                        : Appearance.colors.colSubtext
-                    elide: Text.ElideRight
+                onDragStarted: y => {
+                    chainList.pointerY = chainRow.mapToItem(chainList, 0, y).y;
+                    chainList.beginDrag(chainRow.index, y);
+                }
+                onDragMoved: y => chainList.pointerMoved(chainRow, y)
+                onDragEnded: chainList.endDrag()
+            }
+
+            ghostDelegate: Item {
+                implicitHeight: ghostRow.implicitHeight
+
+                StyledRectangularShadow {
+                    target: ghostRow
+                }
+
+                CandidateRow {
+                    id: ghostRow
+                    anchors {
+                        left: parent.left
+                        right: parent.right
+                    }
+                    index: chainList.dragFrom
+                    candidate: String(subPageRoot.chain.candidates[chainList.dragFrom] ?? "")
+                    ghost: true
+                    enabled: false
+                    scale: 1.01
                 }
             }
         }
 
-        // ── The list ──────────────────────────────────────────────────────────
-        ContentSection {
-            title: Translation.tr("Tried in this order")
-            icon: "list"
-            visible: subPageRoot.chain.chain
+        HyprField {
+            id: addField
+            Layout.topMargin: 8
 
-            DragOrderList {
-                id: chainList
-                Layout.fillWidth: true
-                count: subPageRoot.chain.candidates.length
-                flick: page.flickable
-                onMoved: (from, to) => subPageRoot.move(from, to)
+            icon: "add"
+            text: Translation.tr("Add one")
+            placeholderText: Translation.tr("ghostty")
 
-                delegate: CandidateRow {
-                    id: chainRow
+            Connections {
+                target: addField.textField
 
-                    Layout.fillWidth: true
-                    candidate: String(subPageRoot.chain.candidates[chainRow.index] ?? "")
-                    draggable: chainList.count > 1
-                    opacity: chainList.dragFrom === chainRow.index ? 0 : 1
-
-                    transform: Translate {
-                        y: chainList.shiftFor(chainRow.index)
-
-                        Behavior on y {
-                            enabled: chainList.dragging
-                            animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
-                        }
-                    }
-
-                    onDragStarted: y => {
-                        chainList.pointerY = chainRow.mapToItem(chainList, 0, y).y;
-                        chainList.beginDrag(chainRow.index, y);
-                    }
-                    onDragMoved: y => chainList.pointerMoved(chainRow, y)
-                    onDragEnded: chainList.endDrag()
-                }
-
-                ghostDelegate: Item {
-                    implicitHeight: ghostRow.implicitHeight
-
-                    StyledRectangularShadow {
-                        target: ghostRow
-                    }
-
-                    CandidateRow {
-                        id: ghostRow
-                        anchors {
-                            left: parent.left
-                            right: parent.right
-                        }
-                        index: chainList.dragFrom
-                        candidate: String(subPageRoot.chain.candidates[chainList.dragFrom] ?? "")
-                        ghost: true
-                        enabled: false
-                        scale: 1.01
-                    }
-                }
-            }
-
-            ConfigTextField {
-                id: addField
-                Layout.fillWidth: true
-
-                icon: "add"
-                text: Translation.tr("Add one")
-                placeholderText: Translation.tr("ghostty")
-
-                Connections {
-                    target: addField.textField
-
-                    function onAccepted() {
-                        subPageRoot.add(addField.inputText);
-                        addField.inputText = "";
-                    }
-                }
-            }
-
-            HyprOptionNote {
-                notes: {
-                    const out = [{ "icon": "info", "text": Translation.tr("The first installed one wins, so the order is the choice. Drag a row by its handle to change it. A tick means the command exists on this machine right now.") }];
-                    if (subPageRoot.winner !== "" && subPageRoot.chain.candidates.length > 0
-                        && subPageRoot.winner !== subPageRoot.chain.candidates[0])
-                        out.push({ "icon": "swap_vert", "text": Translation.tr("%1 is above %2 in the list but is not installed, so it is skipped.")
-                            .arg(subPageRoot.chain.candidates[0]).arg(subPageRoot.winner) });
-                    return out;
+                function onAccepted() {
+                    subPageRoot.add(addField.inputText);
+                    addField.inputText = "";
                 }
             }
         }
 
-        // ── Not a list ────────────────────────────────────────────────────────
-        ContentSection {
-            title: Translation.tr("Command")
-            icon: "terminal"
-            visible: !subPageRoot.chain.chain
-
-            ConfigTextField {
-                id: plainField
-                Layout.fillWidth: true
-
-                readonly property string currentValue: subPageRoot.value
-
-                icon: subPageRoot.entry.icon
-                text: subPageRoot.entry.label
-                textField.wrapMode: TextInput.NoWrap
-
-                onCurrentValueChanged: {
-                    if (plainField.textField.activeFocus) return;
-                    plainField.inputText = plainField.currentValue;
-                }
-                Component.onCompleted: plainField.inputText = plainField.currentValue
-
-                Connections {
-                    target: plainField.textField
-
-                    function onEditingFinished() {
-                        if (plainField.inputText === plainField.currentValue) return;
-                        HyprlandBinds.saveApp(subPageRoot.name, plainField.inputText);
-                    }
-                }
-            }
-
-            HyprOptionNote {
-                notes: [{ "icon": "info", "text": Translation.tr("This one is a single command rather than a list of fallbacks, so it is edited as text.") }]
+        HyprOptionNote {
+            notes: {
+                const out = [{ "icon": "info", "text": Translation.tr("The first installed one wins, so the order is the choice. Drag a row by its handle to change it. A tick means the command exists on this machine right now.") }];
+                if (subPageRoot.winner !== "" && subPageRoot.chain.candidates.length > 0
+                    && subPageRoot.winner !== subPageRoot.chain.candidates[0])
+                    out.push({ "icon": "swap_vert", "text": Translation.tr("%1 is above %2 in the list but is not installed, so it is skipped.")
+                        .arg(subPageRoot.chain.candidates[0]).arg(subPageRoot.winner) });
+                return out;
             }
         }
+    }
 
-        // ── Where it comes from ───────────────────────────────────────────────
-        ContentSection {
-            visible: Config.options.hyprland.advancedSettings
-            title: Translation.tr("Where this comes from")
-            icon: "history"
+    // ── Not a list ────────────────────────────────────────────────────────
+    AppSettingsSection {
+        Layout.topMargin: 12
+        title: Translation.tr("Command")
+        symbol: "terminal"
+        visible: !subPageRoot.chain.chain
 
-            HyprNavRow {
-                visible: subPageRoot.source === "managed"
-                buttonIcon: "undo"
-                text: Translation.tr("Undo what this page set")
-                value: Translation.tr("Back to the config file")
-                onOpenSubPage: HyprlandBinds.resetApp(subPageRoot.name)
-            }
+        HyprField {
+            icon: subPageRoot.entry.icon
+            text: subPageRoot.entry.label
+            value: subPageRoot.value
+            onEdited: text => HyprlandBinds.saveApp(subPageRoot.name, text)
+        }
 
-            HyprOptionNote {
-                notes: {
-                    if (subPageRoot.source === "managed")
-                        return [{ "icon": "edit", "text": Translation.tr("Set by this page, in the block at the end of custom/variables.lua.") },
-                            { "icon": "restart_alt", "text": Translation.tr("The shortcut picks this up on the next config reload, which happens as soon as the file is written.") }];
-                    if (subPageRoot.source === "custom")
-                        return [{ "icon": "edit_note", "text": Translation.tr("Written by hand in custom/variables.lua. Changing it here leaves that line alone and adds one below it, which runs afterwards and wins.") }];
-                    return [{ "icon": "inventory", "text": Translation.tr("This is the shipped default, from hyprland/variables.lua. That file is replaced on every update, so changes go into custom/variables.lua instead.") }];
-                }
+        HyprOptionNote {
+            notes: [{ "icon": "info", "text": Translation.tr("This one is a single command rather than a list of fallbacks, so it is edited as text.") }]
+        }
+    }
+
+    // ── Where it comes from ───────────────────────────────────────────────
+    AppSettingsSection {
+        Layout.topMargin: 12
+        visible: Config.options.hyprland.advancedSettings
+        title: Translation.tr("Where this comes from")
+        symbol: "history"
+
+        HyprNavRow {
+            visible: subPageRoot.source === "managed"
+            buttonIcon: "undo"
+            text: Translation.tr("Undo what this page set")
+            value: Translation.tr("Back to the config file")
+            onOpenSubPage: HyprlandBinds.resetApp(subPageRoot.name)
+        }
+
+        HyprOptionNote {
+            notes: {
+                if (subPageRoot.source === "managed")
+                    return [{ "icon": "edit", "text": Translation.tr("Set by this page, in the block at the end of custom/variables.lua.") },
+                        { "icon": "restart_alt", "text": Translation.tr("The shortcut picks this up on the next config reload, which happens as soon as the file is written.") }];
+                if (subPageRoot.source === "custom")
+                    return [{ "icon": "edit_note", "text": Translation.tr("Written by hand in custom/variables.lua. Changing it here leaves that line alone and adds one below it, which runs afterwards and wins.") }];
+                return [{ "icon": "inventory", "text": Translation.tr("This is the shipped default, from hyprland/variables.lua. That file is replaced on every update, so changes go into custom/variables.lua instead.") }];
             }
         }
     }

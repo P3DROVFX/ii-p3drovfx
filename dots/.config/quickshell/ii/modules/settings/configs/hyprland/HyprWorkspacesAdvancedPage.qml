@@ -16,9 +16,9 @@ HyprSubPage {
     title: Translation.tr("More workspace settings")
     subtitle: Translation.tr("The scratchpad, pinned windows, scroll-wheel and drag thresholds")
 
-    ContentSection {
+    AppSettingsSection {
         title: Translation.tr("Switching")
-        icon: "dashboard"
+        symbol: "dashboard"
 
         HyprSwitch {
             optionKey: "binds:hide_special_on_workspace_change"
@@ -41,9 +41,10 @@ HyprSubPage {
         }
     }
 
-    ContentSection {
+    AppSettingsSection {
+        Layout.topMargin: 12
         title: Translation.tr("Shortcut thresholds")
-        icon: "timer"
+        symbol: "timer"
 
         HyprSlider {
             optionKey: "binds:scroll_event_delay"
@@ -51,14 +52,11 @@ HyprSubPage {
             integer: true
             buttonIcon: "mouse"
             text: Translation.tr("Wait between scroll shortcuts")
-            tooltipContent: `${Math.round(value)} ms`
+            valueText: `${Math.round(value)} ms`
             from: 0
             to: 800
             stepSize: 10
-
-            StyledToolTip {
-                text: Translation.tr("How long a scroll-wheel shortcut ignores further scrolling. Lower it for a faster wheel, raise it if one flick skips several workspaces.")
-            }
+            help: Translation.tr("How long a scroll-wheel shortcut ignores further scrolling. Lower it for a faster wheel, raise it if one flick skips several workspaces.")
         }
 
         HyprSlider {
@@ -67,7 +65,7 @@ HyprSubPage {
             integer: true
             buttonIcon: "drag_indicator"
             text: Translation.tr("Movement before a click becomes a drag")
-            tooltipContent: value < 1 ? Translation.tr("Off") : `${Math.round(value)} px`
+            valueText: value < 1 ? Translation.tr("Off") : `${Math.round(value)} px`
             from: 0
             to: 64
             stepSize: 1
