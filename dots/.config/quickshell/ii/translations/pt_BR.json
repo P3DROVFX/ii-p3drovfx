@@ -18971,5 +18971,9 @@
     "Toggle whether Programs opens as a centered floating window or tiled.": "Define se o Programas abre como janela flutuante centralizada ou em mosaico.",
     "Programs app shortcut": "Atalho do app Programas",
     "Not bound. Enable to bind Super + Alt + U to toggle the standalone Programs app.": "Sem atalho. Ative para usar Super + Alt + U para abrir ou fechar o app Programas.",
-    "Bound to %1 in custom/keybinds.lua. Click Apply in the corner to save.": "Vinculado a %1 em custom/keybinds.lua. Clique em Aplicar no canto para salvar."
+    "Bound to %1 in custom/keybinds.lua. Click Apply in the corner to save.": "Vinculado a %1 em custom/keybinds.lua. Clique em Aplicar no canto para salvar.",
+    "No adapter": "Nenhum adaptador",
+    "Not set up": "Não configurado",
+    "Unplugged": "Sem cabo",
+    "%1 · no internet": "%1 · sem internet"
 }

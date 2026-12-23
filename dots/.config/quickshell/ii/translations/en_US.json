@@ -18468,5 +18468,9 @@
     "Toggle whether Programs opens as a centered floating window or tiled.": "Toggle whether Programs opens as a centered floating window or tiled.",
     "Programs app shortcut": "Programs app shortcut",
     "Not bound. Enable to bind Super + Alt + U to toggle the standalone Programs app.": "Not bound. Enable to bind Super + Alt + U to toggle the standalone Programs app.",
-    "Bound to %1 in custom/keybinds.lua. Click Apply in the corner to save.": "Bound to %1 in custom/keybinds.lua. Click Apply in the corner to save."
+    "Bound to %1 in custom/keybinds.lua. Click Apply in the corner to save.": "Bound to %1 in custom/keybinds.lua. Click Apply in the corner to save.",
+    "No adapter": "No adapter",
+    "Not set up": "Not set up",
+    "Unplugged": "Unplugged",
+    "%1 · no internet": "%1 · no internet"
 }
