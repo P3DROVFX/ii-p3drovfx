@@ -65,7 +65,7 @@ Item {
 }'''})
         module('qs', {'GlobalStates': singleton('property bool editMode: false')})
         module('qs.modules.common', {
-            'Appearance': singleton('property var colors: ({colPrimary: "#807090"})\nproperty var rounding: ({full: 9999, normal: 17, small: 8})\nproperty var sizes: ({dockButtonSize: 48, elevationMargin: 8})'),
+            'Appearance': singleton('property bool reducedMotion: false\nproperty var colors: ({colPrimary: "#807090", colPrimaryContainer: "#302040", colSecondary: "#a0a0b0", colSecondaryContainer: "#404050", colSurfaceContainerHigh: "#202020", colSurfaceContainerHighest: "#303030"})\nproperty Component _number: Component { NumberAnimation { duration: 1 } }\nproperty Component _color: Component { ColorAnimation { duration: 1 } }\nproperty var animation: ({elementMoveFast: {numberAnimation: _number, colorAnimation: _color}})\nproperty var rounding: ({full: 9999, normal: 17, small: 8})\nproperty var sizes: ({dockButtonSize: 48, elevationMargin: 8})'),
             'Config': singleton('property var options: ({})'),
             'Directories': singleton(f'property string shellConfig: "{shell_config}"\nproperty string assetsPath: "{ROOT}/assets"')})
         module('qs.modules.common.widgets', {'StyledText': 'import QtQuick\nText {}'})

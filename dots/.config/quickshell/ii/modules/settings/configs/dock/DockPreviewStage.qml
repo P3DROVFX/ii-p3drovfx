@@ -121,6 +121,8 @@ Item {
             return root.slot * ctx.sportsWidgetSlots;
         case "livePreview":
             return root.slot * root.livePreviewSlots;
+        case "phone":
+            return root.slot * DockUtilityCatalog.phoneSlots;
         case "widgetStack":
             return root.live ? root.live.widgetStackExtent : root.slot * 3;
         case "utility":

@@ -1028,8 +1028,10 @@ Item {
         case "appGroup":
         case "file":
         case "action":
-        case "phone":
             return { factor: 1.0, fromBody: false };
+        case "phone":
+            // A pill along a horizontal dock, one square slot on a side one.
+            return root.isVertical ? { factor: 1.0, fromBody: false } : { factor: 0.5, fromBody: true };
         case "media":
         case "weather":
             return { factor: 0.5, fromBody: true };
@@ -1069,6 +1071,8 @@ Item {
             return buttonSlotSize * sportsWidgetSlots;
         case "livePreview":
             return buttonSlotSize * livePreviewWidgetSlots;
+        case "phone":
+            return buttonSlotSize * DockUtilityCatalog.phoneSlots;
         case "tasks":
             return buttonSlotSize * 3;
         case "widgetStack":
@@ -3490,6 +3494,8 @@ Item {
                     return root.buttonSlotSize * root.sportsWidgetSlots;
                 case "livePreview":
                     return root.buttonSlotSize * root.livePreviewWidgetSlots;
+                case "phone":
+                    return root.buttonSlotSize * DockUtilityCatalog.phoneSlots;
                 case "tasks":
                     return root.buttonSlotSize * 3;
                 case "widgetStack":
