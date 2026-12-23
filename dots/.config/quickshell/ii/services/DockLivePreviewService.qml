@@ -125,6 +125,30 @@ Singleton {
         root.resolutionRevision++;
     }
 
+    // ── Framing: which part of the app's window the dock shows ───────────────
+    // Fractions of the window, so it holds across window sizes.
+    readonly property real maxZoom: 6
+    readonly property var frame: {
+        const saved = Array.from(Config.options?.dock?.livePreviewFrames ?? [])
+            .find(entry => TaskbarApps.normalizeAppId(entry?.appId) === root.normalizedPreferredAppId);
+        return {
+            "x": Math.max(0, Math.min(1, Number(saved?.x ?? 0.5))),
+            "y": Math.max(0, Math.min(1, Number(saved?.y ?? 0.5))),
+            "zoom": Math.max(1, Math.min(root.maxZoom, Number(saved?.zoom ?? 1)))
+        };
+    }
+    function setFrame(x, y, zoom) {
+        if (!root.preferredAppId)
+            return;
+        const others = Array.from(Config.options.dock.livePreviewFrames ?? [])
+            .filter(entry => TaskbarApps.normalizeAppId(entry?.appId) !== root.normalizedPreferredAppId)
+            .map(entry => ({ "appId": String(entry.appId), "x": Number(entry.x), "y": Number(entry.y), "zoom": Number(entry.zoom) }));
+        const plain = Math.abs(x - 0.5) < 0.001 && Math.abs(y - 0.5) < 0.001 && zoom < 1.01;
+        const round = value => Math.round(value * 1000) / 1000;
+        Config.options.dock.livePreviewFrames = plain ? others
+            : others.concat([{ "appId": root.preferredAppId, "x": round(x), "y": round(y), "zoom": round(zoom) }]);
+    }
+
     function launchPreferredApp() {
         if (root.desktopEntry)
             GlobalStates.launchDesktopEntry(root.desktopEntry);

@@ -169,6 +169,7 @@ Singleton {
         "dock.monitor",
         "dock.ignoredAppRegexes",
         "dock.livePreviewAppId",
+        "dock.livePreviewFrames",
         "dock.enableMediaWidget",
         "dock.enableWeatherWidget",
         "dock.enableSportsWidget",

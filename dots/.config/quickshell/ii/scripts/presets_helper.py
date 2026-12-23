@@ -35,6 +35,7 @@ DOCK_BLACKLIST_KEYS = {
     "order",
     "ignoredAppRegexes",
     "livePreviewAppId",
+    "livePreviewFrames",
     "enableMediaWidget",
     "enableWeatherWidget",
     "enableSportsWidget",

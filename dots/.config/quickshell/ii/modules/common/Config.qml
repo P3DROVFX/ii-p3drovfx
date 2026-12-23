@@ -6829,6 +6829,8 @@ Singleton {
                 }
                 property string livePreviewAppId: ""
                 property int livePreviewSlots: 2
+                // The part of each app's window the dock shows: { appId, x, y, zoom }
+                property list<var> livePreviewFrames: []
                 property bool livePreviewPaintCursor: false
                 property string livePreviewCaptureMode: "visible"
                 property bool livePreviewFollowActiveWindow: true
