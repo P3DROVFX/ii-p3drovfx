@@ -33,8 +33,8 @@ Rectangle {
     property bool confirmClear: false
 
     readonly property var barEntry: root.findBarEntry()
-    readonly property bool barVisible: (root.barEntry && root.barEntry.entry && root.barEntry.entry.visible !== undefined)
-        ? root.barEntry.entry.visible : false
+    /// On the bar or not. The entry's own `visible` says nothing: the bar ignores it.
+    readonly property bool barVisible: root.barEntry !== null
 
     function findBarEntry() {
         const layouts = Config.options.bar.layouts;
@@ -42,7 +42,7 @@ Rectangle {
             const list = Array.from(layouts[section] ?? []);
             const index = list.findIndex(e => e && e.id === "mode_indicator");
             if (index !== -1)
-                return { section: section, index: index, entry: list[index] };
+                return { section: section, index: index };
         }
         return null;
     }
@@ -51,13 +51,15 @@ Rectangle {
     // JsonAdapter sees the change.
     function setBarVisible(on: bool): void {
         const found = root.findBarEntry();
-        const section = (found && found.section) ? found.section : "left";
+        if (on === (found !== null))
+            return;
+        const section = found ? found.section : "left";
         const list = Array.from(Config.options.bar.layouts[section] ?? []).map(e => Object.assign({}, e));
         if (found) {
-            list[found.index].visible = on;
+            list.splice(found.index, 1);
         } else {
             const after = list.findIndex(e => e && e.id === "record_indicator");
-            list.splice(after === -1 ? list.length : after + 1, 0, { centered: false, id: "mode_indicator", visible: on });
+            list.splice(after === -1 ? list.length : after + 1, 0, { centered: false, id: "mode_indicator", visible: true });
         }
         Config.options.bar.layouts[section] = list;
     }

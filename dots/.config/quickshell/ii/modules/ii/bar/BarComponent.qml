@@ -66,7 +66,12 @@ Item {
     readonly property bool growsFromLeading: rootItem.growthEdge === "leading"
     readonly property bool growsFromTrailing: rootItem.growthEdge === "trailing"
     readonly property bool growsFromCenter: !rootItem.growsFromLeading && !rootItem.growsFromTrailing
-    property bool widgetSelfVisible: (modelData && modelData.hasOwnProperty("visible")) ? modelData.visible : true
+    // Runtime state only, reported by the widget itself through `toggleVisible`. The
+    // `visible` stored in each layout entry is ignored on purpose: it used to mirror this,
+    // written back by position, so a layout that changed in between (a preset, a reorder)
+    // left the flag on another widget. One that never reports, like the clock or the tray,
+    // then stayed hidden until it was removed and added again, and presets carried it along.
+    property bool widgetSelfVisible: true
     property bool highlighted: false
 
     // An arrival gets the entry animation, a rebuild lands silently. See
@@ -326,10 +331,9 @@ Item {
     }
 
     // A widget that hides itself when it has nothing to say still reports that
-    // through `toggleVisible`, which is a *stored* flag - it is written back to
-    // the layout. Edit Mode must not touch it: the arrangement of the bar has
-    // nothing to do with whether a recording is running. So the mode is ORed in
-    // here instead, and each widget that wants to be arrangeable while idle
+    // through `toggleVisible`. Edit Mode must not touch that flag: the arrangement
+    // of the bar has nothing to do with whether a recording is running. So the mode
+    // is ORed in here instead, and each widget that wants to be arrangeable while idle
     // draws itself as though it were active. One that stays blank is still
     // skipped, exactly as before.
     readonly property bool selfVisibleOrEditing: rootItem.widgetSelfVisible || GlobalStates.editMode
@@ -757,32 +761,6 @@ Item {
         if (visibility)
             rootItem.unlatchLayout();
         Qt.callLater(rootItem.syncLoadedItemVisible);
-        // Widgets call this from Component.onCompleted, i.e. while the style's
-        // Repeater is still building from the layout list. Re-assigning that list
-        // right away re-runs the list binding mid-build (a binding loop), so the
-        // persisted flag is written on the next tick. The closure only touches
-        // Config: the delegate may be gone by then.
-        const section = barSection;
-        const index = originalIndex;
-        Qt.callLater(() => {
-            const layouts = Config.options.bar.layouts;
-            let item = null;
-            if (section == 0)
-                item = layouts.left[index];
-            else if (section == 1)
-                item = layouts.center[index];
-            else if (section == 2)
-                item = layouts.right[index];
-            if (item === undefined || item === null || item.visible === visibility)
-                return;
-            item.visible = visibility;
-            if (section == 0)
-                layouts.left = layouts.left;
-            else if (section == 1)
-                layouts.center = layouts.center;
-            else if (section == 2)
-                layouts.right = layouts.right;
-        });
     }
 
     // ── Edit Mode overlay ─────────────────────────────────────────────────

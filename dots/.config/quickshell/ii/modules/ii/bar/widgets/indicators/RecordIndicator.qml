@@ -149,8 +149,8 @@ Item {
     visible: root.shown
 
     // ── Bar plumbing ─────────────────────────────────────────────────────────
-    // The stored visibility flag lives in the layout, so it has to be written,
-    // not bound. Guarded because the Settings page instantiates these designs
+    // The bar slot keeps its own visibility flag, so it has to be reported, not
+    // bound. Guarded because the Settings page instantiates these designs
     // for its live preview, where there is no BarComponent above them.
     function reportVisibility() {
         if (typeof rootItem === "undefined")
