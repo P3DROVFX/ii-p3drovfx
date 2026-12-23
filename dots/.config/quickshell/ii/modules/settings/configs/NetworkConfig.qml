@@ -142,9 +142,9 @@ Item {
         }
         // Opacity is for looks; this is what takes the tiles out of input
         // while a sub-page covers them.
-        visible: root.tabs.length > 1 && subPageOverlay.slideProgress > 0
+        visible: subPageOverlay.slideProgress > 0
         enabled: subPageOverlay.slideProgress > 0
-        height: root.tabs.length > 1 ? tabTiles.implicitHeight : 0
+        height: tabTiles.implicitHeight
         opacity: subPageOverlay.slideProgress
         tabs: root.tabs
         currentIndex: root.wantedTab

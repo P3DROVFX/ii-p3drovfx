@@ -61,7 +61,7 @@ ContentPage {
             if (!NetworkState.managerAvailable)
                 return Translation.tr("NetworkManager is not running");
             if (NetworkState.wiredConnected) {
-                const name = NetworkState.wiredNetwork?.name ?? "";
+                const name = NetworkState.wiredNetworkName;
                 return NetworkState.wiredLinkSpeed > 0
                     ? Translation.tr("Connected · %1 · %2 Mb/s").arg(name).arg(NetworkState.wiredLinkSpeed)
                     : Translation.tr("Connected · %1").arg(name);
@@ -150,7 +150,7 @@ ContentPage {
         NetworkInfoGrid {
             visible: NetworkState.wiredConnected && shown.length > 0
             entries: [
-                { label: Translation.tr("Connection"), value: NetworkState.wiredNetwork?.name ?? "" },
+                { label: Translation.tr("Connection"), value: NetworkState.wiredNetworkName },
                 { label: Translation.tr("Port"), value: root.ifname },
                 { label: Translation.tr("Link speed"), value: NetworkState.wiredLinkSpeed > 0
                     ? Translation.tr("%1 Mb/s").arg(NetworkState.wiredLinkSpeed) : "" },
