@@ -7,7 +7,6 @@ import qs.modules.common.models
 import qs.modules.common.widgets
 import qs.modules.common.functions
 import QtQuick
-import QtQuick.Layouts
 import QtQuick.Effects
 import Quickshell
 
@@ -36,13 +35,20 @@ Item {
     readonly property real shapeDiameter: Math.max(6, containerThickness - 5)
     readonly property real pillLength: shapeDiameter * 1.5
 
-    implicitWidth: vertical ? Appearance.sizes.verticalBarWidth : container.implicitWidth
-    implicitHeight: vertical ? container.implicitHeight : Appearance.sizes.baseBarHeight
+    readonly property real gap: 4
+    readonly property real pitch: shapeDiameter + gap
+    readonly property real extra: wsModel.activeIndex >= 0 ? pillLength - shapeDiameter : 0
+    readonly property real trackLength: Math.max(0, wsModel.visibleIds.length * pitch - gap) + extra
+
+    implicitWidth: vertical ? Appearance.sizes.verticalBarWidth : trackLength + 10
+    implicitHeight: vertical ? trackLength + 10 : Appearance.sizes.baseBarHeight
 
     Behavior on implicitWidth {
+        enabled: !Appearance.reducedMotion
         animation: Appearance.animation.barResize.numberAnimation.createObject(this)
     }
     Behavior on implicitHeight {
+        enabled: !Appearance.reducedMotion
         animation: Appearance.animation.barResize.numberAnimation.createObject(this)
     }
     Behavior on blur {
@@ -66,159 +72,102 @@ Item {
             animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
         }
 
-    // ── Mouse Area (right-click/forward: overview, back/middle: scratchpad, wheel: scroll) ──
-    MouseArea {
-        anchors.fill: parent
-        acceptedButtons: Qt.RightButton | Qt.MiddleButton | Qt.BackButton | Qt.ForwardButton
-        onPressed: event => {
-            if (event.button === Qt.BackButton || event.button === Qt.MiddleButton)
-                wsModel.toggleScratchpad();
-            else if (event.button === Qt.RightButton || event.button === Qt.ForwardButton)
-                GlobalStates.toggleOverview();
-        }
-        onWheel: wheel => {
-            wheel.accepted = true;
-            wsModel.scroll(wheel.angleDelta.y);
-        }
-    }
-
-    // ── Container Pill ────────────────────────────────────────────────────────
-    Rectangle {
-        id: container
-        anchors.centerIn: parent
-
-        color: "transparent"
-        radius: vertical ? width / 2 : height / 2
-
-        implicitWidth: vertical ? containerThickness : (listView.contentWidth + 10)
-        implicitHeight: vertical ? (listView.contentHeight + 10) : containerThickness
-
-        Behavior on implicitWidth {
-            animation: Appearance.animation.barResize.numberAnimation.createObject(this)
-        }
-        Behavior on implicitHeight {
-            animation: Appearance.animation.barResize.numberAnimation.createObject(this)
+        // ── Mouse Area (right-click/forward: overview, back/middle: scratchpad, wheel: scroll) ──
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.RightButton | Qt.MiddleButton | Qt.BackButton | Qt.ForwardButton
+            onPressed: event => {
+                if (event.button === Qt.BackButton || event.button === Qt.MiddleButton)
+                    wsModel.toggleScratchpad();
+                else if (event.button === Qt.RightButton || event.button === Qt.ForwardButton)
+                    GlobalStates.toggleOverview();
+            }
+            onWheel: wheel => {
+                wheel.accepted = true;
+                wsModel.scroll(wheel.angleDelta.y);
+            }
         }
 
-        ListView {
-            id: listView
+        Item {
+            id: track
             anchors.centerIn: parent
+            width: root.vertical ? root.shapeDiameter : root.trackLength
+            height: root.vertical ? root.trackLength : root.shapeDiameter
 
-            width: root.vertical ? shapeDiameter : contentWidth
-            height: root.vertical ? contentHeight : shapeDiameter
+            // The front moves first and the tail catches up. Limit the stretch on
+            // long jumps and keep both edges in range when dynamic workspaces close.
+            AnimatedTabIndexPair {
+                id: motion
+                index: Math.max(0, wsModel.activeIndex)
+                idx1Duration: Appearance.reducedMotion ? 0 : Appearance.animation.elementMoveFast.duration
+                idx2Duration: Appearance.reducedMotion ? 0 : Appearance.animation.barResize.duration
+                easingType: Easing.OutCubic
+            }
 
-            orientation: root.vertical ? ListView.Vertical : ListView.Horizontal
-            model: wsModel.visibleIds
-            spacing: 4
-            interactive: false
-            boundsBehavior: Flickable.StopAtBounds
+            readonly property real lastIndex: Math.max(0, wsModel.visibleIds.length - 1)
+            readonly property real front: Math.min(lastIndex, motion.idx1)
+            readonly property real tail: Math.min(lastIndex, motion.idx2)
+            readonly property real position: (front + tail) / 2
+            readonly property real stretch: Math.min(root.shapeDiameter * 0.45, Math.abs(front - tail) * root.pitch)
 
-            add: Transition {
-                NumberAnimation {
-                    property: "opacity"
-                    from: 0; to: 1.0
-                    duration: Appearance.animation.elementMoveEnter.duration
-                    easing.type: Appearance.animation.elementMoveEnter.type
-                    easing.bezierCurve: Appearance.animation.elementMoveEnter.bezierCurve
+            Rectangle {
+                id: pill
+                readonly property real start: track.position * root.pitch - track.stretch / 2
+                x: root.vertical ? 0 : start
+                y: root.vertical ? start : 0
+                width: root.vertical ? root.shapeDiameter : root.pillLength + track.stretch
+                height: root.vertical ? root.pillLength + track.stretch : root.shapeDiameter
+                radius: root.shapeDiameter / 2
+                color: activeHover.hovered ? widgetPalette.colBackgroundHover : widgetPalette.colBackground
+                opacity: root.scratchpadOpen || wsModel.activeIndex < 0 ? 0 : 1
+
+                HoverHandler { id: activeHover }
+                Behavior on color {
+                    animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
                 }
-                NumberAnimation {
-                    property: root.vertical ? "y" : "x"
-                    from: root.vertical ? (listView.height) : (listView.width)
-                    duration: Appearance.animation.elementMoveEnter.duration
-                    easing.type: Appearance.animation.elementMoveEnter.type
-                    easing.bezierCurve: Appearance.animation.elementMoveEnter.bezierCurve
-                }
-            }
-            remove: Transition {
-                NumberAnimation {
-                    property: "scale"
-                    to: 0
-                    duration: Appearance.animation.elementMoveExit.duration
-                    easing.type: Appearance.animation.elementMoveExit.type
-                    easing.bezierCurve: Appearance.animation.elementMoveExit.bezierCurve
-                }
-                NumberAnimation {
-                    property: "opacity"
-                    to: 0
-                    duration: Appearance.animation.elementMoveExit.duration
-                    easing.type: Appearance.animation.elementMoveExit.type
-                    easing.bezierCurve: Appearance.animation.elementMoveExit.bezierCurve
-                }
-            }
-            displaced: Transition {
-                NumberAnimation {
-                    properties: "x,y"
-                    duration: Appearance.animation.elementMove.duration
-                    easing.type: Appearance.animation.elementMove.type
-                    easing.bezierCurve: Appearance.animation.elementMove.bezierCurve
-                }
-            }
-            move: Transition {
-                NumberAnimation {
-                    properties: "x,y"
-                    duration: Appearance.animation.elementMove.duration
-                    easing.type: Appearance.animation.elementMove.type
-                    easing.bezierCurve: Appearance.animation.elementMove.bezierCurve
+                Behavior on opacity {
+                    animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
                 }
             }
 
-            delegate: Item {
-                id: wsDelegate
-                required property int index
-                required property var modelData
+            Repeater {
+                // Keep the slots alive when the page or dynamic ids change.
+                model: wsModel.visibleIds.length
 
-                readonly property int wsId: modelData
-                readonly property bool isActive: wsId === root.activeWsId
-                readonly property bool isOccupied: wsModel.occupied[wsId] === true
-                readonly property bool isShowingScratchpad: root.scratchpadOpen && isActive
+                delegate: Item {
+                    id: wsDelegate
+                    required property int index
+                    readonly property int wsId: wsModel.visibleIds[index] ?? -1
+                    readonly property bool isActive: wsId === root.activeWsId
+                    readonly property bool isOccupied: wsModel.occupied[wsId] === true
 
-                width: root.vertical ? shapeDiameter : (isActive ? pillLength : shapeDiameter)
-                height: root.vertical ? (isActive ? pillLength : shapeDiameter) : shapeDiameter
+                    // Share the extra pill length between the two nearest slots.
+                    // Adjacent edges stay exactly one gap apart, even on reversal.
+                    readonly property real distance: index - track.position
+                    readonly property real weight: wsModel.activeIndex < 0 ? 0 : Math.max(0, 1 - Math.abs(distance))
+                    readonly property real start: index * root.pitch + root.extra * Math.min(1, Math.max(0, distance))
+                    readonly property real length: root.shapeDiameter + root.extra * weight
+                    x: root.vertical ? 0 : start
+                    y: root.vertical ? start : 0
+                    width: root.vertical ? root.shapeDiameter : length
+                    height: root.vertical ? length : root.shapeDiameter
 
-                Behavior on width {
-                    animation: Appearance.animation.barResize.numberAnimation.createObject(this)
-                }
-                Behavior on height {
-                    animation: Appearance.animation.barResize.numberAnimation.createObject(this)
-                }
-
-                Behavior on x {
-                    animation: Appearance.animation.elementMove.numberAnimation.createObject(this)
-                }
-                Behavior on y {
-                    animation: Appearance.animation.elementMove.numberAnimation.createObject(this)
-                }
-
-                HoverHandler {
-                    id: hover
-                    cursorShape: Qt.PointingHandCursor
-                }
-
-                Item {
-                    id: normalContentWrapper
-                    anchors.fill: parent
-
-                    opacity: wsDelegate.isShowingScratchpad ? 0.0 : 1.0
-                    scale: wsDelegate.isShowingScratchpad ? 0.8 : 1.0
-
-                    Behavior on opacity {
-                        animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
-                    }
-                    Behavior on scale {
-                        animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+                    HoverHandler {
+                        id: hover
+                        cursorShape: Qt.PointingHandCursor
                     }
 
                     Rectangle {
-                        id: innerShape
-                        anchors.fill: parent
-                        radius: root.vertical ? (width / 2) : (height / 2)
-
+                        anchors.centerIn: parent
+                        width: root.shapeDiameter
+                        height: width
+                        radius: width / 2
+                        property real emphasis: hover.hovered ? 0.9 : wsDelegate.isOccupied ? 0.75 : 0.3
+                        Behavior on emphasis {
+                            animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+                        }
+                        opacity: emphasis * (1 - wsDelegate.weight)
                         color: {
-                            if (wsDelegate.isActive) {
-                                if (wsDelegate.isShowingScratchpad)
-                                    return hover.hovered ? widgetPalette.colAccentHover : widgetPalette.colAccent;
-                                return hover.hovered ? widgetPalette.colBackgroundHover : widgetPalette.colBackground;
-                            }
                             if (hover.hovered) {
                                 const baseColor = wsDelegate.isOccupied ? widgetPalette.colContainerHover : widgetPalette.colContainer;
                                 const mixTarget = root.scratchpadOpen ? widgetPalette.colAccentHover : widgetPalette.colBackgroundHover;
@@ -228,90 +177,50 @@ Item {
                                 ? widgetPalette.colContainer
                                 : ColorUtils.mix(widgetPalette.colContainer, Appearance.colors.colLayer1, 0.25);
                         }
-                        opacity: {
-                            if (wsDelegate.isActive)
-                                return 1;
-                            if (hover.hovered)
-                                return 0.9;
-                            return wsDelegate.isOccupied ? 0.75 : 0.3;
-                        }
 
                         Behavior on color {
                             animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
                         }
+                    }
+
+                    StyledText {
+                        anchors.centerIn: parent
+                        text: wsModel.labelFor(wsDelegate.wsId)
+                        font.pixelSize: Math.max(7, root.shapeDiameter - 4)
+                        font.weight: wsDelegate.weight > 0.5 ? Font.Bold : Font.Normal
+                        font.family: Appearance.font.family.numbers
+                        readonly property color idleColor: wsDelegate.isOccupied
+                            ? widgetPalette.colOnContainer
+                            : ColorUtils.transparentize(widgetPalette.colOnContainer, 0.35)
+                        color: ColorUtils.mix(widgetPalette.colOnBackground, idleColor, wsDelegate.weight)
+                        opacity: wsModel.showNumbers && !(root.scratchpadOpen && wsDelegate.isActive) ? 1 : 0
+
                         Behavior on opacity {
                             animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
                         }
+                    }
 
-                        StyledText {
-                            anchors.centerIn: parent
-                            text: wsModel.labelFor(wsDelegate.wsId)
-                            font.pixelSize: Math.max(7, root.shapeDiameter - 4)
-                            font.weight: wsDelegate.isActive ? Font.Bold : Font.Normal
-                            font.family: Appearance.font.family.numbers
-
-                            color: {
-                                if (wsDelegate.isActive)
-                                    return wsDelegate.isShowingScratchpad ? widgetPalette.colOnAccent : widgetPalette.colOnBackground;
-                                return wsDelegate.isOccupied
-                                    ? widgetPalette.colOnContainer
-                                    : ColorUtils.transparentize(widgetPalette.colOnContainer, 0.35);
-                            }
-                            opacity: wsModel.showNumbers ? 1 : 0
-
-                            Behavior on opacity {
-                                animation: Appearance.animation.elementMoveSlow.numberAnimation.createObject(this)
-                            }
-                            Behavior on color {
-                                animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
-                            }
+                    MouseArea {
+                        anchors.centerIn: parent
+                        width: parent.width + (root.vertical ? 12 : root.gap)
+                        height: parent.height + (root.vertical ? root.gap : 12)
+                        cursorShape: Qt.PointingHandCursor
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton | Qt.BackButton | Qt.ForwardButton
+                        onPressed: event => {
+                            if (event.button === Qt.LeftButton)
+                                wsModel.focus(wsDelegate.wsId);
+                            else if (event.button === Qt.BackButton || event.button === Qt.MiddleButton)
+                                wsModel.toggleScratchpad();
+                            else if (event.button === Qt.RightButton || event.button === Qt.ForwardButton)
+                                GlobalStates.toggleOverview();
+                        }
+                        onWheel: wheel => {
+                            wheel.accepted = true;
+                            wsModel.scroll(wheel.angleDelta.y);
                         }
                     }
                 }
-
-                readonly property real hitAreaPadding: 6
-
-                MouseArea {
-                    anchors.centerIn: parent
-                    width: parent.width + hitAreaPadding * 2
-                    height: parent.height + hitAreaPadding * 2
-                    cursorShape: Qt.PointingHandCursor
-                    acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton | Qt.BackButton | Qt.ForwardButton
-                    onPressed: event => {
-                        if (event.button === Qt.LeftButton)
-                            wsModel.focus(wsDelegate.wsId);
-                        else if (event.button === Qt.BackButton || event.button === Qt.MiddleButton)
-                            wsModel.toggleScratchpad();
-                        else if (event.button === Qt.RightButton || event.button === Qt.ForwardButton)
-                            GlobalStates.toggleOverview();
-                    }
-                    onWheel: wheel => {
-                        wheel.accepted = true;
-                        wsModel.scroll(wheel.angleDelta.y);
-                    }
-                }
             }
-        }
-    }
-
-        Item {
-            id: activePositionHelper
-            readonly property real indicatorSize: root.shapeDiameter
-            readonly property real pillLen: root.pillLength
-            readonly property Item activeItem: {
-                void listView.count;
-                return wsModel.activeIndex >= 0 ? listView.itemAtIndex(wsModel.activeIndex) : null;
-            }
-
-            width: root.vertical ? indicatorSize : pillLen
-            height: root.vertical ? pillLen : indicatorSize
-            x: activeItem
-                ? container.x + listView.x + (activeItem.x - listView.contentX) + (activeItem.width - width) / 2
-                : 0
-            y: activeItem
-                ? container.y + listView.y + (activeItem.y - listView.contentY) + (activeItem.height - height) / 2
-                : 0
-            visible: false
         }
     }
 
@@ -319,10 +228,10 @@ Item {
         id: activeOverlay
         z: 10
 
-        x: activePositionHelper.x
-        y: activePositionHelper.y
-        width: activePositionHelper.width
-        height: activePositionHelper.height
+        x: track.x + pill.x
+        y: track.y + pill.y
+        width: pill.width
+        height: pill.height
         radius: root.vertical ? width / 2 : height / 2
 
         readonly property bool _show: root.scratchpadOpen && wsModel.activeIndex >= 0
