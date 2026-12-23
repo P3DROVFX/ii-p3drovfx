@@ -1303,6 +1303,34 @@ def stamp_widget_forks(data, monitor_sizes):
                     forked['refHeight'] = size['height']
 
 
+# The headless output the phone mirror creates (PhoneScreenService.headlessName).
+VIRTUAL_MONITORS = ('II-PHONE',)
+
+
+def drop_virtual_forks(background):
+    """Forget placements made on the phone mirror's headless output.
+
+    They mean nothing on another machine, yet as the first fork of an entry they
+    became its fallback, with the phone's size and no record of its screen.
+    """
+    for entry in background.get('activeWidgets') or []:
+        if not isinstance(entry, dict):
+            continue
+        for key in ('positions', 'lockPositions'):
+            forks = entry.get(key)
+            if not isinstance(forks, dict):
+                continue
+            dropped = [forks.pop(name) for name in VIRTUAL_MONITORS if name in forks]
+            real = next((f for f in forks.values() if isinstance(f, dict)), None)
+            if not dropped or key != 'positions' or real is None:
+                continue
+            for field in ('x', 'y', 'scale', 'refWidth', 'refHeight'):
+                if field in real:
+                    entry[field] = real[field]
+                else:
+                    entry.pop(field, None)
+
+
 def preserve_widget_references(preset):
     """Keep source coordinates until QML can measure the actual widget.
 
@@ -1312,6 +1340,7 @@ def preserve_widget_references(preset):
     background = preset.get('background')
     if not isinstance(background, dict) or not isinstance(background.get('activeWidgets'), list):
         return
+    drop_virtual_forks(background)
     ref = background.get('referenceResolution')
 
     def stamp(placement, fallback):
@@ -1414,6 +1443,8 @@ def sanitize_data(data, home_dir, snapshot=False):
         monitor_sizes = detect_monitor_sizes()
         if 'referenceResolution' not in data['background']:
             data['background']['referenceResolution'] = detect_display_resolution(monitor_sizes)
+        if isinstance(data['background'].get('activeWidgets'), list):
+            drop_virtual_forks(data['background'])
         stamp_widget_forks(data, monitor_sizes)
         normalize_active_widgets(data)
 

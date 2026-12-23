@@ -1024,6 +1024,16 @@ class TestWidgetPlacementsFollowScreens(unittest.TestCase):
         self.assertEqual(entry["positions"]["eDP-1"], original)
         self.assertEqual((entry["refWidth"], entry["refHeight"], entry["scale"]), (3440, 1440, 1.5))
 
+    def test_phone_mirror_placement_does_not_travel(self):
+        real = {"x": 96, "y": 1103, "scale": 1.2, "refWidth": 2560, "refHeight": 1600}
+        preset = self.preset(real.copy())
+        entry = preset["background"]["activeWidgets"][0]
+        entry["positions"] = {"II-PHONE": {"x": 31, "y": 384, "scale": 0.9}, "eDP-1": real.copy()}
+        entry.update({"x": 31, "y": 384, "scale": 0.9})
+        presets_helper.preserve_widget_references(preset)
+        self.assertEqual(entry["positions"], {"eDP-1": real})
+        self.assertEqual({k: entry[k] for k in real}, real)
+
     def test_export_stamps_forks_with_logical_size(self):
         data = self.preset({"x": 10, "y": 20})
         presets_helper.stamp_widget_forks(data, {"eDP-1": {"width": 1536, "height": 864}})

@@ -89,17 +89,29 @@ Singleton {
     // Writers (resize, lock, duplicate) need the same measurements as the delegate.
     readonly property var widgetSizes: ({})
 
+    // How much a layout made on a refW x refH screen shrinks on a smaller one. Both
+    // axes count: mapped at the same size, widgets stacked down a 1600 px column
+    // overlap on 1080. Never above 1 - a bigger screen has room to spare, and a
+    // widget at 100% must stay at 100%. A source beyond 16:9 is measured as 16:9,
+    // or an ultrawide's empty middle would shrink its widgets to nothing.
+    function fitFactor(refW, refH, screenW, screenH) {
+        const wide = 16 / 9;
+        return Math.min(1, screenW / Math.min(refW, refH * wide), screenH / Math.min(refH, refW * wide));
+    }
+
     // Qt scales about the item center. Map the visible edge over the available
-    // travel, then convert back to the unscaled item's origin.
-    function mapAxis(pos, source, target, extent, scale) {
+    // travel, then convert back to the unscaled item's origin. The widget may be
+    // drawn smaller here (`scale`) than where it was placed (`sourceScale`).
+    function mapAxis(pos, source, target, extent, sourceScale, scale) {
         const visual = extent * scale;
         const offset = (extent - visual) / 2;
         if (visual >= target)
             return (target - extent) / 2;
-        if (source === target)
+        if (source === target && sourceScale === scale)
             return Math.max(-offset, Math.min(target - visual - offset, pos));
-        const fraction = source > visual
-            ? Math.max(0, Math.min(1, (pos + offset) / (source - visual))) : 0.5;
+        const sourceVisual = extent * sourceScale;
+        const fraction = source > sourceVisual
+            ? Math.max(0, Math.min(1, (pos + (extent - sourceVisual) / 2) / (source - sourceVisual))) : 0.5;
         return fraction * (target - visual) - offset;
     }
 
@@ -123,7 +135,7 @@ Singleton {
         const base = desktop ?? entry;
         let rawX = Number(src.x ?? base.x ?? entry.x ?? 0);
         let rawY = Number(src.y ?? base.y ?? entry.y ?? 0);
-        const rawScale = Number(src.scale ?? base.scale ?? entry.scale ?? 1.0);
+        let rawScale = Number(src.scale ?? base.scale ?? entry.scale ?? 1.0);
         // A lock without its own placement can inherit this monitor's desktop
         // coordinates. They are already local, even though hasLocalFork is false.
         // Only legacy or other-monitor coordinates need resolution adaptation,
@@ -140,8 +152,10 @@ Singleton {
         if (screenW > 0 && screenH > 0 && refW > 0 && refH > 0) {
             const size = item ?? root.widgetSizes[entry.id];
             const globalScale = typeof Config !== "undefined" ? (Config.options?.background?.widgets?.widgetsScale ?? 1) : 1;
-            rawX = root.mapAxis(rawX, refW, screenW, size?.width ?? 0, rawScale * globalScale);
-            rawY = root.mapAxis(rawY, refH, screenH, size?.height ?? 0, rawScale * globalScale);
+            const sourceScale = rawScale * globalScale;
+            rawScale *= root.fitFactor(refW, refH, screenW, screenH);
+            rawX = root.mapAxis(rawX, refW, screenW, size?.width ?? 0, sourceScale, rawScale * globalScale);
+            rawY = root.mapAxis(rawY, refH, screenH, size?.height ?? 0, sourceScale, rawScale * globalScale);
         }
         return {
             "x": rawX,
@@ -306,10 +320,16 @@ Singleton {
             return;
         root._localizeFork(entry, monitorName, lock);
         // Resolve the old visual position before changing the inherited scale.
-        if (monitorName)
-            root._ensureFork(entry, monitorName, lock).scale = scale;
-        if (!lock)
-            entry.scale = scale;
+        const forked = monitorName ? root._ensureFork(entry, monitorName, lock) : null;
+        if (forked)
+            forked.scale = scale;
+        if (lock)
+            return;
+        entry.scale = scale;
+        // The size is this screen's now, so the origin and the reference beside it
+        // must be too, or another monitor would shrink it by the author's screen.
+        if (forked && root._screenSize(monitorName))
+            root.setDesktopOrigin(entry, monitorName, forked.x, forked.y);
     }
 
     // Moving or resizing a widget on the lock surface gives it a lock

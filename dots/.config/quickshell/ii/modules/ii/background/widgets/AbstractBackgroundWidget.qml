@@ -500,11 +500,18 @@ AbstractWidget {
     // the way the resize grip is would make a pinned widget unpinnable from
     // the desktop.
     readonly property bool _menuHandleAvailable: !isPreview && widgetInstance !== null && editModeActive
-    // The factor the widget is persisted at, whichever path stores it - what
-    // the menu's Size row reads and steps from.
+    // The factor the widget is drawn at, whichever path stores it - what
+    // the menu's Size row reads and steps from. A `widgetSize` widget can carry an
+    // instance scale too (a preset made on another screen brings one); both
+    // multiply on screen, so 100% has to count both or it is not the default size.
     readonly property real committedScaleFactor: _usesWidgetSizeKey
-        ? ((_scaleSection !== null && _scaleSection.widgetSize > 0) ? _scaleSection.widgetSize / 100 : 1.0)
+        ? Math.round(((_scaleSection !== null && _scaleSection.widgetSize > 0) ? _scaleSection.widgetSize / 100 : 1.0)
+            * _persistedInstanceScale * 100) / 100
         : _persistedInstanceScale
+    // The `widgetSize` that draws this widget at `factor`.
+    function _widgetSizeFor(factor) {
+        return Math.round(factor / Math.max(0.01, _persistedInstanceScale) * 100);
+    }
     // Path selection is consumer-based, not declaration-based: sections like
     // clock_nothing declare `widgetSize` while their layout ignores it, and
     // writing it there changes nothing (the widget "snaps back"). Only widgets
@@ -594,12 +601,6 @@ AbstractWidget {
     // so they may opt into a higher ceiling than the default 200%.
     property real resizeMaxScale: 2
 
-    function _currentScaleFactor() {
-        if (_usesWidgetSizeKey)
-            return (_scaleSection !== null ? (_scaleSection.widgetSize ?? 100) : 100) / 100;
-        return _persistedInstanceScale;
-    }
-
     function _quantiseScale(raw) {
         const v = WidgetDragMath.clamp(raw, _resizeMinScale, _resizeMaxScale);
         if (_resizeFreeStep)
@@ -630,12 +631,12 @@ AbstractWidget {
             _resizeCentreGlobal = Qt.point(centre.x, centre.y);
         }
         _resizeStartDist = Math.max(1, Math.hypot(p.x - centre.x, p.y - centre.y));
-        _resizeStartScale = _currentScaleFactor();
+        _resizeStartScale = committedScaleFactor;
         _resizeMinScale = 0.5;
         if (_usesWidgetSizeKey) {
             // Never let the widget outgrow its monitor.
-            const maxByWidth = (scaledScreenWidth / Math.max(1, width)) * _resizeStartScale;
-            const maxByHeight = (scaledScreenHeight / Math.max(1, height)) * _resizeStartScale;
+            const maxByWidth = (scaledScreenWidth / Math.max(1, width * _persistedInstanceScale)) * _resizeStartScale;
+            const maxByHeight = (scaledScreenHeight / Math.max(1, height * _persistedInstanceScale)) * _resizeStartScale;
             _resizeMaxScale = Math.max(0.5, Math.min(root.resizeMaxScale, maxByWidth, maxByHeight));
         } else {
             _resizeMaxScale = root.resizeMaxScale;
@@ -684,7 +685,8 @@ AbstractWidget {
             const ratio = _resizePreviewScale / _resizeStartScale;
             for (let i = 0; i < _resizeGroup.length; i++) {
                 const follower = _resizeGroup[i];
-                follower._liveScaleOverride = (follower._resizeFollowerStartScale ?? 1) * ratio;
+                // The override replaces the instance scale only; `widgetSize` still applies.
+                follower._liveScaleOverride = (follower._persistedInstanceScale ?? 1) * ratio;
             }
         }
         applyLiveResize();
@@ -697,7 +699,7 @@ AbstractWidget {
         if (_usesWidgetSizeKey) {
             if (_scaleSection === null || _scaleSection.widgetSize === undefined)
                 return;
-            _scaleSection.widgetSize = Math.round(_resizePreviewScale * 100);
+            _scaleSection.widgetSize = _widgetSizeFor(_resizePreviewScale);
             // Keep the centre pinned while the implicit size changes.
             x = WidgetDragMath.clamp(_resizeStartX - (width - _resizeStartW) / 2, dragMinimumX(), dragMaximumX());
             y = WidgetDragMath.clamp(_resizeStartY - (height - _resizeStartH) / 2, dragMinimumY(), dragMaximumY());
@@ -725,7 +727,7 @@ AbstractWidget {
             // its activeWidgets entry, so it records its own pair.
             const section = _scaleSection;
             const sizeBefore = section.widgetSize;
-            const sizeAfter = Math.round(target * 100);
+            const sizeAfter = _widgetSizeFor(target);
             section.widgetSize = sizeAfter;
             if (sizeAfter !== sizeBefore) {
                 GlobalStates.editHistoryPush({
