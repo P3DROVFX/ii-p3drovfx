@@ -378,7 +378,7 @@ Item {
                 Timer {
                     interval: 120
                     repeat: true
-                    running: parent.visible && !root.isSourceTrack && MusicPlayer.isPlaying
+                    running: parent.visible && !root.isSourceTrack && MusicPlayer.isPlaying && MusicPlayer.windowVisible
                     onTriggered: LyricsService.tick()
                 }
 

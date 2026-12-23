@@ -81,7 +81,7 @@ Item {
         visible: root.hasDuration && !root.flat
         anchors.fill: parent
         value: root.ratio
-        running: root.playing && root.visible && MusicStyle.animate && !root.scrubbing
+        running: root.playing && root.visible && MusicPlayer.windowVisible && MusicStyle.animate && !root.scrubbing
         strokeWidth: root.strokeWidth
         wavelength: root.wavelength
         amplitude: root.amplitude

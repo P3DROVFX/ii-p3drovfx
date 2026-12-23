@@ -140,7 +140,7 @@ Item {
                         duration: root.spinDuration
                         loops: Animation.Infinite
                         running: root.spinning
-                        paused: running && root.spinPaused
+                        paused: running && (root.spinPaused || !MusicPlayer.windowVisible)
                     }
                 }
             }

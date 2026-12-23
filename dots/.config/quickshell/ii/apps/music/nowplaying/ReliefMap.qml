@@ -81,14 +81,15 @@ Item {
             root.time += MusicStyle.reliefTick / 1000 * MusicStyle.reliefSpeed
                 * (1 + MusicStyle.reliefLevelBoost * root.level + MusicStyle.reliefBeatBoost * root.beat * root.beat);
         else {
+            root.pulse *= 0.92;         // the song stopped: settle within a second or so
             if (root.pulse < 0.004) root.pulse = 0;
             if (root.beat < 0.004) root.beat = 0;
         }
         root.apply();
     }
     function swell(hit: real): void {
-        const s = root.swells, on = MusicStyle.reliefSwellSpeed;
-        const next = Qt.vector4d(s.x + on, s.y * 0.94, s.z + on, s.w * 0.94);
+        const s = root.swells, on = MusicStyle.reliefSwellSpeed, fade = root.playing ? 0.94 : 0.88;
+        const next = Qt.vector4d(s.x + on, s.y * fade, s.z + on, s.w * fade);
         root.sinceSwell++;
         if (hit > 0.45 && root.sinceSwell > 7) {
             root.sinceSwell = 0;
