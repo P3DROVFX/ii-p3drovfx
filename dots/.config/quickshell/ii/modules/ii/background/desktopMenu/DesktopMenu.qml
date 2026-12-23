@@ -147,7 +147,7 @@ Scope {
                 DesktopMenuCard {
                     id: menuCard
                     origin: GlobalStates.desktopMenuOrigin
-                    closing: GlobalStates.desktopMenuClosing
+                    closing: menuLoader.wanted && GlobalStates.desktopMenuClosing
                     surfaceWidth: menuWindow.width
                     surfaceHeight: menuWindow.height
                     readonly property var insets: DesktopShortcuts.panelInsets(menuLoader.screenName)

@@ -549,10 +549,10 @@ Item {
     Behavior on desktopZoomProgress {
         enabled: !Appearance.reducedMotion
         NumberAnimation {
-            duration: wallpaperImageRoot.desktopZoomActive
-                ? (ContextMenus.compact ? Appearance.animation.popupEnter.duration : Appearance.animation.elementMoveEnter.duration)
-                : (ContextMenus.compact ? Appearance.animation.popupExit.duration : Appearance.animation.elementMoveExit.duration)
-            easing.type: Easing.OutCubic
+            // Let the wallpaper settle independently of the shorter menu motion.
+            duration: Math.round((wallpaperImageRoot.desktopZoomActive ? 620 : 560) * Appearance.animMultiplier)
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: [0.24, 0, 0.20, 1, 1, 1]
         }
     }
 

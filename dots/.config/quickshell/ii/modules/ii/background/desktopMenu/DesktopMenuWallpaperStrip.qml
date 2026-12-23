@@ -80,6 +80,7 @@ Item {
 
     // The compact menu's strip: a thumbnail row rather than a gallery.
     property bool dense: false
+    property QtObject entrance: null
     readonly property real spacing: 4
     readonly property real tileRadius: root.dense ? Appearance.rounding.windowRounding - 6
         : Appearance.rounding.windowRounding - 8
@@ -164,15 +165,23 @@ Item {
             width: root.tileWidth(tile.index)
             height: root.height
             visible: tile.width > 0.5
+            readonly property real arrival: root.entrance && tile.visible
+                ? root.entrance.arrival(root.x + tile.x + tile.width / 2, root.y + tile.height / 2, true) : 1
+            opacity: tile.arrival
+            scale: 0.74 + 0.26 * tile.arrival
+            transform: Translate {
+                x: root.entrance ? (root.entrance.fractionX - 0.5) * 24 * (1 - tile.arrival) : 0
+                y: 10 * (1 - tile.arrival)
+            }
             radius: Math.min(root.tileRadius, tile.width / 2)
             color: Appearance.colors.colLayer2
 
             Behavior on x {
-                enabled: !Appearance.reducedMotion
+                enabled: !Appearance.reducedMotion && (!root.entrance || root.entrance.progress >= 0.98)
                 animation: Appearance.animation.elementMove.numberAnimation.createObject(tile)
             }
             Behavior on width {
-                enabled: !Appearance.reducedMotion
+                enabled: !Appearance.reducedMotion && (!root.entrance || root.entrance.progress >= 0.98)
                 animation: Appearance.animation.elementMove.numberAnimation.createObject(tile)
             }
 
@@ -256,6 +265,7 @@ Item {
 
     MouseArea {
         id: stripMouse
+        enabled: !root.entrance || root.entrance.progress >= 0.8
         anchors.fill: parent
         hoverEnabled: true
         preventStealing: true

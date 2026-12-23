@@ -76,37 +76,55 @@ Item {
     width: implicitWidth
     height: implicitHeight
     Behavior on implicitWidth {
-        enabled: !Appearance.reducedMotion && motion.reveal >= 1 && !root.closing
+        enabled: !Appearance.reducedMotion && root.landed && !root.closing
         animation: Appearance.animation.elementMove.numberAnimation.createObject(root)
     }
 
     // ── Enter and exit ───────────────────────────────────────────────────────
-    // ContextMenuMotion: the card grows out of the corner under the pointer
-    // and leaves as one piece; the compact style runs the shorter version.
-    // No per-row cascade: running the rows out in reverse left the empty
-    // card standing for most of the exit, which is the frame the compositor
-    // then faded as a ghost after the unmap.
+    readonly property bool desktop: root.origin === "desktop"
+    readonly property real reveal: root.desktop ? morph.reveal : motion.reveal
+    readonly property bool landed: root.desktop ? morph.progress >= 0.99 : motion.reveal >= 1
+
+    // Bar and dock share this card but keep their standard menu motion.
     ContextMenuMotion {
         id: motion
-        closing: root.closing
-        onExitFinished: root.exitFinished()
+        closing: !root.desktop && root.closing
+        onExitFinished: if (!root.desktop && root.closing) root.exitFinished()
     }
 
-    Component.onCompleted: {
-        motion.playEnter(true);
-        probePaste();
-        wallpaperStrip.reset();
+    DesktopMenuMotion {
+        id: morph
+        anchorX: (GlobalStates.desktopMenuX - root.x) / root.zoom
+        anchorY: (GlobalStates.desktopMenuY - root.y) / root.zoom
+        padding: root.padding
+        cardWidth: root.width
+        cardHeight: root.height
+        onExitFinished: if (root.desktop && root.closing) root.exitFinished()
     }
+
+    onClosingChanged: {
+        hoverIntent.stop();
+        if (!root.desktop)
+            return;
+        if (root.closing)
+            morph.close();
+        else if (morph.exiting)
+            morph.open(false);
+    }
+
+    Component.onCompleted: root.beginEnter()
     // The enter is an event — beginEnter — because the host window is built
     // once and then shown per open (DesktopMenu keeps it alive), so
     // completion only describes the first one.
     function beginEnter() {
-        // reveal is back at 0 after the exit, so the page Behavior is off
-        // and the card lands straight on the menu.
+        hoverIntent.stop();
+        if (root.desktop)
+            morph.open(true);
+        else
+            motion.playEnter(true);
         root.page = "";
         root.shownPage = "";
         root.loadedPages = {};
-        motion.playEnter(true);
         probePaste();
         wallpaperStrip.reset();
     }
@@ -164,10 +182,10 @@ Item {
     readonly property real zoom: ContextMenus.scale
     readonly property real visualWidth: root.width * root.zoom
     readonly property real visualHeight: root.height * root.zoom
-    opacity: motion.reveal
-    scale: motion.scale * root.zoom
+    opacity: root.reveal
+    scale: (root.desktop ? 1 : motion.scale) * root.zoom
     transformOrigin: Item.TopLeft
-    enabled: !root.closing
+    enabled: !root.closing && (!root.desktop || morph.progress > 0.55)
 
     // Clicks on the card's own padding must not reach the closer behind it.
     MouseArea {
@@ -325,6 +343,7 @@ Item {
 
     StyledRectangularShadow {
         target: card
+        cached: !root.desktop || !morph.running
         visible: !Config.options.appearance.transparency.enable && !Config.options.appearance.transparency.popups
     }
 
@@ -372,7 +391,7 @@ Item {
     readonly property real pageSlide: root.dense ? 16 : 36
     property real pageProgress: root.cascade || root.page === "" ? 0 : 1
     Behavior on pageProgress {
-        enabled: !Appearance.reducedMotion && motion.reveal >= 1
+        enabled: !Appearance.reducedMotion && root.landed
         NumberAnimation {
             duration: root.dense ? Appearance.animation.elementMoveFast.duration : Appearance.animation.elementMove.duration
             easing.type: Easing.BezierSpline
@@ -382,27 +401,44 @@ Item {
     // The cascade card's own arrival: 0 hidden, 1 settled beside the menu.
     property real sideProgress: root.cascade && root.page !== "" ? 1 : 0
     Behavior on sideProgress {
-        enabled: !Appearance.reducedMotion && motion.reveal >= 1
+        enabled: !Appearance.reducedMotion && root.landed
         animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(root)
     }
     readonly property real pageReveal: root.cascade ? root.sideProgress : root.pageProgress
+    readonly property real contentReveal: root.desktop ? morph.ease((morph.progress - 0.20) / 0.72) : 1
 
     Rectangle {
         id: card
-        anchors.left: parent.left
-        anchors.right: parent.right
         implicitHeight: root.currentPage.implicitHeight + root.padding * 2
-        radius: Appearance.rounding.windowRounding
+        width: root.desktop ? morph.shellWidth : root.width
+        height: root.desktop ? morph.shellHeight : root.height
+        x: root.desktop ? (root.width - width) * morph.fractionX : 0
+        y: root.desktop ? (root.height - height) * morph.fractionY : 0
+        radius: Math.min(Appearance.rounding.windowRounding, width / 2, height / 2)
         color: Appearance.colors.colBackgroundSurfaceContainer
         clip: true
 
         Behavior on implicitHeight {
-            enabled: !Appearance.reducedMotion && motion.reveal >= 1 && !root.closing
+            enabled: !Appearance.reducedMotion && root.landed && !root.closing
             animation: Appearance.animation.elementMove.numberAnimation.createObject(card)
+        }
+
+        // The shell springs independently on each axis. Fit the final layout
+        // inside it uniformly so the far rows never hit the moving clip and
+        // no text or thumbnail is resized by the layout during the flight.
+        Item {
+            id: body
+            width: root.width
+            height: root.height
+            x: (card.width - width) / 2
+            y: (card.height - height) / 2
+            scale: root.desktop ? Math.min(card.width / Math.max(1, width),
+                card.height / Math.max(1, height)) : 1
         }
 
         ColumnLayout {
             id: column
+            parent: body
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
@@ -417,6 +453,7 @@ Item {
             // one wheel away. Only where the wallpaper row itself shows.
             DesktopMenuWallpaperStrip {
                 id: wallpaperStrip
+                entrance: root.desktop ? morph : null
                 Layout.fillWidth: true
                 Layout.bottomMargin: root.dense ? 0 : 3
                 dense: root.dense
@@ -425,6 +462,7 @@ Item {
 
             ContextMenuIconBar {
                 id: iconBar
+                entrance: root.desktop ? morph : null
                 Layout.fillWidth: true
                 entries: root.arranged.bar
                 hostPadding: root.padding
@@ -433,6 +471,7 @@ Item {
 
             ContextMenuList {
                 id: list
+                entrance: root.desktop ? morph : null
                 Layout.fillWidth: true
                 visible: root.arranged.rows.length > 0
                 rows: root.arranged.rows
@@ -477,8 +516,9 @@ Item {
             return Math.max((8 - root.y) / root.zoom,
                 Math.min(want, (root.surfaceHeight - root.y - 8) / root.zoom - side.height));
         }
-        opacity: root.sideProgress
-        scale: 0.95 + 0.05 * root.sideProgress
+        readonly property real shown: root.sideProgress * root.contentReveal
+        opacity: side.shown
+        scale: 0.95 + 0.05 * side.shown
         transformOrigin: side.flip ? Item.TopRight : Item.TopLeft
 
         MouseArea {
@@ -516,7 +556,8 @@ Item {
     // card; cascaded, on the card beside it.
     Loader {
         id: colorsLoader
-        parent: root.cascade ? sideCard : card
+        parent: root.cascade ? sideCard : body
+        opacity: root.cascade ? 1 : root.contentReveal
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
@@ -534,7 +575,8 @@ Item {
 
     Loader {
         id: presetsLoader
-        parent: root.cascade ? sideCard : card
+        parent: root.cascade ? sideCard : body
+        opacity: root.cascade ? 1 : root.contentReveal
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
@@ -553,7 +595,8 @@ Item {
 
     Loader {
         id: iconsLoader
-        parent: root.cascade ? sideCard : card
+        parent: root.cascade ? sideCard : body
+        opacity: root.cascade ? 1 : root.contentReveal
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
@@ -573,7 +616,8 @@ Item {
 
     Loader {
         id: newLoader
-        parent: root.cascade ? sideCard : card
+        parent: root.cascade ? sideCard : body
+        opacity: root.cascade ? 1 : root.contentReveal
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
