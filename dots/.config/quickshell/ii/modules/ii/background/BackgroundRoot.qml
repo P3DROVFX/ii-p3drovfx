@@ -820,6 +820,7 @@ PanelWindow {
 
         WallpaperImage {
             id: wallpaperImage
+            desktopGroupOpen: DesktopShortcuts.openGroupScreens.includes(bgRoot.editScreenName)
             overviewController: overviewController
             screen: bgRoot.screen
             wallpaperPath: bgRoot.wallpaperPath
@@ -881,9 +882,10 @@ PanelWindow {
             }
 
             // A long press on the wallpaper: opens the desktop menu at the touch position.
+            DesktopHoldRing { handler: bgRootLongPress }
             TapHandler {
                 id: bgRootLongPress
-                gesturePolicy: TapHandler.WithinBounds
+                gesturePolicy: TapHandler.DragThreshold
                 onLongPressed: {
                     GlobalStates.openDesktopMenu(bgRoot.editScreenName, bgRootLongPress.point.position.x, bgRootLongPress.point.position.y);
                 }

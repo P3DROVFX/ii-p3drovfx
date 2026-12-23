@@ -514,6 +514,7 @@ Item {
     visible: root.opacity > 0.01
     enabled: !root.iconsHidden
     Behavior on opacity {
+        enabled: !Appearance.reducedMotion
         animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(root)
     }
     onIconsHiddenChanged: {
@@ -658,18 +659,22 @@ Item {
 
     Connections {
         target: root.canvas
-        enabled: root.canvas !== null
+        enabled: root.canvas !== null && !root.iconsHidden
         function onMarqueeFinished(band) {
             const picked = [];
             for (let i = 0; i < iconModel.count; ++i) {
                 const entry = iconModel.get(i).entry;
-                const s = root.positionAt(entry.x, entry.y);
-                if (s.x < band.x + band.width && s.x + root.cellWidth > band.x
-                    && s.y < band.y + band.height && s.y + root.cellHeight > band.y)
+                if (root.bandPicks(entry, band))
                     picked.push(entry.id);
             }
             root.selectedIds = picked;
         }
+    }
+
+    function bandPicks(entry, band) {
+        const span = DesktopShortcuts.spanOf(entry);
+        const s = root.positionAt(entry.x, entry.y, span);
+        return root.canvas.intersectsBand(Qt.rect(s.x, s.y, root.cellWidth * span, root.cellHeight * span), band);
     }
 
     // The keys ride the window's OnDemand keyboard (the host holds it while
@@ -775,6 +780,10 @@ Item {
     // A folder's contents on left-click (DesktopShortcutGroupPopup); the
     // context menu keeps right-click. Mutually exclusive with the menu,
     // and closed by the layer itself when the group is gone.
+    // The loader outlives the exit. Start returning the wallpaper on dismiss,
+    // and reverse immediately if the same group reopens mid-flight.
+    readonly property bool groupOpen: groupPopup.active && !!groupPopup.item && !groupPopup.item.closing
+    onGroupOpenChanged: DesktopShortcuts.setGroupOpen(root.screenName, root.groupOpen)
     property string popupId: ""
     property rect popupRect: Qt.rect(0, 0, 0, 0)
     readonly property var popupEntry: root.items.find(item => item.id === root.popupId && item.type === "group") ?? null
@@ -1049,6 +1058,7 @@ Item {
     }
     onPlateEntriesChanged: DesktopShortcuts.setPlates(root.screenName, root.plateEntries)
     Component.onDestruction: {
+        DesktopShortcuts.setGroupOpen(root.screenName, false);
         DesktopShortcuts.setPlates(root.screenName, []);
         Appearance.setDesktopGlass(root.screenName, false);
         // A rename cut short by the layer going away gives its count back.
@@ -1687,7 +1697,9 @@ Item {
             // and mergeData carries the commit.
             property bool merging: false
             property var mergeData: null
-            readonly property bool selected: root.isSelected(entry.id)
+            readonly property bool selected: root.canvas?.previewingSelection && !root.iconsHidden
+                ? root.bandPicks(entry, root.canvas.selectionBand) : root.isSelected(entry.id)
+            readonly property bool receiving: root.dropTargetId === tile.entry.id
             readonly property bool groupMember: groupDrag.active && !tile.dragging
                 && entry.id !== groupDrag.leaderId && groupDrag.ids.indexOf(entry.id) !== -1
             readonly property bool hovered: tileHover.hovered
@@ -1800,7 +1812,9 @@ Item {
                 // At shell start the same wave runs at 30 % (≤ 210 ms): the folders are
                 // what a login waits for, and the full one held the last back ~0.5 s.
                 const pace = PanelSchedule.bootSettled ? 1 : 0.3;
-                introDelay.duration = !root.introWave ? 0 : pace * Math.min(700, 30 * (tile.settled.x / root.cellWidth + tile.settled.y / root.cellHeight));
+                const distance = tile.settled.x / root.cellWidth + tile.settled.y / root.cellHeight;
+                introDelay.duration = !root.introWave ? 0 : root.introEpoch > 0
+                    ? Math.min(160, 9 * distance) : pace * Math.min(700, 30 * distance);
                 introMotion.start();
             }
             Component.onCompleted: {
@@ -1832,7 +1846,7 @@ Item {
             // run and resumes the instant they stop, so hover/press and the
             // merge cannot fight over the property.
             onMergePulseChanged: {
-                if (mergePulse > 0)
+                if (mergePulse > 0 && !Appearance.reducedMotion)
                     targetPop.restart();
             }
             SequentialAnimation {
@@ -1848,6 +1862,16 @@ Item {
             }
             ParallelAnimation {
                 id: mergeMotion
+                NumberAnimation {
+                    id: absorbX
+                    target: tile; property: "offX"
+                    duration: 150; easing.type: Easing.OutQuad
+                }
+                NumberAnimation {
+                    id: absorbY
+                    target: tile; property: "offY"
+                    duration: 150; easing.type: Easing.OutQuad
+                }
                 NumberAnimation {
                     target: tileContent; property: "opacity"; to: 0
                     duration: 150
@@ -1980,7 +2004,16 @@ Item {
                     // Play the swallow first, commit on its last frame:
                     // the store write destroying an invisible delegate
                     // is what made the old merge read as a teleport.
-                    tile.holdAt(p.x, p.y);
+                    const receiver = root.tileFor(targetId);
+                    if (!receiver || Appearance.reducedMotion) {
+                        Qt.callLater(() => DesktopShortcuts.move(root.screenName, itemId, p.x, p.y, targetId));
+                        return;
+                    }
+                    glideMotion.stop();
+                    tile.offX = p.x - tile.settled.x;
+                    tile.offY = p.y - tile.settled.y;
+                    absorbX.to = receiver.x + (receiver.width - tile.width) / 2 - tile.settled.x;
+                    absorbY.to = receiver.y + (receiver.height - tile.height) / 2 - tile.settled.y;
                     tile.merging = true;
                     tile.mergeData = { id: itemId, x: p.x, y: p.y, target: targetId };
                     mergeMotion.start();
@@ -2047,22 +2080,32 @@ Item {
                 // while held, spring back on release), but at 0.9: a 100px
                 // tile at 0.96 moves the icon barely 2px. Suppressed during a
                 // drag (the Translate already moves the tile).
-                scale: (gesture.pressedButtons & Qt.LeftButton) !== 0
-                    && !tile.dragging ? (tile.span > 1 ? 0.97 : 0.9) : 1.0
+                scale: tile.receiving && !Appearance.reducedMotion ? 1.06
+                    : (gesture.pressedButtons & Qt.LeftButton) !== 0
+                        && !tile.dragging ? (tile.span > 1 ? 0.97 : 0.9) : 1.0
                 Behavior on scale {
+                    enabled: !Appearance.reducedMotion
                     NumberAnimation {
                         duration: 150
                         easing.type: Easing.OutQuad
                     }
                 }
+                // Keep stored positions and the drag hitboxes fixed during hide/show.
+                readonly property real reveal: Appearance.reducedMotion ? 1 : Math.min(tile.intro, root.opacity)
                 transform: [
+                    Scale {
+                        origin.x: tile.width / 2
+                        origin.y: tile.height / 2
+                        xScale: 0.98 + 0.02 * tileContent.reveal
+                        yScale: xScale
+                    },
                     Translate {
                         x: root.systemDragging ? 0 : tile.dragging ? tile.pending.x - tile.x : (tile.groupMember ? groupDrag.dx : 0)
                         y: root.systemDragging ? 0 : tile.dragging ? tile.pending.y - tile.y : (tile.groupMember ? groupDrag.dy : 0)
                     },
                     // The entrance's rise, and the hover's lift.
                     Translate {
-                        y: (1 - tile.intro) * 14 - tile.lift
+                        y: (1 - tileContent.reveal) * 6 - tile.lift
                     }
                 ]
                 // Selection: a filled tonal plate, no outline. On a card it is
@@ -2077,7 +2120,9 @@ Item {
                             ? root.focusedAlpha : root.selectedAlpha)
                     opacity: tile.selected && (tile.inCard || !root.platesOnWallpaper) ? 1 : 0
                     visible: opacity > 0.001
+                    scale: Appearance.reducedMotion ? 1 : 0.94 + 0.06 * opacity
                     Behavior on opacity {
+                        enabled: !Appearance.reducedMotion
                         animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
                     }
                 }
@@ -2086,9 +2131,10 @@ Item {
                     anchors.fill: parent
                     radius: root.plateRadius
                     color: Appearance.colors.colPrimaryContainer
-                    opacity: root.dropTargetId === tile.entry.id ? 1 : 0
+                    opacity: tile.receiving ? 1 : 0
                     visible: opacity > 0.001
                     Behavior on opacity {
+                        enabled: !Appearance.reducedMotion
                         animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
                     }
                 }

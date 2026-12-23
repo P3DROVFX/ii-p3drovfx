@@ -659,6 +659,8 @@ AbstractWidget {
             _resizeGroup = [];
         }
         isDraggingOrSettling = true;
+        landing.stop();
+        landingScale.factor = 1;
         settleTimer.stop();
         staggerTimer.stop();
         _pendingPosition = false;
@@ -812,6 +814,8 @@ AbstractWidget {
         if (!canvas)
             return;
 
+        landing.stop();
+        landingScale.factor = 1;
         settleTimer.stop();
         staggerTimer.stop();
         _pendingPosition = false;
@@ -1370,6 +1374,9 @@ AbstractWidget {
                 canvas.widgetDragEnded(root, finalX, finalY);
         }
         commitPlacement(finalX, finalY);
+        if (!Appearance.reducedMotion && !_ctrlHeld && canvas?.selectionEnabled
+            && (Config.options.background.widgets.enableGrid || _snapLockX || _snapLockY))
+            landing.restart();
 
         _pointerGestureReady = false;
         _dragMovementActive = false;
@@ -1568,6 +1575,27 @@ AbstractWidget {
         }
     }
 
+    // A render transform only: the snap math and registered size stay settled.
+    transform: Scale {
+        id: landingScale
+        origin.x: root.width / 2
+        origin.y: root.height / 2
+        xScale: root.isDragging ? 1 : landingScale.factor
+        yScale: xScale
+        property real factor: 1
+    }
+    SequentialAnimation {
+        id: landing
+        NumberAnimation {
+            target: landingScale; property: "factor"; to: 0.985
+            duration: 65 * Appearance.animMultiplier; easing.type: Easing.OutQuad
+        }
+        NumberAnimation {
+            target: landingScale; property: "factor"; to: 1
+            duration: 215 * Appearance.animMultiplier; easing.type: Easing.OutBack
+        }
+    }
+
     // ── Selection halo ───────────────────────────────────────────────────────
     // Selected-but-not-dragging feedback (WidgetCanvas marquee), distinct from
     // the drag lift. Lives on the widget so it rides a group move with no
@@ -1576,7 +1604,10 @@ AbstractWidget {
         id: selectionHalo
         z: 97
         visible: opacity > 0.001
-        opacity: root.selected ? 1 : 0
+        readonly property bool highlighted: root.ownerCanvas?.previewingSelection
+            ? root.ownerCanvas.picksWidget(root, root.ownerCanvas.selectionBand) : root.selected
+        opacity: highlighted ? 1 : 0
+        scale: Appearance.reducedMotion ? 1 : 0.975 + 0.025 * opacity
         anchors.fill: parent
         anchors.margins: -8
         radius: Appearance.rounding.large
@@ -1584,7 +1615,8 @@ AbstractWidget {
         border.color: Appearance.colors.colPrimary
         border.width: 2
         Behavior on opacity {
-            animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(selectionHalo)
+            enabled: !Appearance.reducedMotion
+            NumberAnimation { duration: 120 * Appearance.animMultiplier; easing.type: Easing.OutCubic }
         }
     }
 

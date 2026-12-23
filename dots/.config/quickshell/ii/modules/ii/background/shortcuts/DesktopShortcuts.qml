@@ -32,6 +32,17 @@ Singleton {
         next[screenName] = list;
         root.plates = next;
     }
+
+    // The wallpaper lives on a separate surface. Publish only the edges of
+    // the gesture, leaving the zoom animation local to each wallpaper.
+    property var openGroupScreens: []
+    function setGroupOpen(screenName: string, open: bool): void {
+        if (!screenName || root.openGroupScreens.includes(screenName) === open)
+            return;
+        root.openGroupScreens = open ? root.openGroupScreens.concat([screenName])
+            : root.openGroupScreens.filter(name => name !== screenName);
+    }
+
     property var actionQueue: []
 
     // Decode only when persisted state changes, not on pointer movement or per icon.
@@ -917,19 +928,9 @@ Singleton {
                     px = pos.x;
                     py = pos.y;
                 } else {
-                    px = Math.round(px / 10) * 10;
-                    py = Math.round(py / 10) * 10;
-                    if (root.options.autoArrange) {
-                        const want = root.cellOf(targetG, px, py);
-                        const cell = root.nearestFree(targetG, taken, want.col, want.row);
-                        const pos = root.cellPos(targetG, cell.col, cell.row);
-                        px = pos.x;
-                        py = pos.y;
-                    } else {
-                        const spot = root.freeSpot(targetG, nextScreens[targetScreen], px, py);
-                        px = spot.x;
-                        py = spot.y;
-                    }
+                    const spot = root.importSpot(targetG, nextScreens[targetScreen], px, py, taken);
+                    px = spot.x;
+                    py = spot.y;
                 }
 
                 const placed = Object.assign({}, newItem, {
@@ -976,6 +977,17 @@ Singleton {
         root.renameOnCreate = { screen: screenName };
         actionRunner.run(["python3", Directories.scriptPath + "/desktop_shortcuts.py",
             "create-file", root.desktopFolder, name]);
+    }
+
+    // Shared by the drag preview and the scan that places an imported item.
+    function importSpot(g, items, x, y, taken = null) {
+        x = Math.round(x / 10) * 10;
+        y = Math.round(y / 10) * 10;
+        if (!root.options.autoArrange)
+            return root.freeSpot(g, items, x, y);
+        const want = root.cellOf(g, x, y);
+        const cell = root.nearestFree(g, taken ?? root.takenCells(g, items), want.col, want.row);
+        return root.cellPos(g, cell.col, cell.row);
     }
 
     function addDockApps(screenName, appIds, x, y) {

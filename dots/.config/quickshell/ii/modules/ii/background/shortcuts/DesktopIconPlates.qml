@@ -123,9 +123,11 @@ Item {
                 color: root.kinds.selected.color
                 opacity: selPlate.on ? 1 : 0
                 visible: opacity > 0.001
+                scale: Appearance.reducedMotion ? 1 : 0.94 + 0.06 * opacity
 
                 Behavior on opacity {
-                    animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(selPlate)
+                    enabled: !Appearance.reducedMotion
+                    NumberAnimation { duration: 120 * Appearance.animMultiplier; easing.type: Easing.OutCubic }
                 }
             }
         }

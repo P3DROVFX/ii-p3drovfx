@@ -538,6 +538,24 @@ Item {
         animation: Appearance.animation.elementMove.numberAnimation.createObject(wallpaperImageRoot)
     }
 
+    // The bar and dock reuse this menu. Only the desktop that opened it retreats.
+    property bool desktopGroupOpen: false
+    readonly property bool desktopMenuShown: GlobalStates.desktopMenuOpen && !GlobalStates.desktopMenuClosing
+        && GlobalStates.desktopMenuOrigin === "desktop" && GlobalStates.desktopMenuScreenName === screenName
+    readonly property bool desktopZoomActive: (desktopMenuShown || desktopGroupOpen)
+        && !Appearance.reducedMotion && !videoEffectsDisabled && !lockLook && !mediaModeOpen
+        && !overviewAnimationVisible && !scrollingOverviewZoomOut && editProgress <= 0
+    property real desktopZoomProgress: desktopZoomActive ? 1 : 0
+    Behavior on desktopZoomProgress {
+        enabled: !Appearance.reducedMotion
+        NumberAnimation {
+            duration: wallpaperImageRoot.desktopZoomActive
+                ? (ContextMenus.compact ? Appearance.animation.popupEnter.duration : Appearance.animation.elementMoveEnter.duration)
+                : (ContextMenus.compact ? Appearance.animation.popupExit.duration : Appearance.animation.elementMoveExit.duration)
+            easing.type: Easing.OutCubic
+        }
+    }
+
     // The overview controller owns the only background scale animation. Keeping
     // this item at unit scale prevents a legacy scale from multiplying it.
     scale: isGnomeLikeOverview && !isScrollingLayout ? defaultRatio : 1.0
@@ -1058,6 +1076,15 @@ Item {
                                 easing.type: Easing.OutCubic
                             }
                         }
+                    },
+                    DesktopMenuZoom {
+                        progress: wallpaperImageRoot.desktopZoomProgress
+                        viewportWidth: wallpaperImageRoot.screen.width
+                        viewportHeight: wallpaperImageRoot.screen.height
+                        planeWidth: wallpaperContent.width * wallpaperContent.contentScale
+                        planeHeight: wallpaperContent.height * wallpaperContent.contentScale
+                        left: parallaxTranslate.x + (wallpaperContent.width - planeWidth) / 2
+                        top: parallaxTranslate.y + (wallpaperContent.height - planeHeight) / 2
                     }
                 ]
 

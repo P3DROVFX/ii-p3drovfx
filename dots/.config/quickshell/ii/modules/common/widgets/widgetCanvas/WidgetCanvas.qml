@@ -49,6 +49,19 @@ MouseArea {
     property bool selectionEnabled: false
     property var selectedWidgets: []
     property bool marqueeActive: false
+    readonly property bool previewingSelection: marqueeActive
+        && Math.max(marqueeRect.width, marqueeRect.height) >= Qt.styleHints.startDragDistance
+    readonly property rect selectionBand: Qt.rect(marqueeRect.x, marqueeRect.y, marqueeRect.width, marqueeRect.height)
+
+    function intersectsBand(box, band) {
+        return box.x < band.x + band.width && box.x + box.width > band.x
+            && box.y < band.y + band.height && box.y + box.height > band.y;
+    }
+
+    function picksWidget(widget, band) {
+        return widget.visible && !widget.isPreview && (widget.draggable || (root.editMode && widget.pinned))
+            && intersectsBand(widgetVisualRect(widget), band);
+    }
     property real marqueeAnchorX: 0
     property real marqueeAnchorY: 0
 
@@ -67,9 +80,13 @@ MouseArea {
     signal marqueeFinished(rect band)
     acceptedButtons: Qt.LeftButton | Qt.RightButton
 
+    DesktopHoldRing {
+        handler: canvasLongPressHandler
+        available: root.selectionEnabled && !GlobalStates.screenLocked && !root.draggingActive
+    }
     TapHandler {
         id: canvasLongPressHandler
-        gesturePolicy: TapHandler.WithinBounds
+        gesturePolicy: root.selectionEnabled ? TapHandler.DragThreshold : TapHandler.WithinBounds
         onLongPressed: {
             if (root.draggingWidget() !== null)
                 return;
@@ -378,12 +395,7 @@ MouseArea {
     function selectWidgetsInRect(rect) {
         const picked = [];
         for (const widget of root.widgetsUnder(root, [])) {
-            if (!widget.visible || widget.isPreview)
-                continue;
-            if (!widget.draggable && !(root.editMode && widget.pinned))
-                continue;
-            const box = root.widgetVisualRect(widget);
-            if (box.x < rect.x + rect.width && box.x + box.width > rect.x && box.y < rect.y + rect.height && box.y + box.height > rect.y)
+            if (root.picksWidget(widget, rect))
                 picked.push(widget);
         }
         root.applySelection(picked);
@@ -522,10 +534,10 @@ MouseArea {
     onReleased: {
         if (!root.marqueeActive)
             return;
-        root.marqueeActive = false;
-        const band = Qt.rect(marqueeRect.x, marqueeRect.y, marqueeRect.width, marqueeRect.height);
+        const band = root.selectionBand;
         root.selectWidgetsInRect(band);
         root.marqueeFinished(band);
+        root.marqueeActive = false;
     }
     onCanceled: root.marqueeActive = false
 
