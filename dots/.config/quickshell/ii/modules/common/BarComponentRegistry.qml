@@ -292,7 +292,8 @@ Singleton {
             icon: "notifications_unread",
             title: "Notifications",
             styleConfigKey: "notification",
-            styleOptions: defaultStyleOptions
+            styleOptions: defaultStyleOptions,
+            configPage: "NotificationsButtonConfig.qml"
         },
         {
             id: "record_indicator",

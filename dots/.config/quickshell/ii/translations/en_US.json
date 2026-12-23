@@ -18620,5 +18620,12 @@
     "Celebration": "Celebration",
     "%1 year": "%1 year",
     "%1 years": "%1 years",
-    "Life": "Life"
+    "Life": "Life",
+    "Notifications widget": "Notifications widget",
+    "Recent notifications": "Recent notifications",
+    "Show app icons instead of the bell": "Show app icons instead of the bell",
+    "Like Android's status bar: one flat icon for each app that notified last. The bell comes back when there is nothing to show. The best icons come from ii-icon-pack, when it is installed": "Like Android's status bar: one flat icon for each app that notified last. The bell comes back when there is nothing to show. The best icons come from ii-icon-pack, when it is installed",
+    "Icons shown": "Icons shown",
+    "A dot after the icons means more apps are waiting": "A dot after the icons means more apps are waiting",
+    "Bell with the unread count, or the icons of the apps that notified last": "Bell with the unread count, or the icons of the apps that notified last"
 }

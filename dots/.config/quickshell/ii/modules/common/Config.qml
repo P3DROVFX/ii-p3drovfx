@@ -6463,6 +6463,8 @@ Singleton {
                 // Notifications button: the pill's palette while something is unread.
                 property JsonObject notificationButton: JsonObject {
                     property string colorMode: "secondaryContainer"
+                    property bool recentIcons: false // Glyphs of the apps that notified last instead of the bell
+                    property int recentCount: 3
                 }
                 property JsonObject policies: JsonObject {
                     property string colorMode: "primary"

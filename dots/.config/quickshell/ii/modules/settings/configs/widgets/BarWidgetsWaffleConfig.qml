@@ -142,6 +142,15 @@ ContentPage {
             }
 
             ServiceCard {
+                cardIcon: "notifications_unread"
+                cardShape: "Circle"
+                cardHue: 280
+                title: Translation.tr("Notifications")
+                description: Translation.tr("Bell with the unread count, or the icons of the apps that notified last")
+                onOpenCard: root.openComponentPage("notifications_button")
+            }
+
+            ServiceCard {
                 cardIcon: "power_settings_new"
                 cardShape: "Circle"
                 cardHue: 280
