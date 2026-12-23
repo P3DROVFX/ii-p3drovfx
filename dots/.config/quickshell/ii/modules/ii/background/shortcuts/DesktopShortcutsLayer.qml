@@ -785,17 +785,36 @@ Item {
     readonly property bool groupOpen: groupPopup.active && !!groupPopup.item && !groupPopup.item.closing
     onGroupOpenChanged: DesktopShortcuts.setGroupOpen(root.screenName, root.groupOpen)
     property string popupId: ""
-    property rect popupRect: Qt.rect(0, 0, 0, 0)
     readonly property var popupEntry: root.items.find(item => item.id === root.popupId && item.type === "group") ?? null
     onPopupEntryChanged: {
         if (!popupEntry)
             closePopup();
     }
-    function openPopup(itemId, x, y, w, h) {
+    function openPopup(itemId) {
         root.closeContext();
+        if (groupPopup.active && root.popupId === itemId) {
+            groupPopup.item.reopen();
+            return;
+        }
+        root.closePopup();
         root.popupId = itemId;
-        root.popupRect = Qt.rect(x, y, w, h);
         groupPopup.active = root.popupEntry !== null;
+    }
+    // What the popup grows out of: the group's face, an extended group's mini
+    // group, or its whole plate when all its members fit on it.
+    function popupOrigin() {
+        const tile = root.tileFor(root.popupId);
+        const view = tile?.groupView ?? null;
+        if (!view)
+            return null;
+        const face = tile.largeView?.miniGroup() ?? view;
+        return {
+            "item": face,
+            "pictures": face.pictures(),
+            "radius": face.plateRadius,
+            "color": face.fill,
+            "shape": face === tile.largeView ? "rounded" : face.shape
+        };
     }
     function closePopup() {
         groupPopup.active = false;
@@ -1116,17 +1135,8 @@ Item {
         }
     }
     function openEntry(entry) {
-        const tile = root.tileFor(entry.id);
-        const view = tile ? tile.largeView : null;
-        if (entry.type === "group" && view) {
-            // From the mini group: the popup holds the members it gathers.
-            const r = view.spotRect(3);
-            const p = view.mapToItem(root, r.x, r.y);
-            root.openPopup(entry.id, p.x, p.y, r.width, r.height);
-        } else if (entry.type === "group" && tile && tile.span > 1)
-            root.openPopup(entry.id, tile.x + tile.width / 2, tile.y + tile.height / 2, tile.width / 2, tile.height / 2);
-        else if (entry.type === "group" && tile)
-            root.openPopup(entry.id, tile.x, tile.y, tile.width, tile.height);
+        if (entry.type === "group" && root.tileFor(entry.id))
+            root.openPopup(entry.id);
         else
             DesktopShortcuts.launch(entry);
     }
@@ -1686,6 +1696,9 @@ Item {
             readonly property int span: DesktopShortcuts.spanOf(entry)
             // An extended group's plate, for its spots' geometry.
             readonly property var largeView: tile.span > 1 ? glyphLoader.item : null
+            readonly property var groupView: tile.entry.type === "group" ? glyphLoader.item : null
+            // Its popup is drawing it, on the way out of here or back.
+            readonly property bool covered: root.popupId === tile.entry.id && (groupPopup.item?.covering ?? false)
             readonly property point settled: root.positionAt(entry.x, entry.y, tile.span)
             property bool dragging: false
             property bool suppressClick: false
@@ -1712,6 +1725,8 @@ Item {
             readonly property bool art: DesktopShortcuts.hasFolderArt(tile.entry)
             // Folder art shows hover and selection itself.
             readonly property bool pointed: tile.hovered && !tile.dragging
+            // An extended group keeps its plate: only the mini group left it.
+            readonly property bool faceOut: tile.covered && !tile.largeView?.overflow
             readonly property bool lit: tile.pointed || tile.selected
             // A tile over its card counts as the card for the grip.
             onHoveredChanged: {
@@ -2176,10 +2191,11 @@ Item {
                                 : plate.style === "translucent" ? root.iconSize * 0.78 : root.iconSize
                             width: glyph
                             height: glyph
+                            opacity: tile.faceOut ? 0 : 1
                             // Hover: a tint over the icon's own pixels, no
                             // plate behind it. The layer lives only while
                             // the tint shows.
-                            property real tint: tile.hovered && !tile.dragging && !tile.selected && !tile.art ? 1 : 0
+                            property real tint: tile.hovered && !tile.dragging && !tile.selected && !tile.art && !tile.covered ? 1 : 0
                             Behavior on tint {
                                 animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
                             }
@@ -2475,6 +2491,7 @@ Item {
                     id: largeGroupIcon
                     DesktopGroupLarge {
                         id: largeView
+                        miniHidden: tile.covered
                         entry: tile.entry
                         shape: root.groupShapeOf(tile.entry)
                         fill: root.groupFillOf(tile.entry)
@@ -2571,8 +2588,7 @@ Item {
     }
 
     // The two modal cards counter-scale the mode's shrink (see
-    // `counterScale`): the dialog undoes it inside its own cards, the
-    // popup on the popup itself.
+    // `counterScale`), each inside itself.
     Loader {
         id: contextDialog
         PointerBoundsEscape {}
@@ -2627,32 +2643,27 @@ Item {
         active: false
         sourceComponent: DesktopShortcutGroupPopup {
             entry: root.popupEntry ?? ({ apps: [] })
-            tileRect: root.popupRect
-            onCloseRequested: root.closePopup()
+            originOf: root.popupOrigin
+            mask: root.popupEntry ? root.groupMaskOf(root.popupEntry) : "none"
+            iconSize: root.iconSize
             counterScale: root.counterScale
             insets: root.counterScale === 1 ? DesktopShortcuts.panelInsets(root.screenName) : ({ left: 8, top: 8, right: 8, bottom: 8 })
-            // The header's two operations: rename retargets the context
-            // menu onto the same tile's rename page, ungroup dissolves the
-            // members back onto the desktop. Both close the popup first —
-            // it is the one surface that must not survive its own subject.
-            onRenameRequested: {
-                const id = root.popupId;
-                const r = root.popupRect;
-                root.closePopup();
-                root.openContext(id, r.x + r.width / 2, r.y + r.height / 2, "rename");
-            }
-            onExtendRequested: {
+            // The header's operations wait for the folder to be back in its
+            // tile: rename then opens the context menu's rename page there.
+            onCloseRequested: {
+                const action = pendingAction;
                 const id = root.popupId;
                 const screenName = root.screenName;
                 const large = !(root.popupEntry?.large ?? false);
                 root.closePopup();
-                Qt.callLater(() => DesktopShortcuts.setGroupLarge(screenName, id, large));
-            }
-            onUngroupRequested: {
-                const id = root.popupId;
-                const screenName = root.screenName;
-                root.closePopup();
-                Qt.callLater(() => DesktopShortcuts.ungroup(screenName, id));
+                if (action === "rename") {
+                    const tile = root.tileFor(id);
+                    if (tile)
+                        root.openContext(id, tile.x + tile.width / 2, tile.y + tile.height / 2, "rename");
+                } else if (action === "extend")
+                    Qt.callLater(() => DesktopShortcuts.setGroupLarge(screenName, id, large));
+                else if (action === "ungroup")
+                    Qt.callLater(() => DesktopShortcuts.ungroup(screenName, id));
             }
         }
     }

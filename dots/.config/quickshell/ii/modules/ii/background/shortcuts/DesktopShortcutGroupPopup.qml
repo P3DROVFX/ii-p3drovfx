@@ -2,79 +2,69 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
-import Quickshell.Widgets
 import qs.services
 import qs.modules.common
+import qs.modules.common.functions
 import qs.modules.common.widgets
+import qs.modules.ii.dock.widgets
 
-// A folder's contents, not its menu: left-clicking a group opens this card
-// beside the icon — the context dialog's surface language (same card colour,
-// border, corner, scrim and reveal) and its rows (ContextActionButton), one
-// per app inside, each launching on click. For an extended group the card
-// lists the members past the three on its face. The context menu stays where
-// it belongs: right-click.
+/**
+ * An app group opened like a phone folder: its plate grows into the card and
+ * the icons on it fly to their cells, the same motion as the dock's folders
+ * (DockMorphMotion, DockMorphFlight, DockMorphSurface). Closing is the way
+ * back, and reverses from wherever it is. For an extended group with more than
+ * four members the card comes out of its mini group and holds what that one
+ * gathers.
+ *
+ * It is drawn in the icon layer itself, so there is no window to wait for: the
+ * layer hides the group's drawing while this is `covering` it. The context menu
+ * stays where it belongs: right-click.
+ */
 FocusScope {
     id: root
     required property var entry
-    // The tile's rect in this layer's coordinates, handed in by the layer so
-    // the card can sit under it (or above it when the screen edge is closer).
-    required property rect tileRect
+    /**
+     * () => { item, pictures, radius, color, shape }: the drawing on the
+     * desktop this grows out of and the members' icons on it, or null. Asked
+     * again while closing, so the card lands where the tile is now.
+     */
+    required property var originOf
+    property string mask: "none"
     // Room kept from each screen edge, raised by the host over the bar and dock.
     property var insets: ({ left: 8, top: 8, right: 8, bottom: 8 })
+    // The mode's shrink, undone: the card is laid out and drawn in SCREEN
+    // pixels (DesktopShortcutsLayer's counterScale; 1 outside the mode).
+    property real counterScale: 1
+    property real iconSize: 56
+
+    /** What to do once closed: "rename", "extend", "ungroup" or nothing. */
+    property string pendingAction: ""
     signal closeRequested()
-    // The header's two group operations, carried to the layer that owns the
-    // store: rename opens the context dialog on its rename page, ungroup
-    // dissolves the members back onto the desktop.
-    signal renameRequested()
-    signal ungroupRequested()
-    // Extend the group into the big 2x2 block, or shrink it back.
-    signal extendRequested()
 
     // An extended group shows its first apps on the desktop; the popup holds
     // the ones its mini group gathers, or all of them when there is none.
     readonly property var apps: (entry.apps ?? []).slice(entry.large && (entry.apps ?? []).length > 4 ? 3 : 0)
-    readonly property real cardWidth: 300
-    property real reveal: 0
     property bool closing: false
-    // The mode's shrink, undone: this card is laid out and drawn in SCREEN
-    // pixels (DesktopShortcutsLayer's counterScale; 1 outside the mode).
-    // tileRect arrives in surface coordinates, so the anchor maths converts
-    // it by 1/counterScale and converts the settled screen-space corner
-    // back — with counterScale=1 every line below is the old one.
-    property real counterScale: 1
+    property bool covering: false
+    readonly property bool resting: root.covering && !root.closing && !motion.running
 
-    function dismiss() {
-        if (closing)
+    function dismiss(action = ""): void {
+        if (root.closing)
             return;
-        closing = true;
-        revealMotion.stop();
-        revealMotion.to = 0;
-        revealMotion.start();
+        root.pendingAction = action;
+        root.closing = true;
+        motion.animateTo(0);
     }
-    // The cascade of the item context dialog's own language, applied to the
-    // grid: header first, then one slice per grid ROW (a per-cell cascade
-    // would make a row's far cells lag their own line). One scalar, LINEAR,
-    // pure arithmetic, exits in reverse for free — every slice eases itself
-    // (smoothstep), and the two clocks are separate: the card lands in the
-    // first slice and stands still while the grid waves in inside it.
-    readonly property real bodySpan: 0.22
-    readonly property real plateSpan: 0.22
-    readonly property real rowLead: 0.2
-    readonly property real rowSpan: 0.55
-    function ease(t: real): real {
-        return t * t * (3 - 2 * t);
+    /** Clicked again on its way out. */
+    function reopen(): void {
+        if (!root.closing)
+            return;
+        root.pendingAction = "";
+        root.closing = false;
+        root.forceActiveFocus();
+        motion.animateTo(1);
     }
-    readonly property real bodyReveal: root.ease(Math.min(1, reveal / bodySpan))
-    readonly property real plateReveal: root.ease(Math.min(1, reveal / plateSpan))
-
-    function rowReveal(index: int, count: int): real {
-        const step = count > 1
-            ? Math.min(0.041, (1 - root.rowLead - root.rowSpan) / (count - 1)) : 0;
-        const t = (root.reveal - root.rowLead - index * step) / root.rowSpan;
-        return root.ease(Math.max(0, Math.min(1, t)));
-    }
-    function launch(app) {
+    function launch(app): void {
         DesktopShortcuts.launch(app);
         root.dismiss();
     }
@@ -82,227 +72,361 @@ FocusScope {
     focus: true
     Component.onCompleted: {
         root.forceActiveFocus();
-        revealMotion.start();
+        root._readOrigin();
+        root._placedHome = root.homeRect;
+        root.covering = true;
+        motion.animateTo(1);
     }
     Keys.onEscapePressed: event => {
         event.accepted = true;
         root.dismiss();
     }
+    Connections {
+        target: ContextMenus
+        function onDismissAllRequested() { root.dismiss(); }
+    }
 
-    NumberAnimation {
-        id: revealMotion
-        target: root
-        property: "reveal"
-        to: 1
-        duration: Appearance.reducedMotion ? 0
-            : root.closing ? Appearance.animation.popupExit.duration
-                : Appearance.animation.popupEnter.duration
-        easing.type: Easing.Linear
-        onFinished: { if (root.closing) root.closeRequested(); }
+    // ── Motion ───────────────────────────────────────────────────────────────
+    DockMorphMotion {
+        id: motion
+        onTicked: {
+            if (root.closing)
+                root._readOrigin();
+        }
+        onSettled: value => {
+            if (value === 0 && root.closing)
+                root.closeRequested();
+        }
+    }
+    readonly property real progressX: motion.trail
+    readonly property real progressY: motion.lead
+    /** 0 → 1 while the motion crosses that stretch. */
+    function phase(from: real, to: real): real {
+        const t = Math.max(0, Math.min(1, (Math.min(motion.lead, motion.trail) - from) / (to - from)));
+        return t * t * (3 - 2 * t);
+    }
+    readonly property real labelReveal: root.phase(0.5, 0.95)
+    function _mix(from: real, to: real, amount: real): real {
+        return from + (to - from) * amount;
+    }
+
+    // ── The tile ─────────────────────────────────────────────────────────────
+    // In the stage's pixels, like everything below.
+    property rect homeRect: Qt.rect(root.width / 2, root.height / 2, 1, 1)
+    property var sourceRects: []
+    property real originRadius: 0
+    property color originColor: "transparent"
+    property string originShape: "rounded"
+    // Where the tile was when it opened: the card stays put.
+    property rect _placedHome: root.homeRect
+    readonly property bool _materialOrigin: root.originShape === "cookie" || root.originShape === "clover"
+
+    function _stageRect(item: Item): rect {
+        const a = item.mapToItem(stage, 0, 0);
+        const b = item.mapToItem(stage, item.width, item.height);
+        return Qt.rect(a.x, a.y, b.x - a.x, b.y - a.y);
+    }
+    function _readOrigin(): void {
+        const origin = root.originOf();
+        if (!origin?.item)
+            return;
+        root.homeRect = root._stageRect(origin.item);
+        root.originRadius = origin.radius * root.homeRect.width / Math.max(1, origin.item.width);
+        root.originColor = origin.color;
+        root.originShape = origin.shape;
+        root.sourceRects = origin.pictures.map(picture => picture && picture.width > 0 ? root._stageRect(picture) : null);
+    }
+
+    // ── The card ─────────────────────────────────────────────────────────────
+    readonly property real cardPadding: 14
+    readonly property real headerHeight: 32
+    readonly property real headerGap: 10
+    readonly property real cellIcon: Math.round(Math.max(44, Math.min(72, root.iconSize)))
+    readonly property real labelGap: 6
+    readonly property real labelHeight: Math.ceil(labelMetrics.height)
+    readonly property real cellPad: 6
+    readonly property real cellHeight: root.cellIcon + root.labelGap + root.labelHeight + root.cellPad * 2
+    readonly property real rowGap: 4
+    readonly property int count: root.apps.length
+    // Up to four keeps the tile's own 2 x 2, so the grid is the tile grown.
+    readonly property int columns: root.count <= 1 ? 1 : root.count <= 4 ? 2 : root.count <= 9 ? 3 : root.count <= 16 ? 4 : 5
+    // At least wide enough for the name and its buttons.
+    readonly property real contentWidth: Math.min(root.width - root.insets.left - root.insets.right - root.cardPadding * 2,
+        Math.max(root.count === 0 ? 240 : 208, root.columns * (root.cellIcon + 34)))
+    readonly property real cellWidth: root.contentWidth / root.columns
+    readonly property real gridHeight: Math.ceil(root.count / root.columns) * (root.cellHeight + root.rowGap) - root.rowGap
+    readonly property real viewHeight: root.count === 0 ? 40 : Math.min(root.gridHeight,
+        // Past four rows it scrolls, with the next one peeking.
+        4.45 * (root.cellHeight + root.rowGap),
+        root.height - root.insets.top - root.insets.bottom - root.cardPadding * 2 - root.headerHeight - root.headerGap)
+    readonly property real cardWidth: root.contentWidth + root.cardPadding * 2
+    readonly property real cardHeight: root.headerHeight + root.headerGap + root.viewHeight + root.cardPadding * 2
+    // Over the group, centred on it, inside the screen.
+    readonly property real cardX: Math.round(Math.max(root.insets.left, Math.min(
+        root._placedHome.x + (root._placedHome.width - root.cardWidth) / 2, root.width - root.cardWidth - root.insets.right)))
+    readonly property real cardY: Math.round(Math.max(root.insets.top, Math.min(
+        root._placedHome.y + (root._placedHome.height - root.cardHeight) / 2, root.height - root.cardHeight - root.insets.bottom)))
+    // The grid's corner, which the flights are measured from.
+    readonly property real contentX: root.cardX + root.cardPadding
+    readonly property real contentY: root.cardY + root.cardPadding + root.headerHeight + root.headerGap
+
+    readonly property rect liveRect: Qt.rect(
+        root._mix(root.homeRect.x, root.cardX, root.progressX),
+        root._mix(root.homeRect.y, root.cardY, root.progressY),
+        Math.max(1, root._mix(root.homeRect.width, root.cardWidth, root.progressX)),
+        Math.max(1, root._mix(root.homeRect.height, root.cardHeight, root.progressY)))
+    // Which way the card mostly travels, -1 up to 1 down: only a card pushed
+    // aside by the screen's edge bends; one that opens in place just grows.
+    readonly property real drift: Math.max(-1, Math.min(1,
+        2 * (root.cardY + root.cardHeight / 2 - root._placedHome.y - root._placedHome.height / 2) / Math.max(1, root.cardHeight)))
+
+    FontMetrics {
+        id: labelMetrics
+        font.family: Appearance.font.family.main
+        font.pixelSize: Appearance.font.pixelSize.smaller
     }
 
     // The card spills past the shrunk canvas in Edit Mode (PointerBoundsEscape).
     PointerBoundsEscape {}
 
-    // Click anywhere outside closes. The scrim covers the whole layer, so a
-    // press on another icon closes the folder rather than launching through.
+    // Click anywhere outside closes; a press on another icon closes the folder
+    // rather than launching through. On its way out it stops nothing.
     MouseArea {
         anchors.fill: parent
+        enabled: !root.closing
         acceptedButtons: Qt.AllButtons
         onClicked: root.dismiss()
         onWheel: wheel => wheel.accepted = true
     }
 
-    // The card leaves its icon the way a folder opens: one below the tile
-    // slides down out of it, one above slides up out of it, so the movement
-    // reads as travel from the thing it belongs to, not as a generic fade.
-    readonly property bool opensDownward: card.y > tileRect.y + tileRect.height / 2
-    Rectangle {
-        id: card
-        readonly property real gap: 8
-        x: {
-            const k = root.counterScale;
-            const ts = root.tileRect;
-            Math.max(root.insets.left, Math.min(root.width - width - root.insets.right,
-                (ts.x + ts.width / 2) / k - width / 2)) * k
-        }
-        y: {
-            const k = root.counterScale;
-            const tsy = root.tileRect.y / k;
-            const tsh = root.tileRect.height / k;
-            (tsy + tsh + implicitHeight + card.gap + root.insets.bottom > root.height
-                ? Math.max(root.insets.top, tsy - implicitHeight - card.gap)
-                : tsy + tsh + card.gap) * k
-        }
-        width: Math.min(root.width - 2 * card.gap, root.cardWidth)
-        height: implicitHeight
-        implicitHeight: cardLayout.implicitHeight + 24
-        radius: Appearance.rounding.windowRounding
-        color: Appearance.m3colors.m3surfaceContainer
-        border.width: 1
-        border.color: Appearance.colors.colLayer0Border
-        opacity: Math.min(1, root.reveal * 8)
-        scale: root.counterScale * (0.94 + 0.06 * root.bodyReveal)
+    Item {
+        id: stage
+        width: root.width
+        height: root.height
+        scale: root.counterScale
         transformOrigin: Item.TopLeft
-        transform: Translate { y: (1 - root.bodyReveal) * (root.opensDownward ? -10 : 10) }
-        // The counter-scaled card spills past the shrunk canvas in Edit Mode.
+        visible: root.covering
         PointerBoundsEscape {}
-        ColumnLayout {
-            id: cardLayout
-            anchors.fill: parent
-            anchors.margins: 12
-            anchors.topMargin: 8
-            spacing: 4
 
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.leftMargin: 4
-                Layout.rightMargin: 4
-                spacing: 8
-                opacity: root.plateReveal
-                // The group's own face: the same 2×2 member mosaic the tile
-                // draws, shrunk to header size, so the card is unmistakably
-                // the icon you clicked.
-                Grid {
-                    Layout.alignment: Qt.AlignVCenter
-                    columns: 2
-                    spacing: 2
-                    Repeater {
-                        model: root.apps.slice(0, 4)
-                        delegate: IconImage {
-                            required property var modelData
-                            implicitSize: 11
-                            source: DesktopShortcuts.iconSource(modelData.icon, "image-missing")
-                        }
-                    }
-                }
-                StyledText {
-                    Layout.fillWidth: true
-                    text: root.entry.name || root.entry.id || ""
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    font.weight: Font.Medium
-                    elide: Text.ElideRight
-                }
-                StyledText {
-                    visible: root.apps.length > 0
-                    text: `${root.apps.length}`
-                    font.pixelSize: Appearance.font.pixelSize.smaller
-                    color: Appearance.colors.colSubtext
-                }
-                // Rename and ungroup, as small icon buttons at the header's
-                // end — the grid stays about launching, the header about
-                // managing. No borders, no plate; the hover circle is the
-                // affordance.
-                RippleButton {
-                    implicitWidth: 34
-                    implicitHeight: 34
-                    buttonRadius: Appearance.rounding.full
-                    colBackground: "transparent"
-                    colBackgroundHover: Appearance.colors.colLayer1
-                    colRipple: Appearance.colors.colLayer1Active
-                    scaleBehaviorEnabled: false
-                    pointingHandCursor: true
-                    activeFocusOnTab: true
-                    onClicked: root.renameRequested()
-                    Keys.onReturnPressed: clicked()
-                    contentItem: MaterialSymbol {
-                        text: "edit"
-                        iconSize: 18
-                        color: Appearance.m3colors.m3onSurface
-                        horizontalAlignment: Text.AlignHCenter
-                    }
-                }
-                RippleButton {
-                    visible: !root.entry.stack
-                    implicitWidth: 34
-                    implicitHeight: 34
-                    buttonRadius: Appearance.rounding.full
-                    colBackground: "transparent"
-                    colBackgroundHover: Appearance.colors.colLayer1
-                    colRipple: Appearance.colors.colLayer1Active
-                    scaleBehaviorEnabled: false
-                    pointingHandCursor: true
-                    activeFocusOnTab: true
-                    onClicked: root.extendRequested()
-                    Keys.onReturnPressed: clicked()
-                    contentItem: MaterialSymbol {
-                        text: root.entry.large ? "close_fullscreen" : "open_in_full"
-                        iconSize: 18
-                        color: Appearance.m3colors.m3onSurface
-                        horizontalAlignment: Text.AlignHCenter
-                    }
-                }
-                RippleButton {
-                    // A stack is kept by the stacks option, not by hand:
-                    // ungrouping one would only see it re-form.
-                    visible: !root.entry.stack
-                    implicitWidth: 34
-                    implicitHeight: 34
-                    buttonRadius: Appearance.rounding.full
-                    colBackground: "transparent"
-                    colBackgroundHover: Appearance.colors.colLayer1
-                    colRipple: Appearance.colors.colLayer1Active
-                    scaleBehaviorEnabled: false
-                    pointingHandCursor: true
-                    activeFocusOnTab: true
-                    onClicked: root.ungroupRequested()
-                    Keys.onReturnPressed: clicked()
-                    contentItem: MaterialSymbol {
-                        text: "folder_off"
-                        iconSize: 18
-                        color: Appearance.m3colors.m3onSurface
-                        horizontalAlignment: Text.AlignHCenter
-                    }
-                }
+        DockMorphSurface {
+            id: surface
+            // Only as large as the way from the tile to the card.
+            readonly property real margin: 40
+            x: Math.floor(Math.min(root.homeRect.x, root.cardX)) - surface.margin
+            y: Math.floor(Math.min(root.homeRect.y, root.cardY)) - surface.margin
+            width: Math.ceil(Math.max(root.homeRect.x + root.homeRect.width, root.cardX + root.cardWidth)) + surface.margin - x
+            height: Math.ceil(Math.max(root.homeRect.y + root.homeRect.height, root.cardY + root.cardHeight)) + surface.margin - y
+            cardRect: Qt.rect(root.liveRect.x - x, root.liveRect.y - y, root.liveRect.width, root.liveRect.height)
+            cornerRadius: root._mix(root.originRadius, Appearance.rounding.windowRounding, Math.max(0, Math.min(1, motion.lead)))
+            fillColor: ColorUtils.mix(Appearance.m3colors.m3surfaceContainer, root.originColor, root.phase(0, 0.7))
+            shadowColor: ColorUtils.applyAlpha(Appearance.m3colors.m3shadow, 0.17 * root.phase(0.25, 0.9))
+            leadAxis: Qt.vector2d(0, root.drift < 0 ? -1 : 1)
+            bow: Math.max(-7, Math.min(12, motion.leadVelocity * 1.3)) * Math.abs(root.drift)
+            pinch: Math.max(0, Math.min(5, motion.leadVelocity * 0.5)) * Math.abs(root.drift)
+            opacity: root._materialOrigin ? root.phase(0, 0.2) : 1
+        }
+        // A cookie or a clover is not a rounded rectangle: it dissolves into
+        // the card as that grows past it.
+        Loader {
+            active: root._materialOrigin
+            x: root.liveRect.x + (root.liveRect.width - width) / 2
+            y: root.liveRect.y + (root.liveRect.height - height) / 2
+            width: root.homeRect.width
+            height: root.homeRect.height
+            scale: Math.min(root.liveRect.width, root.liveRect.height) / Math.max(1, width)
+            opacity: 1 - root.phase(0.1, 0.35)
+            visible: opacity > 0
+            sourceComponent: MaterialShape {
+                shape: root.originShape === "clover" ? MaterialShape.Shape.Clover4Leaf : MaterialShape.Shape.Cookie9Sided
+                color: root.originColor
             }
+        }
 
-            Flickable {
-                id: appFlickable
-                Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(380, appList.implicitHeight)
-                visible: root.apps.length > 0
-                contentHeight: appList.implicitHeight
-                boundsBehavior: Flickable.StopAtBounds
-                clip: true
+        // Presses between the cells stay in the card.
+        MouseArea {
+            x: root.cardX
+            y: root.cardY
+            width: root.cardWidth
+            height: root.cardHeight
+            enabled: !root.closing
+            acceptedButtons: Qt.AllButtons
+        }
 
-                TouchpadScrollHandler {
-                    flickable: appFlickable
-                }
-                ColumnLayout {
-                    id: appList
-                    width: parent.width
-                    spacing: 3
-                    Repeater {
-                        model: root.apps
-                        delegate: ContextActionButton {
-                            required property var modelData
-                            required property int index
-                            readonly property real arrived: root.rowReveal(index, root.apps.length)
-                            textLabel: modelData.name || modelData.id
-                            iconSource: DesktopShortcuts.iconSource(modelData.icon, "image-missing")
-                            // The card's own corner and padding: its 12px margin
-                            // plus the 1px border.
-                            hostRadius: card.radius
-                            hostInset: 13
-                            opacity: arrived
-                            visualScale: 0.965 + 0.035 * arrived
-                            transformOrigin: Item.TopLeft
-                            opacityBehaviorEnabled: root.reveal >= 1
-                            onClicked: root.launch(modelData)
-                        }
-                    }
-                }
-            }
+        RowLayout {
+            x: root.liveRect.x + root.cardPadding
+            y: root.liveRect.y + root.cardPadding
+            width: Math.max(1, root.liveRect.width - root.cardPadding * 2)
+            height: root.headerHeight
+            spacing: 0
+            opacity: root.labelReveal
+            visible: opacity > 0
+            enabled: !root.closing
 
             StyledText {
                 Layout.fillWidth: true
-                Layout.margins: 4
-                visible: root.apps.length === 0
-                text: Translation.tr("No applications in this group")
-                font.pixelSize: Appearance.font.pixelSize.small
-                color: Appearance.colors.colSubtext
-                wrapMode: Text.Wrap
+                Layout.leftMargin: 6
+                Layout.rightMargin: 6
+                text: root.entry.name || Translation.tr("App group")
+                font.pixelSize: Appearance.font.pixelSize.normal
+                font.weight: Font.Medium
+                color: Appearance.colors.colOnSurface
+                elide: Text.ElideRight
             }
+            HeaderButton {
+                symbol: "edit"
+                onClicked: root.dismiss("rename")
+            }
+            HeaderButton {
+                visible: !root.entry.stack
+                symbol: root.entry.large ? "close_fullscreen" : "open_in_full"
+                onClicked: root.dismiss("extend")
+            }
+            HeaderButton {
+                // A stack is kept by the stacks option, not by hand:
+                // ungrouping one would only see it re-form.
+                visible: !root.entry.stack
+                symbol: "folder_off"
+                onClicked: root.dismiss("ungroup")
+            }
+        }
+
+        // A grid that scrolls is cut at its edges. On the way that window runs
+        // from the tile to the card with the icons, so it never cuts one short.
+        Item {
+            id: window
+            x: root._mix(root.homeRect.x, root.contentX, root.progressX)
+            y: root._mix(root.homeRect.y, root.contentY, root.progressY)
+            width: Math.max(1, root._mix(root.homeRect.width, root.contentWidth, root.progressX))
+            height: Math.max(1, root._mix(root.homeRect.height, root.viewHeight, root.progressY))
+            clip: view.interactive
+
+            StyledFlickable {
+                id: view
+                x: root.contentX - window.x
+                y: root.contentY - window.y
+                width: root.contentWidth
+                height: root.viewHeight
+                contentHeight: root.gridHeight
+                interactive: contentHeight > height + 1
+                boundsBehavior: Flickable.StopAtBounds
+                clip: false
+                enabled: !root.closing
+
+                Repeater {
+                    model: root.apps
+                    delegate: RippleButton {
+                        id: cell
+                        required property var modelData
+                        required property int index
+                        readonly property real pictureX: (width - root.cellIcon) / 2
+                        // Scrolled out of the card: it has no part in the motion.
+                        readonly property bool inView: y + height > view.contentY && y < view.contentY + view.height
+
+                        x: (index % root.columns) * root.cellWidth
+                        y: Math.floor(index / root.columns) * (root.cellHeight + root.rowGap)
+                        width: root.cellWidth
+                        height: root.cellHeight
+                        // The tile's own pictures stay on top of the ones that
+                        // come out from behind them.
+                        z: -index
+                        visible: root.resting || cell.inView
+                        // Disabled while it closes, which would dim it.
+                        opacity: 1
+                        opacityBehaviorEnabled: false
+                        padding: 0
+                        buttonRadius: Appearance.rounding.normal
+                        colBackground: "transparent"
+                        // An icon passing under the pointer is not being hovered.
+                        colBackgroundHover: root.resting ? Appearance.colors.colLayer1Hover : "transparent"
+                        colRipple: Appearance.colors.colLayer1Active
+                        scaleBehaviorEnabled: false
+                        pointingHandCursor: true
+                        activeFocusOnTab: true
+                        onClicked: root.launch(cell.modelData)
+                        Keys.onReturnPressed: clicked()
+
+                        DockMorphFlight {
+                            id: flight
+                            popup: root
+                            index: cell.index
+                            restX: cell.x + cell.pictureX
+                            restY: cell.y + root.cellPad - view.contentY
+                            size: root.cellIcon
+                        }
+
+                        contentItem: Item {
+                            DesktopGroupIcon {
+                                x: cell.pictureX
+                                y: root.cellPad
+                                width: root.cellIcon
+                                height: root.cellIcon
+                                app: cell.modelData
+                                mask: root.mask
+                                opacity: flight.opacity
+                                transform: [
+                                    Scale {
+                                        xScale: flight.scale
+                                        yScale: flight.scale
+                                    },
+                                    Translate {
+                                        x: flight.x
+                                        y: flight.y
+                                    }
+                                ]
+                            }
+                            StyledText {
+                                x: 3
+                                y: root.cellPad + root.cellIcon + root.labelGap
+                                width: cell.width - 6
+                                horizontalAlignment: Text.AlignHCenter
+                                elide: Text.ElideRight
+                                text: cell.modelData.name || cell.modelData.id
+                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                color: Appearance.colors.colOnSurface
+                                opacity: root.labelReveal
+                                // Under its icon all the way.
+                                transform: Translate {
+                                    x: flight.x + root.cellIcon * (flight.scale - 1) / 2
+                                    y: flight.y + root.cellIcon * (flight.scale - 1)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        StyledText {
+            x: root.contentX + 6
+            y: root.contentY
+            width: root.contentWidth - 12
+            visible: root.count === 0
+            opacity: root.labelReveal
+            text: Translation.tr("No applications in this group")
+            font.pixelSize: Appearance.font.pixelSize.small
+            color: Appearance.colors.colSubtext
+            wrapMode: Text.Wrap
+        }
+    }
+
+    component HeaderButton: RippleButton {
+        id: headerButton
+        property string symbol: ""
+        implicitWidth: 32
+        implicitHeight: 32
+        buttonRadius: Appearance.rounding.full
+        colBackground: "transparent"
+        colBackgroundHover: Appearance.colors.colLayer1Hover
+        colRipple: Appearance.colors.colLayer1Active
+        scaleBehaviorEnabled: false
+        pointingHandCursor: true
+        activeFocusOnTab: true
+        Keys.onReturnPressed: clicked()
+        contentItem: MaterialSymbol {
+            text: headerButton.symbol
+            iconSize: 18
+            color: Appearance.colors.colOnSurfaceVariant
+            horizontalAlignment: Text.AlignHCenter
         }
     }
 }

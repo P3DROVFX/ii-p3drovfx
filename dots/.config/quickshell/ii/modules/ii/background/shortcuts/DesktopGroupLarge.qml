@@ -30,6 +30,16 @@ Item {
     readonly property var apps: root.entry.apps ?? []
     // More than four members: the last spot gathers the rest.
     readonly property bool overflow: root.apps.length > 4
+    // The mini group is out: its popup is standing in for it.
+    property bool miniHidden: false
+    readonly property real plateRadius: root.width * (root.round ? 0.36 : root.shape === "squircle" ? 0.28 : 0.2)
+    // The mini group, and the members' icons on the plate.
+    function miniGroup() {
+        return root.overflow ? (spots.itemAt(3)?.face ?? null) : null;
+    }
+    function pictures() {
+        return root.apps.slice(0, 4).map((app, i) => spots.itemAt(i)?.picture ?? null);
+    }
     readonly property bool round: root.shape === "circle" || root.shape === "cookie" || root.shape === "clover"
     readonly property real pad: root.width * 0.11
     readonly property real gap: root.width * 0.06
@@ -56,7 +66,7 @@ Item {
     // spots, so the round shapes become a deeply rounded square.
     Rectangle {
         anchors.fill: parent
-        radius: root.width * (root.round ? 0.36 : root.shape === "squircle" ? 0.28 : 0.2)
+        radius: root.plateRadius
         color: root.fill
         border.width: root.glass ? 1 : 0
         border.color: root.rim
@@ -85,10 +95,13 @@ Item {
     }
 
     Repeater {
+        id: spots
         model: 4
         delegate: Item {
             id: spot
             required property int index
+            readonly property alias face: miniFace
+            readonly property alias picture: memberIcon
             readonly property rect r: root.spotRect(index)
             readonly property bool mini: spot.index === 3 && root.overflow
             readonly property var app: spot.mini ? null : (root.apps[spot.index] ?? null)
@@ -102,6 +115,7 @@ Item {
             }
 
             DesktopGroupIcon {
+                id: memberIcon
                 anchors.centerIn: parent
                 width: parent.width * 0.9
                 height: width
@@ -110,6 +124,8 @@ Item {
                 mask: root.mask
             }
             DesktopGroupFace {
+                id: miniFace
+                opacity: root.miniHidden ? 0 : 1
                 anchors.fill: parent
                 visible: spot.mini
                 apps: spot.mini ? root.apps.slice(3, 7) : []

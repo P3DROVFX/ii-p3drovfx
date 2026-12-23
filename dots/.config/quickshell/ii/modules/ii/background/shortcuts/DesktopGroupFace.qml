@@ -21,6 +21,13 @@ Item {
     property bool glass: false
     property color rim: "transparent"
 
+    // What a popup grows out of (DesktopShortcutGroupPopup).
+    readonly property real plateRadius: root.round ? root.width / 2
+        : root.shape === "squircle" ? root.width * 0.3 : Appearance.rounding.normal
+    function pictures() {
+        return root.apps.slice(0, 4).map((app, i) => mosaic.itemAt(i));
+    }
+
     readonly property bool material: root.shape === "cookie" || root.shape === "clover"
     readonly property bool round: root.material || root.shape === "circle"
     readonly property real mosaicIcon: root.width * (root.round ? 0.31 : 0.36)
@@ -28,8 +35,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         visible: !root.material
-        radius: root.shape === "circle" ? width / 2
-            : root.shape === "squircle" ? width * 0.3 : Appearance.rounding.normal
+        radius: root.plateRadius
         color: root.fill
         border.width: root.glass ? 1 : 0
         border.color: root.rim
@@ -47,6 +53,7 @@ Item {
         columns: 2
         spacing: root.width * 0.07
         Repeater {
+            id: mosaic
             model: root.apps.slice(0, 4)
             delegate: DesktopGroupIcon {
                 required property var modelData

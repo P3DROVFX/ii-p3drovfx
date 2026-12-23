@@ -28,6 +28,8 @@ Item {
             icon.actualSize + TaskbarApps.iconThemeRevision)
         layer.enabled: root.mask !== "none" && root.app !== null
         layer.smooth: true
+        // A popup's icon starts out as small as the one on the tile.
+        layer.mipmap: true
         layer.effect: GE.OpacityMask {
             maskSource: maskShape
         }
