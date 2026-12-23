@@ -847,6 +847,7 @@ Singleton {
                     Notifications.publishInternalNotification({
                         appName: "To Do",
                         appIcon: "task-due",
+                        category: "reminder",
                         summary: Translation.tr("Task due today: %1").arg(task.content),
                         body: bodyText,
                         sound: true

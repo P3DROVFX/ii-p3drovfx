@@ -148,6 +148,7 @@ Singleton {
         Notifications.publishInternalNotification({
             appName: "Timetable",
             appIcon: "x-office-calendar",
+            category: "calendar.event",
             summary: event.content ?? Translation.tr("Calendar event"),
             body: body,
             actions: root._notificationActions(event),
@@ -249,6 +250,7 @@ Singleton {
             Notifications.publishInternalNotification({
                 appName: "Timetable",
                 appIcon: "x-office-calendar",
+                category: "reminder",
                 summary: SpecialDates.label(item.entry, item.years),
                 body: (item.days === 0 ? Translation.tr("Today") : item.days === 1 ? Translation.tr("Tomorrow")
                     : Translation.tr("In %1 days").arg(String(item.days))) + (item.entry.notes ? " · " + item.entry.notes : ""),
@@ -277,6 +279,7 @@ Singleton {
         Notifications.publishInternalNotification({
             appName: "Timetable",
             appIcon: "x-office-calendar",
+            category: "calendar.summary",
             summary: Translation.tr("Today in your calendar"),
             body: body,
             actions: [{ identifier: "__qs_calendar_open", text: Translation.tr("Open calendar") }],

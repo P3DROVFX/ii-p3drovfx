@@ -54,7 +54,7 @@ Item {
 
         for (let i = 0; i < maximumSamples; i++) {
             const item = listview.itemAtIndex(i);
-            if (!item || item.expanded || item.implicitHeight <= 0)
+            if (!item || item.isHeader || item.expanded || item.implicitHeight <= 0)
                 continue;
             totalHeight += item.implicitHeight;
             sampleCount++;

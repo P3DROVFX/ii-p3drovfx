@@ -606,6 +606,7 @@ Singleton {
                 Notifications.publishInternalNotification({
                     appName: "ii tools",
                     appIcon: "folder-download",
+                    category: "transfer.complete",
                     summary: Translation.tr("Received from %1").arg(root._pcName(p.fp)),
                     body: p.name
                 });

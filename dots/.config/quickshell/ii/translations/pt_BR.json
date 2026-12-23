@@ -19136,5 +19136,19 @@
     "Delete %1 items forever": "Excluir %1 itens para sempre",
     "Trash · empty": "Lixeira · vazia",
     "Trash · 1 item": "Lixeira · 1 item",
-    "Trash · %1 items": "Lixeira · %1 itens"
+    "Trash · %1 items": "Lixeira · %1 itens",
+    "Clear silent notifications": "Limpar notificações silenciosas",
+    "Importance & Sections": "Importância e seções",
+    "Groups notifications into Live, Priority, General, and Silent. Silent notifications stay collapsed with no popup or sound. Alarms, incoming calls, and apps marked below can break through Do Not Disturb.": "Agrupa notificações em Ao vivo, Prioridade, Geral e Silenciosas. Silenciosas ficam recolhidas sem popup nem som. Alarmes, chamadas recebidas e apps marcados abaixo podem furar o Não Perturbe.",
+    "Group notifications by importance": "Agrupar notificações por importância",
+    "Alarms and incoming calls always break through Do Not Disturb. Add per-app or website rules below to override the section or allow DND bypass.": "Alarmes e chamadas recebidas sempre furam o Não Perturbe. Adicione regras por app ou site abaixo para escolher a seção ou liberar no Não Perturbe.",
+    "Search apps or type an app / website (e.g. web.whatsapp.com)": "Pesquisar apps ou digitar um app / site (ex.: web.whatsapp.com)",
+    "No custom rules yet. Search an installed app, type any notification app or site name, or pick Priority / General / Silent directly from an expanded notification card.": "Nenhuma regra personalizada ainda. Pesquise um app instalado, digite o nome do app ou site, ou escolha Prioridade / Geral / Silencioso direto no card expandido.",
+    "Breaks through Do Not Disturb": "Fura o Não Perturbe",
+    "Allow breaking through Do Not Disturb": "Permitir furar o Não Perturbe",
+    "Log classification metadata locally (app, category, urgency; never message text)": "Registrar metadados da classificação localmente (app, categoria, urgência; nunca o texto)",
+    "Forget this choice and let the shell decide": "Esquecer esta escolha e deixar o shell decidir",
+    "Always at the top of the list": "Sempre no topo da lista",
+    "Regular notifications, below Priority": "Notificações comuns, abaixo de Prioridade",
+    "No popup or sound, folded at the end": "Sem popup nem som, recolhida no fim"
 }

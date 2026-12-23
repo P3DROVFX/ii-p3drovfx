@@ -130,7 +130,7 @@ Scope {
             ]
 
             model: ScriptModel {
-                values: Notifications.popupList
+                values: Notifications.sortedPopupList
             }
             delegate: WSingleNotification {
                 required property var modelData

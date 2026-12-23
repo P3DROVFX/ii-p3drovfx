@@ -264,7 +264,7 @@ Singleton {
                 return countdown;
             changed = true;
             if (Config.options.time.timer?.notify ?? true)
-                Quickshell.execDetached(["notify-send", String(countdown.label ?? Translation.tr("Timer")), Translation.tr("Timer finished"), "-a", "Shell", "-i", "alarm", "--hint=boolean:suppress-sound:true"]);
+                Quickshell.execDetached(["notify-send", String(countdown.label ?? Translation.tr("Timer")), Translation.tr("Timer finished"), "-a", "Shell", "-i", "alarm", "-c", "alarm", "--hint=boolean:suppress-sound:true"]);
             SoundService.playEvent("timer", "alarm-clock-elapsed");
             finished.push(countdown);
             return Object.assign({}, countdown, { notified: true });

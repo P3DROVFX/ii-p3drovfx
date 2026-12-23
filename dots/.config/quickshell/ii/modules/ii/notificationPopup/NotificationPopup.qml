@@ -13,7 +13,7 @@ Scope {
     id: notificationPopup
 
     readonly property bool ownedByIsland: PanelFamily.isIi && IslandPolicy.ownsNotifications
-    readonly property bool active: !notificationPopup.ownedByIsland && (Notifications.popupList.length > 0) && !Notifications.effectiveSilent
+    readonly property bool active: !notificationPopup.ownedByIsland && (Notifications.popupList.length > 0) && (!Notifications.effectiveSilent || Notifications.hasBypassPopup)
     property bool keepVisible: false
 
     Component.onCompleted: {
@@ -41,7 +41,7 @@ Scope {
 
     LazyLoader {
         id: windowLoader
-        active: !notificationPopup.ownedByIsland && notificationPopup.keepVisible && !GlobalStates.screenLocked && !Notifications.effectiveSilent
+        active: !notificationPopup.ownedByIsland && notificationPopup.keepVisible && !GlobalStates.screenLocked && (!Notifications.effectiveSilent || Notifications.hasBypassPopup)
 
         component: PanelWindow {
             id: root

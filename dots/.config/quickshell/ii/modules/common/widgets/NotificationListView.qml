@@ -4,6 +4,7 @@ import qs.modules.common
 import qs.modules.common.widgets
 import qs.services
 import QtQuick
+import QtQuick.Layouts
 import Quickshell
 
 StyledListView { // Scrollable window
@@ -11,6 +12,8 @@ StyledListView { // Scrollable window
     property bool popup: false
     property int entranceTrigger: -1
     property bool entranceAnimationsEnabled: false
+    // Silent section starts collapsed in notification lists (never used in popups).
+    property bool silentExpanded: false
     // Only the floating popup is user-resizable; the sidebar notification
     // center and phone mirror always render at their normal size.
     property real zoom: popup ? (Config.options.notifications.zoomPercent / 100) : 1.0
@@ -40,26 +43,188 @@ StyledListView { // Scrollable window
 
     spacing: 3
 
-    model: ScriptModel {
-        values: root.popup ? Notifications.popupAppNameList : Notifications.appNameList
+    function sectionTitle(section) {
+        switch (section) {
+        case "live": return Translation.tr("Live");
+        case "priority": return Translation.tr("Priority");
+        case "silent": return Translation.tr("Silent");
+        default: return Translation.tr("General");
+        }
     }
-    delegate: NotificationGroup {
+
+    function sectionIcon(section) {
+        switch (section) {
+        case "live": return "sensors";
+        case "priority": return "priority_high";
+        case "silent": return "notifications_paused";
+        default: return "notifications";
+        }
+    }
+
+    readonly property var listRows: root.popup
+        ? Notifications.popupAppNameList
+        : Notifications.sectionRows(root.silentExpanded)
+
+    model: ScriptModel {
+        values: root.listRows
+        objectProp: root.popup ? "" : "key"
+    }
+
+    delegate: Loader {
+        id: rowDelegate
         required property int index
         required property var modelData
-        popup: root.popup
-        zoom: root.zoom
+        readonly property bool isHeader: !root.popup && modelData?.kind === "header"
+        readonly property bool expanded: item?.expanded ?? false
+
         width: ListView.view.width // https://doc.qt.io/qt-6/qml-qtquick-listview.html
-        readonly property var currentGroup: popup ?
-            Notifications.popupGroupsByAppName[modelData] :
-            Notifications.groupsByAppName[modelData]
-        // A popup row stays alive through its exit slide after the group left the
-        // model; keep drawing the last group instead of collapsing to an empty card.
-        property var lastGroup: null
-        onCurrentGroupChanged: if (currentGroup) lastGroup = currentGroup
-        Component.onCompleted: lastGroup = currentGroup ?? null
-        notificationGroup: currentGroup ?? (popup ? lastGroup : null)
-        entranceTrigger: root.entranceTrigger
-        entranceAnimationsEnabled: root.entranceAnimationsEnabled
-        globalIndex: index
+        height: implicitHeight
+        z: root.popup ? (100 - Math.max(0, index)) : 1
+        sourceComponent: isHeader ? sectionHeaderComponent : groupComponent
+
+        Component {
+            id: sectionHeaderComponent
+            Item {
+                id: headerRoot
+                readonly property string section: rowDelegate.modelData?.section ?? "general"
+                readonly property int count: rowDelegate.modelData?.count ?? 0
+                readonly property bool isSilent: section === "silent"
+                implicitHeight: headerRow.implicitHeight + (rowDelegate.index > 0 ? 12 : 4) * root.zoom
+
+                RowLayout {
+                    id: headerRow
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.leftMargin: 4 * root.zoom
+                    anchors.rightMargin: 2 * root.zoom
+                    anchors.bottomMargin: 2 * root.zoom
+                    spacing: 6 * root.zoom
+
+                    RippleButton {
+                        id: headerToggleButton
+                        Layout.fillWidth: true
+                        enabled: headerRoot.isSilent
+                        // Only Silent folds; the others are labels, not disabled buttons.
+                        opacity: 1
+                        implicitHeight: 26 * root.zoom
+                        buttonRadius: Appearance.rounding.small * root.zoom
+                        colBackground: "transparent"
+                        colBackgroundHover: headerRoot.isSilent ? Appearance.colors.colLayer2Hover : "transparent"
+                        onClicked: {
+                            if (headerRoot.isSilent)
+                                root.silentExpanded = !root.silentExpanded;
+                        }
+
+                        // The style's own padding leaves less height than the text needs, which
+                        // pushes the row below the centre.
+                        padding: 0
+                        leftPadding: 8 * root.zoom
+                        rightPadding: 8 * root.zoom
+
+                        contentItem: Item {
+                            RowLayout {
+                                anchors.fill: parent
+                                spacing: 6 * root.zoom
+                                MaterialSymbol {
+                                    text: root.sectionIcon(headerRoot.section)
+                                    iconSize: Appearance.font.pixelSize.small * root.zoom
+                                    color: headerRoot.section === "priority"
+                                        ? Appearance.colors.colPrimary
+                                        : Appearance.colors.colSubtext
+                                }
+                                StyledText {
+                                    text: root.sectionTitle(headerRoot.section)
+                                    font.pixelSize: Appearance.font.pixelSize.smaller * root.zoom
+                                    font.weight: Font.Medium
+                                    color: headerRoot.section === "priority"
+                                        ? Appearance.colors.colPrimary
+                                        : Appearance.colors.colSubtext
+                                }
+                                Rectangle {
+                                    radius: Appearance.rounding.full
+                                    color: Appearance.colors.colLayer2
+                                    implicitWidth: countLabel.implicitWidth + 10 * root.zoom
+                                    implicitHeight: countLabel.implicitHeight + 2 * root.zoom
+                                    StyledText {
+                                        id: countLabel
+                                        anchors.centerIn: parent
+                                        text: String(headerRoot.count)
+                                        font.pixelSize: Appearance.font.pixelSize.smallest * root.zoom
+                                        color: Appearance.colors.colSubtext
+                                    }
+                                }
+                                Item { Layout.fillWidth: true }
+                                MaterialSymbol {
+                                    visible: headerRoot.isSilent
+                                    text: root.silentExpanded ? "expand_less" : "expand_more"
+                                    iconSize: Appearance.font.pixelSize.normal * root.zoom
+                                    color: Appearance.colors.colSubtext
+                                }
+                            }
+                        }
+                    }
+
+                    RippleButton {
+                        visible: headerRoot.isSilent && headerRoot.count > 0
+                        implicitWidth: clearRow.implicitWidth + 12 * root.zoom
+                        implicitHeight: 24 * root.zoom
+                        buttonRadius: Appearance.rounding.full
+                        colBackground: Appearance.colors.colLayer2
+                        colBackgroundHover: Appearance.colors.colLayer2Hover
+                        onClicked: Notifications.discardSection("silent")
+
+                        padding: 0
+
+                        contentItem: Item {
+                            RowLayout {
+                                id: clearRow
+                                anchors.centerIn: parent
+                                spacing: 4 * root.zoom
+                                MaterialSymbol {
+                                    text: "delete_sweep"
+                                    iconSize: Appearance.font.pixelSize.small * root.zoom
+                                    color: Appearance.colors.colSubtext
+                                }
+                                StyledText {
+                                    text: Translation.tr("Clear")
+                                    font.pixelSize: Appearance.font.pixelSize.smallest * root.zoom
+                                    color: Appearance.colors.colSubtext
+                                }
+                            }
+                        }
+
+                        StyledToolTip {
+                            requireOverlay: false
+                            text: Translation.tr("Clear silent notifications")
+                        }
+                    }
+                }
+            }
+        }
+
+        Component {
+            id: groupComponent
+            NotificationGroup {
+                popup: root.popup
+                zoom: root.zoom
+                qmlParent: root
+                listViewRef: root
+                slotItem: rowDelegate
+                rowIndex: rowDelegate.index
+                readonly property var currentGroup: root.popup
+                    ? Notifications.popupGroupsByAppName[rowDelegate.modelData]
+                    : (rowDelegate.modelData?.group ?? Notifications.sectionGroupsByKey[rowDelegate.modelData?.key])
+                // A popup row stays alive through its exit slide after the group left the
+                // model; keep drawing the last group instead of collapsing to an empty card.
+                property var lastGroup: null
+                onCurrentGroupChanged: if (currentGroup) lastGroup = currentGroup
+                Component.onCompleted: lastGroup = currentGroup ?? null
+                notificationGroup: currentGroup ?? (root.popup ? lastGroup : null)
+                entranceTrigger: root.entranceTrigger
+                entranceAnimationsEnabled: root.entranceAnimationsEnabled
+                globalIndex: rowDelegate.index
+            }
+        }
     }
 }

@@ -461,6 +461,7 @@ Singleton {
                 Notifications.publishInternalNotification({
                     appName: "File Manager",
                     appIcon: "system-file-manager",
+                    category: state === "failed" ? "transfer.error" : "transfer.complete",
                     summary: String(data.summary ?? doneText ?? Translation.tr("Transfer complete")),
                     body: String(data.body ?? ""),
                     urgency: state === "failed" ? "critical" : "normal",

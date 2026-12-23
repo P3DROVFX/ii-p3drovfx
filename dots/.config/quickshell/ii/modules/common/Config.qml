@@ -7235,6 +7235,14 @@ Singleton {
                     property bool enable: false
                     property string name: "" // Name of the monitor to show notifications on, like "eDP-1". Find out with 'hyprctl monitors' command
                 }
+                property JsonObject importance: JsonObject {
+                    property bool enable: true
+                    property list<string> priorityApps: []
+                    property list<string> generalApps: []
+                    property list<string> silentApps: []
+                    property list<string> dndBypassApps: []
+                    property bool logClassification: false
+                }
             }
 
             property JsonObject oledSaver: JsonObject {

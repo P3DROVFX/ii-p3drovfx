@@ -342,7 +342,7 @@ Singleton {
 
     function warnLow() {
         root.notify(Translation.tr("Low battery"), Translation.tr("Consider plugging in your device"),
-            "critical");
+            "critical", ["-c", "battery.warning"]);
         SoundService.playEvent("battery", ["battery-low", "dialog-warning"]);
     }
 
@@ -350,7 +350,7 @@ Singleton {
         const body = opts.automaticSuspend
             ? Translation.tr("Please charge!\nAutomatic suspend triggers at %1%").arg(opts.suspend)
             : Translation.tr("Please charge!");
-        root.notify(Translation.tr("Critically low battery"), body, "critical");
+        root.notify(Translation.tr("Critically low battery"), body, "critical", ["-c", "battery.critical"]);
         SoundService.playEvent("battery", ["battery-caution", "suspend-error", "dialog-error"]);
     }
 
@@ -386,7 +386,7 @@ Singleton {
     }
 
     function announceCharged(title, body) {
-        root.notify(title, body);
+        root.notify(title, body, undefined, ["-c", "battery.info"]);
         SoundService.playEvent("battery", ["battery-full", "complete", "dialog-information"]);
     }
 

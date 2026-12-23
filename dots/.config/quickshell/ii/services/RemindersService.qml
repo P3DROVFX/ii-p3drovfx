@@ -674,6 +674,7 @@ Singleton {
         const id = Notifications.publishInternalNotification({
             appName: "Reminder",
             appIcon: "appointment-soon",
+            category: "reminder",
             summary: missed ? Translation.tr("Missed reminder · %1").arg(item.title || Translation.tr("Reminder"))
                 : (item.title || Translation.tr("Reminder")),
             body: root.notificationBody(item),
@@ -697,6 +698,7 @@ Singleton {
         Notifications.publishInternalNotification({
             appName: "Reminder",
             appIcon: "appointment-soon",
+            category: "reminder",
             summary: Translation.tr("Coming up · %1").arg(item.title || Translation.tr("Reminder")),
             body: root.whenText(item, new Date()),
             actions: [
