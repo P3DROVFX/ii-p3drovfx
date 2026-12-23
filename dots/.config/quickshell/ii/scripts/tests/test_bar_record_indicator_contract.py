@@ -140,6 +140,9 @@ class BarRecordIndicatorContractTest(unittest.TestCase):
 
     def test_the_slot_and_the_surface_share_one_animation(self):
         host = self.widget(HOST)
+        # The timer appears after loading, so the initial icon size must stay reactive.
+        self.assertIn("property real animatedLength: root.targetLength", host)
+        self.assertNotRegex(host, r"\banimatedLength\s*=(?!=)")
         self.assertIn("Behavior on animatedLength", host)
         self.assertEqual(host.count("Behavior on implicitWidth"), 0)
         self.assertEqual(host.count("Behavior on implicitHeight"), 0)

@@ -180,7 +180,7 @@ Item {
         anchors.centerIn: parent
         active: root.shown
         onLoaded: {
-            root.animatedLength = root.targetLength;
+            // Keep animatedLength bound when the timer replaces the loading icon.
             Qt.callLater(() => {
                 if (root.shown)
                     root._lengthReady = true;
