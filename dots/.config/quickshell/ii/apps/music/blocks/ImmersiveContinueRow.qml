@@ -86,6 +86,10 @@ ColumnLayout {
 
     // 4-card strip
     RowLayout {
+        MusicPageSwipe {
+            enabled: root.maxPage > 0
+            onTurned: direction => root.page = Math.max(0, Math.min(root.maxPage, root.page + direction))
+        }
         Layout.fillWidth: true
         spacing: MusicStyle.gap
 

@@ -31,6 +31,11 @@ ClippingRectangle {
         currentIndex = (currentIndex + delta + count) % count;
     }
 
+    MusicPageSwipe {
+        enabled: root.count > 1
+        onTurned: direction => root.step(direction)
+    }
+
     // The artwork itself fades out, so the window shows through with its own transparency.
     component Melt: ShaderEffect {
         property var source

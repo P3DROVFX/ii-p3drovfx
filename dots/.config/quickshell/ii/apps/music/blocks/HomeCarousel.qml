@@ -3,7 +3,7 @@ import QtQuick
 import qs.music
 
 // M3 Expressive carousel: one large card, the next ones narrower. The card under the pointer
-// becomes the large one; the arrows turn the page.
+// becomes the large one; the arrows and a sideways swipe turn the page.
 Column {
     id: root
     property var section: ({})
@@ -18,6 +18,12 @@ Column {
     spacing: MusicStyle.sectionHeadGap
 
     onPagesChanged: page = Math.min(page, pages - 1)
+    function turn(direction: int): void {
+        const next = Math.max(0, Math.min(pages - 1, page + direction));
+        if (next === page) return;
+        page = next;
+        selected = 0;
+    }
 
     HomeHead {
         width: parent.width
@@ -29,16 +35,17 @@ Column {
         arrows: root.pages > 1
         atStart: root.page === 0
         atEnd: root.page >= root.pages - 1
-        onShift: direction => {
-            root.page = Math.max(0, Math.min(root.pages - 1, root.page + direction));
-            root.selected = 0;
-        }
+        onShift: direction => root.turn(direction)
     }
     Row {
         id: strip
         width: parent.width
         height: root.cardHeight
         spacing: MusicStyle.gapSmall
+        MusicPageSwipe {
+            enabled: root.pages > 1
+            onTurned: direction => root.turn(direction)
+        }
         readonly property real room: width - spacing * (root.shown.length - 1)
         function weight(index: int): real {
             const d = Math.abs(index - Math.min(root.selected, root.shown.length - 1));

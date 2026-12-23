@@ -13,6 +13,8 @@ import qs.modules.common.functions
  * For a horizontal strip, also set `orientation: Qt.Horizontal`: sideways
  * swipes move the strip, and so does the mouse wheel until the strip ends.
  * A vertical touchpad swipe goes to the page around the strip first.
+ * On a page full of strips add `sidewaysOnly: true`: the vertical wheel and swipe
+ * stay with the page, and the strip takes sideways ones and Shift+wheel.
  *
  * A view that turns off `interactive` to keep click-and-drag for itself (the file
  * manager's marquee grid/list) can still get the very same engine by setting
@@ -37,6 +39,17 @@ WheelHandler {
     // and on flickable.interactive; scrollAllowed still lets the owner pause it.
     property bool forceEnabled: false
     property bool scrollAllowed: true
+
+    // Horizontal strips only (see the file header)
+    property bool sidewaysOnly: false
+    // The gesture in progress runs sideways: its vertical drift must not move the page.
+    // Qt reads `blocking` before onWheel, so this holds from the second event on.
+    property bool _sidewaysGesture: false
+    blocking: !sidewaysOnly || _sidewaysGesture
+    property Timer _sidewaysTimer: Timer {
+        interval: 250
+        onTriggered: root._sidewaysGesture = false
+    }
 
     // Settings-style recoil on wheel notches: the edge compresses with
     // resistance and springs back once the wheel stops. Off by default so all
@@ -96,7 +109,7 @@ WheelHandler {
     // goes to the page first, as the touchpad has a sideways axis for the strip.
     function scrollChain(sideways, notch) {
         const own = [{ f: root.flickable, alongX: root.horizontal }];
-        if (sideways)
+        if (sideways || root.sidewaysOnly)
             return own;
         const outer = [];
         for (let p = root.enclosingScroller(root.flickable); p; p = root.enclosingScroller(p))
@@ -209,7 +222,19 @@ WheelHandler {
 
     // A vertical handler never sees sideways-only deltas (WheelHandler.orientation),
     // so Qt routes those as usual. A horizontal one sees them here.
-    onWheel: event => root.scroll(event, root.horizontal)
+    onWheel: event => {
+        if (root.sidewaysOnly) {
+            const x = Math.abs(event.angleDelta.x);
+            const y = Math.abs(event.angleDelta.y);
+            if (x !== y)
+                root._sidewaysGesture = x > y;
+            root._sidewaysTimer.restart();
+            // The sideways drift of a vertical swipe
+            if (y > x)
+                return;
+        }
+        root.scroll(event, root.horizontal);
+    }
 
     // A WheelHandler starts only on events along its own axis, so a horizontal
     // strip takes the vertical wheel through this second one on the same item
@@ -217,6 +242,8 @@ WheelHandler {
         parent: root.parent
         enabled: root.enabled && root.horizontal
         acceptedDevices: root.acceptedDevices
+        // Without Shift the event never starts this handler, so it reaches the page's own
+        acceptedModifiers: root.sidewaysOnly ? Qt.ShiftModifier : Qt.KeyboardModifierMask
         target: null
         onWheel: event => root.scroll(event, false)
     }

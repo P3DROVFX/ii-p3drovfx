@@ -6,7 +6,7 @@ import qs.music
 import qs.services
 
 // Section head + horizontal shelf of MusicCard (§7.3). Vertical wheel scrolls the page;
-// Shift+wheel and the arrows scroll the shelf.
+// a sideways swipe, Shift+wheel and the arrows scroll the shelf (HomeStrip).
 Column {
     id: root
     required property var section
@@ -49,7 +49,7 @@ Column {
             label: Translation.tr("Previous")
             kind: "layer"
             size: MusicStyle.iconButtonSmall
-            visible: cards.contentWidth > cards.width
+            visible: cards.overflows
             isEnabled: !cards.atXBeginning
             onClicked: cards.shift(-1)
         }
@@ -58,50 +58,18 @@ Column {
             label: Translation.tr("Next")
             kind: "layer"
             size: MusicStyle.iconButtonSmall
-            visible: cards.contentWidth > cards.width
+            visible: cards.overflows
             isEnabled: !cards.atXEnd
             onClicked: cards.shift(1)
         }
     }
 
-    ListView {
+    HomeStrip {
         id: cards
         width: parent.width
         height: root.shelfHeight
+        step: root.card + spacing
         model: root.section.items
-        orientation: ListView.Horizontal
-        boundsBehavior: Flickable.StopAtBounds
-        // Wheel handled below: a vertical wheel must keep scrolling the page.
-        interactive: false
-        clip: true
-        reuseItems: true
-        cacheBuffer: 0
-        spacing: MusicStyle.shelfGap
-        Behavior on contentX {
-            enabled: MusicStyle.animate && !cards.moving
-            NumberAnimation {
-                duration: MusicStyle.motion.duration
-                easing.type: MusicStyle.motion.type
-                easing.bezierCurve: MusicStyle.motion.bezierCurve
-            }
-        }
-        function shift(direction) {
-            const step = root.card + spacing;
-            const page = step * Math.max(1, Math.floor(width / step));
-            contentX = Math.max(originX, Math.min(originX + contentWidth - width, contentX + direction * page));
-        }
-        WheelHandler {
-            acceptedModifiers: Qt.KeyboardModifierMask
-            onWheel: event => {
-                const horizontal = Math.abs(event.angleDelta.x) > Math.abs(event.angleDelta.y);
-                if (!(event.modifiers & Qt.ShiftModifier) && !horizontal) {
-                    event.accepted = false;
-                    return;
-                }
-                const delta = horizontal ? event.angleDelta.x : event.angleDelta.y;
-                cards.contentX = Math.max(cards.originX, Math.min(cards.originX + cards.contentWidth - cards.width, cards.contentX - delta));
-            }
-        }
         delegate: MusicCard {
             required property var modelData
             required property int index
