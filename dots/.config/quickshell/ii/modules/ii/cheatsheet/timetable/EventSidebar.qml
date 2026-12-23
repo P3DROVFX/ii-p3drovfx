@@ -724,7 +724,7 @@ Item {
             return Translation.tr("Edit event");
         case "details":
             if (root.sportsEvent) return Translation.tr("Match details");
-            if (root.birthdayEvent) return Translation.tr("Birthday details");
+            if (root.birthdayEvent) return SpecialDates.kindName(root.event?.kind ?? "birthday");
             return Translation.tr("Event details");
         case "scope":
             if (root.pendingAction === "delete") return Translation.tr("Delete recurring event");
@@ -1069,7 +1069,7 @@ Item {
                                 StyledText {
                                     Layout.fillWidth: true
                                     visible: !root.sportsListOnly && root.dayBirthdays.length > 0
-                                    text: Translation.tr("Birthdays").toUpperCase()
+                                    text: Translation.tr("People & dates").toUpperCase()
                                     font.pixelSize: Appearance.font.pixelSize.smallest
                                     font.weight: Font.Bold
                                     color: Appearance.colors.colTertiary
@@ -1685,7 +1685,7 @@ Item {
                                     spacing: 12
 
                                     MaterialShapeWrappedMaterialSymbol {
-                                        text: "cake"
+                                        text: root.event?.icon ?? "cake"
                                         iconSize: Appearance.font.pixelSize.huge
                                         padding: Appearance.rounding.small
                                         shape: MaterialShape.Shape.Clover4Leaf
@@ -1707,14 +1707,22 @@ Item {
 
                                 InfoRow {
                                     Layout.fillWidth: true
-                                    symbol: "cake"
-                                    caption: Translation.tr("Birthday")
+                                    symbol: "event"
+                                    caption: SpecialDates.kindName(root.event?.kind ?? "birthday")
                                     value: Qt.formatDate(root.event?.startDate ?? root.day, "d MMMM")
                                 }
 
                                 InfoRow {
                                     Layout.fillWidth: true
-                                    visible: Number(root.event?.age ?? -1) >= 0
+                                    visible: root.event?.fromContact !== true && String(root.event?.description ?? "").length > 0
+                                    symbol: "notes"
+                                    caption: Translation.tr("Notes")
+                                    value: String(root.event?.description ?? "")
+                                }
+
+                                InfoRow {
+                                    Layout.fillWidth: true
+                                    visible: Number(root.event?.age ?? -1) > 0
                                     symbol: "celebration"
                                     caption: Translation.tr("Turning")
                                     value: Translation.tr("%1 years old").arg(String(root.event?.age ?? ""))

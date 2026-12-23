@@ -4696,6 +4696,7 @@ Singleton {
                         property real x: 200
                         property real y: 200
                         property int widgetSize: 100
+                        // Legacy: moved once to special-dates.json (services/SpecialDates).
                         property list<var> events: []
                     }
                     property JsonObject people_favorites: JsonObject {
@@ -6555,6 +6556,11 @@ Singleton {
                         // Contact birthdays are a read-only projection; they
                         // never create or mutate khal events.
                         property bool enable: false
+                    }
+                    property JsonObject bedtimeBand: JsonObject {
+                        // The Calendar app shades wind-down and the night on
+                        // the timeline, on the evenings bedtime applies to.
+                        property bool enable: true
                     }
                     property JsonObject googleColors: JsonObject {
                         // Per-event colour exists only in the Google Calendar API

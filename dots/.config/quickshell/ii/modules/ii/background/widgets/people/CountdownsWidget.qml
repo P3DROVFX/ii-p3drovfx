@@ -9,7 +9,8 @@ import qs.modules.ii.background.widgets
 
 /*
  * Countdowns (2x1): the dates you are waiting for - a trip, an anniversary,
- * a deadline - set in this widget's Settings page, each once or every year.
+ * a deadline - set in the Calendar app or this widget's Settings page, each
+ * once or every year (services/SpecialDates).
  * The nearest one takes the left: its days in the widest, heaviest cut of
  * the font, its name slanted under them, and the weeks left as a field of
  * dots, one per week. The next three wait on the right as rows.
@@ -23,27 +24,10 @@ ExpressiveCardWidget {
 
     readonly property real padding: 18
     readonly property date now: DateTime.clock.date
-    // [{ title, date, days }] soonest first; past one-off dates drop out.
-    readonly property var events: {
-        const start = new Date(root.now.getFullYear(), root.now.getMonth(), root.now.getDate());
-        const out = [];
-        for (const entry of Array.from(root.options?.events ?? [])) {
-            const parts = String(entry?.date ?? "").split("-").map(Number);
-            if (parts.length !== 3 || parts.some(n => !isFinite(n)))
-                continue;
-            let date = new Date(parts[0], parts[1] - 1, parts[2]);
-            if (entry.yearly === true) {
-                date = new Date(start.getFullYear(), parts[1] - 1, parts[2]);
-                if (date < start)
-                    date = new Date(start.getFullYear() + 1, parts[1] - 1, parts[2]);
-            }
-            if (date < start)
-                continue;
-            out.push({ title: String(entry.title || Translation.tr("Untitled")), date: date,
-                       days: Math.round((date.getTime() - start.getTime()) / 86400000) });
-        }
-        return out.sort((a, b) => a.days - b.days);
-    }
+    // [{ title, date, days }] soonest first; past one-off dates drop out and
+    // birthdays have widgets of their own.
+    readonly property var events: SpecialDates.upcoming(root.now).filter(item => item.entry.kind !== "birthday")
+        .map(item => ({ title: SpecialDates.label(item.entry, item.years), date: item.date, days: item.days }))
     readonly property var hero: root.events.length > 0 ? root.events[0] : null
 
     // ── The nearest ──

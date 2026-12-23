@@ -36,6 +36,7 @@ Singleton {
     // Shared shell state/cache paths read by standalone apps (no mkdir/rm side effects).
     readonly property string todoPath: FileUtils.trimFileProtocol(`${state}/user/todo.json`)
     readonly property string studyPath: FileUtils.trimFileProtocol(`${state}/user/study.json`)
+    readonly property string specialDatesPath: FileUtils.trimFileProtocol(`${state}/user/special-dates.json`)
     readonly property string todoRemoteCachePath: FileUtils.trimFileProtocol(`${state}/user/generated/todo_remote.json`)
     // Lyrics providers in utils/ (the Music app): the shell's caches, so a song
     // already looked up there is a hit here. The shell creates the folder.

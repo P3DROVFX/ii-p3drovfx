@@ -55,9 +55,15 @@ The shell keeps its own `services/CalendarService.qml` active **only** for shell
 
 ## Painel (Dashboard)
 
-The top bar's section tabs (Ctrl+1 / Ctrl+2) switch between the calendar and
-the Painel: today's overview, tasks, study spaces and habits, all linked to
+The top bar's section tabs (Ctrl+1 / Ctrl+2 / Ctrl+3) switch between the
+calendar, the Painel and Vida. The Painel: today's overview, tasks, study spaces and habits, all linked to
 events. See [`dashboard/README.md`](dashboard/README.md).
+
+## Vida (Life)
+
+The third tab (Ctrl+3; Ctrl+V switches its views): people & dates (birthdays,
+anniversaries, countdowns, phone contacts) and wellbeing (bedtime, screen time,
+breaks, water).
 
 ## Shell integration (no `.desktop` file)
 

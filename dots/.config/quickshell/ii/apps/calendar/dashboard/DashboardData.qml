@@ -18,7 +18,43 @@ QtObject {
     property date now: new Date()
     readonly property date today: new Date(root.now.getFullYear(), root.now.getMonth(), root.now.getDate())
     readonly property string todayKey: Logic.dateKey(root.today)
+    // One of the sections' models is enough to merge the events' links.
+    property bool syncsLinks: true
     readonly property int firstDay: DashboardFormat.firstDayJs
+
+    // ── People & dates ──────────────────────────────────────────────────
+    // [{ entry, date, days, years }] soonest first; holidays come as entries of
+    // kind "holiday", which only the Life section knows.
+    readonly property var dates: SpecialDates.upcoming(root.today)
+    readonly property var holidays: {
+        if (!(Config.options?.calendar?.holidays?.enable ?? false))
+            return [];
+        const last = Logic.dateKey(Logic.addDays(root.today, 365));
+        return Object.keys(Holidays.byDayKey).filter(key => key >= root.todayKey && key <= last).sort().map(key => {
+            const holiday = Holidays.byDayKey[key][0];
+            const parts = key.split("-").map(Number);
+            const date = new Date(parts[0], parts[1] - 1, parts[2]);
+            return { entry: { id: "holiday:" + key, kind: "holiday", title: holiday.localName || holiday.name || "", contactId: "" },
+                     date: date, days: Logic.dayDiff(root.today, date), years: -1 };
+        });
+    }
+
+    function dateIcon(kind: string): string {
+        return kind === "holiday" ? "flag" : SpecialDates.iconFor(kind);
+    }
+
+    function dateKindName(kind: string): string {
+        return kind === "holiday" ? Translation.tr("Holiday") : SpecialDates.kindName(kind);
+    }
+
+    function dateLabel(item): string {
+        return item.entry.kind === "holiday" ? item.entry.title : SpecialDates.label(item.entry, item.years);
+    }
+
+    // "Today", "Tomorrow", "12 days".
+    function daysAway(days: int): string {
+        return days === 0 ? Translation.tr("Today") : days === 1 ? Translation.tr("Tomorrow") : DashboardFormat.daysText(days);
+    }
 
     // ── Events ──────────────────────────────────────────────────────────
     function isExcludedEvent(event): bool {
@@ -43,7 +79,7 @@ QtObject {
         return upcoming.length > 0 ? { event: upcoming[0], ongoing: false, later: [], upcoming: true } : root.nextToday;
     }
     // Today's events carry links made in the EventSidebar; merge them in.
-    onTodayEventsChanged: root._linkSync.restart()
+    onTodayEventsChanged: if (root.syncsLinks) root._linkSync.restart()
     property Timer _linkSync: Timer {
         interval: 400
         onTriggered: root.todayEvents.slice(0, 12).forEach(event => StudyService.syncEventLinks(event))

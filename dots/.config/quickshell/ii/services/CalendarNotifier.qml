@@ -234,6 +234,31 @@ Singleton {
         return events;
     }
 
+    // Birthdays, anniversaries and countdowns: once a day from the hour all-day
+    // reminders use, on the days each date asks for. Late is better than never
+    // here, so a PC turned on in the afternoon still says it.
+    function _checkSpecialDates(now) {
+        if (!SpecialDates.ready || Qt.formatTime(now, "hh:mm") < RemindersService.allDayTime)
+            return;
+        const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        for (const item of SpecialDates.remindersOn(today, BirthdaysService.enabled)) {
+            const key = String(today.getTime()) + "|date:" + item.entry.id + "|" + String(item.days);
+            if (root._remembered().includes(key))
+                continue;
+            root._remember(key);
+            Notifications.publishInternalNotification({
+                appName: "Timetable",
+                appIcon: "x-office-calendar",
+                summary: SpecialDates.label(item.entry, item.years),
+                body: (item.days === 0 ? Translation.tr("Today") : item.days === 1 ? Translation.tr("Tomorrow")
+                    : Translation.tr("In %1 days").arg(String(item.days))) + (item.entry.notes ? " · " + item.entry.notes : ""),
+                actions: [{ identifier: "__qs_calendar_open", text: Translation.tr("Open") }],
+                actionPayload: { date: Qt.formatDate(item.date, "yyyy-MM-dd") },
+                sound: root.options.sound ?? false
+            });
+        }
+    }
+
     function _checkDailySummary(now) {
         if (!root.dailySummary || Qt.formatTime(now, "hh:mm") !== root.dailySummaryTime)
             return;
@@ -265,6 +290,7 @@ Singleton {
             return;
         root._prune(now);
         root._checkSnoozes(now);
+        root._checkSpecialDates(now);
         if (!CalendarService.eventsAvailable)
             return;
         root._checkDailySummary(now);

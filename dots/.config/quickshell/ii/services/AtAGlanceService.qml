@@ -914,8 +914,9 @@ Singleton {
             if (birthdays.length > 0) {
                 add("birthday", {
                     title: String(birthdays[0].content),
-                    subtitle: birthdays.length > 1 ? Translation.tr("+%1 more birthdays today").arg(birthdays.length - 1) : Translation.tr("Birthday today"),
-                    icon: "cake",
+                    subtitle: birthdays.length > 1 ? Translation.tr("+%1 more dates today").arg(birthdays.length - 1)
+                        : birthdays[0].kind === "birthday" ? Translation.tr("Birthday today") : SpecialDates.kindName(birthdays[0].kind),
+                    icon: birthdays[0].icon,
                     action: { kind: "calendar" }
                 });
             }

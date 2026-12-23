@@ -311,7 +311,7 @@ Singleton {
     function openCalendarDashboard(fn = "openDashboard", arg = ""): void {
         if (!(Config.options?.calendarApp?.enable ?? true))
             return;
-        const functions = { openDashboard: "", openSpace: "space:", openTask: "task:", openHabit: "habit:" };
+        const functions = { openDashboard: "", openSpace: "space:", openTask: "task:", openHabit: "habit:", openDates: "dates:" };
         const cleanFn = Object.prototype.hasOwnProperty.call(functions, fn) ? fn : "openDashboard";
         const cleanArg = String(arg ?? "").trim();
         const target = cleanFn === "openDashboard" ? (cleanArg || "overview") : functions[cleanFn] + cleanArg;

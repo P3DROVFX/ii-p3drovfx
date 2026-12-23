@@ -15,8 +15,10 @@ import qs.calendar.dashboard.links
 import "DashboardLogic.js" as Logic
 
 /**
- * Root of the Dashboard section: its top bar, the page stack (overview kept,
- * one sub-page alive at a time) and one side sheet that pushes the page.
+ * Root of the Dashboard section: its top bar, the page stack (the home page
+ * kept, one sub-page alive at a time) and one side sheet that pushes the page.
+ * With `life` it is the Life section instead: People & dates and Wellbeing as
+ * two views of the same level, switched from the top bar.
  *
  * Pages and sheets load by URL, so this module never imports its children and
  * they can import it (DashboardStyle) without an import cycle.
@@ -25,6 +27,7 @@ FocusScope {
     id: host
 
     // Set by apps/calendar.qml.
+    property bool life: false
     property bool active: false
     property real centerWidth: 0
     property real topInset: DashboardStyle.pagePaddingTop
@@ -62,12 +65,15 @@ FocusScope {
 
     DashboardNav {
         id: nav
+        flat: host.life
+        pages: host.life ? ["dates", "wellbeing"] : ["overview", "tasks", "habits", "space"]
         onPageChanged: host.pageSwitch()
         onParamsChanged: if (host.shownPage === nav.page) host.pageSwitch()
     }
 
     DashboardData {
         id: dataModel
+        syncsLinks: !host.life
         now: host.now
     }
 
@@ -91,12 +97,14 @@ FocusScope {
         overview: Qt.resolvedUrl("pages/OverviewPage.qml"),
         tasks: Qt.resolvedUrl("pages/TasksPage.qml"),
         habits: Qt.resolvedUrl("pages/HabitsPage.qml"),
+        dates: Qt.resolvedUrl("pages/DatesPage.qml"),
+        wellbeing: Qt.resolvedUrl("pages/WellbeingPage.qml"),
         schedule: Qt.resolvedUrl("spaces/ScheduleSheet.qml"),
         space: Qt.resolvedUrl("pages/SpacePage.qml")
     })
-    property string shownPage: "overview"
+    property string shownPage: nav.home
     property var shownParams: ({})
-    readonly property Item currentPage: host.shownPage === "overview" ? overviewLoader.item : pageLoader.item
+    readonly property Item currentPage: host.shownPage === nav.home ? homeLoader.item : pageLoader.item
     // Pages opened once this session: the staggered entrance plays only the first time.
     property var visitedPages: ({})
 
@@ -119,7 +127,9 @@ FocusScope {
         if (nav.page === host.shownPage) {
             // Same page, new params (another space): reload in place.
             host.shownParams = nav.params;
-            if (host.shownPage !== "overview")
+            if (host.shownPage === nav.home)
+                homeLoader.item.params = host.shownParams;
+            else
                 pageLoader.setSource(host.pageUrls[host.shownPage], { host: host, params: host.shownParams });
             return;
         }
@@ -134,8 +144,9 @@ FocusScope {
     function commitPage(): void {
         host.shownPage = nav.page;
         host.shownParams = nav.params;
-        if (host.shownPage === "overview") {
+        if (host.shownPage === nav.home) {
             pageLoader.source = "";
+            homeLoader.item.params = host.shownParams;
         } else {
             pageLoader.setSource(host.pageUrls[host.shownPage], { host: host, params: host.shownParams });
         }
@@ -186,6 +197,7 @@ FocusScope {
         task: Qt.resolvedUrl("tasks/TaskSheet.qml"),
         board: Qt.resolvedUrl("tasks/BoardSheet.qml"),
         habit: Qt.resolvedUrl("habits/HabitSheet.qml"),
+        date: Qt.resolvedUrl("dates/DateSheet.qml"),
         schedule: Qt.resolvedUrl("spaces/ScheduleSheet.qml"),
         space: Qt.resolvedUrl("spaces/SpaceSheet.qml"),
         linkPicker: Qt.resolvedUrl("links/LinkPickerSheet.qml")
@@ -346,7 +358,11 @@ FocusScope {
         const page = host.currentPage;
         if (page && typeof page.createDefault === "function" && page.createDefault(fromButton))
             return;
-        if (fromButton)
+        if (nav.page === "wellbeing")
+            return;
+        if (host.life)
+            host.openSheet("date", { mode: "new" });
+        else if (fromButton)
             menu.openAtItem(topBar.addButton, host.addMenuGroups(), { align: "right", width: 240 });
         else
             host.openSheet("task", { mode: "new" });
@@ -361,7 +377,7 @@ FocusScope {
 
     Connections {
         target: LinkOpener
-        enabled: host.active
+        enabled: host.active && !host.life
         function onInternalRequested(ref) {
             if (ref.type === "event") {
                 const event = LinkResolver.eventFor(ref.id);
@@ -494,8 +510,13 @@ FocusScope {
         const ctrl = event.modifiers === Qt.ControlModifier;
         if (event.key === Qt.Key_Escape)
             return host.handleEscape();
-        if (ctrl && event.key === Qt.Key_K) {
+        if (ctrl && event.key === Qt.Key_K && !host.life) {
             topBar.focusSearch();
+            return true;
+        }
+        // The next view, as in the calendar.
+        if (ctrl && event.key === Qt.Key_V && host.life && !host.textFieldFocused()) {
+            host.openPage(nav.page === "dates" ? "wellbeing" : "dates", {});
             return true;
         }
         if (ctrl && event.key === Qt.Key_N) {
@@ -534,7 +555,15 @@ FocusScope {
         showShortcutHints: host.showShortcutHints
         title: host.currentPage?.pageTitle ?? Translation.tr("Dashboard")
         subtitle: host.currentPage?.pageSubtitle ?? ""
-        showBack: host.shownPage !== "overview"
+        showBack: !host.life && host.shownPage !== nav.home
+        showSearch: !host.life
+        showAdd: nav.page !== "wellbeing"
+        views: host.life ? [
+            { id: "dates", icon: "cake", name: Translation.tr("People & dates") },
+            { id: "wellbeing", icon: "spa", name: Translation.tr("Wellbeing") }
+        ] : []
+        currentView: nav.page
+        onViewRequested: view => host.openPage(view, {})
         onBackRequested: host.back()
         onSearchActivated: text => host.search(text)
         onSearchCleared: {
@@ -570,17 +599,17 @@ FocusScope {
             }
 
             Loader {
-                id: overviewLoader
+                id: homeLoader
                 anchors.fill: parent
-                active: host.active || overviewLoader.status === Loader.Ready
-                visible: host.shownPage === "overview"
-                Component.onCompleted: overviewLoader.setSource(host.pageUrls.overview, { host: host, params: {} })
+                active: host.active || homeLoader.status === Loader.Ready
+                visible: host.shownPage === nav.home
+                Component.onCompleted: homeLoader.setSource(host.pageUrls[nav.home], { host: host, params: {} })
             }
 
             Loader {
                 id: pageLoader
                 anchors.fill: parent
-                visible: host.shownPage !== "overview"
+                visible: host.shownPage !== nav.home
             }
         }
 

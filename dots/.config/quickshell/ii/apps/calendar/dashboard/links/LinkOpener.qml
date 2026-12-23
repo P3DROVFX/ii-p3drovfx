@@ -16,6 +16,10 @@ Singleton {
 
     signal internalRequested(var ref)
 
+    // A date kept in SpecialDates: { id } opens it, { day: "yyyy-mm-dd" } starts
+    // a new one there. calendar.qml answers, from either section.
+    signal dateRequested(var request)
+
     function ipc(target: string, fn: string, args): void {
         Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", target, fn].concat(args ?? []));
     }

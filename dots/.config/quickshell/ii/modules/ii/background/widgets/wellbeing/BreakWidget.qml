@@ -24,14 +24,10 @@ ExpressiveCardWidget {
     readonly property real padding: 18
     readonly property int cells: 5
     readonly property int interval: Math.max(10, Number(root.options?.breakEveryMinutes ?? 50))
-    property real sessionStart: Date.now()
-    readonly property bool away: AppStats.userIdle || GlobalStates.screenLocked
-    readonly property int minutes: root.away ? 0 : Math.max(0, Math.floor((DateTime.clock.date.getTime() - root.sessionStart) / 60000))
+    // Shared with the Calendar app's Wellbeing page.
+    readonly property int minutes: WellbeingService.away ? 0 : Math.max(0, Math.floor((DateTime.clock.date.getTime() - WellbeingService.sessionStart) / 60000))
     readonly property real progress: root.minutes / root.interval
     readonly property bool due: root.progress >= 1
-
-    // Coming back from idle or the lock screen starts a fresh session.
-    onAwayChanged: if (!root.away) root.sessionStart = Date.now()
 
     StyledText {
         id: minutesText
@@ -106,6 +102,6 @@ ExpressiveCardWidget {
         labelSize: Appearance.font.pixelSize.small
         colFill: root.due ? WidgetColorScheme.warningColor : WidgetColorScheme.pillBgColor
         colContent: root.due ? root.contentOn(WidgetColorScheme.warningColor) : WidgetColorScheme.textColorOnBg
-        onClicked: if (root.actionsEnabled) root.sessionStart = Date.now()
+        onClicked: if (root.actionsEnabled) WellbeingService.takeBreak()
     }
 }

@@ -253,6 +253,13 @@ Singleton {
         function search(query: string) {
             root.setSearchQuery(query)
         }
+        // The Calendar app calls and writes to people through here.
+        function dial(number: string) {
+            root.openDialer(number)
+        }
+        function sms(number: string) {
+            root.composeSms(number)
+        }
     }
 
     // The contacts monitor used to run as a permanently resident Python interpreter whose only job

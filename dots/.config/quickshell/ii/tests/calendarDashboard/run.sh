@@ -76,6 +76,8 @@ default_calendar = sandbox
 CONFIG
 python3 "$repo/tests/calendarDashboard/seed.py" "$variant" "$profile" "${II_DASH_SEED:-demo}"
 
+# The stand-in for the live shell's IPC comes first.
+export PATH="$profile/bin:$PATH"
 timeout "${II_DASH_TIMEOUT:-60}" "$runtime" --no-color -p "$entry" > "$profile/check.log" 2>&1 || {
     tail -40 "$profile/check.log"
     exit 1

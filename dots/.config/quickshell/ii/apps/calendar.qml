@@ -25,6 +25,8 @@ import qs.calendar.dashboard.pages
 import qs.calendar.dashboard.overview
 import qs.calendar.dashboard.tasks
 import qs.calendar.dashboard.habits
+import qs.calendar.dashboard.dates
+import qs.calendar.dashboard.wellbeing
 import qs.calendar.dashboard.spaces
 import qs.filemanager
 import qs.filemanager.views as FileViews
@@ -78,29 +80,40 @@ ApplicationWindow {
     readonly property bool sportsRequested: Config.options?.calendar?.timetable?.sportsEvents ?? false
     property bool sportsSubscriberAcquired: false
 
-    // ── Sections: Calendar | Dashboard ──────────────────────────────────
+    // ── Sections: Calendar | Dashboard | Life ──────────────────────────────────
     // `section` is the one asked for; `shownSection` the one on screen while the
     // outgoing one fades out (same depth motion as the view switch).
     property string section: "calendar"
     property string shownSection: "calendar"
     property bool dashboardVisited: false
+    property bool lifeVisited: false
     property real sectionProgress: 1
-    // A dashboard request that arrived before the dashboard was built.
+    // A page request that arrived before its section was built.
     property var pendingDashboardRequest: null
     readonly property Item dashboardHost: dashboardLoader.item
-    // The tabs sit on the calendar top bar's centre line in both sections.
+    // People & dates and Wellbeing: the same host, as a section of its own.
+    readonly property Item lifeHost: lifeLoader.item
+    readonly property var lifePages: ["dates", "wellbeing"]
+    // The tabs sit on the calendar top bar's centre line in every section.
     readonly property real tabsCenterY: 16 + topBar.height / 2
 
+    // The host of a section, null for the calendar.
+    function hostOf(section: string): Item {
+        return section === "dashboard" ? root.dashboardHost : section === "life" ? root.lifeHost : null;
+    }
+
     function setSection(next: string, persist = true): void {
-        const target = next === "dashboard" ? "dashboard" : "calendar";
+        const target = Persistent.calendarSections.includes(next) ? next : "calendar";
         if (target === "dashboard")
             root.dashboardVisited = true;
+        else if (target === "life")
+            root.lifeVisited = true;
         if (persist && Persistent.calendarSection !== target)
             Persistent.setCalendarSection(target);
         if (target === root.section)
             return;
         root.section = target;
-        if (target === "dashboard")
+        if (target !== "calendar")
             root.settingsOpen = false;
         sectionEnter.stop();
         if (Appearance.reducedMotion || !root.visible) {
@@ -113,16 +126,15 @@ ApplicationWindow {
     function commitSection(): void {
         root.shownSection = root.section;
         sectionEnter.restart();
-        if (root.shownSection === "dashboard" && root.dashboardHost)
-            root.dashboardHost.forceActiveFocus();
-        else
-            rootHost.forceActiveFocus();
+        (root.hostOf(root.shownSection) ?? rootHost).forceActiveFocus();
     }
 
-    // IPC and notifications: open a dashboard page (with an item) from outside.
+    // IPC and notifications: open a page of the Dashboard or of Life (with an
+    // item) from outside.
     function openDashboardTarget(page: string, params): void {
-        root.setSection("dashboard");
-        if (!root.dashboardHost) {
+        const section = root.lifePages.includes(page) ? "life" : "dashboard";
+        root.setSection(section);
+        if (!root.hostOf(section)) {
             root.pendingDashboardRequest = { page: page, params: params ?? {} };
             return;
         }
@@ -130,16 +142,44 @@ ApplicationWindow {
     }
 
     function applyDashboardRequest(request): void {
-        const host = root.dashboardHost;
+        const host = root.hostOf(root.lifePages.includes(request?.page) ? "life" : "dashboard");
         if (!host || !request)
             return;
         host.closeSheet();
         host.nav.reset(request.page, request.params);
         if (request.params?.taskId)
             Qt.callLater(() => host.openSheet("task", { taskId: request.params.taskId }));
+        else if (request.params?.newDay)
+            Qt.callLater(() => host.openSheet("date", { mode: "new", day: request.params.newDay }));
+        else if (request.params?.editDate)
+            Qt.callLater(() => host.openSheet("date", { mode: "edit", dateId: request.params.dateId }));
     }
 
-    // The dashboard asks the calendar for things it owns.
+    // A date's chip in the month, the week or the day rail.
+    Connections {
+        target: LinkOpener
+        function onDateRequested(request) {
+            root.openDashboardTarget("dates", request.day ? { newDay: request.day } : { dateId: request.id, editDate: true });
+        }
+    }
+
+    function attachHost(host: Item, section: string): void {
+        host.active = Qt.binding(() => root.shownSection === section);
+        host.centerWidth = Qt.binding(() => sectionTabs.width);
+        host.topInset = Qt.binding(() => Math.max(0, root.tabsCenterY - 32));
+        host.showShortcutHints = Qt.binding(() => root.hintsVisible);
+        host.closeRequested.connect(root.requestQuit);
+        host.calendarRequested.connect(root.handleDashboardRequest);
+        if (root.pendingDashboardRequest) {
+            const request = root.pendingDashboardRequest;
+            root.pendingDashboardRequest = null;
+            root.applyDashboardRequest(request);
+        }
+        if (root.shownSection === section)
+            host.forceActiveFocus();
+    }
+
+    // The other sections ask the calendar for things it owns.
     function handleDashboardRequest(action: string, payload): void {
         if (action === "createEvent") {
             root.setSection("calendar");
@@ -255,6 +295,8 @@ ApplicationWindow {
             const requested = root.compatibleMode(clean);
             if (clean === "dashboard") {
                 root.openDashboardTarget("overview", {});
+            } else if (clean === "life") {
+                root.setSection("life");
             } else if (requested.length > 0 && root.supportedModes.includes(requested)) {
                 root.settingsOpen = false;
                 root.setSection("calendar");
@@ -272,7 +314,13 @@ ApplicationWindow {
         }
         function openDashboard(page: string): void {
             const clean = String(page ?? "").trim();
-            root.openDashboardTarget(["tasks", "habits"].includes(clean) ? clean : "overview", {});
+            root.openDashboardTarget(["tasks", "habits", "dates", "wellbeing"].includes(clean) ? clean : "overview", {});
+            root.raise();
+            root.requestActivate();
+        }
+        function openDates(id: string): void {
+            const clean = String(id ?? "").trim();
+            root.openDashboardTarget("dates", clean.length > 0 ? { dateId: clean } : {});
             root.raise();
             root.requestActivate();
         }
@@ -330,16 +378,18 @@ ApplicationWindow {
             const id = colon > 0 ? dashboardTarget.slice(colon + 1) : "";
             if (kind === "space")
                 root.openDashboardTarget("space", { spaceId: id });
+            else if (kind === "dates")
+                root.openDashboardTarget("dates", id ? { dateId: id } : {});
             else if (kind === "task")
                 root.openDashboardTarget("tasks", { view: "board", taskId: id });
             else if (kind === "habit")
                 root.openDashboardTarget("habits", { habitId: id });
             else
                 root.openDashboardTarget(kind, {});
-        } else if (rawInitialMode === "dashboard"
-                || (!/^\d{4}-\d{2}-\d{2}$/.test(initialDate) && !root.supportedModes.includes(initialMode)
-                    && Persistent.calendarSection === "dashboard")) {
-            root.setSection("dashboard", false);
+        } else if (["dashboard", "life"].includes(rawInitialMode)) {
+            root.setSection(rawInitialMode, false);
+        } else if (!/^\d{4}-\d{2}-\d{2}$/.test(initialDate) && !root.supportedModes.includes(initialMode)) {
+            root.setSection(Persistent.calendarSection, false);
         }
         root.shownSection = root.section;
         root.sectionProgress = 1;
@@ -442,12 +492,17 @@ ApplicationWindow {
                 root.setSection("dashboard");
                 return true;
             }
+            if (event.key === Qt.Key_3) {
+                root.setSection("life");
+                return true;
+            }
         }
 
-        if (root.section === "dashboard") {
-            if (root.dashboardHost && root.dashboardHost.handleKey(event))
+        if (root.section !== "calendar") {
+            const host = root.hostOf(root.section);
+            if (host && host.handleKey(event))
                 return true;
-            if (event.key === Qt.Key_Escape && root.dashboardHost?.nav.page === "overview") {
+            if (event.key === Qt.Key_Escape && host && !host.nav.canGoBack) {
                 root.requestQuit();
                 return true;
             }
@@ -796,26 +851,33 @@ ApplicationWindow {
                 active: root.dashboardVisited
                 asynchronous: false
                 source: Qt.resolvedUrl("calendar/dashboard/DashboardHost.qml")
-                onLoaded: {
-                    const host = dashboardLoader.item;
-                    host.active = Qt.binding(() => root.shownSection === "dashboard");
-                    host.centerWidth = Qt.binding(() => sectionTabs.width);
-                    host.topInset = Qt.binding(() => Math.max(0, root.tabsCenterY - 32));
-                    host.showShortcutHints = Qt.binding(() => root.hintsVisible);
-                    host.closeRequested.connect(root.requestQuit);
-                    host.calendarRequested.connect(root.handleDashboardRequest);
-                    if (root.pendingDashboardRequest) {
-                        const request = root.pendingDashboardRequest;
-                        root.pendingDashboardRequest = null;
-                        root.applyDashboardRequest(request);
-                    }
-                    if (root.shownSection === "dashboard")
-                        host.forceActiveFocus();
-                }
+                onLoaded: root.attachHost(dashboardLoader.item, "dashboard")
             }
         }
 
-        // Calendar | Dashboard, fixed in the centre of both top bars.
+        // Life: People & dates and Wellbeing.
+        Item {
+            id: lifeSection
+            anchors.fill: parent
+            readonly property real progress: root.shownSection === "life" ? root.sectionProgress : 0
+            visible: lifeSection.progress > 0
+            enabled: root.section === "life"
+            opacity: lifeSection.progress
+            transform: Translate {
+                y: Appearance.reducedMotion ? 0 : (1 - lifeSection.progress) * 18
+            }
+
+            Loader {
+                id: lifeLoader
+                anchors.fill: parent
+                active: root.lifeVisited
+                asynchronous: false
+                Component.onCompleted: lifeLoader.setSource(Qt.resolvedUrl("calendar/dashboard/DashboardHost.qml"), { life: true })
+                onLoaded: root.attachHost(lifeLoader.item, "life")
+            }
+        }
+
+        // Calendar | Dashboard | Life, fixed in the centre of every top bar.
         SectionTabs {
             id: sectionTabs
             z: 30

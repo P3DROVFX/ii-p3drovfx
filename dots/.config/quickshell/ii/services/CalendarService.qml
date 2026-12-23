@@ -627,6 +627,10 @@ Singleton {
         function openTask(id: string): void {
             GlobalStates.openCalendarDashboard("openTask", id);
         }
+        // People & dates; an id (services/SpecialDates) selects that date.
+        function openDates(id: string): void {
+            GlobalStates.openCalendarDashboard("openDates", id);
+        }
         function openHabit(id: string): void {
             GlobalStates.openCalendarDashboard("openHabit", id);
         }

@@ -23,7 +23,7 @@ RippleButton {
 
         MaterialSymbol {
             anchors.verticalCenter: parent.verticalCenter
-            text: "cake"
+            text: root.birthdayData?.icon ?? "cake"
             iconSize: root.compact ? Appearance.font.pixelSize.smallest : Appearance.font.pixelSize.small
             color: Appearance.colors.colOnTertiaryContainer
         }

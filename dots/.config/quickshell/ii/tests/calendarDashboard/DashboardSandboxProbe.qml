@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import qs.services
 
 /**
  * Drives the Dashboard offscreen: visits each step, grabs the window into
@@ -22,17 +23,70 @@ Item {
     }
 
     function host() {
-        return probe.calendarWindow.dashboardHost;
+        return probe.calendarWindow.hostOf(probe.calendarWindow.section) ?? probe.calendarWindow.dashboardHost;
+    }
+
+    function find(item, test) {
+        if (test(item))
+            return item;
+        for (const child of item.children) {
+            const hit = probe.find(child, test);
+            if (hit)
+                return hit;
+        }
+        return null;
     }
 
     function apply(step) {
         const h = probe.host();
         const [kind, arg] = step.split(":");
+        if (kind === "night" || kind === "marked") {
+            // night: the timeline at 22:00; marked: today's first special date in the sidebar.
+            probe.calendarWindow.setSection("calendar");
+            const grid = probe.find(probe.target, item => typeof item.nightBands === "function");
+            const sidebar = probe.find(probe.target, item => typeof item.showEvent === "function" && typeof item.showDay === "function");
+            if (kind === "night")
+                grid.viewport.contentY = grid.viewport.contentHeight - grid.viewport.height;
+            else if (arg === "day")
+                sidebar.showDay(new Date());
+            else
+                sidebar.showEvent(BirthdaysService.birthdaysForDate(new Date())[0]);
+            return;
+        }
+        if (kind === "savedate") {
+            // Through the real sheet: a contact's birthday, saved, listed, removed and undone.
+            probe.calendarWindow.openDashboardTarget("dates", {});
+            const h2 = probe.host();
+            h2.openSheet("date", { mode: "new", kind: "birthday", contactId: "2" });
+            const sheet = probe.find(probe.target, item => typeof item.linkContact === "function");
+            sheet.setDate("1990-02-29");
+            const before = SpecialDates.dates.length;
+            const invalid = sheet.dateKey;
+            sheet.setDate("1992-02-29");
+            sheet.toggleRemind(7);
+            sheet.save();
+            const saved = SpecialDates.dates.find(entry => entry.contactId === "2");
+            console.warn("SAVEDATE", invalid === "" || invalid !== "1990-02-29", SpecialDates.dates.length - before, JSON.stringify(saved),
+                JSON.stringify(SpecialDates.eventsOn(new Date(2027, 1, 28), false).map(event => event.content)));
+            SpecialDates.remove(saved.id);
+            console.warn("REMOVED", SpecialDates.dates.length - before);
+            return;
+        }
         if (kind === "calendar") {
             probe.calendarWindow.setSection("calendar");
             return;
         }
-        probe.calendarWindow.setSection("dashboard");
+        if (kind === "dates" || kind === "wellbeing") {
+            probe.calendarWindow.openDashboardTarget(kind, arg ? { dateId: arg } : {});
+            return;
+        }
+        if (step.startsWith("sheet:date")) {
+            const id = arg.split("|")[1];
+            probe.calendarWindow.openDashboardTarget("dates", id ? { dateId: id, editDate: true } : { newDay: Qt.formatDate(new Date(), "yyyy-MM-dd") });
+            return;
+        }
+        if (kind !== "key" && kind !== "resize" && kind !== "close")
+            probe.calendarWindow.setSection("dashboard");
         if (!h)
             return;
         if (kind === "sheet") {

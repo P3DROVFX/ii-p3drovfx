@@ -163,6 +163,11 @@ Singleton {
     readonly property var shapeHeroBadge: MaterialShape.Shape.Cookie9Sided
     readonly property var shapeActive: MaterialShape.Shape.Cookie12Sided
     readonly property var shapeIdle: MaterialShape.Shape.Circle
+    readonly property var shapeWellbeing: MaterialShape.Shape.Flower
+    function shapeDate(kind) {
+        return ({ birthday: MaterialShape.Shape.Cookie9Sided, anniversary: MaterialShape.Shape.Heart,
+            celebration: MaterialShape.Shape.Burst, holiday: MaterialShape.Shape.Sunny })[kind] ?? MaterialShape.Shape.Clover4Leaf;
+    }
     // Habit badges rotate through these so neighbours never look alike.
     // Shapes stored in study.json by name ("Sunny", "Cookie7Sided"…).
     function shapeByName(name, fallback) {

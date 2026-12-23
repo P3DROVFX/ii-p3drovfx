@@ -7,6 +7,14 @@ import qs.modules.common.widgets
 Toolbar {
     id: root
 
+    // Also the view switcher of a section that has more than one.
+    property var model: [
+        { id: "calendar", icon: "calendar_month", name: Translation.tr("Calendar") },
+        { id: "dashboard", icon: "space_dashboard", name: Translation.tr("Dashboard") },
+        { id: "life", icon: "spa", name: Translation.tr("Life") }
+    ]
+    // Ctrl+1, Ctrl+2… reach the tabs.
+    property bool numbered: true
     property string section: "calendar"
     property bool compact: false
     property bool showShortcutHints: false
@@ -19,11 +27,8 @@ Toolbar {
         id: tabs
         requestOnly: true
         showShortcutHints: root.showShortcutHints
-        currentIndex: root.section === "dashboard" ? 1 : 0
-        tabButtonList: [
-            { icon: "calendar_month", name: Translation.tr("Calendar") },
-            { icon: "space_dashboard", name: Translation.tr("Dashboard") }
-        ]
+        currentIndex: Math.max(0, root.model.findIndex(item => item.id === root.section))
+        tabButtonList: root.model
         delegate: ToolbarTabButton {
             required property int index
             required property var modelData
@@ -40,9 +45,9 @@ Toolbar {
 
             StyledToolTip {
                 extraVisibleCondition: parent.hovered && root.compact
-                text: parent.modelData.name + " (Ctrl+" + parent.shortcutIndex + ")"
+                text: parent.modelData.name + (root.numbered ? " (Ctrl+" + parent.shortcutIndex + ")" : "")
             }
         }
-        onIndexSelected: index => root.sectionRequested(index === 1 ? "dashboard" : "calendar")
+        onIndexSelected: index => root.sectionRequested(root.model[index].id)
     }
 }

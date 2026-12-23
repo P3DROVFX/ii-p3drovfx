@@ -110,6 +110,13 @@ AppSettingsPage {
             checked: root.timetable.birthdays.enable
             onToggled: value => Config.setShellOption("calendar.timetable.birthdays.enable", value)
         }
+        AppToggleRow {
+            symbol: "bedtime"
+            title: Translation.tr("Show bedtime on the timeline")
+            description: Translation.tr("Shades wind-down and the night in the week and day views, on the evenings bedtime applies to.")
+            checked: root.timetable.bedtimeBand?.enable ?? true
+            onToggled: value => Config.setShellOption("calendar.timetable.bedtimeBand.enable", value)
+        }
     }
 
     AppSettingsSection {

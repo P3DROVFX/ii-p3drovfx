@@ -306,31 +306,44 @@ Row {
                         model: dayDelegate.allDayEvents
                         delegate: RippleButton {
                             required property var modelData
-                            readonly property color fill: ColorUtils.mix(H.chipColor(modelData, Appearance.colors,
+                            // Holidays and people's dates: a symbol, on the tertiary container.
+                            readonly property string mark: modelData.birthdayEvent || modelData.holidayEvent ? (modelData.icon ?? "") : ""
+                            readonly property color ink: mark ? Appearance.colors.colOnTertiaryContainer : ColorUtils.getContrastingTextColor(fill)
+                            readonly property color fill: mark ? Appearance.colors.colTertiaryContainer : ColorUtils.mix(H.chipColor(modelData, Appearance.colors,
                                 GoogleCalendarService.colorForEvent(modelData)), Appearance.m3colors.m3surfaceContainerHigh, 0.48)
                             width: allDayChipColumn.width
                             height: allDayChipHeight
                             colBackground: fill
                             colBackgroundHover: ColorUtils.mix(fill, ColorUtils.getContrastingTextColor(fill), 0.88)
                             buttonRadius: Appearance.rounding.verysmall
-                            onClicked: headerRow.eventActivated(modelData)
+                            onClicked: modelData.holidayEvent ? headerRow.dayActivated(dayDelegate.sportsDate) : headerRow.eventActivated(modelData)
 
-                            contentItem: StyledText {
+                            contentItem: RowLayout {
                                 anchors.fill: parent
                                 anchors.leftMargin: 8
                                 anchors.rightMargin: 8
-                                verticalAlignment: Text.AlignVCenter
-                                horizontalAlignment: Text.AlignLeft
-                                text: modelData.content ?? Translation.tr("Event")
-                                font.pixelSize: Appearance.font.pixelSize.smallest
-                                font.weight: Font.Medium
-                                color: ColorUtils.getContrastingTextColor(fill)
-                                elide: Text.ElideRight
+                                spacing: 4
+
+                                MaterialSymbol {
+                                    visible: text.length > 0
+                                    text: mark
+                                    iconSize: Appearance.font.pixelSize.small
+                                    color: ink
+                                }
+
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    text: modelData.content ?? Translation.tr("Event")
+                                    font.pixelSize: Appearance.font.pixelSize.smallest
+                                    font.weight: Font.Medium
+                                    color: ink
+                                    elide: Text.ElideRight
+                                }
                             }
 
                             StyledToolTip {
                                 extraVisibleCondition: allDayChipHover.hovered
-                                text: Translation.tr("All day event:") + "\n" + (modelData.content ?? Translation.tr("Event"))
+                                text: (mark ? "" : Translation.tr("All day event:") + "\n") + (modelData.content ?? Translation.tr("Event"))
                             }
 
                             HoverHandler {

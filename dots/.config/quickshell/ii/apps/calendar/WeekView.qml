@@ -143,6 +143,16 @@ Item {
         root.pendingEdits = edits;
     }
 
+    // What the all-day lane shows besides khal's events: the day's holidays,
+    // then birthdays, anniversaries and countdowns.
+    function dayMarks(date): var {
+        const holidays = Config.options.calendar.holidays.enable ? (Holidays.byDayKey[H.dayKeyOf(date)] ?? []) : [];
+        return holidays.map(holiday => ({
+            holidayEvent: true, readOnly: true, allDay: true, icon: "flag",
+            content: holiday.localName || holiday.name || "", startDate: date, endDate: H.addDays(date, 1)
+        })).concat(BirthdaysService.birthdaysForDate(date));
+    }
+
     readonly property var days: {
         const timeline = root.timeline;
         // gamesForDate() reads a plain array, so depend explicitly on the
@@ -156,7 +166,7 @@ Item {
                 name: Qt.formatDate(date, "dddd"),
                 date: date,
                 timed: timeline[i]?.timed ?? [],
-                events: timeline[i]?.allDay ?? [],
+                events: root.dayMarks(date).concat(timeline[i]?.allDay ?? []),
                 weekend: date.getDay() === 0 || date.getDay() === 6,
                 sportsDate: date,
                 sportsCount: games.length

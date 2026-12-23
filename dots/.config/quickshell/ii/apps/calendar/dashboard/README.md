@@ -13,12 +13,19 @@ all linked to calendar events, notes, files, emails and reminders.
 | `DashboardLogic.js` | Pure functions (streaks, week/month check-ins, focus plan, next occurrences, due distribution). Unit-tested. |
 | `DashboardStyle.qml`, `DashboardFormat.qml` | Tokens (measures, colour roles, shapes, motion) and text formatting. |
 | `components/` | Shared building blocks, including `DashboardCard` and `CardHeader`. |
-| `overview/`, `tasks/`, `spaces/`, `habits/`, `links/` | One folder per feature. |
-| `pages/` | One page per route: Overview, Tasks, Space, Habits. |
+| `overview/`, `tasks/`, `spaces/`, `habits/`, `dates/`, `wellbeing/`, `links/` | One folder per feature. |
+| `pages/` | One page per route: Overview, Tasks, Space, Habits, Dates, Wellbeing. |
 
 Pages and sheets load through `Qt.resolvedUrl` from `DashboardHost`
 (`sheetUrls`). `apps/calendar.qml` imports every `qs.calendar.dashboard.*`
 submodule explicitly, because the module scanner only sees imported modules.
+
+## The Life section
+
+People & dates and Wellbeing are not part of the Dashboard: they are the views
+of a third section (Ctrl+3), which is this same host with `life: true`. Its
+`DashboardNav` is `flat` (no history, no back button), the top bar shows the
+view switcher instead of a title, and there is no search.
 
 ## Data
 
@@ -29,6 +36,12 @@ submodule explicitly, because the module scanner only sees imported modules.
   `StudyService.syncEventLinks(event)` merges them back once per snapshot.
 - Remote tasks (Google Tasks, TickTick) come from the shell's `Todo`
   through `todo_remote.json` and `ipc call todo callJson`.
+
+- `special-dates.json` holds birthdays, anniversaries, celebrations and
+  countdowns; `SpecialDates` is the shell's own file, symlinked into
+  `apps/services`. Holidays join the Dates page only for display.
+- `WellbeingService` asks the shell for a snapshot (`ipc call wellbeing
+  snapshot`) once a minute while the Wellbeing page is on screen.
 
 ## Spaces and tasks
 
@@ -125,7 +138,8 @@ II_DASH_SHOTS=/tmp/shots II_DASH_STEPS="overview,tasks:board,habits,space:s_calc
 
 Steps: `overview`, `tasks[:view]`, `habits`, `space:<id>`,
 `sheet:<kind>[|<id>]`, `link:<taskId>[|query]`, `task:<id>`, `key:<name>`,
-`search:<text>`, `resize:WxH`, `close`, `calendar`.
+`search:<text>`, `resize:WxH`, `close`, `calendar`, `dates`, `wellbeing`,
+`savedate`; after `calendar`: `night`, `marked`, `marked:day`.
 
 The sandbox uses the software renderer, which does not clip `Shape` items
 (dashed borders) inside a clipped `Flickable`; that overlap does not happen on

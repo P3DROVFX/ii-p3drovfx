@@ -47,6 +47,8 @@ Scope {
             WaterReminderService.enabled;
         if (Config.options?.calendar?.timetable?.notifications?.enable)
             CalendarNotifier.enabled;
+        SpecialDates.ready; // Touch singleton: moves the old countdowns out of config.json and serves their reminders
+        WellbeingService.sessionStart; // Touch singleton: the break session and the Calendar app's wellbeing IPC
         SpaceSessions.running; // Space session IPC and Pomodoro completion
         StudyAutomations.enabled; // Dashboard focus-at-event-start and habit reminders; idles without automations in study.json
         Todo.list; // Touch singleton: monitors due task notifications and done history

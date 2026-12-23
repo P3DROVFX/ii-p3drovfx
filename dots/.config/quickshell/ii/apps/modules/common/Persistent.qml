@@ -62,7 +62,8 @@ Singleton {
         root.saveCalendarPreferences();
     }
 
-    // "calendar" | "dashboard": the calendar app's section (Calendar or Dashboard).
+    // The calendar app's section.
+    readonly property var calendarSections: ["calendar", "dashboard", "life"]
     property string calendarSection: ""
     property bool calendarPreferencesActive: false
 
@@ -76,7 +77,7 @@ Singleton {
             if ([64, 80, 96, 120, 144, 168, 192].includes(height))
                 root.calendarSlotHeight = height;
             const section = String(preferences.section ?? "");
-            root.calendarSection = section === "dashboard" ? "dashboard" : "calendar";
+            root.calendarSection = root.calendarSections.includes(section) ? section : "calendar";
         } catch (error) {
             // A new installation starts with the calendar defaults.
         }
@@ -97,7 +98,7 @@ Singleton {
     }
 
     function setCalendarSection(section: string): void {
-        root.calendarSection = section === "dashboard" ? "dashboard" : "calendar";
+        root.calendarSection = root.calendarSections.includes(section) ? section : "calendar";
         root.saveCalendarPreferences();
     }
 

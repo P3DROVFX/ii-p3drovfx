@@ -51,6 +51,7 @@ options = {
     "interactions": {"scrolling": {}},
     "search": {"appearance": {"accentPanels": False}},
     "language": {"ui": "pt_BR"},
+    "clockApp": {"bedtime": {"enable": True, "time": "23:30", "windDownMinutes": 30, "days": [True] * 5 + [False, True]}},
 }
 (config / "illogical-impulse").mkdir(parents=True, exist_ok=True)
 (config / "illogical-impulse/config.json").write_text(json.dumps(options))
@@ -186,3 +187,40 @@ for sub, names in {"Listas": ["Lista4.pdf", "Lista5.pdf", "gabarito.pdf"], "Slid
     (folder / sub).mkdir(parents=True, exist_ok=True)
     for name in names:
         (folder / sub / name).write_bytes(b"%PDF-1.4\n")
+
+
+# People & dates, the phone's contacts and a stand-in for the shell's IPC.
+def in_days(offset, year=None):
+    date = today + timedelta(days=offset)
+    return f"{date.year if year is None else year}-{date.month:02d}-{date.day:02d}"
+
+
+people = ["Ana Ribeiro", "Bruno Costa", "Clara Nunes", "Davi Martins", "Elisa Prado", "Fábio Lima", "Gabi Souza", "Heitor Alves"]
+contacts = [{"id": str(i + 1), "displayName": name, "birthday": None, "phones": [{"value": f"+55 11 90000-000{i}"}],
+             "emails": [], "photo": ""} for i, name in enumerate(people)]
+soon = today + timedelta(days=12)
+contacts[2]["birthday"] = {"year": 1998, "month": soon.month, "day": soon.day}
+dates = [
+    {"id": "d1", "kind": "birthday", "title": "Ana Ribeiro", "date": in_days(4, 1996), "yearly": True, "contactId": "1", "remind": [0, 7], "notes": "Gosta de plantas"},
+    {"id": "d2", "kind": "anniversary", "title": "Namoro", "date": in_days(23, 2021), "yearly": True, "contactId": "", "remind": [0, 1], "notes": ""},
+    {"id": "d3", "kind": "countdown", "title": "Viagem para o Chile", "date": in_days(58), "yearly": False, "contactId": "", "remind": [0], "notes": ""},
+    {"id": "d4", "kind": "celebration", "title": "Formatura da Elisa", "date": in_days(0), "yearly": False, "contactId": "5", "remind": [0], "notes": ""},
+    {"id": "d5", "kind": "countdown", "title": "Show no parque", "date": in_days(-9), "yearly": False, "contactId": "", "remind": [0], "notes": ""},
+]
+(state / "quickshell/user/special-dates.json").write_text(json.dumps({"version": 1, "dates": dates}, ensure_ascii=False))
+(state / "quickshell/user/iilink").mkdir(parents=True, exist_ok=True)
+(state / "quickshell/user/iilink/contacts.json").write_text(json.dumps({"hash": "x", "list": contacts}, ensure_ascii=False))
+late = [-20, 12, None, -5, 48, 95, -31, 5, -12, 22, -8, -2, 64, None]
+snapshot = {
+    "screen": {"enabled": True, "hours": [900, 0, 0, 0, 0, 0, 0, 600, 2100, 3200, 3500, 2900, 1300, 700] + [0] * 10, "average": 18300,
+               "apps": [{"name": "Zen Browser", "icon": "firefox", "seconds": 6900}, {"name": "kitty", "icon": "kitty", "seconds": 4300}, {"name": "Obsidian", "icon": "", "seconds": 1500}],
+               "limits": [{"name": "YouTube", "used": 2900, "budget": 3600, "state": "warn"}]},
+    "pause": {"minutes": 34, "interval": 50}, "water": {"glasses": 5, "goal": 8},
+    "nights": [{"night": day(i - 14), "lastActive": 0 if m is None else 1000 * int((datetime.combine(today, datetime.min.time()) + timedelta(days=i - 14, hours=23, minutes=30 + m)).timestamp()),
+                "lateMinutes": m or 0, "estimated": i == 3, "onTime": m is not None and m <= 5, "applies": m is not None} for i, m in enumerate(late)],
+    "vitals": {"steps": 6412, "stepGoal": 8000, "sleepMinutes": 412},
+}
+fake = profile / "bin/qs"
+fake.parent.mkdir(exist_ok=True)
+fake.write_text("#!/bin/sh\ncase \"$*\" in *'wellbeing snapshot') cat <<'EOF'\n" + json.dumps(snapshot) + "\nEOF\n;; esac\n")
+fake.chmod(0o755)

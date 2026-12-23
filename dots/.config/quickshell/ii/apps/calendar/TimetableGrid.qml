@@ -200,6 +200,71 @@ Item {
         }
     }
 
+    // Wind-down and the night after bedtime, from last evening's and this one's.
+    readonly property bool nightShown: BedtimeService.enabled && (Config.options?.calendar?.timetable?.bedtimeBand?.enable ?? true)
+
+    function nightBands(date): var {
+        const out = [];
+        const add = (from, to, asleep, starts) => {
+            const start = Math.max(0, (from.getTime() - date.getTime()) / 60000);
+            const end = Math.min(1440, (to.getTime() - date.getTime()) / 60000);
+            if (end > start)
+                out.push({ start: start, end: end, asleep: asleep, starts: starts && from >= date });
+        };
+        for (const offset of [-1, 0]) {
+            const evening = H.addDays(date, offset);
+            const key = BedtimeService.dayKey(evening);
+            if (!BedtimeService.appliesTo(key))
+                continue;
+            const target = BedtimeService.targetFor(key);
+            const morning = H.addDays(evening, 1);
+            morning.setHours(BedtimeService.nightEndsHour, 0, 0, 0);
+            add(new Date(target.getTime() - BedtimeService.windDownMinutes * 60000), target, false, false);
+            add(target, morning, true, true);
+        }
+        return out;
+    }
+
+    Repeater {
+        model: root.nightShown ? root.days.length : 0
+        delegate: Item {
+            id: night
+            required property int index
+            readonly property date day: root.days[index]?.date ?? new Date()
+            x: root.gutter + index * root.columnWidth + 1
+            width: root.columnWidth - 1
+            height: root.height
+
+            Repeater {
+                model: root.nightBands(new Date(night.day.getFullYear(), night.day.getMonth(), night.day.getDate()))
+                delegate: Rectangle {
+                    required property var modelData
+                    y: modelData.start * root.minuteHeight
+                    width: night.width
+                    height: (modelData.end - modelData.start) * root.minuteHeight
+                    color: H.withOpacity(Appearance.colors.colTertiary, modelData.asleep ? 0.13 : 0.06)
+
+                    Rectangle {
+                        visible: parent.modelData.starts
+                        width: parent.width
+                        height: 2
+                        color: H.withOpacity(Appearance.colors.colTertiary, 0.55)
+                    }
+
+                    MaterialSymbol {
+                        visible: parent.modelData.starts && parent.height >= 20
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.margins: 4
+                        text: "bedtime"
+                        iconSize: Appearance.font.pixelSize.small
+                        color: Appearance.colors.colTertiary
+                    }
+                }
+            }
+        }
+    }
+
     Repeater {
         model: 49
         delegate: Rectangle {

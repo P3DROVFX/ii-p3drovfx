@@ -9,7 +9,8 @@ import qs.calendar.dashboard
 /**
  * The Dashboard's top bar. Three columns: title on the left, the section tabs
  * (drawn by the window, so they never move) in the middle, search / create /
- * close on the right. `centerWidth` is the room the tabs take.
+ * close on the right. `centerWidth` is the room the tabs take. A section with
+ * `views` shows their switcher in the title's place, like the calendar does.
  */
 Item {
     id: root
@@ -17,6 +18,10 @@ Item {
     property string title: ""
     property string subtitle: ""
     property bool showBack: false
+    property bool showSearch: true
+    property bool showAdd: true
+    property var views: []              // [{ id, icon, name }]
+    property string currentView: ""
     property real centerWidth: 0
     property bool compactSearch: false
     property bool showShortcutHints: false
@@ -25,6 +30,7 @@ Item {
     readonly property alias addButton: addButton
 
     signal backRequested()
+    signal viewRequested(string view)
     signal searchActivated(string text)
     signal searchCleared()
     signal addRequested()
@@ -42,8 +48,24 @@ Item {
     implicitHeight: DashboardStyle.topBarHeight
     readonly property real sideWidth: Math.max(0, (root.width - root.centerWidth) / 2 - 12)
 
+    Loader {
+        id: viewTabs
+        active: root.views.length > 0
+        anchors.left: parent.left
+        anchors.leftMargin: 4
+        anchors.verticalCenter: parent.verticalCenter
+        sourceComponent: SectionTabs {
+            model: root.views
+            section: root.currentView
+            numbered: false
+            compact: root.sideWidth < 340
+            onSectionRequested: view => root.viewRequested(view)
+        }
+    }
+
     RowLayout {
         id: left
+        visible: root.views.length === 0
         anchors.left: parent.left
         anchors.leftMargin: 4
         anchors.verticalCenter: parent.verticalCenter
@@ -90,7 +112,7 @@ Item {
 
         Rectangle {
             id: searchBox
-            visible: !root.compactSearch
+            visible: root.showSearch && !root.compactSearch
             Layout.preferredWidth: Math.min(DashboardStyle.searchWidth, root.sideWidth - 2 * DashboardStyle.controlHeight - 24)
             implicitHeight: DashboardStyle.controlHeight
             radius: height / 2
@@ -170,7 +192,7 @@ Item {
         }
 
         IconButton {
-            visible: root.compactSearch
+            visible: root.showSearch && root.compactSearch
             symbol: "search"
             bg: DashboardStyle.l1
             tooltip: Translation.tr("Search or link…") + " (Ctrl+K)"
@@ -179,6 +201,7 @@ Item {
 
         IconButton {
             id: addButton
+            visible: root.showAdd
             symbol: "add"
             bg: DashboardStyle.sc
             fg: DashboardStyle.onsc
