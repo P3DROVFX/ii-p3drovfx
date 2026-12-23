@@ -140,12 +140,15 @@ DockButton {
         cursorShape: Qt.PointingHandCursor
         onEntered: {
             root.fileHovered = true;
+            if (root.isDirectory)
+                stackPopup.warm();
             if (dockContent?.suppressHover)
                 return;
             dockContent?.onButtonEntered(root);
         }
         onExited: {
             root.fileHovered = false;
+            stackPopup.cool();
             dockContent?.onButtonExited(root);
         }
     }
@@ -230,6 +233,11 @@ DockButton {
         id: stackPopup
         folderPath: root.filePath
         anchorItem: root
+        // The icon has no plate of its own: the card appears around it.
+        originItem: fileIconContainer
+        originColor: ColorUtils.applyAlpha(stackPopup.surfaceColor, 0)
+        originCount: 0
+        faceItem: fileIconContainer
     }
 
     DockFileContextMenu {
@@ -274,12 +282,13 @@ DockButton {
         id: fileTooltip
         parentItem: root
         text: root.fileName
-        showTooltip: root.fileHovered
+        showTooltip: root.fileHovered && !stackPopup.active
         tooltipOffset: -root.dotMargin
     }
 
     contentItem: Item {
         anchors.fill: parent
+        opacity: stackPopup.covering ? 0 : 1
 
         Item {
             id: fileIconContainer

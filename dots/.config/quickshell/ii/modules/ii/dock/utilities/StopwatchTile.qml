@@ -47,6 +47,7 @@ UtilityTile {
         { id: "reset", icon: "restart_alt", text: Translation.tr("Reset"), visible: tile.started && !tile.running }
     ]
 
+    warmsPanel: tile.wide || !tile.clickToggles
     function activate() {
         if (tile.wide || !tile.clickToggles)
             return false;

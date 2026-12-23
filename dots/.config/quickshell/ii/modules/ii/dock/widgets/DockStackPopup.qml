@@ -7,8 +7,8 @@ import Quickshell
 import qs
 import ".."
 
-// A pinned folder's recent contents, opened by clicking the folder.
-DockContextMenuBase {
+// A pinned folder's recent contents: the folder's icon grows into the list.
+DockMorphPopup {
     id: root
 
     property string folderPath: ""
@@ -20,9 +20,20 @@ DockContextMenuBase {
         return parts[parts.length - 1] ?? folderPath;
     }
 
-    headerText: root.folderName
-    headerSubtitle: root.folderPath
-    headerSymbol: "folder_open"
+    scalesContent: true
+    contentComponent: DockMorphPanel {
+        popup: root
+        title: root.folderName
+        subtitle: root.folderPath
+        symbol: "folder_open"
+        bodyWidth: 272
+        body: DockMenuGroups {
+            groups: root.menuGroups
+            hostRadius: root.cardRadius
+            hostPadding: root.cardPadding
+            onTriggered: actionId => root.trigger(actionId)
+        }
+    }
 
     // Lives beside the popup, not inside it: the listing is ready by the time
     // the folder is clicked instead of arriving row by row after the surface
@@ -38,8 +49,8 @@ DockContextMenuBase {
         sortReversed: true
     }
 
-    menuGroups: {
-        if (!root.menuOpen)
+    readonly property var menuGroups: {
+        if (!root.item)
             return [];
         const files = [];
         const count = Math.min(folderModel.count, root.maxItems);
@@ -54,7 +65,7 @@ DockContextMenuBase {
         return [files, [{ id: "openFolder", icon: "open_in_new", text: Translation.tr("Open in File Manager") }]];
     }
 
-    onActionTriggered: actionId => {
+    function trigger(actionId) {
         root.close();
         if (actionId === "openFolder") {
             Quickshell.execDetached(["xdg-open", root.folderPath]);

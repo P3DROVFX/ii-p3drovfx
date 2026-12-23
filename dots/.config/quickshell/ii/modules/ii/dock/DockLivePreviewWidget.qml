@@ -264,6 +264,10 @@ Item {
         sourceComponent: Component {
             DockLivePreviewPicker {
                 anchorItem: root
+                originItem: horizontalSurface
+                originRadius: root.widgetRadius
+                originColor: Appearance.colors.colLayer3
+                faceItem: originItem
                 onDismissed: root.pickerOpen = false
             }
         }

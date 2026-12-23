@@ -48,6 +48,7 @@ UtilityTile {
         { id: "reset", icon: "restart_alt", text: Translation.tr("Reset"), visible: tile.started }
     ]
 
+    warmsPanel: tile.wide || !(Config.options?.dock?.utilities?.pomodoro?.clickToggles ?? true)
     function activate() {
         if (tile.wide || !(Config.options?.dock?.utilities?.pomodoro?.clickToggles ?? true))
             return false;

@@ -12,8 +12,8 @@ import "./widgets"
  * Horizontal sports scoreboard for the dock.
  *
  * The scoreboard intentionally uses the same compact team/status arrangement
- * as the horizontal bar sports widget. Its popup is a dock-local PopupWindow
- * so hover open/close never shares the bar popup lifecycle.
+ * as the horizontal bar sports widget. Its popup is a DockMorphPopup, so hover
+ * open/close never shares the bar popup lifecycle.
  */
 Item {
     id: root
@@ -296,16 +296,23 @@ Item {
         }
     }
 
+    Connections {
+        target: interactionArea
+        function onContainsMouseChanged() {
+            if (interactionArea.containsMouse)
+                popupLoader.wanted = true;
+        }
+    }
+
     Loader {
         id: popupLoader
-        // The dock anchor is cheap, but its popup type owns a separate
-        // PopupWindow and must not exist for every idle sports delegate.
-        // Keep it through the short close fade so hover can still finish
-        // cleanly, then destroy the complete popup tree.
-        active: root.shouldBeVisible
-            && (interactionArea.containsMouse || (item?.surfaceOpacity ?? 0) > 0.01)
+        // Built on the first hover; its window comes and goes on its own.
+        property bool wanted: false
+        active: root.shouldBeVisible && popupLoader.wanted
         sourceComponent: DockSportsPopup {
             anchorItem: root
+            originItem: sportsBackground
+            originRadius: sportsBackground.radius
             showPopup: interactionArea.containsMouse
         }
     }

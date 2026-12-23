@@ -85,7 +85,6 @@ UtilityTile {
         anchors.centerIn: parent
         columns: squareGrid.shown === 1 ? 1 : 2
         spacing: Math.max(2, Math.round(tile.side * 0.05))
-        opacity: tile.host?.panelCovering ? 0 : 1
         Repeater {
             id: squareSites
             model: tile.sites.slice(0, 4)
@@ -122,7 +121,6 @@ UtilityTile {
         readonly property int fits: Math.max(1, Math.floor((tile.width - tile.pad * 2 + wideRow.spacing) / (wideRow.cell + wideRow.spacing)))
         anchors.centerIn: parent
         spacing: tile.pad
-        opacity: tile.host?.panelCovering ? 0 : 1
         Repeater {
             id: wideSites
             model: tile.sites.slice(0, wideRow.fits)

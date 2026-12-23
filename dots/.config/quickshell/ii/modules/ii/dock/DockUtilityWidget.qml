@@ -23,8 +23,11 @@ import "utilities/UtilityFiles.js" as UtilityFiles
  *   function activate(): bool           a click; false opens the panel
  *   function menuAction(id)
  *   function dropFiles(urls)            for kinds with `drops`
- *   folderPanel: bool                   the panel is a folder the tile grows
- *                                       into (DockMorphPopup), with
+ *   warmsPanel: bool                    false when a click does not open the
+ *                                       panel, or building it does real work:
+ *                                       hovering then prepares nothing
+ *   folderPanel: bool                   the panel is a folder the tile's own
+ *                                       pictures fly into, with
  *   folderPictures, folderPicture(i)    the pictures that fly into it
  *   function exportPaths(): [path]      files handed over when the widget is
  *                                       dragged off the dock
@@ -89,22 +92,23 @@ Item {
         panelLoaderHost.item?.close();
     }
 
-    // A folder panel hides the tile's pictures while it holds them, and gets
-    // its surface ready once the pointer rests on the tile.
+    // The panel is the tile grown (DockMorphPopup): it hides the tile's drawing
+    // while it holds it, and gets ready once the pointer rests on the tile.
     readonly property bool panelCovering: panelLoaderHost.item?.covering ?? false
     function warmPanel(pointerInside) {
-        if (!(root.tile?.folderPanel ?? false) || !root.hasPanel)
+        if (!root.hasPanel)
             return;
+        const warms = pointerInside && (root.tile?.warmsPanel ?? true);
         if (!panelLoaderHost.item) {
-            if (!pointerInside)
+            if (!warms)
                 return;
             root._panelWarmOnly = true;
             root._panelWanted = true;
             return;
         }
-        if (pointerInside)
+        if (warms)
             panelLoaderHost.item.warm();
-        else
+        else if (!pointerInside)
             panelLoaderHost.item.cool();
     }
     property bool _panelWarmOnly: false
@@ -284,56 +288,49 @@ Item {
     Loader {
         id: panelLoaderHost
         active: root.hasPanel && root._panelWanted
-        sourceComponent: (root.tile?.folderPanel ?? false) ? folderPanelComponent : menuPanelComponent
-    }
-
-    Component {
-        id: folderPanelComponent
-        DockMorphPopup {
-            id: folder
+        sourceComponent: DockMorphPopup {
+            id: panel
+            readonly property bool folder: root.tile?.folderPanel ?? false
             anchorItem: root
             originItem: root.tile
             originColor: root.tile?.surfaceColor ?? Appearance.colors.colLayer1Base
             originRadius: root.bodyRadius
             originCount: root.tile?.folderPictures ?? 0
-            originItemAt: index => root.tile?.folderPicture(index) ?? null
-            contentComponent: Loader {
+            originItemAt: index => root.tile?.folderPicture?.(index) ?? null
+            faceItem: panel.originCount > 0 ? null : (root.tile?.face ?? null)
+            scalesContent: !panel.folder
+            growRoom: panel.folder ? 0 : 140
+            contentComponent: panel.folder ? folderContent : panelContent
+
+            Component {
                 id: folderContent
-                Component.onCompleted: folderContent.setSource(Qt.resolvedUrl("utilities/" + root.info.file + "Panel.qml"), { host: root, popup: folder })
+                Loader {
+                    Component.onCompleted: setSource(root.panelSource, { host: root, popup: panel })
+                }
+            }
+            Component {
+                id: panelContent
+                DockMorphPanel {
+                    popup: panel
+                    title: root.title
+                    subtitle: root.tile?.panelSubtitle ?? ""
+                    symbol: root.symbol
+                    bodyWidth: (root.tile?.panelWidth ?? 340) - 16
+                    body: Loader {
+                        Component.onCompleted: setSource(root.panelSource, { host: root })
+                    }
+                }
             }
             Component.onCompleted: {
                 if (root._panelWarmOnly)
-                    folder.warm();
+                    panel.warm();
                 else
-                    folder.open();
+                    panel.open();
                 root._panelWarmOnly = false;
             }
         }
     }
-
-    Component {
-        id: menuPanelComponent
-        DockContextMenuBase {
-            id: panel
-            anchorItem: root
-            headerText: root.title
-            headerSubtitle: root.tile?.panelSubtitle ?? ""
-            headerSymbol: root.symbol
-            menuWidth: root.tile?.panelWidth ?? 340
-            contentComponent: root.hasPanel ? panelComponent : null
-            Component.onCompleted: Qt.callLater(() => panel.open())
-        }
-    }
-
-    Component {
-        id: panelComponent
-        Loader {
-            id: panelLoader
-            width: parent?.width ?? 0
-            asynchronous: false
-            Component.onCompleted: panelLoader.setSource(Qt.resolvedUrl("utilities/" + root.info.file + "Panel.qml"), { host: root })
-        }
-    }
+    readonly property url panelSource: root.info ? Qt.resolvedUrl("utilities/" + root.info.file + "Panel.qml") : ""
 
     // ── Widget menu: lazy-loaded only on first right-click ─────────────────
     Loader {
@@ -401,11 +398,10 @@ Item {
             root.dockContent.registerContextMenuClose();
         }
     }
-    Connections {
-        target: panelLoaderHost.item
-        ignoreUnknownSignals: true
-        function onActiveChanged() { root._holdDock(panelLoaderHost.item?.active ?? false); }
-    }
+    // Not a Connections: the panel can open while its Loader is still
+    // building it, before anything could be connected.
+    readonly property bool _panelActive: panelLoaderHost.item?.active ?? false
+    on_PanelActiveChanged: root._holdDock(root._panelActive)
     Connections {
         target: widgetMenuLoader.item
         ignoreUnknownSignals: true

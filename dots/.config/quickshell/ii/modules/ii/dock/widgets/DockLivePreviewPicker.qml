@@ -8,16 +8,19 @@ import qs.modules.common.widgets
 import qs.modules.common.dock
 import qs.services
 
-PopupWindow {
+// What the live preview shows: the widget grows into the list of windows.
+DockMorphPopup {
     id: root
 
-    property Item anchorItem: null
-    property bool opened: true
     signal dismissed()
+    onClosed: root.dismissed()
+    Component.onCompleted: root.open()
 
-    readonly property string dockPosition: root.anchorItem?.dockContent?.dockPos
-        ?? dock.dockEffectivePosition
-    readonly property real popupGap: Appearance.sizes.elevationMargin
+    scalesContent: true
+    originCount: 0
+    surfaceColor: Appearance.colors.colLayer1Base
+    cardPadding: Appearance.sizes.elevationMargin
+
     readonly property real popupWidth: Appearance.sizes.dockButtonSize * 5.8
     readonly property real rowHeight: Math.max(Appearance.sizes.dockButtonSize * 0.72, 42)
     readonly property var rows: {
@@ -59,83 +62,13 @@ PopupWindow {
         root.close();
     }
 
-    function requestAnchorUpdate() {
-        if (root.opened && root.anchor.window)
-            anchorUpdateTimer.restart();
-    }
-
-    function close() {
-        if (!root.opened)
-            return;
-        root.opened = false;
-        root.dismissed();
-    }
-
-    implicitWidth: root.popupWidth
-    implicitHeight: pickerSurface.implicitHeight
-    visible: root.opened
-    color: "transparent"
-
-    Timer {
-        id: anchorUpdateTimer
-        interval: 0
-        repeat: false
-        onTriggered: {
-            if (root.opened && root.anchor.window)
-                root.anchor.updateAnchor();
-        }
-    }
-
-    anchor {
-        window: root.anchorItem?.QsWindow?.window ?? null
-        adjustment: PopupAdjustment.None
-        edges: Edges.Top | Edges.Left
-
-        rect.x: {
-            if (!root.anchorItem)
-                return 0;
-            const mapped = root.anchorItem.mapToItem(null, root.anchorItem.width / 2, 0);
-            if (root.dockPosition === "left")
-                return mapped.x + root.anchorItem.width + root.popupGap;
-            if (root.dockPosition === "right")
-                return mapped.x - root.popupWidth - root.popupGap;
-            return mapped.x - root.popupWidth / 2;
-        }
-
-        rect.y: {
-            if (!root.anchorItem)
-                return 0;
-            const mappedTop = root.anchorItem.mapToItem(null, 0, 0);
-            const mappedBottom = root.anchorItem.mapToItem(null, 0, root.anchorItem.height);
-            if (root.dockPosition === "top")
-                return mappedBottom.y + root.popupGap;
-            if (root.dockPosition === "bottom")
-                return mappedTop.y - root.implicitHeight - root.popupGap;
-            return (mappedTop.y + mappedBottom.y) / 2 - root.implicitHeight / 2;
-        }
-    }
-
-    Connections {
-        target: root.anchorItem
-        function onXChanged() { root.requestAnchorUpdate(); }
-        function onYChanged() { root.requestAnchorUpdate(); }
-        function onWidthChanged() { root.requestAnchorUpdate(); }
-        function onHeightChanged() { root.requestAnchorUpdate(); }
-        function onScaleChanged() { root.requestAnchorUpdate(); }
-    }
-
-    Rectangle {
-        id: pickerSurface
+    contentComponent: Item {
         implicitWidth: root.popupWidth
-        readonly property real popupPadding: Appearance.sizes.elevationMargin
-        implicitHeight: pickerColumn.implicitHeight + pickerSurface.popupPadding * 2
-        radius: Appearance.rounding.normal
-        color: Appearance.colors.colLayer1
+        implicitHeight: pickerColumn.implicitHeight
 
         ColumnLayout {
             id: pickerColumn
-            anchors.fill: parent
-            anchors.margins: pickerSurface.popupPadding
+            width: parent.width
             spacing: Appearance.sizes.elevationMargin / 2
 
             RowLayout {

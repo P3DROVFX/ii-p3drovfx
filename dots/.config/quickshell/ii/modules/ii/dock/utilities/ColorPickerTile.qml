@@ -68,6 +68,7 @@ UtilityTile {
         onTriggered: tile.copied = ""
     }
 
+    warmsPanel: tile.wide
     function activate() {
         if (tile.wide)
             return false;

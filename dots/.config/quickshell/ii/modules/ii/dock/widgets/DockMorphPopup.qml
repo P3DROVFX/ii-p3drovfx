@@ -41,6 +41,23 @@ Item {
     property Component contentComponent: null
     /** Drawn over the tile's face and gone as soon as it moves (a "+3" badge). */
     property Component faceComponent: null
+    /**
+     * For tiles that are not a set of pictures: the tile's own drawing, without
+     * its surface. A snapshot of it flies to `faceSlot` (the panel's header,
+     * measured on the card at rest) and dissolves into what is there. A
+     * snapshot, because an item cannot be drawn in two windows.
+     */
+    property Item faceItem: null
+    property rect faceSlot: Qt.rect(0, 0, 0, 0)
+    /** Scale the content with the card, clipped to it, instead of flying its items. */
+    property bool scalesContent: false
+    /** Room kept past the card for content that grows while it is open. */
+    property real growRoom: 0
+    /** Rest beyond the dock and leave the tile alone, for popups that open on hover. */
+    property bool detached: false
+    readonly property real detachedGap: Appearance.sizes.elevationMargin
+    /** Never take the pointer: the tile underneath keeps the hover. */
+    property bool passive: false
     property color surfaceColor: Appearance.m3colors.m3surfaceContainer
     property real cardRadius: Appearance.rounding.windowRounding
     property real cardPadding: 14
@@ -73,7 +90,7 @@ Item {
     property bool pointerInsidePopup: false
     readonly property alias item: windowLoader.item
     /** The card stands in for the tile's pictures: hide them there. */
-    readonly property bool covering: root.active && root._presented
+    readonly property bool covering: root.active && root._started && !root.detached
     readonly property bool resting: root.active && !root.isClosing && root.popupProgress === 1
     readonly property real popupProgress: Math.min(motion.lead, 1) === 1 && motion.trail === 1 ? 1 : Math.min(motion.lead, 0.999)
     signal closed()
@@ -82,11 +99,14 @@ Item {
     property bool _wanted: false      // the window exists
     property bool _mapped: false      // it was measured and placed
     property bool _presented: false   // and its first frame is on screen
+    property bool _started: false     // the card is drawn, over the tile
+    property bool _closeAfterDrag: false
 
     function open(): void {
         if (root.active && !root.isClosing)
             return;
         const fresh = !root.active;
+        root._closeAfterDrag = false;
         root.isClosing = false;
         coolTimer.stop();
         warmTimer.stop();
@@ -95,17 +115,39 @@ Item {
         root._prepare();
         root.active = true;
         root._readTile();
+        root._grabFace();
         // Mid-close the springs turn around where they are.
-        if (root._presented)
-            motion.animateTo(1);
+        if (root._presented && root._faceReady)
+            root._start();
         else
             presentFallback.restart();
+    }
+
+    // Until the window is up and the tile's drawing is in hand nothing is
+    // drawn, so the real tile stays in view.
+    function _start(): void {
+        presentFallback.stop();
+        if (!root._started) {
+            root._readTile();
+            root._started = true;
+        }
+        motion.animateTo(1);
+    }
+    function _startIfReady(): void {
+        if (root.active && !root.isClosing && !root._started && root._presented && root._faceReady)
+            root._start();
     }
 
     function close(): void {
         if (!root.active || root.isClosing)
             return;
+        if (GlobalStates.fileDragActive) {
+            root._closeAfterDrag = true;
+            return;
+        }
         root.isClosing = true;
+        // The tile may have changed since it was opened.
+        root._grabFace();
         root.pointerInsidePopup = false;
         presentFallback.stop();
         motion.animateTo(0);
@@ -129,14 +171,33 @@ Item {
         if (root._presented || !root._mapped)
             return;
         root._presented = true;
-        presentFallback.stop();
-        if (root.active && !root.isClosing)
-            motion.animateTo(1);
+        root._startIfReady();
+    }
+
+    // ── The tile's drawing ───────────────────────────────────────────────────
+    property var _faceGrab: null
+    readonly property string faceUrl: root._faceGrab?.url?.toString() ?? ""
+    property bool _faceFailed: false
+    readonly property bool _faceReady: !root.faceItem || root._faceFailed || root.faceUrl !== ""
+    function _grabFace(): void {
+        const face = root.faceItem;
+        if (!face)
+            return;
+        root._faceFailed = false;
+        const density = Math.max(1.5, root._homeScale * (face.Screen?.devicePixelRatio ?? 1));
+        // Keeping the result keeps its image alive.
+        const asked = face.width >= 1 && face.height >= 1 && face.grabToImage(result => {
+            root._faceGrab = result;
+            root._startIfReady();
+        }, Qt.size(Math.ceil(face.width * density), Math.ceil(face.height * density)));
+        if (!asked)
+            root._faceFailed = true;
     }
 
     function _finishClose(): void {
         root.active = false;
         root.isClosing = false;
+        root._started = false;
         root.closed();
         // The window stays a moment, empty: a second click is instant, and
         // what the compositor fades out has nothing on it.
@@ -155,6 +216,12 @@ Item {
         onTriggered: {
             if (root.active || root._hovered)
                 return;
+            // Destroying a window inside a drag's nested event loop aborts Qt.
+            if (GlobalStates.fileDragActive) {
+                coolTimer.restart();
+                return;
+            }
+            root._faceGrab = null;
             root._mapped = false;
             root._presented = false;
             root._wanted = false;
@@ -164,12 +231,25 @@ Item {
     Timer {
         id: presentFallback
         interval: 160
-        onTriggered: root._markPresented()
+        onTriggered: {
+            root._markPresented();
+            if (root.active && !root.isClosing && !root._started)
+                root._start();
+        }
     }
 
     Connections {
         target: ContextMenus
         function onDismissAllRequested() { root.close(); }
+    }
+    Connections {
+        target: GlobalStates
+        function onFileDragActiveChanged() {
+            if (!GlobalStates.fileDragActive && root._closeAfterDrag) {
+                root._closeAfterDrag = false;
+                root.close();
+            }
+        }
     }
 
     // ── Motion ───────────────────────────────────────────────────────────────
@@ -248,7 +328,8 @@ Item {
         return Qt.rect(a.x, a.y, b.x - a.x, b.y - a.y);
     }
 
-    // Flush with the tile's dock-side edge, centred on it, inside the screen.
+    // Flush with the tile's dock-side edge (or past its other one, detached),
+    // centred on it, inside the screen.
     function _cornerFor(home: rect, width: real, height: real): point {
         const win = root.anchorItem?.QsWindow?.window ?? null;
         const gap = Appearance.sizes.hyprlandGapsOut ?? 0;
@@ -256,10 +337,14 @@ Item {
         let y = home.y + (home.height - height) / 2;
         if (root.sideDock) {
             x = root.dockPos === "left" ? home.x : home.x + home.width - width;
+            if (root.detached)
+                x -= root.motionX * (home.width + root.detachedGap);
             if (win)
                 y = Math.max(gap, Math.min(y, win.height - height - gap));
         } else {
             y = root.dockPos === "top" ? home.y : home.y + home.height - height;
+            if (root.detached)
+                y -= root.motionY * (home.height + root.detachedGap);
             if (win)
                 x = Math.max(gap, Math.min(x, win.width - width - gap));
         }
@@ -284,10 +369,17 @@ Item {
             && corner.y + root.targetHeight + slack <= root.surfaceY + root.surfaceHeight;
         if (fits)
             return;
-        root.surfaceX = corner.x - margin;
-        root.surfaceY = corner.y - margin;
-        root.surfaceWidth = Math.ceil(root.targetWidth) + margin * 2;
-        root.surfaceHeight = Math.ceil(root.targetHeight) + margin * 2;
+        // The card and, detached, the tile it comes out of. Content that grows
+        // makes the card taller: away from the dock, or both ways beside it.
+        const above = root.dockPos === "top" ? 0 : root.sideDock ? root.growRoom / 2 : root.growRoom;
+        const left = Math.min(corner.x, home.x);
+        const top = Math.min(corner.y - above, home.y);
+        const right = Math.max(corner.x + root.targetWidth, home.x + home.width);
+        const bottom = Math.max(corner.y + root.targetHeight + root.growRoom - above, home.y + home.height);
+        root.surfaceX = Math.floor(left) - margin;
+        root.surfaceY = Math.floor(top) - margin;
+        root.surfaceWidth = Math.ceil(right - left) + margin * 2;
+        root.surfaceHeight = Math.ceil(bottom - top) + margin * 2;
         if (root._mapped)
             root.item?.anchor.updateAnchor();
     }
@@ -324,6 +416,8 @@ Item {
         root._contentResized();
         root._place();
         root._mapped = true;
+        if (!root.active)
+            root._grabFace();
     }
 
     Loader {
@@ -348,7 +442,7 @@ Item {
             // Out of the pointer's way unless it is open; while it closes the
             // tile underneath can already be clicked again.
             mask: Region {
-                item: root.active && !root.isClosing ? stage : nothing
+                item: root.active && !root.isClosing && !root.passive ? stage : nothing
             }
 
             // The grab joins once the input region has reached the compositor:
@@ -356,7 +450,7 @@ Item {
             property bool grabArmed: false
             Timer {
                 interval: 120
-                running: root.active && !root.isClosing && root._presented
+                running: root.active && !root.isClosing && root._presented && !root.passive
                 onTriggered: popupWindow.grabArmed = true
             }
             Connections {
@@ -371,10 +465,10 @@ Item {
                 }
             }
             HyprlandFocusGrab {
-                active: popupWindow.grabArmed
+                active: popupWindow.grabArmed && !GlobalStates.fileDragActive
                 windows: [popupWindow]
                 onCleared: {
-                    if (popupWindow.grabArmed)
+                    if (popupWindow.grabArmed && !GlobalStates.fileDragActive)
                         root.close();
                 }
             }
@@ -391,7 +485,7 @@ Item {
                 id: stage
                 anchors.fill: parent
                 // By opacity: a warm surface has its items ready but draws none.
-                opacity: root.active ? 1 : 0
+                opacity: root._started ? 1 : 0
                 focus: true
                 Keys.onEscapePressed: event => {
                     event.accepted = true;
@@ -434,13 +528,45 @@ Item {
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
                     }
                 }
-                Loader {
-                    id: contentLoader
-                    x: root.contentX
-                    y: root.contentY
+                Item {
+                    id: contentArea
+                    // Flying items cross the whole stage; scaled content lives
+                    // inside the card as it is right now.
+                    readonly property real shrink: root.scalesContent ? root.liveRect.width / Math.max(1, root.cardWidth) : 1
+                    x: root.scalesContent ? root.liveRect.x : 0
+                    y: root.scalesContent ? root.liveRect.y : 0
                     z: 2
-                    enabled: root.active && !root.isClosing
-                    sourceComponent: root.contentComponent
+                    width: root.scalesContent ? root.liveRect.width : stage.width
+                    height: root.scalesContent ? root.liveRect.height : stage.height
+                    clip: root.scalesContent && (motion.running || Math.abs(root.cardHeight - root.targetHeight) > 0.5)
+                    opacity: root.scalesContent ? root.phase(0.2, 0.7) : 1
+
+                    Loader {
+                        id: contentLoader
+                        x: root.scalesContent ? root.cardPadding * contentArea.shrink : root.contentX
+                        y: root.scalesContent ? root.cardPadding * contentArea.shrink : root.contentY
+                        scale: contentArea.shrink
+                        transformOrigin: Item.TopLeft
+                        enabled: root.active && !root.isClosing
+                        sourceComponent: root.contentComponent
+                    }
+                }
+                Image {
+                    readonly property bool slotted: root.faceSlot.width > 0
+                    readonly property real shrink: contentArea.shrink
+                    readonly property real progress: Math.max(0, Math.min(1, Math.min(motion.lead, motion.trail)))
+                    z: 3
+                    visible: opacity > 0 && status === Image.Ready
+                    opacity: 1 - root.phase(0.2, 0.6)
+                    source: root.faceUrl
+                    cache: false
+                    smooth: true
+                    mipmap: true
+                    // Without a slot it stays in the middle of the card.
+                    width: slotted ? root._mix(root.homeRect.width, root.faceSlot.width * shrink, progress) : root.homeRect.width
+                    height: slotted ? root._mix(root.homeRect.height, root.faceSlot.height * shrink, progress) : root.homeRect.height
+                    x: root.liveRect.x + (slotted ? root.faceSlot.x * shrink * progress : (root.liveRect.width - width) / 2)
+                    y: root.liveRect.y + (slotted ? root.faceSlot.y * shrink * progress : (root.liveRect.height - height) / 2)
                 }
                 Connections {
                     target: contentLoader.item

@@ -23,6 +23,8 @@ UtilityTile {
     readonly property int glassMl: Config.options?.dock?.utilities?.water?.glassMl ?? 250
     readonly property var week: { WaterReminderService.history; tile.glasses; return WaterReminderService.week(); }
 
+    // A click drinks a glass; the panel is a middle click away.
+    warmsPanel: false
     function activate() {
         WaterReminderService.drink(1);
         return true;

@@ -17,6 +17,8 @@ TestCase {
     Component { id: tileComponent; DockAppGroupButton {} }
     Component { id: menuComponent; DockContextMenu {} }
     Component { id: groupComponent; DockGroupPopup {} }
+    Component { id: faceComponent; Item { property alias face: drawing; width: 48; height: 48; Rectangle { id: drawing; anchors.fill: parent; color: "red" } } }
+    Component { id: panelComponent; DockMorphPopup { scalesContent: true; contentComponent: Item { implicitWidth: 240; implicitHeight: 150 } } }
     QtObject {
         id: fakeDock
         property string dockPos: "bottom"
@@ -267,6 +269,30 @@ TestCase {
         compare(popup.popupProgress, at);
         verify(!popup.isClosing);
         settle(popup);
+        popup.close();
+        tryCompare(popup, "active", false);
+    }
+    // A widget's panel: its drawing goes along, and the content is the card's
+    // size from the first frame to the last.
+    function test_widgetBecomesItsPanel() {
+        const tile = createTemporaryObject(faceComponent, testCase, { x: 300, y: 500 });
+        const popup = createTemporaryObject(panelComponent, tile, { originItem: tile, faceItem: tile.face, dockPos: "bottom" });
+        popup.open();
+        tryVerify(() => popup.covering);
+        verify(popup.faceUrl !== "");
+        settle(popup);
+        compare(popup.liveRect.width, 240 + popup.cardPadding * 2);
+        popup.close();
+        tryCompare(popup, "active", false);
+        compare(popup.covering, false);
+    }
+    function test_hoverPopupLeavesTheTileAlone() {
+        const tile = createTemporaryObject(faceComponent, testCase, { x: 300, y: 500 });
+        const popup = createTemporaryObject(panelComponent, tile, { originItem: tile, dockPos: "bottom", detached: true, passive: true });
+        popup.open();
+        settle(popup);
+        compare(popup.covering, false);
+        verify(popup.liveRect.y + popup.liveRect.height < popup.homeRect.y);
         popup.close();
         tryCompare(popup, "active", false);
     }
