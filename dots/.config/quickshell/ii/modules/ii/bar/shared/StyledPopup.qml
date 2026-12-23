@@ -23,7 +23,9 @@ LazyLoader {
     readonly property real layoutScale: {
         if (screenHeight <= 0 || !root.contentItem)
             return 1.0;
-        var baseScale = Math.max(0.75, Math.min(1.5, screenHeight / 1080.0));
+        // Portrait monitors should use their shorter dimension for sizing too.
+        var referenceSize = screenWidth > 0 ? Math.min(screenWidth, screenHeight) : screenHeight;
+        var baseScale = Math.max(0.75, Math.min(1.5, referenceSize / 1080.0));
         var barSpace = BarPlacement.vertical ? 0 : Appearance.sizes.barHeight;
         // The wrapped frame and a pinned dock take room from the screen too; a popup sized
         // against the bare screen ran over them.
@@ -393,6 +395,9 @@ LazyLoader {
             windows: [popupWindow]
             active: !root._ipcActive && root.selfDismiss && (BarInteraction.clickToShow || root.forceClick) && root._computedActive && popupWindow._dismissGrabArmed
             onCleared: () => {
+                // A host can take over dismissal while a nested menu is open.
+                if (!root.selfDismiss || root._ipcActive)
+                    return;
                 // Stamped so a press on the widget that caused this clear is understood as
                 // the dismissal it was, instead of reopening what it just closed.
                 root._lastDismissMs = Date.now();
@@ -408,6 +413,8 @@ LazyLoader {
         // Click-to-show popups are excluded: they run their own dismissGrab above.
         readonly property bool joinsSharedGrab: !(root.selfDismiss
             && (BarInteraction.clickToShow || root.forceClick)) || root._ipcActive
+
+        onJoinsSharedGrabChanged: updateSharedGrabMembership()
 
         function updateSharedGrabMembership() {
             if (popupWindow.joinsSharedGrab && root.active)
