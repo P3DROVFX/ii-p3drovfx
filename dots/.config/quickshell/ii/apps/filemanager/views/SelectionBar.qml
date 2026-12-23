@@ -302,18 +302,8 @@ Item {
                     i: "unarchive",
                     l: Translation.tr("Extract here"),
                     on: () => {
-                        for (let i = 0; i < list.length; i++) {
-                            const ap = list[i].path;
-                            const d = root.dirOf(ap);
-                            FileManagerService.extractArchive(ap, d, res => {
-                                if (res && res.ok) {
-                                    FileManagerService.directoryMutated(d);
-                                    root.store.showToast(Translation.tr("Extracted %1").arg(list[i].name), "unarchive", "", null);
-                                } else {
-                                    root.store.showToast(String(res?.error ?? Translation.tr("Extraction failed")), "error", "", null);
-                                }
-                            });
-                        }
+                        for (let i = 0; i < list.length; i++)
+                            TransferService.enqueueExtract(list[i].path, root.dirOf(list[i].path));
                     }
                 },
                 extra: [

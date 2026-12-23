@@ -17,9 +17,10 @@ import shlex
 import shutil
 import subprocess
 import sys
-import tarfile
 import time
 import zipfile
+
+import archive_extract
 from pathlib import Path
 
 STATE_PATH = Path.home() / ".local" / "state" / "quickshell" / "user" / "apps" / "filemanager.json"
@@ -312,17 +313,9 @@ def execute_rule(rule: dict, state: dict) -> dict:
                     notes.append("Compressed to .zip")
 
                 elif kind == "extract":
-                    out_dir = unique_dest(os.path.dirname(cur_path), os.path.splitext(cur_name)[0])
-                    if zipfile.is_zipfile(cur_path):
-                        os.makedirs(out_dir, exist_ok=True)
-                        with zipfile.ZipFile(cur_path, "r") as zf:
-                            zf.extractall(out_dir)
-                        notes.append(f"Extracted to {os.path.basename(out_dir)}")
-                    elif tarfile.is_tarfile(cur_path):
-                        os.makedirs(out_dir, exist_ok=True)
-                        with tarfile.open(cur_path, "r:*") as tf:
-                            tf.extractall(out_dir)
-                        notes.append(f"Extracted to {os.path.basename(out_dir)}")
+                    if archive_extract.detect(cur_path):
+                        created = archive_extract.extract(cur_path, os.path.dirname(cur_path))
+                        notes.append(f"Extracted to {os.path.basename(created)}")
 
                 elif kind == "convert" and arg:
                     fmt = arg.lstrip(".").lower()

@@ -1167,10 +1167,6 @@ Singleton {
         root._enqueue(["compress", "--paths-json", JSON.stringify(paths ?? []), "--dest", String(destArchive ?? "")], cb, true);
     }
 
-    function extractArchive(archivePath: string, destDir: string, cb): void {
-        root._enqueue(["extract", "--path", String(archivePath ?? ""), "--dest", String(destDir ?? "")], cb, true);
-    }
-
     function chmodPath(path: string, modeOctal: string, cb): void {
         root._enqueue(["chmod", "--path", String(path ?? ""), "--mode", String(modeOctal ?? "")], cb, true);
     }

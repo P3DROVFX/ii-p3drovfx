@@ -841,10 +841,18 @@ FocusScope {
         }
         if (item.isDir || item.kind === "folder") {
             root.store.navigate(item.path, root.paneIndex);
+        } else if (Fmt.isPlainArchive(item.name)) {
+            root.extractHere(item);
         } else {
             FileManagerService.openWithDefault(item.path);
             root.store.showToast(Translation.tr("Opening “%1”").arg(item.name), "open_in_new", "", null);
         }
+    }
+
+    // Next to the archive, also from views that list files of many folders.
+    function extractHere(item): void {
+        const path = String(item?.path ?? "");
+        TransferService.enqueueExtract(path, path.slice(0, path.lastIndexOf("/")) || "/");
     }
 
     function selectAll(): void {
@@ -1040,19 +1048,13 @@ FocusScope {
         }
 
         const isDir = !!(item.isDir || item.kind === "folder");
-        const lowerName = String(item.name ?? "").toLowerCase();
-        const isArchive = !isDir && (
-            lowerName.endsWith(".zip") || lowerName.endsWith(".jar") || lowerName.endsWith(".cbz")
-            || lowerName.endsWith(".tar") || lowerName.endsWith(".tar.gz") || lowerName.endsWith(".tgz")
-            || lowerName.endsWith(".tar.xz") || lowerName.endsWith(".txz")
-            || lowerName.endsWith(".tar.bz2") || lowerName.endsWith(".tbz2") || lowerName.endsWith(".tbz")
-            || lowerName.endsWith(".tar.zst") || lowerName.endsWith(".tzst")
-            || lowerName.endsWith(".tar.lz4") || lowerName.endsWith(".tar.lzma") || lowerName.endsWith(".tar.lz")
-            || lowerName.endsWith(".7z") || lowerName.endsWith(".rar") || lowerName.endsWith(".cbr")
-            || lowerName.endsWith(".gz") || lowerName.endsWith(".bz2") || lowerName.endsWith(".xz")
-            || lowerName.endsWith(".zst") || lowerName.endsWith(".lz4")
-        );
-        const g1 = [{ id: "open", icon: "open_in_new", label: Translation.tr("Open"), shortcut: "Enter", onClick: () => root.openItem(item) }];
+        const isArchive = !isDir && Fmt.isArchive(item.name);
+        // For a plain archive "Open" hands it to its app: Enter and double click extract it.
+        const extracts = !isDir && Fmt.isPlainArchive(item.name);
+        const g1 = [{
+            id: "open", icon: "open_in_new", label: Translation.tr("Open"), shortcut: extracts ? "" : "Enter",
+            onClick: () => extracts ? FileManagerService.openWithDefault(item.path) : root.openItem(item)
+        }];
         if (!isDir) {
             g1.push({ id: "openWith", icon: "apps", label: Translation.tr("Open with…"), onClick: () => root.store.openOpenWith(item, ids) });
         }
@@ -1083,10 +1085,8 @@ FocusScope {
                 });
             } });
         }
-        if (isArchive && !many && root.canWrite) {
-            g2.push({ id: "extract", icon: "folder_zip", label: Translation.tr("Extract here"), onClick: () => {
-                TransferService.enqueueExtract(item.path, root.loc);
-            } });
+        if (isArchive && !many) {
+            g2.push({ id: "extract", icon: "folder_zip", label: Translation.tr("Extract here"), shortcut: extracts ? "Enter" : "", onClick: () => root.extractHere(item) });
         }
         if (!isDir && !many && String(item.path ?? "").toLowerCase().endsWith(".iso")) {
             g2.push({ id: "mountIso", icon: "album", label: Translation.tr("Mount ISO image"), onClick: () => {

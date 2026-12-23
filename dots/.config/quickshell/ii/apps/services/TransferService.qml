@@ -27,6 +27,7 @@ Singleton {
     property bool windowFocused: true
     // Active file conflict waiting for user resolution: { jobId, name, src, dst, srcSize, dstSize, srcMtime, dstMtime, isDir } or null
     property var pendingConflict: null
+    property var pendingPassword: null      // { jobId, name, wrong } while an encrypted archive waits
     property double _lastShellPushMs: 0
     property int _ipcSeq: 0
     property var _ipcQueue: []
@@ -227,6 +228,16 @@ Singleton {
         }
     }
 
+    function submitPassword(password: string): void {
+        if (!root.pendingPassword)
+            return;
+        const id = root.pendingPassword.jobId;
+        root.pendingPassword = null;
+        root._patchJob(id, { status: "running" });
+        if (workerProc.running)
+            workerProc.write("password " + JSON.stringify(password) + "\n");
+    }
+
     function _patchJob(id: string, patch): void {
         const list = root.transfers ?? [];
         const next = [];
@@ -374,6 +385,12 @@ Singleton {
                 dstMtime: Number(msg.dstMtime ?? 0),
                 isDir: msg.isDir === true
             };
+        } else if (ev === "password") {
+            root._patchJob(id, { status: "paused", speed: 0 });
+            const lockedJob = root._findJob(id);
+            if (lockedJob)
+                root._pushShellProgress(lockedJob, true);
+            root.pendingPassword = { jobId: id, name: String(msg.name ?? ""), wrong: msg.wrong === true };
         } else if (ev === "done") {
             root.pendingConflict = null;
             const destPaths = Array.isArray(msg.destPaths) ? msg.destPaths : [];
@@ -466,6 +483,7 @@ Singleton {
         onExited: (exitCode, exitStatus) => {
             const id = root.activeJobId;
             root.activeJobId = "";
+            root.pendingPassword = null;
             if (id) {
                 const j = root._findJob(id);
                 if (j && j.status !== "done" && j.status !== "error") {

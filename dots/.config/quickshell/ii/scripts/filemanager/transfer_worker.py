@@ -7,6 +7,7 @@ Streams newline-delimited JSON progress lines on stdout and listens on stdin for
   - pause
   - resume
   - cancel
+  - password "<JSON string>"   (answer to a "password" event; never on a command line)
 
 Handles files, symlinks, and recursive directories with collision-safe renaming,
 preserves permissions/timestamps, cleans up partial destinations on cancel,
@@ -25,6 +26,8 @@ import threading
 import time
 from pathlib import Path
 
+from archive_extract import Cancelled, ExtractError, PasswordNeeded, extract
+
 CHUNK_SIZE = 256 * 1024  # 256 KB chunks -> responsive pause/cancel + high throughput
 
 
@@ -37,6 +40,8 @@ class ControlState:
         self.resume_event.set()
         self.conflict_event = threading.Event()
         self.conflict_choice = ""
+        self.password_event = threading.Event()
+        self.password = ""
 
     def set_paused(self, val: bool) -> None:
         with self.lock:
@@ -61,12 +66,27 @@ class ControlState:
                     return self.conflict_choice or "skip"
         return "cancel"
 
+    def set_password(self, password: str) -> None:
+        with self.lock:
+            self.password = password
+            self.password_event.set()
+
+    def wait_password(self) -> str | None:
+        """The next password typed, or None when cancelled."""
+        while not self.cancelled:
+            if self.password_event.wait(timeout=0.15):
+                with self.lock:
+                    self.password_event.clear()
+                    return None if self.cancelled else self.password
+        return None
+
     def cancel(self) -> None:
         with self.lock:
             self.cancelled = True
             self.paused = False
             self.resume_event.set()
             self.conflict_event.set()
+            self.password_event.set()
 
 
 def emit(obj: dict) -> None:
@@ -117,6 +137,12 @@ def measure_total_bytes(paths: list[Path]) -> int:
 def stdin_listener(ctrl: ControlState) -> None:
     try:
         for line in sys.stdin:
+            if line.startswith("password "):
+                try:
+                    ctrl.set_password(str(json.loads(line[len("password "):])))
+                except ValueError:
+                    pass
+                continue
             cmd = line.strip().lower()
             if cmd == "pause":
                 ctrl.set_paused(True)
@@ -144,6 +170,45 @@ def cleanup_targets(created: list[Path]) -> None:
             pass
 
 
+def run_extract(ctrl: ControlState, src: str, dest: str) -> int:
+    total = measure_total_bytes([Path(os.path.expanduser(src))])
+    label = os.path.basename(src)
+    pct = 0.08
+    last = 0.0
+
+    def tick(force: bool = False) -> bool:
+        # The tools report no usable progress, so the bar only shows that work goes on.
+        nonlocal pct, last
+        now = time.monotonic()
+        if force or now - last >= 0.2:
+            last = now
+            pct = min(0.92, pct + 0.04)
+            emit({"event": "progress", "status": "running", "done": int(total * pct), "total": total,
+                  "speed": 0, "eta": 0, "currentFile": label})
+        return ctrl.cancelled
+
+    password: str | None = None
+    while True:
+        tick(True)
+        try:
+            created = extract(src, dest, password, tick)
+        except PasswordNeeded:
+            emit({"event": "password", "name": label, "wrong": password is not None})
+            password = ctrl.wait_password()
+            if password is None:
+                emit({"event": "cancelled"})
+                return 0
+            continue
+        except Cancelled:
+            emit({"event": "cancelled"})
+            return 0
+        except ExtractError as exc:
+            emit({"event": "error", "error": str(exc)})
+            return 1
+        emit({"event": "done", "done": total, "total": total, "destPaths": [created]})
+        return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--op", choices=["copy", "move", "extract", "compress"], default="copy")
@@ -169,14 +234,16 @@ def main() -> int:
         emit({"event": "error", "error": "Invalid paths JSON"})
         return 1
 
-    # Archive operations (extract / compress) delegate to fs_helper while reporting live progress
-    if args.op in ("extract", "compress"):
+    if args.op == "extract":
+        return run_extract(ctrl, str(raw_paths[0]) if raw_paths else "", args.dest)
+
+    # Compression delegates to fs_helper while reporting live progress
+    if args.op == "compress":
         import subprocess
         helper_dir = Path(__file__).resolve().parent
         cpp_bin = helper_dir / "fs_helper"
         base_cmd = [str(cpp_bin)] if (cpp_bin.is_file() and os.access(cpp_bin, os.X_OK)) else ["python3", str(helper_dir / "fs_helper.py")]
-        first_src = str(raw_paths[0]) if raw_paths else ""
-        label_name = os.path.basename(first_src) if args.op == "extract" else os.path.basename(args.dest)
+        label_name = os.path.basename(args.dest)
         total_est = measure_total_bytes([Path(os.path.expanduser(str(p))) for p in raw_paths if p])
         emit({
             "event": "progress",
@@ -187,10 +254,7 @@ def main() -> int:
             "eta": 0,
             "currentFile": label_name,
         })
-        if args.op == "extract":
-            cmd = base_cmd + ["extract", "--path", first_src, "--dest", args.dest]
-        else:
-            cmd = base_cmd + ["compress", "--paths-json", args.paths_json, "--dest", args.dest]
+        cmd = base_cmd + ["compress", "--paths-json", args.paths_json, "--dest", args.dest]
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         fake_pct = 0.12
         while proc.poll() is None:
@@ -215,7 +279,7 @@ def main() -> int:
         except Exception:
             res = {}
         if proc.returncode == 0 and res.get("ok"):
-            dest_p = res.get("extractedPath") or res.get("dest") or args.dest
+            dest_p = res.get("dest") or args.dest
             emit({
                 "event": "done",
                 "done": total_est,

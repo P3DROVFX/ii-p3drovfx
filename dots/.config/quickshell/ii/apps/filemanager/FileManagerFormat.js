@@ -160,6 +160,17 @@ var FOLDER_ICON_PRESETS = [
     { id: "events",      icon: "celebration",        hue: "violet",    label: "Events" }
 ];
 
+// Files "Extract here" works on (scripts/filemanager/archive_extract.py).
+function isArchive(name) {
+    return isPlainArchive(name) || /\.(jar|apk|xpi|epub|cbz|cbr)$/i.test(String(name || ""));
+}
+
+// Archives with no other use, so opening one extracts it. Packages, comics and
+// books that happen to be archives still open in their own app.
+function isPlainArchive(name) {
+    return /\.(zip|7z|rar|tar|tgz|tbz2?|txz|tzst|tlz|gz|bz2|xz|zst|lz4|lzma|lz|z|cab|lzh|lha|r\d\d|z\d\d|(7z|zip|rar|tar)\.\d{3})$/i.test(String(name || ""));
+}
+
 function kindInfo(kind) {
     return KIND_MAP[kind] || KIND_MAP.text;
 }

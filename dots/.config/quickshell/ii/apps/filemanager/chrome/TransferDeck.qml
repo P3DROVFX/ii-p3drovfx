@@ -301,7 +301,9 @@ Item {
                     Layout.topMargin: 10
                     elide: Text.ElideRight
                     text: root.mainJob
-                        ? `${root.mainDone ? Translation.tr("Finished") : (root.mainJob.op === "move" ? Translation.tr("Moving") : Translation.tr("Copying"))} ${root.mainJob.label}`
+                        ? `${root.mainDone ? Translation.tr("Finished") : (root.mainJob.op === "move" ? Translation.tr("Moving")
+                                : root.mainJob.op === "extract" ? Translation.tr("Extracting")
+                                : root.mainJob.op === "compress" ? Translation.tr("Compressing") : Translation.tr("Copying"))} ${root.mainJob.label}`
                         : ""
                     font.pixelSize: 14
                     font.weight: Font.DemiBold

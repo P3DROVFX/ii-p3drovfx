@@ -19030,5 +19030,15 @@
     "Where it opens": "Onde abre",
     "Direction": "Direção",
     "Shell apps": "Aplicativos do shell",
-    "Gallery": "Galeria"
+    "Gallery": "Galeria",
+    "ENCRYPTED ARCHIVE": "ARQUIVO PROTEGIDO",
+    "Password required": "Senha necessária",
+    "Enter the password to extract this archive.": "Digite a senha para extrair este arquivo.",
+    "Wrong password. Try again.": "Senha incorreta. Tente de novo.",
+    "Extract": "Extrair",
+    "Cancel extraction": "Cancelar extração",
+    "Moving": "Movendo",
+    "Copying": "Copiando",
+    "Extracting": "Extraindo",
+    "Compressing": "Compactando"
 }

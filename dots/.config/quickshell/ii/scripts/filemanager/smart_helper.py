@@ -59,7 +59,7 @@ EXT_KIND = {
     "txt": "text", "log": "text",
     # archive
     "zip": "archive", "tar": "archive", "gz": "archive", "xz": "archive", "zst": "archive",
-    "bz2": "archive", "7z": "archive", "rar": "archive", "tgz": "archive", "lz4": "archive",
+    "bz2": "archive", "7z": "archive", "rar": "archive", "tgz": "archive", "lz4": "archive", "tbz2": "archive", "txz": "archive", "tzst": "archive",
     # code
     "py": "code", "js": "code", "ts": "code", "tsx": "code", "jsx": "code", "qml": "code",
     "cpp": "code", "cc": "code", "c": "code", "h": "code", "hpp": "code", "rs": "code",

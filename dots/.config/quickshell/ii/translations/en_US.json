@@ -18526,5 +18526,15 @@
     "What these pages wrote, and in which files": "What these pages wrote, and in which files",
     "Where it opens": "Where it opens",
     "Direction": "Direction",
-    "Shell apps": "Shell apps"
+    "Shell apps": "Shell apps",
+    "ENCRYPTED ARCHIVE": "ENCRYPTED ARCHIVE",
+    "Password required": "Password required",
+    "Enter the password to extract this archive.": "Enter the password to extract this archive.",
+    "Wrong password. Try again.": "Wrong password. Try again.",
+    "Extract": "Extract",
+    "Cancel extraction": "Cancel extraction",
+    "Moving": "Moving",
+    "Copying": "Copying",
+    "Extracting": "Extracting",
+    "Compressing": "Compressing"
 }

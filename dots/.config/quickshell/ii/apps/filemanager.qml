@@ -128,9 +128,9 @@ ApplicationWindow {
     FileManagerStore {
         id: store
         panesPushOccupied: (detailsPanelLoader.item?.pushOccupied ?? 0) + (connectServerLoader.item?.pushOccupied ?? 0)
-            + (conflictSheetLoader.item?.pushOccupied ?? 0) + (batchRenameLoader.item?.pushOccupied ?? 0) + sidebar.pushOccupied
+            + (conflictSheetLoader.item?.pushOccupied ?? 0) + (passwordSheetLoader.item?.pushOccupied ?? 0) + (batchRenameLoader.item?.pushOccupied ?? 0) + sidebar.pushOccupied
         panesPushTarget: (detailsPanelLoader.item?.pushTarget ?? 0) + (connectServerLoader.item?.pushTarget ?? 0)
-            + (conflictSheetLoader.item?.pushTarget ?? 0) + (batchRenameLoader.item?.pushTarget ?? 0) + sidebar.pushTarget
+            + (conflictSheetLoader.item?.pushTarget ?? 0) + (passwordSheetLoader.item?.pushTarget ?? 0) + (batchRenameLoader.item?.pushTarget ?? 0) + sidebar.pushTarget
         onPrefsLoadedChanged: if (prefsLoaded) root._applyInitialGeometry()
         onNavigationChanged: {
             gcTimer.restart();
@@ -604,6 +604,30 @@ ApplicationWindow {
                             Connections {
                                 target: conflictSheetLoader.item
                                 function onShouldMountChanged() { conflictSheetLoader.sheetMounted = conflictSheetLoader.item.shouldMount; }
+                            }
+                        }
+
+                        // Archive Password Side Sheet (URL-loaded on demand; 0 startup compile cost)
+                        Loader {
+                            id: passwordSheetLoader
+                            Layout.fillHeight: true
+                            readonly property bool wantOpen: TransferService.pendingPassword !== null
+                            Layout.preferredWidth: item ? item.Layout.preferredWidth : 0
+                            Layout.leftMargin: item ? item.Layout.leftMargin : 0
+                            property bool sheetMounted: false
+                            active: wantOpen || sheetMounted
+                            visible: active
+                            onActiveChanged: {
+                                if (active) {
+                                    setSource(Qt.resolvedUrl("./filemanager/chrome/ArchivePasswordSheet.qml"), { slideIn: true });
+                                } else {
+                                    source = "";
+                                }
+                            }
+                            onLoaded: sheetMounted = item.shouldMount
+                            Connections {
+                                target: passwordSheetLoader.item
+                                function onShouldMountChanged() { passwordSheetLoader.sheetMounted = passwordSheetLoader.item.shouldMount; }
                             }
                         }
 
