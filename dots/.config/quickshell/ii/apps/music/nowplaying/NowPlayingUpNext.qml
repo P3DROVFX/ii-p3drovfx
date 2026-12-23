@@ -32,24 +32,8 @@ ListView {
     readonly property int pitch: rowHeight + gap
 
     // Header line: how many songs, and how long when every length is known.
-    readonly property string summary: {
-        void MusicPlayer.queueVersion;
-        const tail = Array.isArray(MusicPlayer.windowTail) ? MusicPlayer.windowTail : [];
-        let songs = tail.length, ms = 0, known = true;
-        const add = row => {
-            const d = Number(row?.durationMs || 0);
-            if (d > 0) ms += d; else known = false;
-        };
-        tail.forEach(add);
-        for (let i = root.current + 1; i < MusicPlayer.queue.count; i++) {
-            songs++;
-            add(MusicPlayer.queue.get(i));
-        }
-        if (songs === 0) return "";
-        const more = MusicPlayer.queueHasMore;
-        const label = songs === 1 && !more ? Translation.tr("1 song") : Translation.tr("%1 songs").arg(songs + (more ? "+" : ""));
-        return known && !more ? label + " · " + MusicStyle.longDuration(Math.round(ms / 1000)) : label;
-    }
+    readonly property string summary: queueLength.text
+    readonly property NowPlayingQueueLength queueLength: NowPlayingQueueLength {}
     readonly property bool nothingNext: count === 0 || current >= count - 1
     function openSleep(anchor): void {
         const options = [0, -1, 15, 30, 45, 60];

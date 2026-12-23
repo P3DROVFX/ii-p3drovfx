@@ -9,6 +9,7 @@ Item {
     property string symbol: ""
     property real size: MusicStyle.iconSmall
     property color color: MusicStyle.colOnSurface
+    property bool filled: true   // The app uses filled symbols; outlined only to say "off".
 
     implicitWidth: root.size
     implicitHeight: root.size
@@ -21,7 +22,7 @@ Item {
         verticalAlignment: Text.AlignVCenter
         text: root.symbol
         iconSize: root.size
-        fill: 1   // The app uses filled symbols only (constant: no extra font faces).
+        fill: root.filled ? 1 : 0
         color: root.color
     }
 }

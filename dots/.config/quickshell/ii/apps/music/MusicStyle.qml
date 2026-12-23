@@ -1074,6 +1074,33 @@ Singleton {
     readonly property color marqueeWell: ColorUtils.mix(root.marqueeBg, "#000000", 0.8)
     readonly property color marqueeWellHover: ColorUtils.mix(root.marqueeBg, "#000000", 0.7)
     readonly property color marqueeWellActive: ColorUtils.mix(root.marqueeBg, "#000000", 0.6)
+    // Relief Now Playing: one pair of theme colours, dark glass over the map, three font faces.
+    readonly property color reliefBase: Qt.rgba(root.colPrimaryContainer.r, root.colPrimaryContainer.g, root.colPrimaryContainer.b, 1)
+    readonly property color reliefInk: Qt.rgba(root.colOnPrimaryContainer.r, root.colOnPrimaryContainer.g, root.colOnPrimaryContainer.b, 1)
+    readonly property color reliefGlass: { const c = ColorUtils.mix(root.reliefBase, "#000000", 0.72); return Qt.rgba(c.r, c.g, c.b, 0.8); }
+    // Without the blur behind it (the recommendations under the queue) the glass is denser.
+    readonly property color reliefGlassFlat: Qt.rgba(root.reliefGlass.r, root.reliefGlass.g, root.reliefGlass.b, 0.9)
+    readonly property color reliefHover: Qt.rgba(root.reliefInk.r, root.reliefInk.g, root.reliefInk.b, 0.1)
+    readonly property color reliefPress: Qt.rgba(root.reliefInk.r, root.reliefInk.g, root.reliefInk.b, 0.18)
+    readonly property color reliefRail: ColorUtils.mix(root.reliefInk, root.reliefBase, 0.42)
+    readonly property var axesReliefTitle: ({ "wght": 880, "wdth": 108, "ROND": 100, "opsz": 144 })
+    readonly property var axesReliefVerse: ({ "wght": 880, "wdth": 112, "ROND": 100, "opsz": 144 })
+    readonly property var axesReliefText: ({ "wght": 720, "wdth": 104, "ROND": 100, "opsz": 144 })
+    readonly property int reliefMove: 600              // the island slides, a panel opens
+    readonly property int reliefTick: 33               // 30 frames a second
+    readonly property real reliefMapScale: 0.75        // resolution of the map: whole, it took 5 ms of GPU a frame at 1080p
+    readonly property int reliefPanel: 644
+    // How the map hears: the pulse is the weight of the bass and moves slowly; a hit is a sudden
+    // rise, measured against the song's own hits, so a quiet song beats as much as a loud one.
+    readonly property real reliefSpeed: 0.08
+    readonly property real reliefLevelBoost: 3
+    readonly property real reliefBeatBoost: 14
+    readonly property int reliefBassBands: 6
+    readonly property real reliefAttack: 0.35
+    readonly property real reliefRelease: 0.07
+    readonly property real reliefHitAttack: 0.75       // of the way to the hit in one step
+    readonly property real reliefHitDecay: 0.82        // a step, about 0.12 s to half
+    readonly property real reliefSwellSpeed: 0.1       // cover radii a step, the swell a hit sends out
     readonly property real textCaptionTracking: 1.2
     readonly property int textCaptionSize: 12
     readonly property int textCaptionLineHeight: 16

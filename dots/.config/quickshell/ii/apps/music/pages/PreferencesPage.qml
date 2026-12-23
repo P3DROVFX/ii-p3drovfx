@@ -274,6 +274,16 @@ MusicPage {
                     selected: MusicStore.npStyle === "curtain"
                     onClicked: MusicStore.npStyle = "curtain"
                 }
+                MusicStyleOption {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.preferredWidth: 1
+                    styleId: "np-relief"
+                    name: Translation.tr("Relief")
+                    description: Translation.tr("A living contour map with the cover at its summit, moving with the music")
+                    selected: MusicStore.npStyle === "relief"
+                    onClicked: MusicStore.npStyle = "relief"
+                }
             }
         }
         Item {

@@ -30,10 +30,11 @@ Rectangle {
     // stages with their own head, panels and tabs.
     readonly property bool marqueeStyle: MusicStore.npStyle === "marquee"
     readonly property bool curtainStyle: MusicStore.npStyle === "curtain"
+    readonly property bool reliefStyle: MusicStore.npStyle === "relief"
     readonly property bool fullPage: MusicStore.npFullPage
     // Classic and clean sit on the window's own background, which may be translucent: the shell
     // fades the page out under the growing surface, and only then does the surface clear.
-    readonly property bool onWindowBackground: !coverStyle && !marqueeStyle && !curtainStyle
+    readonly property bool onWindowBackground: !coverStyle && !marqueeStyle && !curtainStyle && !reliefStyle
     readonly property real pageHidden: onWindowBackground ? Math.max(0, Math.min(1, (progress - 0.35) / 0.4)) : 0
     readonly property bool canLike: !!root.playingId && root.sameSource && (root.isSourceTrack || MusicStore.caps.like)
     readonly property string albumName: String(cur?.albumName || (typeof cur?.album === "string" ? cur.album : "") || "").trim()
@@ -284,7 +285,7 @@ Rectangle {
         height: root.originRect.height + (root.height - root.originRect.height) * p
         radius: root.startRadius * (1 - p)
         opacity: p < 1 ? Math.min(1, p / 0.12) : 1
-        readonly property color base: root.coverStyle ? root.npPal.surface : root.marqueeStyle ? MusicStyle.marqueeBg
+        readonly property color base: root.coverStyle ? root.npPal.surface : root.marqueeStyle ? MusicStyle.marqueeBg : root.reliefStyle ? MusicStyle.reliefBase
             : root.curtainStyle ? Qt.rgba(MusicStyle.colBackground.r, MusicStyle.colBackground.g, MusicStyle.colBackground.b, 1) : MusicStyle.colBackground
         // On the window's background: opaque until the page is gone, then clear, so the open
         // player has exactly the window's colour and transparency (one layer, not two).
@@ -358,6 +359,11 @@ Rectangle {
         anchors.fill: parent
         active: root.curtainStyle
         sourceComponent: NowPlayingCurtain { np: root }
+    }
+    Loader {
+        anchors.fill: parent
+        active: root.reliefStyle
+        sourceComponent: NowPlayingRelief { np: root }
     }
 
     RowLayout {

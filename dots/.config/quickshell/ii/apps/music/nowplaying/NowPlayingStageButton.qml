@@ -9,6 +9,7 @@ RippleButton {
     property string symbol: ""
     property string label: text            // accessible name and tooltip; `text` is what shows
     property real iconPx: MusicStyle.iconNormal
+    property bool filled: true
     property bool busy: false
     property bool selected: false
     property bool wheelVolume: false
@@ -72,6 +73,7 @@ RippleButton {
                     anchors.centerIn: parent
                     visible: !root.busy
                     symbol: root.symbol
+                    filled: root.filled
                     size: root.iconPx
                     color: root.content
                 }

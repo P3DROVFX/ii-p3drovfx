@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Quickshell.Widgets
 import qs.services
 import qs.music
 
@@ -228,6 +229,33 @@ AbstractButton {
                 Rectangle { x: parent.pad + parent.width * 0.36; y: parent.pad * 1.3 + parent.line; width: 3; height: parent.line + parent.pad * 0.6; radius: 1.5; color: MusicStyle.marqueeInk }
                 Rectangle { x: parent.pad + parent.width * 0.38 + 3; y: parent.pad * 1.6 + parent.line; width: parent.width - x - parent.pad; height: parent.line; radius: height / 3; color: MusicStyle.marqueeDim }
                 Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - height - parent.pad * 0.6; width: parent.width * 0.3; height: parent.height * 0.12; radius: height / 2; color: MusicStyle.marqueeWell }
+            }
+            // Now Playing, relief: the map itself, drawn once at a third of its size.
+            Loader {
+                id: reliefMini
+                anchors.fill: parent
+                active: root.styleId === "np-relief"
+                sourceComponent: ClippingRectangle {
+                    id: land
+                    radius: MusicStyle.quickRowRadius
+                    color: MusicStyle.reliefBase
+                    readonly property real pad: height * 0.12
+                    ReliefMap {
+                        width: land.width * 3
+                        height: land.height * 3
+                        scale: 1 / 3
+                        transformOrigin: Item.TopLeft
+                        coverUrl: MusicPlayer.current?.coverUrl || ""
+                        peak: Qt.vector2d(width * 0.72, height * 0.44)
+                        peakRadius: height * 0.3
+                        focusRadius: height * 0.5
+                        calm: Qt.vector4d(width * 0.2, height * 0.4, width * 0.3, height * 0.4)
+                        footStart: height
+                    }
+                    Rectangle { x: land.pad; y: land.height * 0.26; width: land.width * 0.36; height: land.height * 0.17; radius: height / 3; color: MusicStyle.reliefInk }
+                    Rectangle { x: land.pad; y: land.height * 0.47; width: land.width * 0.26; height: land.height * 0.17; radius: height / 3; color: MusicStyle.reliefInk }
+                    Rectangle { x: land.pad; y: land.height - land.pad - height; width: land.width - land.pad * 2; height: 3; radius: 1.5; color: MusicStyle.reliefInk }
+                }
             }
             // Now Playing, curtain: bars hanging from the top, the playing one solid and longest.
             Item {

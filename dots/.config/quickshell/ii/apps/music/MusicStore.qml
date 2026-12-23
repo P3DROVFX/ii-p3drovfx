@@ -19,11 +19,11 @@ Singleton {
     property alias dockStyle: prefs.dockStyle
     // Now Playing design: classic (cover shape + meta), cover (the cover fills the page), or clean (centered cover + progress ring).
     property alias npStyle: prefs.npStyle
-    readonly property var npStyles: ["classic", "cover", "clean", "marquee", "curtain"]
+    readonly property var npStyles: ["classic", "cover", "clean", "marquee", "curtain", "relief"]
     // Styles that theme the app from the cover, and those that take the whole window (their
     // own head instead of the app's; they open on the player, not on the last tab).
     readonly property bool npArtColors: ["cover", "marquee", "curtain"].includes(npStyle)
-    readonly property bool npFullPage: ["marquee", "curtain"].includes(npStyle)
+    readonly property bool npFullPage: ["marquee", "curtain", "relief"].includes(npStyle)
     readonly property var dockStyles: ["stacked", "split", "widget", "cover", "ring", "tabs"]
     // Space the pages keep free at the bottom for the dock; the shell raises it for taller docks.
     property int dockReserve: MusicStyle.contentBottomDock
