@@ -42,6 +42,9 @@ Item {
         opacity: 1
         animationsEnabled: !root.tile.editMode
         enabled: !root.tile.editMode && !root.tile.isOneByOne && !!root.tile.altAction
+        // A disabled control still takes the hover from the tile below it, which left the
+        // tile's hover colour off whenever the pointer was over the icon.
+        hoverEnabled: enabled
         colBackground: "transparent"
         colBackgroundHover: "transparent"
         colBackgroundActive: "transparent"
