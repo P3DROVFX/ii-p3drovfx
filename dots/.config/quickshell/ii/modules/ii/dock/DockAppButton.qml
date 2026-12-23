@@ -80,20 +80,48 @@ DockButton {
         attention.playNotification(root.notificationAnimation);
     }
 
-    onAppIsRunningChanged: {
-        if (appIsRunning)
-            attention.settle();
+    // Launched, no window yet: the indicator waits for it under the icon.
+    property bool launching: false
+    Timer {
+        interval: 12000
+        running: root.launching
+        onTriggered: root.launching = false
+    }
+    function beginLaunch() {
+        root.playLaunchAnimation();
+        root.launching = !root.appIsRunning;
     }
 
-    property real pressProgress: _pressed ? 1 : 0
-    scale: (1 - pressProgress * 0.12) * magScale
-    Behavior on pressProgress {
-        NumberAnimation {
-            duration: Appearance.animation.elementMoveFast.duration
-            easing.type: Appearance.animation.elementMoveFast.type
-            easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
+    onAppIsRunningChanged: {
+        if (!appIsRunning)
+            return;
+        attention.settle();
+        if (root.launching) {
+            root.launching = false;
+            root.landRequested();
         }
     }
+    /** For the slot's springs: touch down, or shake the click off. */
+    signal landRequested()
+    signal refuseRequested()
+
+    // Scroll over an app with several windows walks through them.
+    property real _wheelTravel: 0
+    function cycleWindows(delta: real): void {
+        root._wheelTravel += delta;
+        if (Math.abs(root._wheelTravel) < 100)
+            return;
+        const windows = root.appToplevel.toplevels;
+        const step = root._wheelTravel < 0 ? 1 : -1;
+        root._wheelTravel = 0;
+        const from = root.focusedWindowIndex >= 0 ? root.focusedWindowIndex : Math.max(0, root.lastFocused);
+        root.lastFocused = (from + step + windows.length) % windows.length;
+        windows[root.lastFocused].activate();
+    }
+
+    // The slot's springs draw the press (DockItemSprings).
+    readonly property real pressProgress: _pressed ? 1 : 0
+    scale: magScale
     // Two tiers only (see the delegate wrapper's z): the proportional form
     // re-ordered the render stack on every frame the lens moved.
     z: magScale > 1.01 ? 2 : 1
@@ -113,6 +141,14 @@ DockButton {
         property int pressButton: Qt.NoButton
         property bool dragActive: false
 
+        onWheel: wheel => {
+            if (GlobalStates.editMode || !(Config.options?.dock?.scrollCyclesWindows ?? true)
+                    || (root.appToplevel?.toplevels?.length ?? 0) < 2) {
+                wheel.accepted = false;
+                return;
+            }
+            root.cycleWindows(wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.angleDelta.x);
+        }
         onEntered: {
             if (dockContent?.suppressHover)
                 return;
@@ -171,10 +207,13 @@ DockButton {
                 return;
             }
             if (!appToplevel || appToplevel.toplevels.length === 0) {
-                root.playLaunchAnimation();
+                root.beginLaunch();
                 GlobalStates.launchDesktopEntry(root.desktopEntry, dockContent?.screenName ?? "");
                 return;
             }
+            // Its only window already has the focus: say so.
+            if (appToplevel.toplevels.length === 1 && root.focusedWindowIndex === 0)
+                root.refuseRequested();
             lastFocused = (lastFocused + 1) % appToplevel.toplevels.length;
             appToplevel.toplevels[lastFocused].activate();
         }
@@ -284,6 +323,7 @@ DockButton {
         // Reuses the dock's filter for a window Hyprland left activated after
         // a silent move to another workspace.
         focusedIndex: root.focusedWindowIndex
+        waiting: root.launching
         edge: root.dockPos
         edgeExtent: (root.isVertical ? root.slotHeight : root.slotWidth) * 0.8
         scaleFactor: root.dockHeight / 56

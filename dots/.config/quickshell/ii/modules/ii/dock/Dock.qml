@@ -892,8 +892,18 @@ Scope {
                             const url = drag.urls[0]?.toString() ?? ""
                             dockContent.externalDragIcon = dockContent.mimeIconFromPath(url)
                             dockContent.externalDragOver = true
+                            moveOver(drag)
+                        }
+                        function moveOver(drag) {
+                            const p = fileDropArea.mapToItem(dockContent, drag.x, drag.y)
+                            dockContent.updateFileDrop(p.x, p.y)
+                        }
+                        onPositionChanged: (drag) => {
+                            if (dockContent.externalDragOver)
+                                moveOver(drag)
                         }
                         onExited: {
+                            dockContent.clearFileDrop()
                             //console.log("[Dock] External drag exited")
                             dockContent.externalDragIcon = ""
                             dockContent.externalDragOver = false
@@ -901,8 +911,7 @@ Scope {
                         onDropped: (drop) => {
                             if (!drop.hasUrls) return
                             //console.log("[Dock] External drag dropped")
-                            for (let i = 0; i < drop.urls.length; i++)
-                                TaskbarApps.addPinnedFile(drop.urls[i])
+                            dockContent.dropFiles(Array.from(drop.urls))
                             drop.accept(Qt.CopyAction)
                             dockContent.externalDragIcon = ""
                             dockContent.externalDragOver = false
@@ -944,6 +953,8 @@ Scope {
                         availableMainExtent: Math.max(0, dockRoot.sizing.trayMainCap
                             - (dockRoot.isDynamicIsland ? dockRoot.concaveCornerRadius * 2 : 0))
                         dockRevealed: dockRoot.reveal
+                        revealPointer: () => dockMouseArea.containsMouse
+                            ? dockMouseArea.mapToItem(dockContent, dockMouseArea.mouseX, dockMouseArea.mouseY) : null
                         dockWindowVisible: dockRoot.visible
                         onTogglePinRequested: {
                             Config.options.dock.pinnedOnStartup = !dock.pinned

@@ -136,6 +136,140 @@ Item {
     property string externalDragIcon: ""
     property bool externalDragOver: false
 
+    // ── Icons arriving with the dock ─────────────────────────────────────────
+    readonly property bool revealCascade: (Config.options?.dock?.revealCascade ?? true) && !Appearance.reducedMotion
+    // Wide widgets are cards to read, not icons to pick up.
+    function isIconSized(item) {
+        switch (item?.type) {
+        case "app":
+        case "appGroup":
+        case "file":
+        case "action":
+        case "phone":
+            return true;
+        case "utility":
+            return root._utilitySlots(item) <= 1;
+        default:
+            return false;
+        }
+    }
+    /** () => point in this item, or null: where the pointer brought the dock up. */
+    property var revealPointer: null
+    onDockRevealedChanged: {
+        if (!root.dockRevealed || !root.revealCascade || !root._itemTransitionsReady || DockPresets.isSwitchingPreset)
+            return;
+        const pointer = root.revealPointer ? root.revealPointer() : null;
+        const from = pointer ? (root.isVertical ? pointer.y : pointer.x) : (root.isVertical ? root.height : root.width) / 2;
+        for (let i = 0; i < root.flattenedItems.length; i++) {
+            const wrapper = root.getItemWrapper(i);
+            if (!wrapper)
+                continue;
+            const at = wrapper.mapToItem(root, wrapper.width / 2, wrapper.height / 2);
+            const distance = Math.abs((root.isVertical ? at.y : at.x) - from) / Math.max(1, root.buttonSlotSize);
+            wrapper.springs.arrive(Math.min(70, distance * 10));
+        }
+    }
+
+    // ── A file held over the dock ────────────────────────────────────────────
+    // Between two items they part to show where it will be pinned; resting on
+    // an app offers to open it there instead.
+    property int fileDropIndex: -1
+    property int fileDropAppIndex: -1
+    property int _fileDropCandidate: -1
+    Timer {
+        id: fileDropDwell
+        interval: 260
+        onTriggered: root.fileDropAppIndex = root._fileDropCandidate
+    }
+    property real endFileGap: root.fileDropIndex >= 0 && root.fileDropIndex === root.flattenedItems.length ? root.buttonSlotSize : 0
+    Behavior on endFileGap {
+        animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(root)
+    }
+    function updateFileDrop(x, y) {
+        const main = root.isVertical ? y : x;
+        let insert = root.flattenedItems.length;
+        let app = -1;
+        for (let i = 0; i < root.flattenedItems.length; i++) {
+            const wrapper = root.getItemWrapper(i);
+            if (!wrapper || wrapper.isExiting)
+                continue;
+            const at = wrapper.mapToItem(root, 0, 0);
+            const middle = (root.isVertical ? at.y : at.x) + wrapper.leadingIslandGap + wrapper.bodyMainExtent / 2;
+            const item = root.flattenedItems[i];
+            if (item.type === "app" && Math.abs(main - middle) < wrapper.bodyMainExtent * 0.28
+                    && TaskbarApps.getCachedDesktopEntry(item.appId)?.id)
+                app = i;
+            if (main < middle) {
+                insert = i;
+                break;
+            }
+        }
+        if (app !== root._fileDropCandidate) {
+            root._fileDropCandidate = app;
+            root.fileDropAppIndex = -1;
+            if (app >= 0)
+                fileDropDwell.restart();
+            else
+                fileDropDwell.stop();
+        }
+        // Over an app the gap stays where it is, or closing it would carry the
+        // app out from under the pointer.
+        if (app < 0 || root.fileDropIndex < 0)
+            root.fileDropIndex = insert;
+    }
+    function clearFileDrop() {
+        fileDropDwell.stop();
+        root._fileDropCandidate = -1;
+        root.fileDropAppIndex = -1;
+        root.fileDropIndex = -1;
+    }
+    function dropFiles(urls) {
+        const app = root.flattenedItems[root.fileDropAppIndex] ?? null;
+        const before = String(root.flattenedItems[root.fileDropIndex]?.orderKey ?? "");
+        const appIndex = root.fileDropAppIndex;
+        root.clearFileDrop();
+        if (app?.type === "app") {
+            const entry = TaskbarApps.getCachedDesktopEntry(app.appId);
+            Quickshell.execDetached(["gtk-launch", entry.id].concat(urls.map(url => String(url))));
+            root._appButtons.find(button => button?.delegateIndex === appIndex)?.beginLaunch();
+            return;
+        }
+        const paths = [];
+        for (const url of urls) {
+            TaskbarApps.addPinnedFile(url);
+            paths.push(TaskbarApps._cleanPinnedFilePath(url));
+        }
+        root._pendingFilePlacement = { "paths": paths, "before": before };
+        Qt.callLater(root._placeDroppedFiles);
+    }
+    // The pin joins the order at its end; it moves to the gap it was dropped
+    // in as soon as the dock has it.
+    property var _pendingFilePlacement: null
+    onFlattenedItemsChanged: {
+        if (root._pendingFilePlacement)
+            Qt.callLater(root._placeDroppedFiles);
+    }
+    function _placeDroppedFiles() {
+        const pending = root._pendingFilePlacement;
+        if (!pending)
+            return;
+        const items = root.flattenedItems;
+        const source = items.findIndex(item => item.type === "file" && item.__exiting !== true && pending.paths.includes(item.path));
+        if (source < 0)
+            return;
+        const path = items[source].path;
+        const rest = pending.paths.filter(other => other !== path);
+        root._pendingFilePlacement = rest.length > 0 ? { "paths": rest, "before": pending.before } : null;
+        let target = pending.before === "" ? items.length - 1
+            : items.findIndex(item => String(item.orderKey ?? "") === pending.before);
+        if (target > source && pending.before !== "")
+            target--;
+        if (target >= 0 && target !== source)
+            root.moveDockItem(source, target);
+        if (rest.length > 0)
+            Qt.callLater(root._placeDroppedFiles);
+    }
+
     readonly property bool enableMagnification: (Config.options && Config.options.dock && Config.options.dock.enableMagnification !== undefined) ? Config.options.dock.enableMagnification : false
     readonly property real magnificationScale: (Config.options && Config.options.dock && Config.options.dock.magnificationScale !== undefined) ? Config.options.dock.magnificationScale : 1.5
     readonly property real magnificationInfluenceRadiusSlots: (Config.options && Config.options.dock && Config.options.dock.magnificationInfluenceRadius !== undefined) ? Config.options.dock.magnificationInfluenceRadius : 2.35
@@ -1689,7 +1823,12 @@ Item {
             && root.groupMutationGroupId === String(groupId ?? "");
     }
 
+    function isFoldedGroup(groupId) {
+        return root._foldedDrop?.groupId === String(groupId ?? "");
+    }
     function isGroupEntryTransition(groupId) {
+        if (root.isFoldedGroup(groupId))
+            return false;
         return root.groupTransitionGroupId === String(groupId ?? "")
             && (root.groupTransitionKind === "create" || root.groupTransitionKind === "add");
     }
@@ -1797,7 +1936,9 @@ Item {
         const transitionAppIds = target.type === "appGroup"
             ? [sourceId]
             : [target.appId, sourceId];
-        return root._queueGroupMutation(
+        const folded = target.type === "app";
+        root._foldedDrop = folded ? { "groupId": nextGroups[nextGroups.length - 1].id, "targetKey": String(target.orderKey ?? ""), "sourceId": sourceId } : null;
+        const queued = root._queueGroupMutation(
             nextGroups,
             target.type === "appGroup" ? "add" : "create",
             target.type === "appGroup" ? target.groupId : nextGroups[nextGroups.length - 1].id,
@@ -1808,6 +1949,27 @@ Item {
                 preferredKeys: preferredKeys
             }
         );
+        // The two icons already are the group's tile, so there is nothing to
+        // wait for: it takes the target's slot in this same turn.
+        if (queued && folded) {
+            groupMutationTimer.stop();
+            // The neighbours follow the closing slot itself, not a glide after it.
+            reorderMotionTimer.stop();
+            root.reorderMotionActive = false;
+            root._commitGroupMutation();
+            foldedDropTimer.restart();
+        } else {
+            root._foldedDrop = null;
+        }
+        return queued;
+    }
+    // { groupId, targetKey, sourceId } of a group made by that fold, while its
+    // tile replaces the two apps without a transition.
+    property var _foldedDrop: null
+    Timer {
+        id: foldedDropTimer
+        interval: root.itemTransitionDuration + 250
+        onTriggered: root._foldedDrop = null
     }
 
     function removeAppFromGroup(groupId, appId) {
@@ -2919,7 +3081,8 @@ Item {
         const now = Date.now();
         root._enteringKeys = DockReorder.collectAddedKeys(previous, root.modelItems, now);
 
-        const removed = DockReorder.collectRemovedItems(previous, root.modelItems, now);
+        const removed = DockReorder.collectRemovedItems(previous, root.modelItems, now)
+            .filter(record => !root._foldedDrop || record.key !== root._foldedDrop.targetKey);
         if (removed.length > 0) {
             root._exitingRecords = root._exitingRecords.concat(removed);
             exitPurgeTimer.restart();
@@ -3260,6 +3423,16 @@ Item {
                 onItemAdded: root._itemWrapperRevision++
                 onItemRemoved: root._itemWrapperRevision++
             }
+            // A file dropped past the last item. A positioner skips it at size 0.
+            DockFileGhost {
+                readonly property real extent: root.endFileGap
+                visible: extent > 0.5
+                width: root.isVertical ? root.buttonSlotSize : extent
+                height: root.isVertical ? extent : root.buttonSlotHeight
+                symbol: root.externalDragIcon
+                slotSize: root.buttonSlotSize
+                dimmed: root.fileDropAppIndex >= 0
+            }
         }
 
         Column {
@@ -3280,6 +3453,16 @@ Item {
                 delegate: unifiedItemDelegate
                 onItemAdded: root._itemWrapperRevision++
                 onItemRemoved: root._itemWrapperRevision++
+            }
+            // A file dropped past the last item. A positioner skips it at size 0.
+            DockFileGhost {
+                readonly property real extent: root.endFileGap
+                visible: extent > 0.5
+                width: root.isVertical ? root.buttonSlotSize : extent
+                height: root.isVertical ? extent : root.buttonSlotHeight
+                symbol: root.externalDragIcon
+                slotSize: root.buttonSlotSize
+                dimmed: root.fileDropAppIndex >= 0
             }
         }
     }
@@ -3324,7 +3507,12 @@ Item {
             readonly property bool isIslandStart: islandMeta?.startIndex === delegateIndex
             readonly property real targetLeadingIslandGap: root._leadingIslandGapForIndex(delegateIndex)
             property real animatedLeadingIslandGap: targetLeadingIslandGap
-            readonly property real leadingIslandGap: animatedLeadingIslandGap
+            // Room for a file held over the dock, before this item.
+            property real fileGap: root.fileDropIndex === delegateIndex ? root.buttonSlotSize : 0
+            Behavior on fileGap {
+                animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(delegateWrapper)
+            }
+            readonly property real leadingIslandGap: animatedLeadingIslandGap + fileGap
             readonly property real baseBodyMainExtent: root._baseItemMainExtentForIndex(delegateIndex)
             readonly property real baseMainExtent: root.baseMetrics.items[delegateIndex]?.baseExtent ?? (root.isVertical ? root.buttonSlotSize : itemWidth)
             readonly property real magWeight: root._magnificationWeightForIndex(delegateIndex)
@@ -3372,7 +3560,8 @@ Item {
                     delegateWrapper.playReveal(0);
                     return;
                 }
-                if (!root._itemTransitionsReady || root.dragging || root._reordering)
+                if (!root._itemTransitionsReady || root.dragging || root._reordering
+                        || root.isFoldedGroup(delegateWrapper.itemData?.groupId))
                     return;
                 if (!root._isEnteringKey(delegateWrapper.itemData?.orderKey))
                     return;
@@ -3389,6 +3578,14 @@ Item {
             // a second animation queue on the wrapper's width.
             property real animatedBaseBodyExtent: baseBodyMainExtent
             property bool _extentAnimationReady: false
+            // A delegate born during a drop has no old place to glide from: the
+            // Row gives it one on the next frame.
+            property bool _laidOut: false
+            Timer {
+                interval: 60
+                running: !delegateWrapper._laidOut
+                onTriggered: delegateWrapper._laidOut = true
+            }
             Behavior on animatedBaseBodyExtent {
                 enabled: delegateWrapper._extentAnimationReady && root._itemTransitionsReady
                     && !root.dragging && !root._reordering && !Appearance.reducedMotion
@@ -3439,21 +3636,102 @@ Item {
             // tiers are all the eye reads — rest, magnified, most magnified.
             z: (isDragged || isSettling) ? 100
                 : (itemMagScale > 1.01 ? (itemMagScale > 1.25 ? 2 : 1) : 0)
-            opacity: isDragged ? 0.85 : 1
-            scale: isDragged ? 1.05 : 1
+            scale: isDragged ? 1.08 : 1
 
-            Behavior on opacity {
+            Behavior on scale {
                 NumberAnimation {
                     duration: Appearance.animation.elementMoveFast.duration
                     easing.type: Appearance.animation.elementMoveFast.type
                     easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
                 }
             }
-            Behavior on scale {
-                NumberAnimation {
-                    duration: Appearance.animation.elementMoveFast.duration
-                    easing.type: Appearance.animation.elementMoveFast.type
-                    easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
+
+            // ── Springs ─────────────────────────────────────────────────────
+            readonly property alias springs: itemSprings
+            DockItemSprings {
+                id: itemSprings
+                host: contentLoader
+                dockPos: root.dockPos
+                iconSize: Appearance.sizes.dockButtonSize
+                liftTarget: delegateWrapper.isDragged ? (delegateWrapper._folds ? 0 : 7)
+                    : root.fileDropAppIndex === delegateWrapper.delegateIndex ? 5 : 0
+                pressTarget: {
+                    // Actions and apps sit one level down, in their slot.
+                    const item = contentLoader.item;
+                    return Number(item?.pressProgress ?? item?.button?.pressProgress ?? 0);
+                }
+                dragged: delegateWrapper.isDragged
+                dragPosition: delegateWrapper.dragTranslate
+            }
+            Connections {
+                target: contentLoader.item?.button ?? null
+                ignoreUnknownSignals: true
+                function onLandRequested() { itemSprings.land(); }
+                function onRefuseRequested() { itemSprings.refuse(); }
+            }
+
+            // ── Two apps about to be one group ──────────────────────────────
+            // Both fold into the first two places of the group's tile before
+            // the drop, and the real tile takes over from there.
+            readonly property bool _folds: root._groupDropTargetIndex >= 0 && root._groupDropWillCreate && !root._groupDropBlocked
+                && (isDragged || root._groupDropTargetIndex === delegateIndex)
+            property real fold: _folds ? 1 : 0
+            Behavior on fold {
+                animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(delegateWrapper)
+            }
+            readonly property real _foldStep: Appearance.sizes.dockButtonSize * 0.21
+            // How far the held icon still is from the tile, kept while it unfolds.
+            property real _foldReach: 0
+            function _measureFold() {
+                const target = root._dragSlots[root._groupDropTargetIndex];
+                const source = root._dragSlots[root.dragSourceIndex];
+                if (delegateWrapper.isDragged && delegateWrapper._folds && target && source)
+                    delegateWrapper._foldReach = (target.start + target.end - source.start - source.end) / 2 - delegateWrapper.dragTranslate;
+            }
+            on_FoldsChanged: _measureFold()
+            onDragTranslateChanged: _measureFold()
+            Scale {
+                id: foldScale
+                origin.x: contentLoader.width / 2
+                origin.y: contentLoader.height / 2
+                xScale: 1 - 0.6 * delegateWrapper.fold
+                yScale: xScale
+            }
+            Translate {
+                id: foldShift
+                readonly property real reach: delegateWrapper.isDragged ? delegateWrapper._foldReach : 0
+                readonly property real column: delegateWrapper.isDragged ? delegateWrapper._foldStep : -delegateWrapper._foldStep
+                x: delegateWrapper.fold * (column + (root.isVertical ? 0 : reach))
+                y: delegateWrapper.fold * (-delegateWrapper._foldStep + (root.isVertical ? reach : 0))
+            }
+            // The tile they fold into, as DockAppGroupButton draws it.
+            Rectangle {
+                visible: !delegateWrapper.isDragged && delegateWrapper.fold > 0.001
+                x: contentLoader.x + (contentLoader.width - width) / 2
+                y: contentLoader.y + (contentLoader.height - height) / 2
+                z: -1
+                width: Appearance.sizes.dockButtonSize * 0.92
+                height: width
+                radius: Appearance.rounding.small
+                color: Appearance.colors.colLayer1Base
+                opacity: delegateWrapper.fold
+                scale: 0.8 + 0.2 * delegateWrapper.fold
+            }
+
+            // The held icon's shadow stays on the dock while the icon is up.
+            Loader {
+                active: root.isIconSized(delegateWrapper.itemData) && (delegateWrapper.isDragged || itemSprings.lift > 5)
+                z: -1
+                x: contentLoader.x + (contentLoader.width - width) / 2
+                y: contentLoader.y + (contentLoader.height - height) / 2
+                width: Appearance.sizes.dockButtonSize * 0.7
+                height: width
+                sourceComponent: RectangularShadow {
+                    radius: width / 2
+                    blur: 16
+                    offset.y: 4
+                    color: Appearance.colors.colShadow
+                    opacity: Math.max(0, Math.min(1, itemSprings.lift / 7)) * (1 - delegateWrapper.fold)
                 }
             }
 
@@ -3472,7 +3750,7 @@ Item {
                         : delegateWrapper.bodyMainStart) - delegateWrapper.leadingIslandGap
                     : (root.isVertical ? delegateWrapper.y : delegateWrapper.x)
                 offset: delegateWrapper.dragTranslate
-                animate: root.reorderMotionActive
+                animate: root.reorderMotionActive && delegateWrapper._laidOut
                 tracking: delegateWrapper.isDragged
                 settling: delegateWrapper.isSettling
             }
@@ -3562,10 +3840,12 @@ Item {
                 y: (parent.height - height) / 2 + (root.isVertical ? _mainOffset : 0)
                 // The slot collapses to nothing; the content has to come with
                 // it or it would spill over the neighbours on the way out.
-                opacity: Math.max(0, Math.min(1, delegateWrapper.revealProgress))
+                opacity: root._foldedDrop && root._foldedDrop.sourceId === delegateWrapper.itemData?.appId ? 0
+                    : Math.max(0, Math.min(1, delegateWrapper.revealProgress))
                 scale: 0.55 + 0.45 * Math.max(0, Math.min(1, delegateWrapper.revealProgress))
                 visible: delegateWrapper.revealProgress > 0.01
                 enabled: !delegateWrapper.isExiting
+                transform: [itemSprings.squash, itemSprings.turn, foldScale, itemSprings.shift, foldShift]
 
                 // Expose delegate data so loaded components can access it via parent
                 readonly property var _itemData: delegateWrapper.itemData
@@ -3624,8 +3904,9 @@ Item {
                     }
                     item.delegateIndex = Qt.binding(() => delegateWrapper.index);
                     if (t === "appGroup") {
-                        item.apps = Qt.binding(() => delegateWrapper.itemData?.apps ?? []);
+                        // Before the apps: a member asks its group how to come in.
                         item.groupId = Qt.binding(() => delegateWrapper.itemData?.groupId ?? "");
+                        item.apps = Qt.binding(() => delegateWrapper.itemData?.apps ?? []);
                         item.autoGroup = Qt.binding(() => delegateWrapper.itemData?.autoGroup === true);
                     } else if (t === "file") {
                         item.filePath = Qt.binding(() => delegateWrapper.itemData?.path ?? "");
@@ -3671,6 +3952,45 @@ Item {
                 }
             }
 
+            Loader {
+                active: delegateWrapper.fileGap > 0.5
+                x: root.isVertical ? 0 : delegateWrapper.animatedLeadingIslandGap
+                y: root.isVertical ? delegateWrapper.animatedLeadingIslandGap : 0
+                width: root.isVertical ? parent.width : delegateWrapper.fileGap
+                height: root.isVertical ? delegateWrapper.fileGap : parent.height
+                sourceComponent: DockFileGhost {
+                    symbol: root.externalDragIcon
+                    slotSize: root.buttonSlotSize
+                    dimmed: root.fileDropAppIndex >= 0
+                }
+            }
+            // The app a held file would open in.
+            Loader {
+                active: root.fileDropAppIndex === delegateWrapper.delegateIndex
+                z: 6
+                x: contentLoader.x + (contentLoader.width - width) / 2
+                y: contentLoader.y + (contentLoader.height - height) / 2
+                width: Appearance.sizes.dockButtonSize
+                height: width
+                sourceComponent: Item {
+                    Rectangle {
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.margins: -5
+                        width: Math.max(18, parent.width * 0.42)
+                        height: width
+                        radius: width / 2
+                        color: Appearance.colors.colPrimary
+                        MaterialSymbol {
+                            anchors.centerIn: parent
+                            text: "file_open"
+                            iconSize: parent.width * 0.62
+                            color: Appearance.colors.colOnPrimary
+                        }
+                    }
+                }
+            }
+
             // Group-drop highlight & badge — only instantiated while dragging over this slot.
             Loader {
                 anchors.fill: parent
@@ -3684,6 +4004,8 @@ Item {
                     readonly property bool _building: root.isGroupDropCandidate(delegateWrapper.delegateIndex)
 
                     Rectangle {
+                        // Once armed, a new group shows its own tile.
+                        visible: !delegateWrapper._folds
                         anchors.fill: parent
                         radius: Appearance.rounding.normal
                         color: root.groupDropIsBlocked(delegateWrapper.delegateIndex)
@@ -3732,7 +4054,9 @@ Item {
             height: root.isVertical ? root.buttonSlotSize : root.buttonSlotHeight
             readonly property var _itemData: parent._itemData
             readonly property int _index: parent._index
+            readonly property Item button: actionButton
             DockActionButton {
+                id: actionButton
                 anchors.centerIn: parent
                 property int _delegateIndex: actionItemRoot._index
                 actionId: actionItemRoot._itemData.actionId ?? ""
@@ -3857,7 +4181,9 @@ Item {
                 blur: 1 - appItemRoot.opacity
             }
 
+            readonly property Item button: appButton
             DockAppButton {
+                id: appButton
                 anchors.centerIn: parent
                 appToplevel: appItemRoot._itemData.appData
                 dockContent: root

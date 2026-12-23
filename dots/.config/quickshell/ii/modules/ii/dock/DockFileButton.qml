@@ -116,15 +116,9 @@ DockButton {
         return Item.Bottom;
     }
 
-    property real pressProgress: _pressed ? 1 : 0
-    scale: (1 - pressProgress * 0.12) * magScale
-    Behavior on pressProgress {
-        NumberAnimation {
-            duration: Appearance.animation.elementMoveFast.duration
-            easing.type: Appearance.animation.elementMoveFast.type
-            easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
-        }
-    }
+    // The slot's springs draw the press (DockItemSprings).
+    readonly property real pressProgress: _pressed ? 1 : 0
+    scale: magScale
     // Two tiers (see the delegate wrapper's z): no per-frame render stack reorder.
     z: magScale > 1.01 ? 2 : 1
 

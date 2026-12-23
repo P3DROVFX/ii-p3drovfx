@@ -132,6 +132,9 @@ DockButton {
             return Item.Right
         return Item.Bottom
     }
+    // The slot's springs draw the press (DockItemSprings).
+    readonly property real pressProgress: interactionArea.pressed && interactionArea.pressButton === Qt.LeftButton
+        && !interactionArea.dragActive ? 1 : 0
     scale: root.magScale * (0.72 + groupMotion.progress * 0.28)
     opacity: groupMotion.progress
     // Two tiers (see the delegate wrapper's z): no per-frame render stack reorder.
@@ -194,6 +197,11 @@ DockButton {
                         duration: root.groupAnimationDuration
                     }
                     Component.onCompleted: {
+                        // Already on screen, folded together by the drag.
+                        if (!leaving && root.dockContent?.isFoldedGroup?.(root.groupId)) {
+                            memberMotion.reset(1);
+                            return;
+                        }
                         memberMotion.reset(leaving ? 1 : 0);
                         memberMotion.animateTo(leaving ? 0 : 1);
                     }

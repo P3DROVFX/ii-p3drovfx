@@ -259,6 +259,26 @@ Item {
             icon: "animation"
             tooltip: Translation.tr("What an icon does when its app opens or calls for you. Choosing one plays it on the preview.")
 
+            ConfigSwitch {
+                buttonIcon: "animation"
+                text: Translation.tr("Icons arrive one by one")
+                checked: root.dock.revealCascade
+                onCheckedChanged: Config.options.dock.revealCascade = checked
+                StyledToolTip {
+                    text: Translation.tr("When the dock appears, its icons come up in a quick wave that starts at the pointer.")
+                }
+            }
+
+            ConfigSwitch {
+                buttonIcon: "swipe_vertical"
+                text: Translation.tr("Scroll through an app's windows")
+                checked: root.dock.scrollCyclesWindows
+                onCheckedChanged: Config.options.dock.scrollCyclesWindows = checked
+                StyledToolTip {
+                    text: Translation.tr("Scrolling over an app with two or more windows focuses the next one. Everywhere else on the dock the scroll keeps switching presets.")
+                }
+            }
+
             ContentSubsection {
                 title: Translation.tr("Launch animation")
                 icon: "rocket_launch"

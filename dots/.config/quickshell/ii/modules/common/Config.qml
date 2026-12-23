@@ -6839,6 +6839,10 @@ Singleton {
                 property bool showTrashButton: false
                 property bool showNotificationBadges: true
                 property bool switchPresetsOnScroll: true
+                // Over an app with two or more windows, before presets get the scroll
+                property bool scrollCyclesWindows: true
+                // Icons come up one by one with the dock
+                property bool revealCascade: true
                 // Feedback on an icon: "none", "bounce", "hop", "pulse", "wiggle", "ripple"
                 property string launchAnimation: "bounce"
                 property string notificationAnimation: "bounce"

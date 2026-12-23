@@ -32,7 +32,10 @@ Item {
     // enableShapeMask used to hide this indicator with nothing drawing running
     // state in its place, so a running app and an idle one looked identical.
     // The parent fork shows it either way.
-    visible: totalCount > 0
+    visible: renderCount > 0
+
+    // The app was launched and has no window yet.
+    property bool waiting: false
 
     readonly property int totalCount: toplevels ? toplevels.length : 0
     readonly property string indicatorStyle: Config.options?.dock?.runningIndicatorStyle ?? "dot"
@@ -58,8 +61,6 @@ Item {
     readonly property real baseDotW: isVertical ? thickness : dotLength
     readonly property real baseDotH: isVertical ? dotLength : thickness
 
-    readonly property real pitchX: isVertical ? 0 : (baseDotW + dotSpacing)
-    readonly property real pitchY: isVertical ? (baseDotH + dotSpacing) : 0
 
     // Past the slot count the row is a window onto the windows, centred on
     // the focused one, with the edge dots shrunk to say there are more.
@@ -104,38 +105,111 @@ Item {
     anchors.leftMargin: margin
     anchors.rightMargin: margin
 
+    // ── Motion ───────────────────────────────────────────────────────────────
+    // The row is laid out from its middle by animated numbers, so a window
+    // opening or closing slides the others over instead of rebuilding them.
+    readonly property int wantedCount: Math.max(visibleCount, waiting ? 1 : 0)
+    property real liveCount: wantedCount
+    Behavior on liveCount { animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(indicatorContainer) }
+    property real liveLength: dotLength
+    Behavior on liveLength { animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(indicatorContainer) }
+    // Marks on their way out stay until they are gone.
+    property int renderCount: wantedCount
+    onWantedCountChanged: {
+        if (wantedCount >= renderCount)
+            renderCount = wantedCount;
+        else
+            leaveTimer.restart();
+    }
+    Timer {
+        id: leaveTimer
+        interval: Appearance.animation.elementMoveFast.duration + 40
+        onTriggered: indicatorContainer.renderCount = indicatorContainer.wantedCount
+    }
+    function offsetFor(slot) {
+        return (slot - (Math.max(1, liveCount) - 1) / 2) * (liveLength + dotSpacing);
+    }
+
+    // Waiting for the first window: one mark breathes under the icon.
+    property real breath: 1
+    SequentialAnimation {
+        running: indicatorContainer.waiting && indicatorContainer.totalCount === 0 && !Appearance.reducedMotion
+        loops: Animation.Infinite
+        onStopped: indicatorContainer.breath = 1
+        NumberAnimation { target: indicatorContainer; property: "breath"; to: 0.3; duration: 420; easing.type: Easing.InOutSine }
+        NumberAnimation { target: indicatorContainer; property: "breath"; to: 1; duration: 420; easing.type: Easing.InOutSine }
+    }
+
     Repeater {
-        model: indicatorContainer.visibleCount
+        model: indicatorContainer.renderCount
         delegate: Rectangle {
-            readonly property int absoluteIndex: indicatorContainer.windowStart + index
-            readonly property bool isFocused: indicatorContainer.focusedIndex >= 0
-                && absoluteIndex === indicatorContainer.focusedIndex
+            id: mark
+            required property int index
             readonly property bool isOverflowHint:
                 (index === 0 && indicatorContainer.hasHiddenStart) ||
                 (index === indicatorContainer.visibleCount - 1 && indicatorContainer.hasHiddenEnd)
-            readonly property real shrinkFactor: (isOverflowHint && !isFocused) ? 0.72 : 1.0
+            readonly property real shrinkFactor: isOverflowHint ? 0.72 : 1.0
+            property bool born: false
+            Component.onCompleted: born = true
+            property real grown: born && index < indicatorContainer.wantedCount ? 1 : 0
+            Behavior on grown { animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(mark) }
 
-            width: indicatorContainer.baseDotW * shrinkFactor
-            height: indicatorContainer.baseDotH * shrinkFactor
+            readonly property real along: indicatorContainer.liveLength * shrinkFactor
+            readonly property real across: indicatorContainer.thickness * shrinkFactor
+            width: indicatorContainer.isVertical ? across : along
+            height: indicatorContainer.isVertical ? along : across
             radius: Appearance.rounding.full
-
-            x: index * indicatorContainer.pitchX + (indicatorContainer.baseDotW - width) / 2
-            y: index * indicatorContainer.pitchY + (indicatorContainer.baseDotH - height) / 2
-
-            color: !isFocused
-                ? ColorUtils.transparentize(Appearance.colors.colOnLayer0, 0.4)
-                : (indicatorContainer.neutralColor ? Appearance.colors.colOnLayer0 : Appearance.colors.colPrimary)
-            opacity: (isOverflowHint && !isFocused) ? 0.55 : 1.0
-
-            Behavior on color {
-                animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
-            }
-            Behavior on width {
-                animation: Appearance.animation.elementResize.numberAnimation.createObject(this)
-            }
-            Behavior on height {
-                animation: Appearance.animation.elementResize.numberAnimation.createObject(this)
-            }
+            x: indicatorContainer.width / 2 - width / 2 + (indicatorContainer.isVertical ? 0 : indicatorContainer.offsetFor(index))
+            y: indicatorContainer.height / 2 - height / 2 + (indicatorContainer.isVertical ? indicatorContainer.offsetFor(index) : 0)
+            scale: Math.max(0, grown)
+            color: ColorUtils.transparentize(Appearance.colors.colOnLayer0, 0.4)
+            opacity: (isOverflowHint ? 0.55 : 1.0) * indicatorContainer.breath
         }
+    }
+
+    // The focused window's mark, drawn over the row: its two ends travel at
+    // different speeds, so it stretches toward the next window and catches up.
+    readonly property int focusSlot: focusedIndex >= 0 && focusedIndex < totalCount
+        ? Math.max(0, Math.min(visibleCount - 1, focusedIndex - windowStart)) : -1
+    property bool _focusShown: false
+    property real _focusLead: 0
+    property real _focusTrail: 0
+    onFocusSlotChanged: _syncFocus()
+    Component.onCompleted: _syncFocus()
+    function _syncFocus() {
+        if (focusSlot >= 0) {
+            _focusLead = focusSlot;
+            _focusTrail = focusSlot;
+        }
+        _focusShown = focusSlot >= 0;
+    }
+    // Coming from another app there is nowhere to travel from.
+    Behavior on _focusLead {
+        enabled: indicatorContainer._focusShown
+        animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(indicatorContainer)
+    }
+    Behavior on _focusTrail {
+        enabled: indicatorContainer._focusShown
+        NumberAnimation {
+            duration: Appearance.animation.elementMoveFast.duration * 1.9
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
+        }
+    }
+    Rectangle {
+        id: focusMark
+        readonly property real from: indicatorContainer.offsetFor(Math.min(indicatorContainer._focusLead, indicatorContainer._focusTrail))
+        readonly property real to: indicatorContainer.offsetFor(Math.max(indicatorContainer._focusLead, indicatorContainer._focusTrail))
+        readonly property real along: to - from + indicatorContainer.liveLength
+        property real shown: indicatorContainer._focusShown ? 1 : 0
+        Behavior on shown { animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(focusMark) }
+        visible: shown > 0.01
+        opacity: Math.min(1, shown)
+        width: indicatorContainer.isVertical ? indicatorContainer.thickness : along
+        height: indicatorContainer.isVertical ? along : indicatorContainer.thickness
+        radius: Appearance.rounding.full
+        x: indicatorContainer.width / 2 + (indicatorContainer.isVertical ? -width / 2 : from - indicatorContainer.liveLength / 2)
+        y: indicatorContainer.height / 2 + (indicatorContainer.isVertical ? from - indicatorContainer.liveLength / 2 : -height / 2)
+        color: indicatorContainer.neutralColor ? Appearance.colors.colOnLayer0 : Appearance.colors.colPrimary
     }
 }

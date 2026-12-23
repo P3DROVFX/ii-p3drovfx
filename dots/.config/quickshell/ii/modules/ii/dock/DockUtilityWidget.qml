@@ -168,6 +168,8 @@ Item {
     // ── Hover, click and drag-to-reorder, under the tile ───────────────────
     // A press that travels drags the widget; one that stays is a click. The
     // tile's own buttons sit above and take their presses first.
+    readonly property real pressProgress: interaction.pressed && (interaction.pressedButtons & Qt.LeftButton)
+        && !interaction.dragActive ? 1 : 0
     MouseArea {
         id: interaction
         anchors.fill: parent

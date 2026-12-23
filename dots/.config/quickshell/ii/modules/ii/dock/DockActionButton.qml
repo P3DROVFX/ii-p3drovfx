@@ -75,7 +75,9 @@ DockButton {
 
     onClicked: attention.playLaunch(root.launchAnimation)
 
-    scale: (_pressed ? 0.88 : 1.0) * magScale
+    // The slot's springs draw the press (DockItemSprings).
+    readonly property real pressProgress: _pressed ? 1 : 0
+    scale: magScale
     // Two tiers (see the delegate wrapper's z): no per-frame render stack reorder.
     z: magScale > 1.01 ? 2 : 1
 
