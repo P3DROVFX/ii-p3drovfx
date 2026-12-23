@@ -19131,5 +19131,10 @@
     "Like Android's status bar: one flat icon for each app that notified last. The bell comes back when there is nothing to show. The best icons come from ii-icon-pack, when it is installed": "Como na barra de status do Android: um ícone chapado para cada app que notificou por último. O sino volta quando não há nada para mostrar. Os melhores ícones vêm do ii-icon-pack, quando ele está instalado",
     "Icons shown": "Ícones exibidos",
     "A dot after the icons means more apps are waiting": "Um ponto depois dos ícones indica que há mais apps esperando",
-    "Bell with the unread count, or the icons of the apps that notified last": "Sino com a contagem de não lidas, ou os ícones dos apps que notificaram por último"
+    "Bell with the unread count, or the icons of the apps that notified last": "Sino com a contagem de não lidas, ou os ícones dos apps que notificaram por último",
+    "Delete 1 item forever": "Excluir 1 item para sempre",
+    "Delete %1 items forever": "Excluir %1 itens para sempre",
+    "Trash · empty": "Lixeira · vazia",
+    "Trash · 1 item": "Lixeira · 1 item",
+    "Trash · %1 items": "Lixeira · %1 itens"
 }

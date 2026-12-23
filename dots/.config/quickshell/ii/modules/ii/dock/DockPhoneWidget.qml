@@ -67,7 +67,7 @@ Item {
 
     readonly property real pressProgress: interactionArea.pressed && !interactionArea.dragActive ? 1 : 0
 
-    width: root.slotWidth * (root.isVertical ? 1 : DockUtilityCatalog.phoneSlots)
+    width: root.slotWidth * (root.isVertical ? 1 : DockUtilityCatalog.pillSlots)
     height: root.slotHeight
     implicitWidth: width
     implicitHeight: height

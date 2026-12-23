@@ -50,6 +50,10 @@ decode_uri_or_path() {
             printf '%s' "$raw"
             return 0
             ;;
+        trash:*)
+            printf '%s' "trash"
+            return 0
+            ;;
         downloads|Downloads)
             if command -v xdg-user-dir >/dev/null 2>&1; then
                 xdg-user-dir DOWNLOAD 2>/dev/null || printf '%s/Downloads' "$HOME"

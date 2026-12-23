@@ -11,8 +11,8 @@
 
 var KEY_PREFIX = "util:";
 
-// The phone widget is a pill: a little longer than an icon's slot.
-var phoneSlots = 1.4;
+// The phone and the trash sit on a pill: a little longer than an icon's slot.
+var pillSlots = 1.4;
 var WIDE_SLOTS = 3;
 
 var kinds = [

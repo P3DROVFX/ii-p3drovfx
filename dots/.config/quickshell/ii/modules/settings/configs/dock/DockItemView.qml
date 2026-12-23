@@ -26,7 +26,7 @@ Loader {
         switch (root.itemData?.type) {
         case "app": return appComponent;
         case "appGroup": return appGroupComponent;
-        case "action": return actionComponent;
+        case "action": return root.itemData.actionId === "trash" ? trashComponent : actionComponent;
         case "file": return fileComponent;
         case "media": return mediaComponent;
         case "weather": return weatherComponent;
@@ -85,7 +85,6 @@ Loader {
                 anchors.centerIn: parent
                 actionId: actionRoot.actionId
                 symbolName: actionRoot.actionId === "pin" ? "keep"
-                    : actionRoot.actionId === "trash" ? "delete"
                     : actionRoot.isOverview ? (String(actionRoot.overviewCfg?.symbol ?? "").trim() || "apps")
                     : "drag_indicator"
                 toggledSymbolName: actionRoot.actionId === "pin" ? "bookmark" : ""
@@ -95,8 +94,6 @@ Loader {
                 symbolSize: Math.round(Appearance.sizes.dockButtonSize * 0.5)
                 dockContent: root.context
                 delegateIndex: root.itemIndex
-                customImageSource: actionRoot.actionId === "trash"
-                    ? ("file://" + Directories.assetsPath + "/icons/" + (Appearance.m3colors.darkmode ? "macos-trash-dark.png" : "macos-trash.png")) : ""
                 customIconSource: actionRoot.isOverview && String(actionRoot.overviewCfg?.iconFile ?? "").length > 0
                     ? ("file://" + Directories.assetsPath + "/icons/" + actionRoot.overviewCfg.iconFile) : ""
                 tintCustomIcon: actionRoot.overviewCfg?.iconTint ?? true
@@ -105,6 +102,17 @@ Loader {
                 dragActive: false
                 dragOver: false
                 dragSymbol: ""
+            }
+        }
+    }
+    Component {
+        id: trashComponent
+        Item {
+            DockTrashButton {
+                anchors.centerIn: parent
+                isVertical: root.vertical
+                dockContent: root.context
+                delegateIndex: root.itemIndex
             }
         }
     }

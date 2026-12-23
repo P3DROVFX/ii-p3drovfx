@@ -18627,5 +18627,10 @@
     "Like Android's status bar: one flat icon for each app that notified last. The bell comes back when there is nothing to show. The best icons come from ii-icon-pack, when it is installed": "Like Android's status bar: one flat icon for each app that notified last. The bell comes back when there is nothing to show. The best icons come from ii-icon-pack, when it is installed",
     "Icons shown": "Icons shown",
     "A dot after the icons means more apps are waiting": "A dot after the icons means more apps are waiting",
-    "Bell with the unread count, or the icons of the apps that notified last": "Bell with the unread count, or the icons of the apps that notified last"
+    "Bell with the unread count, or the icons of the apps that notified last": "Bell with the unread count, or the icons of the apps that notified last",
+    "Delete 1 item forever": "Delete 1 item forever",
+    "Delete %1 items forever": "Delete %1 items forever",
+    "Trash · empty": "Trash · empty",
+    "Trash · 1 item": "Trash · 1 item",
+    "Trash · %1 items": "Trash · %1 items"
 }

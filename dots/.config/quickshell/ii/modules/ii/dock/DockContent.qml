@@ -172,7 +172,7 @@ Item {
 
     // ── A file held over the dock ────────────────────────────────────────────
     // Between two items they part to show where it will be pinned; resting on
-    // an app offers to open it there instead.
+    // an app offers to open it there instead, and on the trash, to throw it away.
     property int fileDropIndex: -1
     property int fileDropAppIndex: -1
     property int _fileDropCandidate: -1
@@ -198,6 +198,8 @@ Item {
             const item = root.flattenedItems[i];
             if (item.type === "app" && Math.abs(main - middle) < wrapper.bodyMainExtent * 0.28
                     && TaskbarApps.getCachedDesktopEntry(item.appId)?.id)
+                app = i;
+            else if (root._isTrash(item) && Math.abs(main - middle) < wrapper.bodyMainExtent * 0.4)
                 app = i;
             if (main < middle) {
                 insert = i;
@@ -232,6 +234,10 @@ Item {
             const entry = TaskbarApps.getCachedDesktopEntry(app.appId);
             Quickshell.execDetached(["gtk-launch", entry.id].concat(urls.map(url => String(url))));
             root._appButtons.find(button => button?.delegateIndex === appIndex)?.beginLaunch();
+            return;
+        }
+        if (root._isTrash(app)) {
+            TrashService.trash(urls);
             return;
         }
         const paths = [];
@@ -1052,7 +1058,13 @@ Item {
     function _magnificationProfileForItem(item) {
         if (item?.type === "utility")
             return root._utilitySlots(item) > 1 ? { factor: 0.5, fromBody: true } : { factor: 1.0, fromBody: false };
+        if (root._isTrash(item))
+            return root._magnificationProfileForType("phone");
         return root._magnificationProfileForType(item?.type);
+    }
+
+    function _isTrash(item) {
+        return item?.type === "action" && item.actionId === "trash";
     }
 
     function _isMagnifiableItem(item) {
@@ -1072,7 +1084,9 @@ Item {
         case "livePreview":
             return buttonSlotSize * livePreviewWidgetSlots;
         case "phone":
-            return buttonSlotSize * DockUtilityCatalog.phoneSlots;
+            return buttonSlotSize * DockUtilityCatalog.pillSlots;
+        case "action":
+            return buttonSlotSize * (root._isTrash(item) ? DockUtilityCatalog.pillSlots : 1);
         case "tasks":
             return buttonSlotSize * 3;
         case "widgetStack":
@@ -3495,7 +3509,9 @@ Item {
                 case "livePreview":
                     return root.buttonSlotSize * root.livePreviewWidgetSlots;
                 case "phone":
-                    return root.buttonSlotSize * DockUtilityCatalog.phoneSlots;
+                    return root.buttonSlotSize * DockUtilityCatalog.pillSlots;
+                case "action":
+                    return root.buttonSlotSize * (root._isTrash(itemData) ? DockUtilityCatalog.pillSlots : 1);
                 case "tasks":
                     return root.buttonSlotSize * 3;
                 case "widgetStack":
@@ -3660,7 +3676,7 @@ Item {
                 dockPos: root.dockPos
                 iconSize: Appearance.sizes.dockButtonSize
                 liftTarget: delegateWrapper.isDragged ? (delegateWrapper._folds ? 0 : 7)
-                    : root.fileDropAppIndex === delegateWrapper.delegateIndex ? 5 : 0
+                    : root.fileDropAppIndex === delegateWrapper.delegateIndex && !root._isTrash(delegateWrapper.itemData) ? 5 : 0
                 pressTarget: {
                     // Actions and apps sit one level down, in their slot.
                     const item = contentLoader.item;
@@ -3872,6 +3888,7 @@ Item {
                     case "utility": return "DockUtilityWidget.qml";
                     case "widgetStack": return "DockWidgetStack.qml";
                     case "phone": return "DockPhoneWidget.qml";
+                    case "action": return root._isTrash(delegateWrapper.itemData) ? "DockTrashButton.qml" : "";
                     case "editAdd": return "DockEditAddButton.qml";
                     default: return "";
                     }
@@ -3923,7 +3940,7 @@ Item {
                         item.isVertical = Qt.binding(() => root.isVertical);
                         item.dockRevealed = Qt.binding(() => root.dockRevealed);
                         item.dockWindowVisible = Qt.binding(() => root.dockWindowVisible);
-                    } else if (t === "weather" || t === "sports" || t === "tasks" || t === "phone") {
+                    } else if (t === "weather" || t === "sports" || t === "tasks" || t === "phone" || t === "action") {
                         item.isVertical = Qt.binding(() => root.isVertical);
                     } else if (t === "utility") {
                         item.isVertical = Qt.binding(() => root.isVertical);
@@ -3972,7 +3989,7 @@ Item {
             }
             // The app a held file would open in.
             Loader {
-                active: root.fileDropAppIndex === delegateWrapper.delegateIndex
+                active: root.fileDropAppIndex === delegateWrapper.delegateIndex && !root._isTrash(delegateWrapper.itemData)
                 z: 6
                 x: contentLoader.x + (contentLoader.width - width) / 2
                 y: contentLoader.y + (contentLoader.height - height) / 2
@@ -4070,8 +4087,6 @@ Item {
                     switch (actionItemRoot._itemData.actionId) {
                     case "pin":
                         return "keep";
-                    case "trash":
-                        return "delete";
                     case "overview": {
                         const symbol = String(Config.options?.dock?.overviewButton?.symbol ?? "").trim();
                         return symbol.length > 0 ? symbol : "apps";
@@ -4091,12 +4106,9 @@ Item {
                 onClicked: {
                     if (actionItemRoot._itemData.actionId === "pin")
                         root.togglePinRequested();
-                    else if (actionItemRoot._itemData.actionId === "trash")
-                        Quickshell.execDetached(["nautilus", "trash:///"]);
                     else if (actionItemRoot._itemData.actionId === "overview")
                         GlobalStates.toggleOverview();
                 }
-                customImageSource: actionItemRoot._itemData.actionId === "trash" ? ("file://" + Directories.assetsPath + "/icons/" + (Appearance.m3colors.darkmode ? "macos-trash-dark.png" : "macos-trash.png")) : ""
                 // The overview button's look (Settings → Dock → Overview button).
                 readonly property var overviewCfg: Config.options?.dock?.overviewButton ?? null
                 readonly property bool isOverview: actionItemRoot._itemData.actionId === "overview"

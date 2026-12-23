@@ -122,7 +122,9 @@ Item {
         case "livePreview":
             return root.slot * root.livePreviewSlots;
         case "phone":
-            return root.slot * DockUtilityCatalog.phoneSlots;
+            return root.slot * DockUtilityCatalog.pillSlots;
+        case "action":
+            return root.slot * (item.actionId === "trash" ? DockUtilityCatalog.pillSlots : 1);
         case "widgetStack":
             return root.live ? root.live.widgetStackExtent : root.slot * 3;
         case "utility":
