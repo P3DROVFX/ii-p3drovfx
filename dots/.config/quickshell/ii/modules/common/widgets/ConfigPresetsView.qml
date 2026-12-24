@@ -32,7 +32,7 @@ ColumnLayout {
         presetsViewRoot.pendingApplyName = name;
         scanPresetProc.reported = false;
         scanPresetProc.running = false;
-        scanPresetProc.command = ["bash", "-c", `${Directories.scriptPath}/presets.sh scan "${name}"`];
+        scanPresetProc.command = ["bash", `${Directories.scriptPath}/presets.sh`, "scan", name];
         scanPresetProc.running = true;
     }
 
@@ -142,7 +142,7 @@ ColumnLayout {
             Layout.fillHeight: true
             enabled: presetNameInput.text.length > 0
             onClicked: {
-                Quickshell.execDetached(["bash", "-c", `${Directories.scriptPath}/presets.sh save "${presetNameInput.text}"`]);
+                Quickshell.execDetached(["bash", `${Directories.scriptPath}/presets.sh`, "save", presetNameInput.text]);
                 refreshTimer.restart();
                 presetNameInput.text = "";
             }
@@ -383,7 +383,7 @@ ColumnLayout {
                                 }
 
                                     onClicked: {
-                                    Quickshell.execDetached(["bash", "-c", `${Directories.scriptPath}/presets.sh update "${model.name}"`]);
+                                    Quickshell.execDetached(["bash", `${Directories.scriptPath}/presets.sh`, "update", String(model.name)]);
                                     refreshTimer.restart();
                                 }
 

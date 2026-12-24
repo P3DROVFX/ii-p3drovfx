@@ -74,7 +74,7 @@ Item {
     // Probe to check if file exists and get size if size is 0
     Process {
         id: fileProbe
-        command: ["bash", "-c", `[ -f "${root.filePath}" ] && stat -c %s "${root.filePath}" || echo "MISSING"`]
+        command: ["bash", "-c", '[ -f "$1" ] && stat -c %s -- "$1" || echo "MISSING"', "bash", root.filePath]
         stdout: StdioCollector {
             id: probeOut
             onStreamFinished: {
