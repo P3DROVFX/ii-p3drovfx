@@ -133,7 +133,7 @@ Item {
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
                     lineHeight: 1.25
-                    text: Translation.tr("Bring your Android phone in with ii tools, share files over LAN with LocalSend, or customize Bluetooth artwork.")
+                    text: Translation.tr("Bring your phone in with ii tools: an app on Android, a web app on iPhone, iPad and other devices. Share files with LocalSend, or customize Bluetooth artwork.")
                     font.pixelSize: Appearance.font.pixelSize.small
                     color: Appearance.colors.colSubtext
                 }

@@ -156,26 +156,13 @@ Item {
                                     : Appearance.colors.colSubtext
                             }
 
-                            Rectangle {
-                                implicitWidth: appBadgeText.implicitWidth + 16
-                                implicitHeight: 22
-                                radius: Appearance.rounding.full
-                                color: Appearance.colors.colSecondaryContainer
-
-                                StyledText {
-                                    id: appBadgeText
-                                    anchors.centerIn: parent
-                                    text: Translation.tr("Android app · v1.0 out now")
-                                    font.pixelSize: Appearance.font.pixelSize.smaller - 1
-                                    font.weight: Font.DemiBold
-                                    color: Appearance.colors.colOnSecondaryContainer
-                                }
-
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: Qt.openUrlExternally("https://github.com/P3DROVFX/ii-tools/releases/latest")
-                                }
+                            HeroBadge {
+                                text: Translation.tr("Android app")
+                                onClicked: Qt.openUrlExternally("https://github.com/P3DROVFX/ii-tools/releases/latest")
+                            }
+                            HeroBadge {
+                                text: Translation.tr("Web app for iPhone, iPad and more")
+                                onClicked: page.contentY = Math.max(0, webSection.mapToItem(hero, 0, 0).y - 12)
                             }
                         }
 
@@ -262,8 +249,8 @@ Item {
         AppSettingsSection {
             Layout.topMargin: 4
             symbol: "smartphone"
-            title: Translation.tr("Paired phones")
-            description: Translation.tr("Manage the local link helper binary and pair an Android device over LAN.")
+            title: Translation.tr("Android phones")
+            description: Translation.tr("With the ii tools app, paired by a QR code.")
 
             HelperCard {
                 Layout.fillWidth: true
@@ -389,6 +376,13 @@ fi`]
                 }
             }
 
+        }
+
+        // ── iPhone, iPad and other devices (the web app) ────────────────
+        WebDevicesSection {
+            id: webSection
+            Layout.topMargin: 6
+            Layout.fillWidth: true
         }
 
         // ── Featured Stream Deck & Commands workspace ───────────────────
@@ -1672,6 +1666,31 @@ fi`]
     }
 
     // ── Components ──────────────────────────────────────────────────────
+    component HeroBadge: Rectangle {
+        id: badge
+        property alias text: badgeText.text
+        signal clicked()
+
+        implicitWidth: badgeText.implicitWidth + 16
+        implicitHeight: 22
+        radius: Appearance.rounding.full
+        color: Appearance.colors.colSecondaryContainer
+
+        StyledText {
+            id: badgeText
+            anchors.centerIn: parent
+            font.pixelSize: Appearance.font.pixelSize.smaller - 1
+            font.weight: Font.DemiBold
+            color: Appearance.colors.colOnSecondaryContainer
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: badge.clicked()
+        }
+    }
+
     component HeroPill: Rectangle {
         id: pill
         property string symbol: ""
@@ -1792,7 +1811,7 @@ fi`]
 
                     StyledText {
                         Layout.fillWidth: true
-                        text: Translation.tr("PAIRED PHONES")
+                        text: Translation.tr("ANDROID APP")
                         font.pixelSize: Appearance.font.pixelSize.smaller - 1
                         font.variableAxes: ({ "wght": 800, "wdth": 115, "ROND": 0 })
                         font.letterSpacing: 1.5
@@ -1811,7 +1830,7 @@ fi`]
                                 return Translation.tr("1 phone paired");
                             if (pairBanner.peerCount > 1)
                                 return Translation.tr("%1 phones paired").arg(pairBanner.peerCount);
-                            return Translation.tr("Bring your phone in");
+                            return Translation.tr("Bring your Android phone in");
                         }
                         font.pixelSize: 26
                         font.variableAxes: ({ "wght": 800, "wdth": 110, "ROND": 20 })

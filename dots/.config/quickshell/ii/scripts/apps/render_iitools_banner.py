@@ -37,12 +37,12 @@ OUT_META_JSON = GENERATED_DIR / "iitools-banner.json"
 W, H = 1920, 1000
 
 TITLE = "ii tools"
-SUBTITLE = "The Android companion for the ii shell"
+SUBTITLE = "Your phone and the ii shell, together"
 DESCRIPTION = (
-    "In place of KDE Connect: the phone talks to the shell over its own encrypted link, "
-    "on your network or Tailscale, with nothing else to install on either side. "
-    "Live updates on the lock screen, the phone as webcam, microphone, second screen "
-    "and stream deck, and the PC on the phone's home."
+    "An app on Android, and a web app on iPhone, iPad and any device with a recent "
+    "browser. Both talk to the shell over their own encrypted link, on your network or "
+    "Tailscale: control the PC, use the phone as webcam, microphone, second screen and "
+    "stream deck, and, on Android, get its calls and notifications here."
 )
 FEATURES = [
     ("notifications_active", "Live updates"),
@@ -206,10 +206,10 @@ def render_banner(palette, out_path: Path):
             x += cw + gap
         y += chip_h + gap
 
-    # ── Bottom-right headline: OUT NOW + Android caption ──
+    # ── Bottom-right headline: OUT NOW + where it runs ──
     draw.text((right, H * S - m - 42 * S), "OUT NOW", font=head_font, fill=accent_light, anchor="rs")
     cap_font = rb.face(34 * S, wdth=120, wght=520, rond=100)
-    cap = "Android 9+"
+    cap = "Android · iPhone · iPad · Web"
     cap_y = H * S - m + 20 * S
     draw.text((right - 6 * S, cap_y), cap, font=cap_font, fill=white, anchor="rs")
     # Mini glyph disc before the caption

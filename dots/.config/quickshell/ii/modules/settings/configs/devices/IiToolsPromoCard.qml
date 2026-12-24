@@ -27,7 +27,7 @@ Item {
 
     readonly property string releaseUrl: "https://github.com/P3DROVFX/ii-tools/releases/latest"
     readonly property string repoUrl: "https://github.com/P3DROVFX/ii-tools"
-    readonly property bool wide: width >= 640
+    readonly property bool wide: width >= 860
 
     readonly property color colSurface: Appearance.colors.colPrimaryContainer
 
@@ -117,10 +117,23 @@ Item {
             }
 
             RippleButtonWithIcon {
+                visible: card.wide
+                implicitHeight: 48
+                horizontalPadding: 20
+                materialIcon: "devices"
+                mainText: Translation.tr("iPhone and others: web app")
+                buttonRadius: Appearance.rounding.full
+                colBackground: Appearance.colors.colSecondaryContainer
+                colBackgroundHover: Appearance.colors.colSecondaryContainerHover
+                colText: Appearance.colors.colOnSecondaryContainer
+                onClicked: card.configureRequested()
+            }
+
+            RippleButtonWithIcon {
                 implicitHeight: 48
                 horizontalPadding: 20
                 materialIcon: "code"
-                mainText: card.wide ? Translation.tr("Source on GitHub") : Translation.tr("GitHub")
+                mainText: Translation.tr("GitHub")
                 buttonRadius: Appearance.rounding.full
                 colBackground: Appearance.colors.colSecondaryContainer
                 colBackgroundHover: Appearance.colors.colSecondaryContainerHover
