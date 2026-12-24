@@ -971,7 +971,7 @@ Scope {
             const integratedOverviewVisible = root.integratedOverview && root.overviewVisible;
             const ovHeight = (root.integratedOverview && notchContent.overviewTargetHeight > 0
                 ? notchContent.overviewTargetHeight + notchContent.overviewGap
-                : 0) + 54;
+                : 0) + notchContent.searchFieldHeight;
             // When query is empty and no panel is active, we are in (or returning to) overview: target is immediately the overview height.
             // Only while the overview is actually shown inside the island: with it disabled or external
             // the loader still reports a height, and the island opened as a tall empty box.
@@ -984,7 +984,7 @@ Scope {
                 return Math.min(root.heightCap, notchContent.searchFieldHeight);
 
             const wanted = notchContent.searchTargetHeight;
-            const search = wanted > 0 ? wanted : 54;
+            const search = wanted > 0 ? wanted : notchContent.searchFieldHeight;
             // While searching, hold at least ovHeight while overview is fading out so it doesn't dip
             const holdingOverview = root.integratedOverview && (root.overviewVisible || root.overviewFade > 0.001);
             return Math.min(root.heightCap, holdingOverview ? Math.max(search, ovHeight) : search);
@@ -2711,7 +2711,7 @@ Scope {
                 && !root.searchPanelOwned
                 && root.integratedOverview
                 && root.overviewVisible
-                && container.animatedHeight > ((notchContent.overviewTargetHeight > 0 ? notchContent.overviewTargetHeight + notchContent.overviewGap : 0) + 54 + 10)
+                && container.animatedHeight > ((notchContent.overviewTargetHeight > 0 ? notchContent.overviewTargetHeight + notchContent.overviewGap : 0) + notchContent.searchFieldHeight + 10)
 
             Behavior on animatedHeight {
                 enabled: !root.bubbleStacked

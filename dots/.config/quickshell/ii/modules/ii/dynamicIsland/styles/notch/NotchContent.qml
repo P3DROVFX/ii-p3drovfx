@@ -286,9 +286,9 @@ Item {
     readonly property real overviewArea: (content.overviewVisible && content.overviewTargetHeight > 0)
         ? content.overviewTargetHeight + content.overviewGap : 0
 
-    /** The search bar's own collapsed height (54px). */
-    readonly property real searchFieldHeight: (searchLoader.item && searchLoader.item.collapsedHeight > 0)
-        ? searchLoader.item.collapsedHeight : 54
+    /** The search bar's own collapsed height including both vertical margins. */
+    readonly property real searchFieldHeight: (searchLoader.item && searchLoader.item.normalSearchChromeHeight > 0)
+        ? searchLoader.item.normalSearchChromeHeight : 56
 
     /**
      * Dynamic expansion progress of the overview following overviewFade.
@@ -310,7 +310,7 @@ Item {
      * exactly as it is for search on its own.
      */
     readonly property real searchFaceHeight: content.searchTargetHeight > 0
-        ? content.searchTargetHeight : 54
+        ? content.searchTargetHeight : content.searchFieldHeight
 
     /**
      * The size the wallpaper browser wants, declared rather than measured.
