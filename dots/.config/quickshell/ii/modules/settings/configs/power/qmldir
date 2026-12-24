@@ -16,3 +16,4 @@ ChargeLimitConfig 1.0 ChargeLimitConfig.qml
 ChargeLimitHero 1.0 ChargeLimitHero.qml
 ChargeLimitPane 1.0 ChargeLimitPane.qml
 ChargePackSlider 1.0 ChargePackSlider.qml
+IdleTimeoutsConfig 1.0 IdleTimeoutsConfig.qml

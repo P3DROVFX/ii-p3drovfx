@@ -28,6 +28,7 @@ Item {
 
     // Live temperature on the thermals strip and the charge limit tile, only while the page is on screen
     Component.onCompleted: {
+        IdleTimeouts.run();
         FanControl.watchers += 1;
         ChargeLimit.watchers += 1;
     }
@@ -81,7 +82,7 @@ Item {
                     }
                     StyledText {
                         Layout.fillWidth: true
-                        text: Translation.tr("No battery on this machine, so only the power mode and the thermals apply.")
+                        text: Translation.tr("No battery detected. You can still adjust power mode and idle times.")
                         font.pixelSize: Appearance.font.pixelSize.smaller
                         color: Appearance.colors.colSubtext
                         wrapMode: Text.WordWrap
@@ -107,9 +108,9 @@ Item {
                 id: tiles
                 Layout.fillWidth: true
                 readonly property int tileHeight: 200
-                readonly property int count: (Battery.available ? 2 : 0) + 1 + (KeyboardBacklight.available ? 1 : 0)
+                readonly property int count: (Battery.available ? 2 : 0) + 2 + (KeyboardBacklight.available ? 1 : 0)
                 readonly property int maxCols: Math.max(1, Math.floor((width + spacing) / (300 + spacing)))
-                columns: tiles.maxCols >= tiles.count ? tiles.count : (tiles.maxCols >= 2 ? 2 : 1)
+                columns: Math.ceil(tiles.count / Math.ceil(tiles.count / tiles.maxCols))
                 spacing: 12
                 readonly property real tileWidth: (width - spacing * (columns - 1)) / columns
 
@@ -126,6 +127,20 @@ Item {
                                       : Translation.tr("On until you turn it off"))
                     onToggled: value => Idle.toggleInhibit(value)
                     onConfigureRequested: powerRoot.open("power/KeepAwakeConfig.qml")
+                }
+
+                ColorsFeatureTile {
+                    width: tiles.tileWidth
+                    height: tiles.tileHeight
+                    symbol: "lock_clock"
+                    title: Translation.tr("Lock & suspend timers")
+                    checked: IdleTimeouts.ready && (IdleTimeouts.current.lock > 0 || IdleTimeouts.current.suspend > 0)
+                    showSwitch: false
+                    configurable: true
+                    summary: IdleTimeouts.ready
+                        ? Translation.tr("Lock: %1 · Suspend: %2").arg(IdleTimeouts.duration(IdleTimeouts.current.lock)).arg(IdleTimeouts.duration(IdleTimeouts.current.suspend))
+                        : IdleTimeouts.message || Translation.tr("Loading…")
+                    onConfigureRequested: powerRoot.open("power/IdleTimeoutsConfig.qml")
                 }
 
                 ColorsFeatureTile {

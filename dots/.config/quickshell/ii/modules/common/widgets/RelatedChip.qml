@@ -18,6 +18,7 @@ RippleButton {
     id: root
 
     property string pageId: ""
+    property string subPage: ""
     property string label: ""
     // Translated section title passed to pendingSectionHighlight on arrival
     property string sectionHighlight: ""
@@ -36,7 +37,7 @@ RippleButton {
         if (idx < 0)
             return ;
 
-        win.openDestination(idx, "", root.sectionHighlight);
+        win.openDestination(idx, root.subPage, root.sectionHighlight);
     }
 
     contentItem: RowLayout {

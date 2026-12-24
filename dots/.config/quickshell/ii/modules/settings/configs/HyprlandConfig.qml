@@ -291,6 +291,13 @@ Item {
         }
 
         HyprFooter {}
+
+        RelatedChip {
+            Layout.topMargin: 4
+            pageId: "power"
+            subPage: "power/IdleTimeoutsConfig.qml"
+            label: Translation.tr("Lock & suspend")
+        }
     }
 
     /// One subject: its name, a picture of what it is set to, and that in a line.

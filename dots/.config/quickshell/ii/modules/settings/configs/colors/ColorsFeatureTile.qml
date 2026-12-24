@@ -20,6 +20,7 @@ Rectangle {
     property string title: ""
     property string summary: ""
     property bool checked: false
+    property bool showSwitch: true
     property bool configurable: false
     default property alias footer: footerRow.data
 
@@ -78,6 +79,7 @@ Rectangle {
             }
 
             StyledSwitch {
+                visible: root.showSwitch
                 Layout.alignment: Qt.AlignVCenter
                 sizeScale: 0.85
                 checked: root.checked
