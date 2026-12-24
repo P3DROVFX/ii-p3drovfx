@@ -1267,6 +1267,8 @@ var entries = [
 ["¥", "Yen sign", "yen iene yuan sinal", "currency"],
 ["€", "Euro sign", "euro moeda sinal", "currency"],
 ["₿", "Bitcoin sign", "bitcoin btc crypto sinal", "currency"],
+// Ӿ (U+04FE) is the sign nano.org uses for Nano (XNO), listed next to ₿ (Bitcoin).
+["Ӿ", "Cyrillic capital letter ha with stroke", "nano xno crypto sinal", "currency"],
 ["₠", "Euro-currency sign", "sinal", "currency"],
 ["₡", "Colon sign", "sinal", "currency"],
 ["₢", "Cruzeiro sign", "sinal", "currency"],
