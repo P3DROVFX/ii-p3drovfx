@@ -2152,6 +2152,7 @@ Singleton {
             "phone.webcam.resolution": ["640x480", "1280x720", "1920x1080"],
             "phone.webcam.rotateDegrees": [0, 90, 180, 270],
             "phone.webcam.connection": ["wifi", "usb"],
+            "iiTools.web.mode": ["local", "tailscale"],
             "phone.scrcpy.wireless.codec": ["auto", "h265", "h264"],
             "appearance.fakeScreenRounding": [0, 1, 2, 3, 4],
             "appearance.qrStyle": ["pixel", "blob", "classic"],
@@ -3254,6 +3255,23 @@ Singleton {
                 // Nothing flows until the app's own "Share with the PC" is on as well.
                 property JsonObject vitals: JsonObject {
                     property bool enable: false
+                }
+                // iPhone and iPad web app, over HTTPS on the home network with this PC's own
+                // certificate, or through Tailscale Serve.
+                property JsonObject web: JsonObject {
+                    property bool enable: false
+                    // Allow unlocking this PC from the web app by sending the PC's
+                    // password over the encrypted connection.
+                    property bool unlock: false
+                    // "local": https://<name>.local, same network, a certificate to install once.
+                    // "tailscale": the PC's tailnet address, from anywhere.
+                    property string mode: "local"
+                    // What this PC is called there; the app is tied to it once installed.
+                    property string name: ""
+                    // HTTPS in local mode; plain HTTP on the loopback behind Tailscale.
+                    property int port: 47211
+                    // The certificate guide (HTTP), up only while pairing in local mode.
+                    property int setupPort: 47212
                 }
             }
 

@@ -45,6 +45,18 @@ Singleton {
     property string lastError: ""
     property int sid: 0
     property string dev: ""
+    readonly property string devName: {
+        const d = root.dev;
+        if (d === "")
+            return "";
+        if (IiLinkService._isWeb(d))
+            return String(IiWebService.connections[d]?.name
+                ?? IiWebService.peers.find(p => p.id === d)?.name ?? "");
+        return String(IiLinkService.connections[d]?.name
+            ?? IiLinkService.peers.find(p => p.id === d)?.name ?? "");
+    }
+    property var phoneStatus: ({})
+    property var _savedPhoneStatus: ({})
     property bool pwCatPresent: false
     property string detectedDistro: "unknown"
 
@@ -59,7 +71,7 @@ Singleton {
     onAutoGainControlChanged: root._pushEffects()
 
     function _pushEffects(): void {
-        if (root.dev !== "" && root.state !== "idle" && root.state !== "asking")
+        if (root.dev !== "" && root.state !== "idle" && root.state !== "asking" && IiLinkService._isLive(root.dev))
             IiLinkService.sendTo(root.dev, { t: "mic", a: "set", ns: root.noiseSuppression,
                 aec: root.echoCancellation, agc: root.autoGainControl });
     }
@@ -77,7 +89,10 @@ Singleton {
         })
     }]
 
-    Component.onCompleted: root.refresh()
+    Component.onCompleted: {
+        if (IiWebService.inShell)
+            root.refresh();
+    }
 
     function refresh(): void {
         depsProc.running = false;
@@ -94,12 +109,26 @@ Singleton {
     }
 
     onActiveDevChanged: {
-        if (root.dev !== "" && root.dev !== root.activeDev)
+        const webOwns = IiLinkService._isWeb(root.dev);
+        if (root.dev !== "" && !webOwns && root.dev !== root.activeDev)
             root.stop();
+        root._savedPhoneStatus = ({});
+        if (!webOwns)
+            root.phoneStatus = ({});
     }
 
     onUsableChanged: {
-        if (!root.usable && root.state !== "idle")
+        if (!root.usable && root.state !== "idle" && !IiLinkService._isWeb(root.dev))
+            root.stop();
+    }
+
+    onEnabledChanged: {
+        if (!root.enabled && root.state !== "idle")
+            root.stop();
+    }
+
+    onUseDroidcamChanged: {
+        if (root.useDroidcam && root.state !== "idle")
             root.stop();
     }
 
@@ -129,15 +158,18 @@ Singleton {
         root.sid += 1;
         askTimeout.stop();
         root._reset();
-        if (targetDev !== "" && IiLinkService.connections[targetDev] !== undefined)
+        if (targetDev !== "" && IiLinkService._isLive(targetDev))
             IiLinkService.sendTo(targetDev, { t: "mic", a: "stop" });
         if (wasArmed)
             IiLinkService.send({ op: "mic", a: "stop" });
     }
 
     function _reset(): void {
+        const wasWeb = IiLinkService._isWeb(root.dev);
         root.state = "idle";
         root.dev = "";
+        if (wasWeb)
+            root.phoneStatus = root._savedPhoneStatus;
     }
 
     function _fail(message: string): void {
@@ -170,8 +202,26 @@ Singleton {
     }
 
     function handleMessage(dev: string, m: var): void {
+        const isWeb = IiLinkService._isWeb(dev);
+        if (m.status && typeof m.status === "object") {
+            if (isWeb) {
+                if (dev === root.dev && root.state !== "idle") {
+                    root.phoneStatus = m.status;
+                    const stState = String(m.status.state ?? "");
+                    const stErr = String(m.status.error ?? "");
+                    if (stState === "error" && stErr !== "")
+                        root._fail(root._phoneErrorMessage(stErr));
+                }
+            } else if (dev === root.activeDev) {
+                root._savedPhoneStatus = m.status;
+                if (root.state === "idle" || root.dev === dev)
+                    root.phoneStatus = m.status;
+            }
+        }
         if (m.asking !== undefined) {
-            if (dev !== root.activeDev && dev !== root.dev)
+            if (isWeb || (dev !== root.activeDev && dev !== root.dev))
+                return;
+            if (root.state !== "idle" && root.dev !== dev)
                 return;
             if (m.asking === true) {
                 if (root.state === "idle") {
@@ -186,18 +236,20 @@ Singleton {
             }
             return;
         }
-        if (m.err !== undefined && dev === root.dev) {
-            root._fail(root._phoneErrorMessage(String(m.err)));
-            root.stop();
+        if (m.err !== undefined) {
+            if (dev === root.dev && root.state !== "idle") {
+                root._fail(root._phoneErrorMessage(String(m.err)));
+                root.stop();
+            }
             return;
         }
         switch (String(m.a ?? "")) {
         case "start":
-            if (!root.enabled || root.useDroidcam || !root.pwCatPresent) {
+            if ((Config.options?.policies?.phone ?? 1) === 0 || !root.enabled || root.useDroidcam || !root.pwCatPresent) {
                 IiLinkService.sendTo(dev, { t: "mic", err: "disabled" });
                 return;
             }
-            if (root.state !== "idle" && root.state !== "asking" && root.dev !== dev) {
+            if (root.state !== "idle" && root.dev !== dev) {
                 IiLinkService.sendTo(dev, { t: "mic", err: "busy" });
                 return;
             }
@@ -208,6 +260,8 @@ Singleton {
             root.dev = dev;
             root.lastError = "";
             root.state = "starting";
+            if (isWeb)
+                root.phoneStatus = ({});
             IiLinkService.send({ op: "mic", a: "arm", dev: dev, sid: root.sid });
             return;
         case "stop":
@@ -263,5 +317,20 @@ Singleton {
             if (wasArmed)
                 IiLinkService.send({ op: "mic", a: "stop" });
         }
+        if (!IiLinkService._isWeb(dev) && (dev === root.activeDev || root.activeDev === "")) {
+            root._savedPhoneStatus = ({});
+            if (!IiLinkService._isWeb(root.dev))
+                root.phoneStatus = ({});
+        }
+    }
+
+    function stopForDev(dev: string): void {
+        if (root.state !== "idle" && root.dev === String(dev ?? ""))
+            root.stop();
+    }
+
+    function stopWeb(): void {
+        if (root.state !== "idle" && IiLinkService._isWeb(root.dev))
+            root.stop();
     }
 }

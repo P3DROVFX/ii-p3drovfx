@@ -105,7 +105,8 @@ Singleton {
     Component.onCompleted: {
         adbCheck.running = true;
         // A shell that went away mid-session left the phone's sink as the default: undo it.
-        Quickshell.execDetached(["sh", "-c", root._audioOffScript("")]);
+        if (IiWebService.inShell)
+            Quickshell.execDetached(["sh", "-c", root._audioOffScript("")]);
     }
 
     // ── The PC's sound on the phone (Wi-Fi sessions) ─────────────────────
@@ -833,9 +834,14 @@ Singleton {
     }
 
     function start(dev, m): void {
+        const isWeb = IiLinkService._isWeb(dev);
         const mode = String(m.mode ?? "extend");
-        const phoneW = Number(m.w ?? 0), phoneH = Number(m.h ?? 0);
-        const wantTransport = ["usb", "wifi", "auto"].includes(String(m.transport ?? "")) ? String(m.transport) : "auto";
+        const rawW = Number(m.w ?? 0), rawH = Number(m.h ?? 0);
+        const phoneW = Number.isFinite(rawW) ? rawW : 0;
+        const phoneH = Number.isFinite(rawH) ? rawH : 0;
+        // Web devices always stream over /web/v1/screen and never use adb.
+        const wantTransport = isWeb ? "wifi"
+            : (["usb", "wifi", "auto"].includes(String(m.transport ?? "")) ? String(m.transport) : "auto");
         if (!root.enabled)
             return IiLinkService.sendTo(dev, { t: "screen", err: "disabled" });
         if (wantTransport === "usb" && !root.adbPresent)
@@ -849,7 +855,8 @@ Singleton {
                 return IiLinkService.sendTo(dev, { t: "screen", err: "busy" });
             root.stop("restart");
         }
-        const wifiOnly = wantTransport === "wifi" || (wantTransport === "auto" && !root.adbPresent);
+        const wifiOnly = isWeb || wantTransport === "wifi" || (wantTransport === "auto" && !root.adbPresent);
+        const rawBitrate = Number(m.bitrate ?? 16);
         root.sid += 1;
         root.dev = dev;
         root.mode = mode === "mirror" ? "mirror" : "extend";
@@ -860,8 +867,8 @@ Singleton {
         root.fps = [30, 60, 90, 120].includes(Number(m.fps)) ? Number(m.fps) : 60;
         root.scale = [1, 1.25, 1.5, 2].includes(Number(m.scale)) ? Number(m.scale) : 1.5;
         root.side = ["left", "right", "above", "below"].includes(String(m.side)) ? String(m.side) : "right";
-        root.bitrateMbps = Math.max(2, Math.min(60, Math.round(Number(m.bitrate ?? 16))));
-        root.codec = String(m.codec ?? "") === "hevc" ? "hevc" : "h264";
+        root.bitrateMbps = Math.max(2, Math.min(60, Math.round(Number.isFinite(rawBitrate) ? rawBitrate : 16)));
+        root.codec = (!isWeb && String(m.codec ?? "") === "hevc") ? "hevc" : "h264";
         root.liveBitrate = root.bitrateMbps;
         root._adaptive = m.adaptive !== false;
         root._wantTransport = wantTransport;
@@ -872,10 +879,13 @@ Singleton {
         root.lastError = "";
         root.state = "starting";
         root._reply({ state: "starting", mode: root.mode });
-        if (wifiOnly)
+        if (wifiOnly) {
+            tokenGen.running = false;
             tokenGen.running = true;
-        else
+        } else {
+            adbFind.running = false;
             adbFind.running = true;
+        }
     }
 
     /// Ends the session and removes what it made at once; the helper's own end, which
@@ -886,6 +896,16 @@ Singleton {
         if (root._helperUp)
             IiLinkService.send({ op: "screen", a: "stop" });
         root._cleanup(reason);
+    }
+
+    function stopForDev(dev, reason): void {
+        if (root.state !== "idle" && root.dev === String(dev ?? ""))
+            root.stop(reason);
+    }
+
+    function stopWeb(reason): void {
+        if (root.state !== "idle" && IiLinkService._isWeb(root.dev))
+            root.stop(reason);
     }
 
     /// The PC's screens the phone can mirror: its own extended one is not among them.
@@ -1201,7 +1221,7 @@ Singleton {
     }
 
     function handleEvent(ev): void {
-        if (Number(ev.sid ?? -1) !== root.sid)
+        if (Number(ev.sid ?? -1) !== root.sid || root.state === "idle")
             return;
         switch (ev.ev) {
         case "screen":
