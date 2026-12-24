@@ -310,7 +310,7 @@ Singleton {
             // A connected headset: a bubble while bubbles are on - the device glyph in a
             // battery ring, opening into a card with each bud's battery and the noise
             // control - and the battery beside the clock while they are off. See
-            // EarbudsSource and EarbudsExpanded.
+            // EarbudsSource and BluetoothDeviceExpanded.
             id: "earbuds",
             hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
             tier: "live",
@@ -321,7 +321,7 @@ Singleton {
             settleMs: 0,
             compact: { width: 120, height: -1 },
             orb: { size: -1 },
-            expanded: { width: 288, height: 172 },   // the card; it measures its own height
+            expanded: { width: 400, height: 272 },   // the card; it measures its own height
             content: {
                 expanded: "activities/bluetooth/BluetoothDeviceExpanded.qml"
             }
@@ -339,7 +339,7 @@ Singleton {
             settleMs: 0,
             compact: { width: -1, height: -1 },   // the glance is a circle
             orb: { size: -1 },
-            expanded: { width: 288, height: 124 },   // the card; it measures its own height
+            expanded: { width: 400, height: 200 },   // the card; it measures its own height
             content: {
                 expanded: "activities/bluetooth/BluetoothDeviceExpanded.qml"
             }
@@ -635,7 +635,7 @@ Singleton {
             interactive: true,         // Reconnect, on a disconnect: hovering must not open the dashboard
             settleMs: 0,
             ttlMs: 3000,
-            compact: { width: 340, height: 60 },   // one strip; the controls are in the earbuds bubble
+            compact: { width: 392, height: 72 },   // one strip; the controls are in the earbuds bubble
             orb: { size: -1 },
             expanded: { width: 0, height: 0 },   // no expanded face: expanding opens the dashboard
             content: {}

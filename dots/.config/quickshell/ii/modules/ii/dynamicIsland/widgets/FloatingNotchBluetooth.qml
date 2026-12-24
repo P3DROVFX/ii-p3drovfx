@@ -1,20 +1,19 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Layouts
-import QtQuick.Window
 import Quickshell.Bluetooth
 import qs
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.services
+import qs.modules.ii.dynamicIsland.activities.parts
 
 /**
  * A device connecting or disconnecting, as one strip across the island.
  *
  * The announcement only says what happened: the photo, the name, the state and the
- * battery. Controls live in the earbuds bubble, which stays for as long as a headset is
- * connected; a phone or a mouse just announces itself and goes.
+ * battery. Controls live in the device's bubble, which stays for as long as a headset or a
+ * phone is connected; a mouse just announces itself and goes.
  *
  * The state line reads the device itself rather than the event that brought the strip
  * up, so a disconnect can never say "Connected", and a Reconnect pressed here shows
@@ -53,156 +52,103 @@ Item {
     readonly property bool connecting: root.device !== null && root.device.state === BluetoothDeviceState.Connecting
     readonly property bool isConnected: root.device ? root.device.connected : root.action === "connected"
 
-    readonly property var battery: root.isConnected ? EarbudsControlService.batteryInfo(root.device) : null
-    readonly property var budLevels: {
-        const info = root.battery;
-        if (!info || !info.available)
-            return null;
-        const left = info.components.find(c => c && c.id === "left" && c.available);
-        const right = info.components.find(c => c && c.id === "right" && c.available);
-        return (left && right) ? { left: left.level, right: right.level } : null;
-    }
     readonly property var percent: root.isConnected ? EarbudsControlService.primaryBatteryPercent(root.device) : null
     readonly property bool hasBattery: root.percent !== null
 
-    readonly property string imageSource: BluetoothDeviceImages.sourceFor(root.device)
-    readonly property real imageSize: 38
+    // ── How it arrives: the portrait lands first, then the words, then the battery ──
+    property real arrival: Appearance.reducedMotion ? 1 : 0
+    NumberAnimation {
+        running: !Appearance.reducedMotion
+        target: root
+        property: "arrival"
+        from: 0
+        to: 1
+        duration: Appearance.animation.elementMoveEnter.duration * 1.3
+        easing.type: Easing.OutQuint
+    }
+    function entering(from) {
+        return Math.max(0, Math.min(1, (root.arrival - from) / (1 - from)));
+    }
+    onIsConnectedChanged: portrait.nudge()
 
-    RowLayout {
-        anchors.fill: parent
-        anchors.leftMargin: 8
-        anchors.rightMargin: 16
-        spacing: 12
+    DevicePortrait {
+        id: portrait
+        x: 9
+        anchors.verticalCenter: parent.verticalCenter
+        size: 54
+        device: root.device
+        connected: root.isConnected
+        shape: root.isConnected ? MaterialShape.Shape.Cookie9Sided : MaterialShape.Shape.Circle
+        scale: 0.5 + 0.5 * root.arrival
+    }
 
-        // The photo on a still cookie; greyed once the device is gone.
-        Item {
-            Layout.preferredWidth: 44
-            Layout.preferredHeight: 44
-            Layout.alignment: Qt.AlignVCenter
+    Column {
+        id: words
+        x: portrait.x + portrait.size + 13 + 14 * (1 - root.entering(0.15))
+        anchors.verticalCenter: parent.verticalCenter
+        width: root.width - x - (side.width > 0 ? side.width + 24 : 18)
+        opacity: root.entering(0.15)
 
-            MaterialCookie {
-                anchors.centerIn: parent
-                implicitSize: 44
-                sides: 9
-                color: root.isConnected ? Appearance.colors.colPrimaryContainer
-                    : Appearance.colors.colSurfaceContainerHighest
-            }
-
-            Image {
-                id: photo
-                anchors.centerIn: parent
-                width: root.imageSize
-                height: root.imageSize
-                source: root.imageSource
-                sourceSize: Qt.size(Math.ceil(root.imageSize * Screen.devicePixelRatio),
-                    Math.ceil(root.imageSize * Screen.devicePixelRatio))
-                fillMode: Image.PreserveAspectFit
-                smooth: true
-                mipmap: true
-                opacity: root.isConnected ? 1 : 0.45
-                visible: root.imageSource !== "" && status === Image.Ready
-            }
-
+        StyledText {
+            width: parent.width
+            text: root.deviceName !== "" ? root.deviceName : Translation.tr("Bluetooth device")
+            font.family: Appearance.font.family.title
+            font.pixelSize: Appearance.font.pixelSize.large
+            font.variableAxes: Object.assign({}, Appearance.font.variableAxes.titleRounded, { wght: 740, wdth: 104 })
+            color: Appearance.colors.colOnSurface
+            elide: Text.ElideRight
+        }
+        Row {
+            spacing: 5
             MaterialSymbol {
-                anchors.centerIn: parent
-                visible: !photo.visible
-                text: root.device ? Icons.getBluetoothDeviceMaterialSymbol(root.device.icon || "") : "bluetooth"
-                iconSize: 24
-                color: root.isConnected ? Appearance.colors.colOnPrimaryContainer
-                    : Appearance.colors.colOnSurfaceVariant
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.isConnected ? "bluetooth_connected"
+                    : root.connecting ? "bluetooth_searching" : "bluetooth_disabled"
+                iconSize: 16
+                color: root.isConnected ? Appearance.colors.colPrimary : Appearance.colors.colOnSurfaceVariant
             }
-        }
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.alignment: Qt.AlignVCenter
-            spacing: 1
-
             StyledText {
-                Layout.fillWidth: true
-                text: root.deviceName !== "" ? root.deviceName : Translation.tr("Bluetooth device")
-                font.pixelSize: Appearance.font.pixelSize.normal
-                font.weight: Font.DemiBold
-                color: Appearance.colors.colOnSurface
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, words.width - 21)
                 elide: Text.ElideRight
-                maximumLineCount: 1
-                wrapMode: Text.NoWrap
-            }
-
-            RowLayout {
-                spacing: 5
-
-                MaterialSymbol {
-                    text: root.isConnected ? "bluetooth_connected"
-                        : root.connecting ? "bluetooth_searching" : "bluetooth_disabled"
-                    iconSize: 15
-                    color: root.isConnected ? Appearance.colors.colPrimary : Appearance.colors.colOnSurfaceVariant
-                }
-
-                StyledText {
-                    text: root.isConnected ? Translation.tr("Connected")
-                        : root.connecting ? Translation.tr("Connecting…") : Translation.tr("Disconnected")
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    color: Appearance.colors.colOnSurfaceVariant
-                }
-            }
-        }
-
-        // Connected: the battery. Gone: a way back.
-        RowLayout {
-            visible: root.isConnected && root.hasBattery
-            Layout.alignment: Qt.AlignVCenter
-            spacing: 6
-
-            StyledText {
-                text: root.budLevels ? `L ${root.budLevels.left} · R ${root.budLevels.right}` : `${root.percent}%`
+                text: root.isConnected ? Translation.tr("Connected")
+                    : root.connecting ? Translation.tr("Connecting…") : Translation.tr("Disconnected")
                 font.pixelSize: Appearance.font.pixelSize.small
-                font.weight: Font.Bold
-                font.features: ({ "tnum": 1 })
-                color: (root.percent ?? 100) <= 15 ? Appearance.m3colors.m3error : Appearance.colors.colOnSurfaceVariant
-            }
-
-            StyledProgressBar {
-                Layout.preferredWidth: 34
-                Layout.preferredHeight: 5
-                valueBarHeight: 5
-                from: 0
-                to: 100
-                value: root.percent ?? 0
-                highlightColor: (root.percent ?? 100) <= 15 ? Appearance.m3colors.m3error : Appearance.colors.colPrimary
-                trackColor: Appearance.colors.colSurfaceContainerHighest
+                color: Appearance.colors.colOnSurfaceVariant
             }
         }
+    }
 
-        RippleButton {
+    // Connected: the battery. Gone: a way back.
+    Item {
+        id: side
+        anchors.right: parent.right
+        anchors.rightMargin: reconnect.visible ? 14 : 22
+        anchors.verticalCenter: parent.verticalCenter
+        width: reconnect.visible ? reconnect.width : battery.visible ? battery.width : 0
+        height: 46
+        opacity: root.entering(0.3)
+
+        BatteryNumber {
+            id: battery
+            visible: root.isConnected && root.hasBattery
+            anchors.verticalCenter: parent.verticalCenter
+            level: Math.round(root.percent ?? 0)
+            size: 28
+        }
+        NeuralButton {
+            id: reconnect
             visible: !root.isConnected && root.device !== null
             enabled: !root.connecting
-            Layout.alignment: Qt.AlignVCenter
-            implicitHeight: 32
-            implicitWidth: reconnectRow.implicitWidth + 26
-            buttonRadius: Appearance.rounding.full
-            colBackground: Appearance.colors.colPrimaryContainer
-            colBackgroundHover: Appearance.colors.colPrimaryContainerHover
-            colRipple: Appearance.colors.colPrimaryContainerActive
-            opacity: root.connecting ? 0.6 : 1
+            busy: root.connecting
+            height: 46
+            tone: NeuralButton.Tone.Primary
+            textSize: Appearance.font.pixelSize.normal
+            textWidth: 108
+            horizontalPadding: 16
+            minimumWidth: 0
+            mainText: Translation.tr("Reconnect")
             onClicked: root.device?.connect()
-
-            contentItem: RowLayout {
-                id: reconnectRow
-                spacing: 5
-
-                MaterialSymbol {
-                    text: "bluetooth_connected"
-                    iconSize: 16
-                    color: Appearance.colors.colOnPrimaryContainer
-                }
-                StyledText {
-                    text: Translation.tr("Reconnect")
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    font.weight: Font.DemiBold
-                    color: Appearance.colors.colOnPrimaryContainer
-                }
-            }
         }
     }
 }

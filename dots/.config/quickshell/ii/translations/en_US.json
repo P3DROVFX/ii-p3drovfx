@@ -18805,5 +18805,8 @@
     "Skip to break": "Skip to break",
     "Timer at hand": "Timer at hand",
     "The timer bubble is always there: open it to start a timer, a stopwatch or a focus session": "The timer bubble is always there: open it to start a timer, a stopwatch or a focus session",
-    "The timer bubble shows up while something is counting or on hold": "The timer bubble shows up while something is counting or on hold"
+    "The timer bubble shows up while something is counting or on hold": "The timer bubble shows up while something is counting or on hold",
+    "L": "L",
+    "R": "R",
+    "Case": "Case"
 }

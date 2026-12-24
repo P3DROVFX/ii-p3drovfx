@@ -143,7 +143,8 @@ Item {
     /** Full paths here too, for the same reason. */
     readonly property var pillFiles: ({
         media: "stacked/pills/MediaPill.qml", recording: "stacked/pills/RecordingPill.qml",
-        timer: "stacked/pills/TimerPill.qml", progress: "stacked/pills/ProgressPill.qml"
+        timer: "stacked/pills/TimerPill.qml", progress: "stacked/pills/ProgressPill.qml",
+        earbuds: "stacked/pills/DevicePill.qml", btPhone: "stacked/pills/DevicePill.qml"
     })
 
     function loadGlance() {
