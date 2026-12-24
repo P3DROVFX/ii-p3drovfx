@@ -239,12 +239,24 @@ dep_label() {
         ninja) echo "Ninja" ;;
         cxx) echo "C++26 compiler (GCC 16+ or Clang 19+)" ;;
         pkgconfig) echo "pkg-config" ;;
-        lua55) echo "Lua 5.5 development headers (lua55)" ;;
+        lua55) echo "Lua $HOST_LUA development headers" ;;
         egl) echo "EGL development headers" ;;
         glesv2) echo "OpenGL ES 3.0 development headers (glesv2)" ;;
         hyprland) echo "Hyprland plugin headers (>= 0.57, hyprpm update or hyprland-devel)" ;;
     esac
 }
+
+# Lua series (e.g. 5.4) the installed Hyprland links; the plugin shares its lua_State,
+# so it must be built against the same one. Falls back to upstream's 5.5.
+host_lua_series() {
+    local bin series=""
+    bin="$(command -v Hyprland 2>/dev/null || true)"
+    if [[ -n "$bin" ]]; then
+        series="$(ldd "$bin" 2>/dev/null | sed -nE 's/^[[:space:]]*liblua[^ ]*(5\.[0-9]+).*/\1/p' | head -n1 || true)"
+    fi
+    echo "${series:-5.5}"
+}
+HOST_LUA="$(host_lua_series)"
 
 lua55_present() {
     command -v pkg-config >/dev/null 2>&1 || return 1
@@ -252,9 +264,9 @@ lua55_present() {
     for name in lua55 lua5.5 lua-55 lua-5.5 lua; do
         if pkg-config --exists "$name" 2>/dev/null; then
             ver="$(pkg-config --modversion "$name" 2>/dev/null || true)"
-            if [[ "$ver" =~ ^5\.5(\.|$) ]]; then
-                return 0
-            fi
+            # CMake takes the first of these names that exists, so only that one counts.
+            [[ "$ver" == "$HOST_LUA" || "$ver" == "$HOST_LUA".* ]]
+            return
         fi
     done
     return 1
@@ -727,7 +739,7 @@ labels = {
     "ninja": "Ninja",
     "cxx": "C++26 compiler (GCC 16+ or Clang 19+)",
     "pkgconfig": "pkg-config",
-    "lua55": "Lua 5.5 development headers (lua55)",
+    "lua55": "Lua development headers matching Hyprland",
     "egl": "EGL development headers",
     "glesv2": "OpenGL ES 3.0 development headers (glesv2)",
     "hyprland": "Hyprland plugin headers (>= 0.57, hyprpm update or hyprland-devel)",

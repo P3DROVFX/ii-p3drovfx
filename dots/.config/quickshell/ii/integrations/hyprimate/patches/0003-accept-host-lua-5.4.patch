@@ -1,0 +1,13 @@
+diff --git a/tools/compositors/hyprland-detect.cmake b/tools/compositors/hyprland-detect.cmake
+index 06e9f8d1..a2c27291 100644
+--- a/tools/compositors/hyprland-detect.cmake
++++ b/tools/compositors/hyprland-detect.cmake
+@@ -26,7 +26,7 @@ function(hyprimate_probe_hyprland out_reason)
+     if(NOT HYPRLAND_LUA_FOUND)
+         set(${out_reason} "Lua 5.5 development files not found" PARENT_SCOPE)
+         return()
+-    elseif(HYPRLAND_LUA_VERSION VERSION_LESS 5.5 OR NOT HYPRLAND_LUA_VERSION VERSION_LESS 5.6)
++    elseif(HYPRLAND_LUA_VERSION VERSION_LESS 5.4 OR NOT HYPRLAND_LUA_VERSION VERSION_LESS 5.6)
+         set(${out_reason} "Lua 5.5 required; found ${HYPRLAND_LUA_VERSION}" PARENT_SCOPE)
+         return()
+     endif()
