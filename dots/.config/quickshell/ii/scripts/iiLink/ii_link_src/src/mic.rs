@@ -22,17 +22,15 @@ use std::sync::Arc;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::io::AsyncWriteExt;
-use tokio::net::TcpStream;
 use tokio::process::Command;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{timeout, Duration};
 use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::WebSocketStream;
 
 use crate::State;
 
 pub const WS_PATH: &str = "/iilink/1/mic";
-pub type Ws = WebSocketStream<tokio_rustls::server::TlsStream<TcpStream>>;
+pub type Ws = crate::MediaWs;
 
 /// The phone has this long to connect after the shell armed the session.
 const ARM_TIMEOUT: Duration = Duration::from_secs(30);
@@ -97,8 +95,38 @@ pub fn op(state: &State, op: &Value) {
     }
 }
 
-/// The phone's mic socket, from the link's listener: the token, then on to the session.
-pub async fn serve(mut ws: Ws, state: State) {
+/// Stop the active mic session if its device matches `pred`, emitting `micEnd` once.
+pub(crate) fn stop_if(s: &mut crate::Shared, pred: impl FnOnce(&str) -> bool) {
+    if s.mic.as_ref().is_some_and(|slot| pred(&slot.end.dev)) {
+        if let Some(old) = s.mic.take() {
+            old.task.abort();
+            old.end.emit("stopped");
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn install_test_slot(
+    state: &State,
+    dev: &str,
+    sid: u64,
+    token: &str,
+    task: tokio::task::AbortHandle,
+) -> mpsc::UnboundedReceiver<Ws> {
+    let (conn_tx, conn_rx) = mpsc::unbounded_channel();
+    let end = Arc::new(End { dev: dev.to_string(), sid, done: AtomicBool::new(false) });
+    state.lock().unwrap().mic = Some(Slot {
+        sid,
+        token: token.to_string(),
+        conns: conn_tx,
+        task,
+        end,
+    });
+    conn_rx
+}
+
+/// The phone's or web client's mic socket: validate the token and device, then hand off.
+pub async fn serve(mut ws: Ws, state: State, web_dev: Option<String>) {
     let token = match timeout(Duration::from_secs(5), ws.next()).await {
         Ok(Some(Ok(Message::Text(t)))) => serde_json::from_str::<Value>(t.as_str())
             .ok()
@@ -106,10 +134,21 @@ pub async fn serve(mut ws: Ws, state: State) {
             .and_then(|v| v["token"].as_str().map(str::to_owned)),
         _ => None,
     };
-    let Some(token) = token else { return };
-    let s = state.lock().unwrap();
-    if let Some(slot) = s.mic.as_ref().filter(|slot| crate::same(&token, &slot.token)) {
-        let _ = slot.conns.send(ws);
+    let Some(token) = token else {
+        let _ = ws.close(None).await;
+        return;
+    };
+    let tx = {
+        let s = state.lock().unwrap();
+        s.mic
+            .as_ref()
+            .filter(|slot| crate::slot_dev_matches(&slot.end.dev, web_dev.as_deref()) && crate::same(&token, &slot.token))
+            .map(|slot| slot.conns.clone())
+    };
+    if let Some(tx) = tx {
+        let _ = tx.send(ws);
+    } else {
+        let _ = ws.close(None).await;
     }
 }
 

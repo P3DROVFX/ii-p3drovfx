@@ -33,17 +33,15 @@ use std::time::Instant;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{sleep_until, timeout, Duration};
 use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::WebSocketStream;
 
 use crate::State;
 
 pub const WS_PATH: &str = "/iilink/1/camera";
-pub type Ws = WebSocketStream<tokio_rustls::server::TlsStream<TcpStream>>;
+pub type Ws = crate::MediaWs;
 
 /// The phone has this long to connect after the shell armed the session.
 const ARM_TIMEOUT: Duration = Duration::from_secs(30);
@@ -142,8 +140,40 @@ pub fn op(state: &State, op: &Value) {
     }
 }
 
-/// The phone's camera socket, from the link's listener: the token, then on to the session.
-pub async fn serve(mut ws: Ws, state: State) {
+/// Stop the active camera session if its device matches `pred`, emitting `cameraEnd` once.
+pub(crate) fn stop_if(s: &mut crate::Shared, pred: impl FnOnce(&str) -> bool) {
+    if s.camera.as_ref().is_some_and(|slot| pred(&slot.end.dev)) {
+        if let Some(old) = s.camera.take() {
+            old.task.abort();
+            old.end.emit("stopped");
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn install_test_slot(
+    state: &State,
+    dev: &str,
+    sid: u64,
+    token: &str,
+    task: tokio::task::AbortHandle,
+) -> mpsc::UnboundedReceiver<Ws> {
+    let (conn_tx, conn_rx) = mpsc::unbounded_channel();
+    let (cfg_tx, _cfg_rx) = watch::channel(Cfg { mirror: false, rotate: 0 });
+    let end = Arc::new(End { dev: dev.to_string(), sid, done: AtomicBool::new(false) });
+    state.lock().unwrap().camera = Some(Slot {
+        sid,
+        token: token.to_string(),
+        conns: conn_tx,
+        task,
+        end,
+        cfg: cfg_tx,
+    });
+    conn_rx
+}
+
+/// The phone's or web client's camera socket: validate the token and device, then hand off.
+pub async fn serve(mut ws: Ws, state: State, web_dev: Option<String>) {
     let token = match timeout(Duration::from_secs(5), ws.next()).await {
         Ok(Some(Ok(Message::Text(t)))) => serde_json::from_str::<Value>(t.as_str())
             .ok()
@@ -151,10 +181,21 @@ pub async fn serve(mut ws: Ws, state: State) {
             .and_then(|v| v["token"].as_str().map(str::to_owned)),
         _ => None,
     };
-    let Some(token) = token else { return };
-    let s = state.lock().unwrap();
-    if let Some(slot) = s.camera.as_ref().filter(|slot| crate::same(&token, &slot.token)) {
-        let _ = slot.conns.send(ws);
+    let Some(token) = token else {
+        let _ = ws.close(None).await;
+        return;
+    };
+    let tx = {
+        let s = state.lock().unwrap();
+        s.camera
+            .as_ref()
+            .filter(|slot| crate::slot_dev_matches(&slot.end.dev, web_dev.as_deref()) && crate::same(&token, &slot.token))
+            .map(|slot| slot.conns.clone())
+    };
+    if let Some(tx) = tx {
+        let _ = tx.send(ws);
+    } else {
+        let _ = ws.close(None).await;
     }
 }
 

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" type="image/png" href="/icons/icon-512.png" />
+    <link rel="stylesheet" href="/setup.css" />
+    <title>ii tools</title>
+  </head>
+  <body>
+    <main id="page" hidden>
+      <header>
+        <p class="caps" data-t="over"></p>
+        <h1 id="pc"></h1>
+        <p class="sub" data-t="lead"></p>
+      </header>
+
+      <p class="card warn" id="browser" hidden data-t="safari"></p>
+      <p class="card warn" id="closed" role="alert" hidden data-t="closed"></p>
+
+      <section class="card done" id="done" aria-live="polite" hidden>
+        <h2 data-t="doneTitle"></h2>
+        <p data-t="doneBody"></p>
+        <a class="button" id="open" data-t="open"></a>
+      </section>
+
+      <ol id="steps">
+        <li class="card">
+          <h2 data-t="s1"></h2>
+          <p data-t="s1b"></p>
+          <a class="button" id="get" href="/ca.mobileconfig" data-t="get"></a>
+        </li>
+        <li class="card">
+          <h2 data-t="s2"></h2>
+          <p data-t="s2b"></p>
+          <p data-t="s2c"></p>
+          <details>
+            <summary data-t="check"></summary>
+            <p data-t="check1"></p>
+            <p data-t="check2"></p>
+            <p id="installed" data-t="check3"></p>
+            <p class="strong" data-t="check4"></p>
+          </details>
+        </li>
+        <li class="card" id="trust">
+          <h2 data-t="s3"></h2>
+          <p data-t="s3b"></p>
+        </li>
+        <li class="card">
+          <h2 data-t="s4"></h2>
+          <p data-t="s4b"></p>
+          <button class="button" id="test" type="button" data-t="test"></button>
+          <p class="strong" id="result" role="status"></p>
+        </li>
+      </ol>
+
+      <footer>
+        <p data-t="scope"></p>
+      </footer>
+    </main>
+    <noscript>Turn JavaScript on to set up ii tools.</noscript>
+    <script src="/setup.js"></script>
+  </body>
+</html>

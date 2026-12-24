@@ -16,10 +16,14 @@ mod gallery;
 mod icons;
 mod input;
 mod lane;
+mod mdns;
 mod mpris;
 mod pclink;
 mod screen;
 mod udp;
+mod web;
+mod websetup;
+mod webtls;
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -30,13 +34,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
 use ring::digest::{digest, SHA256};
 use ring::rand::{SecureRandom, SystemRandom};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, BufReader};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
@@ -45,6 +50,7 @@ use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, 
 use tokio_tungstenite::tungstenite::http::StatusCode;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::WebSocketStream;
 
 const WS_PATH: &str = "/iilink/1";
 const PAIR_WINDOW: Duration = Duration::from_secs(300);
@@ -125,16 +131,110 @@ struct Shared {
     lanes: HashMap<[u8; 32], lane::Job>,
     /// Phones that take files over a lane (cap `fileLane` in their `caps`).
     lane_phones: HashSet<String>,
+    /// Paired web devices (web.rs), their sockets, and HTTP listener state.
+    web_peers: Vec<web::WebPeer>,
+    web_conns: HashMap<String, Conn>,
+    web_open_sockets: usize,
+    web: web::WebState,
 }
 
 type State = Arc<Mutex<Shared>>;
 
+/// Transport under a media WebSocket: the phones' TLS, or the web app's, which is plain TCP
+/// behind Tailscale Serve and TLS with this PC's own certificate.
+pub(crate) enum MediaStream {
+    Tls(Box<tokio_rustls::server::TlsStream<TcpStream>>),
+    WebTls(Box<tokio_rustls::server::TlsStream<TcpStream>>),
+    Plain(TcpStream),
+}
+
+pub(crate) type MediaWs = WebSocketStream<MediaStream>;
+
+impl MediaStream {
+    pub(crate) fn as_raw_fd(&self) -> std::os::fd::RawFd {
+        use std::os::fd::AsRawFd;
+        match self {
+            Self::Tls(s) | Self::WebTls(s) => s.get_ref().0.as_raw_fd(),
+            Self::Plain(s) => s.as_raw_fd(),
+        }
+    }
+
+    pub(crate) fn is_web(&self) -> bool {
+        !matches!(self, Self::Tls(_))
+    }
+}
+
+impl AsyncRead for MediaStream {
+    fn poll_read(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        match self.get_mut() {
+            Self::Tls(s) | Self::WebTls(s) => std::pin::Pin::new(&mut **s).poll_read(cx, buf),
+            Self::Plain(s) => std::pin::Pin::new(s).poll_read(cx, buf),
+        }
+    }
+}
+
+impl AsyncWrite for MediaStream {
+    fn poll_write(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        match self.get_mut() {
+            Self::Tls(s) | Self::WebTls(s) => std::pin::Pin::new(&mut **s).poll_write(cx, buf),
+            Self::Plain(s) => std::pin::Pin::new(s).poll_write(cx, buf),
+        }
+    }
+
+    fn poll_flush(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        match self.get_mut() {
+            Self::Tls(s) | Self::WebTls(s) => std::pin::Pin::new(&mut **s).poll_flush(cx),
+            Self::Plain(s) => std::pin::Pin::new(s).poll_flush(cx),
+        }
+    }
+
+    fn poll_shutdown(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        match self.get_mut() {
+            Self::Tls(s) | Self::WebTls(s) => std::pin::Pin::new(&mut **s).poll_shutdown(cx),
+            Self::Plain(s) => std::pin::Pin::new(s).poll_shutdown(cx),
+        }
+    }
+}
+
+/// Web sockets may only attach to their own `web:<id>` slot; native sockets never attach to a `web:` slot.
+pub(crate) fn slot_dev_matches(slot_dev: &str, web_dev: Option<&str>) -> bool {
+    match web_dev {
+        Some(dev) => slot_dev == dev,
+        None => !slot_dev.starts_with("web:"),
+    }
+}
+
 // ── Output ───────────────────────────────────────────────────────────────
 
+#[cfg(not(test))]
 fn emit(v: Value) {
     let mut out = std::io::stdout().lock();
     let _ = writeln!(out, "{v}");
     let _ = out.flush();
+}
+
+#[cfg(test)]
+static TEST_EVENTS: Mutex<Option<mpsc::UnboundedSender<Value>>> = Mutex::new(None);
+
+#[cfg(test)]
+fn emit(v: Value) {
+    if let Some(tx) = TEST_EVENTS.lock().unwrap().as_ref() {
+        let _ = tx.send(v);
+    }
 }
 
 fn now_ms() -> u64 {
@@ -205,6 +305,10 @@ fn peers_event(peers: &[Peer]) -> Value {
 
 // ── Pairing ──────────────────────────────────────────────────────────────
 
+fn is_bridge(iface: &str) -> bool {
+    ["docker", "br-", "veth", "virbr", "podman", "lxc", "vmnet"].iter().any(|p| iface.starts_with(p))
+}
+
 /// Addresses the phone can try, the LAN ones first. Container and VM bridges are
 /// never reachable from the phone and would only slow its first attempt down.
 fn addresses() -> Vec<String> {
@@ -216,7 +320,7 @@ fn addresses() -> Vec<String> {
             continue;
         }
         let n = iface.name.as_str();
-        if ["docker", "br-", "veth", "virbr", "podman", "lxc", "vmnet"].iter().any(|p| n.starts_with(p)) {
+        if is_bridge(n) {
             continue;
         }
         if ip.is_private() { lan.push(ip.to_string()) } else { other.push(ip.to_string()) }
@@ -381,21 +485,26 @@ async fn serve(stream: TcpStream, addr: SocketAddr, acceptor: TlsAcceptor, state
         side_cb.store(kind, std::sync::atomic::Ordering::Relaxed);
         Ok(resp)
     };
-    let ws = match timeout(HANDSHAKE_TIMEOUT, tokio_tungstenite::accept_hdr_async_with_config(tls, check_path, Some(config))).await {
+    let ws = match timeout(
+        HANDSHAKE_TIMEOUT,
+        tokio_tungstenite::accept_hdr_async_with_config(MediaStream::Tls(Box::new(tls)), check_path, Some(config)),
+    )
+    .await
+    {
         Ok(Ok(ws)) => ws,
         _ => return,
     };
     match side.load(std::sync::atomic::Ordering::Relaxed) {
         1 => {
-            camera::serve(ws, state).await;
+            camera::serve(ws, state, None).await;
             return;
         }
         2 => {
-            mic::serve(ws, state).await;
+            mic::serve(ws, state, None).await;
             return;
         }
         3 => {
-            screen::serve(ws, state).await;
+            screen::serve(ws, state, None).await;
             return;
         }
         _ => {}
@@ -425,7 +534,7 @@ async fn serve(stream: TcpStream, addr: SocketAddr, acceptor: TlsAcceptor, state
         return;
     }
 
-    let (tx, mut rx) = mpsc::unbounded_channel::<Message>();
+    let (tx, rx) = mpsc::unbounded_channel::<Message>();
     let serial = {
         let mut s = state.lock().unwrap();
         s.conn_serial += 1;
@@ -449,7 +558,29 @@ async fn serve(stream: TcpStream, addr: SocketAddr, acceptor: TlsAcceptor, state
         serial
     };
 
-    let writer = tokio::spawn(async move {
+    run_session(sink, stream, dev, serial, tx, rx, state, SessionKind::Phone).await;
+}
+
+pub(crate) enum SessionKind {
+    Phone,
+    Web,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn run_session<S>(
+    mut sink: SplitSink<WebSocketStream<S>, Message>,
+    mut stream: SplitStream<WebSocketStream<S>>,
+    dev: String,
+    serial: u64,
+    tx: mpsc::UnboundedSender<Message>,
+    mut rx: mpsc::UnboundedReceiver<Message>,
+    state: State,
+    kind: SessionKind,
+) where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let is_web = matches!(kind, SessionKind::Web);
+    let mut writer = tokio::spawn(async move {
         while let Some(msg) = rx.recv().await {
             let closing = matches!(msg, Message::Close(_));
             if sink.send(msg).await.is_err() || closing {
@@ -458,6 +589,7 @@ async fn serve(stream: TcpStream, addr: SocketAddr, acceptor: TlsAcceptor, state
         }
         let _ = sink.close().await;
     });
+    let mut writer_done = false;
 
     let dir = state.lock().unwrap().dir.clone();
     let mut incoming: Option<files::Incoming> = None;
@@ -472,6 +604,17 @@ async fn serve(stream: TcpStream, addr: SocketAddr, acceptor: TlsAcceptor, state
             _ = ping.tick() => {
                 let _ = tx.send(Message::Ping(Vec::new().into()));
             }
+            // Stop web sessions as soon as the writer finishes sending a Close frame.
+            _ = async {
+                if is_web {
+                    let _ = (&mut writer).await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            } => {
+                writer_done = true;
+                break;
+            }
             _ = async {
                 match thumb_deadline {
                     Some(d) => tokio::time::sleep_until(d).await,
@@ -483,133 +626,146 @@ async fn serve(stream: TcpStream, addr: SocketAddr, acceptor: TlsAcceptor, state
                 }
             }
             msg = stream.next() => {
+                if is_web && !state.lock().unwrap().web_conns.get(&dev).is_some_and(|c| c.serial == serial) {
+                    break;
+                }
                 idle_deadline = tokio::time::Instant::now() + IDLE_TIMEOUT;
                 match msg {
-                    Some(Ok(Message::Text(text))) => match serde_json::from_str::<Value>(text.as_str()) {
-                        // "Forget this PC" on the phone: the pairing ends on both sides.
-                        Ok(m) if m["t"] == "unpair" => {
-                            handle_op(&state, &json!({"op": "unpair", "id": dev}).to_string());
-                            break;
+                    Some(Ok(Message::Text(text))) => {
+                        let Ok(m) = serde_json::from_str::<Value>(text.as_str()) else { continue };
+                        if is_web && !web::allowed(&m) {
+                            continue;
                         }
-                        // Icons are drawn here, from the font, without bothering the shell; on a
-                        // blocking thread, since the font is read from disk for each request.
-                        Ok(m) if m["t"] == "icons" => {
-                            let names: Vec<String> = m["names"].as_array().map(|a| {
-                                a.iter().filter_map(|v| v.as_str().map(str::to_owned)).take(icons::MAX_NAMES).collect()
-                            }).unwrap_or_default();
-                            let tx = tx.clone();
-                            tokio::task::spawn_blocking(move || {
-                                let reply = json!({"t": "icons", "paths": icons::paths(&names)});
-                                let _ = tx.send(Message::Text(reply.to_string().into()));
-                            });
-                        }
-                        // A file follows as binary frames; a new header drops an unfinished one.
-                        Ok(m) if m["t"] == "file" => {
-                            if let Some(old) = incoming.take() {
-                                old.discard();
-                                if let Some(ev) = old.aborted(&dev) {
-                                    emit(ev);
-                                }
+                        match m {
+                            // "Forget this PC" on the phone: the pairing ends on both sides.
+                            m if !is_web && m["t"] == "unpair" => {
+                                handle_op(&state, &json!({"op": "unpair", "id": dev}).to_string());
+                                break;
                             }
-                            // Sent again without a lane: the phone could not open the one it was offered.
-                            let id = m["id"].as_u64().unwrap_or(0);
-                            lane::withdraw_up(&state, &dev, id);
-                            let wants_lane = m["lane"] == true && m["purpose"] != "galleryThumb"
-                                && m["size"].as_u64().is_some_and(|n| n >= lane::MIN_SIZE);
-                            let max = if wants_lane { lane::MAX_SIZE } else { files::MAX_SIZE };
-                            match files::start(&dir, &dev, &m, max) {
-                                Ok(inc) if wants_lane => {
-                                    if let Some(ev) = inc.started(&dev) {
-                                        emit(ev);
-                                    }
-                                    let token = lane::offer(&state, lane::Job::Up { dev: dev.clone(), inc, tx: tx.clone() });
-                                    let _ = tx.send(Message::text(json!({"t": "lane", "id": id, "token": token}).to_string()));
-                                }
-                                Ok(inc) => {
-                                    if let Some(ev) = inc.started(&dev) {
-                                        emit(ev);
-                                    }
-                                    incoming = Some(inc);
-                                }
-                                Err(reply) => {
+                            // Icons are drawn here, from the font, without bothering the shell; on a
+                            // blocking thread, since the font is read from disk for each request.
+                            m if m["t"] == "icons" => {
+                                let names: Vec<String> = m["names"].as_array().map(|a| {
+                                    a.iter().filter_map(|v| v.as_str().map(str::to_owned)).take(icons::MAX_NAMES).collect()
+                                }).unwrap_or_default();
+                                let tx = tx.clone();
+                                tokio::task::spawn_blocking(move || {
+                                    let reply = json!({"t": "icons", "paths": icons::paths(&names)});
                                     let _ = tx.send(Message::Text(reply.to_string().into()));
+                                });
+                            }
+                            // A file follows as binary frames; a new header drops an unfinished one.
+                            m if m["t"] == "file" => {
+                                if let Some(old) = incoming.take() {
+                                    old.discard();
+                                    if let Some(ev) = old.aborted(&dev) {
+                                        emit(ev);
+                                    }
+                                }
+                                let id = m["id"].as_u64().unwrap_or(0);
+                                if !is_web {
+                                    // Sent again without a lane: the phone could not open the one it was offered.
+                                    lane::withdraw_up(&state, &dev, id);
+                                }
+                                let wants_lane = !is_web && m["lane"] == true && m["purpose"] != "galleryThumb"
+                                    && m["size"].as_u64().is_some_and(|n| n >= lane::MIN_SIZE);
+                                let max = if wants_lane { lane::MAX_SIZE } else { files::MAX_SIZE };
+                                // Avoid ':' in incoming filenames for web:<id> devices while keeping dev in events.
+                                let file_dev = if is_web { dev.replace(':', "_") } else { dev.clone() };
+                                match files::start(&dir, &file_dev, &m, max) {
+                                    Ok(inc) if wants_lane => {
+                                        if let Some(ev) = inc.started(&dev) {
+                                            emit(ev);
+                                        }
+                                        let token = lane::offer(&state, lane::Job::Up { dev: dev.clone(), inc, tx: tx.clone() });
+                                        let _ = tx.send(Message::text(json!({"t": "lane", "id": id, "token": token}).to_string()));
+                                    }
+                                    Ok(inc) => {
+                                        if let Some(ev) = inc.started(&dev) {
+                                            emit(ev);
+                                        }
+                                        incoming = Some(inc);
+                                    }
+                                    Err(reply) => {
+                                        let _ = tx.send(Message::Text(reply.to_string().into()));
+                                    }
                                 }
                             }
-                        }
-                        // The phone's players: MPRIS here, the shell need not hear about them.
-                        Ok(m) if m["t"] == "media" || m["t"] == "mediaGone" => {
-                            let s = state.lock().unwrap();
-                            if s.media {
-                                let ev = if m["t"] == "media" {
-                                    let phone = s.peers.iter().find(|p| p.id == dev).map(|p| p.name.clone()).unwrap_or_default();
-                                    mpris::Event::Update { dev: dev.clone(), phone, tx: tx.clone(), m }
-                                } else {
-                                    mpris::Event::Gone { dev: dev.clone(), source: m["source"].as_str().unwrap_or("").to_string() }
-                                };
-                                let _ = s.media_tx.send(ev);
-                            }
-                        }
-                        // Touchpad and keyboard: many a second, straight to the input thread.
-                        Ok(m) if m["t"] == "pad" || m["t"] == "kbd" => {
-                            let s = state.lock().unwrap();
-                            if !s.touchpad {
-                                let _ = tx.send(Message::Text(json!({"t": "pad", "err": "disabled"}).to_string().into()));
-                                continue;
-                            }
-                            if let Some(cmd) = input_cmd(&dev, &m, &tx) {
-                                let _ = s.input_tx.send(cmd);
-                            }
-                        }
-                        // The slide clicker: its keys go to the input thread; start, stop and the
-                        // laser go on to the shell, which draws the dot.
-                        Ok(m) if m["t"] == "present" => {
-                            let s = state.lock().unwrap();
-                            if !s.present {
-                                let _ = tx.send(Message::Text(json!({"t": "present", "err": "disabled"}).to_string().into()));
-                                continue;
-                            }
-                            if let Some(key) = m["key"].as_str() {
-                                // Only the keys presentation apps listen for: the phone drives slides, not the PC.
-                                const KEYS: &[&str] = &["Left", "Right", "Page_Up", "Page_Down", "Home", "End", "F5", "Escape", "b", "w"];
-                                if KEYS.contains(&key) {
-                                    let _ = s.input_tx.send(input::Cmd::Key { dev: dev.clone(), key: key.to_string(), mods: Vec::new() });
+                            // The phone's players: MPRIS here, the shell need not hear about them.
+                            m if !is_web && (m["t"] == "media" || m["t"] == "mediaGone") => {
+                                let s = state.lock().unwrap();
+                                if s.media {
+                                    let ev = if m["t"] == "media" {
+                                        let phone = s.peers.iter().find(|p| p.id == dev).map(|p| p.name.clone()).unwrap_or_default();
+                                        mpris::Event::Update { dev: dev.clone(), phone, tx: tx.clone(), m }
+                                    } else {
+                                        mpris::Event::Gone { dev: dev.clone(), source: m["source"].as_str().unwrap_or("").to_string() }
+                                    };
+                                    let _ = s.media_tx.send(ev);
                                 }
-                                continue;
                             }
-                            match m["a"].as_str() {
-                                Some("start") => {
-                                    let tx = tx.clone();
-                                    let _ = s.input_tx.send(input::Cmd::Keys {
-                                        dev: dev.clone(),
-                                        reply: Box::new(move |v| {
-                                            let _ = tx.send(Message::Text(v.to_string().into()));
-                                        }),
-                                    });
+                            // Touchpad and keyboard: many a second, straight to the input thread.
+                            m if m["t"] == "pad" || m["t"] == "kbd" => {
+                                let s = state.lock().unwrap();
+                                if !s.touchpad {
+                                    let _ = tx.send(Message::Text(json!({"t": "pad", "err": "disabled"}).to_string().into()));
+                                    continue;
                                 }
-                                Some("stop") => {
-                                    let _ = s.input_tx.send(input::Cmd::Stop { dev: dev.clone() });
+                                if let Some(cmd) = input_cmd(&dev, &m, &tx) {
+                                    let _ = s.input_tx.send(cmd);
                                 }
-                                _ => {}
                             }
-                            emit(json!({"ev": "msg", "dev": dev, "m": m}));
-                        }
-                        // The phone could not reach the lane offered for one of our files: the link's socket then.
-                        Ok(m) if m["t"] == "lane" => {
-                            let id = m["id"].as_u64().unwrap_or(0);
-                            if let Some(lane::Job::Down { path, size, delete, purpose, name, .. }) = lane::take_down(&state, &dev, id) {
-                                send_file_ws(dev.clone(), tx.clone(), id, path, size, purpose, name, delete);
+                            // The slide clicker: its keys go to the input thread; start, stop and the
+                            // laser go on to the shell, which draws the dot.
+                            m if m["t"] == "present" => {
+                                let s = state.lock().unwrap();
+                                if !s.present {
+                                    let _ = tx.send(Message::Text(json!({"t": "present", "err": "disabled"}).to_string().into()));
+                                    continue;
+                                }
+                                if let Some(key) = m["key"].as_str() {
+                                    // Only the keys presentation apps listen for: the phone drives slides, not the PC.
+                                    const KEYS: &[&str] = &["Left", "Right", "Page_Up", "Page_Down", "Home", "End", "F5", "Escape", "b", "w"];
+                                    if KEYS.contains(&key) {
+                                        let _ = s.input_tx.send(input::Cmd::Key { dev: dev.clone(), key: key.to_string(), mods: Vec::new() });
+                                    }
+                                    continue;
+                                }
+                                match m["a"].as_str() {
+                                    Some("start") => {
+                                        let tx = tx.clone();
+                                        let _ = s.input_tx.send(input::Cmd::Keys {
+                                            dev: dev.clone(),
+                                            reply: Box::new(move |v| {
+                                                let _ = tx.send(Message::Text(v.to_string().into()));
+                                            }),
+                                        });
+                                    }
+                                    Some("stop") => {
+                                        let _ = s.input_tx.send(input::Cmd::Stop { dev: dev.clone() });
+                                    }
+                                    _ => {}
+                                }
+                                emit(json!({"ev": "msg", "dev": dev, "m": m}));
                             }
-                        }
-                        Ok(m) if m.is_object() => {
-                            if m["t"] == "caps" {
-                                let lanes = m["caps"].as_array().is_some_and(|c| c.iter().any(|v| v == "fileLane"));
-                                let mut s = state.lock().unwrap();
-                                if lanes { s.lane_phones.insert(dev.clone()); } else { s.lane_phones.remove(&dev); }
+                            // The phone could not reach the lane offered for one of our files: the link's socket then.
+                            m if !is_web && m["t"] == "lane" => {
+                                let id = m["id"].as_u64().unwrap_or(0);
+                                if let Some(lane::Job::Down { path, size, delete, purpose, name, .. }) = lane::take_down(&state, &dev, id) {
+                                    send_file_ws(dev.clone(), tx.clone(), id, path, size, purpose, name, delete);
+                                }
                             }
-                            emit(json!({"ev": "msg", "dev": dev, "m": m}));
+                            m if m.is_object() => {
+                                if !is_web && m["t"] == "caps" {
+                                    let lanes = m["caps"].as_array().is_some_and(|c| c.iter().any(|v| v == "fileLane"));
+                                    let mut s = state.lock().unwrap();
+                                    if lanes { s.lane_phones.insert(dev.clone()); } else { s.lane_phones.remove(&dev); }
+                                }
+                                emit(json!({"ev": "msg", "dev": dev, "m": m}));
+                            }
+                            _ => {}
                         }
-                        _ => {}
-                    },
+                    }
                     Some(Ok(Message::Binary(data))) => {
                         if let Some(inc) = incoming.as_mut() {
                             match inc.write(&data, &dev) {
@@ -648,27 +804,49 @@ async fn serve(stream: TcpStream, addr: SocketAddr, acceptor: TlsAcceptor, state
         }
     }
 
-    writer.abort();
-    lane::drop_dev(&state, &dev);
-    if let Some(inc) = incoming.take() {
-        inc.discard();
-        if let Some(ev) = inc.aborted(&dev) {
-            emit(ev);
+    if is_web {
+        if let Some(inc) = incoming.take() {
+            inc.discard();
+            if let Some(ev) = inc.aborted(&dev) {
+                emit(ev);
+            }
         }
-    }
-    let mut s = state.lock().unwrap();
-    if s.peers.iter().any(|p| p.id == dev) {
-        if let Some(ev) = thumb_batch.flush(&dev) {
-            emit(ev);
+        {
+            let mut s = state.lock().unwrap();
+            if s.web_conns.get(&dev).is_some_and(|c| c.serial == serial) {
+                let _ = s.input_tx.send(input::Cmd::Stop { dev: dev.clone() });
+                s.web_conns.remove(&dev);
+                emit(json!({"ev": "webDisconnected", "dev": dev}));
+            }
         }
-    }
-    if s.conns.get(&dev).is_some_and(|c| c.serial == serial) {
-        // A phone that reconnected keeps the players its new socket feeds.
-        let _ = s.media_tx.send(mpris::Event::DevGone { dev: dev.clone() });
-        let _ = s.input_tx.send(input::Cmd::Stop { dev: dev.clone() });
-        s.conns.remove(&dev);
-        s.lane_phones.remove(&dev);
-        emit(json!({"ev": "disconnected", "dev": dev}));
+        // Drop tx so the writer finishes flushing any Close frame (or exits on EOF) within 2 s.
+        drop(tx);
+        if !writer_done && timeout(Duration::from_secs(2), &mut writer).await.is_err() {
+            writer.abort();
+        }
+    } else {
+        writer.abort();
+        lane::drop_dev(&state, &dev);
+        if let Some(inc) = incoming.take() {
+            inc.discard();
+            if let Some(ev) = inc.aborted(&dev) {
+                emit(ev);
+            }
+        }
+        let mut s = state.lock().unwrap();
+        if s.peers.iter().any(|p| p.id == dev) {
+            if let Some(ev) = thumb_batch.flush(&dev) {
+                emit(ev);
+            }
+        }
+        if s.conns.get(&dev).is_some_and(|c| c.serial == serial) {
+            // A phone that reconnected keeps the players its new socket feeds.
+            let _ = s.media_tx.send(mpris::Event::DevGone { dev: dev.clone() });
+            let _ = s.input_tx.send(input::Cmd::Stop { dev: dev.clone() });
+            s.conns.remove(&dev);
+            s.lane_phones.remove(&dev);
+            emit(json!({"ev": "disconnected", "dev": dev}));
+        }
     }
 }
 
@@ -767,19 +945,32 @@ fn handle_op(state: &State, line: &str) {
             let text = op["m"].to_string();
             let dev = op["dev"].as_str().unwrap_or("*");
             let s = state.lock().unwrap();
-            for (id, conn) in &s.conns {
-                if dev == "*" || dev == id {
-                    let _ = conn.tx.send(Message::text(text.clone()));
+            if dev == "web:*" || dev.starts_with("web:") {
+                for (id, conn) in &s.web_conns {
+                    if dev == "web:*" || dev == id {
+                        let _ = conn.tx.send(Message::text(text.clone()));
+                    }
+                }
+            } else {
+                for (id, conn) in &s.conns {
+                    if dev == "*" || dev == id {
+                        let _ = conn.tx.send(Message::text(text.clone()));
+                    }
                 }
             }
         }
-        // A file for a phone: over a lane of its own when the phone takes them and the file
-        // is worth one (lane.rs), else over the link's socket.
+        // A file for a phone or web device: over a lane when a phone takes them and the file
+        // is worth one (lane.rs), else over the link's socket (web always uses WebSocket).
         "sendFile" => {
             let dev = op["dev"].as_str().unwrap_or("").to_string();
+            let is_web = dev.starts_with("web:");
             let (tx, lanes) = {
                 let s = state.lock().unwrap();
-                (s.conns.get(&dev).map(|c| c.tx.clone()), s.lane_phones.contains(&dev))
+                if is_web {
+                    (s.web_conns.get(&dev).map(|c| c.tx.clone()), false)
+                } else {
+                    (s.conns.get(&dev).map(|c| c.tx.clone()), s.lane_phones.contains(&dev))
+                }
             };
             let id = op["id"].as_u64().unwrap_or(0);
             let Some(tx) = tx else {
@@ -800,6 +991,7 @@ fn handle_op(state: &State, line: &str) {
             send_file_ws(dev, tx, id, path, 0, op["purpose"].clone(), name, delete);
         }
         "pcPairOpen" | "pcPairJoin" | "pcSend" | "pcUnpair" | "pcSendFile" | "pcShelf" | "pcWake" | "pcDiscover" | "pcPairClose" => pclink::op(state, &op),
+        "web" => web::op(state, &op),
         // The phone asks this PC to wake another on its LAN (it is away, or on Tailscale).
         "wake" => {
             let targets: Vec<Value> = op["targets"].as_array().cloned().unwrap_or_default();
@@ -817,7 +1009,7 @@ fn handle_op(state: &State, line: &str) {
             if let Some(on) = op["touchpad"].as_bool() {
                 s.touchpad = on;
                 if !on {
-                    for dev in s.conns.keys() {
+                    for dev in s.conns.keys().chain(s.web_conns.keys()) {
                         let _ = s.input_tx.send(input::Cmd::Stop { dev: dev.clone() });
                     }
                 }
@@ -838,7 +1030,8 @@ fn handle_op(state: &State, line: &str) {
         "kick" => {
             let dev = op["dev"].as_str().unwrap_or("");
             let s = state.lock().unwrap();
-            if let Some(conn) = s.conns.get(dev) {
+            let conn = if dev.starts_with("web:") { s.web_conns.get(dev) } else { s.conns.get(dev) };
+            if let Some(conn) = conn {
                 let _ = conn.tx.send(Message::Close(None));
             }
         }
@@ -951,6 +1144,14 @@ async fn main() {
         gallery::remove_cache(&id);
         return;
     }
+    if args.get(1).map(String::as_str) == Some("web-unpair") {
+        let id = arg(&args, "--id").unwrap_or_default();
+        let raw = id.strip_prefix("web:").unwrap_or(&id);
+        let mut peers = web::load(&dir);
+        peers.retain(|p| p.id != raw);
+        web::save(&dir, &peers);
+        return;
+    }
 
     let port: u16 = arg(&args, "--port").and_then(|p| p.parse().ok()).unwrap_or(47210);
     let name = arg(&args, "--name").filter(|n| !n.is_empty()).unwrap_or_else(hostname);
@@ -998,6 +1199,7 @@ async fn main() {
 
     let peers = load_peers(&dir);
     let pcs = pclink::load(&dir);
+    let web_peers = web::load(&dir);
     let (media_tx, media_rx) = mpsc::unbounded_channel();
     tokio::spawn(mpris::run(media_rx, dir.join("media")));
     let state: State = Arc::new(Mutex::new(Shared {
@@ -1030,11 +1232,16 @@ async fn main() {
         pc_files: HashMap::new(),
         lanes: HashMap::new(),
         lane_phones: HashSet::new(),
+        web_peers,
+        web_conns: HashMap::new(),
+        web_open_sockets: 0,
+        web: web::WebState::default(),
     }));
 
     emit(json!({"ev": "ready", "port": port, "fp": fingerprint, "name": name, "addrs": addresses(), "wake": wake_targets(), "discovery": udp.is_some()}));
     emit(peers_event(&state.lock().unwrap().peers));
     emit(pclink::peers_event(&state.lock().unwrap().pcs));
+    emit(web::peers_event(&state.lock().unwrap().web_peers));
 
     if let Some(sock) = udp {
         tokio::spawn(announce(sock.clone(), state.clone()));

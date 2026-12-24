@@ -30,14 +30,13 @@ use tokio::process::{Child, ChildStdout, Command};
 use tokio::sync::{mpsc, oneshot, watch, Notify};
 use tokio::time::{timeout, Duration};
 use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::WebSocketStream;
 
 use crate::input::Cmd;
 use crate::udp;
 use crate::State;
 
 pub const WS_PATH: &str = "/iilink/1/screen";
-pub type Ws = WebSocketStream<tokio_rustls::server::TlsStream<TcpStream>>;
+pub type Ws = crate::MediaWs;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(60);
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
@@ -47,6 +46,10 @@ const MAX_BITRATE: u64 = 80_000_000;
 const FLOOR_BITRATE: u64 = 2_000_000;
 const MAX_QUEUE_ITEMS: usize = 256;
 const MAX_QUEUE_BYTES: usize = 16 << 20;
+const WEB_WINDOW_MIN: u64 = 128 << 10;
+const WEB_WINDOW_MAX: u64 = 4 << 20;
+const WEB_WINDOW_SECS: f64 = 0.3;
+const WEB_STALL_TIMEOUT: Duration = Duration::from_secs(5);
 /// A backlog this old is dropped rather than shown late. Shorter spikes drain on their own:
 /// a drop costs a frozen picture until the next key frame (an encoder restart, ~300 ms).
 const CONGESTION_AGE: Duration = Duration::from_millis(200);
@@ -114,7 +117,7 @@ pub struct Slot {
 
 /// A phone's screen socket, whether it asked for the video over UDP (its hello's `udp`),
 /// and whether it takes the PC's sound there too (`udpAudio`).
-type PhoneConn = (Ws, bool, bool);
+pub(crate) type PhoneConn = (Ws, bool, bool);
 
 struct End {
     dev: String,
@@ -208,6 +211,7 @@ pub fn op(state: &State, op: &Value) {
         return;
     }
     let dev = op["dev"].as_str().unwrap_or("").to_string();
+    let is_web = dev.starts_with("web:");
     let sid = op["sid"].as_u64().unwrap_or(0);
     let (out_tx, mut out_rx) = watch::channel(op["output"].as_str().unwrap_or("").to_string());
     out_rx.mark_unchanged();
@@ -226,7 +230,8 @@ pub fn op(state: &State, op: &Value) {
         audio: audio_rx,
         input_tx: s.input_tx.clone(),
         udp: None,
-        hevc: op["codec"].as_str() == Some("hevc"),
+        // Contract: HEVC is never used for web sessions.
+        hevc: !is_web && op["codec"].as_str() == Some("hevc"),
     };
     let mut params = params;
     if params.output.borrow().is_empty() || params.token.len() < 16 {
@@ -238,8 +243,9 @@ pub fn op(state: &State, op: &Value) {
 
     if op["transport"].as_str() == Some("ws") {
         let token = params.token.clone();
-        let udp_peer = s.udp.as_ref().and_then(|_| udp::Peer::new(sid as u32));
-        params.udp = s.udp.clone().zip(udp_peer.clone());
+        // Contract: UDP is never used for web sessions.
+        let udp_peer = if is_web { None } else { s.udp.as_ref().and_then(|_| udp::Peer::new(sid as u32)) };
+        params.udp = if is_web { None } else { s.udp.clone().zip(udp_peer.clone()) };
         let (conn_tx, conn_rx) = mpsc::unbounded_channel();
         let task = tokio::spawn(async move {
             let mut guard = guard;
@@ -275,15 +281,53 @@ pub fn op(state: &State, op: &Value) {
     crate::emit(json!({"ev": "screen", "dev": dev, "sid": sid, "port": port}));
 }
 
-/// The phone's `/iilink/1/screen` socket: validate the hello token within 5 s, then hand
-/// it to the pending or reconnecting session.
-pub async fn serve(mut ws: Ws, state: State) {
+/// Stop the active screen session if its device matches `pred`, emitting `screenEnd` once.
+pub(crate) fn stop_if(s: &mut crate::Shared, pred: impl FnOnce(&str) -> bool) {
+    if s.screen.as_ref().is_some_and(|slot| pred(&slot.end.dev)) {
+        if let Some(old) = s.screen.take() {
+            old.task.abort();
+            old.end.emit("stopped");
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn install_test_slot(
+    state: &State,
+    dev: &str,
+    sid: u64,
+    token: &str,
+    task: tokio::task::AbortHandle,
+) -> mpsc::UnboundedReceiver<PhoneConn> {
+    let (conn_tx, conn_rx) = mpsc::unbounded_channel();
+    let (out_tx, _out_rx) = watch::channel(String::from("HDMI-A-1"));
+    let (audio_tx, _audio_rx) = watch::channel(None);
+    let mut s = state.lock().unwrap();
+    let end = Arc::new(End { dev: dev.to_string(), sid, input_tx: s.input_tx.clone(), done: AtomicBool::new(false) });
+    s.screen = Some(Slot {
+        sid,
+        token: Some(token.to_string()),
+        conns: Some(conn_tx),
+        task,
+        end,
+        output: out_tx,
+        audio: audio_tx,
+        udp_peer: None,
+    });
+    conn_rx
+}
+
+/// The phone's or web client's screen socket: validate the hello token and device within 5 s,
+/// then hand it to the pending or reconnecting session.
+pub async fn serve(mut ws: Ws, state: State, web_dev: Option<String>) {
     let hello = match timeout(HELLO_TIMEOUT, ws.next()).await {
         Ok(Some(Ok(Message::Text(t)))) => serde_json::from_str::<Value>(t.as_str()).ok().filter(|v| v["t"] == "hello"),
         _ => None,
     };
-    let wants_udp = hello.as_ref().is_some_and(|v| v["udp"].as_bool() == Some(true));
-    let udp_audio = hello.as_ref().is_some_and(|v| v["udpAudio"].as_bool() == Some(true));
+    let is_web = web_dev.is_some();
+    // Contract: UDP is never used for web sessions, whatever hello says.
+    let wants_udp = !is_web && hello.as_ref().is_some_and(|v| v["udp"].as_bool() == Some(true));
+    let udp_audio = !is_web && hello.as_ref().is_some_and(|v| v["udpAudio"].as_bool() == Some(true));
     let token = hello.and_then(|v| v["token"].as_str().map(str::to_owned));
     let Some(token) = token else {
         let _ = ws.close(None).await;
@@ -293,7 +337,10 @@ pub async fn serve(mut ws: Ws, state: State) {
         let s = state.lock().unwrap();
         s.screen
             .as_ref()
-            .filter(|slot| slot.token.as_deref().is_some_and(|t| crate::same(&token, t)))
+            .filter(|slot| {
+                crate::slot_dev_matches(&slot.end.dev, web_dev.as_deref())
+                    && slot.token.as_deref().is_some_and(|t| crate::same(&token, t))
+            })
             .and_then(|slot| slot.conns.clone())
     };
     if let Some(tx) = tx {
@@ -475,9 +522,48 @@ async fn touch_loop<R: AsyncRead + Unpin>(rd: &mut R, input_tx: &Sender<Cmd>) ->
 
 // ── Wi-Fi / link WebSocket path ──────────────────────────────────────────
 
+/// Target in-flight byte window for web screen sessions: 0.3 s of the target bitrate,
+/// clamped to 128 KiB..=4 MiB.
+fn flow_window_bytes(bitrate: u64) -> u64 {
+    let raw = ((bitrate as f64 / 8.0) * WEB_WINDOW_SECS).round() as u64;
+    raw.clamp(WEB_WINDOW_MIN, WEB_WINDOW_MAX)
+}
+
+/// Whether the next video frame of `frame_bytes` may leave under the web byte window.
+/// Always allows one frame when no video is in flight so a frame larger than the window
+/// never deadlocks (and audio packets in flight never stall a large key frame).
+fn flow_can_send(sent: u64, acked: u64, video_in_flight: bool, frame_bytes: u64, bitrate: u64) -> bool {
+    let in_flight = sent.saturating_sub(acked);
+    if in_flight == 0 || !video_in_flight {
+        return true;
+    }
+    in_flight.saturating_add(frame_bytes) <= flow_window_bytes(bitrate)
+}
+
+/// Validates and applies a client `got` byte count: never decreasing, never above `sent`.
+fn flow_apply_got(acked: &mut u64, sent: u64, got: u64) -> bool {
+    if got <= *acked || got > sent {
+        return false;
+    }
+    *acked = got;
+    true
+}
+
+struct FlowWindow {
+    sent: u64,
+    acked: u64,
+    /// `sent` right after the last video frame left: once `acked >= video_watermark`,
+    /// no video is in flight even if audio packets are still on the wire.
+    video_watermark: u64,
+    bitrate: u64,
+    blocked_since: Option<tokio::time::Instant>,
+}
+
 struct WriterItem {
     enqueued_at: Instant,
     video_bytes: usize,
+    /// Binary payload length counted by web flow control (video + audio, 0 for text).
+    wire_bytes: usize,
     is_frame: bool,
     msg: Message,
 }
@@ -491,6 +577,8 @@ struct QueueInner {
     closed: bool,
     bytes_sent: u64,
     frames_sent: u64,
+    /// Web-only byte-window flow control (`None` on native TLS sockets).
+    flow: Option<FlowWindow>,
 }
 
 struct WriterQueue {
@@ -500,6 +588,20 @@ struct WriterQueue {
 
 impl WriterQueue {
     fn new() -> Arc<Self> {
+        Self::with_flow(None)
+    }
+
+    fn new_web(bitrate: u64) -> Arc<Self> {
+        Self::with_flow(Some(FlowWindow {
+            sent: 0,
+            acked: 0,
+            video_watermark: 0,
+            bitrate,
+            blocked_since: None,
+        }))
+    }
+
+    fn with_flow(flow: Option<FlowWindow>) -> Arc<Self> {
         Arc::new(Self {
             inner: Mutex::new(QueueInner {
                 items: VecDeque::new(),
@@ -509,9 +611,32 @@ impl WriterQueue {
                 closed: false,
                 bytes_sent: 0,
                 frames_sent: 0,
+                flow,
             }),
             notify: Notify::new(),
         })
+    }
+
+    fn on_got(&self, bytes: u64) {
+        let mut g = self.inner.lock().unwrap();
+        if let Some(f) = g.flow.as_mut() {
+            if flow_apply_got(&mut f.acked, f.sent, bytes) {
+                if f.blocked_since.is_some() {
+                    f.blocked_since = Some(tokio::time::Instant::now());
+                }
+                self.notify.notify_one();
+            }
+        }
+    }
+
+    fn set_bitrate(&self, bitrate: u64) {
+        let mut g = self.inner.lock().unwrap();
+        if let Some(f) = g.flow.as_mut() {
+            if f.bitrate != bitrate {
+                f.bitrate = bitrate;
+                self.notify.notify_one();
+            }
+        }
     }
 
     fn is_congested(&self, bitrate: u64) -> bool {
@@ -543,6 +668,7 @@ impl WriterQueue {
         g.items.push_back(WriterItem {
             enqueued_at: Instant::now(),
             video_bytes: len,
+            wire_bytes: len,
             is_frame: kind != 0 && kind != KIND_HEVC_CONFIG,
             msg: Message::Binary(payload.into()),
         });
@@ -562,6 +688,7 @@ impl WriterQueue {
         g.items.push_back(WriterItem {
             enqueued_at: Instant::now(),
             video_bytes: 0,
+            wire_bytes: 0,
             is_frame: false,
             msg,
         });
@@ -590,7 +717,14 @@ impl WriterQueue {
                 g.prio.pop_front();
             }
         }
-        g.prio.push_back(WriterItem { enqueued_at: Instant::now(), video_bytes: 0, is_frame: false, msg: Message::Binary(payload.into()) });
+        let len = payload.len();
+        g.prio.push_back(WriterItem {
+            enqueued_at: Instant::now(),
+            video_bytes: 0,
+            wire_bytes: len,
+            is_frame: false,
+            msg: Message::Binary(payload.into()),
+        });
         self.notify.notify_one();
         true
     }
@@ -605,7 +739,14 @@ impl WriterQueue {
     }
 }
 
-fn spawn_writer(ws_tx: futures_util::stream::SplitSink<Ws, Message>, queue: Arc<WriterQueue>) -> (oneshot::Receiver<()>, AbortOnDrop) {
+fn spawn_writer<S>(
+    ws_tx: S,
+    queue: Arc<WriterQueue>,
+    stall_timeout: Duration,
+) -> (oneshot::Receiver<()>, AbortOnDrop)
+where
+    S: futures_util::Sink<Message> + Unpin + Send + 'static,
+{
     let (dead_tx, dead_rx) = oneshot::channel();
     let task = tokio::spawn(async move {
         let mut ws_tx = ws_tx;
@@ -614,19 +755,78 @@ fn spawn_writer(ws_tx: futures_util::stream::SplitSink<Ws, Message>, queue: Arc<
                 let notified = queue.notify.notified();
                 tokio::pin!(notified);
                 notified.as_mut().enable();
-                {
+                let wait_until = {
                     let mut g = queue.inner.lock().unwrap();
                     if g.closed {
                         let _ = dead_tx.send(());
                         return;
                     }
-                    if let Some(item) = g.prio.pop_front().or_else(|| g.items.pop_front()) {
-                        g.queued_bytes -= item.video_bytes;
+                    if let Some(item) = g.prio.pop_front() {
+                        // Audio never waits for the web window, but still counts toward binary bytes.
+                        if let Some(f) = g.flow.as_mut() {
+                            f.sent = f.sent.saturating_add(item.wire_bytes as u64);
+                        }
                         g.in_flight_since = Some(Instant::now());
                         break item;
                     }
+                    match g.items.front() {
+                        None => {
+                            if let Some(f) = g.flow.as_mut() {
+                                f.blocked_since = None;
+                            }
+                            None
+                        }
+                        Some(front) if front.video_bytes == 0 => {
+                            // Control messages stay ordered behind queued video, and leave at once once at head.
+                            g.in_flight_since = Some(Instant::now());
+                            break g.items.pop_front().unwrap();
+                        }
+                        Some(front) => {
+                            let can_send = match g.flow.as_ref() {
+                                Some(f) => flow_can_send(
+                                    f.sent,
+                                    f.acked,
+                                    f.acked < f.video_watermark,
+                                    front.video_bytes as u64,
+                                    f.bitrate,
+                                ),
+                                None => true,
+                            };
+                            if can_send {
+                                let item = g.items.pop_front().unwrap();
+                                g.queued_bytes -= item.video_bytes;
+                                g.in_flight_since = Some(Instant::now());
+                                if let Some(f) = g.flow.as_mut() {
+                                    f.blocked_since = None;
+                                    // Count before send so a fast client `got` never outruns `sent`.
+                                    f.sent = f.sent.saturating_add(item.wire_bytes as u64);
+                                    f.video_watermark = f.sent;
+                                }
+                                break item;
+                            } else {
+                                let f = g.flow.as_mut().unwrap();
+                                let since = *f.blocked_since.get_or_insert_with(tokio::time::Instant::now);
+                                Some(since + stall_timeout)
+                            }
+                        }
+                    }
+                };
+                match wait_until {
+                    Some(deadline) => {
+                        tokio::select! {
+                            _ = notified => {}
+                            _ = tokio::time::sleep_until(deadline) => {
+                                let mut g = queue.inner.lock().unwrap();
+                                if g.flow.as_ref().is_some_and(|f| f.blocked_since.is_some_and(|s| s.elapsed() >= stall_timeout)) {
+                                    g.closed = true;
+                                    let _ = dead_tx.send(());
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                    None => notified.await,
                 }
-                notified.await;
             };
             let vbytes = item.video_bytes as u64;
             let is_frame = item.is_frame;
@@ -815,9 +1015,10 @@ async fn run_ws_conn((ws, wants_udp, udp_audio): PhoneConn, sess: &mut WsSession
     sess.wants_udp = wants_udp;
     sess.udp_audio = wants_udp && udp_audio;
     limit_unsent(&ws);
+    let is_web = ws.get_ref().is_web();
     let (ws_tx, mut ws_rx) = ws.split();
-    let queue = WriterQueue::new();
-    let (mut writer_dead, _writer_guard) = spawn_writer(ws_tx, queue.clone());
+    let queue = if is_web { WriterQueue::new_web(sess.target_bitrate) } else { WriterQueue::new() };
+    let (mut writer_dead, _writer_guard) = spawn_writer(ws_tx, queue.clone(), WEB_STALL_TIMEOUT);
     // A phone that reconnects needs the sound's codec header again.
     if let Some(head) = sess.audio.as_ref().and_then(|a| a.head.clone()) {
         queue.push_prio(head);
@@ -1012,6 +1213,7 @@ async fn run_ws_conn((ws, wants_udp, udp_audio): PhoneConn, sess: &mut WsSession
                                         && last_rate_change.is_none_or(|t| t.elapsed() >= RATE_COOLDOWN)
                                     {
                                         sess.target_bitrate = next_rate;
+                                        queue.set_bitrate(sess.target_bitrate);
                                         last_rate_change = Some(Instant::now());
                                         last_congestion_at = Instant::now();
                                         congestion_events.clear();
@@ -1087,6 +1289,7 @@ async fn run_ws_conn((ws, wants_udp, udp_audio): PhoneConn, sess: &mut WsSession
                     let next_rate = (((sess.target_bitrate as f64) * 1.25).round() as u64).min(sess.max_bitrate);
                     if next_rate > sess.target_bitrate {
                         sess.target_bitrate = next_rate;
+                        queue.set_bitrate(sess.target_bitrate);
                         last_rate_change = Some(Instant::now());
                         last_congestion_at = Instant::now();
                         sess.emit_rate();
@@ -1159,8 +1362,14 @@ async fn run_ws_conn((ws, wants_udp, udp_audio): PhoneConn, sess: &mut WsSession
                                 return conn_lost("queue_full");
                             }
                         }
+                        "got" => {
+                            if let Some(bytes) = v["bytes"].as_u64() {
+                                queue.on_got(bytes);
+                            }
+                        }
                         "quality" => {
                             if sess.apply_quality(&v) {
+                                queue.set_bitrate(sess.target_bitrate);
                                 last_rate_change = Some(Instant::now());
                                 last_congestion_at = Instant::now();
                                 congestion_events.clear();
@@ -1331,9 +1540,8 @@ async fn run_ws_conn((ws, wants_udp, udp_audio): PhoneConn, sess: &mut WsSession
 /// where the congestion check cannot see it. With little unsent data allowed there, a
 /// slow link backs up into [`WriterQueue`], whose age the dropping and the bitrate follow.
 fn limit_unsent(ws: &Ws) {
-    use std::os::fd::AsRawFd;
     const NOTSENT_LOWAT: libc::c_int = 32 * 1024;
-    let fd = ws.get_ref().get_ref().0.as_raw_fd();
+    let fd = ws.get_ref().as_raw_fd();
     // SAFETY: a live socket's fd and a c_int option of the right size.
     unsafe {
         libc::setsockopt(
@@ -1903,12 +2111,138 @@ mod tests {
             g.items.push_back(WriterItem {
                 enqueued_at: Instant::now() - CONGESTION_AGE - Duration::from_millis(20),
                 video_bytes: 100,
+                wire_bytes: 100,
                 is_frame: true,
                 msg: Message::Binary(vec![0u8; 100].into()),
             });
             g.queued_bytes = 100;
         }
         assert!(q2.is_congested(80_000_000));
+    }
+
+    #[test]
+    fn flow_window_pure_logic() {
+        // Clamped to 128 KiB..=4 MiB.
+        assert_eq!(flow_window_bytes(1_000_000), WEB_WINDOW_MIN);
+        assert_eq!(flow_window_bytes(2_000_000), WEB_WINDOW_MIN);
+        assert_eq!(flow_window_bytes(8_000_000), 300_000);
+        assert_eq!(flow_window_bytes(16_000_000), 600_000);
+        assert_eq!(flow_window_bytes(200_000_000), WEB_WINDOW_MAX);
+
+        // Nothing in flight: even a frame larger than the window goes out.
+        assert!(flow_can_send(0, 0, false, 500_000, 2_000_000));
+        assert!(flow_can_send(100_000, 100_000, false, 500_000, 2_000_000));
+
+        // Audio-only in flight does not deadlock a large video frame.
+        assert!(flow_can_send(100_400, 100_000, false, 500_000, 2_000_000));
+
+        // Video in flight: obeys 128 KiB window at 2 Mbps.
+        assert!(flow_can_send(100_000, 0, true, 31_072, 2_000_000));
+        assert!(!flow_can_send(100_000, 0, true, 31_073, 2_000_000));
+        assert!(!flow_can_send(200_000, 0, true, 1_000, 2_000_000));
+
+        // `got` validation: never above sent, never going backwards.
+        let mut acked = 0;
+        assert!(!flow_apply_got(&mut acked, 100, 0));
+        assert!(!flow_apply_got(&mut acked, 100, 101));
+        assert_eq!(acked, 0);
+        assert!(flow_apply_got(&mut acked, 100, 60));
+        assert_eq!(acked, 60);
+        assert!(!flow_apply_got(&mut acked, 100, 59));
+        assert!(!flow_apply_got(&mut acked, 100, 60));
+        assert!(!flow_apply_got(&mut acked, 100, 101));
+        assert_eq!(acked, 60);
+        assert!(flow_apply_got(&mut acked, 100, 100));
+        assert_eq!(acked, 100);
+    }
+
+    struct TestSink(mpsc::UnboundedSender<Message>);
+
+    impl futures_util::Sink<Message> for TestSink {
+        type Error = ();
+
+        fn poll_ready(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<Result<(), Self::Error>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+
+        fn start_send(self: std::pin::Pin<&mut Self>, item: Message) -> Result<(), Self::Error> {
+            self.0.send(item).map_err(|_| ())
+        }
+
+        fn poll_flush(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<Result<(), Self::Error>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+
+        fn poll_close(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<Result<(), Self::Error>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+
+    #[tokio::test]
+    async fn web_writer_blocks_on_window_and_resumes_on_got() {
+        let queue = WriterQueue::new_web(2_000_000); // window = 128 KiB
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (mut dead_rx, _guard) = spawn_writer(TestSink(tx), queue.clone(), Duration::from_millis(250));
+
+        // Frame larger than the 128 KiB window goes out when nothing is in flight.
+        assert!(queue.push_video(2, vec![2u8; 200_000]));
+        let first = timeout(Duration::from_secs(1), rx.recv()).await.unwrap().unwrap();
+        assert!(matches!(first, Message::Binary(b) if b.len() == 200_000));
+
+        // Next video frame blocks on the full window; a pong queued behind it waits in order.
+        assert!(queue.push_video(1, vec![1u8; 20_000]));
+        assert!(queue.push_control(Message::text(r#"{"t":"pong","id":7}"#)));
+
+        // Audio does not wait for the window.
+        let mut audio_pkt = vec![9u8; 100];
+        audio_pkt[0] = 9;
+        assert!(queue.push_prio(audio_pkt));
+        let audio = timeout(Duration::from_secs(1), rx.recv()).await.unwrap().unwrap();
+        assert!(matches!(audio, Message::Binary(b) if b.len() == 100 && b[0] == 9));
+
+        // Video and pong are still blocked.
+        assert!(timeout(Duration::from_millis(40), rx.recv()).await.is_err());
+
+        // Invalid `got` (above sent) is ignored and keeps the writer blocked.
+        queue.on_got(999_999);
+        assert!(timeout(Duration::from_millis(40), rx.recv()).await.is_err());
+
+        // Valid `got` covering the first video frame unblocks the writer in order (video then pong).
+        queue.on_got(200_000);
+        let second = timeout(Duration::from_secs(1), rx.recv()).await.unwrap().unwrap();
+        assert!(matches!(second, Message::Binary(b) if b.len() == 20_000));
+        let pong = timeout(Duration::from_secs(1), rx.recv()).await.unwrap().unwrap();
+        assert!(matches!(pong, Message::Text(t) if t.as_str().contains("\"pong\"")));
+
+        // Full window with no `got` for stall_timeout closes the writer.
+        queue.on_got(220_100);
+        assert!(queue.push_video(2, vec![2u8; 200_000]));
+        let _ = timeout(Duration::from_secs(1), rx.recv()).await.unwrap().unwrap();
+        assert!(queue.push_video(1, vec![1u8; 20_000]));
+        assert!(timeout(Duration::from_secs(1), &mut dead_rx).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn native_writer_does_not_block_without_got() {
+        let queue = WriterQueue::new();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (_dead_rx, _guard) = spawn_writer(TestSink(tx), queue.clone(), Duration::from_millis(100));
+
+        assert!(queue.push_video(2, vec![2u8; 200_000]));
+        assert!(queue.push_video(1, vec![1u8; 200_000]));
+        let a = timeout(Duration::from_secs(1), rx.recv()).await.unwrap().unwrap();
+        let b = timeout(Duration::from_secs(1), rx.recv()).await.unwrap().unwrap();
+        assert!(matches!(a, Message::Binary(x) if x.len() == 200_000));
+        assert!(matches!(b, Message::Binary(x) if x.len() == 200_000));
     }
 
     #[test]
