@@ -10,6 +10,8 @@ Item {
     property real baseWidth: 600
     property bool forceWidth: false
     property real bottomContentPadding: 100
+    // Extend both the scroll clip and the fade texture, not the column.
+    property real horizontalBleed: 0
     // A host that draws its own title - Edit Mode's per-widget options popup -
     // hides the page's header row rather than showing a back button into a
     // navigation stack that host does not have.
@@ -43,6 +45,8 @@ Item {
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
+        anchors.leftMargin: -root.horizontalBleed
+        anchors.rightMargin: -root.horizontalBleed
         clip: true
 
         // Performance Mode leaves the entire mask subtree unloaded, including
@@ -129,8 +133,8 @@ Item {
                 left: root.forceWidth ? undefined : parent.left
                 right: root.forceWidth ? undefined : parent.right
                 horizontalCenter: root.forceWidth ? parent.horizontalCenter : undefined
-                leftMargin: root.forceWidth ? 20 : 0
-                rightMargin: root.forceWidth ? 20 : 0
+                leftMargin: root.forceWidth ? 20 : root.horizontalBleed
+                rightMargin: root.forceWidth ? 20 : root.horizontalBleed
                 topMargin: root.forceWidth ? 20 : 0
                 bottomMargin: root.forceWidth ? 20 : 0
             }

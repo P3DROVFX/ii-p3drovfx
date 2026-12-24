@@ -964,9 +964,14 @@ Item {
             Item { // Content container
                 id: contentViewport
                 readonly property bool opaqueBackground: Appearance.colors.colLayer0.a >= 1
+                // Let a page paint into the side gutters without moving its
+                // controls or losing the vertical clip during navigation.
+                readonly property real bleed: Math.min(root.contentPadding, pageLoader.item?.horizontalBleed ?? 0)
 
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                Layout.leftMargin: -bleed
+                Layout.rightMargin: -bleed
                 clip: true
                 layer.enabled: !opaqueBackground
                 layer.effect: OpacityMask {
@@ -979,7 +984,8 @@ Item {
 
                 Loader {
                     id: pageLoader
-                    width: parent.width
+                    x: contentViewport.bleed
+                    width: parent.width - 2 * x
                     height: parent.height
                     // Compile during the press, without instantiating services
                     // or controls. Only one pending component is retained.

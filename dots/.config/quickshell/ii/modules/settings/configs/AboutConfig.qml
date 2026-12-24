@@ -8,7 +8,7 @@ import Quickshell.Widgets
 import qs.services
 import qs.services.maintenance
 import qs.modules.common
-import qs.modules.common.functions
+import qs.modules.settings.configs.about
 import qs.modules.common.widgets
 
 /**
@@ -28,6 +28,7 @@ Item {
 
     property alias contentY: page.contentY
     property alias activeSubPage: subPageOverlay.activeSubPage
+    readonly property real horizontalBleed: root.QsWindow.window?.settingsController?.contentPadding ?? 8
 
     // People who contributed to this fork, as credited by its author, read
     // from CONTRIBUTORS.json at the top of the ii folder: GitHub login,
@@ -90,7 +91,6 @@ Item {
 
     readonly property bool hasUpdate: ShellUpdates.hasUpdate
     readonly property bool checking: ShellUpdates.checking
-    readonly property int behind: ShellUpdates.commitsBehind
     readonly property string forkLabel: ShellUpdates.forkLabel(ShellUpdates.activeFork)
     readonly property bool onP3drovfx: ShellUpdates.activeFork === "p3drovfx" || ShellUpdates.activeFork === "mine"
     readonly property string shortCommit: ShellUpdates.activeCommit.substring(0, 7)
@@ -329,282 +329,20 @@ Item {
     ContentPage {
         id: page
         anchors.fill: parent
+        horizontalBleed: root.horizontalBleed
         forceWidth: false
         opacity: subPageOverlay.slideProgress
         visible: opacity > 0
 
-        // ── Identity: fork, branch, commit, and whether the remote moved ──
-        //
-        // The logo is the card. It spans the card's height on the left, and
-        // everything else - name, branch, status, actions - sits in one column
-        // beside it, so the mark is never a small badge above a row of buttons.
-        Rectangle {
-            id: hero
+        UpdateHero {
             Layout.fillWidth: true
-            implicitHeight: heroRow.implicitHeight + 48
-            radius: Appearance.rounding.normal
-            color: Appearance.colors.colLayer1
-
-            readonly property real logoSize: 112
-
-            RowLayout {
-                id: heroRow
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    top: parent.top
-                    margins: 24
-                }
-                spacing: 24
-
-                // The fork's own mark where it has one; a custom remote gets a
-                // plain symbol rather than someone else's logo.
-                Item {
-                    Layout.preferredWidth: hero.logoSize
-                    Layout.preferredHeight: hero.logoSize
-                    Layout.alignment: Qt.AlignVCenter
-
-                    Image {
-                        anchors.fill: parent
-                        visible: root.onP3drovfx
-                        source: "file://" + Quickshell.shellPath("assets/icons/ii-p3drovfx.png")
-                        sourceSize: Qt.size(hero.logoSize * 2, hero.logoSize * 2)
-                        fillMode: Image.PreserveAspectFit
-                        smooth: true
-                        mipmap: true
-                    }
-
-                    IconImage {
-                        anchors.fill: parent
-                        visible: ShellUpdates.activeFork === "end4"
-                        implicitSize: hero.logoSize
-                        source: Quickshell.iconPath("illogical-impulse")
-                    }
-
-                    CustomIcon {
-                        anchors.fill: parent
-                        width: hero.logoSize
-                        height: hero.logoSize
-                        visible: ShellUpdates.activeFork === "vynx" || ShellUpdates.activeFork === "upstream"
-                        source: "ii-vynx"
-                    }
-
-                    Rectangle {
-                        anchors.fill: parent
-                        visible: !root.onP3drovfx && ShellUpdates.activeFork !== "end4" && ShellUpdates.activeFork !== "vynx" && ShellUpdates.activeFork !== "upstream"
-                        radius: Appearance.rounding.full
-                        color: Appearance.colors.colLayer2
-
-                        MaterialSymbol {
-                            anchors.centerIn: parent
-                            text: "hub"
-                            iconSize: 56
-                            color: Appearance.colors.colOnLayer1
-                        }
-                    }
-                }
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    Layout.alignment: Qt.AlignVCenter
-                    spacing: 14
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 16
-
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 6
-
-                            StyledText {
-                                Layout.fillWidth: true
-                                text: root.forkLabel
-                                font.pixelSize: 32
-                                font.weight: Font.Bold
-                                font.variableAxes: Appearance.font.variableAxes.titleRounded
-                                color: Appearance.colors.colOnLayer1
-                                elide: Text.ElideRight
-                            }
-
-                            RowLayout {
-                                spacing: 8
-
-                                MaterialSymbol {
-                                    text: "call_split"
-                                    iconSize: 18
-                                    color: Appearance.colors.colSubtext
-                                }
-
-                                StyledText {
-                                    text: ShellUpdates.activeBranch
-                                    font.pixelSize: Appearance.font.pixelSize.normal
-                                    font.weight: Font.DemiBold
-                                    color: Appearance.colors.colOnLayer1
-                                }
-
-                                StyledText {
-                                    visible: root.shortCommit !== ""
-                                    text: root.shortCommit
-                                    font.family: Appearance.font.family.monospace
-                                    font.pixelSize: Appearance.font.pixelSize.normal
-                                    color: Appearance.colors.colSubtext
-                                }
-
-                                Rectangle {
-                                    visible: root.onP3drovfx
-                                    implicitWidth: channelText.implicitWidth + 16
-                                    implicitHeight: channelText.implicitHeight + 6
-                                    radius: Appearance.rounding.full
-                                    color: ShellUpdates.activeBranch === "main" ? Appearance.colors.colPrimaryContainer : Appearance.colors.colTertiaryContainer
-
-                                    StyledText {
-                                        id: channelText
-                                        anchors.centerIn: parent
-                                        text: ShellUpdates.activeBranch === "main" ? Translation.tr("Stable") : Translation.tr("New features")
-                                        font.pixelSize: Appearance.font.pixelSize.smaller
-                                        font.weight: Font.DemiBold
-                                        color: ShellUpdates.activeBranch === "main" ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnTertiaryContainer
-                                    }
-                                }
-                            }
-                        }
-
-                        // Status, top right, with the last check time under it.
-                        ColumnLayout {
-                            Layout.alignment: Qt.AlignTop
-                            spacing: 6
-
-                            Rectangle {
-                                id: statusPill
-                                Layout.alignment: Qt.AlignRight
-                                implicitWidth: statusRow.implicitWidth + 24
-                                implicitHeight: 36
-                                radius: Appearance.rounding.full
-                                color: root.checking ? Appearance.colors.colLayer2 : root.hasUpdate ? Appearance.colors.colTertiaryContainer : ShellUpdates.remoteCommit !== "" ? Appearance.colors.colPrimaryContainer : Appearance.colors.colLayer2
-
-                                readonly property color fg: root.checking ? Appearance.colors.colOnLayer1 : root.hasUpdate ? Appearance.colors.colOnTertiaryContainer : ShellUpdates.remoteCommit !== "" ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnLayer1
-
-                                Behavior on color {
-                                    ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
-                                }
-
-                                RowLayout {
-                                    id: statusRow
-                                    anchors.centerIn: parent
-                                    spacing: 6
-
-                                    MaterialLoadingIndicator {
-                                        visible: root.checking
-                                        implicitSize: 16
-                                    }
-
-                                    MaterialSymbol {
-                                        visible: !root.checking
-                                        text: root.hasUpdate ? "deployed_code_update" : ShellUpdates.remoteCommit !== "" ? "check_circle" : ShellUpdates.probed ? "cloud_off" : "help"
-                                        fill: 1
-                                        iconSize: 18
-                                        color: statusPill.fg
-                                    }
-
-                                    StyledText {
-                                        text: {
-                                            if (root.checking)
-                                                return Translation.tr("Checking…");
-                                            if (ShellUpdates.remoteCommit === "")
-                                                return ShellUpdates.probed ? Translation.tr("Remote unreachable") : Translation.tr("Not checked yet");
-                                            if (!root.hasUpdate)
-                                                return Translation.tr("Up to date");
-                                            return root.behind > 0 ? Translation.tr("%1 commits behind").arg(root.behind) : Translation.tr("Update available");
-                                        }
-                                        font.pixelSize: Appearance.font.pixelSize.small
-                                        font.weight: Font.DemiBold
-                                        color: statusPill.fg
-                                    }
-                                }
-                            }
-
-                            StyledText {
-                                Layout.alignment: Qt.AlignRight
-                                Layout.rightMargin: 4
-                                visible: text !== ""
-                                font.pixelSize: Appearance.font.pixelSize.smaller
-                                color: Appearance.colors.colSubtext
-                                text: {
-                                    if (ShellUpdates.lastCheck <= 0)
-                                        return "";
-                                    return Translation.tr("Last checked %1").arg(new Date(ShellUpdates.lastCheck).toLocaleString(Qt.locale(), Locale.ShortFormat));
-                                }
-                            }
-                        }
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
-
-                        RippleButtonWithIcon {
-                            Layout.preferredHeight: 44
-                            buttonRadius: Appearance.rounding.full
-                            colBackground: root.hasUpdate ? Appearance.colors.colPrimary : Appearance.colors.colSecondaryContainer
-                            colBackgroundHover: root.hasUpdate ? Appearance.colors.colPrimaryHover : Appearance.colors.colSecondaryContainerHover
-                            colRipple: root.hasUpdate ? Appearance.colors.colPrimaryActive : Appearance.colors.colSecondaryContainerActive
-                            colText: root.hasUpdate ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSecondaryContainer
-                            materialIcon: "terminal"
-                            mainText: root.hasUpdate ? Translation.tr("Update now") : Translation.tr("Update")
-                            onClicked: {
-                                ShellUpdates.launchUpdate();
-                                GlobalStates.settingsOpen = false;
-                            }
-
-                            StyledToolTip {
-                                text: Translation.tr("Opens a terminal running the updater for %1 @ %2. It asks before applying, keeps your settings, and this window closes so the log stays readable while the shell restarts.").arg(root.forkLabel).arg(ShellUpdates.activeBranch)
-                            }
-                        }
-
-                        RippleButtonWithIcon {
-                            Layout.preferredHeight: 44
-                            buttonRadius: Appearance.rounding.full
-                            materialIcon: "refresh"
-                            mainText: Translation.tr("Check now")
-                            enabled: !root.checking
-                            onClicked: ShellUpdates.refresh()
-                        }
-
-                        RippleButtonWithIcon {
-                            visible: root.repoUrl !== ""
-                            Layout.preferredHeight: 44
-                            buttonRadius: Appearance.rounding.full
-                            materialIcon: "open_in_new"
-                            mainText: root.hasUpdate && ShellUpdates.compareUrl !== "" ? Translation.tr("Compare on GitHub") : Translation.tr("GitHub")
-                            onClicked: Qt.openUrlExternally(root.hasUpdate && ShellUpdates.compareUrl !== "" ? ShellUpdates.compareUrl : root.repoUrl)
-                        }
-
-                        // Error colours while core packages are missing, so the
-                        // way to install them doesn't hide behind a plain button.
-                        RippleButtonWithIcon {
-                            readonly property bool coreMissing: FeatureDeps.requiredMissing.length > 0
-                            Layout.preferredHeight: 44
-                            buttonRadius: Appearance.rounding.full
-                            colBackground: coreMissing ? Appearance.colors.colErrorContainer : Appearance.colors.colLayer2
-                            colBackgroundHover: coreMissing ? Appearance.colors.colErrorContainerHover : Appearance.colors.colLayer1Hover
-                            colRipple: coreMissing ? Appearance.colors.colErrorContainerActive : Appearance.colors.colLayer1Active
-                            colText: coreMissing ? Appearance.colors.colOnErrorContainer : Appearance.colors.colOnSecondaryContainer
-                            materialIcon: coreMissing ? "warning" : "extension"
-                            mainText: Translation.tr("Optional features")
-                            onClicked: root.activeSubPage = Qt.resolvedUrl("widgets/OptionalFeaturesConfig.qml")
-
-                            StyledToolTip {
-                                text: parent.coreMissing ? Translation.tr("Core packages are missing") : Translation.tr("Packages some features need on top of the base install")
-                            }
-                        }
-
-                        Item {
-                            Layout.fillWidth: true
-                        }
-                    }
-                }
-            }
+            sideSpace: root.horizontalBleed
+            forkLabel: root.forkLabel
+            onP3drovfx: root.onP3drovfx
+            repoUrl: root.repoUrl
+            onUpdateRequested: ShellUpdates.launchUpdate()
+            onUpdateFeedbackFinished: GlobalStates.settingsOpen = false
+            onFeaturesRequested: root.activeSubPage = Qt.resolvedUrl("widgets/OptionalFeaturesConfig.qml")
         }
 
         // ── What the update contains, or what changed lately ──
@@ -686,18 +424,24 @@ Item {
             }
         }
 
-        // ── New: ii tools on iPhone and iPad. The whole banner opens its page ──
-        LaunchBanner {
+        AppSettingsSection {
             visible: (Config.options?.policies?.phone ?? 1) !== 0
-            Layout.fillWidth: true
-            script: "render_iitools_launch_banner.py"
-            art: "iitools-launch-banner.png"
-            tip: Translation.tr("Connect an iPhone or iPad")
-            onClicked: {
-                const settings = root.QsWindow.window?.settingsController;
-                const index = settings?.pageIndexById?.("devicesPhone") ?? -1;
-                if (index >= 0)
-                    settings.openDestination(index, "devices/IiToolsConfig.qml", Translation.tr("iPhone, iPad and other devices"));
+            Layout.topMargin: 22
+            Layout.bottomMargin: 8
+            title: Translation.tr("Featured")
+            symbol: "campaign"
+
+            LaunchBanner {
+                Layout.fillWidth: true
+                script: "render_iitools_launch_banner.py"
+                art: "iitools-launch-banner.png"
+                tip: Translation.tr("Connect an iPhone or iPad")
+                onClicked: {
+                    const settings = root.QsWindow.window?.settingsController;
+                    const index = settings?.pageIndexById?.("devicesPhone") ?? -1;
+                    if (index >= 0)
+                        settings.openDestination(index, "devices/IiToolsConfig.qml", Translation.tr("iPhone, iPad and other devices"));
+                }
             }
         }
 
