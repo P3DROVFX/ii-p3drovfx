@@ -1,9 +1,10 @@
 # Neural Expressive in ii
 
 Use this guide to build a live, theme-aware surface like the update card in
-**Settings → About & Updates**. The reusable primitive is
-[`NeuralSurface`](../../modules/common/widgets/NeuralSurface.qml). For a working
-combination of a card, buttons, variable type, status and service state, read
+**Settings → About & Updates**. Build it from the ready-made `Neural*`
+components in `qs.modules.common.widgets`, described in
+[section 3](#3-use-the-components). For a complete example with status and
+service state, read
 [`UpdateHero`](../../modules/settings/configs/about/UpdateHero.qml).
 
 “Neural Expressive” is the name used here for this shell's interpretation of
@@ -16,7 +17,8 @@ language and [Settings Expressive](settings-expressive.md) for page structure.
 | If you want to… | Start here |
 | --- | --- |
 | Plan the layout and palette | [Resting state](#1-design-the-resting-state-first) |
-| Locate a file or reuse the effect | [Source map](#2-find-the-code-that-owns-a-change) and [working button](#3-build-a-working-control) |
+| Add a lit button or card | [Components](#3-use-the-components) |
+| Locate a file | [Source map](#2-find-the-code-that-owns-a-change) |
 | Tune the light, diffusion or halftone | [Shader walkthrough](#4-paint-the-blur-and-the-dots) |
 | Add hover, press or busy feedback | [Interaction and motion](#5-connect-pointer-keyboard-and-task-state) |
 | Fix a hard edge | [Clip and mask diagnosis](#6-diagnose-a-clipped-glow) |
@@ -91,7 +93,12 @@ outdated width after the language or the update state changes. Test both
 | File | Responsibility |
 | --- | --- |
 | [AboutConfig.qml](../../modules/settings/configs/AboutConfig.qml) | Wires actions, page gutters, changelog, promotion and window closure |
-| [UpdateHero.qml](../../modules/settings/configs/about/UpdateHero.qml) | Layout, input, fork identity, status, motion clocks and fallback fills |
+| [UpdateHero.qml](../../modules/settings/configs/about/UpdateHero.qml) | Layout, fork identity, status text and the service state it hands to the card |
+| [NeuralCard.qml](../../modules/common/widgets/NeuralCard.qml) | Lit card, task light, its ending, background click and fallback fill |
+| [NeuralButton.qml](../../modules/common/widgets/NeuralButton.qml) | Tones, arcs that follow the pointer, press, busy light and icon motion |
+| [NeuralGroup.qml](../../modules/common/widgets/NeuralGroup.qml) | Passing light between neighboring buttons |
+| [NeuralPill.qml](../../modules/common/widgets/NeuralPill.qml) | Small fact with an icon and a tooltip |
+| [NeuralOrbit.qml](../../modules/common/widgets/NeuralOrbit.qml) | Clock for the light on an outline: loop, fade and single turn |
 | [NeuralSurface.qml](../../modules/common/widgets/NeuralSurface.qml) | Shared shader host, geometry, edge path and theme motion |
 | [neural.frag](../../modules/common/widgets/shaders/neural.frag) | Signed distance, light, dot masks, local diffusion and compositing |
 | [neural.frag.qsb](../../modules/common/widgets/shaders/neural.frag.qsb) | Compiled shader loaded at runtime |
@@ -105,76 +112,114 @@ services or a specific icon. Keep service calls, input handling and text in
 the host. This lets an unrelated widget use the same shader without loading
 the About page.
 
-## 3. Build a working control
+## 3. Use the components
 
-Save the following as a QML component in a shell module. Supply a translated
-`mainText` and connect `onClicked` at the call site. The inherited button
-continues to own activation, keyboard focus, the ripple and hit testing.
+Everything is in `qs.modules.common.widgets`. The components read their
+colors, radii and durations from `Appearance`, follow reduced motion, and fall
+back to solid fills without shader support. Set only what differs.
+
+| Component | Use it for |
+| --- | --- |
+| `NeuralButton` | An action |
+| `NeuralCard` | One featured task. It is also a `NeuralGroup`. |
+| `NeuralGroup` | A set of buttons outside a card that should pass light to each other |
+| `NeuralPill` | A short fact, such as a branch or a date |
+| `NeuralSurface`, `NeuralOrbit` | Building a new kind of lit control |
+
+A lone button needs a label and an action:
 
 ```qml
-import QtQuick
-import qs.modules.common
-import qs.modules.common.widgets
+NeuralButton {
+    mainText: Translation.tr("Save")
+    materialIcon: "save"
+    onClicked: save()
+}
+```
 
-RippleButtonWithIcon {
-    id: control
-    implicitHeight: 50
-    horizontalPadding: 19
-    buttonRadius: Math.min(height / 2, Appearance.rounding.large)
-    buttonRadiusPressed: Appearance.rounding.small
-    centerContent: true
-    Accessible.name: mainText
-    animationsEnabled: !Appearance.reducedMotion
-    colText: Appearance.colors.colOnSecondaryContainer
-    readonly property color fill: down ? Appearance.colors.colSecondaryContainerActive
-        : hovered || visualFocus ? Appearance.colors.colSecondaryContainerHover
-        : Appearance.colors.colSecondaryContainer
-    buttonColor: paint.visible ? "transparent" : fill
+A card for a task needs `busy` and `outcome`. The light circles it while the
+task runs, then shows how it ended:
 
-    HoverHandler { id: tracker; enabled: control.animationsEnabled }
-    property point spot: tracker.hovered ? tracker.point.position : Qt.point(width / 2, height / 2)
-    Behavior on spot {
-        enabled: control.animationsEnabled
-        PropertyAnimation {
-            duration: Appearance.animation.elementMoveSnap.duration
-            easing.type: Easing.OutCubic
+```qml
+NeuralCard {
+    id: card
+    Layout.fillWidth: true
+    implicitHeight: content.implicitHeight + 48
+    busy: Backup.running
+    outcome: Backup.failed ? NeuralCard.Outcome.Failed
+        : Backup.pending > 0 ? NeuralCard.Outcome.Found : NeuralCard.Outcome.Settled
+    target: apply
+
+    ColumnLayout {
+        id: content
+        x: 24
+        y: 24
+        width: parent.width - 48
+
+        NeuralPill { icon: "history"; label: Backup.lastRun }
+        RowLayout {
+            spacing: 8
+            NeuralButton {
+                id: apply
+                tone: NeuralButton.Tone.Primary
+                emphasized: card.found
+                mainText: Translation.tr("Apply")
+                onClicked: Backup.apply()
+            }
+            NeuralButton {
+                mainText: Translation.tr("Scan")
+                materialIcon: "refresh"
+                iconMotion: NeuralButton.IconMotion.Turn
+                busy: Backup.running
+                onClicked: Backup.scan()
+            }
         }
-    }
-
-    onDownChanged: if (down && animationsEnabled) burst.restart()
-    NumberAnimation {
-        id: burst
-        target: paint
-        property: "flash"
-        from: 1
-        to: 0
-        duration: Appearance.animation.elementMoveEnter.duration
-        easing.type: Easing.OutQuad
-    }
-
-    NeuralSurface {
-        id: paint
-        z: -2
-        isButton: 1
-        radius: control.buttonEffectiveRadius
-        surface: control.fill
-        accent: Appearance.colors.colPrimary
-        ink: control.colText
-        lights: Qt.vector4d(0.06, 0.20, 0.35, 1.00)
-        pointer: Qt.vector2d(control.spot.x, control.spot.y)
-        heat: control.down ? 1 : control.hovered || control.visualFocus ? 0.65 : 0
     }
 }
 ```
 
-For a card, place the surface as the first painted child of a sized `Item`.
-Leave `isButton` at zero. Put a matching solid `Rectangle` behind it with
-`visible: !paint.visible`. Add the title, status and actions as siblings above
-it. If the background itself is actionable, put a transparent, accessible
-`RippleButton` between the surface and its content. In UpdateHero the
-background checks for updates. Only the primary action opens the installer.
+### NeuralButton
+
+| Member | Meaning |
+| --- | --- |
+| `mainText`, `materialIcon` | Both optional. An icon-only button needs its own `Accessible.name`. |
+| `tone` | `Tonal` (default), `Primary` for the one main action, `Danger` |
+| `iconMotion` | `Still` (default), `Lean` for links, `Lift` on hover, `Turn` when `busy` starts |
+| `busy` | Light circles the outline. Also disables the button, unless you bind `enabled` yourself. |
+| `emphasized` | Stronger resting arcs. Use it on one button at a time. |
+| `glow()`, `sweep()` | One soft glow, or one turn of light |
+| `lights`, `lightIndex` | Resting arcs. Buttons in a group take turns through four presets in declaration order. |
+| `colBackground`, `colText`, `colLight`, `minimumWidth` | Overrides for a tone |
+
+It is a `RippleButton`, so `toggled`, `altAction` and tooltips work as usual,
+but `toggled` has no lit style of its own yet.
+
+### NeuralCard
+
+| Member | Meaning |
+| --- | --- |
+| `busy` | A task is running |
+| `outcome` | `Settled`, `Found` or `Failed`. Read when `busy` clears, so set it no later than that. |
+| `target` | The button a `Found` light travels to and makes glow |
+| `found`, `failed` | What the light currently shows. Prefer these over your own state for styling. |
+| `interactive`, `clicked()`, `accessibleName` | Make the background a button. It ignores clicks while busy. |
+| `sweep()`, `sweeping`, `sweepFinished()` | One turn for a handoff. The signal always follows, at once without motion. |
+| `sideFade` | Free space beside the card, see [section 6](#6-diagnose-a-clipped-glow) |
+| `colSurface`, `colLight`, `colDots`, `radius` | Appearance overrides |
+
+The card has no padding or implicit height. Children paint above the light.
+If an interactive card holds a button that can be disabled, a click on that
+disabled button reaches the background.
+
+### NeuralGroup
+
+Wrap a layout in it, with the layout's implicit size. Buttons find the nearest
+group by walking up their parents when they are created, at any depth and
+inside a `Repeater`. A button moved to another parent later keeps its group.
 
 ### Surface inputs
+
+Only needed when building a new control on `NeuralSurface` directly. The rest
+of this guide explains how the components above work.
 
 All geometric lengths use QML logical pixels. The shader host sizes itself
 relative to its parent. Size the parent through the layout.
@@ -187,8 +232,14 @@ relative to its parent. Size the parent through the layout.
 | `lights` | Two normalized button light centers packed as `(x1, y1, x2, y2)`. The origin is the top left. |
 | `pointer` | Local pointer in the unexpanded parent. The default is the center. |
 | `heat` | Animated interaction intensity. Zero at rest. Keep normal button values within 0 to 1. |
+| `follow` | Animated travel of a button's two arcs, from `lights` at 0 to `pointer` at 1. Set it from pointer hover only, so keyboard focus brightens the arcs in place. |
 | `flash` | One press envelope, 1 to 0. The host starts it on press. |
 | `phase`, `strength` | Travel in turns and visibility of the moving edge light. A strength of zero skips its path and shader work. |
+| `phase2`, `strength2` | A second traveling light on the same path. `cornerPhase()` and `sidePhase()` return useful targets. |
+| `vigor` | Card only. 1 is the full resting light, 0 dims the washes and shrinks the dots. |
+| `emphasis` | Button only. Raises the resting arcs of one action, 0 to 1. |
+| `door` | Button only. Local edge point where light crosses to or from a neighbor, plus 1 when it does. Change it only while `follow` is close to 0 or 1. |
+| `ripple(x, y)`, `waveDuration` | Sends one ring of larger dots out from a local point. Does nothing with reduced motion. |
 | `margin`, `extent`, `orbit` | Derived by the host. The last vector carries the edge point in local pixels and its strength. |
 
 Use the inherited `visible` result to select the fallback. The host hides on
@@ -302,21 +353,25 @@ extends beyond the hit target, so tracking on the shader would move the
 origin and activate the effect in the gaps. Keep the handler separate from
 the button's own press recognizer. Use `onClicked` for the action.
 
-1. While hovered, target `tracking.point.position`. On exit, target the
-   center. Animate that point with `PropertyAnimation`, `elementMoveSnap`
-   and `OutCubic`. The default chase lasts 150 ms.
+1. While hovered, copy `tracking.point.position` into a stored point and
+   animate it with `PropertyAnimation`, `elementMoveSnap` and `OutCubic`.
+   The default chase lasts 150 ms. Hold the last point on exit. Skip the
+   animation for the first point of a fresh hover, while `follow` is zero.
 2. Pass the smoothed point to the surface. Animate `heat` independently via
    `elementMoveFast`. The reference uses 0 at rest, 0.65 on hover or visual
-   focus and 1 while down. The card has a wider, quieter pointer light and
-   stronger feedback while any action is pressed.
-3. Move the two button arcs by the pointer displacement from center, scaled
-   by `(0.39, 0.46) * heat`. Add a local spot under the pointer. Sample the
-   dots with only 36% of the arc displacement. This difference makes the
-   texture track the movement while the text remains still.
+   focus and 1 while down.
+3. Move the light the button already has. `follow` slides both resting arcs
+   to the pointer over `elementMoveEnter`, and the second arc trails the
+   first through `follow * follow`. Each arc mostly keeps its own height,
+   so the light runs along the edge and leaves the label clear. Never add
+   a separate spot under the pointer: the button would then show two glows.
+   The dot grid itself shifts by only 15% of the pointer displacement.
+   The card follows the same rule. Its own pointer light fades out while
+   an action is hovered, handing the light over to that button.
 4. On the rising edge of `down`, restart a single 1 → 0 flash with
    `elementMoveEnter` and `OutQuad`. It expands the arcs, widens the soft
-   edge and briefly lights the outside of the control. A canceled press can
-   show feedback without invoking the action.
+   edge and briefly lights the outside of the control, mostly beside
+   the arcs. A canceled press can show feedback without invoking the action.
 5. Keep the shader at `z: -2` behind the native ripple and label. Make the
    normal fill transparent only while the shader is available. Do not put
    another full-size input handler over the button.
@@ -326,6 +381,20 @@ path. For touch, pressure and ripple still work without a moving pointer.
 With `Appearance.reducedMotion`, disable tracking animations, the burst,
 the orbit and the animated loading indicator. Keep status text, focus and
 static state colors available.
+
+### Pass the light between neighbors
+
+When the pointer leaves an action toward another one, the arcs exit through
+the facing edge and enter the next button at the same place. `passLight()`
+sets both doors one tick after the hover change, when the card has the new
+pointer position. The resting arcs of each button fade while its light is
+away, so there is still one glow per button. On a pass too quick to finish,
+the arcs keep the door they already had.
+
+A press also sends a ring of dots out from the pointer. Inside a button it
+stays faint behind the label. Icons move only as a reply: the GitHub arrow
+leans on hover and the Optional features piece lifts out and clicks back in.
+Choose one with `iconMotion`. It never affects layout.
 
 ### Make the light travel along a rounded rectangle
 
@@ -356,14 +425,24 @@ shader receives a single `vec3` with x, y and intensity.
 then clears it when the check ends or its watchdog fires. Disable both check
 targets during that period. A check started elsewhere can drive the same UI.
 
-Bind strength to `checking` and animate it in with `elementMoveFast` and out
-with `elementMoveEnter`. Run the linear phase only while motion is enabled
-and strength is positive. The reference takes six enter durations per turn,
-about 2.4 seconds at the default speed. Leave the resting corner fields in
-place throughout. On completion the traveling light continues to move while
-it fades over 400 ms. The resting composition becomes fully visible again
-without rewinding the angle or snapping to a corner. A new check during
-the fade raises the strength again.
+Bind strength to `checking` and animate it in with `elementMoveFast`. The
+linear phase takes six enter durations per turn, about 2.4 seconds at the
+default speed. Leave the resting corner fields in place throughout. The
+refresh icon makes one turn as the check starts.
+
+When the check ends, the light shows what it found. `land()` runs one pass of
+three enter durations and then every clock stops.
+
+| Result | Ending |
+| --- | --- |
+| Up to date | The light splits. Each half follows the outline to one bottom corner and fades into its wash. |
+| Update found | Both halves meet beside Update, which glows once and keeps stronger arcs through `emphasis`. |
+| Remote unreachable | The light stays whole, coasts a little and dies out. `vigor` falls to 0 and stays there until the next check. |
+
+Read the result only after `checking` clears. The service fills in
+`remoteCommit` earlier, while the check is still running. A new check during
+the ending picks up from the current position. If the page opens with an update
+already known, Update glows once after the page transition. It never pulses.
 
 **Update.** The service launches the installer in a detached terminal.
 Confirmation, output and installation continue there, even across a shell
@@ -409,7 +488,7 @@ are 862 wide while the loader, column and card stay 846 wide.
 
 1. The page opts in with `horizontalBleed` using the Settings controller's
    content padding. Forward the same amount to `ContentPage.horizontalBleed`
-   and `UpdateHero.sideSpace`. A page without this opt-in keeps its geometry.
+   and `UpdateHero.sideFade`. A page without this opt-in keeps its geometry.
 2. The outer viewport caps the request at the actual padding. Negative
    layout margins expand its bounds and its rounded mask. Offset the loader
    by the same amount and subtract twice that amount from its width.
@@ -479,13 +558,14 @@ card alone cannot reproduce the original side clipping.
 | Test | Expected result |
 | --- | --- |
 | Rest, light and dark themes | Distinct filled actions, quiet center, soft lower corners and locally varying dots |
-| Move across every button and leave | Light follows the pointer, dots move more slowly, each action returns to its own arcs |
+| Move across every button and leave | The resting arcs travel to the pointer and leave their corners dark, with one glow per button. Each action returns to its own arcs |
 | Press, drag out and release | Feedback can appear, no unintended click or background action |
 | Keyboard focus and activation | Visible focus, meaningful accessible name, one activation |
 | Check via button and via background | Each starts one check. A second check during the first is ignored. |
 | Check longer than one turn | Continuous edge travel through the corners, stationary labels and readable busy state |
-| Success, failure, timeout and a very short check | Strength falls to zero, the resting fields remain and the clock stops |
-| New check during fade | The light builds again without flashing back to the start |
+| Success, failure, timeout and a very short check | Each ends as described for its result, then strength is zero and every clock stops |
+| New check during the ending | The light builds again from where it was |
+| Automatic check during a test | Disable `update.autoCheckInterval` in the fixture. A real check would cut the ending short. |
 | Update, then immediately click it again | One launch request, one feedback completion, no extra launch or background check |
 | Reduced motion | No orbit, animated chase or launch wait. State labels still change. |
 | Shader unavailable | Solid, legible and operable controls with no dependency on an animation callback |
@@ -519,7 +599,7 @@ animation tokens and allow for a rendered frame. Do not assume 60 Hz.
 
 - [ ] Identify the host, the primary action, the secondary actions and the
       real state that justifies motion.
-- [ ] Reuse `NeuralSurface` and the shell's input controls. Keep application
+- [ ] Reuse the `Neural*` components before building on `NeuralSurface`. Keep application
       logic outside the paint component.
 - [ ] Check the resting design in both themes before adjusting motion.
 - [ ] Test long labels, narrow layouts, the solid fallback and reduced motion.

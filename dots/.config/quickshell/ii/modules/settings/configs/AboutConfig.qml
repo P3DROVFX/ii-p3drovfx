@@ -336,7 +336,7 @@ Item {
 
         UpdateHero {
             Layout.fillWidth: true
-            sideSpace: root.horizontalBleed
+            sideFade: root.horizontalBleed
             forkLabel: root.forkLabel
             onP3drovfx: root.onP3drovfx
             repoUrl: root.repoUrl
