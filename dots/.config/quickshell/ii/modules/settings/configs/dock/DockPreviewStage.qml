@@ -105,6 +105,11 @@ Item {
     readonly property real cornerRadius: (Config.options.dock.dockRadius ?? -1) >= 0
         ? Config.options.dock.dockRadius
         : (root.isAttached ? Appearance.rounding.windowRounding : Appearance.rounding.windowRounding + 12)
+    readonly property real islandCornerRadius: (Config.options.dock.dockRadius ?? -1) >= 0
+        ? Config.options.dock.dockRadius
+        : ((Config.options.dock.widgetRadius ?? -1) >= 0
+            ? Config.options.dock.widgetRadius
+            : Math.min(Appearance.rounding.windowRounding, Math.round(Math.min(root.slot, root.cross) * 0.32)))
     readonly property real concaveRadius: Math.min((Config.options.dock.dockRadius ?? -1) >= 0
         ? Config.options.dock.dockRadius : Appearance.rounding.large, root.cross * 0.8)
     readonly property int livePreviewSlots: Math.max(2, Math.min(6, Config.options.dock.livePreviewSlots ?? 2))
@@ -477,7 +482,7 @@ Item {
                     active: true
                     islandKind: modelData.kind
                     dockPosition: root.pos
-                    cornerRadius: root.cornerRadius
+                    cornerRadius: root.islandCornerRadius
                     x: root.vertical ? scene.trayCross : mainStart
                     y: root.vertical ? mainStart : scene.trayCross
                     width: root.vertical ? root.cross : mainLength

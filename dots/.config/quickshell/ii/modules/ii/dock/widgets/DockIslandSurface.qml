@@ -8,7 +8,7 @@ Item {
     property bool active: false
     property string islandKind: "single"
     property string dockPosition: "bottom"
-    property real cornerRadius: Appearance.rounding.windowRounding + 12
+    property real cornerRadius: Appearance.rounding.windowRounding
     property color surfaceColor: Appearance.colors.colLayer0
     // True while the dock's lens is resizing this surface every frame: a cached
     // shadow re-renders its whole texture on every size change, so during
@@ -30,7 +30,18 @@ Item {
     StyledRectangularShadow {
         target: surface
         visible: root.visible && root.opacity > 0.01
+            && !Config.options.appearance.transparency.popups
+            && !Config.options.appearance.transparency.enable
         cached: false
+        blur: Appearance.sizes.elevationMargin
+        spread: 0
+        color: Qt.rgba(0, 0, 0, 0.35)
+        offset: {
+            if (root.dockPosition === "left") return Qt.vector2d(2, 0);
+            if (root.dockPosition === "right") return Qt.vector2d(-2, 0);
+            if (root.dockPosition === "top") return Qt.vector2d(0, 2);
+            return Qt.vector2d(0, -2);
+        }
         z: -1
     }
 
@@ -38,7 +49,7 @@ Item {
         id: surface
         anchors.fill: parent
         color: root.surfaceColor
-        radius: root.cornerRadius
+        radius: Math.min(root.cornerRadius, Math.min(width, height) / 2)
         antialiasing: true
     }
 }

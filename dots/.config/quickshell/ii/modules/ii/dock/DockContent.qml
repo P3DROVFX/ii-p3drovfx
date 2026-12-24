@@ -86,6 +86,16 @@ Item {
         if (rad >= 0) return rad
         return isAttachedToEdge ? Appearance.rounding.windowRounding : Appearance.rounding.windowRounding + 12
     }
+    // Islands follow the Dock page's Corner radius slider first, then the
+    // widget corner radius when set, and in Auto mode use a rounded-rect radius
+    // instead of windowRounding + 12 (which turned single slots into circles).
+    readonly property real islandCornerRadius: {
+        const dockRad = (Config.options && Config.options.dock && Config.options.dock.dockRadius !== undefined) ? Config.options.dock.dockRadius : -1
+        if (dockRad >= 0) return dockRad
+        const widgetRad = (Config.options && Config.options.dock && Config.options.dock.widgetRadius !== undefined) ? Config.options.dock.widgetRadius : -1
+        if (widgetRad >= 0) return widgetRad
+        return Math.min(Appearance.rounding.windowRounding, Math.round(Math.min(buttonSlotSize, buttonSlotHeight) * 0.32))
+    }
 
     readonly property real layoutVisualMainExtent: isVertical ? unifiedColumn.height : unifiedRow.width
     readonly property real animatedVisualMainExtent: layoutVisualMainExtent
@@ -3294,7 +3304,7 @@ Item {
                     active: root.islandsStyle && endpointGeometryReady
                     islandKind: modelData.kind
                     dockPosition: root.dockPos
-                    cornerRadius: root.dockCornerRadius
+                    cornerRadius: root.islandCornerRadius
                     // A live lens resizes this surface every frame; the shadow
                     // then has to be drawn rather than cached into a texture
                     // that would be thrown away on the next frame.

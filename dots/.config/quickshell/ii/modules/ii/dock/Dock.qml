@@ -207,7 +207,7 @@ Scope {
                 // Distance from the screen edge to the dock's inner edge, accounting
                 // for style (floating gap, attached tray, or full-width concave corners).
                 readonly property real trayExtent: dock.isVertical ? dockRoot.sizing.backgroundWidth : dockRoot.sizing.backgroundHeight
-                readonly property real blurExtent: dockRoot.surfaceMargin + trayExtent
+                readonly property real blurExtent: dockRoot.sizing.surfaceMargin + trayExtent
                     + (dockRoot.isFullWidthConcave ? dockRoot.concaveCornerRadius * 0.5 : 0)
 
                 function publish() {
