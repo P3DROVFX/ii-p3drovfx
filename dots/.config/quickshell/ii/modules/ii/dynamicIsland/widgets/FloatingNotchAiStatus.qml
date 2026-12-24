@@ -1,380 +1,154 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
-import QtQuick.Layouts
 import qs
+import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
-import qs.services
-import Quickshell
+import qs.modules.ii.bar.widgets.indicators
+import qs.modules.ii.dynamicIsland.activities.parts
+import qs.modules.ii.dynamicIsland.core
 
+/**
+ * An AI agent in the island's centre.
+ *
+ * With something to say - it wants an answer, or its turn just ended - it is a strip like
+ * the Bluetooth one: the mark, what happened, and the way to it. Otherwise (the bubbles
+ * are off) it is a line at the bar's own height. The agents' card is AgentExpanded.
+ */
 Item {
     id: root
     anchors.fill: parent
 
-    property bool isExpanded: false
-
     /** Example data from the Settings preview (IslandPreviewStage); null on the island. */
     property var sample: null
-    readonly property var activeAgents: root.sample ? root.sample.agents : AiStatusService.agents
-    readonly property int agentCount: root.sample ? root.sample.agents.length : AiStatusService.agentCount
-    readonly property var primaryAgent: root.sample ? root.sample.agents[0] : AiStatusService.primaryAgent
-    /**
-     * The first session's icon: the bubble's glance shows the primary agent, which is
-     * the first row (see AuxiliaryBubble's heroes).
-     */
-    readonly property var heroItems: root.isExpanded && agentRows.count > 0 && agentRows.itemAt(0)
-        ? [agentRows.itemAt(0).agentIcon] : []
-    readonly property bool needsAction: AiAttentionService.needsAction
-    // The service holds a one-second clock and derives the elapsed time from the turn's
-    // start, so the agent list itself can stay untouched between samples.
-    readonly property int elapsedSeconds: AiStatusService.runtimeFor(primaryAgent)
+    readonly property var agents: root.sample ? root.sample.agents : AiStatusService.agents
+    readonly property bool speaking: root.sample === null && IslandPolicy.agentSpeaking
 
-    function formatTime(secs) {
-        const totalSecs = secs || 0;
-        const mins = Math.floor(totalSecs / 60);
-        const s = totalSecs % 60;
-        const hrs = Math.floor(totalSecs / 3600);
-        if (hrs > 0) {
-            const rMins = mins % 60;
-            return String(hrs).padStart(2, '0') + ":" + String(rMins).padStart(2, '0') + ":" + String(s).padStart(2, '0');
-        }
-        return String(mins).padStart(2, '0') + ":" + String(s).padStart(2, '0');
+    /** Held through the fade-out, and so is the way it was drawn. */
+    property var agent: null
+    property bool strip: false
+    function follow() {
+        if (root.agents.length > 0)
+            root.agent = root.agents[0];
+        if (root.speaking)
+            root.strip = true;
+    }
+    onAgentsChanged: root.follow()
+    onSpeakingChanged: root.follow()
+    Component.onCompleted: root.follow()
+
+    readonly property bool asking: root.agent?.requiresAttention === true
+    readonly property string time: AiStatusService.clockText(AiStatusService.runtimeFor(root.agent))
+
+    // ── How it arrives: the mark lands first, then the words, then the button ──
+    property real arrival: Appearance.reducedMotion ? 1 : 0
+    NumberAnimation {
+        running: !Appearance.reducedMotion
+        target: root
+        property: "arrival"
+        from: 0
+        to: 1
+        duration: Appearance.animation.elementMoveEnter.duration * 1.3
+        easing.type: Easing.OutQuint
+    }
+    function entering(from) {
+        return Math.max(0, Math.min(1, (root.arrival - from) / (1 - from)));
     }
 
-    function resolveIconPath(iconName) {
-        let name = iconName || "google-gemini-symbolic.svg";
-        if (!name.endsWith(".svg")) {
-            name += ".svg";
-        }
-        return name;
-    }
-
-    readonly property string primaryTimeText: formatTime(elapsedSeconds)
-
-    /** The states where work is actually in flight, and the only ones that animate. */
-    readonly property var busyStates: ["working", "thinking", "streaming", "tool", "compacting", "running"]
-
-    /**
-     * What the expanded card needs, from the agent list alone.
-     *
-     * The card used to be whatever the registry declared - 200 px, sized for a list -
-     * so one agent, the usual case, left well over half of it empty. The bubble hosting
-     * this face sizes itself to this number instead. It is a pure function of how many
-     * agents there are, never of the card's own height, so the two can never chase each
-     * other.
-     */
-    readonly property int expandedRowHeight: 56
-    readonly property int expandedRowSpacing: 6
-    readonly property real preferredExpandedHeight: {
-        const rows = Math.max(1, root.agentCount);
-        const content = rows * root.expandedRowHeight + (rows - 1) * root.expandedRowSpacing;
-        // The column's margins, the header, and the gap below it.
-        return Math.min(320, 20 + 18 + root.expandedRowSpacing + content);
-    }
-
-    // ==========================================
-    // 1. CONTRACTED MODE (Clean SVG Icons + Timer)
-    // ==========================================
-    RowLayout {
-        id: contractedLayout
+    // ── Something to say ─────────────────────────────────────────────────────
+    Item {
         anchors.fill: parent
-        anchors.leftMargin: 12
-        anchors.rightMargin: 12
-        spacing: 6
-        visible: !root.isExpanded
+        visible: root.strip
 
-        // Icons stack (Direct SVG icon tinted with Primary color - NO background circle)
-        Row {
-            spacing: 6
-            Layout.alignment: Qt.AlignVCenter
-
-            Repeater {
-                model: root.activeAgents
-                delegate: CustomIcon {
-                    required property var modelData
-
-                    width: 18
-                    height: 18
-                    source: root.resolveIconPath(modelData.icon)
-                    colorize: true
-                    color: Appearance.colors.colPrimary
-                    anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-                }
-            }
+        MouseArea {
+            anchors.fill: parent
+            enabled: AiStatusService.canOpen(root.agent)
+            cursorShape: Qt.PointingHandCursor
+            onClicked: AiStatusService.openAgent(root.agent)
         }
-
-        // Centre: what the agent is doing. The name is the icon's job - a pill this
-        // narrow can say one thing, and "Running Bash" is the thing worth saying.
-        StyledText {
-            Layout.fillWidth: true
-            Layout.alignment: Qt.AlignVCenter
-            font.pixelSize: Appearance.font.pixelSize.smallest
-            font.weight: Font.Bold
-            color: root.needsAction ? Appearance.colors.colPrimary : Appearance.colors.colOnSurfaceVariant
-            text: {
-                if (!root.primaryAgent)
-                    return Translation.tr("AI Agent");
-                // Several at work is a count. One of them asking for something, or
-                // just finished, is why the island is showing this at all - and that
-                // one leads the list - so it is the thing to say.
-                const state = root.primaryAgent.state ?? "";
-                const subject = root.primaryAgent.requiresAttention === true
-                    || root.busyStates.indexOf(state) === -1;
-                if (root.agentCount > 1 && !subject)
-                    return Translation.tr("%1 agents").arg(root.agentCount);
-                return AiStatusService.statusLabel(root.primaryAgent);
-            }
-            elide: Text.ElideRight
-            maximumLineCount: 1
+        AgentPortrait {
+            id: portrait
+            x: 9
+            anchors.verticalCenter: parent.verticalCenter
+            size: 54
+            agent: root.agent
+            scale: 0.5 + 0.5 * root.arrival
         }
-
-        // Right Timer
-        StyledText {
-            Layout.alignment: Qt.AlignVCenter
-            font.pixelSize: Appearance.font.pixelSize.smaller
-            font.family: Appearance.font.family.numbers
-            font.weight: Font.Bold
-            font.features: ({ "tnum": 1 })
-            color: Appearance.colors.colOnSurface
-            text: root.primaryTimeText
-        }
-    }
-
-    // ==========================================
-    // 2. EXPANDED MODE (Multi-Agent List Card)
-    // ==========================================
-    ColumnLayout {
-        id: expandedLayout
-        anchors.fill: parent
-        anchors.leftMargin: 12
-        anchors.rightMargin: 12
-        anchors.topMargin: 10
-        anchors.bottomMargin: 10
-        spacing: 6
-        visible: root.isExpanded
-
-        // Header: Title
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 6
-
-            CustomIcon {
-                width: 18
-                height: 18
-                source: "google-gemini-symbolic.svg"
-                colorize: true
-                color: Appearance.colors.colPrimary
-            }
+        Column {
+            x: portrait.x + portrait.size + 13 + 14 * (1 - root.entering(0.15))
+            anchors.verticalCenter: parent.verticalCenter
+            width: root.width - x - (go.visible ? go.width + 24 : 18)
+            opacity: root.entering(0.15)
 
             StyledText {
-                font.pixelSize: Appearance.font.pixelSize.smallest
-                font.weight: Font.Bold
-                color: Appearance.colors.colPrimary
-                text: root.agentCount > 1 ? Translation.tr("Active AI Sessions (%1)").arg(root.agentCount) : Translation.tr("Active AI Session")
+                width: parent.width
+                text: AiStatusService.statusLabel(root.agent)
+                font.family: Appearance.font.family.title
+                font.pixelSize: Appearance.font.pixelSize.large
+                font.variableAxes: Object.assign({}, Appearance.font.variableAxes.titleRounded, { wght: 740, wdth: 104 })
+                color: root.asking ? Appearance.colors.colPrimary : Appearance.colors.colOnSurface
+                elide: Text.ElideRight
+            }
+            StyledText {
+                width: parent.width
+                text: AiStatusService.placeOf(root.agent) + "  ·  " + root.time
+                font.pixelSize: Appearance.font.pixelSize.small
+                font.features: ({ "tnum": 1 })
+                color: Appearance.colors.colOnSurfaceVariant
+                elide: Text.ElideRight
             }
         }
-
-        // List of all active agents
-        Repeater {
-            id: agentRows
-            model: root.activeAgents
-            delegate: Rectangle {
-                required property var modelData
-                required property int index
-                readonly property Item agentIcon: rowIcon
-
-                Layout.fillWidth: true
-                /**
-                 * The card is sized to the rows (see `preferredExpandedHeight`), so a
-                 * row asks for its natural height and only gives way when a long list
-                 * has run the card into its cap.
-                 */
-                Layout.fillHeight: true
-                Layout.preferredHeight: root.expandedRowHeight
-                Layout.minimumHeight: 46
-                Layout.maximumHeight: 72
-                radius: Appearance.rounding.small
-                color: rowClick.pressed ? Appearance.colors.colSurfaceContainerHighestActive
-                    : Appearance.colors.colSurfaceContainerHighest
-
-                // A session in a terminal is somewhere: clicking its row goes there.
-                // The built-in chat has no window, so its row leaves the click to the
-                // card, which opens the sidebar as before.
-                MouseArea {
-                    id: rowClick
-                    anchors.fill: parent
-                    enabled: (modelData.pid ?? 0) > 0
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: AiStatusService.focusAgent(modelData)
-                }
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 10
-                    anchors.rightMargin: 10
-                    spacing: 10
-
-                    // Direct SVG icon tinted Primary color (NO circle background)
-                    CustomIcon {
-                        id: rowIcon
-                        width: 22
-                        height: 22
-                        source: root.resolveIconPath(modelData.icon)
-                        colorize: true
-                        color: Appearance.colors.colPrimary
-                        Layout.alignment: Qt.AlignVCenter
-                    }
-
-                    // Agent details
-                    ColumnLayout {
-                        spacing: 2
-                        Layout.fillWidth: true
-
-                        RowLayout {
-                            spacing: 6
-                            StyledText {
-                                font.pixelSize: Appearance.font.pixelSize.small
-                                font.weight: Font.Bold
-                                color: Appearance.colors.colOnSurface
-                                text: modelData.name || Translation.tr("AI Agent")
-                                elide: Text.ElideRight
-                            }
-
-                            Rectangle {
-                                height: 14
-                                width: sourceText.implicitWidth + 8
-                                radius: 7
-                                color: modelData.source === "internal" ? Appearance.colors.colPrimaryContainer : Appearance.colors.colSecondaryContainer
-
-                                StyledText {
-                                    id: sourceText
-                                    anchors.centerIn: parent
-                                    font.pixelSize: 9
-                                    font.weight: Font.Bold
-                                    color: modelData.source === "internal" ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnSecondaryContainer
-                                    text: modelData.source === "internal" ? "Built-in" : (modelData.source === "desktop" ? "Desktop" : "CLI")
-                                }
-                            }
-                        }
-
-                        /**
-                         * What it is doing, and what that has cost so far.
-                         *
-                         * This line used to read "PID: 223709", which told the user
-                         * nothing they could act on. The state comes from the CLI's own
-                         * hooks and the counts from its transcript, so both are real
-                         * rather than inferred.
-                         */
-                        StyledText {
-                            Layout.fillWidth: true
-                            font.pixelSize: Appearance.font.pixelSize.smallest
-                            color: Appearance.colors.colOnSurfaceVariant
-                            /**
-                             * Two different numbers, named rather than arrowed: the
-                             * context is what the window holds (mostly cached reads,
-                             * hundreds of thousands of tokens by mid-session) and the
-                             * output is what this turn has generated. Shown as bare
-                             * arrows they read as one number disagreeing with the
-                             * CLI's own footer.
-                             */
-                            text: {
-                                const status = AiStatusService.statusLabel(modelData);
-                                const metrics = AiStatusService.metricsFor(modelData);
-                                const context = AiStatusService.formatTokens(metrics.tokensIn);
-                                const out = AiStatusService.formatTokens(metrics.tokensOut);
-                                const parts = [status];
-                                if (context !== "")
-                                    parts.push(Translation.tr("%1 ctx").arg(context));
-                                if (out !== "")
-                                    parts.push(Translation.tr("%1 out").arg(out));
-                                return parts.join("  ·  ");
-                            }
-                            elide: Text.ElideRight
-                        }
-                    }
-
-                    /**
-                     * Elapsed time with the activity bars beneath it, as one block.
-                     *
-                     * They used to sit in a fixed 55x34 box, the time pinned to its top
-                     * and the bars to its bottom, which left a gap between them and made
-                     * the row look unfinished at any other height. Measured, centred and
-                     * right-aligned, they read as one thing and the row can be any size.
-                     */
-                    ColumnLayout {
-                        Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-                        spacing: 3
-
-                        StyledText {
-                            id: timerText
-                            Layout.alignment: Qt.AlignRight
-                            font.pixelSize: Appearance.font.pixelSize.smaller
-                            font.family: Appearance.font.family.numbers
-                            font.weight: Font.Bold
-                            font.features: ({ "tnum": 1 })
-                            color: Appearance.colors.colOnSurface
-                            text: root.formatTime(AiStatusService.runtimeFor(modelData))
-                        }
-
-                        /**
-                         * The bars live in a slot of their own, declared at their full
-                         * height and width.
-                         *
-                         * They animate their height, and a Row measures itself from its
-                         * children, so the column above kept being re-laid out as they
-                         * breathed and the clock drifted up and down with them. Held in
-                         * a fixed box the animation is purely a repaint, and the digits
-                         * sit still.
-                         */
-                        Item {
-                            Layout.alignment: Qt.AlignRight
-                            Layout.preferredWidth: 3 * 3 + 2 * 3
-                            Layout.preferredHeight: 9
-
-                            Row {
-                                anchors.centerIn: parent
-                                spacing: 3
-
-                                Repeater {
-                                    model: 3
-                                    delegate: Rectangle {
-                                        required property int index
-                                        width: 3
-                                        height: 3 + (index % 2) * 3
-                                        radius: 1.5
-                                        color: root.needsAction ? Appearance.colors.colPrimary
-                                            : Appearance.colors.colOnSurfaceVariant
-                                        anchors.verticalCenter: parent.verticalCenter
-
-                                        // Only while something is actually running: a
-                                        // finished turn that keeps twitching reads as
-                                        // still working, and it costs frames for nothing.
-                                        SequentialAnimation on height {
-                                            running: root.isExpanded && root.busyStates.indexOf(modelData.state) !== -1
-                                            loops: Animation.Infinite
-                                            NumberAnimation { from: 3; to: 9; duration: 250 + index * 80; easing.type: Easing.InOutQuad }
-                                            NumberAnimation { from: 9; to: 3; duration: 250 + index * 80; easing.type: Easing.InOutQuad }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // A long list capped by the card leaves nothing here; a short one is already
-        // exactly as tall as its rows. Present so the column never stretches a row.
-        Item {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
+        NeuralButton {
+            id: go
+            visible: AiStatusService.canOpen(root.agent)
+            anchors.right: parent.right
+            anchors.rightMargin: 14
+            anchors.verticalCenter: parent.verticalCenter
+            height: 46
+            opacity: root.entering(0.3)
+            tone: NeuralButton.Tone.Primary
+            emphasized: root.asking
+            textSize: Appearance.font.pixelSize.normal
+            horizontalPadding: 18
+            minimumWidth: 0
+            textWidth: 108
+            mainText: root.asking ? AiStatusService.openLabel(root.agent) : Translation.tr("Open")
+            onClicked: AiStatusService.openAgent(root.agent)
         }
     }
 
-    MouseArea {
+    // ── A line in the bar ────────────────────────────────────────────────────
+    Item {
         anchors.fill: parent
-        // Beneath the rows, so a row that knows where its session is gets the click.
-        z: -1
-        onClicked: AiAttentionService.open("sidebar")
+        visible: !root.strip
+
+        AgentPortrait {
+            id: marker
+            x: 6
+            anchors.verticalCenter: parent.verticalCenter
+            size: Math.max(16, Math.min(28, root.height - 10))
+            agent: root.agent
+            lively: false
+        }
+        StyledText {
+            anchors.verticalCenter: parent.verticalCenter
+            x: marker.x + marker.size + 8
+            width: clock.x - x - 8
+            text: root.agents.length > 1 ? Translation.tr("%1 agents").arg(root.agents.length) : AiStatusService.statusLabel(root.agent)
+            font.pixelSize: Appearance.font.pixelSize.small
+            font.variableAxes: Object.assign({}, Appearance.font.variableAxes.main, { wght: 620 })
+            color: Appearance.colors.colOnSurface
+            elide: Text.ElideRight
+        }
+        RecordTimerText {
+            id: clock
+            anchors.verticalCenter: parent.verticalCenter
+            x: root.width - implicitWidth - 14
+            value: root.time
+            pixelSize: Appearance.font.pixelSize.small
+            colText: Appearance.colors.colOnSurface
+            animate: !Appearance.reducedMotion && !root.strip
+        }
     }
 }

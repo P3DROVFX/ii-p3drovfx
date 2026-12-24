@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import qs.services
+import qs.modules.ii.dynamicIsland.core
 
 /**
  * An AI agent is working.
@@ -30,6 +31,9 @@ ContinuousSource {
      * prompted again or closed.
      */
     readonly property bool announcing: AiStatusService.agents.some(agent => agent.announce === true)
+    readonly property bool speaking: source.active && (source.needsAction || source.announcing)
+    onSpeakingChanged: IslandPolicy.agentSpeaking = source.speaking
+    Component.onDestruction: IslandPolicy.agentSpeaking = false
     onAnnouncingChanged: {
         // A fresh revision is what brings a retracted island out for it.
         if (source.announcing && source.active)

@@ -191,6 +191,8 @@ Singleton {
     readonly property bool bubbleNews: root.legacy?.bubbleNews ?? true
     /** The timer bubble stays at hand with nothing counting, to start one from. */
     readonly property bool timerAtHand: root.legacy?.timerAtHand ?? false
+    /** An agent wants an answer or just finished: the centre says so in a strip (see AiSource). */
+    property bool agentSpeaking: false
     /** A timer card is open: its bubble outlives the last timer cancelled from it. */
     property bool timerCardOpen: false
     /** ...and a new timer is being dialled on it. */

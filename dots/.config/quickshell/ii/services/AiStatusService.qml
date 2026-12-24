@@ -46,6 +46,72 @@ Singleton {
         return true;
     }
 
+    /** Whether there is anywhere to go for an agent, and going there. */
+    function canOpen(agent): bool {
+        return agent?.source === "internal" || (agent?.pid ?? 0) > 0;
+    }
+    function openAgent(agent): void {
+        if (!root.focusAgent(agent) && agent?.source === "internal")
+            AiAttentionService.open("sidebar");
+    }
+    function openLabel(agent): string {
+        if (agent?.requiresAttention === true)
+            return agent.state === "needsAction" ? Translation.tr("Review") : Translation.tr("Reply");
+        return agent?.source === "internal" ? Translation.tr("Open chat")
+            : agent?.source === "desktop" ? Translation.tr("Open app") : Translation.tr("Go to terminal");
+    }
+
+    readonly property var busyStates: ["working", "thinking", "streaming", "tool", "compacting", "running"]
+    function isBusy(agent): bool {
+        return agent?.requiresAttention !== true && root.busyStates.indexOf(agent?.state ?? "") !== -1;
+    }
+    function iconFor(agent): string {
+        const name = agent?.icon || "google-gemini-symbolic.svg";
+        return name.endsWith(".svg") ? name : name + ".svg";
+    }
+    /** The project it works on, which tells two sessions apart; its own name without one. */
+    function placeOf(agent): string {
+        const folder = String(agent?.cwd ?? "").split("/").filter(part => part !== "").pop() ?? "";
+        return folder !== "" ? folder : (agent?.name || Translation.tr("AI Agent"));
+    }
+    /** Everything else known about it, on one line. */
+    function detailsOf(agent): string {
+        const metrics = root.metricsFor(agent);
+        const place = root.placeOf(agent), name = agent?.name || Translation.tr("AI Agent");
+        const context = root.formatTokens(metrics.tokensIn), out = root.formatTokens(metrics.tokensOut);
+        return [name, place !== name ? place : "", metrics.model,
+            context !== "" ? Translation.tr("%1 ctx").arg(context) : "",
+            out !== "" ? Translation.tr("%1 out").arg(out) : ""].filter(part => part !== "").join("  ·  ");
+    }
+    function clockText(seconds): string {
+        const pad = value => String(value).padStart(2, "0");
+        const total = Math.max(0, seconds || 0), hours = Math.floor(total / 3600);
+        return (hours > 0 ? hours + ":" + pad(Math.floor(total / 60) % 60) : pad(Math.floor(total / 60))) + ":" + pad(total % 60);
+    }
+
+    /** A tool call as what it is for; the tool's own name only when that says more. */
+    function toolLabel(tool): string {
+        switch (tool) {
+        case "Bash": case "BashOutput": case "KillShell":
+            return Translation.tr("Running a command");
+        case "Read": case "NotebookRead":
+            return Translation.tr("Reading files");
+        case "Grep": case "Glob": case "LS":
+            return Translation.tr("Searching files");
+        case "Edit": case "MultiEdit": case "Write": case "NotebookEdit":
+            return Translation.tr("Editing files");
+        case "WebSearch": case "WebFetch":
+            return Translation.tr("Searching the web");
+        case "Task": case "Agent":
+            return Translation.tr("Running subagents");
+        case "":
+            return Translation.tr("Running a tool");
+        }
+        // mcp__server__tool
+        const name = tool.startsWith("mcp__") ? tool.split("__")[1].replace(/^claude_ai_/, "").replace(/_/g, " ") : tool;
+        return Translation.tr("Running %1").arg(name);
+    }
+
     /**
      * What an agent is doing, in words.
      *
@@ -66,7 +132,7 @@ Singleton {
         case "streaming":
             return Translation.tr("Answering");
         case "tool":
-            return tool !== "" ? Translation.tr("Running %1").arg(tool) : Translation.tr("Running a tool");
+            return root.toolLabel(tool);
         case "asking":
             return Translation.tr("Waiting for your answer");
         case "needsAction":

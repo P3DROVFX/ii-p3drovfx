@@ -213,10 +213,13 @@ Singleton {
             preferredSide: "right",
             canDetach: true,
             settleMs: 1800,
-            compact: { width: 230, height: -1 },
+            compact: { width: 268, height: -1 },
+            strip: { width: 448, height: 72 },     // asking, or just finished: see compactBox
             orb: { size: -1 },
-            expanded: { width: 360, height: 200 },
-            content: {}
+            expanded: { width: 400, height: 200 },   // the card; it measures its own height
+            content: {
+                expanded: "activities/ai/AgentExpanded.qml"
+            }
         },
         {
             id: "clipboard",
@@ -911,6 +914,11 @@ Singleton {
         return null;
     }
 
+    /** A centre face's box: an agent with something to say needs more than its line in the bar. */
+    function compactBox(descriptor) {
+        return descriptor.strip && IslandPolicy.agentSpeaking ? descriptor.strip : descriptor.compact;
+    }
+
     /** Resolved width for a presentation, with `-1` meaning the island's own metric. */
     function widthFor(id, presentation) {
         const descriptor = root.byId(id);
@@ -920,7 +928,7 @@ Singleton {
             const size = descriptor.orb ? descriptor.orb.size : -1;
             return size > 0 ? size : IslandMotion.orbSize;
         }
-        const box = presentation === "expanded" ? descriptor.expanded : descriptor.compact;
+        const box = presentation === "expanded" ? descriptor.expanded : root.compactBox(descriptor);
         if (!box)
             return 0;
         return box.width > 0 ? box.width : IslandMotion.pillHeight;
@@ -932,7 +940,7 @@ Singleton {
             return 0;
         if (presentation === "orb")
             return root.widthFor(id, "orb");
-        const box = presentation === "expanded" ? descriptor.expanded : descriptor.compact;
+        const box = presentation === "expanded" ? descriptor.expanded : root.compactBox(descriptor);
         if (!box)
             return 0;
         return box.height > 0 ? box.height : IslandMotion.pillHeight;
@@ -954,7 +962,7 @@ Singleton {
      */
     function isInteractive(id) {
         const descriptor = root.byId(id);
-        return !!(descriptor && descriptor.interactive === true);
+        return !!(descriptor && (descriptor.interactive === true || (descriptor.strip && IslandPolicy.agentSpeaking)));
     }
 
     /**

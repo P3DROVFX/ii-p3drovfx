@@ -19326,5 +19326,21 @@
     "The timer bubble shows up while something is counting or on hold": "A bolha do timer aparece enquanto algo está contando ou pausado",
     "L": "E",
     "R": "D",
-    "Case": "Estojo"
+    "Case": "Estojo",
+    "Running a command": "Executando um comando",
+    "Reading files": "Lendo arquivos",
+    "Searching files": "Buscando nos arquivos",
+    "Editing files": "Editando arquivos",
+    "Running subagents": "Executando subagentes",
+    "Running a tool": "Usando uma ferramenta",
+    "Running %1": "Usando %1",
+    "Go to terminal": "Ir para o terminal",
+    "Working": "Trabalhando",
+    "Answering": "Respondendo",
+    "Waiting for your answer": "Esperando sua resposta",
+    "Needs your approval": "Precisa da sua aprovação",
+    "Compacting": "Compactando",
+    "Waiting for you": "Esperando por você",
+    "%1 ctx": "%1 ctx",
+    "%1 out": "%1 saída"
 }

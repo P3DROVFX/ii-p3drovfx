@@ -18808,5 +18808,21 @@
     "The timer bubble shows up while something is counting or on hold": "The timer bubble shows up while something is counting or on hold",
     "L": "L",
     "R": "R",
-    "Case": "Case"
+    "Case": "Case",
+    "Running a command": "Running a command",
+    "Reading files": "Reading files",
+    "Searching files": "Searching files",
+    "Editing files": "Editing files",
+    "Running subagents": "Running subagents",
+    "Running a tool": "Running a tool",
+    "Running %1": "Running %1",
+    "Go to terminal": "Go to terminal",
+    "Working": "Working",
+    "Answering": "Answering",
+    "Waiting for your answer": "Waiting for your answer",
+    "Needs your approval": "Needs your approval",
+    "Compacting": "Compacting",
+    "Waiting for you": "Waiting for you",
+    "%1 ctx": "%1 ctx",
+    "%1 out": "%1 out"
 }

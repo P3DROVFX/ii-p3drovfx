@@ -20,7 +20,8 @@ class AiAttentionContractTests(unittest.TestCase):
     def test_island_reads_attention_and_can_open_sidebar(self):
         self.assertIn("AiAttentionService", STATUS)
         self.assertIn("needsAction", STATUS)
-        self.assertIn("AiAttentionService.open", WIDGET)
+        self.assertIn('AiAttentionService.open("sidebar")', STATUS)
+        self.assertIn("AiStatusService.openAgent", WIDGET)
 
     def test_notifications_respect_dnd_and_privacy(self):
         self.assertIn("AiAttentionService.notificationAllowed", AI)

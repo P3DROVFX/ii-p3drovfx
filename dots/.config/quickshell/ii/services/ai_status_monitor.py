@@ -569,6 +569,14 @@ def boot_time_ticks(proc_root):
         return None
 
 
+def read_cwd(proc_root, pid):
+    """The folder a process works in: what tells two sessions of one CLI apart."""
+    try:
+        return os.readlink(os.path.join(proc_root, str(pid), "cwd"))
+    except OSError:
+        return ""
+
+
 def read_ppid(proc_root, pid):
     try:
         with open(f"{proc_root}/{pid}/stat", "r") as handle:
@@ -654,6 +662,7 @@ def scan_candidates(proc_root="/proc", desktops=None):
             "pid": pid,
             "key": key,
             "ticks": ticks,
+            "cwd": read_cwd(proc_root, pid),
             "children": collect_tool_children(proc_root, pid),
         })
     return found
@@ -786,6 +795,7 @@ class AgentTracker:
                     "icon": icon,
                     "source": "cli",
                     "state": "running",
+                    "cwd": candidate.get("cwd", ""),
                     # Held across samples: it only moves when work actually stops.
                     "runtime": max(0, int(now - state["started_at"])),
                     # Wall clock, so the UI can keep the timer moving between samples.
