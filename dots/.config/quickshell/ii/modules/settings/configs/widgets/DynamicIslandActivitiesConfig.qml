@@ -98,8 +98,18 @@ Item {
     }
     readonly property var entries: Catalog.activities.filter(entry => root.available(entry))
     function entriesOf(group) {
-        return root.entries.filter(entry => entry.group === group);
+        return root.entries.filter(entry => {
+            const inBubble = stage.bubblesOn && stage.bubbleable(entry.id);
+            return (inBubble ? "bubble" : entry.group) === group;
+        });
     }
+    readonly property var groups: Catalog.groups.filter(group => group.id !== "bubble" || stage.bubblesOn)
+    onGroupsChanged: {
+        if (root.filter !== "all" && !root.groups.some(group => group.id === root.filter))
+            root.filter = "all";
+    }
+    onFilterChanged: grid.contentY = 0
+
     function onCount(list) {
         let n = 0;
         for (let i = 0; i < list.length; i++) {
@@ -128,7 +138,7 @@ Item {
             return Translation.tr("Beside the clock");
         if (!stage.hasFace(id) && stage.restSupports(id))
             return Translation.tr("Beside the clock");
-        if (entry.group === "announce")
+        if (tier === "transient")
             return Translation.tr("Flashes in the centre");
         if (entry.group === "alert")
             return Translation.tr("Takes the centre");
@@ -150,14 +160,6 @@ Item {
         }
         return options;
     }
-
-    readonly property var tierLabels: ({
-        "transient": "Announcement",
-        "live": "Live activity",
-        "ambient": "Ambient",
-        "interrupt": "Interruption",
-        "idle": "Resting face"
-    })
 
     ColumnLayout {
         anchors.fill: parent
@@ -228,97 +230,26 @@ Item {
                 id: stageColumn
                 anchors.fill: parent
                 anchors.margins: 12
-                spacing: 14
+                spacing: 8
 
                 IslandPreviewStage {
                     id: stage
                     Layout.fillWidth: true
-                    // As short as what is on it, with room for the pills in its corners. The
-                    // floor holds every compact face, so trying one on from the grid never
-                    // moves the grid under the pointer; only a card (chosen above) grows it.
-                    minHeight: 140
-                    bottomRoom: 50
-                    Layout.preferredHeight: Math.min(stage.preferredHeight, Math.max(stage.minHeight, root.height * 0.45))
+                    // Keep the grid still under the pointer. Only expanded cards need more space.
+                    minHeight: 80
+                    bottomRoom: 10
+                    Layout.preferredHeight: (stage.shownPlan.kind === "card" || stage.shownPlan.bubbleCard)
+                        ? Math.min(stage.preferredHeight, Math.max(stage.minHeight, root.height * 0.45))
+                        : stage.minHeight
                     Behavior on Layout.preferredHeight {
                         enabled: !Appearance.reducedMotion
                         animation: Appearance.animation.elementMove.numberAnimation.createObject(this)
                     }
                     activityId: root.stageId
                     presentation: root.stagePresentation
-                    restSideIds: ["weather", "batteryGlance", "date"].filter(id => root.fn[Catalog.byId(id).key] !== true)
+                    restSideIds: root.entriesOf("rest").filter(entry => root.isOn(entry)).map(entry => entry.id)
                     activityOn: !root.stageEntry || root.isOn(root.stageEntry)
                     islandOn: root.islandOn
-
-                    // Overlays: what the stage shows is real or an example; how to open the card.
-                    Rectangle {
-                        anchors.bottom: parent.bottom
-                        anchors.right: parent.right
-                        anchors.margins: 12
-                        visible: root.stageId !== ""
-                        height: 30
-                        width: dataRow.implicitWidth + 22
-                        radius: height / 2
-                        color: Appearance.colors.colSurfaceContainerHigh
-                        RowLayout {
-                            id: dataRow
-                            anchors.centerIn: parent
-                            spacing: 6
-                            Rectangle {
-                                visible: !stage.showsExample
-                                width: 7
-                                height: 7
-                                radius: 3.5
-                                color: Appearance.colors.colPrimary
-                            }
-                            MaterialSymbol {
-                                visible: stage.showsExample
-                                text: "science"
-                                iconSize: Appearance.font.pixelSize.small
-                                color: Appearance.colors.colOnSurfaceVariant
-                            }
-                            StyledText {
-                                text: stage.showsExample ? Translation.tr("Example")
-                                    : stage.plan.kind === "rest" ? Translation.tr("Live · shows while active")
-                                    : Translation.tr("Live")
-                                font.pixelSize: Appearance.font.pixelSize.smaller
-                                font.weight: Font.DemiBold
-                                color: Appearance.colors.colOnSurface
-                            }
-                        }
-                    }
-
-                    Rectangle {
-                        anchors.left: parent.left
-                        anchors.bottom: parent.bottom
-                        anchors.margins: 12
-                        readonly property bool wanted: root.stageId !== ""
-                            && stage.presentationsOf(root.stageId).indexOf("card") !== -1
-                            && root.stagePresentation !== "card"
-                        opacity: wanted && !stage.peeking ? 1 : 0
-                        visible: opacity > 0.01
-                        Behavior on opacity {
-                            animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
-                        }
-                        height: 30
-                        width: hintRow.implicitWidth + 22
-                        radius: height / 2
-                        color: Appearance.colors.colSurfaceContainerHigh
-                        RowLayout {
-                            id: hintRow
-                            anchors.centerIn: parent
-                            spacing: 6
-                            MaterialSymbol {
-                                text: "touch_app"
-                                iconSize: Appearance.font.pixelSize.small
-                                color: Appearance.colors.colOnSurfaceVariant
-                            }
-                            StyledText {
-                                text: Translation.tr("Rest the pointer on it to open its card")
-                                font.pixelSize: Appearance.font.pixelSize.smaller
-                                color: Appearance.colors.colOnSurface
-                            }
-                        }
-                    }
                 }
 
                 // What is on the stage, and how else it can show.
@@ -372,20 +303,18 @@ Item {
                                     color: Appearance.colors.colOnLayer1
                                     elide: Text.ElideRight
                                 }
-                                // The tier, in a different voice from the title: small caps-ish, wide.
                                 StyledText {
                                     visible: root.stageEntry !== null
-                                    text: root.stageEntry ? Translation.tr(root.tierLabels[IslandRegistry.tierOf(root.stageId)] ?? "").toUpperCase() : ""
-                                    font.pixelSize: Appearance.font.pixelSize.smallest
-                                    font.weight: Font.Black
-                                    font.letterSpacing: 1.2
+                                    text: stage.showsExample ? Translation.tr("Example") : Translation.tr("Live")
+                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                    font.weight: Font.DemiBold
                                     color: Appearance.colors.colTertiary
-                                    Layout.fillWidth: true
-                                    Layout.minimumWidth: implicitWidth
                                 }
+                                Item { Layout.fillWidth: true }
                             }
 
                             StyledText {
+                                id: stageDescription
                                 Layout.fillWidth: true
                                 text: {
                                     if (!root.islandOn)
@@ -401,11 +330,21 @@ Item {
                                 elide: Text.ElideRight
                                 font.pixelSize: Appearance.font.pixelSize.small
                                 color: Appearance.colors.colSubtext
+
+                                HoverHandler { id: descriptionHover }
+                                StyledToolTip {
+                                    readonly property bool cardAvailable: root.stageId !== ""
+                                        && root.stagePresentation !== "card"
+                                        && stage.presentationsOf(root.stageId).includes("card")
+                                    extraVisibleCondition: descriptionHover.hovered && (stageDescription.truncated || cardAvailable)
+                                    maxTextWidth: 360
+                                    text: stageDescription.text + (cardAvailable ? "\n" + Translation.tr("Rest the pointer on it to open its card") : "")
+                                }
                             }
                         }
                     }
 
-                    ColumnLayout {
+                    RowLayout {
                         Layout.alignment: stagePane.narrow ? Qt.AlignLeft : (Qt.AlignRight | Qt.AlignVCenter)
                         Layout.fillWidth: stagePane.narrow
                         spacing: 8
@@ -413,7 +352,7 @@ Item {
                         IslandSegmentedToggle {
                             id: presentationToggle
                             Layout.fillWidth: stagePane.narrow
-                            Layout.preferredWidth: stagePane.narrow ? -1 : Math.max(implicitWidth, 300)
+                            Layout.preferredWidth: stagePane.narrow ? -1 : (turnOn.visible ? 208 : 300)
                             visible: options.length > 1
                             options: root.stageId !== "" ? root.presentationOptions(root.stageId) : []
                             currentValue: root.stagePresentation
@@ -426,6 +365,7 @@ Item {
                         }
 
                         RippleButton {
+                            id: turnOn
                             Layout.alignment: Qt.AlignRight
                             visible: root.stageEntry !== null && !root.isOn(root.stageEntry)
                             implicitHeight: 40
@@ -475,7 +415,7 @@ Item {
                 onClicked: root.filter = "all"
             }
             Repeater {
-                model: Catalog.groups
+                model: root.groups
                 delegate: ColorsChip {
                     required property var modelData
                     symbol: modelData.icon
@@ -508,7 +448,7 @@ Item {
                 spacing: 22
 
                 Repeater {
-                    model: root.filter === "all" ? Catalog.groups : Catalog.groups.filter(g => g.id === root.filter)
+                    model: root.filter === "all" ? root.groups : root.groups.filter(g => g.id === root.filter)
 
                     delegate: Column {
                         id: groupBlock
