@@ -26,7 +26,10 @@ Item {
         : WidgetColorScheme.pillFillColor
     property color colForeground: primary
         ? Appearance.m3colors.m3inversePrimary
-        : WidgetColorScheme.textColorOnPillFill
+        // The inverse palette fills the tile with inversePrimary.
+        : WidgetColorScheme.currentScheme === "inverse_surface"
+            ? Appearance.m3colors.m3inverseSurface
+            : WidgetColorScheme.textColorOnPillFill
     property color colLight: WidgetColorScheme.accentColor
     property real emphasis: primary ? 0.35 : 0.15
     readonly property bool primary: tone === NeuralClockTile.Tone.Primary

@@ -4601,6 +4601,24 @@ Singleton {
                         property real y: 200
                         property bool expressiveColors: true
                     }
+                    property JsonObject weather_neural: JsonObject {
+                        property bool enable: false
+                        property string placementStrategy: "free"
+                        property real x: 200
+                        property real y: 200
+                        property int widgetSize: 100
+                        property bool useSchemeBackground: false
+                        property bool showCity: true
+                    }
+                    property JsonObject weather_neural_square: JsonObject {
+                        property bool enable: false
+                        property string placementStrategy: "free"
+                        property real x: 200
+                        property real y: 200
+                        property int widgetSize: 100
+                        property bool useSchemeBackground: false
+                        property bool showCity: true
+                    }
                     property JsonObject weather_monolith: JsonObject {
                         property bool enable: false
                         property string placementStrategy: "free"
@@ -4829,6 +4847,24 @@ Singleton {
                         property int widgetSize: 100
                         property bool showShape: true
                         property bool showWeekNumber: true
+                    }
+                    property JsonObject calendar_neural: JsonObject {
+                        property bool enable: false
+                        property string placementStrategy: "free"
+                        property real x: 200
+                        property real y: 200
+                        property int widgetSize: 100
+                        property bool useSchemeBackground: false
+                        property bool showEvents: true
+                    }
+                    property JsonObject calendar_neural_square: JsonObject {
+                        property bool enable: false
+                        property string placementStrategy: "free"
+                        property real x: 200
+                        property real y: 200
+                        property int widgetSize: 100
+                        property bool useSchemeBackground: false
+                        property bool showEvents: true
                     }
                     property JsonObject calendar_date_banner: JsonObject {
                         property bool enable: false

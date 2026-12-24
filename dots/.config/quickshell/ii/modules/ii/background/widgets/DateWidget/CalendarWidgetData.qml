@@ -96,6 +96,26 @@ QtObject {
         return Qt.locale().toString(event.startDate, Config.options?.time?.format ?? "hh:mm");
     }
 
+    // When an event is over. khal can end an all-day event at 00:00 of its own
+    // day, so it counts until the next midnight.
+    function effectiveEnd(event) {
+        if (!CalendarService.isAllDayEvent(event))
+            return event.endDate;
+        const start = event.startDate;
+        return new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1);
+    }
+
+    // The time of an event today, or the short weekday of one on another day.
+    function eventWhen(event) {
+        return root.isToday(event.startDate) ? root.eventTime(event)
+            : root.capitalized(root.locale.toString(event.startDate, "ddd").replace(".", ""));
+    }
+
+    // Many locales write weekdays and months in lower case.
+    function capitalized(text) {
+        return text.charAt(0).toUpperCase() + text.slice(1);
+    }
+
     // The next event from now on, today or later this week; null when none.
     readonly property var nextEvent: {
         const now = DateTime.clock.date;
@@ -103,7 +123,7 @@ QtObject {
             const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
             const events = root.eventsFor(day);
             for (const event of events) {
-                if (event.endDate >= now)
+                if (root.effectiveEnd(event) >= now)
                     return event;
             }
         }

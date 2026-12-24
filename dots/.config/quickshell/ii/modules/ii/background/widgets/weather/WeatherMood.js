@@ -51,6 +51,12 @@ function altShapeName(fam, night) {
     return "Cookie9Sided";
 }
 
+// The Material symbol of a clear or half-clear sky after sunset; the service's
+// fallback table only has the day ones.
+function nightSymbol(symbol, night) {
+    return night ? symbol.replace(/^(clear|partly_cloudy)_day$/, "$1_night") : symbol;
+}
+
 // "6:12", "06:12", "6:12 PM" -> minutes since midnight; NaN when unreadable.
 function minutesOf(text) {
     var m = String(text || "").trim().match(/^(\d{1,2}):(\d{2})\s*([AaPp][Mm])?$/);

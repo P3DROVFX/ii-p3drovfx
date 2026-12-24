@@ -552,6 +552,24 @@ Singleton {
             "configPage": "widgets/DesktopWeatherHourlyConfig.qml"
         },
         {
+            "widgetId": "weather_neural",
+            "name": Translation.tr("Neural Weather (2x1)"),
+            "category": "Weather",
+            "qmlPath": Qt.resolvedUrl("weather/NeuralWeatherWidget.qml"),
+            "icon": "partly_cloudy_day",
+            "description": Translation.tr("2x1 weather right now: big temperature, condition shape and glowing pills with feels-like, humidity and wind."),
+            "configPage": "widgets/DesktopNeuralWeatherConfig.qml"
+        },
+        {
+            "widgetId": "weather_neural_square",
+            "name": Translation.tr("Neural Weather (1x1)"),
+            "category": "Weather",
+            "qmlPath": Qt.resolvedUrl("weather/NeuralSquareWeatherWidget.qml"),
+            "icon": "partly_cloudy_day",
+            "description": Translation.tr("1x1 weather right now: condition and city over a glowing slab with the temperature."),
+            "configPage": "widgets/DesktopNeuralSquareWeatherConfig.qml"
+        },
+        {
             "widgetId": "weather_monolith",
             "name": Translation.tr("Weather Monolith"),
             "category": "Weather",
@@ -685,6 +703,24 @@ Singleton {
             "icon": "calendar_today",
             "description": Translation.tr("A 1x0.5 compact pill calendar widget displaying weekday name and day number in colPrimary circle."),
             "configPage": "widgets/DesktopCalendarPillConfig.qml"
+        },
+        {
+            "widgetId": "calendar_neural",
+            "name": Translation.tr("Neural Calendar (2x1)"),
+            "category": "Date",
+            "qmlPath": Qt.resolvedUrl("DateWidget/NeuralCalendarWidget.qml"),
+            "icon": "calendar_month",
+            "description": Translation.tr("2x1 calendar: weekday title, next event and this week as glowing capsules."),
+            "configPage": "widgets/DesktopNeuralCalendarConfig.qml"
+        },
+        {
+            "widgetId": "calendar_neural_square",
+            "name": Translation.tr("Neural Calendar (1x1)"),
+            "category": "Date",
+            "qmlPath": Qt.resolvedUrl("DateWidget/NeuralSquareCalendarWidget.qml"),
+            "icon": "today",
+            "description": Translation.tr("1x1 calendar: a huge day of the month over a glowing tile with the next event."),
+            "configPage": "widgets/DesktopNeuralSquareCalendarConfig.qml"
         },
         {
             "widgetId": "calendar_date_stack",

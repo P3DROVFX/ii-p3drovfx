@@ -33,3 +33,6 @@ WidgetPreviewStage 1.0 WidgetPreviewStage.qml
 WidgetSizeSlider 1.0 WidgetSizeSlider.qml
 AtAGlanceItemCard 1.0 AtAGlanceItemCard.qml
 AtAGlanceRequirementRow 1.0 AtAGlanceRequirementRow.qml
+
+DesktopNeuralCalendarConfig 1.0 DesktopNeuralCalendarConfig.qml
+DesktopNeuralWeatherConfig 1.0 DesktopNeuralWeatherConfig.qml
