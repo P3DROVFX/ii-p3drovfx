@@ -1,40 +1,24 @@
 #pragma once
 
-#include <QPointer>
-#include <QQuickFramebufferObject>
+#include "sharedvideo.h"
+
+#include <QQuickItem>
 #include <QtQml/qqmlregistration.h>
 
-#include <atomic>
-#include <memory>
+class VideoNode;
 
-struct mpv_handle;
-struct mpv_render_context;
-
-// State shared between the item (GUI thread) and its renderer (render thread).
-// Whichever of the two goes last tears mpv down, so the render context is
-// always freed on the render thread, before the core it belongs to.
-struct MpvCore {
-    ~MpvCore();
-    mpv_handle *mpv = nullptr;
-    mpv_render_context *ctx = nullptr;
-    QPointer<QQuickItem> item;
-    // At most one frame notification queued on the GUI thread: each posted
-    // event runs through every application event filter (the KDE platform
-    // theme installs several), so they are worth coalescing.
-    std::atomic_bool updateQueued{false};
-};
-
-// A looping, muted video rendered by libmpv straight into the scene graph.
-// Decoded frames stay on the GPU (nvdec/vaapi interop), and the item is an
-// ordinary QQuickItem: layers, MultiEffect and transforms apply to it.
-class MpvItem : public QQuickFramebufferObject {
+// A looping, muted video in the scene graph; layers, effects and transforms
+// apply to it like to any item. Items with the same source share one decoder and
+// stay in step. While paused, the last picture stays on screen.
+class MpvItem : public QQuickItem {
     Q_OBJECT
     QML_ELEMENT
 
     Q_PROPERTY(QString source READ source WRITE setSource NOTIFY sourceChanged)
     Q_PROPERTY(bool paused READ paused WRITE setPaused NOTIFY pausedChanged)
-    // True once the current file has produced a frame.
+    // True once the current file has produced a picture.
     Q_PROPERTY(bool hasVideo READ hasVideo NOTIFY hasVideoChanged)
+    // vaapi, vulkan, nvdec, "no" for software, or empty before the first file.
     Q_PROPERTY(QString hwdec READ hwdec NOTIFY hwdecChanged)
     Q_PROPERTY(QString errorString READ errorString NOTIFY errorStringChanged)
 
@@ -42,20 +26,16 @@ public:
     explicit MpvItem(QQuickItem *parent = nullptr);
     ~MpvItem() override;
 
-    Renderer *createRenderer() const override;
-
     QString source() const { return m_source; }
     void setSource(const QString &source);
     bool paused() const { return m_paused; }
     void setPaused(bool paused);
     bool hasVideo() const { return m_hasVideo; }
-    QString hwdec() const { return m_hwdec; }
+    QString hwdec() const { return m_video ? m_video->decoder() : QString(); }
     QString errorString() const { return m_error; }
 
-    // Runtime mpv property, e.g. setProperty("video-zoom", "0.1").
-    Q_INVOKABLE void setMpvProperty(const QString &name, const QString &value);
-
-    std::shared_ptr<MpvCore> core() const { return m_core; }
+    // The node drawing this item, during sync only.
+    VideoNode *videoNode() const { return *m_node; }
 
 signals:
     void sourceChanged();
@@ -63,20 +43,29 @@ signals:
     void hasVideoChanged();
     void hwdecChanged();
     void errorStringChanged();
+    // A new picture goes up with the next frame of the window.
+    void frameAdvanced();
 
-private slots:
-    void loadSource();
-    void drainEvents();
+protected:
+    void componentComplete() override;
+    void geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry) override;
+    QSGNode *updatePaintNode(QSGNode *node, UpdatePaintNodeData *) override;
 
 private:
-    friend class MpvRenderer;
+    void open();
+    void close();
+    void takeFrame();
+    void updatePlaying();
     void setHasVideo(bool value);
     void setError(const QString &error);
 
-    std::shared_ptr<MpvCore> m_core;
+    std::shared_ptr<SharedVideo> m_video;
+    // Cleared by the node itself: the scene graph deletes it whenever it likes.
+    std::shared_ptr<VideoNode *> m_node = std::make_shared<VideoNode *>(nullptr);
     QString m_source;
-    bool m_paused = false;
-    bool m_hasVideo = false;
-    QString m_hwdec;
     QString m_error;
+    bool m_frameDirty = false;
+    bool m_paused = false;
+    bool m_playing = false; // counted as a player of m_video
+    bool m_hasVideo = false;
 };

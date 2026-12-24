@@ -109,6 +109,17 @@ Item {
     // screen the mode is not on, and ramps through the enter/exit animation).
     readonly property bool shellVideoEffectsBusy: overviewAnimationVisible
         || editProgress > 0.001
+    // The playing surface while the plane shows the video as it is. Null as soon as
+    // an effect treats the plane, since the treatment has to be captured with it.
+    readonly property Item plainShellVideo: shellVideoLoader.opacity === 1
+        && shellVideoLoader.item?.backendName === "plugin"
+        && !shellVideoEffectsBusy && !lockLook && !lockAnimationActive
+        && !windowBlur.desiredBlurActive && !materialShapeDirectMask
+        && !overviewController.useColorAdjustments
+        ? shellVideoLoader.item.surface : null
+    // Changes whenever the plane moves over the screen.
+    readonly property var planeMotion: [parallaxTranslate.x, parallaxTranslate.y, wallpaperContent.contentScale,
+        wallpaperContent.width, wallpaperContent.height]
     // On the lock screen the user decides (background.videoPauseOnLock). Playing
     // under the lock blur redraws the blur every frame; the setting says so.
     readonly property bool shellVideoPlaying: visible && !mediaModeOpen

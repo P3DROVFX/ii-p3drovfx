@@ -6,7 +6,7 @@ import qs.modules.common.functions
 import qs.services
 
 /**
- * Headless state of the libmpv wallpaper plugin set-up: what the build script reports
+ * Headless state of the video wallpaper plugin set-up: what the build script reports
  * (--status), the build it runs and the probe that says whether the shell can import the
  * result. The set-up sub-page reads it; nothing runs until that page exists.
  */
@@ -26,6 +26,8 @@ Item {
     readonly property var missingDeps: root.buildStatus?.missing ?? []
     readonly property bool depsReady: root.buildStatus !== null && root.missingDeps.length === 0
     readonly property bool pluginBuilt: (root.buildStatus?.installedDir ?? "") !== ""
+    // Built from sources older than the shell's.
+    readonly property bool pluginOutdated: root.pluginBuilt && root.buildStatus?.outdated === true
     // Importable in this shell: the probe below loads only then.
     readonly property bool pluginLoaded: mpvPluginProbe.status === Loader.Ready
     // The running shell's environment, which the plugin dir has to be in.

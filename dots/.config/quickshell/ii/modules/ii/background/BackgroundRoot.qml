@@ -927,6 +927,8 @@ PanelWindow {
         BarGradientOverlay {
             sourceItem: wallpaperImage
             lockLook: GlobalStates.lockLookFor(bgRoot.editScreenName)
+            shellVideo: wallpaperImage.plainShellVideo
+            shellVideoMotion: wallpaperImage.planeMotion
             screenWidth: bgRoot.screen.width
             screenHeight: bgRoot.screen.height
         }

@@ -7,7 +7,7 @@ import qs.services
 // Search proxy for the Background page: every option its hero, dial cards, chips, grouped
 // list, backend cards and tiles draw, as the original controls. The page shows them in those
 // forms; SearchRegistry indexes this file (see SettingsPageRegistry `searchSources`) so
-// they stay searchable. The depth effect, libmpv set-up and colour frame are indexed
+// they stay searchable. The depth effect, video player set-up and colour frame are indexed
 // from their own sub-pages.
 ColumnLayout {
     ContentSection {

@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # Builds and installs the MpvWallpaper QML plugin (plugins/mpv-wallpaper), which
-# lets the shell play video wallpapers itself with libmpv.
+# lets the shell play video wallpapers itself with FFmpeg and hardware decoding.
 #
 #   build-mpv-wallpaper-plugin.sh                 build, install for this user (~/.local/lib/qt6/qml)
 #   build-mpv-wallpaper-plugin.sh --system        build, install for every user (sudo, Qt's qml dir)
 #   build-mpv-wallpaper-plugin.sh --status        JSON for Settings: distro, missing build
 #                                                 dependencies, this distro's install command,
-#                                                 where the plugin is installed
+#                                                 where the plugin is installed, whether
+#                                                 the sources changed since
 #   build-mpv-wallpaper-plugin.sh --install-deps  install the missing build dependencies (sudo)
 #   build-mpv-wallpaper-plugin.sh --restart-shell reload Hyprland's env and restart the shell from it
 #
 # The user install is found through QML_IMPORT_PATH, which the Hyprland env
-# config exports (hypr/hyprland/env.lua). Rebuild after a Qt upgrade.
+# config exports (hypr/hyprland/env.lua). Rebuild after a Qt or FFmpeg upgrade.
 set -euo pipefail
 unset LD_LIBRARY_PATH LD_PRELOAD
 
@@ -63,34 +64,38 @@ dep_package() {
         fedora|fedora-atomic)
             case "$key" in
                 cmake) echo cmake ;; cxx) echo gcc-c++ ;; pkgconfig) echo pkgconf-pkg-config ;;
-                mpv) echo mpv-devel ;; qtbase) echo qt6-qtbase-devel ;; qtquick) echo qt6-qtdeclarative-devel ;;
+                ffmpeg) echo "'pkgconfig(libavformat)' 'pkgconfig(libavcodec)' 'pkgconfig(libswscale)'" ;; libva) echo libva-devel ;;
+                qtbase) echo qt6-qtbase-devel ;; qtquick) echo qt6-qtdeclarative-devel ;;
             esac ;;
         opensuse)
             case "$key" in
                 cmake) echo cmake ;; cxx) echo gcc-c++ ;; pkgconfig) echo pkgconf-pkg-config ;;
-                mpv) echo mpv-devel ;; qtbase) echo qt6-base-devel ;; qtquick) echo qt6-declarative-devel ;;
+                ffmpeg) echo "'pkgconfig(libavformat)' 'pkgconfig(libavcodec)' 'pkgconfig(libswscale)'" ;; libva) echo libva-devel ;;
+                qtbase) echo qt6-base-devel ;; qtquick) echo qt6-declarative-devel ;;
             esac ;;
         arch)
             case "$key" in
                 cmake) echo cmake ;; cxx) echo gcc ;; pkgconfig) echo pkgconf ;;
-                mpv) echo mpv ;; qtbase) echo qt6-base ;; qtquick) echo qt6-declarative ;;
+                ffmpeg) echo ffmpeg ;; libva) echo libva ;; qtbase) echo qt6-base ;; qtquick) echo qt6-declarative ;;
             esac ;;
         debian)
             case "$key" in
                 cmake) echo cmake ;; cxx) echo g++ ;; pkgconfig) echo pkg-config ;;
-                mpv) echo libmpv-dev ;; qtbase) echo qt6-base-dev ;; qtquick) echo qt6-declarative-dev ;;
+                ffmpeg) echo libavformat-dev libavcodec-dev libswscale-dev ;; libva) echo libva-dev ;;
+                qtbase) echo qt6-base-dev ;; qtquick) echo qt6-declarative-dev ;;
             esac ;;
         gentoo)
             case "$key" in
                 cmake) echo dev-build/cmake ;; cxx) echo sys-devel/gcc ;; pkgconfig) echo dev-util/pkgconf ;;
-                mpv) echo media-video/mpv ;; qtbase) echo dev-qt/qtbase ;; qtquick) echo dev-qt/qtdeclarative ;;
+                ffmpeg) echo media-video/ffmpeg ;; libva) echo media-libs/libva ;;
+                qtbase) echo dev-qt/qtbase ;; qtquick) echo dev-qt/qtdeclarative ;;
             esac ;;
     esac
 }
 dep_label() {
     case "$1" in
         cmake) echo "CMake" ;; cxx) echo "C++ compiler" ;; pkgconfig) echo "pkg-config" ;;
-        mpv) echo "libmpv headers" ;; qtbase) echo "Qt 6 base development files" ;;
+        ffmpeg) echo "FFmpeg headers" ;; libva) echo "libva headers" ;; qtbase) echo "Qt 6 base development files" ;;
         qtquick) echo "Qt 6 Quick development files" ;;
     esac
 }
@@ -100,13 +105,14 @@ dep_present() {
         cmake) command -v cmake >/dev/null ;;
         cxx) command -v c++ >/dev/null || command -v g++ >/dev/null || command -v clang++ >/dev/null ;;
         pkgconfig) command -v pkg-config >/dev/null ;;
-        mpv) command -v pkg-config >/dev/null && pkg-config --exists mpv ;;
+        ffmpeg) command -v pkg-config >/dev/null && pkg-config --exists libavformat libavcodec libavutil libswscale ;;
+        libva) command -v pkg-config >/dev/null && pkg-config --exists libva ;;
         qtbase) [[ -n "$QTPATHS" ]] && [[ -f "$("$QTPATHS" --query QT_INSTALL_LIBS)/cmake/Qt6Gui/Qt6GuiConfig.cmake" ]] ;;
         qtquick) [[ -n "$QTPATHS" ]] && [[ -f "$("$QTPATHS" --query QT_INSTALL_LIBS)/cmake/Qt6Quick/Qt6QuickConfig.cmake" ]] ;;
     esac
 }
 
-DEP_KEYS=(cmake cxx pkgconfig mpv qtbase qtquick)
+DEP_KEYS=(cmake cxx pkgconfig ffmpeg libva qtbase qtquick)
 missing_keys() {
     local key
     for key in "${DEP_KEYS[@]}"; do
@@ -139,6 +145,20 @@ installed_dir() {
     fi
 }
 
+# What an installed build was made from: a different one means the sources changed.
+source_stamp() {
+    (cd "$SOURCE_DIR" && cat CMakeLists.txt src/* shaders/* | sha256sum | cut -d' ' -f1)
+}
+outdated() {
+    local dir
+    dir="$(installed_dir)"
+    if [[ -n "$dir" && "$(cat "$dir/source-stamp" 2>/dev/null)" != "$(source_stamp)" ]]; then
+        echo true
+    else
+        echo false
+    fi
+}
+
 json_string() {
     local s="${1//\\/\\\\}"
     s="${s//\"/\\\"}"
@@ -149,11 +169,12 @@ if [[ "${1:-}" == "--status" ]]; then
     mapfile -t missing < <(missing_keys)
     labels=()
     for key in "${missing[@]}"; do labels+=("$(json_string "$(dep_label "$key")")"); done
-    printf '{"distro":%s,"missing":[%s],"installCommand":%s,"installedDir":%s,"userQmlDir":%s,"buildScript":%s}\n' \
+    printf '{"distro":%s,"missing":[%s],"installCommand":%s,"installedDir":%s,"outdated":%s,"userQmlDir":%s,"buildScript":%s}\n' \
         "$(json_string "$DISTRO")" \
         "$(IFS=,; echo "${labels[*]}")" \
         "$(json_string "$(install_command "${missing[@]}")")" \
         "$(json_string "$(installed_dir)")" \
+        "$(outdated)" \
         "$(json_string "$USER_QML_DIR")" \
         "$(json_string "$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")")"
     exit 0
@@ -212,6 +233,7 @@ echo "==> Building"
 cmake --build "$BUILD_DIR" -j"$(nproc)"
 
 module_dir="$BUILD_DIR/qml/MpvWallpaper"
+source_stamp > "$module_dir/source-stamp"
 if (( system_install )); then
     dest="$("$QTPATHS" --query QT_INSTALL_QML)"
     echo "==> Installing to $dest/MpvWallpaper (sudo)"

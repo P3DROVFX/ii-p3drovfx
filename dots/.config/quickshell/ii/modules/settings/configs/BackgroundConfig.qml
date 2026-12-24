@@ -567,7 +567,7 @@ Item {
                     Layout.fillWidth: true
                     symbol: "tune"
                     title: Translation.tr("Playback and set-up")
-                    summary: Translation.tr("When the video pauses, its size on screen, the libmpv player and the color frame")
+                    summary: Translation.tr("When the video pauses, its size on screen, the efficient player and the color frame")
                     onClicked: backgroundRoot.openSubPage("VideoWallpaperConfig.qml")
                 }
             }

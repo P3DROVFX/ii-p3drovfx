@@ -87,14 +87,14 @@ Item {
 
         ContentSection {
             visible: subPageRoot.shellBackend
-            title: Translation.tr("Efficient player (libmpv)")
+            title: Translation.tr("Efficient player")
             icon: "memory"
 
             NoticeBox {
                 Layout.fillWidth: true
                 isFirst: true
                 text: setup.pluginLoaded
-                    ? Translation.tr("Videos are decoded by libmpv with hardware decoding, and the frames stay on the GPU.")
+                    ? Translation.tr("Videos are decoded by the graphics hardware, once for all monitors, and the decoder closes while the video is paused.")
                     : Translation.tr("Until this plugin is built the shell plays videos with QtMultimedia. That works without setup, but costs more CPU: on NVIDIA every frame is copied through system memory.")
             }
 
@@ -107,7 +107,7 @@ Item {
                     if (setup.buildStatus === null)
                         return Translation.tr("Checking…");
                     if (setup.depsReady)
-                        return Translation.tr("CMake, a C++ compiler, libmpv and the Qt 6 development files are installed.");
+                        return Translation.tr("CMake, a C++ compiler, FFmpeg and the Qt 6 development files are installed.");
                     const missing = setup.missingDeps.join(", ");
                     if ((setup.buildStatus.installCommand ?? "") === "")
                         return Translation.tr("Missing: %1. Install them with your package manager, then check again.").arg(missing);
@@ -135,7 +135,7 @@ Item {
             SetupStep {
                 dynamicRadius: true
                 number: 2
-                done: setup.pluginBuilt && !setup.building
+                done: setup.pluginBuilt && !setup.pluginOutdated && !setup.building
                 title: Translation.tr("Build the plugin")
                 bodyColor: setup.buildFailed ? Appearance.colors.colError : Appearance.colors.colSubtext
                 body: {
@@ -143,6 +143,8 @@ Item {
                         return setup.buildLine.length > 0 ? setup.buildLine : Translation.tr("Starting…");
                     if (setup.buildFailed)
                         return Translation.tr("The build failed: %1").arg(setup.buildLine);
+                    if (setup.pluginOutdated)
+                        return Translation.tr("Installed in %1, but the plugin has changed since. Build it again, then restart the shell.").arg(setup.buildStatus.installedDir);
                     if (setup.pluginBuilt)
                         return Translation.tr("Installed in %1. Build again after Qt updates.").arg(setup.buildStatus.installedDir);
                     return Translation.tr("Compiles plugins/mpv-wallpaper and installs it for your user. It takes about a minute, or run it yourself:");
@@ -158,7 +160,7 @@ Item {
                 AppRowButton {
                     visible: !setup.building
                     enabled: setup.depsReady
-                    filled: !setup.pluginBuilt
+                    filled: !setup.pluginBuilt || setup.pluginOutdated
                     symbol: setup.pluginBuilt ? "refresh" : "build"
                     label: setup.pluginBuilt ? Translation.tr("Rebuild") : Translation.tr("Build")
                     onClicked: setup.build()
@@ -179,7 +181,7 @@ Item {
                 title: Translation.tr("Load it in the shell")
                 body: {
                     if (setup.pluginLoaded)
-                        return Translation.tr("The shell is using libmpv for video wallpapers.");
+                        return Translation.tr("The shell is using the plugin for video wallpapers.");
                     if (!setup.importPathReady)
                         return Translation.tr("This session does not look for plugins in %1 yet. Restarting reloads Hyprland's environment first, then the shell.").arg(setup.buildStatus?.userQmlDir ?? "~/.local/lib/qt6/qml");
                     return Translation.tr("Restart the shell to load the plugin.");

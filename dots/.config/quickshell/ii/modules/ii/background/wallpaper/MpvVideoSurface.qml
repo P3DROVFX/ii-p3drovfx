@@ -9,7 +9,7 @@ MpvItem {
 
     property string videoSource: ""
     property bool playing: true
-    readonly property string backendName: "libmpv"
+    readonly property string backendName: "plugin"
     readonly property string decoder: hwdec !== "" && hwdec !== "no" ? hwdec : "software"
 
     source: videoSource

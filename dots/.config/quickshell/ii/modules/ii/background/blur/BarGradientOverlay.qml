@@ -17,6 +17,14 @@ Item {
     required property var sourceItem
     required property int screenWidth
     required property int screenHeight
+    // The video the wallpaper plugin is playing, while nothing but the plain
+    // wallpaper shows it (WallpaperImage.plainShellVideo). The plugin then blurs
+    // the band in the video's own pass: the captures below would make every
+    // picture of the video cost two frames of this window, and the compositor
+    // blurs and composes the whole screen again for each.
+    property Item shellVideo: null
+    property var shellVideoMotion: null
+    readonly property bool videoEdgeActive: barOverlayRoot.shellVideo !== null && videoEdge.status === Loader.Ready
 
     readonly property bool shouldShow: Config.options.bar.barBackgroundStyle === 0
         && Config.options.bar.transparentGlow
@@ -52,7 +60,29 @@ Item {
         readonly property int mediumRadius: 10
         readonly property int strongRadius: 24
 
+        Loader {
+            id: videoEdge
+            active: barOverlayRoot.shellVideo !== null
+            x: barBlurOverlay.isVertical && barBlurOverlay.isBottom ? parent.width - width : 0
+            y: !barBlurOverlay.isVertical && barBlurOverlay.isBottom ? parent.height - height : 0
+            width: barBlurOverlay.isVertical ? barBlurOverlay.overlaySpan : parent.width
+            height: barBlurOverlay.isVertical ? parent.height : barBlurOverlay.overlaySpan
+            source: Qt.resolvedUrl("VideoEdgeBlur.qml")
+            onLoaded: {
+                item.video = Qt.binding(() => barOverlayRoot.shellVideo);
+                item.follow = Qt.binding(() => barOverlayRoot.shellVideoMotion);
+                item.edge = Qt.binding(() => barBlurOverlay.isVertical
+                    ? (barBlurOverlay.isBottom ? Qt.RightEdge : Qt.LeftEdge)
+                    : (barBlurOverlay.isBottom ? Qt.BottomEdge : Qt.TopEdge));
+                item.solid = Qt.binding(() => barBlurOverlay.barSize * 0.6 / barBlurOverlay.overlaySpan);
+                // What GaussianBlur makes of the radii below, at full resolution.
+                item.strongSigma = 2 * (barBlurOverlay.strongRadius + 1) / 3.3333;
+                item.mediumSigma = 2 * (barBlurOverlay.mediumRadius + 1) / 3.3333;
+            }
+        }
+
         Item {
+            visible: !barOverlayRoot.videoEdgeActive
             x: barBlurOverlay.captureX
             y: barBlurOverlay.captureY
             width: barBlurOverlay.captureW
@@ -69,7 +99,7 @@ Item {
                 height: Math.max(1, Math.round(barBlurOverlay.captureH / 2))
                 textureSize: Qt.size(width, height)
                 // Only capture while the overlay is actually on screen.
-                live: barBlurOverlay.visible
+                live: barBlurOverlay.visible && !barOverlayRoot.videoEdgeActive
                 hideSource: false
                 smooth: true
                 visible: false
@@ -86,7 +116,7 @@ Item {
                 radius: barBlurOverlay.mediumRadius
                 samples: barBlurOverlay.mediumRadius * 2 + 1
                 transparentBorder: false
-                visible: barBlurOverlay.visible
+                visible: barBlurOverlay.visible && !barOverlayRoot.videoEdgeActive
             }
 
             GaussianBlur {
@@ -97,14 +127,14 @@ Item {
                 radius: barBlurOverlay.strongRadius
                 samples: barBlurOverlay.strongRadius * 2 + 1
                 transparentBorder: false
-                visible: barBlurOverlay.visible
+                visible: barBlurOverlay.visible && !barOverlayRoot.videoEdgeActive
             }
 
             ShaderEffectSource {
                 id: mediumBlurTexture
                 sourceItem: mediumBlur
                 hideSource: true
-                live: barBlurOverlay.visible
+                live: barBlurOverlay.visible && !barOverlayRoot.videoEdgeActive
                 smooth: true
                 visible: false
             }
@@ -113,7 +143,7 @@ Item {
                 id: strongBlurTexture
                 sourceItem: strongBlur
                 hideSource: true
-                live: barBlurOverlay.visible
+                live: barBlurOverlay.visible && !barOverlayRoot.videoEdgeActive
                 smooth: true
                 visible: false
             }

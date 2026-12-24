@@ -5,8 +5,8 @@ import qs.modules.common.functions as CF
 // everything that samples or transforms that plane (window blur, lock blur,
 // parallax, overview zoom) treats it like a still image.
 //
-// Uses libmpv through the optional MpvWallpaper plugin (frames stay on the GPU),
-// else QtMultimedia. The poster frame underneath stays visible until the first
+// Uses the optional MpvWallpaper plugin (FFmpeg with hardware decoding, one decoder
+// for every monitor showing the file), else QtMultimedia. The poster frame underneath stays visible until the first
 // frame arrives, and `playing: false` freezes the current frame at zero cost.
 Item {
     id: root
