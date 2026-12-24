@@ -13,8 +13,7 @@ import qs.services
  * and a quiet demo session of its own for the motion. The demo always loops:
  * it has no end to reach, and it only ticks while the preview is on screen.
  *
- * A real session takes the stage over it — the preview binds
- * `Teleprompter.running ? Teleprompter : demo`.
+ * TeleprompterRemote reuses the layout properties for the shell session.
  */
 QtObject {
     id: demo

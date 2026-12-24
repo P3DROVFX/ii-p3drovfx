@@ -16,6 +16,8 @@ Singleton {
     id: root
 
     // ── Settings lifecycle & navigation ──────────────────────────────────────
+    // IslandPolicy checks the bar in both centered and floating modes.
+    readonly property bool barEnabled: ShellModePolicy.barEnabled
     property bool settingsOpen: false
     property bool settingsSuspendedForScreenshot: false
     property string settingsPendingPageName: ""

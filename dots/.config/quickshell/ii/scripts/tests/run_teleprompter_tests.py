@@ -61,6 +61,7 @@ QtObject {
 QUICKSHELL_STUB = '''pragma Singleton
 import QtQuick
 QtObject {
+    function env(name) { return "/mock"; }
     property string clipboardText: "clipboard contents"
 }'''
 
@@ -101,11 +102,51 @@ def main():
         # The service also imports these; a module with no types is skipped by
         # the resolver and the real (plugin-backed) one wins, so each stub
         # carries a dummy type.
-        module('Quickshell.Io', {'StubIo': 'import QtQuick\nQtObject {}'})
+        # Connect both ends in memory. No Quickshell instance or real socket.
+        module('Quickshell.Io', {
+            'Wire': '''pragma Singleton
+import QtQuick
+QtObject { property var server; property var client }''',
+            'SplitParser': 'import QtQuick\nQtObject { signal read(string line) }',
+            'SocketServer': '''import QtQuick
+QtObject {
+    property bool active
+    property string path
+    property Component handler
+    onActiveChanged: {
+        if (active)
+            Wire.server = handler.createObject(this, {connected: true});
+        else if (Wire.server) {
+            Wire.server.destroy();
+            Wire.server = null;
+            if (Wire.client) Wire.client.connected = false;
+        }
+    }
+}''',
+            'Socket': '''import QtQuick
+QtObject {
+    id: socket
+    property bool connected
+    property string path
+    property QtObject parser
+    function flush() {}
+    function write(line) {
+        if (socket === Wire.server) {
+            if (Wire.client?.connected) Wire.client.parser.read(line);
+        } else {
+            Wire.client = socket;
+            Wire.server.parser.read(line);
+        }
+    }
+}''',
+        })
         module('qs.modules.common.functions', {'StubFn': 'import QtQuick\nQtObject {}'})
         module('qs.services', {
             'Teleprompter': (ROOT / 'services/Teleprompter.qml').read_text(),
         })
+
+        for name in ('PreviewPrompter.qml', 'TeleprompterRemote.qml'):
+            shutil.copy(ROOT / 'modules/settings/configs/features' / name, tmp)
 
         tests = tmp / 'tst_Teleprompter.qml'
         tests.write_text((ROOT / 'tests/teleprompter/tst_Teleprompter.qml').read_text())

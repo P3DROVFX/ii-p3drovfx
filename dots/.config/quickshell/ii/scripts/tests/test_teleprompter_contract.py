@@ -80,7 +80,7 @@ class TeleprompterIslandContractTest(unittest.TestCase):
 
     def test_source_registered_and_sizes_the_island(self):
         sources = SOURCES.read_text(encoding="utf-8")
-        self.assertIn("readonly property TeleprompterSource teleprompter: TeleprompterSource {}", sources)
+        self.assertIn("readonly property var teleprompter: teleprompterLoader.item", sources)
         self.assertIn("songRec, teleprompter,", sources)
         source = SOURCE.read_text(encoding="utf-8")
         self.assertIn("condition: Teleprompter.running && Teleprompter.featureEnabled", source)
@@ -98,7 +98,7 @@ class TeleprompterIslandContractTest(unittest.TestCase):
 
     def test_surface_holds_the_prompter_on_screen(self):
         notch = NOTCH.read_text(encoding="utf-8")
-        self.assertIn("controller.sources.teleprompter.holdsSurface", notch)
+        self.assertIn("controller.sources.teleprompter?.holdsSurface", notch)
         self.assertIn("GlobalStates.islandTextDragActive", notch)
         # A text drop starts a session; files keep their own path.
         self.assertIn('keys: ["text/uri-list", "text/plain"]', notch)
@@ -174,7 +174,15 @@ class TeleprompterSettingsContractTest(unittest.TestCase):
         self.assertIn('"features/TeleprompterConfig.qml"', block)
         di = DI_CONFIG.read_text(encoding="utf-8")
         self.assertIn('subPageOverlay.open(Qt.resolvedUrl("features/TeleprompterConfig.qml"))', di)
-        self.assertIn("Translation.tr(\"Teleprompter layout & script\")", di)
+        self.assertIn("title: Translation.tr(\"Teleprompter\")", di)
+
+    def test_standalone_settings_uses_bar_policy_and_shell_session(self):
+        states = (ROOT / "apps/settingsApp/GlobalStates.qml").read_text()
+        self.assertIn("property bool barEnabled: ShellModePolicy.barEnabled", states)
+        page = SUBPAGE.read_text()
+        self.assertIn("islandOn: IslandPolicy.enabled", page)
+        self.assertIn("reader.start(root.cfg.text)", page)
+        self.assertIn("checked: root.cfg.enable", page)
 
     def test_subpage_preview_and_qmldir(self):
         subpage = SUBPAGE.read_text(encoding="utf-8")
@@ -189,7 +197,7 @@ class TeleprompterSettingsContractTest(unittest.TestCase):
         # The preview draws the real faces, not a stand-in.
         self.assertIn("modules/ii/dynamicIsland/widgets/FloatingNotchTeleprompter.qml", preview)
         self.assertIn("modules/ii/dynamicIsland/activities/teleprompter/TeleprompterExpanded.qml", preview)
-        self.assertIn("Teleprompter.running ? Teleprompter : demo", preview)
+        self.assertIn("root.session.running ? root.session : demo", preview)
         for entry in ["TeleprompterConfig 1.0 TeleprompterConfig.qml",
                       "TeleprompterPreview 1.0 TeleprompterPreview.qml",
                       "PreviewPrompter 1.0 PreviewPrompter.qml"]:

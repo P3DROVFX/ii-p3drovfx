@@ -85,6 +85,54 @@ TestCase {
         compare(Teleprompter.expandedLines, Teleprompter.lines, "never fewer than the contracted lines");
     }
 
+    TeleprompterRemote { id: reader }
+
+    function test_settings_reopens_during_reading() {
+        load("already running");
+        reader.statusOnly = true;
+        reader.active = true;
+        tryCompare(reader, "running", true);
+        compare(reader.text, "");
+        reader.active = false;
+        compare(Teleprompter.running, true);
+        reader.statusOnly = false;
+        reader.active = true;
+        tryCompare(reader, "text", Teleprompter.text);
+        compare(reader.phase, "ready");
+        reader.active = false;
+    }
+
+    function test_settings_controls_shell_session() {
+        reader.active = true;
+        tryVerify(() => reader.connected);
+        reader.start("script\nwith two lines");
+        compare(Teleprompter.phase, "ready");
+        tryCompare(reader, "running", true);
+        compare(reader.text, Teleprompter.text);
+        Teleprompter.reportLayout(500, 100);
+        reader.reportLayout(40, 20);
+        reader.togglePause();
+        tryCompare(reader, "phase", "countdown");
+        compare(reader.scrollExtent, 400);
+        reader.togglePause();
+        tryCompare(reader, "paused", true);
+        reader.stop();
+        compare(Teleprompter.running, false);
+        tryCompare(reader, "running", false);
+        reader.active = false;
+    }
+
+    function test_disabling_island_or_feature_ends_session() {
+        load("script");
+        Teleprompter.islandEnabled = false;
+        compare(Teleprompter.running, false);
+        compare(Teleprompter.start("script"), false);
+        Teleprompter.islandEnabled = true;
+        load("script");
+        cfg.enable = false;
+        compare(Teleprompter.running, false);
+    }
+
     function test_start_refuses_without_text_or_island() {
         compare(Teleprompter.start("   "), false);
         compare(Teleprompter.running, false);

@@ -307,6 +307,85 @@ Singleton {
         onTriggered: root.stop()
     }
 
+    onAvailableChanged: {
+        if (!root.available && root.running)
+            root.stop();
+    }
+
+    // Only the shell has an island source. Settings uses the same layout
+    // singleton in another process, but never owns a reading session.
+    readonly property string settingsSocket: {
+        const dir = Quickshell.env("XDG_RUNTIME_DIR");
+        return dir ? dir + "/ii-teleprompter.sock" : "";
+    }
+
+    SocketServer {
+        active: root.available && root.settingsSocket !== ""
+        path: root.settingsSocket
+        handler: Socket {
+            id: client
+            property bool statusOnly: true
+            property string lastText: ""
+            function publish() {
+                if (!client.connected)
+                    return;
+                if (client.statusOnly) {
+                    client.write(JSON.stringify({running: root.running}) + "\n");
+                    client.flush();
+                    return;
+                }
+                const state = {
+                    running: root.running, paused: root.paused, phase: root.phase,
+                    countdownLeft: root.countdownLeft, scrollY: root.scrollY,
+                    contentHeight: root.contentHeight, viewportHeight: root.viewportHeight
+                };
+                if (client.lastText !== root.text) {
+                    state.text = root.text;
+                    client.lastText = root.text;
+                }
+                client.write(JSON.stringify(state) + "\n");
+                client.flush();
+            }
+            parser: SplitParser {
+                onRead: line => {
+                    let msg;
+                    try { msg = JSON.parse(line); } catch (e) { return; }
+                    switch (msg?.op) {
+                    case "watch":
+                        client.lastText = "";
+                        client.statusOnly = msg.statusOnly === true;
+                        client.publish();
+                        break;
+                    case "start": if (typeof msg.text === "string") root.start(msg.text); break;
+                    case "stop": root.stop(); break;
+                    case "togglePause": root.togglePause(); break;
+                    case "restart": root.restart(); break;
+                    case "nudge": if (Number.isFinite(msg.delta)) root.nudge(msg.delta); break;
+                    }
+                }
+            }
+            // Coalesce changes in one frame. No timer runs without a viewer.
+            property Timer updateTimer: Timer {
+                interval: 33
+                onTriggered: client.publish()
+            }
+            property Connections changes: Connections {
+                target: root
+                function onRunningChanged() { client.updateTimer.start(); }
+            }
+            property Connections details: Connections {
+                target: client.statusOnly ? null : root
+                function onPhaseChanged() { client.updateTimer.start(); }
+                function onPausedChanged() { client.updateTimer.start(); }
+                function onCountdownLeftChanged() { client.updateTimer.start(); }
+                function onScrollYChanged() { client.updateTimer.start(); }
+                function onContentHeightChanged() { client.updateTimer.start(); }
+                function onViewportHeightChanged() { client.updateTimer.start(); }
+                function onTextChanged() { client.updateTimer.start(); }
+            }
+        }
+    }
+
     IpcHandler {
         target: "teleprompter"
 

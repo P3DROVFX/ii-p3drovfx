@@ -25,21 +25,26 @@ Item {
 
     readonly property var cfg: Config.options.dynamicIsland.widgets.teleprompter
     readonly property bool islandOn: IslandPolicy.enabled
-    readonly property bool sessionOn: Teleprompter.running
+    readonly property bool sessionOn: reader.running
 
     readonly property string statusText: {
         if (!root.sessionOn)
             return Translation.tr("Idle");
-        if (Teleprompter.phase === "ready")
+        if (reader.phase === "ready")
             return Translation.tr("Ready");
-        if (Teleprompter.phase === "countdown")
-            return Translation.tr("Starting in") + " " + Teleprompter.countdownLeft;
-        if (Teleprompter.phase === "finished")
+        if (reader.phase === "countdown")
+            return Translation.tr("Starting in") + " " + reader.countdownLeft;
+        if (reader.phase === "finished")
             return Translation.tr("Script complete");
-        if (Teleprompter.paused)
+        if (reader.paused)
             return Translation.tr("Paused");
-        const s = Math.max(0, Math.round(Teleprompter.remainingSeconds));
+        const s = Math.max(0, Math.round(reader.remainingSeconds));
         return Translation.tr("Reading · %1 left").arg(Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"));
+    }
+
+    TeleprompterRemote {
+        id: reader
+        active: root.visible && root.islandOn && root.cfg.enable
     }
 
     ContentPage {
@@ -75,6 +80,7 @@ Item {
 
         // ── The thing itself, live ──────────────────────────────────────────
         TeleprompterPreview {
+            session: reader
             Layout.fillWidth: true
             Layout.preferredHeight: implicitHeight
         }
@@ -88,6 +94,16 @@ Item {
             RelatedChip {
                 pageId: "dynamicIsland"
                 label: Translation.tr("Dynamic Island")
+            }
+        }
+
+        ConfigSwitch {
+            buttonIcon: "subtitles"
+            text: Translation.tr("Teleprompter")
+            checked: root.cfg.enable
+            onCheckedChanged: {
+                if (checked !== root.cfg.enable)
+                    root.cfg.enable = checked;
             }
         }
 
@@ -151,7 +167,7 @@ Item {
                             spacing: 6
 
                             MaterialSymbol {
-                                text: root.sessionOn ? ((Teleprompter.phase === "scrolling" || Teleprompter.phase === "countdown") && !Teleprompter.paused ? "pause" : "play_arrow") : "hourglass_empty"
+                                text: root.sessionOn ? ((reader.phase === "scrolling" || reader.phase === "countdown") && !reader.paused ? "pause" : "play_arrow") : "hourglass_empty"
                                 iconSize: 14
                                 fill: 1
                                 color: root.sessionOn ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colSubtext
@@ -187,12 +203,12 @@ Item {
                         implicitHeight: 42
                         implicitWidth: startRow.implicitWidth + 32
                         buttonRadius: Appearance.rounding.full
-                        enabled: root.islandOn && (root.cfg.text.trim().length > 0 || root.sessionOn)
+                        enabled: reader.connected && (root.cfg.text.trim().length > 0 || root.sessionOn)
                         colBackground: Appearance.colors.colPrimary
                         colBackgroundHover: Appearance.colors.colPrimaryHover
                         colBackgroundActive: Appearance.colors.colPrimaryActive
                         colRipple: Appearance.colors.colPrimaryContainerActive
-                        onClicked: root.sessionOn ? Teleprompter.stop() : Teleprompter.start()
+                        onClicked: root.sessionOn ? reader.stop() : reader.start(root.cfg.text)
 
                         contentItem: RowLayout {
                             id: startRow
@@ -220,19 +236,19 @@ Item {
                         colBackground: Appearance.colors.colSecondaryContainer
                         colBackgroundHover: Appearance.colors.colSecondaryContainerHover
                         colRipple: Appearance.colors.colSecondaryContainerActive
-                        onClicked: Teleprompter.togglePause()
+                        onClicked: reader.togglePause()
 
                         MaterialSymbol {
                             anchors.centerIn: parent
-                            text: Teleprompter.paused || Teleprompter.phase === "finished" || Teleprompter.phase === "ready" ? "play_arrow" : "pause"
+                            text: reader.paused || reader.phase === "finished" || reader.phase === "ready" ? "play_arrow" : "pause"
                             iconSize: 18
                             fill: 1
                             color: Appearance.colors.colOnSecondaryContainer
                         }
                         StyledToolTip {
-                            text: Teleprompter.phase === "finished" ? Translation.tr("Read again")
-                                : Teleprompter.phase === "ready" ? Translation.tr("Start reading")
-                                : Teleprompter.paused ? Translation.tr("Resume") : Translation.tr("Pause")
+                            text: reader.phase === "finished" ? Translation.tr("Read again")
+                                : reader.phase === "ready" ? Translation.tr("Start reading")
+                                : reader.paused ? Translation.tr("Resume") : Translation.tr("Pause")
                         }
                     }
 
@@ -244,7 +260,7 @@ Item {
                         colBackground: Appearance.colors.colSecondaryContainer
                         colBackgroundHover: Appearance.colors.colSecondaryContainerHover
                         colRipple: Appearance.colors.colSecondaryContainerActive
-                        onClicked: Teleprompter.restart()
+                        onClicked: reader.restart()
 
                         MaterialSymbol {
                             anchors.centerIn: parent

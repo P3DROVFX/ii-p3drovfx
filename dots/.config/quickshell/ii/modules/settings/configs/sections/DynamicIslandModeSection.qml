@@ -305,8 +305,6 @@ ColumnLayout {
                     if (checked === (cfg.enable === true))
                         return;
                     cfg.enable = checked;
-                    if (!checked)
-                        Teleprompter.stop();
                 }
             }
         }

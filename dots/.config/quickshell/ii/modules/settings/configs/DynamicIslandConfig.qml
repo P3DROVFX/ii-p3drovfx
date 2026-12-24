@@ -10,6 +10,7 @@ import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.modules.ii.dynamicIsland.core
 import qs.modules.settings.configs.colors
+import qs.modules.settings.configs.features
 import qs.modules.settings.configs.island
 import qs.services
 import "island/IslandCatalog.js" as Catalog
@@ -26,6 +27,13 @@ import "island/IslandCatalog.js" as Catalog
 Item {
     id: dynamicIslandConfigRoot
     anchors.fill: parent
+
+    TeleprompterRemote {
+        id: readerStatus
+        active: dynamicIslandConfigRoot.visible && !subPageOverlay.isOpen
+            && IslandPolicy.enabled && Config.options.dynamicIsland.widgets.teleprompter.enable
+        statusOnly: true
+    }
 
     property alias contentY: page.contentY
     property alias activeSubPage: subPageOverlay.activeSubPage
@@ -720,16 +728,12 @@ Item {
                             symbol: "subtitles"
                             shapeOn: MaterialShape.Shape.Cookie7Sided
                             title: Translation.tr("Teleprompter")
-                            summary: checked ? (Teleprompter.running ? Translation.tr("Reading a script now") : Translation.tr("A script scrolling on the island, for recordings and interviews"))
+                            summary: checked ? (readerStatus.running ? Translation.tr("Reading a script now") : Translation.tr("A script scrolling on the island, for recordings and interviews"))
                                 : Translation.tr("Read a script scrolling on the island, for recordings and interviews")
                             checked: Config.options.dynamicIsland.widgets.teleprompter.enable === true
                             configurable: true
                             onConfigureRequested: subPageOverlay.open(Qt.resolvedUrl("features/TeleprompterConfig.qml"))
-                            onToggled: value => {
-                                Config.options.dynamicIsland.widgets.teleprompter.enable = value;
-                                if (!value)
-                                    Teleprompter.stop();
-                            }
+                            onToggled: value => Config.options.dynamicIsland.widgets.teleprompter.enable = value
                         }
                     }
                 }

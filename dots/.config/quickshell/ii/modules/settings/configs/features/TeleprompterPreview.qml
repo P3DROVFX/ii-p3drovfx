@@ -26,7 +26,8 @@ ClippingRectangle {
     implicitHeight: Math.round(Math.min(260, Math.max(170, root.width / 3.4)))
 
     /** A real session takes the stage; otherwise the demo reads a sample. */
-    readonly property var prompter: Teleprompter.running ? Teleprompter : demo
+    required property var session
+    readonly property var prompter: root.session.running ? root.session : demo
     readonly property bool engaged: previewHover.hovered
     readonly property real scaleFactor: Math.min(1.2, Math.max(0.5, (root.width - 96) / Teleprompter.boxWidth))
     readonly property real compactHeight: root.prompter.compactBoxHeight
@@ -58,7 +59,7 @@ ClippingRectangle {
 
     PreviewPrompter {
         id: demo
-        visible: root.visible && !Teleprompter.running
+        visible: root.visible && !root.session.running
     }
 
     HoverHandler {
