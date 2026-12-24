@@ -4,6 +4,9 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import qs.modules.common
+// Loaded by URL, the faces below are not followed by the scanner: what they share from a
+// folder of its own has to be imported by a file that is.
+import qs.modules.ii.dynamicIsland.activities.parts
 
 /**
  * The single description of every activity the island can show.
@@ -243,8 +246,10 @@ Singleton {
             settleMs: 1500,
             compact: { width: 160, height: -1 },
             orb: { size: -1 },
-            expanded: { width: 260, height: 160 },
-            content: {}
+            expanded: { width: 400, height: 236 },
+            content: {
+                expanded: "activities/timer/TimerExpanded.qml"
+            }
         },
         {
             id: "recording",
@@ -258,7 +263,7 @@ Singleton {
             settleMs: 1500,
             compact: { width: 172, height: -1 },
             orb: { size: -1 },
-            expanded: { width: 388, height: 68 },
+            expanded: { width: 400, height: 188 },
             content: {
                 expanded: "activities/recording/RecordingExpanded.qml"
             }

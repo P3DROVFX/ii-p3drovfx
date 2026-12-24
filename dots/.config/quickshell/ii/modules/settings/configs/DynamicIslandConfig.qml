@@ -737,6 +737,18 @@ Item {
                         ColorsFeatureTile {
                             width: extraTiles.tileWidth
                             height: 176
+                            visible: dynamicIslandConfigRoot.fn.auxiliaryBubble
+                            symbol: "timer"
+                            shapeOn: MaterialShape.Shape.Cookie9Sided
+                            title: Translation.tr("Timer at hand")
+                            summary: checked ? Translation.tr("The timer bubble is always there: open it to start a timer, a stopwatch or a focus session")
+                                : Translation.tr("The timer bubble shows up while something is counting or on hold")
+                            checked: dynamicIslandConfigRoot.fn.timerAtHand
+                            onToggled: value => dynamicIslandConfigRoot.fn.timerAtHand = value
+                        }
+                        ColorsFeatureTile {
+                            width: extraTiles.tileWidth
+                            height: 176
                             symbol: "subtitles"
                             shapeOn: MaterialShape.Shape.Cookie7Sided
                             title: Translation.tr("Teleprompter")

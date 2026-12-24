@@ -22,6 +22,12 @@ Item {
     property real pixelSize: 14
     property color colText: "white"
     property int weight: 700
+    /** The font's variable axes; the weight alone unless a host says more. */
+    property var axes: ({ "wght": root.weight })
+    /** The digits roll the way the value goes. */
+    property bool countsDown: false
+    /** How far a digit rolls, as a share of its size: big ones need less. */
+    property real roll: 0.5
     property real letterSpacing: 0
     property string fontFamily: Appearance.font.family.title
     property bool stacked: false
@@ -71,6 +77,9 @@ Item {
                         pixelSize: root.pixelSize
                         colText: root.colText
                         weight: root.weight
+                        axes: root.axes
+                        countsDown: root.countsDown
+                        roll: root.roll
                         letterSpacing: root.letterSpacing
                         fontFamily: root.fontFamily
                         animate: root.animate

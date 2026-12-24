@@ -18791,5 +18791,10 @@
     "Bubbles announce what happens": "Bubbles announce what happens",
     "A timer ending, a job finishing or a new track brings its bubble to the front for a moment, to say it": "A timer ending, a job finishing or a new track brings its bubble to the front for a moment, to say it",
     "How much the island and its bubbles stretch, wobble and cling to each other. At 0 they only slide": "How much the island and its bubbles stretch, wobble and cling to each other. At 0 they only slide",
-    "%1 is done": "%1 is done"
+    "%1 is done": "%1 is done",
+    "Skip break": "Skip break",
+    "Skip to break": "Skip to break",
+    "Timer at hand": "Timer at hand",
+    "The timer bubble is always there: open it to start a timer, a stopwatch or a focus session": "The timer bubble is always there: open it to start a timer, a stopwatch or a focus session",
+    "The timer bubble shows up while something is counting or on hold": "The timer bubble shows up while something is counting or on hold"
 }

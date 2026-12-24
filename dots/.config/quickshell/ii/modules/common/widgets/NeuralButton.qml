@@ -15,6 +15,9 @@ RippleButton {
     property string mainText: ""
     property string materialIcon: ""
     property real iconSize: Appearance.font.pixelSize.larger
+    /** The primary label's width axis; narrower where a translation has to fit a small button. */
+    property real textWidth: 145
+    property real textSize: primary ? Appearance.font.pixelSize.larger : Appearance.font.pixelSize.small
     property int tone: NeuralButton.Tone.Tonal
     property int iconMotion: NeuralButton.IconMotion.Still
     // A task this button started. Light circles the outline until it ends.
@@ -99,9 +102,9 @@ RippleButton {
                 text: neuralButton.mainText
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
-                font.pixelSize: neuralButton.primary ? Appearance.font.pixelSize.larger : Appearance.font.pixelSize.small
+                font.pixelSize: neuralButton.textSize
                 font.variableAxes: neuralButton.primary
-                    ? Object.assign({}, Appearance.font.variableAxes.titleRounded, { wght: 810, wdth: 145 })
+                    ? Object.assign({}, Appearance.font.variableAxes.titleRounded, { wght: 810, wdth: neuralButton.textWidth })
                     : Object.assign({}, Appearance.font.variableAxes.main, { wght: 630 })
                 color: neuralButton.colText
             }

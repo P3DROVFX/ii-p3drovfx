@@ -10,14 +10,8 @@ Item {
     required property var host
     id: timer
 
-    // Pomodoro first, then the countdown that ends soonest, then the stopwatch:
-    // the order the bar's timer widget lays its capsules out in, cut to one.
-    // A paused countdown or stopwatch steps aside for an alarm that is about to ring.
-    readonly property string kind: timerState.hasPomodoro ? "pomodoro"
-        : (timerState.hasCountdown && !timerState.countdownPaused) ? "countdown"
-        : timerState.stopwatchRunning ? "stopwatch"
-        : timerState.hasUpcomingAlarm ? "alarm"
-        : (timerState.hasCountdown ? "countdown" : "stopwatch")
+    readonly property string kind: timerState.leadKind
+    readonly property bool idle: timer.kind === "idle"
     readonly property string value: timer.kind === "alarm" ? timerState.upcomingAlarmText
         : timer.kind === "pomodoro" ? timerState.pomodoroText
         : (timer.kind === "countdown" ? timerState.countdownText
@@ -27,8 +21,8 @@ Item {
         : timer.kind === "pomodoro" ? timerState.pomodoroRunning
         : (timer.kind === "countdown" ? !timerState.countdownPaused : timerState.stopwatchRunning)
     readonly property real markerSize: host.diameter - 10
-    // Paused, the pill folds to the marker alone: nothing is counting.
-    readonly property real preferredWidth: timer.running
+    // With nothing to count, the marker alone.
+    readonly property real preferredWidth: !timer.idle
         ? (host.diameter - timer.markerSize) / 2 + row.implicitWidth + host.endPadding
         : host.diameter
     readonly property var heroItems: [timerMarker, timerText]
@@ -55,8 +49,10 @@ Item {
             text: {
                 if (timer.kind === "alarm")
                     return timerState.upcomingAlarm?.phone ? "phone_android" : "alarm";
+                if (timer.idle)
+                    return "timer";
                 if (!timer.running)
-                    return "pause_circle";
+                    return "pause";
                 if (timer.kind === "pomodoro")
                     return "search_activity";
                 return timer.kind === "countdown" ? "hourglass_top" : "timer";
@@ -68,7 +64,7 @@ Item {
         StyledText {
             id: timerText
             anchors.verticalCenter: parent.verticalCenter
-            opacity: timer.running ? 1 : 0
+            opacity: timer.idle ? 0 : timer.running ? 1 : 0.6
             Behavior on opacity {
                 animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(timerText)
             }

@@ -27,6 +27,9 @@ Item {
     property real pixelSize: 14
     property color colText: "white"
     property int weight: 700
+    property var axes: ({ "wght": root.weight })
+    property bool countsDown: false
+    property real roll: 0.5
     property real letterSpacing: 0
     property string fontFamily: Appearance.font.family.title
     property bool animate: true
@@ -42,7 +45,7 @@ Item {
 
     // Far enough to read as a roll, short enough that the outgoing digit has
     // faded well before it would reach the neighbouring row.
-    readonly property real travel: Math.max(3, Math.round(root.pixelSize * 0.5))
+    readonly property real travel: (root.countsDown ? -1 : 1) * Math.max(3, Math.round(root.pixelSize * root.roll))
     readonly property int rollDuration: Math.round(220 * Appearance.animMultiplier)
 
     property string previousValue: ""
@@ -54,7 +57,7 @@ Item {
         if (!root.animate || !root.isDigit || previous === "")
             return;
         outgoing.text = previous;
-        roll.restart();
+        rolling.restart();
     }
 
     StyledText {
@@ -64,9 +67,7 @@ Item {
         font.family: root.fontFamily
         font.pixelSize: root.pixelSize
         font.letterSpacing: root.letterSpacing
-        font.variableAxes: ({
-            "wght": root.weight
-        })
+        font.variableAxes: root.axes
         font.features: ({
             "tnum": 1
         })
@@ -82,9 +83,7 @@ Item {
         font.family: root.fontFamily
         font.pixelSize: root.pixelSize
         font.letterSpacing: root.letterSpacing
-        font.variableAxes: ({
-            "wght": root.weight
-        })
+        font.variableAxes: root.axes
         font.features: ({
             "tnum": 1
         })
@@ -98,9 +97,7 @@ Item {
         font.family: root.fontFamily
         font.pixelSize: root.pixelSize
         font.letterSpacing: root.letterSpacing
-        font.variableAxes: ({
-            "wght": root.weight
-        })
+        font.variableAxes: root.axes
         font.features: ({
             "tnum": 1
         })
@@ -109,7 +106,7 @@ Item {
     // Every `from` is written out: the roll has to be identical whether or not
     // the previous one had finished.
     ParallelAnimation {
-        id: roll
+        id: rolling
 
         NumberAnimation {
             target: outgoing

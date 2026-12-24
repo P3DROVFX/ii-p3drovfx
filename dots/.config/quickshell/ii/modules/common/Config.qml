@@ -5966,6 +5966,7 @@ Singleton {
                     property int bubbleStackSize: 4 // Most bubbles drawn per pile, the counter included
                     property bool bubbleStackFan: true // Hovering a pile spreads it
                     property bool bubbleNews: true // A bubble with news comes to the front and says it
+                    property bool timerAtHand: false // The timer bubble stays with nothing counting, to start one from
                     property int bubbleLiquidity: 100 // Percent: how much a pile stretches, wobbles and clings
                     // The wallpaper picker opens inside the island - one row of
                     // wallpapers with the path above and the toolbars below - instead of

@@ -19309,5 +19309,10 @@
     "Bubbles announce what happens": "Bolhas anunciam o que acontece",
     "A timer ending, a job finishing or a new track brings its bubble to the front for a moment, to say it": "Um timer que acaba, uma tarefa que termina ou uma faixa nova traz a bolha à frente por um instante para avisar",
     "How much the island and its bubbles stretch, wobble and cling to each other. At 0 they only slide": "Quanto a island e as bolhas esticam, balançam e grudam umas nas outras. Em 0 elas só deslizam",
-    "%1 is done": "%1 terminou"
+    "%1 is done": "%1 terminou",
+    "Skip break": "Pular pausa",
+    "Skip to break": "Ir para a pausa",
+    "Timer at hand": "Timer sempre à mão",
+    "The timer bubble is always there: open it to start a timer, a stopwatch or a focus session": "A bolha do timer fica sempre ali: abra para iniciar um temporizador, um cronômetro ou uma sessão de foco",
+    "The timer bubble shows up while something is counting or on hold": "A bolha do timer aparece enquanto algo está contando ou pausado"
 }
