@@ -282,6 +282,24 @@ Singleton {
             "configPage": "widgets/DesktopTypeClocksConfig.qml"
         },
         {
+            "widgetId": "clock_neural",
+            "name": Translation.tr("Neural Clock (2x1)"),
+            "category": "Clock",
+            "qmlPath": Qt.resolvedUrl("clock/NeuralClockWidget.qml"),
+            "icon": "schedule",
+            "description": Translation.tr("2x1 Neural Expressive Bento clock with a glowing stacked time monolith on the left and giant M3E calendar & status capsule on the right."),
+            "configPage": "widgets/DesktopNeuralClockConfig.qml"
+        },
+        {
+            "widgetId": "clock_neural_tall",
+            "name": Translation.tr("Neural Clock (1x2)"),
+            "category": "Clock",
+            "qmlPath": Qt.resolvedUrl("clock/NeuralTallClockWidget.qml"),
+            "icon": "schedule",
+            "description": Translation.tr("1x2 Neural Expressive clock with a lit date slab, oversized interlocking digits and a glowing status capsule."),
+            "configPage": "widgets/DesktopNeuralTallClockConfig.qml"
+        },
+        {
             "widgetId": "clock_numeral",
             "name": Translation.tr("Numeral Clock (1x1)"),
             "category": "Clock",
@@ -973,6 +991,24 @@ Singleton {
             "icon": "graphic_eq",
             "description": Translation.tr("Circular cover, wavy seek bar and playback controls with Neural Expressive lighting."),
             "configPage": "widgets/DesktopNeuralMediaConfig.qml"
+        },
+        {
+            "widgetId": "media_neural_tall",
+            "name": Translation.tr("Neural Media (1x2)"),
+            "category": "Media",
+            "qmlPath": Qt.resolvedUrl("media/NeuralTallMediaWidget.qml"),
+            "icon": "music_note",
+            "description": Translation.tr("Tall 1x2 player with vertical cover fade, wavy seek bar and glowing Neural Expressive controls."),
+            "configPage": "widgets/DesktopNeuralTallConfig.qml"
+        },
+        {
+            "widgetId": "media_neural_square",
+            "name": Translation.tr("Neural Media (1x1)"),
+            "category": "Media",
+            "qmlPath": Qt.resolvedUrl("media/NeuralSquareMediaWidget.qml"),
+            "icon": "grid_view",
+            "description": Translation.tr("Compact 1x1 Neural Expressive tile with rounded-square cover, corner skip pair, wavy seek line and glowing play pill."),
+            "configPage": "widgets/DesktopNeuralSquareConfig.qml"
         },
         {
             "widgetId": "media_deck",

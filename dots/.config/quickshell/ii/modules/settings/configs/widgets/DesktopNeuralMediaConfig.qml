@@ -11,8 +11,12 @@ ContentPage {
     signal goBack()
 
     property bool fade: false
+    property bool tall: false
+    property bool square: false
     readonly property var options: fade ? Config.options.background.widgets.media_neural_fade
-                                        : Config.options.background.widgets.media_neural
+                                        : tall ? Config.options.background.widgets.media_neural_tall
+                                               : square ? Config.options.background.widgets.media_neural_square
+                                                        : Config.options.background.widgets.media_neural
 
     RowLayout {
         spacing: 12
@@ -39,7 +43,10 @@ ContentPage {
         }
 
         StyledText {
-            text: root.fade ? Translation.tr("Neural Fade (2x1)") : Translation.tr("Neural Media (2x1)")
+            text: root.fade ? Translation.tr("Neural Fade (2x1)")
+                : root.tall ? Translation.tr("Neural Media (1x2)")
+                : root.square ? Translation.tr("Neural Media (1x1)")
+                : Translation.tr("Neural Media (2x1)")
             font.pixelSize: Appearance.font.pixelSize.large
             font.family: Appearance.font.family.title
             color: Appearance.colors.colOnLayer0
@@ -52,12 +59,14 @@ ContentPage {
 
         Component { id: original; NeuralMediaWidget { isPreview: true } }
         Component { id: backdrop; NeuralFadeMediaWidget { isPreview: true } }
+        Component { id: portrait; NeuralTallMediaWidget { isPreview: true } }
+        Component { id: tile; NeuralSquareMediaWidget { isPreview: true } }
 
         Loader {
             id: preview
             anchors.centerIn: parent
-            sourceComponent: root.fade ? backdrop : original
-            scale: Math.min(1, Math.max(0, parent.width - 44) / Math.max(1, implicitWidth))
+            sourceComponent: root.fade ? backdrop : root.tall ? portrait : root.square ? tile : original
+            scale: Math.min(1, Math.max(0, parent.width - 44) / Math.max(1, implicitWidth), root.tall ? 460 / Math.max(1, implicitHeight) : 1)
         }
     }
 
@@ -76,6 +85,14 @@ ContentPage {
         text: Translation.tr("Dynamic album colors")
         checked: root.options.dynamicAlbumColors
         onCheckedChanged: root.options.dynamicAlbumColors = checked
+    }
+
+    ConfigSwitch {
+        visible: root.tall || root.square
+        buttonIcon: "format_color_fill"
+        text: Translation.tr("Use color scheme background")
+        checked: (root.tall || root.square) && root.options.useSchemeBackground
+        onCheckedChanged: if (root.tall || root.square) root.options.useSchemeBackground = checked
     }
 
     ConfigRow {

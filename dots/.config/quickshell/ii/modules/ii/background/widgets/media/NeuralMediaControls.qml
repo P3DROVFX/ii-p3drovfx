@@ -11,16 +11,20 @@ Item {
 
     required property MediaPlayerSource source
     property bool playFirst: false
+    property bool compact: false
     readonly property int gap: 8
-    readonly property int skipSize: playFirst ? 54 : 56
-    implicitWidth: (playFirst ? 116 : 140) + 2 * (skipSize + gap)
-    implicitHeight: playFirst ? 62 : 50
+    readonly property int skipSize: compact ? 48 : (playFirst ? 54 : 56)
+    implicitWidth: (compact ? 92 : (playFirst ? 116 : 140)) + 2 * (skipSize + gap)
+    implicitHeight: compact ? 54 : (playFirst ? 62 : 50)
 
     // Animate both skip widths together. Play takes the remainder, even
     // when a second press interrupts the return to the resting widths.
-    property point shift: previous.down ? Qt.point(26, -8)
-        : next.down ? Qt.point(-8, 26)
-        : play.down ? Qt.point(-10, -10) : Qt.point(0, 0)
+    readonly property int growShift: compact ? 16 : 26
+    readonly property int shrinkShift: compact ? -6 : -8
+    readonly property int playShrinkShift: compact ? -6 : -10
+    property point shift: previous.down ? Qt.point(growShift, shrinkShift)
+        : next.down ? Qt.point(shrinkShift, growShift)
+        : play.down ? Qt.point(playShrinkShift, playShrinkShift) : Qt.point(0, 0)
     Behavior on shift {
         enabled: !Appearance.reducedMotion
         PropertyAnimation {
@@ -36,7 +40,7 @@ Item {
         buttonRadius: root.playFirst ? Math.min(width, height) / 2 : Math.min(width / 2, Appearance.rounding.large)
         horizontalPadding: 0
         interactionScale: 1
-        iconSize: root.playFirst ? 28 : 26
+        iconSize: root.compact ? 24 : (root.playFirst ? 28 : 26)
         colBackground: root.source.colTonal
         colText: root.source.colOnTonal
         colLight: root.source.colAccent
@@ -66,7 +70,7 @@ Item {
         tone: NeuralButton.Tone.Primary
         materialIcon: root.source.isPlaying ? "pause" : "play_arrow"
         colLight: root.source.colAccent
-        iconSize: root.playFirst ? 38 : 32
+        iconSize: root.compact ? 30 : (root.playFirst ? 38 : 32)
         Accessible.name: root.source.isPlaying ? Translation.tr("Pause") : Translation.tr("Play")
         enabled: root.source.player?.canTogglePlaying ?? false
         onClicked: root.source.togglePlaying()

@@ -4382,6 +4382,26 @@ Singleton {
                         property bool textShadow: true
                         property bool heavyTop: true
                     }
+                    property JsonObject clock_neural: JsonObject {
+                        property bool enable: false
+                        property string placementStrategy: "free"
+                        property real x: 200
+                        property real y: 200
+                        property int widgetSize: 100
+                        property bool useSchemeBackground: false
+                        property bool showDate: true
+                        property bool showSeconds: false
+                    }
+                    property JsonObject clock_neural_tall: JsonObject {
+                        property bool enable: false
+                        property string placementStrategy: "free"
+                        property real x: 200
+                        property real y: 200
+                        property int widgetSize: 100
+                        property bool useSchemeBackground: false
+                        property bool showDate: true
+                        property bool showSeconds: false
+                    }
                     property JsonObject clock_numeral: JsonObject {
                         property bool enable: false
                         property string placementStrategy: "free"
@@ -5067,6 +5087,28 @@ Singleton {
                         property real y: 200
                         property int widgetSize: 100
                         property bool dynamicAlbumColors: false
+                        property bool showPlayerChip: true
+                        property bool showTimes: true
+                    }
+                    property JsonObject media_neural_tall: JsonObject {
+                        property bool enable: false
+                        property string placementStrategy: "free"
+                        property real x: 200
+                        property real y: 200
+                        property int widgetSize: 100
+                        property bool dynamicAlbumColors: false
+                        property bool useSchemeBackground: false
+                        property bool showPlayerChip: true
+                        property bool showTimes: true
+                    }
+                    property JsonObject media_neural_square: JsonObject {
+                        property bool enable: false
+                        property string placementStrategy: "free"
+                        property real x: 200
+                        property real y: 200
+                        property int widgetSize: 100
+                        property bool dynamicAlbumColors: false
+                        property bool useSchemeBackground: false
                         property bool showPlayerChip: true
                         property bool showTimes: true
                     }
