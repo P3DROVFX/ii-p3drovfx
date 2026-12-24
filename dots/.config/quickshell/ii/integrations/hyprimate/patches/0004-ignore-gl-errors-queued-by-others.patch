@@ -1,0 +1,123 @@
+diff --git a/src/shader/Gles2InstanceExecution.cpp b/src/shader/Gles2InstanceExecution.cpp
+index e679f15d..3a4a0583 100644
+--- a/src/shader/Gles2InstanceExecution.cpp
++++ b/src/shader/Gles2InstanceExecution.cpp
+@@ -109,7 +109,7 @@ namespace hyprimate::shader {
+                                             !valid_source_uv(source.destination_uv))) ||
+             (!target.framebuffer && target.texture))
+             return fail(error, "invalid or aliased borrowed shader texture/framebuffer");
+-        if (!gl_ok(error, "entering GLES 2.0 shader draw") ||
++        if (!gl_enter(error, "entering GLES 2.0 shader draw") ||
+             !can_replace_bound_program(static_cast<GLuint>(integer(GL_CURRENT_PROGRAM)), error))
+             return false;
+         if (glIsTexture(source.texture) != GL_TRUE ||
+diff --git a/src/shader/GlesProgram.cpp b/src/shader/GlesProgram.cpp
+index fa732741..72491186 100644
+--- a/src/shader/GlesProgram.cpp
++++ b/src/shader/GlesProgram.cpp
+@@ -910,7 +910,7 @@ namespace hyprimate::shader {
+                 "fragment highp float is unsupported "
+                 "(GL_FRAGMENT_PRECISION_HIGH / glGetShaderPrecisionFormat)");
+         }
+-        if (!gl_ok(error, "entering GLES 2.0 program preparation")) return false;
++        if (!gl_enter(error, "entering GLES 2.0 program preparation")) return false;
+         Limits limits;
+         limits.texture = integer(GL_MAX_TEXTURE_SIZE);
+         glGetIntegerv(GL_MAX_VIEWPORT_DIMS, limits.viewport.data());
+@@ -1575,7 +1575,7 @@ namespace hyprimate::shader {
+         if (!field_bindings.empty()) {
+             return fail(error, "Program::bind_field is only supported on GLES 2.0 contexts");
+         }
+-        if (!gl_ok(error, "entering program preparation")) {
++        if (!gl_enter(error, "entering program preparation")) {
+             return false;
+         }
+         const auto previous = static_cast<GLuint>(integer(GL_CURRENT_PROGRAM));
+diff --git a/src/shader/GlesRuntime.cpp b/src/shader/GlesRuntime.cpp
+index cafafc9c..75492ca9 100644
+--- a/src/shader/GlesRuntime.cpp
++++ b/src/shader/GlesRuntime.cpp
+@@ -1314,7 +1314,7 @@ namespace hyprimate::shader {
+         if (!supported(a) || !supported(b) ||
+             (gpu && gpu->run_parameter && !w.staged_values[*gpu->run_parameter].integer))
+             return fail(error, "unsupported or disabled diagnostic raster update");
+-        if (!gl_ok(error, "entering diagnostic solver reset")) return false;
++        if (!gl_enter(error, "entering diagnostic solver reset")) return false;
+         if (dst.gpu.first_owner.textures) {
+             Extent extent{};
+             for (std::size_t i = 0; i < a.textures.size(); ++i)
+@@ -1419,7 +1419,7 @@ namespace hyprimate::shader {
+         const auto found =
+             std::ranges::find_if(textures, [&](const Texture &t) { return t.name == name; });
+         if (found == textures.end()) return fail(error, "unknown diagnostic texture");
+-        if (!gl_ok(error, "entering diagnostic texture read")) return false;
++        if (!gl_enter(error, "entering diagnostic texture read")) return false;
+         return m_impl->gpu.diagnostic_read_texture(
+                    *m_impl->owner, static_cast<unsigned>(found - textures.begin()), image, error) &&
+                gl_ok(error, "restoring diagnostic texture read state");
+@@ -1552,7 +1552,7 @@ namespace hyprimate::shader {
+                 return true;
+             }
+         }
+-        if (!gl_ok(error, "entering instance preparation")) {
++        if (!gl_enter(error, "entering instance preparation")) {
+             return false;
+         }
+         // Allocating GL resources also mutates bindings that the caller's active TF may need.
+@@ -1691,7 +1691,7 @@ namespace hyprimate::shader {
+         if (!can_update_continuation_buffers())
+             return fail(error, "continuation buffer update is not eligible");
+         // Context identity is a host precondition; GL names cannot prove it.
+-        if (!gl_ok(error, "entering continuation buffer update")) return false;
++        if (!gl_enter(error, "entering continuation buffer update")) return false;
+         if (!glGetString(GL_VERSION))
+             return fail(error, "continuation buffer update requires a current GLES context");
+         const auto &self = *m_impl;
+@@ -2008,7 +2008,7 @@ namespace hyprimate::shader {
+                 return fail(error, "capture dimensions exceed the GLES/bounded extent");
+             }
+             lane.gpu.capture = {static_cast<unsigned>(width), static_cast<unsigned>(height)};
+-            if (!gl_ok(error, "entering capture instance preparation") ||
++            if (!gl_enter(error, "entering capture instance preparation") ||
+                 (integer(GL_TRANSFORM_FEEDBACK_ACTIVE) && !integer(GL_TRANSFORM_FEEDBACK_PAUSED))) {
+                 if (error.empty()) error = "caller transform feedback is active and unpaused";
+                 return false;
+@@ -3073,7 +3073,7 @@ namespace hyprimate::shader {
+         if (program.package.environment.used() &&
+             source.environment.interactions.size() > MAX_INTERACTIONS)
+             return fail(error, "environment interaction batch exceeds the per-step limit");
+-        if (!gl_ok(error, "entering native shader draw")) {
++        if (!gl_enter(error, "entering native shader draw")) {
+             return false;
+         }
+         const auto current = integer(GL_CURRENT_PROGRAM);
+diff --git a/src/shader/GlesState.cpp b/src/shader/GlesState.cpp
+index 97793bbc..5234d6a2 100644
+--- a/src/shader/GlesState.cpp
++++ b/src/shader/GlesState.cpp
+@@ -31,6 +31,11 @@ namespace hyprimate::shader::gles_detail {
+         return false;
+     }
+ 
++    bool gl_enter(std::string &error, std::string_view operation) {
++        discard_errors();
++        return gl_ok(error, operation);
++    }
++
+     void count_storage(Statistics &stats, std::size_t bytes) {
+         ++stats.allocations;
+         stats.allocated_bytes += bytes;
+diff --git a/src/shader/GlesState.hpp b/src/shader/GlesState.hpp
+index 2592fa44..198a523d 100644
+--- a/src/shader/GlesState.hpp
++++ b/src/shader/GlesState.hpp
+@@ -21,6 +21,9 @@ namespace hyprimate::shader::gles_detail {
+     bool fail(std::string &error, std::string_view message);
+     void discard_errors();
+     bool gl_ok(std::string &error, std::string_view operation);
++    // Entry check: the compositor and other plugins can leave errors queued in the
++    // shared context. Drop those, then fail only if the context itself is unusable.
++    bool gl_enter(std::string &error, std::string_view operation);
+     bool can_use_program(GLuint current, std::string &error);
+     bool can_replace_bound_program(GLuint current, std::string &error);
+     void count_storage(Statistics &stats, std::size_t bytes);
