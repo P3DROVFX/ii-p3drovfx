@@ -2210,7 +2210,18 @@ Singleton {
 
     /// The mirror session the dock widget drives: scrcpy running either as a
     /// normal window or launched through KDE Connect's lifecycle.
-    readonly property bool phoneMirrorRunning: PhoneScrcpyService.mirrorRunning || KdeConnectService.scrcpyRunning
+    // Read only once the shell exists. Qt gives up on creating a component 10 levels
+    // deep ("Component creation is recursing") and leaves that singleton without its
+    // functions; read here at creation, the phone services sat at the end of
+    // Config > Appearance > BarInteraction > GlobalStates and used the rest of it up.
+    readonly property bool phoneMirrorRunning: root._phoneServicesWanted
+        && (PhoneScrcpyService.mirrorRunning || KdeConnectService.scrcpyRunning)
+    property bool _phoneServicesWanted: false
+    Timer {
+        interval: 0
+        running: true
+        onTriggered: root._phoneServicesWanted = true
+    }
 
     IpcHandler {
         target: "pickColor"
