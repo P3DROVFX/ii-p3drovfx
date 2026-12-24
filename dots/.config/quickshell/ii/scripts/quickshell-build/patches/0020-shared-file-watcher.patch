@@ -1,0 +1,573 @@
+diff --git a/src/core/generation.cpp b/src/core/generation.cpp
+index 5a45467..77be8c4 100644
+--- a/src/core/generation.cpp
++++ b/src/core/generation.cpp
+@@ -1,5 +1,6 @@
+ #include "generation.hpp"
+ #include <atomic>
++#include <cerrno>
+ #include <utility>
+ 
+ #include <dlfcn.h>
+@@ -46,6 +47,7 @@
+ #include <qstringview.h>
+ #include <qtenvironmentvariables.h>
+ #include <qstringbuilder.h>
++#include <sys/inotify.h>
+ #include <unistd.h>
+ 
+ namespace {
+@@ -535,17 +537,29 @@ void EngineGeneration::postReload() {
+ void EngineGeneration::setWatchingFiles(bool watching) {
+ 	if (watching) {
+ 		if (this->watcher == nullptr) {
++			// Without an inotify instance to spare, Qt polls: access() and stat() on every
++			// file and directory of the config, once a second, on this thread. For a big
++			// config that is several percent of a CPU core for as long as the shell runs.
++			if (auto fd = inotify_init1(IN_CLOEXEC); fd != -1) {
++				close(fd);
++			} else {
++				qCWarning(logScene).nospace()
++				    << "Not watching the config for changes: no inotify instance left ("
++				    << qt_error_string(errno) << "). Raise fs.inotify.max_user_instances.";
++				return;
++			}
++
+ 			this->watcher = new QFileSystemWatcher();
+ 
+-			for (auto& file: this->scanner.scannedFiles) {
+-				this->watcher->addPath(file);
+-				this->watcher->addPath(QFileInfo(file).dir().absolutePath());
++			QSet<QString> paths;
++			for (const auto* files: {&this->scanner.scannedFiles, &this->extraWatchedFiles}) {
++				for (const auto& file: *files) {
++					paths.insert(file);
++					paths.insert(QFileInfo(file).dir().absolutePath());
++				}
+ 			}
+ 
+-			for (auto& file: this->extraWatchedFiles) {
+-				this->watcher->addPath(file);
+-				this->watcher->addPath(QFileInfo(file).dir().absolutePath());
+-			}
++			this->watcher->addPaths(paths.values());
+ 
+ 			QObject::connect(
+ 			    this->watcher,
+diff --git a/src/io/CMakeLists.txt b/src/io/CMakeLists.txt
+index 859f05e..5191571 100644
+--- a/src/io/CMakeLists.txt
++++ b/src/io/CMakeLists.txt
+@@ -3,6 +3,7 @@ qt_add_library(quickshell-io STATIC
+ 	processcore.cpp
+ 	process.cpp
+ 	fileview.cpp
++	filewatch.cpp
+ 	jsonadapter.cpp
+ 	ipccomm.cpp
+ 	ipc.cpp
+diff --git a/src/io/fileview.cpp b/src/io/fileview.cpp
+index 0230069..ddbdaab 100644
+--- a/src/io/fileview.cpp
++++ b/src/io/fileview.cpp
+@@ -6,7 +6,6 @@
+ #include <qdir.h>
+ #include <qfiledevice.h>
+ #include <qfileinfo.h>
+-#include <qfilesystemwatcher.h>
+ #include <qlogging.h>
+ #include <qloggingcategory.h>
+ #include <qmutex.h>
+@@ -22,6 +21,7 @@
+ 
+ #include "../core/logcat.hpp"
+ #include "../core/util.hpp"
++#include "filewatch.hpp"
+ 
+ namespace qs::io {
+ 
+@@ -292,6 +292,8 @@ void FileViewWriter::write(
+ }
+ 
+ FileView::~FileView() {
++	if (!this->watchedPath.isEmpty()) FileWatch::instance()->remove(this->watchedPath);
++
+ 	if (this->mAdapter) {
+ 		this->mAdapter->setFileView(nullptr);
+ 	}
+@@ -492,57 +494,26 @@ void FileView::updatePath() {
+ }
+ 
+ void FileView::updateWatchedFiles() {
+-	// If inotify events are sent to the watcher after deletion and deleteLater
+-	// isn't used, a use after free in the QML engine will occur.
+-	if (this->watcher) {
+-		QObject::disconnect(this->watcher, nullptr, this, nullptr);
+-		this->watcher->deleteLater();
+-		this->watcher = nullptr;
+-	}
+-
+-	if (!this->targetPath.isEmpty() && this->bWatchChanges) {
+-		qCDebug(logFileView) << "Creating watcher for" << this << "at" << this->targetPath;
+-		this->watcher = new QFileSystemWatcher(this);
+-		this->watcher->addPath(this->targetPath);
+-
+-		auto dirPath = this->targetPath;
+-		if (!dirPath.contains("/")) dirPath = "./" % dirPath;
+-
+-		if (auto lastIndex = dirPath.lastIndexOf('/'); lastIndex != -1) {
+-			dirPath = dirPath.sliced(0, lastIndex);
+-			this->watcher->addPath(dirPath);
+-		}
++	auto path = this->bWatchChanges ? this->targetPath : QString();
++	if (path == this->watchedPath) return;
+ 
+-		QObject::connect(
+-		    this->watcher,
+-		    &QFileSystemWatcher::fileChanged,
+-		    this,
+-		    &FileView::onWatchedFileChanged
+-		);
+-
+-		QObject::connect(
+-		    this->watcher,
+-		    &QFileSystemWatcher::directoryChanged,
+-		    this,
+-		    &FileView::onWatchedDirectoryChanged
+-		);
++	auto* watch = FileWatch::instance();
++	if (!this->watchedPath.isEmpty()) {
++		QObject::disconnect(watch, nullptr, this, nullptr);
++		watch->remove(this->watchedPath);
+ 	}
+-}
+ 
+-void FileView::onWatchedFileChanged() {
+-	if (!this->watcher->files().contains(this->targetPath)) {
+-		this->watcher->addPath(this->targetPath);
+-	}
++	this->watchedPath = path;
+ 
+-	emit this->fileChanged();
++	if (!path.isEmpty()) {
++		qCDebug(logFileView) << "Watching" << path << "for" << this;
++		QObject::connect(watch, &FileWatch::fileChanged, this, &FileView::onWatchedFileChanged);
++		watch->add(path);
++	}
+ }
+ 
+-void FileView::onWatchedDirectoryChanged() {
+-	if (!this->watcher->files().contains(this->targetPath) && QFileInfo(this->targetPath).exists()) {
+-		// the file was just created
+-		this->watcher->addPath(this->targetPath);
+-		emit this->fileChanged();
+-	}
++void FileView::onWatchedFileChanged(const QString& path) {
++	if (path == this->watchedPath) emit this->fileChanged();
+ }
+ 
+ bool FileView::shouldBlockRead() const {
+diff --git a/src/io/fileview.hpp b/src/io/fileview.hpp
+index 3541ccc..8994d34 100644
+--- a/src/io/fileview.hpp
++++ b/src/io/fileview.hpp
+@@ -4,7 +4,6 @@
+ 
+ #include <qatomic.h>
+ #include <qdebug.h>
+-#include <qfilesystemwatcher.h>
+ #include <qlogging.h>
+ #include <qmutex.h>
+ #include <qobject.h>
+@@ -375,8 +374,7 @@ private:
+ 	void updateState(FileViewState& newState);
+ 	void updatePath();
+ 	void updateWatchedFiles();
+-	void onWatchedFileChanged();
+-	void onWatchedDirectoryChanged();
++	void onWatchedFileChanged(const QString& path);
+ 
+ 	[[nodiscard]] bool shouldBlockRead() const;
+ 	[[nodiscard]] FileViewReader* liveReader() const;
+@@ -399,7 +397,8 @@ private:
+ 	bool mBlockAllReads = false;
+ 
+ 	FileViewAdapter* mAdapter = nullptr;
+-	QFileSystemWatcher* watcher = nullptr;
++	// The path registered with FileWatch, empty when not watching.
++	QString watchedPath;
+ 
+ 	GuardedEmitter<&FileView::internalTextChanged> textChangedEmitter;
+ 	GuardedEmitter<&FileView::internalDataChanged> dataChangedEmitter;
+diff --git a/src/io/filewatch.cpp b/src/io/filewatch.cpp
+new file mode 100644
+index 0000000..1989efd
+--- /dev/null
++++ b/src/io/filewatch.cpp
+@@ -0,0 +1,121 @@
++#include "filewatch.hpp"
++#include <utility>
++
++#include <qfileinfo.h>
++#include <qfilesystemwatcher.h>
++#include <qhash.h>
++#include <qobject.h>
++#include <qset.h>
++#include <qstring.h>
++
++namespace qs::io {
++
++namespace {
++QString directoryOf(const QString& path) {
++	auto lastIndex = path.lastIndexOf('/');
++	if (lastIndex == -1) return ".";
++	return lastIndex == 0 ? "/" : path.sliced(0, lastIndex);
++}
++} // namespace
++
++FileWatch* FileWatch::instance() {
++	// Never deleted: the config, and its FileViews with it, outlives the application object.
++	static auto* instance = new FileWatch(nullptr);
++	return instance;
++}
++
++FileWatch::FileWatch(QObject* parent): QObject(parent) {
++	QObject::connect(
++	    &this->watcher,
++	    &QFileSystemWatcher::fileChanged,
++	    this,
++	    &FileWatch::onFileChanged
++	);
++
++	QObject::connect(
++	    &this->watcher,
++	    &QFileSystemWatcher::directoryChanged,
++	    this,
++	    &FileWatch::onDirectoryChanged
++	);
++}
++
++bool FileWatch::follow(const QString& path) {
++	auto target = QFileInfo(path).canonicalFilePath();
++	if (target.isEmpty()) return false;
++
++	if (!this->targets.contains(target) && !this->watcher.addPath(target)) return false;
++	this->targets[target].insert(path);
++	this->files[path].target = target;
++	return true;
++}
++
++void FileWatch::unfollow(const QString& path) {
++	auto target = std::exchange(this->files[path].target, QString());
++	auto names = this->targets.find(target);
++	if (names == this->targets.end()) return;
++	names->remove(path);
++	if (names->isEmpty()) {
++		this->targets.erase(names);
++		this->watcher.removePath(target);
++	}
++}
++
++void FileWatch::add(const QString& path) {
++	if (this->files[path].users++ != 0) return;
++
++	this->follow(path);
++
++	auto directory = QFileInfo(directoryOf(path)).canonicalFilePath();
++	if (directory.isEmpty()) return;
++	this->files[path].directory = directory;
++	auto& inDirectory = this->directories[directory];
++	if (inDirectory.isEmpty()) this->watcher.addPath(directory);
++	inDirectory.insert(path);
++}
++
++void FileWatch::remove(const QString& path) {
++	auto file = this->files.find(path);
++	if (file == this->files.end() || --file->users != 0) return;
++
++	this->unfollow(path);
++
++	auto directory = this->directories.find(this->files[path].directory);
++	if (directory != this->directories.end()) {
++		directory->remove(path);
++		if (directory->isEmpty()) {
++			this->watcher.removePath(directory.key());
++			this->directories.erase(directory);
++		}
++	}
++
++	this->files.remove(path);
++}
++
++void FileWatch::onFileChanged(const QString& path) {
++	// A copy: the handlers may add and remove files. Empty when the event was queued
++	// before the last name was removed.
++	const auto names = this->targets.value(path);
++
++	// The watcher drops a file that was deleted or replaced. One that is back already
++	// is followed again here, one that is not when its directory changes.
++	if (!names.isEmpty() && !this->watcher.files().contains(path) && !this->watcher.addPath(path)) {
++		this->targets.remove(path);
++		for (const auto& name: names) this->files[name].target.clear();
++	}
++
++	for (const auto& name: names) {
++		if (this->files.contains(name)) emit this->fileChanged(name);
++	}
++}
++
++void FileWatch::onDirectoryChanged(const QString& path) {
++	const auto names = this->directories.value(path);
++	for (const auto& name: names) {
++		auto file = this->files.constFind(name);
++		if (file == this->files.constEnd() || !file->target.isEmpty()) continue;
++		if (this->follow(name)) emit this->fileChanged(name);
++	}
++}
++
++} // namespace qs::io
+diff --git a/src/io/filewatch.hpp b/src/io/filewatch.hpp
+new file mode 100644
+index 0000000..f16ff93
+--- /dev/null
++++ b/src/io/filewatch.hpp
+@@ -0,0 +1,58 @@
++#pragma once
++
++#include <qfilesystemwatcher.h>
++#include <qhash.h>
++#include <qobject.h>
++#include <qset.h>
++#include <qstring.h>
++#include <qtmetamacros.h>
++#include <qtypes.h>
++
++namespace qs::io {
++
++///! One file system watcher for every FileView in the process.
++// QFileSystemWatcher opens an inotify instance each, and the kernel allows 128 per
++// user by default, shared with every other program. A config with a few dozen
++// watching FileViews used up a good part of them, and once none is left Qt silently
++// polls instead: every watched file, once a second, on the main thread. The watcher
++// of the config's own files, created after the FileViews, was the one to lose.
++class FileWatch: public QObject {
++	Q_OBJECT;
++
++public:
++	static FileWatch* instance();
++
++	// `path` need not exist: it is picked up when it appears in its directory.
++	void add(const QString& path);
++	void remove(const QString& path);
++
++signals:
++	// The file changed, was replaced, or appeared.
++	void fileChanged(const QString& path);
++
++private:
++	explicit FileWatch(QObject* parent);
++
++	void onFileChanged(const QString& path);
++	void onDirectoryChanged(const QString& path);
++
++	bool follow(const QString& path);
++	void unfollow(const QString& path);
++
++	struct File {
++		qsizetype users = 0;
++		// The real path being watched, empty while the file does not exist.
++		QString target;
++		QString directory;
++	};
++
++	// Only ever given real paths. inotify has one watch per inode, so of two names for a
++	// file (one through a symlink) QFileSystemWatcher would report just one.
++	QFileSystemWatcher watcher;
++	QHash<QString, File> files;
++	// Real path of a file, or of a directory, to the paths in `files` that need it.
++	QHash<QString, QSet<QString>> targets;
++	QHash<QString, QSet<QString>> directories;
++};
++
++} // namespace qs::io
+diff --git a/src/io/test/CMakeLists.txt b/src/io/test/CMakeLists.txt
+index 8b3da6a..7af2ebc 100644
+--- a/src/io/test/CMakeLists.txt
++++ b/src/io/test/CMakeLists.txt
+@@ -6,3 +6,4 @@ endfunction()
+ 
+ qs_test(datastream datastream.cpp ../datastream.cpp)
+ qs_test(process process.cpp ../process.cpp ../datastream.cpp ../processcore.cpp)
++qs_test(filewatch filewatch.cpp ../filewatch.cpp)
+diff --git a/src/io/test/filewatch.cpp b/src/io/test/filewatch.cpp
+new file mode 100644
+index 0000000..0bd8aa3
+--- /dev/null
++++ b/src/io/test/filewatch.cpp
+@@ -0,0 +1,143 @@
++#include "filewatch.hpp"
++
++#include <qfile.h>
++#include <qsavefile.h>
++#include <qset.h>
++#include <qsignalspy.h>
++#include <qstring.h>
++#include <qtemporarydir.h>
++#include <qtest.h>
++#include <qtestcase.h>
++
++#include "../filewatch.hpp"
++
++using qs::io::FileWatch;
++
++namespace {
++void write(const QString& path, const QByteArray& data) {
++	auto file = QFile(path);
++	QVERIFY(file.open(QFile::WriteOnly | QFile::Truncate));
++	file.write(data);
++}
++
++void writeAtomic(const QString& path, const QByteArray& data) {
++	auto file = QSaveFile(path);
++	QVERIFY(file.open(QFile::WriteOnly));
++	file.write(data);
++	QVERIFY(file.commit());
++}
++} // namespace
++
++void TestFileWatch::change() {
++	auto dir = QTemporaryDir();
++	auto path = dir.filePath("file");
++	write(path, "a");
++
++	auto spy = QSignalSpy(FileWatch::instance(), &FileWatch::fileChanged);
++	FileWatch::instance()->add(path);
++	write(path, "b");
++	QVERIFY(spy.wait(1000));
++	QCOMPARE(spy.first().first().toString(), path);
++	FileWatch::instance()->remove(path);
++}
++
++void TestFileWatch::replace() {
++	auto dir = QTemporaryDir();
++	auto path = dir.filePath("file");
++	write(path, "a");
++
++	auto spy = QSignalSpy(FileWatch::instance(), &FileWatch::fileChanged);
++	FileWatch::instance()->add(path);
++
++	// Each replacement is a new inode: following has to survive all of them.
++	for (auto i = 0; i != 3; ++i) {
++		QTest::qWait(50);
++		spy.clear();
++		writeAtomic(path, QByteArray::number(i));
++		QVERIFY(spy.wait(1000));
++	}
++
++	FileWatch::instance()->remove(path);
++}
++
++void TestFileWatch::appear() {
++	auto dir = QTemporaryDir();
++	auto path = dir.filePath("file");
++
++	auto spy = QSignalSpy(FileWatch::instance(), &FileWatch::fileChanged);
++	FileWatch::instance()->add(path);
++	write(path, "a");
++	QVERIFY(spy.wait(1000));
++
++	QTest::qWait(50);
++	QVERIFY(QFile::remove(path));
++	QTest::qWait(50);
++	spy.clear();
++	write(path, "b");
++	QVERIFY(spy.wait(1000));
++	FileWatch::instance()->remove(path);
++}
++
++void TestFileWatch::sharedPath() {
++	auto dir = QTemporaryDir();
++	auto path = dir.filePath("file");
++	write(path, "a");
++
++	auto spy = QSignalSpy(FileWatch::instance(), &FileWatch::fileChanged);
++	FileWatch::instance()->add(path);
++	FileWatch::instance()->add(path);
++	FileWatch::instance()->remove(path);
++	write(path, "b");
++	QVERIFY(spy.wait(1000));
++	FileWatch::instance()->remove(path);
++}
++
++void TestFileWatch::removed() {
++	auto dir = QTemporaryDir();
++	auto path = dir.filePath("file");
++	auto other = dir.filePath("other");
++	write(path, "a");
++	write(other, "a");
++
++	auto spy = QSignalSpy(FileWatch::instance(), &FileWatch::fileChanged);
++	FileWatch::instance()->add(path);
++	FileWatch::instance()->add(other);
++	FileWatch::instance()->remove(path);
++	write(path, "b");
++	QVERIFY(!spy.wait(200));
++	write(other, "b");
++	QVERIFY(spy.wait(1000));
++	QCOMPARE(spy.first().first().toString(), other);
++	FileWatch::instance()->remove(other);
++}
++
++// Two names of one file share an inotify watch: dropping one must not silence the other.
++void TestFileWatch::symlinkedPath() {
++	auto dir = QTemporaryDir();
++	auto path = dir.filePath("file");
++	auto link = dir.filePath("link");
++	write(path, "a");
++	QVERIFY(QFile::link(path, link));
++
++	auto spy = QSignalSpy(FileWatch::instance(), &FileWatch::fileChanged);
++	FileWatch::instance()->add(path);
++	FileWatch::instance()->add(link);
++	write(path, "b");
++	QTRY_VERIFY(spy.count() >= 2);
++
++	auto seen = QSet<QString>();
++	for (const auto& args: spy) seen.insert(args.first().toString());
++	QCOMPARE(seen, QSet<QString>({path, link}));
++
++	FileWatch::instance()->remove(link);
++	QTest::qWait(50);
++	spy.clear();
++	write(path, "c");
++	QVERIFY(spy.wait(1000));
++	QCOMPARE(spy.first().first().toString(), path);
++	FileWatch::instance()->remove(path);
++}
++
++void TestFileWatch::outlivesApplication() { QVERIFY(FileWatch::instance()->parent() == nullptr); }
++
++QTEST_MAIN(TestFileWatch);
+diff --git a/src/io/test/filewatch.hpp b/src/io/test/filewatch.hpp
+new file mode 100644
+index 0000000..e837952
+--- /dev/null
++++ b/src/io/test/filewatch.hpp
+@@ -0,0 +1,17 @@
++#pragma once
++
++#include <qobject.h>
++#include <qtmetamacros.h>
++
++class TestFileWatch: public QObject {
++	Q_OBJECT;
++
++private slots:
++	static void change();
++	static void replace();
++	static void appear();
++	static void sharedPath();
++	static void removed();
++	static void symlinkedPath();
++	static void outlivesApplication();
++};
