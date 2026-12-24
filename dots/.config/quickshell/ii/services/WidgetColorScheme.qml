@@ -394,6 +394,21 @@ Singleton {
         return Appearance.colors.colSecondaryContainer;
     }
 
+    function getTextColorOnPillFill(scheme) {
+        if (scheme === "expressive_primary") return Appearance.colors.colOnPrimary;
+        if (scheme === "expressive_secondary") return Appearance.colors.colOnSecondary;
+        if (scheme === "expressive_tertiary") return Appearance.colors.colOnTertiary;
+        if (scheme === "hero_primary") return Appearance.colors.colOnPrimaryContainer;
+        if (scheme === "vibrant_mix") return Appearance.colors.colOnTertiary;
+        if (scheme === "muted_surface") return Appearance.colors.colOnSecondaryContainer;
+        if (scheme === "secondary_fixed") return Appearance.colors.colOnSecondaryContainer;
+        if (scheme === "tertiary_showcase") return Appearance.colors.colOnPrimary;
+        if (scheme === "error_alert") return Appearance.colors.colOnError;
+        if (scheme === "inverse_surface") return Appearance.m3colors.m3inverseOnSurface;
+        if (scheme === "tri_blend") return Appearance.colors.colOnTertiary;
+        return Appearance.colors.colOnSecondaryContainer;
+    }
+
     function getSubtextColorOnBg(scheme) {
         let textCol = getTextColorOnBg(scheme);
         return Qt.rgba(textCol.r, textCol.g, textCol.b, 0.7);
@@ -511,7 +526,7 @@ Singleton {
     readonly property color onAccentColor: getOnAccentColor(currentScheme)
     readonly property color pillBgColor: getPillBgColor(currentScheme)
     readonly property color pillFillColor: getPillFillColor(currentScheme)
-    readonly property color textColorOnPillFill: getOnAccentColor(currentScheme)
+    readonly property color textColorOnPillFill: getTextColorOnPillFill(currentScheme)
     readonly property color textColorOnPillTrack: textColorOnBg
     readonly property color subtextColorOnBg: getSubtextColorOnBg(currentScheme)
     readonly property color innerShapeColor: getInnerShapeColor(currentScheme)
