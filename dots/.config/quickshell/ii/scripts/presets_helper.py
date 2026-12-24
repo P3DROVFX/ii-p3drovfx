@@ -109,6 +109,10 @@ PERSONAL_PATHS = (
     "sidebar.dashboardHeader.profileImagePath",
     "background.thumbnailPath",
     "bluetoothDeviceImages",
+    # khal names a synced calendar after its account, so the default one is
+    # usually the author's email address.
+    "calendar.timetable.defaultCalendar",
+    "calendar.timetable.subscriptions",
     # Dock utility widgets: the LocalSend target, folders and favorite sites.
     "dock.utilities.send.localsendIp",
     "background.widgets.send_drop.localsendIp",
