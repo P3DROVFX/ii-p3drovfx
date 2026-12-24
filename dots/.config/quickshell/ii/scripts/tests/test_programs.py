@@ -87,6 +87,16 @@ Transaction Summary:
 
 
 class Managers(Base):
+    def test_pacman_aur_preview_omits_nosave(self):
+        self.stub("pacman", """
+            case "$*" in
+                "-Rs --print --print-format %n -- teamspeak") printf 'teamspeak\\nlibvoice\\n' ;;
+                *) echo "unexpected preview arguments: $*" >&2; exit 1 ;;
+            esac
+        """)
+        manager = self.p.Pacman()
+        self.assertEqual(manager.simulate("teamspeak"), {"removes": ["teamspeak", "libvoice"]})
+
     def test_pacman_plan_and_refusal(self):
         self.stub("pacman", 'case "$*" in *needed*) echo "error: failed to prepare transaction" >&2; '
                             'echo ":: removing needed breaks dependency \'needed\' required by other" >&2; exit 1;; '

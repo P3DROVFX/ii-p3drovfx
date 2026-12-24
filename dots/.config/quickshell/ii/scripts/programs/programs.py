@@ -396,7 +396,8 @@ class Pacman:
         return ""
 
     def simulate(self, package):
-        code, out, err = run(["pacman", "-Rns", "--print", "--print-format", "%n", "--", package])
+        # --nosave (-n) conflicts with --print and only affects backup files during removal.
+        code, out, err = run(["pacman", "-Rs", "--print", "--print-format", "%n", "--", package])
         if code:
             needed = sorted(set(re.findall(r"required by (\S+)", out + err)))
             return {"blocked": "needed", "detail": needed} if needed else {"blocked": "error", "detail": tail(err)}
