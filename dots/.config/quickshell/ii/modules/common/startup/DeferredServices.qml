@@ -101,6 +101,7 @@ Scope {
             WorkspaceArranger.enabled; // Start the arranger's watcher only when auto-close gaps is enabled
         WorkspaceHomes.count; // Keeps Hyprland's copy of the home workspaces in step with config and Modes
         // IconThemes is loaded by the settings page when its data is actually needed.
+        ExtensionManager.load(); // Touch singleton: runs the services of enabled extensions; one missing file without any
         IiIconPack.busy; // Touch singleton: registers the iconPack IPC; idle until Settings or IPC asks for something
         if (Config.options?.dictation?.enabled)
             DictationService.installed; // Touch singleton: registers the dictation keybind, whose surfaces are all optional

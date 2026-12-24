@@ -53,3 +53,5 @@ HyprDefaultAppsPage 1.0 HyprDefaultAppsPage.qml
 HyprRulesPage 1.0 HyprRulesPage.qml
 HyprCursorIconsPage 1.0 HyprCursorIconsPage.qml
 HyprAllOptionsPage 1.0 HyprAllOptionsPage.qml
+HyprExtensionsPage 1.0 HyprExtensionsPage.qml
+HyprExtensionSettingsPage 1.0 HyprExtensionSettingsPage.qml

@@ -10,6 +10,8 @@ Singleton {
 
     property var translations: ({})
     property var generatedTranslations: ({})
+    // Strings of the enabled extensions, merged by ExtensionManager. The shell's own win.
+    property var extensionTranslations: ({})
     property var availableLanguages: ["en_US"]
     property var availableGeneratedLanguages: []
     property var allAvailableLanguages: {
@@ -98,7 +100,7 @@ Singleton {
         if (!text) return "";
         var key = text.toString();
         if (root.isLoading || (!root?.translations?.hasOwnProperty(key) && !root?.generatedTranslations?.hasOwnProperty(key)))
-            return key;
+            return root.extensionTranslations[key] || key;
         
         // Normal cases
         var translation = root.translations[key] || root.generatedTranslations[key] || key;

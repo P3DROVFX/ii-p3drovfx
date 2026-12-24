@@ -5,6 +5,8 @@ Third-party desktop widgets for the ii Quickshell/Hyprland shell. Install any wi
 > [!WARNING]
 > By creating or publishing a widget for ii, you grant the shell developer the right to use, modify, redistribute, and showcase the widget, in whole or in part, for any purpose without restriction.
 
+For anything that is not a desktop widget, see [EXTENSIONS.md](EXTENSIONS.md).
+
 ---
 
 ## Quick Start

@@ -208,6 +208,11 @@ Singleton {
     property string localSendDownloadPath: FileUtils.trimFileProtocol(`${Directories.home}/Downloads/localsend`)
     // Widget extensions
     property string userWidgetsPath: FileUtils.trimFileProtocol(`${Directories.config}/quickshell/ii/user_widgets`)
+    // Shell extensions live outside the shell's own tree, so an update never touches them.
+    readonly property string genericData: StandardPaths.standardLocations(StandardPaths.GenericDataLocation)[0] || ""
+    property string extensionsPath: FileUtils.trimFileProtocol(`${Directories.genericData}/ii/extensions`)
+    property string extensionsRegistryPath: `${Directories.shellConfig}/extensions.json`
+    property string extensionConfigsPath: `${Directories.shellConfig}/extensions`
     property string widgetExtensionsPath: `${Directories.shellConfig}/widget_extensions.json`
     property string widgetBackupsPath: FileUtils.trimFileProtocol(`${Directories.config}/quickshell/ii/user_widgets/.backups`)
     property string userProfileImagePath: FileUtils.trimFileProtocol(`${Directories.shellConfig}/profile.png`)

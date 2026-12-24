@@ -296,8 +296,8 @@ Singleton {
             "name": "Hyprland",
             "icon": "instant_mix",
             "component": "modules/settings/configs/HyprlandConfig.qml",
-            "subPages": ["hyprland/HyprInputPage.qml", "hyprland/HyprLayoutPage.qml", "hyprland/HyprShortcutsPage.qml", "hyprland/HyprDefaultAppsPage.qml", "hyprland/HyprRulesPage.qml", "hyprland/HyprCursorIconsPage.qml", "hyprland/HyprAllOptionsPage.qml"],
-            "aliases": ["Compositor", "Keyboard layout", "Key repeat", "Mouse", "Touchpad", "Cursor", "Dwindle", "Master layout", "Keybinds", "Default apps", "Default applications", "XDG", "MIME types", "File associations", "Window rules", "Layer rules", "Environment variables", "hyprland.conf", "custom lua"]
+            "subPages": ["hyprland/HyprInputPage.qml", "hyprland/HyprLayoutPage.qml", "hyprland/HyprShortcutsPage.qml", "hyprland/HyprDefaultAppsPage.qml", "hyprland/HyprRulesPage.qml", "hyprland/HyprCursorIconsPage.qml", "hyprland/HyprExtensionsPage.qml", "hyprland/HyprAllOptionsPage.qml"],
+            "aliases": ["Compositor", "Keyboard layout", "Key repeat", "Mouse", "Touchpad", "Cursor", "Dwindle", "Master layout", "Keybinds", "Default apps", "Default applications", "XDG", "MIME types", "File associations", "Window rules", "Layer rules", "Environment variables", "hyprland.conf", "custom lua", "Extensions", "Plugins", "Add-ons", "Third-party"]
         },
         {
             "id": "startup",

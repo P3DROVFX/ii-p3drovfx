@@ -5,12 +5,16 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 
-/// The search box at the top of the hub's lists.
+/// The search box at the top of the hub's lists, and any other one-line pill to type in.
 Rectangle {
     id: root
 
+    property string symbol: "search"
     property string placeholderText: ""
     property alias text: field.text
+    readonly property bool editing: field.activeFocus
+
+    signal accepted
 
     Layout.fillWidth: true
     implicitHeight: 56
@@ -32,7 +36,7 @@ Rectangle {
         spacing: 12
 
         MaterialSymbol {
-            text: "search"
+            text: root.symbol
             iconSize: 22
             color: Appearance.colors.colOnSurfaceVariant
         }
@@ -55,6 +59,7 @@ Rectangle {
                 variableAxes: Appearance.font.variableAxes.main
                 pixelSize: Appearance.font.pixelSize.normal
             }
+            onAccepted: root.accepted()
             Keys.onEscapePressed: event => {
                 event.accepted = field.text !== "";
                 field.clear();

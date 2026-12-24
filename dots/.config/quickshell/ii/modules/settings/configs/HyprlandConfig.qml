@@ -38,6 +38,7 @@ Item {
         "defaultApps": Qt.resolvedUrl("hyprland/HyprDefaultAppsPage.qml"),
         "rules": Qt.resolvedUrl("hyprland/HyprRulesPage.qml"),
         "environment": Qt.resolvedUrl("hyprland/HyprCursorIconsPage.qml"),
+        "extensions": Qt.resolvedUrl("hyprland/HyprExtensionsPage.qml"),
         "allOptions": Qt.resolvedUrl("hyprland/HyprAllOptionsPage.qml")
     })
 
@@ -126,7 +127,7 @@ Item {
         forceWidth: false
         opacity: subPageOverlay.slideProgress
 
-        // Six columns, so that halves and thirds share one grid. Placed by calculation: a layout
+        // Six columns, so a card is a half or the whole width. Placed by calculation: a layout
         // sizes the columns a card spans by what is in them, and the cards come out uneven.
         Item {
             id: cards
@@ -137,7 +138,7 @@ Item {
             readonly property real firstRow: hubRoot.wide ? cards.row : diagram.implicitHeight + 116
 
             Layout.fillWidth: true
-            implicitHeight: (hubRoot.wide ? 3 : 4) * cards.row - 12 + cards.firstRow - cards.row
+            implicitHeight: 3 * cards.row - 12 + cards.firstRow
 
             HubCard {
                 page: "layout"
@@ -238,7 +239,6 @@ Item {
                 title: Translation.tr("Default apps")
                 line: DefaultApps.categories.map(entry => DefaultApps.appName(entry.id))
                     .filter((name, index, all) => all.indexOf(name) === index).slice(0, 3).join(", ")
-                span: hubRoot.wide ? 2 : 3
 
                 IconRow {
                     icons: DefaultApps.categories.map(entry => DefaultApps.appIcon(entry.id))
@@ -247,14 +247,13 @@ Item {
 
             HubCard {
                 page: "rules"
-                column: hubRoot.wide ? 2 : 3
+                column: 3
                 row: 2
                 symbol: "filter_alt"
                 title: Translation.tr("App rules")
                 line: HyprlandRules.appIds.length === 0 ? Translation.tr("None yet")
                     : HyprlandRules.appIds.length === 1 ? Translation.tr("1 app")
                     : Translation.tr("%1 apps").arg(HyprlandRules.appIds.length)
-                span: hubRoot.wide ? 2 : 3
 
                 IconRow {
                     icons: HyprlandRules.appIds.map(id => {
@@ -275,17 +274,58 @@ Item {
 
             HubCard {
                 page: "environment"
-                column: hubRoot.wide ? 4 : 0
-                row: hubRoot.wide ? 2 : 3
+                row: 3
                 symbol: "arrow_selector_tool"
                 title: Translation.tr("Cursor & icons")
                 line: `${HyprlandEnv.themeEntry(HyprlandEnv.cursorTheme)?.title ?? HyprlandEnv.cursorTheme} · ${HyprlandEnv.cursorSize} px`
-                span: hubRoot.wide ? 2 : 6
 
                 HyprCursorShapes {
                     anchors.verticalCenter: parent.verticalCenter
                     theme: HyprlandEnv.cursorTheme
                     spacing: 12
+                }
+            }
+
+            HubCard {
+                id: extensionsCard
+                page: "extensions"
+                column: 3
+                row: 3
+                symbol: "extension"
+                title: Translation.tr("Extensions")
+                line: {
+                    const all = Object.values(ExtensionManager.installed);
+                    if (all.length === 0)
+                        return Translation.tr("Add features made by other people");
+                    const on = all.filter(entry => entry.enabled).map(entry => entry.manifest.name);
+                    return on.length === 0 ? Translation.tr("All off") : on.join(", ");
+                }
+
+                Row {
+                    id: extensionIcons
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 10
+
+                    // With nothing installed, one shape invites the first.
+                    Repeater {
+                        model: ExtensionManager.ids.length === 0 ? [""]
+                            : ExtensionManager.ids.slice(0, Math.max(1, Math.min(4, Math.floor((extensionIcons.parent.width + 10) / 58))))
+
+                        delegate: MaterialShapeWrappedMaterialSymbol {
+                            required property string modelData
+                            readonly property var entry: ExtensionManager.installed[modelData] ?? null
+                            readonly property bool on: entry?.enabled ?? false
+
+                            text: entry ? (entry.manifest.icon ?? "extension") : "add"
+                            iconSize: 24
+                            padding: 12
+                            fill: on ? 1 : 0
+                            shape: on || (!entry && extensionsCard.hovered) ? MaterialShape.Shape.Cookie12Sided
+                                : entry ? MaterialShape.Shape.Circle : MaterialShape.Shape.Cookie7Sided
+                            color: on ? Appearance.colors.colPrimary : Appearance.colors.colSecondaryContainer
+                            colSymbol: on ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSecondaryContainer
+                        }
+                    }
                 }
             }
         }
