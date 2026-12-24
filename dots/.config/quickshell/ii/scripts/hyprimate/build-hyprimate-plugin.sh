@@ -497,7 +497,11 @@ set_wobble_enabled() {
 }
 
 apply_lua_config() {
-    [[ -f "$LUA_CONFIG_FILE" ]] || return 0
+    if [[ ! -f "$LUA_CONFIG_FILE" ]]; then
+        # Nothing saved yet: both toggles are off, but the plugin's own default is on.
+        hyprctl eval "hl.config({ plugin = { hyprimate = { window = { enabled = false }, workspace = { enabled = false } } } })" >/dev/null 2>&1 || true
+        return 0
+    fi
     local expr
     expr="$(python3 -c 'import json, sys; print(f"local ok, err = pcall(dofile, {json.dumps(sys.argv[1])}); if not ok then error(err) end")' "$LUA_CONFIG_FILE" 2>/dev/null || true)"
     if [[ -n "$expr" ]]; then

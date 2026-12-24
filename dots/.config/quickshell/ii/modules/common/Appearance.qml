@@ -458,12 +458,17 @@ Singleton {
     readonly property bool _hyprimateConfigured: Boolean(Config.options.appearance?.hyprimate?.enable)
         || Boolean(Config.options.appearance?.hyprimate?.workspaceEnabled)
     property bool _hyprimateWasConfigured: false
+    // Both toggles off: only touch a plugin that ii itself loaded (enabled marker).
+    property bool _hyprimateNeedsMarker: false
 
-    function scheduleHyprimateUpdate() {
+    function scheduleHyprimateUpdate(afterReload = false) {
         if (!Config.ready || root._isSettingsApp)
             return;
-        if (!root._hyprimateConfigured && !root._hyprimateWasConfigured)
+        const configured = root._hyprimateConfigured || root._hyprimateWasConfigured;
+        if (!configured && !afterReload)
             return;
+        // A toggle-off still waiting in the timer keeps its unconditional write.
+        root._hyprimateNeedsMarker = !configured && (!root._hyprimateUpdatePending || root._hyprimateNeedsMarker);
         root._hyprimateWasConfigured = root._hyprimateConfigured;
         root._hyprimateUpdatePending = true;
         if (!hyprimateUpdateTimer.running && !hyprimateUpdateProcess.running)
@@ -486,8 +491,8 @@ Singleton {
             root._hyprimateUpdatePending = false;
             hyprimateUpdateProcess.command = [
                 "bash", "-c",
-                "d=\"${XDG_DATA_HOME:-$HOME/.local/share}/hyprimate\"; mkdir -p \"$d\" && tmp=$(mktemp \"$d/.config.lua.XXXXXX\") && printf '%s' \"$2\" > \"$tmp\" && mv \"$tmp\" \"$d/config.lua\" && exec hyprctl eval \"$1\"",
-                "ii-hyprimate", script, fileContent
+                "r=\"${XDG_DATA_HOME:-$HOME/.local/share}\"; [ \"$3\" != marker ] || [ -f \"$r/ii/hyprimate/enabled\" ] || exit 0; d=\"$r/hyprimate\"; mkdir -p \"$d\" && tmp=$(mktemp \"$d/.config.lua.XXXXXX\") && printf '%s' \"$2\" > \"$tmp\" && mv \"$tmp\" \"$d/config.lua\" && exec hyprctl eval \"$1\"",
+                "ii-hyprimate", script, fileContent, root._hyprimateNeedsMarker ? "marker" : ""
             ];
             hyprimateUpdateProcess.running = true;
         }
@@ -793,13 +798,13 @@ Singleton {
 
     Connections {
         target: HyprlandConfig
-        // `dots/.config/hypr/hyprland/general.lua` re-applies `~/.local/share/hyprimate/config.lua`
-        // directly on every compositor reload when the plugin is loaded, so `onReloaded` does not
-        // reschedule a redundant `scheduleHyprimateUpdate()` here (only `_isApplyingRules` replay).
         function onReloaded() {
             root.applyHyprlandBorder();
             // Not left to the cooldown: a reload brings the glass back, also over a game.
             root.scheduleBlurUpdate();
+            // A reload resets the plugin to its own defaults (window effects on), so this
+            // runs with both toggles off too. No Hyprland config file needs a hook for it.
+            root.scheduleHyprimateUpdate(true);
             if (root._isApplyingRules) {
                 root._rulesReapplyPending = true;
                 return;

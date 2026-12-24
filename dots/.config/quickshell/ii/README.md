@@ -276,7 +276,7 @@ It aims to provide a state-of-the-art Linux desktop experience by strictly adher
     - **Safe compositor integration**:
       - `modules/common/HyprlandHyprimate.js` & `modules/common/Appearance.qml` write `~/.local/share/hyprimate/config.lua` and sync changes live via `hyprctl eval` only when Hyprimate is enabled; built-in `wobble` is only disabled when Hyprimate is actually loaded.
       - `services/HyprlandSettings.qml` switches `windowsIn` from `slide` to `popin` (`>= 20%`) when Hyprimate opening animations are active (while respecting `Window Animations = Off`).
-      - `dots/.config/hypr/hyprland/execs.lua` owns single startup `--autoload` (applying `config.lua` directly without an extra reload) and `general.lua` re-applies `config.lua` on subsequent reloads behind `$XDG_DATA_HOME/ii/hyprimate/enabled`.
+      - `dots/.config/hypr/hyprland/execs.lua` owns single startup `--autoload` (applying `config.lua` directly without an extra reload) and `Appearance.qml` re-applies the settings on subsequent reloads (no `general.lua` hook), behind `$XDG_DATA_HOME/ii/hyprimate/enabled`.
     - **Full Guide**: See [Hyprimate Integration README](integrations/hyprimate/README.md).
   </details>
 

@@ -5,8 +5,8 @@
 ## Safety & Opt-In Design
 
 - **Disabled by default:** Both window physics (`appearance.hyprimate.enable`) and workspace transitions (`appearance.hyprimate.workspaceEnabled`) start `false`, matching upstream animations and adding zero overhead when unused.
-- **No unintended compositor churn:** Until you opt in, `Appearance.qml` does not write `~/.local/share/hyprimate/config.lua` or evaluate plugin Lua, and `execs.lua` / `general.lua` skip autoloading unless `~/.local/share/ii/hyprimate/enabled` exists.
-- **Single locked startup load without extra reloads:** Only `execs.lua` invokes `--autoload` on login, serialized with `flock`, and applies `config.lua` directly via `hyprctl eval` once loaded instead of triggering a full `hyprctl reload`. On subsequent reloads, `general.lua` re-applies `config.lua` (which is why `Appearance.onReloaded` avoids re-triggering autoload).
+- **No unintended compositor churn:** Until you opt in, `Appearance.qml` does not write `~/.local/share/hyprimate/config.lua` or evaluate plugin Lua, and `execs.lua` skips autoloading unless `~/.local/share/ii/hyprimate/enabled` exists.
+- **Single locked startup load without extra reloads:** Only `execs.lua` invokes `--autoload` on login, serialized with `flock`, and applies `config.lua` directly via `hyprctl eval` once loaded instead of triggering a full `hyprctl reload`. On every compositor reload the shell re-applies the settings itself (`Appearance.onReloaded`), so `general.lua` needs no hook. With both toggles off it still turns the effects off, because the plugin's own default is on.
 - **ABI mismatch protection:** Every build records the active `abiHash` in `~/.local/share/ii/hyprimate/meta.json`. After a Hyprland upgrade, `--autoload` detects the ABI change, warns via notification, and falls back to native Hyprland animations without loading an incompatible `.so`.
 - **Automatic Hyprland compatibility:**
   - `decoration.wobble.enabled` is disabled only when Hyprimate is actually loaded (never just because the enabled marker exists), and `--load`/`--autoload` restores the prior setting if loading fails.
