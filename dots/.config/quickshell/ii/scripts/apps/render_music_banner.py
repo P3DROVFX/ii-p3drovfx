@@ -63,13 +63,15 @@ S = rb.S
 
 OUT_BANNER_PNG = rb.GENERATED_DIR / "music-launch-banner.png"
 OUT_META_JSON = rb.GENERATED_DIR / "music-launch-banner.json"
+HASHED_SOURCES = [Path(__file__).resolve()]  # a banner built on this one adds its own script
 
 
 def glyph_image(rgb) -> Image.Image:
     with tempfile.TemporaryDirectory() as td:
         svg, png = Path(td) / "glyph.svg", Path(td) / "glyph.png"
         svg.write_text(rb._recolor_mono_svg(SOURCE_MONO_SVG.read_text(encoding="utf-8"), rb._hex(rgb))
-                       .replace('fill="#ffffff"', f'fill="{rb._hex(rgb)}"'), encoding="utf-8")
+                       .replace('fill="#ffffff"', f'fill="{rb._hex(rgb)}"')
+                       .replace('fill="#000000"', f'fill="{rb._hex(rgb)}"'), encoding="utf-8")
         rb.rasterize_svg(svg, png, size=1024)
         return Image.open(png).convert("RGBA")
 
@@ -167,7 +169,7 @@ def generate(use_default: bool, out_png: Path, force: bool):
     colors = None if use_default else recolor.get_colors()
     palette = recolor.Palette(colors or rb.DEFAULT_PURPLE_COLORS)
 
-    src_hash = hashlib.sha256(Path(__file__).read_bytes() + SOURCE_MONO_SVG.read_bytes()).hexdigest()[:12]
+    src_hash = hashlib.sha256(b"".join(p.read_bytes() for p in (*HASHED_SOURCES, SOURCE_MONO_SVG))).hexdigest()[:12]
     fp = hashlib.sha256(json.dumps({"keys": palette.fingerprint(), "default": use_default, "src": src_hash},
                                    sort_keys=True).encode()).hexdigest()[:16]
     live = out_png == OUT_BANNER_PNG
@@ -188,7 +190,7 @@ def generate(use_default: bool, out_png: Path, force: bool):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--default", action="store_true", help="Use the default ii purple palette")
-    ap.add_argument("--update-assets", action="store_true", help="Write the repo fallback assets/banners/music-launch-banner.png")
+    ap.add_argument("--update-assets", action="store_true", help="Write the repo fallback PNG in assets/banners")
     ap.add_argument("--force", action="store_true", help="Skip the cache check")
     args = ap.parse_args()
     if args.update_assets:

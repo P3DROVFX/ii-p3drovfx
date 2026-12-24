@@ -9,17 +9,21 @@ import qs.modules.common
 import qs.modules.common.functions
 
 /**
- * Settings → About & updates: the ii Music launch banner. The art, copy included, is
- * drawn in the live palette by scripts/apps/render_music_banner.py; the repo PNG
- * stands in when it cannot be.
+ * Settings → About & updates: a launch banner. The art, copy included, is drawn in the
+ * live palette by a script of scripts/apps; the repo PNG stands in when it cannot be.
  */
 ClippingRectangle {
     id: root
     signal clicked()
 
+    /// The script in scripts/apps, and the PNG it makes (the same name in assets/banners).
+    required property string script
+    required property string art
+    property string tip: ""
+
     property bool rendered: false
     property int revision: 0
-    readonly property string renderedPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/music-launch-banner.png`
+    readonly property string renderedPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/${root.art}`
 
     implicitHeight: Math.round(width * 780 / 1920)   // text up to its margins: never crop it
     radius: Appearance.rounding.large
@@ -44,7 +48,7 @@ ClippingRectangle {
     Process {
         id: renderer
         running: true
-        command: ["python3", `${FileUtils.trimFileProtocol(Directories.scriptPath)}/apps/render_music_banner.py`]
+        command: ["python3", `${FileUtils.trimFileProtocol(Directories.scriptPath)}/apps/${root.script}`]
         onExited: code => {
             root.rendered = code === 0;
             root.revision += 1;
@@ -55,7 +59,7 @@ ClippingRectangle {
         anchors.fill: parent
         source: root.revision === 0 ? ""
             : root.rendered ? `file://${root.renderedPath}?r=${root.revision}`
-            : `file://${Quickshell.shellPath("assets/banners/music-launch-banner.png")}`
+            : `file://${Quickshell.shellPath("assets/banners/" + root.art)}`
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         retainWhileLoading: true
@@ -73,7 +77,7 @@ ClippingRectangle {
         onClicked: root.clicked()
 
         StyledToolTip {
-            text: Translation.tr("Open ii Music")
+            text: root.tip
         }
     }
 }
