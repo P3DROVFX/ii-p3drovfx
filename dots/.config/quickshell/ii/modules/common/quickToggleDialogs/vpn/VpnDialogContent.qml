@@ -1,481 +1,332 @@
-import qs
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Layouts
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
-import qs.modules.common.functions
-import QtQuick
-import QtQuick.Layouts
-import Quickshell
-import Qt5Compat.GraphicalEffects
+import qs.modules.common.quickToggleDialogs.network
 
-StyledFlickable {
+NetworkBody {
     id: root
 
+    signal showProfiles()
+    required property bool profilesOnly
+    readonly property bool profilesVisible: ready && (displayedSection === 1 || (profilesOnly && displayedSection === 0))
+    readonly property string quickProvider: Config.options.vpn.recentProvider || Config.options.vpn.defaultProvider || "networkmanager"
 
-    Layout.fillWidth: true
-    Layout.fillHeight: true
+    function providerName(provider: string): string {
+        switch (provider) {
+        case "networkmanager": return Translation.tr("NetworkManager")
+        case "protonvpn": return Translation.tr("Proton VPN")
+        case "nordvpn": return Translation.tr("NordVPN")
+        default: return provider
+        }
+    }
 
-    contentHeight: mainLayout.implicitHeight + 36
-    // A page hugs this whole height, slack included: given any less the body can
-    // still scroll, and the bottom fade greys out the last row.
-    readonly property real naturalHeight: mainLayout.y + root.contentHeight
-    clip: true
+    component Heading: StyledText {
+        Layout.fillWidth: true
+        Layout.leftMargin: 6
+        font.variableAxes: ({ "wght": 620 })
+        color: Appearance.colors.colOnSurface
+        wrapMode: Text.Wrap
+    }
 
-    layer.enabled: true
-    layer.effect: OpacityMask {
-        maskSource: Item {
-            id: maskRoot
-            width: root.width
-            height: root.height
+    component Note: StyledText {
+        Layout.fillWidth: true
+        font.pixelSize: Appearance.font.pixelSize.smallie
+        color: Appearance.colors.colOnSurfaceVariant
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+    }
 
-            property color topFadeColor: root.atYBeginning ? Appearance.colors.colOnSurface : "transparent"
-            property color bottomFadeColor: root.atYEnd ? Appearance.colors.colOnSurface : "transparent"
+    component Title: StyledText {
+        id: label
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        font.variableAxes: ({ "wght": 620 })
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        property bool showToolTip: true
+        HoverHandler { id: hover }
+        StyledToolTip {
+            text: label.text
+            extraVisibleCondition: label.showToolTip && hover.hovered && label.truncated
+        }
+    }
 
-            Column {
-                anchors.fill: parent
-                spacing: 0
+    component Option: ConfigSwitch {
+        Layout.minimumWidth: 0
+        Layout.preferredWidth: 0
+        // ConfigSwitch already dims its own labels and switch.
+        opacity: 1
+        colBackgroundActive: Appearance.colors.colLayer2Active
+    }
 
-                Rectangle {
-                    width: parent.width
-                    height: Math.min(46, parent.height / 2)
-                    color: "transparent"
-                    gradient: Gradient {
-                        GradientStop { position: 0.0; color: maskRoot.topFadeColor }
-                        GradientStop { position: 1.0; color: Appearance.colors.colOnSurface }
-                    }
+    component ConnectionRow: RippleButton {
+        id: row
+        required property string symbol
+        required property string title
+        required property string detail
+        required property string actionIcon
+        required property string actionLabel
+        property bool current: false
+        readonly property color ink: current ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnSurface
+
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        enabled: !VpnService.loading
+        opacity: VpnService.operationPending ? 0.6 : 1
+        implicitHeight: Math.max(60, info.implicitHeight + 20)
+        leftPadding: 16
+        rightPadding: 14
+        useDynamicRadius: true
+        animationsEnabled: !Appearance.reducedMotion
+        colBackground: current ? Appearance.colors.colPrimaryContainer : Appearance.colors.colSurfaceContainerHighest
+        colBackgroundHover: current ? Appearance.colors.colPrimaryContainerHover : Appearance.colors.colSurfaceContainerHighestHover
+        colBackgroundActive: current ? Appearance.colors.colPrimaryContainerActive : Appearance.colors.colSurfaceContainerHighestActive
+        colRipple: colBackgroundActive
+        Accessible.name: title + " · " + actionLabel
+        contentItem: RowLayout {
+            spacing: 12
+            MaterialSymbol {
+                text: row.symbol
+                iconSize: 22
+                color: row.ink
+            }
+            ColumnLayout {
+                id: info
+                Layout.fillWidth: true
+                spacing: 2
+                Title { text: row.title; color: row.ink; showToolTip: false }
+                Note {
+                    visible: !!text
+                    text: row.detail
+                    color: row.current ? row.ink : Appearance.colors.colOnSurfaceVariant
                 }
+            }
+            MaterialSymbol {
+                text: row.actionIcon
+                iconSize: 22
+                color: row.ink
+            }
+        }
+        StyledToolTip { text: row.title + " · " + row.actionLabel }
+    }
 
-                Rectangle {
-                    width: parent.width
-                    height: Math.max(0, parent.height - Math.min(46, parent.height / 2) - Math.min(56, parent.height / 2))
-                    color: Appearance.colors.colOnSurface
+    // Background status polls also set loading. Keep the list stable during those.
+    StyledIndeterminateProgressBar {
+        visible: VpnService.operationPending || (!root.ready && VpnService.loading)
+        Layout.fillWidth: true
+    }
+
+    NetworkEmptyState {
+        visible: !root.ready
+        symbol: VpnService.loading ? "sync" : "vpn_lock"
+        title: VpnService.loading ? Translation.tr("Loading VPN status")
+            : VpnService.enabled ? Translation.tr("VPN Unavailable") : Translation.tr("VPN Integration Disabled")
+        description: VpnService.loading ? Translation.tr("Checking NetworkManager and available providers…")
+            : VpnService.enabled ? Translation.tr("NetworkManager VPN daemon or supported CLI tools were not found on this system.")
+            : Translation.tr("Enable VPN integration in Privacy & Security settings to manage connections.")
+    }
+
+    Rectangle {
+        visible: !!VpnService.errorMessage
+        Layout.fillWidth: true
+        implicitHeight: errorText.implicitHeight + 24
+        radius: Appearance.rounding.normal
+        color: Appearance.colors.colErrorContainer
+        Note {
+            id: errorText
+            anchors.fill: parent
+            anchors.margins: 12
+            text: VpnService.errorMessage
+            color: Appearance.colors.colOnErrorContainer
+        }
+    }
+
+    Rectangle {
+        id: summary
+        visible: root.ready && root.displayedSection === 0 && (!root.profilesOnly || connected)
+        Layout.fillWidth: true
+        implicitHeight: identity.implicitHeight + 32
+        radius: Appearance.rounding.large
+        readonly property bool connected: VpnService.active
+        readonly property string provider: connected ? VpnService.activeProvider : root.quickProvider
+        color: connected ? Appearance.colors.colPrimaryContainer : Appearance.colors.colSurfaceContainerHighest
+        property color ink: connected ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnSurface
+        Behavior on color {
+            enabled: !Appearance.reducedMotion
+            animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
+        }
+        Behavior on ink {
+            enabled: !Appearance.reducedMotion
+            animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
+        }
+        RowLayout {
+            id: identity
+            anchors.fill: parent
+            anchors.margins: 16
+            spacing: 12
+            MaterialShapeWrappedMaterialSymbol {
+                shape: summary.connected ? MaterialShape.Shape.Cookie9Sided : MaterialShape.Shape.Circle
+                iconSize: 24
+                padding: 12
+                text: summary.connected ? "vpn_lock" : "vpn_key"
+                color: summary.connected ? Appearance.colors.colPrimary : Appearance.colors.colSecondaryContainer
+                colSymbol: summary.connected ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSecondaryContainer
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                Note {
+                    text: summary.connected ? Translation.tr("Connected VPN") : Translation.tr("Quick connect")
+                    color: summary.ink
                 }
-
-                Rectangle {
-                    width: parent.width
-                    height: Math.min(56, parent.height / 2)
-                    color: "transparent"
-                    gradient: Gradient {
-                        GradientStop { position: 0.0; color: Appearance.colors.colOnSurface }
-                        GradientStop { position: 1.0; color: maskRoot.bottomFadeColor }
-                    }
+                Title {
+                    text: summary.connected ? (VpnService.activeProfile || root.providerName(summary.provider)) : root.providerName(summary.provider)
+                    font.family: Appearance.font.family.title
+                    font.variableAxes: Appearance.font.variableAxes.titleRounded
+                    font.pixelSize: Appearance.font.pixelSize.larger
+                    color: summary.ink
+                }
+                Note {
+                    visible: !!text
+                    text: summary.connected ? (VpnService.activeProfile && VpnService.activeProfile !== root.providerName(summary.provider) ? root.providerName(summary.provider) : "")
+                        : summary.provider === "networkmanager" ? Config.options.vpn.defaultProfile : Config.options.vpn.defaultLocation
+                    color: summary.ink
                 }
             }
         }
     }
 
+    Heading {
+        visible: root.ready && root.displayedSection === 0 && !root.profilesOnly
+        text: Translation.tr("Providers")
+    }
     ColumnLayout {
-        id: mainLayout
-        width: root.width
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top
-        anchors.topMargin: 4
-        spacing: 12
-
-        // Progress indicator
-        StyledIndeterminateProgressBar {
-            visible: VpnService.loading
-            Layout.fillWidth: true
-        }
-        Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 160
-            visible: VpnService.loading
-            PagePlaceholder {
-                anchors.fill: parent
-                shown: parent.visible
-                icon: "sync"
-                title: Translation.tr("Loading VPN status")
-                description: Translation.tr("Checking NetworkManager and available providers…")
-                shape: MaterialShape.Shape.Cookie7Sided
-            }
-        }
-        Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 180
-            visible: !VpnService.loading && !VpnService.enabled
-            PagePlaceholder {
-                anchors.fill: parent
-                shown: parent.visible
-                icon: "vpn_lock"
-                title: Translation.tr("VPN Integration Disabled")
-                description: Translation.tr("Enable VPN integration in Privacy & Security settings to manage connections.")
-                shape: MaterialShape.Shape.Cookie7Sided
-            }
-        }
-        Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 180
-            visible: !VpnService.loading && VpnService.enabled && !VpnService.available
-            PagePlaceholder {
-                anchors.fill: parent
-                shown: parent.visible
-                icon: "vpn_lock"
-                title: Translation.tr("VPN Unavailable")
-                description: Translation.tr("NetworkManager VPN daemon or supported CLI tools were not found on this system.")
-                shape: MaterialShape.Shape.Cookie7Sided
-            }
-        }
-
-        // ── Section: Connected VPN ──────────────────────────
-        StyledText {
-            visible: VpnService.enabled && VpnService.displayActive
-            text: Translation.tr("Connected VPN")
-            font.pixelSize: Appearance.font.pixelSize.normal
-            font.bold: true
-            color: Appearance.colors.colSubtext
-            Layout.fillWidth: true
-            Layout.topMargin: 0
-        }
-
-        // Connected VPN item (same style as Bluetooth/Wifi connected items)
-        Item {
-            visible: VpnService.enabled && VpnService.displayActive
-            Layout.fillWidth: true
-            implicitHeight: 56
-            height: implicitHeight
-
-            RowLayout {
-                anchors.fill: parent
-                spacing: 8
-
-                // Main info card
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    radius: Appearance.rounding.full
-                    color: Appearance.colors.colPrimary
-
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 20
-                        anchors.rightMargin: 20
-                        spacing: 12
-
-                        MaterialSymbol {
-                            text: "vpn_lock"
-                            iconSize: 22
-                            color: Appearance.colors.colOnPrimary
-                        }
-
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 1
-
-                            StyledText {
-                                Layout.fillWidth: true
-                                text: VpnService.activeProfile || Translation.tr("VPN Active")
-                                font.bold: true
-                                horizontalAlignment: Text.AlignLeft
-                                color: Appearance.colors.colOnPrimary
-                                elide: Text.ElideRight
-                            }
-
-                            StyledText {
-                                Layout.fillWidth: true
-                                text: Translation.tr("Connected")
-                                font.pixelSize: Appearance.font.pixelSize.smaller
-                                horizontalAlignment: Text.AlignLeft
-                                color: ColorUtils.transparentize(Appearance.colors.colOnPrimary, 0.2)
-                            }
-                        }
-                    }
-                }
-
-                // External Action Button (Disconnect)
-                RippleButton {
-                    Layout.preferredWidth: 56
-                    Layout.fillHeight: true
-                    buttonRadius: Appearance.rounding.full
-                    colBackground: Appearance.colors.colPrimary
-                    contentItem: MaterialSymbol {
-                        anchors.centerIn: parent
-                        text: "check"
-                        iconSize: 22
-                        color: Appearance.colors.colOnPrimary
-                    }
-                    onClicked: {
+        visible: root.ready && root.displayedSection === 0 && !root.profilesOnly
+        Layout.fillWidth: true
+        spacing: 3
+        Repeater {
+            model: VpnService.availableProviders
+            delegate: ConnectionRow {
+                required property string modelData
+                readonly property bool local: modelData === "networkmanager"
+                current: VpnService.active && VpnService.activeProvider === modelData
+                symbol: local ? "lan" : modelData === "protonvpn" ? "shield" : "landscape"
+                title: root.providerName(modelData)
+                detail: local ? Translation.tr("Profiles (%1)").arg(VpnService.profiles.length)
+                    : current ? Translation.tr("Disconnect") : Translation.tr("Connect")
+                actionIcon: local ? "chevron_right" : current ? "power_settings_new" : "play_arrow"
+                actionLabel: local ? Translation.tr("Profiles") : current ? Translation.tr("Disconnect VPN") : Translation.tr("Connect")
+                onClicked: {
+                    if (current && !local) {
                         VpnService.disconnectVpn()
+                        return
                     }
-                    StyledToolTip {
-                        text: Translation.tr("Disconnect VPN")
-                    }
+                    Config.options.vpn.defaultProvider = modelData
+                    if (local)
+                        root.showProfiles()
+                    else
+                        VpnService.connectProvider(modelData, Config.options.vpn.defaultLocation)
                 }
             }
         }
+    }
 
-        // Error Notice
-        Rectangle {
-            Layout.fillWidth: true
-            implicitHeight: errText.implicitHeight + 20
-            visible: VpnService.errorMessage.length > 0
-            radius: Appearance.rounding.normal
-            color: Appearance.colors.colErrorContainer
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.margins: 10
-                spacing: 10
-
-                MaterialSymbol {
-                    text: "error"
-                    iconSize: Appearance.font.pixelSize.large
-                    color: Appearance.colors.colOnErrorContainer
-                }
-
-                StyledText {
-                    id: errText
-                    Layout.fillWidth: true
-                    text: VpnService.errorMessage
-                    color: Appearance.colors.colOnErrorContainer
-                    wrapMode: Text.Wrap
+    RowLayout {
+        visible: root.profilesVisible
+        Layout.fillWidth: true
+        spacing: 8
+        Heading { text: Translation.tr("Profiles (%1)").arg(VpnService.profiles.length) }
+        NetworkAction {
+            text: Translation.tr("Import profile")
+            enabled: !VpnService.loading && !VpnService.filePickerLoading
+            onClicked: VpnService.openFilePicker()
+        }
+    }
+    NetworkEmptyState {
+        visible: root.profilesVisible && !VpnService.profiles.length
+        symbol: "vpn_key"
+        title: Translation.tr("No VPN profile configured")
+        description: Translation.tr("Import an OpenVPN or WireGuard profile to connect with NetworkManager.")
+    }
+    ColumnLayout {
+        visible: root.profilesVisible && VpnService.profiles.length > 0
+        Layout.fillWidth: true
+        spacing: 3
+        Repeater {
+            model: root.profilesVisible ? VpnService.profiles : []
+            delegate: ConnectionRow {
+                required property var modelData
+                current: VpnService.activeProvider === "networkmanager" && VpnService.activeProfile === modelData.name
+                symbol: current ? "vpn_lock" : "vpn_key"
+                title: modelData.name
+                detail: modelData.type === "wireguard" ? "WireGuard" : modelData.type.toUpperCase()
+                actionIcon: current ? "power_settings_new" : "play_arrow"
+                actionLabel: current ? Translation.tr("Stop Profile") : Translation.tr("Connect Profile")
+                onClicked: {
+                    if (current) VpnService.disconnectVpn()
+                    else VpnService.connectProfile(modelData.name)
                 }
             }
         }
+    }
 
-        RowLayout {
-            visible: VpnService.available
-            Layout.fillWidth: true
-            StyledText {
-                Layout.fillWidth: true
-                text: Translation.tr("Providers")
-                font.bold: true
-                color: Appearance.colors.colSubtext
-            }
-            RippleButton {
-                implicitHeight: 36
-                implicitWidth: importText.implicitWidth + 28
-                buttonRadius: Appearance.rounding.full
-                colBackground: Appearance.colors.colSecondaryContainer
-                enabled: !VpnService.loading
-                contentItem: StyledText {
-                    id: importText
-                    text: Translation.tr("Import profile")
-                    color: Appearance.colors.colOnSecondaryContainer
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                }
-                onClicked: VpnService.openFilePicker()
+    Heading {
+        visible: root.ready && root.displayedSection === 2
+        text: Translation.tr("Safety & diagnostics")
+    }
+    ColumnLayout {
+        visible: root.ready && root.displayedSection === 2
+        Layout.fillWidth: true
+        spacing: 3
+        Option {
+            buttonIcon: "security"
+            text: Translation.tr("Kill switch")
+            description: VpnService.killSwitchSupported ? "" : Translation.tr("Unsupported")
+            enabled: VpnService.killSwitchSupported && !VpnService.protonConnected && !VpnService.killSwitchPending
+            checked: VpnService.killSwitchEnabled
+            onCheckedChanged: {
+                if (checked === VpnService.killSwitchEnabled)
+                    return
+                VpnService.setKillSwitch(checked)
+                checked = Qt.binding(() => VpnService.killSwitchEnabled)
             }
         }
-
-        ConfigSelectionArray {
-            visible: VpnService.available
-            Layout.fillWidth: true
-            options: VpnService.availableProviders.map(provider => ({
-                displayName: provider === "networkmanager" ? Translation.tr("NetworkManager") : provider === "protonvpn" ? Translation.tr("Proton VPN") : Translation.tr("NordVPN"),
-                icon: provider === "networkmanager" ? "lan" : "vpn_key",
-                value: provider
-            }))
-            onSelected: value => {
-                Config.options.vpn.defaultProvider = value
-                if (!VpnService.loading && value !== "networkmanager")
-                    VpnService.connectProvider(value, Config.options.vpn.defaultLocation)
-            }
+        Option {
+            visible: VpnService.protonvpnAvailable
+            buttonIcon: "shield_lock"
+            text: Translation.tr("Secure Core")
+            checked: Config.options.vpn.protonSecureCore
+            onCheckedChanged: Config.options.vpn.protonSecureCore = checked
         }
-
-        Rectangle {
-            Layout.fillWidth: true
-            visible: VpnService.available
-            implicitHeight: safetyColumn.implicitHeight + 20
-            radius: Appearance.rounding.normal
-            color: Appearance.colors.colSurfaceContainerHighest
-            ColumnLayout {
-                id: safetyColumn
-                anchors.fill: parent
-                anchors.margins: 10
-                spacing: 4
-                StyledText {
-                    Layout.fillWidth: true
-                    text: Translation.tr("Safety & diagnostics")
-                    font.bold: true
-                    color: Appearance.colors.colOnSurface
-                    wrapMode: Text.WordWrap
-                }
-                ConfigSwitch {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    Layout.preferredWidth: 0
-                    useDynamicRadius: false
-                    buttonIcon: "security"
-                    text: VpnService.killSwitchSupported ? Translation.tr("Kill switch") : Translation.tr("Kill switch (unsupported)")
-                    enabled: VpnService.killSwitchSupported && !VpnService.protonConnected && !VpnService.killSwitchPending
-                    checked: VpnService.killSwitchEnabled
-                    // Proton's settings own this state, so hand the binding back after the click.
-                    onCheckedChanged: {
-                        if (checked === VpnService.killSwitchEnabled)
-                            return;
-                        VpnService.setKillSwitch(checked);
-                        checked = Qt.binding(() => VpnService.killSwitchEnabled);
-                    }
-                }
-                ConfigSwitch {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    Layout.preferredWidth: 0
-                    useDynamicRadius: false
-                    visible: VpnService.protonvpnAvailable
-                    buttonIcon: "shield_lock"
-                    text: Translation.tr("Secure Core")
-                    checked: Config.options.vpn.protonSecureCore
-                    onCheckedChanged: Config.options.vpn.protonSecureCore = checked
-                }
-                ConfigSwitch {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    Layout.preferredWidth: 0
-                    useDynamicRadius: false
-                    buttonIcon: "lan"
-                    text: VpnService.blockLanSupported ? Translation.tr("Block local network") : Translation.tr("Block local network (unsupported)")
-                    checked: Config.options.vpn.blockLan
-                    enabled: VpnService.blockLanSupported
-                    onCheckedChanged: Config.options.vpn.blockLan = checked
-                }
-                StyledText {
-                    Layout.fillWidth: true
-                    visible: !VpnService.killSwitchSupported || VpnService.protonConnected
-                    text: VpnService.killSwitchSupported ? Translation.tr("Disconnect Proton VPN to change the kill switch.")
-                        : Translation.tr("Safety firewall controls are not supported by this backend.")
-                    color: Appearance.colors.colSubtext
-                    wrapMode: Text.WordWrap
-                }
-                StyledText {
-                    Layout.fillWidth: true
-                    visible: Config.options.vpn.enableDiagnostics && VpnService.lastErrorOutput.length > 0
-                    text: VpnService.lastErrorOutput
-                    color: Appearance.colors.colError
-                    wrapMode: Text.WordWrap
-                }
-                RippleButton {
-                    Layout.alignment: Qt.AlignLeft
-                    implicitHeight: 34
-                    implicitWidth: refreshText.implicitWidth + 24
-                    buttonRadius: Appearance.rounding.full
-                    colBackground: Appearance.colors.colSecondaryContainer
-                    enabled: !VpnService.loading
-                    contentItem: StyledText {
-                        id: refreshText
-                        text: Translation.tr("Refresh diagnostics")
-                        color: Appearance.colors.colOnSecondaryContainer
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                    onClicked: VpnService.runDiagnostics()
-                }
-            }
+        Option {
+            buttonIcon: "lan"
+            text: Translation.tr("Block local network")
+            description: VpnService.blockLanSupported ? "" : Translation.tr("Unsupported")
+            enabled: VpnService.blockLanSupported
+            checked: Config.options.vpn.blockLan
+            onCheckedChanged: Config.options.vpn.blockLan = checked
         }
-
-        // Profiles section
-        StyledText {
-            visible: VpnService.enabled && VpnService.available
-            text: Translation.tr("Profiles & Connections")
-            font.pixelSize: Appearance.font.pixelSize.normal
-            font.bold: true
-            color: Appearance.colors.colSubtext
-            Layout.topMargin: 4
-        }
-
-        ColumnLayout {
-            visible: VpnService.enabled && VpnService.available
-            Layout.fillWidth: true
-            spacing: 6
-
-            Repeater {
-                model: VpnService.profiles
-
-                delegate: Item {
-                    required property var modelData
-                    readonly property bool isSelected: VpnService.activeProfile === modelData.name
-                    Layout.fillWidth: true
-                    implicitHeight: 52
-                    height: implicitHeight
-
-                    RowLayout {
-                        anchors.fill: parent
-                        spacing: 8
-
-                        // Item Main Card Info
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            radius: Appearance.rounding.full
-                            color: isSelected ? Appearance.colors.colPrimaryContainer : Appearance.colors.colSurfaceContainerHighest
-
-                            Behavior on color {
-                                ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
-                            }
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 20
-                                anchors.rightMargin: 20
-                                spacing: 12
-
-                                MaterialSymbol {
-                                    text: "tune"
-                                    iconSize: 22
-                                    color: isSelected ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnSurface
-                                }
-
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 1
-
-                                    StyledText {
-                                        Layout.fillWidth: true
-                                        text: modelData.name
-                                        font.bold: true
-                                        horizontalAlignment: Text.AlignLeft
-                                        color: isSelected ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnSurface
-                                        elide: Text.ElideRight
-                                    }
-
-                                    StyledText {
-                                        Layout.fillWidth: true
-                                        text: modelData.type
-                                        font.pixelSize: Appearance.font.pixelSize.smaller
-                                        horizontalAlignment: Text.AlignLeft
-                                        color: isSelected ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colSubtext
-                                    }
-                                }
-                            }
-                        }
-
-                        // Standalone Action Button outside card (Full pill radius, correct Error Container tokens)
-                        RippleButton {
-                            Layout.preferredWidth: 56
-                            Layout.fillHeight: true
-                            buttonRadius: Appearance.rounding.full
-                            colBackground: isSelected ? Appearance.colors.colErrorContainer : Appearance.colors.colSurfaceContainerHighest
-                            contentItem: MaterialSymbol {
-                                anchors.centerIn: parent
-                                text: isSelected ? "close" : "play_arrow"
-                                iconSize: 22
-                                color: isSelected ? Appearance.colors.colOnErrorContainer : Appearance.colors.colOnSurface
-                            }
-                            onClicked: {
-                                if (isSelected) {
-                                    VpnService.disconnectVpn()
-                                } else {
-                                    VpnService.connectProfile(modelData.name)
-                                }
-                            }
-                            StyledToolTip {
-                                text: isSelected ? Translation.tr("Stop Profile") : Translation.tr("Connect Profile")
-                            }
-                        }
-                    }
-                }
-            }
-
-            StyledText {
-                visible: VpnService.profiles.length === 0
-                text: Translation.tr("No VPN profiles found in NetworkManager")
-                color: Appearance.colors.colSubtext
-                Layout.alignment: Qt.AlignHCenter
-                Layout.topMargin: 16
-                Layout.bottomMargin: 16
-            }
-        }
+    }
+    Note {
+        Layout.leftMargin: 6
+        visible: root.ready && root.displayedSection === 2 && (!VpnService.killSwitchSupported || VpnService.protonConnected)
+        text: VpnService.killSwitchSupported ? Translation.tr("Disconnect Proton VPN to change the kill switch.")
+            : Translation.tr("Safety firewall controls are not supported by this backend.")
+    }
+    NetworkAction {
+        visible: root.ready && root.displayedSection === 2
+        symbol: "network_check"
+        text: Translation.tr("Refresh diagnostics")
+        enabled: !VpnService.loading
+        onClicked: VpnService.runDiagnostics()
+    }
+    Note {
+        visible: root.ready && root.displayedSection === 2 && Config.options.vpn.enableDiagnostics && !!text && text !== VpnService.errorMessage
+        text: VpnService.lastErrorOutput
+        color: Appearance.colors.colError
     }
 }

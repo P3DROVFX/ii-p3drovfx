@@ -33,7 +33,6 @@ Item {
     readonly property bool hasOverride: root.overrideLines.length > 0
     property var lines: root.hasOverride ? root.overrideLines : root.fetchedLines
     property string plainLyricsText: ""  // plain (unsynced) lyrics from LRCLib as fallback
-    property var _cache: ({})
 
     property string loadedKey: ""
     property string requestKey: ""
@@ -466,13 +465,7 @@ Item {
     // Explicit user retry: drop the cached answer for this track so the request
     // actually leaves the machine again instead of replaying the stored miss.
     function retryFetch() {
-        const key = `${root.queryTitle}||${root.queryArtist}||${root.queryDuration}`;
-        if (root._cache[key]) {
-            const next = Object.assign({}, root._cache);
-            delete next[key];
-            root._cache = next;
-            root.saveCache();
-        }
+        cache.remove(root.queryKey);
 
         root.resetState();
         if (root.enabled)
@@ -480,7 +473,8 @@ Item {
     }
 
     function ensureFetched() {
-        if (!root.enabled)
+        // The cache's own onLoaded comes back here.
+        if (!root.enabled || !cache.ready)
             return;
 
         if (!root.queryTitle || !root.queryArtist) {
@@ -543,34 +537,23 @@ Item {
     onFetchKeyChanged: {
         root.resetState();
 
-        if (lyricFileView.isInitialLoad) {
-            fetchDebounce.restart();
+        if (!cache.ready)
             return;
-        }
-        
-        const cached = getCached(root.queryTitle, root.queryArtist, root.queryDuration);
-        if (cached) {
-            root.instrumental = cached.instrumental || false;
-            root.fetchedLines = cached.lines || [];
-            root.plainLyricsText = cached.plainLyrics || "";
-            root.loading = false;
-            root.error = "";
-            root.loadedKey = root.fetchKey;
-        } else if (root.enabled) {
+        if (!root.applyCached() && root.enabled)
             fetchDebounce.restart();
-        }
     }
 
-
-    function getCached(track, artist, duration) {
-        const key = `${track}||${artist}||${duration}`;
-        return root._cache[key] || null;
-    }
-
-    function setCache(track, artist, duration, data) {
-        const key = `${track}||${artist}||${duration}`;
-        root._cache[key] = data;
-        saveCache();
+    function applyCached() {
+        const cached = cache.get(root.queryKey);
+        if (!cached)
+            return false;
+        root.instrumental = cached.instrumental || false;
+        root.fetchedLines = cached.lines || [];
+        root.plainLyricsText = cached.plainLyrics || "";
+        root.loading = false;
+        root.error = "";
+        root.loadedKey = root.fetchKey;
+        return true;
     }
 
     function applyPlainLyrics(plain) {
@@ -579,43 +562,15 @@ Item {
         }
     }
 
-    function saveCache() {
-        // console.log("[Lyrics] Sacing, total songs:", Object.keys(root._cache).length);
-        lyricFileView.setText(JSON.stringify(root._cache, null, 2)); 
-    }
-
-    FileView {
-        id: lyricFileView
-        path: Directories.lyricsPath
-        property bool isInitialLoad: true
-        
+    LyricsCache {
+        id: cache
+        // The provider's old file is lyrics.json.
+        source: "lyrics"
         onLoaded: {
-            if (isInitialLoad) {
-                try {
-                    const loaded = JSON.parse(lyricFileView.text() || "{}");
-                    root._cache = loaded;
-                    // console.log("[Cache] Loaded, total songs:", Object.keys(loaded).length);
-                } catch (e) {
-                    root._cache = {};
-                }
-                isInitialLoad = false;
-                
-                // Cache yüklendikten sonra tekrar kontrol et
-                if (root.fetchKey) {
-                    const cached = getCached(root.queryTitle, root.queryArtist, root.queryDuration);
-                    if (cached) {
-                        root.instrumental = cached.instrumental || false;
-                        root.fetchedLines = cached.lines || [];
-                        root.plainLyricsText = cached.plainLyrics || "";
-                        root.loading = false;
-                        root.error = "";
-                        root.loadedKey = root.fetchKey;
-                    }
-                }
-            }
+            if (!root.applyCached())
+                root.ensureFetched();
         }
     }
-
 
     onSelectedIdChanged: {
         root.resetState();
@@ -705,7 +660,7 @@ Item {
                         return;
                     }
 
-                    root.setCache(root.queryTitle, root.queryArtist, root.queryDuration, {
+                    cache.put(root.queryKey, {
                         instrumental: root.instrumental,
                         lines: root.lines,
                         plainLyrics: (best.plainLyrics ?? "").trim()

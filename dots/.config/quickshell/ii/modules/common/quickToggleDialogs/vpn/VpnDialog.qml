@@ -1,113 +1,100 @@
-import qs
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Layouts
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
-import qs.modules.common.functions
-import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
-import Qt5Compat.GraphicalEffects
-import Quickshell
+import qs.modules.common.quickToggleDialogs.network
 
 WindowDialog {
     id: root
-    backgroundHeight: 560
 
-    Component.onCompleted: VpnService.refresh()
+    readonly property bool ready: VpnService.enabled && (VpnService.available || VpnService.availableProviders.length > 0)
+    // Discovery rebuilds the provider list in stages. Keep tabs stable until it finishes.
+    property bool profilesOnly: false
+    Connections {
+        target: VpnService
+        function onLoadingChanged() {
+            if (!VpnService.loading)
+                root.profilesOnly = VpnService.available && VpnService.availableProviders.length === 1
+        }
+    }
+    property int section: 0
+
+    preferredDialogWidth: Math.min(380, width > 16 ? width - 16 : 380)
+    backgroundHeight: pageMode ? 620 : Math.min(height > 16 ? height - 16 : 620,
+        ready ? 560 : Math.min(560, contentHeight + pageBodyHeight))
+
+    Component.onCompleted: {
+        profilesOnly = VpnService.available && VpnService.availableProviders.length === 1
+        VpnService.refresh()
+    }
 
     RowLayout {
         Layout.fillWidth: true
         Layout.leftMargin: 4
         Layout.rightMargin: 4
-        spacing: 0
-        
-        StyledText {
-            Layout.fillWidth: true
-            text: Translation.tr("VPN Connections")
-            font.pixelSize: Appearance.font.pixelSize.larger
-            font.weight: Font.Bold
-            color: Appearance.colors.colOnLayer1
-        }
+        spacing: 8
 
-        StyledSwitch {
-            checked: VpnService.displayActive
-            enabled: !VpnService.loading
-            onToggled: {
-                VpnService.toggleVpn()
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 0
+            StyledText {
+                text: Translation.tr("VPN")
+                font.family: Appearance.font.family.title
+                font.variableAxes: Appearance.font.variableAxes.titleRounded
+                font.pixelSize: Appearance.font.pixelSize.huge
+                color: Appearance.colors.colOnSurface
+            }
+            StyledText {
+                Layout.fillWidth: true
+                text: !VpnService.enabled ? Translation.tr("Disabled")
+                    : VpnService.operationPending ? (VpnService.pendingTargetActive ? Translation.tr("Connecting…") : Translation.tr("Disconnecting…"))
+                    : VpnService.active ? Translation.tr("Connected")
+                    : root.ready ? Translation.tr("Disconnected")
+                    : VpnService.loading ? Translation.tr("Loading…") : Translation.tr("Unavailable")
+                font.pixelSize: Appearance.font.pixelSize.smallie
+                color: VpnService.active ? Appearance.colors.colPrimary : Appearance.colors.colOnSurfaceVariant
+                elide: Text.ElideRight
             }
         }
+
+        NetworkAction {
+            visible: VpnService.enabled
+            symbol: "refresh"
+            enabled: !VpnService.loading
+            Accessible.name: Translation.tr("Refresh")
+            onClicked: VpnService.refresh()
+            StyledToolTip { text: Translation.tr("Refresh") }
+        }
+        StyledSwitch {
+            checked: VpnService.displayActive
+            enabled: root.ready && !VpnService.loading
+            opacity: root.ready ? 1 : 0.4
+            Accessible.name: checked ? Translation.tr("Disconnect VPN") : Translation.tr("Connect")
+            onToggled: VpnService.toggleVpn()
+        }
+    }
+
+    NetworkTabs {
+        visible: root.ready
+        labels: [Translation.tr("Connection"), Translation.tr("Profiles"), Translation.tr("Security")]
+        section: root.section
+        widerTab: showMiddle ? 2 : -1
+        showMiddle: VpnService.available && !root.profilesOnly
+        onSelected: index => root.section = index
+        onShowMiddleChanged: if (!showMiddle && root.section === 1) root.section = 0
     }
 
     VpnDialogContent {
         Layout.fillWidth: true
         Layout.fillHeight: true
+        section: root.section
+        ready: root.ready
+        profilesOnly: root.profilesOnly
+        onShowProfiles: root.section = 1
     }
 
-    // Footer actions
-    RowLayout {
-        Layout.fillWidth: true
-        Layout.topMargin: 8
-        spacing: 12
-
-        RippleButton {
-            id: detailsBtn
-            buttonRadius: Appearance.rounding.full
-            colBackground: "transparent"
-            colBackgroundHover: Appearance.colors.colSurfaceContainerHighestHover
-            colRipple: Appearance.colors.colSurfaceContainerHighestActive
-            implicitHeight: 36
-            implicitWidth: detailsText.implicitWidth + 32
-            Rectangle {
-                anchors.fill: parent
-                color: "transparent"
-                border.width: 1
-                border.color: detailsBtn.hovered ? Appearance.colors.colOnSurface : Appearance.colors.colOutline
-                radius: parent.buttonEffectiveRadius
-                Behavior on border.color {
-                    ColorAnimation { duration: 150 }
-                }
-            }
-
-
-            contentItem: StyledText {
-                id: detailsText
-                text: Translation.tr("Details")
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-                font.pixelSize: Appearance.font.pixelSize.small
-                font.variableAxes: ({ "wght": 500 })
-                color: detailsBtn.hovered ? Appearance.colors.colOnSurface : Appearance.colors.colOutline
-                Behavior on color { ColorAnimation { duration: 150 } }
-            }
-            onClicked: {
-                GlobalStates.openSettingsPage("privacy")
-                root.dismiss()
-            }
-        }
-
-        Item {
-            Layout.fillWidth: true
-        }
-
-        RippleButton {
-            id: doneBtn
-            buttonRadius: Appearance.rounding.full
-            colBackground: Appearance.colors.colPrimary
-            colBackgroundHover: Appearance.colors.colPrimaryHover
-            colRipple: Appearance.colors.colPrimaryActive
-            implicitHeight: 36
-            implicitWidth: doneText.implicitWidth + 48
-
-            contentItem: StyledText {
-                id: doneText
-                text: Translation.tr("Done")
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-                font.pixelSize: Appearance.font.pixelSize.small
-                font.variableAxes: ({ "wght": 700 })
-                color: Appearance.colors.colOnPrimary
-            }
-            onClicked: root.dismiss()
-        }
-    }
+    NetworkFooter { onDismiss: root.dismiss() }
 }

@@ -130,6 +130,8 @@ Item {
                 Image {
                     id: artBlurredUnderlay
                     anchors.fill: parent
+                    // Also what lets Qt share the picture the media cards load.
+                    asynchronous: true
                     source: root.artSource
                     fillMode: Image.PreserveAspectCrop
                     visible: root.artSource !== ""
@@ -190,6 +192,7 @@ Item {
                         Image {
                             id: artExpanded
                             anchors.fill: parent
+                            asynchronous: true
                             source: root.artSource
                             fillMode: Image.PreserveAspectCrop
                             opacity: 0.85

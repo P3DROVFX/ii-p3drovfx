@@ -104,7 +104,8 @@ Item {
 
             Image {
                 anchors.fill: parent
-                source: root.artSource
+                // Off, the box is 0 px wide, and a 0x0 sourceSize decodes the full-size cover.
+                source: root.artworkEnabled ? root.artSource : ""
                 fillMode: Image.PreserveAspectCrop
                 cache: false
                 antialiasing: true

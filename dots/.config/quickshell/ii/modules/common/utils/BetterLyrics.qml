@@ -26,7 +26,6 @@ Item {
     readonly property bool hasWordLines: root.hasSyncedLines && root.lines.some(l => (l.words?.length ?? 0) > 0)
     // Done with the current track, found or not (or not asked to look).
     readonly property bool settled: !root.enabled || root.loadedKey === root.fetchKey
-    property var _cache: ({})
     property var _negativeCache: ({})
 
     property string loadedKey: ""
@@ -391,12 +390,7 @@ Item {
 
     function retryFetch() {
         const key = root.queryKey;
-        if (root._cache[key]) {
-            const next = Object.assign({}, root._cache);
-            delete next[key];
-            root._cache = next;
-            root.saveCache();
-        }
+        cache.remove(key);
         delete root._negativeCache[key];
 
         root.resetState();
@@ -406,8 +400,8 @@ Item {
 
     function ensureFetched() {
         // Defer fetching until the initial cache load finishes so we neither
-        // miss cache hits over the network nor write before _cache is loaded.
-        if (!root.enabled || lyricFileView.isInitialLoad)
+        // miss cache hits over the network nor write before the cache is ready.
+        if (!root.enabled || !cache.ready)
             return;
 
         if (!root.queryTitle || !root.queryArtist) {
@@ -476,81 +470,30 @@ Item {
     onFetchKeyChanged: {
         root.resetState();
 
-        if (lyricFileView.isInitialLoad) {
+        if (!cache.ready)
+            return;
+        if (!root.applyCached() && root.enabled)
             fetchDebounce.restart();
-            return;
-        }
-
-        const cached = getCached(root.queryKey);
-        if (cached) {
-            root.fetchedLines = cached.lines || [];
-            root.plainLyricsText = cached.plainLyrics || "";
-            root.loading = false;
-            root.error = "";
-            root.loadedKey = root.fetchKey;
-        } else if (root.enabled) {
-            fetchDebounce.restart();
-        }
     }
 
-    function getCached(key) {
-        return root._cache[key] || null;
+    function applyCached() {
+        const cached = cache.get(root.queryKey);
+        if (!cached)
+            return false;
+        root.fetchedLines = cached.lines || [];
+        root.plainLyricsText = cached.plainLyrics || "";
+        root.loading = false;
+        root.error = "";
+        root.loadedKey = root.fetchKey;
+        return true;
     }
 
-    function setCache(key, data) {
-        if (lyricFileView.isInitialLoad || !PanelSchedule.bootSettled)
-            return;
-        root._cache[key] = data;
-        saveCache();
-    }
-
-    function saveCache() {
-        if (lyricFileView.isInitialLoad || !PanelSchedule.bootSettled)
-            return;
-        lyricFileView.setText(JSON.stringify(root._cache, null, 2));
-    }
-
-    FileView {
-        id: lyricFileView
-        // Defer opening/parsing the multi-MB cache until startup panels settle.
-        path: PanelSchedule.bootSettled ? Directories.betterlyricsCachePath : ""
-        property bool isInitialLoad: true
-
+    LyricsCache {
+        id: cache
+        source: "betterlyrics"
         onLoaded: {
-            if (!PanelSchedule.bootSettled)
-                return;
-            if (isInitialLoad) {
-                try {
-                    const loaded = JSON.parse(lyricFileView.text() || "{}");
-                    root._cache = loaded;
-                } catch (e) {
-                    root._cache = {};
-                }
-                isInitialLoad = false;
-
-                if (root.fetchKey) {
-                    const cached = getCached(root.queryKey);
-                    if (cached) {
-                        root.fetchedLines = cached.lines || [];
-                        root.plainLyricsText = cached.plainLyrics || "";
-                        root.loading = false;
-                        root.error = "";
-                        root.loadedKey = root.fetchKey;
-                        return;
-                    }
-                }
-                if (root.enabled)
-                    root.ensureFetched();
-            }
-        }
-        onLoadFailed: {
-            if (!PanelSchedule.bootSettled)
-                return;
-            if (isInitialLoad) {
-                isInitialLoad = false;
-                if (root.enabled)
-                    root.ensureFetched();
-            }
+            if (!root.applyCached())
+                root.ensureFetched();
         }
     }
 
@@ -609,7 +552,7 @@ Item {
                                 root.error = "";
                                 root.loadedKey = requestKey;
 
-                                root.setCache(root.queryKey, {
+                                cache.put(root.queryKey, {
                                     lines: parsedLines,
                                     plainLyrics: root.plainLyricsText
                                 });

@@ -42,9 +42,7 @@ Item {
     readonly property string fetchKey: `${title}||${artist}||${queryDuration}`
     property string loadedKey: ""
     property string requestKey: ""
-    property var _cache: ({})
     property var _negativeCache: ({})
-    property bool _cacheLoaded: false
 
     // A recording of the same song with a different length has different timings.
     readonly property real durationTolerance: 4
@@ -218,12 +216,7 @@ Item {
 
     function retryFetch() {
         const key = root.fetchKey;
-        if (root._cache[key]) {
-            const next = Object.assign({}, root._cache);
-            delete next[key];
-            root._cache = next;
-            root.saveCache();
-        }
+        cache.remove(key);
         delete root._negativeCache[key];
         root.resetState();
         if (root.enabled)
@@ -238,8 +231,7 @@ Item {
         if (lines.length > 0) {
             root.lines = lines;
             root.plainLyricsText = lines.map(l => l.text).join("\n");
-            root._cache[key] = { lines: lines };
-            root.saveCache();
+            cache.put(key, { lines: lines });
         } else {
             root._negativeCache[key] = true;
         }
@@ -253,13 +245,9 @@ Item {
     }
 
     function applyCached() {
-        const cached = root._cache[root.fetchKey];
-        if (!cached)
+        const cached = cache.get(root.fetchKey);
+        if (!cached || root.gluedLines(cached.lines))
             return false;
-        if (root.gluedLines(cached.lines)) {
-            delete root._cache[root.fetchKey];
-            return false;
-        }
         root.lines = cached.lines ?? [];
         root.plainLyricsText = root.lines.map(l => l.text).join("\n");
         root.loadedKey = root.fetchKey;
@@ -267,7 +255,7 @@ Item {
     }
 
     function ensureFetched() {
-        if (!root.enabled || !root._cacheLoaded || !root.title || !root.artist)
+        if (!root.enabled || !cache.ready || !root.title || !root.artist)
             return;
         if (root.loadedKey === root.fetchKey || (fetcher.running && fetcher.requestKey === root.fetchKey))
             return;
@@ -315,36 +303,10 @@ Item {
             root.loading = false;
     }
 
-    function saveCache() {
-        if (!root._cacheLoaded || !PanelSchedule.bootSettled)
-            return;
-        cacheFile.setText(JSON.stringify(root._cache));
-    }
-
-    FileView {
-        id: cacheFile
-        // Defer opening/parsing the cache file until startup panels settle.
-        path: PanelSchedule.bootSettled ? `${Directories.lyricsCacheDir}/${root.source}.json` : ""
-        printErrors: false // missing until the first word-synced hit
-        onLoaded: {
-            if (!PanelSchedule.bootSettled || root._cacheLoaded)
-                return;
-            try {
-                root._cache = JSON.parse(cacheFile.text() || "{}");
-            } catch (e) {
-                root._cache = {};
-            }
-            root._cacheLoaded = true;
-            if (root.enabled)
-                root.ensureFetched();
-        }
-        onLoadFailed: {
-            if (!PanelSchedule.bootSettled)
-                return;
-            root._cacheLoaded = true;
-            if (root.enabled)
-                root.ensureFetched();
-        }
+    LyricsCache {
+        id: cache
+        source: root.source
+        onLoaded: root.ensureFetched()
     }
 
     Process {

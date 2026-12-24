@@ -5,6 +5,7 @@ import QtQuick.Effects
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions
+import qs.services
 
 // Two decoded surfaces: never replace the displayed image with a loading one.
 Item {
@@ -168,6 +169,9 @@ Item {
     component Artwork: Item {
         id: surface
         property string art: ""
+        // The cover's one local copy. From the player's own url Qt downloaded it again
+        // and kept a second full-size picture beside the ones other surfaces load.
+        readonly property string localArt: CoverArt.source(surface.art)
         readonly property bool ready: art !== "" && compact.status === Image.Ready && expanded.artReady
         // The compact image reloads on every resize (sourceSize), the backdrop does not.
         readonly property bool wideReady: art !== "" && expanded.artReady
@@ -177,7 +181,7 @@ Item {
         Image {
             id: compact
             anchors.fill: parent
-            source: surface.art
+            source: surface.localArt
             asynchronous: true
             cache: true
             sourceSize: root.artSize
@@ -193,7 +197,7 @@ Item {
         AndroidMediaBackdrop {
             id: expanded
             anchors.fill: parent
-            artSource: surface.art
+            artSource: surface.localArt
             playing: root.playing
             opacity: root.wide
         }

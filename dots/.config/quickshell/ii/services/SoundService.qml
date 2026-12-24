@@ -13,7 +13,13 @@ import Quickshell.Io
  *
  * Discovers themes from /usr/share/sounds and ~/.local/share/sounds, resolves
  * event names against the configured theme with fallback to inherited themes
- * and freedesktop, and plays them in-process through Qt Multimedia.
+ * and freedesktop.
+ *
+ * Sounds are played by pw-play, a process that is gone once they end. Qt
+ * Multimedia never unloads: the first sound it played left FFmpeg, PulseAudio and
+ * four threads in the shell for good (~40 MB resident). It is only used for what
+ * pw-play cannot do (the alarm's loop and fade, repeated theme previews) and where
+ * pw-play is missing or refuses the file.
  *
  * Playback entry points:
  *  - playEvent(category, events): gated by Config.options.sounds.enable and
@@ -172,7 +178,7 @@ Singleton {
 
     function previewFile(path) {
         if (!path) return;
-        root._playUrl(path.startsWith("file://") ? path : "file://" + path, "preview");
+        root._playUrl(path.startsWith("file://") ? path : "file://" + path);
     }
 
     property int _poolIndex: 0
@@ -180,7 +186,57 @@ Singleton {
     // keeps 80-100 MB resident while any MediaPlayer exists. 3s is enough to cover
     // rapid consecutive sounds (notification bursts) without holding the backend idle.
     readonly property int playersIdleUnloadMs: 3000
+    // Urls pw-play failed on, "*" when it is not installed.
+    property var _inProcessUrls: ({})
+    property int _processIndex: 0
+
+    component SoundProcess: Process {
+        id: soundProcess
+        property string url: ""
+        property string playerName: ""
+        // A newer sound took this process over: its exit is not a failure.
+        property bool replaced: false
+
+        function play(url, playerName) {
+            soundProcess.replaced = soundProcess.replaced || soundProcess.running;
+            soundProcess.url = url;
+            soundProcess.playerName = playerName;
+            // Through sh, so a missing pw-play is an exit code (127) as well.
+            soundProcess.exec(["sh", "-c", 'exec pw-play --volume "$1" -P "{ application.name = quickshell }" -- "$2" 2>/dev/null',
+                "sh", Math.max(0, Math.min(1, root.volume)).toFixed(3), url.replace(/^file:\/\//, "")]);
+        }
+
+        onExited: (exitCode, exitStatus) => {
+            if (soundProcess.replaced) {
+                soundProcess.replaced = false;
+                return;
+            }
+            if (exitCode === 0)
+                return;
+            root._inProcessUrls[exitCode === 127 ? "*" : soundProcess.url] = true;
+            root._playInProcess(soundProcess.url, soundProcess.playerName);
+        }
+    }
+
+    SoundProcess { id: soundProcess0 }
+    SoundProcess { id: soundProcess1 }
+    SoundProcess { id: blipProcess }
+
     function _playUrl(url, dedicatedPlayerName) {
+        const name = dedicatedPlayerName ?? "";
+        if (name === "preview" || root._inProcessUrls["*"] || root._inProcessUrls[url]) {
+            root._playInProcess(url, name);
+            return;
+        }
+        if (name === "blip") {
+            blipProcess.play(url, name);
+            return;
+        }
+        root._processIndex = 1 - root._processIndex;
+        (root._processIndex === 0 ? soundProcess0 : soundProcess1).play(url, name);
+    }
+
+    function _playInProcess(url, dedicatedPlayerName) {
         const players = root._ensurePlayers();
         let player = dedicatedPlayerName === "blip" ? players.blipPlayer : (dedicatedPlayerName === "preview" ? players.previewPlayer : null);
         if (!player) {
