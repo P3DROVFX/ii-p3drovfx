@@ -203,9 +203,15 @@ Scope {
                 readonly property real reserved: dockRoot.exclusiveZone
                 readonly property real shown: (dockRoot.isFullWidth && dockRoot.reveal) ? dockRoot.unmagnifiedThickness : 0
                 readonly property real concave: dockRoot.isFullWidthConcave ? dockRoot.concaveCornerRadius : 0
+                readonly property bool revealed: dockRoot.reveal && dockRoot.visible
+                // Distance from the screen edge to the dock's inner edge, accounting
+                // for style (floating gap, attached tray, or full-width concave corners).
+                readonly property real trayExtent: dock.isVertical ? dockRoot.sizing.backgroundWidth : dockRoot.sizing.backgroundHeight
+                readonly property real blurExtent: dockRoot.surfaceMargin + trayExtent
+                    + (dockRoot.isFullWidthConcave ? dockRoot.concaveCornerRadius * 0.5 : 0)
 
                 function publish() {
-                    GlobalStates.setDockInset(editInsetPublisher.screenName, editInsetPublisher.side, editInsetPublisher.thickness, editInsetPublisher.reserved, editInsetPublisher.shown, editInsetPublisher.concave);
+                    GlobalStates.setDockInset(editInsetPublisher.screenName, editInsetPublisher.side, editInsetPublisher.thickness, editInsetPublisher.reserved, editInsetPublisher.shown, editInsetPublisher.concave, editInsetPublisher.revealed, editInsetPublisher.blurExtent);
                 }
 
                 onSideChanged: publish()
@@ -213,6 +219,8 @@ Scope {
                 onReservedChanged: publish()
                 onShownChanged: publish()
                 onConcaveChanged: publish()
+                onRevealedChanged: publish()
+                onBlurExtentChanged: publish()
                 Component.onCompleted: publish()
                 Component.onDestruction: GlobalStates.setDockInset(editInsetPublisher.screenName, "", 0)
             }

@@ -81,6 +81,26 @@ ColumnLayout {
             value: Config.options.dock.islandSpacing ?? 8
             onValueChanged: Config.options.dock.islandSpacing = value
         }
+
+        ConfigSwitch {
+            buttonIcon: "blur_on"
+            text: Translation.tr("Blur gradient under dock")
+            checked: Config.options.dock.gradientBlur ?? false
+            onCheckedChanged: Config.options.dock.gradientBlur = checked
+            StyledToolTip {
+                text: Translation.tr("Adds a progressive blur fade behind the dock along its screen edge")
+            }
+        }
+
+        ConfigSwitch {
+            buttonIcon: "gradient"
+            text: Translation.tr("Soft shadow under dock")
+            checked: Config.options.dock.edgeShadow ?? false
+            onCheckedChanged: Config.options.dock.edgeShadow = checked
+            StyledToolTip {
+                text: Translation.tr("Adds a subtle, non-directional ambient shadow behind the dock along its screen edge")
+            }
+        }
     }
 
     ContentSection {

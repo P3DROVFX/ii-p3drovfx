@@ -27,6 +27,7 @@ Item {
     required property real containerScale
     // Handed in by the widgets window: the lock's look on its screen.
     property bool lockLook: false
+    property string screenName: ""
 
     DepthPlaneChain {
         id: chain
@@ -52,6 +53,14 @@ Item {
 
     BarGradientOverlay {
         sourceItem: chain
+        lockLook: root.lockLook
+        screenWidth: root.width
+        screenHeight: root.height
+    }
+
+    DockGradientOverlay {
+        sourceItem: chain
+        screenName: root.screenName
         lockLook: root.lockLook
         screenWidth: root.width
         screenHeight: root.height

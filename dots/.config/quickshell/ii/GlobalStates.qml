@@ -1343,14 +1343,22 @@ Singleton {
     // or not: the top layer paints that tray as part of the wrapped frame.
     // `concave` is the radius of the full-width rounded style's inward corners, which the
     // top layer draws at the ends of that tray.
-    function setDockInset(screenName, side, thickness, reserved, shown, concave) {
+    function setDockInset(screenName, side, thickness, reserved, shown, concave, revealed, blurExtent) {
         if (!screenName)
             return;
         const next = Object.assign({}, root.dockInsets);
         if (!side || !(thickness > 0))
             delete next[screenName];
         else
-            next[screenName] = { "side": side, "thickness": thickness, "reserved": reserved > 0 ? reserved : 0, "shown": shown > 0 ? shown : 0, "concave": concave > 0 ? concave : 0 };
+            next[screenName] = {
+                "side": side,
+                "thickness": thickness,
+                "reserved": reserved > 0 ? reserved : 0,
+                "shown": shown > 0 ? shown : 0,
+                "concave": concave > 0 ? concave : 0,
+                "revealed": !!revealed,
+                "blurExtent": blurExtent > 0 ? blurExtent : thickness
+            };
         root.dockInsets = next;
     }
 

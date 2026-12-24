@@ -122,7 +122,7 @@ StyledFlickable {
         EditPanelRow {
             Layout.fillWidth: true
             first: false
-            last: true
+            last: false
             symbol: "crop_square"
             title: Translation.tr("Widget corner radius")
             trailingKind: "stepper"
@@ -137,6 +137,30 @@ StyledFlickable {
                 const next = (Config.options.dock.widgetRadius < 0 ? 0 : Config.options.dock.widgetRadius) + 2;
                 Config.options.dock.widgetRadius = Math.min(30, next);
             }
+        }
+
+        EditPanelRow {
+            Layout.fillWidth: true
+            first: false
+            last: false
+            symbol: "blur_on"
+            title: Translation.tr("Blur gradient under dock")
+            subtitle: Translation.tr("Progressive blur fade behind the dock")
+            trailingKind: "switch"
+            switchChecked: Config.options.dock.gradientBlur ?? false
+            onActivated: Config.options.dock.gradientBlur = !(Config.options.dock.gradientBlur ?? false)
+        }
+
+        EditPanelRow {
+            Layout.fillWidth: true
+            first: false
+            last: true
+            symbol: "gradient"
+            title: Translation.tr("Soft shadow under dock")
+            subtitle: Translation.tr("Subtle ambient shadow behind the dock")
+            trailingKind: "switch"
+            switchChecked: Config.options.dock.edgeShadow ?? false
+            onActivated: Config.options.dock.edgeShadow = !(Config.options.dock.edgeShadow ?? false)
         }
 
         EditPanelSectionLabel {

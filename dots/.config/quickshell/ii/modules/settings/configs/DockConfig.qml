@@ -409,6 +409,28 @@ Item {
                         }
                     }
                 }
+
+                ConfigRow {
+                    uniform: true
+                    ConfigSwitch {
+                        buttonIcon: "blur_on"
+                        text: Translation.tr("Blur gradient under dock")
+                        checked: dockConfigRoot.dock.gradientBlur ?? false
+                        onCheckedChanged: Config.options.dock.gradientBlur = checked
+                        StyledToolTip {
+                            text: Translation.tr("Adds a progressive blur fade behind the dock along its screen edge")
+                        }
+                    }
+                    ConfigSwitch {
+                        buttonIcon: "gradient"
+                        text: Translation.tr("Soft shadow under dock")
+                        checked: dockConfigRoot.dock.edgeShadow ?? false
+                        onCheckedChanged: Config.options.dock.edgeShadow = checked
+                        StyledToolTip {
+                            text: Translation.tr("Adds a subtle, non-directional ambient shadow behind the dock along its screen edge")
+                        }
+                    }
+                }
             }
         }
 

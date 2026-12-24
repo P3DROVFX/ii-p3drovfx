@@ -18767,5 +18767,11 @@
     "All off": "All off",
     "Create an extension": "Create an extension",
     "From GitHub, where anyone can publish. The verified ones were reviewed by the ii maintainer.": "From GitHub, where anyone can publish. The verified ones were reviewed by the ii maintainer.",
-    "Verified": "Verified"
+    "Verified": "Verified",
+    "Blur gradient under dock": "Blur gradient under dock",
+    "Adds a progressive blur fade behind the dock along its screen edge": "Adds a progressive blur fade behind the dock along its screen edge",
+    "Progressive blur fade behind the dock": "Progressive blur fade behind the dock",
+    "Soft shadow under dock": "Soft shadow under dock",
+    "Adds a subtle, non-directional ambient shadow behind the dock along its screen edge": "Adds a subtle, non-directional ambient shadow behind the dock along its screen edge",
+    "Subtle ambient shadow behind the dock": "Subtle ambient shadow behind the dock"
 }

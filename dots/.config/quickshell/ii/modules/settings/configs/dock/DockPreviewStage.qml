@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Qt5Compat.GraphicalEffects
 import Quickshell
 import Quickshell.Widgets
 import qs
@@ -204,24 +205,157 @@ Item {
         color: Appearance.colors.colLayer2
 
         Item {
-            // The wallpaper at the screen's proportions, of which the stage sees the dock's edge.
-            width: parent.width
-            height: Math.max(parent.height, parent.width * 9 / 16)
-            y: root.pos === "bottom" ? parent.height - height
-                : root.pos === "top" ? 0 : (parent.height - height) / 2
-            ColorsWallpaperImage {
+            id: wallpaperLayer
+            anchors.fill: parent
+
+            Item {
+                // The wallpaper at the screen's proportions, of which the stage sees the dock's edge.
+                width: parent.width
+                height: Math.max(parent.height, parent.width * 9 / 16)
+                y: root.pos === "bottom" ? parent.height - height
+                    : root.pos === "top" ? 0 : (parent.height - height) / 2
+                ColorsWallpaperImage {
+                    anchors.fill: parent
+                    targetMode: "desktop"
+                    visible: root.visible
+                }
+            }
+            // Keeps a light wallpaper from swallowing a light dock, and the other way round.
+            Rectangle {
                 anchors.fill: parent
-                targetMode: "desktop"
-                visible: root.visible
+                color: Appearance.colors.colLayer0
+                opacity: root.dockOn ? 0.16 : 0.42
+                Behavior on opacity {
+                    animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+                }
             }
         }
-        // Keeps a light wallpaper from swallowing a light dock, and the other way round.
-        Rectangle {
+
+        // Live preview of the progressive edge blur behind the dock.
+        Loader {
+            id: blurPreviewLoader
             anchors.fill: parent
-            color: Appearance.colors.colLayer0
-            opacity: root.dockOn ? 0.16 : 0.42
-            Behavior on opacity {
-                animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+            active: root.dockOn && (Config.options.dock.gradientBlur ?? false) && root.visible && backdrop.width > 1 && backdrop.height > 1
+            sourceComponent: Item {
+                id: previewBlurRoot
+                anchors.fill: parent
+
+                readonly property bool isVertical: root.vertical
+                readonly property bool isAtEnd: root.pos === "bottom" || root.pos === "right"
+                readonly property real dockExtent: Math.max(1, (root.edgeGap + root.cross + (root.isFullWidthConcave ? root.concaveRadius * 0.5 : 0)) * root.liveScale)
+                readonly property real fadeSpan: Math.round(125 * root.liveScale)
+                readonly property real overlaySpan: dockExtent + fadeSpan
+                readonly property real solidExtent: dockExtent * 0.85
+                readonly property int mediumRadius: 8
+                readonly property int strongRadius: 18
+                readonly property int padding: 2 * strongRadius * 2
+                readonly property int axisMax: Math.max(1, isVertical ? parent.width : parent.height)
+                readonly property int captureSpan: Math.min(axisMax, Math.round(overlaySpan) + padding)
+                readonly property int captureX: isVertical ? (isAtEnd ? parent.width - captureSpan : 0) : 0
+                readonly property int captureY: !isVertical ? (isAtEnd ? parent.height - captureSpan : 0) : 0
+                readonly property int captureW: isVertical ? captureSpan : parent.width
+                readonly property int captureH: !isVertical ? captureSpan : parent.height
+
+                Item {
+                    x: previewBlurRoot.captureX
+                    y: previewBlurRoot.captureY
+                    width: previewBlurRoot.captureW
+                    height: previewBlurRoot.captureH
+
+                    ShaderEffectSource {
+                        id: previewCapture
+                        sourceItem: wallpaperLayer
+                        sourceRect: Qt.rect(previewBlurRoot.captureX, previewBlurRoot.captureY,
+                            previewBlurRoot.captureW, previewBlurRoot.captureH)
+                        width: Math.max(1, Math.round(previewBlurRoot.captureW / 2))
+                        height: Math.max(1, Math.round(previewBlurRoot.captureH / 2))
+                        textureSize: Qt.size(width, height)
+                        live: true
+                        hideSource: false
+                        smooth: true
+                        visible: false
+                    }
+
+                    GaussianBlur {
+                        id: previewMediumBlur
+                        width: previewCapture.width
+                        height: previewCapture.height
+                        source: previewCapture
+                        radius: previewBlurRoot.mediumRadius
+                        samples: previewBlurRoot.mediumRadius * 2 + 1
+                        transparentBorder: false
+                    }
+
+                    GaussianBlur {
+                        id: previewStrongBlur
+                        width: previewCapture.width
+                        height: previewCapture.height
+                        source: previewCapture
+                        radius: previewBlurRoot.strongRadius
+                        samples: previewBlurRoot.strongRadius * 2 + 1
+                        transparentBorder: false
+                    }
+
+                    ShaderEffectSource {
+                        id: previewMediumTex
+                        sourceItem: previewMediumBlur
+                        hideSource: true
+                        live: true
+                        smooth: true
+                        visible: false
+                    }
+
+                    ShaderEffectSource {
+                        id: previewStrongTex
+                        sourceItem: previewStrongBlur
+                        hideSource: true
+                        live: true
+                        smooth: true
+                        visible: false
+                    }
+
+                    ShaderEffect {
+                        anchors.fill: parent
+                        property var mediumBlur: previewMediumTex
+                        property var strongBlur: previewStrongTex
+                        readonly property real axisLength: Math.max(1, previewBlurRoot.captureSpan)
+                        property real bandSolid: previewBlurRoot.solidExtent / axisLength
+                        property real bandSize: previewBlurRoot.overlaySpan / axisLength
+                        property real alongY: previewBlurRoot.isVertical ? 0 : 1
+                        property real fromEnd: previewBlurRoot.isAtEnd ? 1 : 0
+                        fragmentShader: Qt.resolvedUrl("../../../ii/background/shaders/barBlur.frag.qsb")
+                    }
+                }
+            }
+        }
+
+        // Live preview of the soft ambient edge shadow behind the dock.
+        Loader {
+            id: shadowPreviewLoader
+            anchors.fill: parent
+            active: root.dockOn && (Config.options.dock.edgeShadow ?? false) && root.visible && backdrop.width > 1 && backdrop.height > 1
+            sourceComponent: Item {
+                id: previewShadowRoot
+                anchors.fill: parent
+
+                readonly property bool isVertical: root.vertical
+                readonly property bool isAtEnd: root.pos === "bottom" || root.pos === "right"
+                readonly property real dockExtent: Math.max(1, (root.edgeGap + root.cross + (root.isFullWidthConcave ? root.concaveRadius * 0.5 : 0)) * root.liveScale)
+                readonly property real fadeSpan: Math.round(125 * root.liveScale)
+                readonly property int axisMax: Math.max(1, isVertical ? parent.width : parent.height)
+                readonly property int bandSpan: Math.min(axisMax, Math.round(dockExtent + fadeSpan))
+
+                ShaderEffect {
+                    x: previewShadowRoot.isVertical && previewShadowRoot.isAtEnd ? parent.width - width : 0
+                    y: !previewShadowRoot.isVertical && previewShadowRoot.isAtEnd ? parent.height - height : 0
+                    width: previewShadowRoot.isVertical ? previewShadowRoot.bandSpan : parent.width
+                    height: previewShadowRoot.isVertical ? parent.height : previewShadowRoot.bandSpan
+                    property real bandSolid: (previewShadowRoot.dockExtent * 0.5) / Math.max(1, previewShadowRoot.bandSpan)
+                    property real strength: 0.22
+                    property real alongY: previewShadowRoot.isVertical ? 0 : 1
+                    property real fromEnd: previewShadowRoot.isAtEnd ? 1 : 0
+                    fragmentShader: Qt.resolvedUrl("../../../ii/background/shaders/dockEdgeShadow.frag.qsb")
+                }
             }
         }
 

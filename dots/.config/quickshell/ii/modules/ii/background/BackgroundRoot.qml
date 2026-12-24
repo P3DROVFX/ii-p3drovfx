@@ -933,6 +933,16 @@ PanelWindow {
             screenHeight: bgRoot.screen.height
         }
 
+        DockGradientOverlay {
+            sourceItem: wallpaperImage
+            screenName: bgRoot.editScreenName
+            lockLook: GlobalStates.lockLookFor(bgRoot.editScreenName)
+            shellVideo: wallpaperImage.plainShellVideo
+            shellVideoMotion: wallpaperImage.planeMotion
+            screenWidth: bgRoot.screen.width
+            screenHeight: bgRoot.screen.height
+        }
+
         // Always On Display over the lock: pure black in place of the wallpaper, under
         // the widgets window (which keeps the widgets, in grey) and the lock surface
         // (which slides its islands away). See OledSaver.qml for the desktop side.

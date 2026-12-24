@@ -6727,6 +6727,8 @@ Singleton {
                 property string dockStyle: "floating"
                 property bool islandsStyle: false
                 property real islandSpacing: 8
+                property bool gradientBlur: false
+                property bool edgeShadow: false
                 property bool enableAppGroups: true
                 // Fold the least recently used apps into one ephemeral group when the tray runs out of room.
                 property bool autoOverflowGroup: true
