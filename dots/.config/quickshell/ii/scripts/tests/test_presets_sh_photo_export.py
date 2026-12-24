@@ -223,6 +223,51 @@ class TestPresetsShPhotoExport(unittest.TestCase):
         # Theme styling did apply
         self.assertEqual(recipient_after["phone"]["scrcpy"]["bitRate"], "12M")
 
+    def presets_path(self, name):
+        return os.path.join(self.cfg_dir, "presets", name)
+
+    def test_identical_assets_are_stored_once_and_stay_independent(self):
+        for name in ("One", "Two"):
+            self.assertEqual(self.run_cmd("save", name).returncode, 0)
+        one, two = self.presets_path("One.png"), self.presets_path("Two.png")
+        self.assertTrue(os.path.samefile(one, two))
+        self.assertFalse(os.path.samefile(one, self.cat_img))
+
+        # Importing over "Two" must not write through the link into "One".
+        archive = os.path.join(self.home, "Two.zip")
+        with zipfile.ZipFile(archive, "w") as z:
+            z.writestr("config.json", json.dumps({"configVersion": 1}))
+            z.writestr("wallpaper.png", b"NEW")
+        self.assertEqual(self.run_cmd("import", archive).returncode, 0)
+        with open(one, "rb") as f:
+            self.assertEqual(f.read(), b"SAMPLE_PHOTO_CONTENT_12345")
+        with open(two, "rb") as f:
+            self.assertEqual(f.read(), b"NEW")
+
+        self.assertEqual(self.run_cmd("delete", "Two").returncode, 0)
+        self.assertTrue(os.path.isfile(one))
+        self.assertEqual([f for f in os.listdir(os.path.dirname(one)) if f.startswith("Two")], [])
+
+    def test_same_size_different_content_is_not_linked(self):
+        os.makedirs(os.path.join(self.cfg_dir, "presets"))
+        for name, data in (("a.png", b"AAAA"), ("b.png", b"BBBB")):
+            with open(self.presets_path(name), "wb") as f:
+                f.write(data)
+        subprocess.run(["python3", os.path.join(SCRIPTS_DIR, "presets_helper.py"), "dedupe",
+                        os.path.join(self.cfg_dir, "presets")], check=True)
+        with open(self.presets_path("b.png"), "rb") as f:
+            self.assertEqual(f.read(), b"BBBB")
+
+    def test_delete_keeps_only_the_photo_the_desktop_shows(self):
+        self.assertEqual(self.run_cmd("save", "Cat").returncode, 0)
+        shown, spare = self.presets_path("Cat_photo0.png"), self.presets_path("Cat_photo1.png")
+        shutil.copy(shown, spare)
+        with open(self.config_path, "w", encoding="utf-8") as f:
+            json.dump({"background": {"activeWidgets": [{"imagePath": shown}]}}, f)
+        self.assertEqual(self.run_cmd("delete", "Cat").returncode, 0)
+        self.assertTrue(os.path.isfile(shown))
+        self.assertFalse(os.path.exists(spare))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -537,6 +538,32 @@ class TestStoreLoading(StoreTestCase):
         self.assertNotEqual(first, second)
         self.assertTrue(first.startswith("file://") and second.startswith("file://"))
 
+    def test_preview_cache_drops_stale_and_oversize_but_never_visible_cards(self):
+        base = "https://raw.githubusercontent.com/alice/themes/main/"
+        now = time.time()
+        paths = {}
+        for name, age_days in (("card", 30), ("stale", 8), ("older", 3), ("recent", 1)):
+            path = paths[name] = self.store.preview_path(base + name + ".png")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x" * 100)
+            for extra in (".json", ".lock"):
+                Path(str(path) + extra).write_text("{}")
+            os.utime(path, (now - age_days * 86400, now))
+        with mock.patch.object(self.store, "PREVIEW_CACHE_BYTES", 250):
+            self.store.prune_preview_cache([base + "card.png"])
+        self.assertEqual({n for n, p in paths.items() if p.exists()}, {"card", "recent"})
+        self.assertFalse(Path(str(paths["stale"]) + ".lock").exists())
+        self.assertTrue(Path(str(paths["recent"]) + ".json").exists())
+
+    def test_seeing_a_preview_keeps_its_qt_cache_key(self):
+        path = self.store.preview_path("https://raw.githubusercontent.com/a/b/main/c.png")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x")
+        os.utime(path, (1000, 1000))
+        self.store.mark_preview_seen(path)
+        self.assertEqual(path.stat().st_mtime, 1000)
+        self.assertGreater(path.stat().st_atime, 1000)
+
     def test_failed_preview_refresh_retains_last_good_image_and_backs_off(self):
         from pathlib import Path
         url = "https://raw.githubusercontent.com/alice/themes/main/banner.png"
@@ -916,6 +943,17 @@ class TestRemoval(StoreTestCase):
         self.assertEqual(self.run_store("links")["total"], 0)
         self.assertFalse(os.path.exists(os.path.join(self.presets_dir, "Nord Deep.json")))
         self.assertFalse(os.path.exists(os.path.join(self.presets_dir, "Nord Deep.png")))
+
+    def test_photos_survive_an_update_but_not_an_uninstall(self):
+        work, bare, _ = self.install_basic()
+        photo = os.path.join(self.presets_dir, "Nord Deep_photo0.png")
+        with open(photo, "wb") as handle:
+            handle.write(b"photo")
+        self.push_remote(work, bare, manifest=self.basic_manifest(version="1.1.0"))
+        self.assertTrue(self.run_store("pull", "Nord Deep")["ok"])
+        self.assertTrue(os.path.exists(photo))
+        self.assertTrue(self.run_store("uninstall", "Nord Deep")["ok"])
+        self.assertFalse(os.path.exists(photo))
 
     def test_uninstall_leaves_other_presets_alone(self):
         self.install_basic()
@@ -1335,6 +1373,201 @@ class TestManagedScreenshots(StoreTestCase):
         result = self.run_store("screenshots", "Cyberpunk")
         self.assertFalse(result["ok"])
         self.assertIn("someone else", result["error"])
+
+
+class TestClonesWithoutPictures(StoreTestCase):
+    """Against a remote that really leaves files out, unlike a plain path."""
+
+    def setUp(self):
+        super().setUp()
+        self.pictures = {name: b"\x89PNG" + os.urandom(400 * 1024)
+                         for name in ("wall", "banner", "other", "screen", "shot", "new")}
+        self.work, self.bare = self.make_monorepo_remote("alice/ii-presets", {
+            "cyberpunk": {
+                "manifest": self.basic_manifest(name="Cyberpunk", wallpaper="wallpaper.png",
+                                                banner="banner.png", screenshots=["shot.png"]),
+                "config": self.basic_config(),
+                "assets": {"wallpaper.png": self.pictures["wall"], "banner.png": self.pictures["banner"],
+                           "screen0.png": self.pictures["screen"], "shot.png": self.pictures["shot"]},
+            },
+            "minimal": {
+                "manifest": self.basic_manifest(name="Minimal"),
+                "config": self.basic_config(),
+                "assets": {"wallpaper.PNG": self.pictures["other"]},
+            },
+        })
+        git(["config", "uploadpack.allowFilter", "true"], self.bare)
+        git(["config", "uploadpack.allowAnySHA1InWant", "true"], self.bare)
+        self.clone = os.path.join(self.config_dir, "preset-store", "alice__ii-presets")
+        fake = os.path.join(self.root, "bin", "gh")
+        os.makedirs(os.path.dirname(fake))
+        with open(fake, "w", encoding="utf-8") as handle:
+            handle.write("#!/bin/sh\nprintf 'HTTP/2 200\\nx-oauth-scopes: repo\\n\\n"
+                         "{\"login\":\"alice\",\"id\":1}\\n'\n")
+        os.chmod(fake, 0o755)
+        self.env = {"II_PRESET_STORE_GIT_BASE": "file://" + self.remotes + "/",
+                    "GIT_AUTHOR_NAME": "a", "GIT_AUTHOR_EMAIL": "a@b", "GIT_COMMITTER_NAME": "a",
+                    "GIT_COMMITTER_EMAIL": "a@b",
+                    "PATH": os.path.dirname(fake) + os.pathsep + os.environ.get("PATH", "")}
+
+    def store(self, *args):
+        return self.run_store(*args, env=self.env)
+
+    def good(self, *args):
+        result = self.store(*args)
+        self.assertTrue(result["ok"], result)
+        return result
+
+    def capture(self, *args, cwd=None):
+        return subprocess.run(["git"] + list(args), cwd=cwd or self.clone, capture_output=True,
+                              check=True).stdout
+
+    def remote_files(self):
+        out = self.capture("ls-tree", "-r", "--name-only", "main", cwd=self.bare).decode()
+        return set(out.split())
+
+    def preset(self, name):
+        with open(os.path.join(self.presets_dir, name), "rb") as handle:
+            return handle.read()
+
+    def assert_slim(self):
+        size = sum(os.path.getsize(os.path.join(root, name))
+                   for root, _, names in os.walk(self.clone) for name in names)
+        self.assertLess(size, 300 * 1024)
+        self.assertEqual(self.capture("status", "--porcelain"), b"")
+        leftovers = [n for n in os.listdir(os.path.dirname(self.clone)) if n.startswith(".")]
+        self.assertEqual(leftovers, [])
+
+    def own(self, name="Cyberpunk"):
+        path = os.path.join(self.config_dir, "preset-store", "links.json")
+        with open(path, encoding="utf-8") as handle:
+            links = json.load(handle)
+        links["presets"][name]["owned"] = True
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(links, handle)
+
+    def make_full_clone(self):
+        shutil.rmtree(self.clone)
+        self.capture("clone", self.env["II_PRESET_STORE_GIT_BASE"] + "alice/ii-presets.git", self.clone,
+                     cwd=self.root)
+
+    def test_install_downloads_the_pictures_but_does_not_keep_them(self):
+        self.good("install", "alice/ii-presets:cyberpunk")
+        self.assertEqual(self.preset("Cyberpunk.png"), self.pictures["wall"])
+        self.assertEqual(self.preset("Cyberpunk_banner.png"), self.pictures["banner"])
+        self.assertEqual(self.preset("Cyberpunk_screen0.png"), self.pictures["screen"])
+        self.assert_slim()
+        self.good("install", "alice/ii-presets:minimal")
+        self.assertEqual(self.preset("Minimal.png"), self.pictures["other"])
+        self.assert_slim()
+
+    def test_pull_brings_a_changed_picture(self):
+        self.good("install", "alice/ii-presets:cyberpunk")
+        with open(os.path.join(self.work, "presets/cyberpunk/wallpaper.png"), "wb") as handle:
+            handle.write(self.pictures["new"])
+        self.push_monorepo_remote(self.work, self.bare, "cyberpunk", manifest=self.basic_manifest(
+            name="Cyberpunk", version="1.1.0", wallpaper="wallpaper.png", banner="banner.png"))
+        self.assertEqual(len(self.good("check-updates")["updates"]), 1)
+        self.good("diff", "Cyberpunk", "--incoming")
+        self.assertTrue(self.good("pull", "Cyberpunk")["changed"])
+        self.assertEqual(self.preset("Cyberpunk.png"), self.pictures["new"])
+        self.assertEqual(self.preset("Cyberpunk_banner.png"), self.pictures["banner"])
+        self.assertEqual(self.good("check-updates")["updates"], [])
+        self.assert_slim()
+
+    def test_a_download_that_fails_leaves_the_update_pending(self):
+        self.good("install", "alice/ii-presets:cyberpunk")
+        with open(os.path.join(self.work, "presets/cyberpunk/wallpaper.png"), "wb") as handle:
+            handle.write(self.pictures["new"])
+        self.push_monorepo_remote(self.work, self.bare, "cyberpunk", manifest=self.basic_manifest(
+            name="Cyberpunk", version="1.1.0", wallpaper="wallpaper.png"))
+        # The history arrives and the picture does not.
+        blob = self.capture("rev-parse", "main:presets/cyberpunk/wallpaper.png", cwd=self.bare).decode().strip()
+        found = os.path.join(self.bare, "objects", blob[:2], blob[2:])
+        self.assertTrue(os.path.exists(found))
+        os.rename(found, found + ".away")
+        self.assertFalse(self.store("pull", "Cyberpunk")["ok"])
+        self.assertEqual(self.preset("Cyberpunk.png"), self.pictures["wall"])
+        os.rename(found + ".away", found)
+        self.assertEqual(len(self.good("check-updates")["updates"]), 1)
+        self.good("pull", "Cyberpunk")
+        self.assertEqual(self.preset("Cyberpunk.png"), self.pictures["new"])
+
+    def test_push_update_replaces_only_what_changed(self):
+        self.good("install", "alice/ii-presets:cyberpunk")
+        self.own()
+        before = self.remote_files()
+        # Another format: the old file has to go, though the clone never had it.
+        os.remove(os.path.join(self.presets_dir, "Cyberpunk.png"))
+        with open(os.path.join(self.presets_dir, "Cyberpunk.jpg"), "wb") as handle:
+            handle.write(self.pictures["new"])
+        self.assertEqual(self.good("push-update", "Cyberpunk")["version"], "1.0.1")
+        after = self.remote_files()
+        self.assertEqual(before - after, {"presets/cyberpunk/wallpaper.png"})
+        self.assertEqual(after - before, {"presets/cyberpunk/wallpaper.jpg", "README.md"})
+        self.assertEqual(self.capture("show", "main:presets/cyberpunk/wallpaper.jpg", cwd=self.bare),
+                         self.pictures["new"])
+        self.capture("fsck", "--full", cwd=self.bare)
+        self.assert_slim()
+        self.assertEqual(self.good("push-update", "Cyberpunk")["version"], "1.0.2")
+
+    def test_publishing_another_preset_keeps_the_ones_already_there(self):
+        self.good("install", "alice/ii-presets:minimal")
+        with open(os.path.join(self.presets_dir, "Mine.json"), "w", encoding="utf-8") as handle:
+            json.dump(self.basic_config(), handle)
+        with open(os.path.join(self.presets_dir, "Mine.png"), "wb") as handle:
+            handle.write(self.pictures["new"])
+        before = self.remote_files()
+        self.good("publish", "Mine")
+        after = self.remote_files()
+        self.assertEqual(before - after, set())
+        self.assertIn("presets/mine/wallpaper.png", after)
+        self.assert_slim()
+
+    def test_screenshots_are_listed_and_replaced(self):
+        self.good("install", "alice/ii-presets:cyberpunk")
+        self.own()
+        shots = self.good("screenshots", "Cyberpunk")["screenshots"]
+        with open(shots[0], "rb") as handle:
+            self.assertEqual(handle.read(), self.pictures["shot"])
+        extra = os.path.join(self.root, "extra.png")
+        with open(extra, "wb") as handle:
+            handle.write(self.pictures["new"])
+        self.good("set-screenshots", "Cyberpunk", "--screenshot", extra, "--screenshot", shots[0])
+        self.assert_slim()
+        shots = self.good("screenshots", "Cyberpunk")["screenshots"]
+        with open(shots[0], "rb") as handle:
+            self.assertEqual(handle.read(), self.pictures["new"])
+        self.assertFalse(self.good("set-screenshots", "Cyberpunk", "--screenshot", shots[0],
+                                   "--screenshot", shots[1])["changed"])
+        self.assert_slim()
+
+    def test_an_older_full_clone_is_slimmed_at_its_own_commit(self):
+        self.good("install", "alice/ii-presets:cyberpunk")
+        self.make_full_clone()
+        commit = self.capture("rev-parse", "HEAD")
+        self.push_monorepo_remote(self.work, self.bare, "cyberpunk",
+                                  manifest=self.basic_manifest(name="Cyberpunk", version="1.1.0"))
+        self.assertEqual(len(self.good("check-updates")["updates"]), 1)
+        self.assertEqual(self.capture("rev-parse", "HEAD"), commit)
+        self.assert_slim()
+
+    def test_a_clone_with_something_of_its_own_is_left_alone(self):
+        self.good("install", "alice/ii-presets:cyberpunk")
+        wallpaper = os.path.join(self.clone, "presets/cyberpunk/wallpaper.png")
+        for change in ("untracked", "commit", "remote gone"):
+            with self.subTest(change):
+                self.make_full_clone()
+                if change == "remote gone":
+                    os.rename(self.bare, self.bare + ".gone")
+                else:
+                    with open(os.path.join(self.clone, "mine.txt"), "w", encoding="utf-8") as handle:
+                        handle.write("mine")
+                    if change == "commit":
+                        git(["add", "-A"], self.clone)
+                        git(["commit", "-m", "mine"], self.clone)
+                self.store("check-updates")
+                self.assertTrue(os.path.exists(wallpaper))
 
 
 if __name__ == "__main__":

@@ -31,6 +31,7 @@ Commands:
   uninstall <name>
 """
 import concurrent.futures
+import contextlib
 import datetime
 import glob
 import fcntl
@@ -73,7 +74,11 @@ SEARCH_CACHE_TTL = 5 * 60
 BROWSE_TIMEOUT = 12
 METADATA_WORKERS = 4
 PREVIEW_WORKERS = 3
-PREVIEW_CACHE_BYTES = 256 * 1024 * 1024
+# Previews are kept exactly as published, so they are large. The cards of the
+# store's front page always stay; everything else goes after a week unseen, or
+# sooner once the cache is over this size.
+PREVIEW_CACHE_BYTES = 50 * 1024 * 1024
+PREVIEW_CACHE_AGE = 7 * 24 * 60 * 60
 
 # The device flow needs an OAuth app that belongs to the shell, and its client
 # id is public by design -- it is not a secret and nothing can be done with it
@@ -87,6 +92,12 @@ REQUIRED_SCOPES = ('repo',)
 # Where a slug is cloned from. Overridable so the install/update path can be
 # exercised against local repositories instead of the real GitHub.
 GIT_BASE = os.environ.get('II_PRESET_STORE_GIT_BASE', 'https://github.com/')
+
+# Clones carry the history and the text files only. Anything larger than this
+# stays on the server, and the pictures of a preset are read from there when it
+# is installed, updated or published. Configs run to about 150 KB, so they
+# always arrive with the fetch.
+CLONE_BLOB_LIMIT = '256k'
 
 GIT_TIMEOUT = 180
 GH_TIMEOUT = 120
@@ -193,9 +204,17 @@ ANONYMOUS_GIT_ENV = {
     'GCM_INTERACTIVE': 'never',
 }
 
+# The user's setup, minus the password window: with no credential for a private
+# or deleted repository, git opened one and waited for the whole timeout.
+# SSH_ASKPASS stays, a key's passphrase is asked through it.
+FALLBACK_GIT_ENV = {'GIT_TERMINAL_PROMPT': '0', 'GIT_ASKPASS': 'true'}
+
 
 def git_download(args, cwd, timeout=GIT_TIMEOUT):
-    """clone/fetch/pull of a store repository, anonymous first."""
+    """clone/fetch/pull of a store repository, anonymous first.
+
+    Also for any command that may read a file a clone left on the server.
+    """
     env = dict(os.environ, **ANONYMOUS_GIT_ENV)
     code, out, err = run(['git'] + list(args), cwd=cwd, timeout=timeout, env=env)
     if code == 0:
@@ -205,7 +224,7 @@ def git_download(args, cwd, timeout=GIT_TIMEOUT):
     if args and args[0] == 'clone' and os.path.exists(args[-1]):
         shutil.rmtree(args[-1], ignore_errors=True)
     retry = run(['git'] + list(args), cwd=cwd, timeout=timeout,
-                env=dict(os.environ, GIT_TERMINAL_PROMPT='0'))
+                env=dict(os.environ, **FALLBACK_GIT_ENV))
     # The anonymous error is the one that says what is wrong with the
     # repository itself; the fallback's usually only adds the user's config.
     return retry if retry[0] == 0 else (retry[0], retry[1], err or retry[2])
@@ -580,6 +599,7 @@ def _download_preview(url, revision=''):
     state = read_optional_json(stamp)
     if (old and state.get('revision') == revision
             and (revision or time.time() - state.get('checkedAt', 0) < DISCOVER_META_CACHE_TTL)):
+        mark_preview_seen(path)
         return old
     # A broken image is tried once per minute, never once per emitted frame.
     if time.time() - state.get('failedAt', 0) < 60:
@@ -607,20 +627,39 @@ def _download_preview(url, revision=''):
             os.unlink(temporary)
 
 
+def mark_preview_seen(path):
+    # Only the access time: the modification time is part of Qt's cache key.
+    try:
+        os.utime(path, ns=(time.time_ns(), path.stat().st_mtime_ns))
+    except OSError:
+        pass
+
+
+def drop_preview(path):
+    for leftover in (path, Path(str(path) + '.json'), Path(str(path) + '.lock')):
+        leftover.unlink(missing_ok=True)
+
+
 def prune_preview_cache(keep_urls):
     directory = Path(store_dir()) / 'browse-cache' / 'images'
     keep = {preview_path(url) for url in keep_urls if url}
     try:
-        files = [p for p in directory.iterdir() if p.suffix in IMAGE_EXTS]
-        total = sum(p.stat().st_size for p in files)
-        for path in sorted(files, key=lambda p: p.stat().st_mtime):
-            if total <= PREVIEW_CACHE_BYTES:
-                break
-            if path in keep:
+        entries = list(directory.iterdir())
+        files = [(p, p.stat()) for p in entries if p.suffix in IMAGE_EXTS]
+        total = sum(stat.st_size for _, stat in files)
+        now = time.time()
+        for path, stat in sorted(files, key=lambda item: item[1].st_atime):
+            stale = now - stat.st_atime > PREVIEW_CACHE_AGE
+            if path in keep or (total <= PREVIEW_CACHE_BYTES and not stale):
                 continue
-            total -= path.stat().st_size
-            path.unlink(missing_ok=True)
-            Path(str(path) + '.json').unlink(missing_ok=True)
+            total -= stat.st_size
+            drop_preview(path)
+        # Locks and stamps of pictures that are gone, and downloads cut short.
+        for path in entries:
+            if path.suffix not in ('.json', '.lock', '.part') or path.with_suffix('').is_file():
+                continue
+            if path.exists() and now - path.stat().st_mtime > 24 * 60 * 60:
+                path.unlink(missing_ok=True)
     except OSError:
         pass
 
@@ -1084,8 +1123,10 @@ def cmd_discover(limit=30, query='', stream=False, force=False):
             publish('progress')
 
     result = publish('complete')
-    prune_preview_cache([row['imageUrl'] for row in result['results']]
-                        + [row['wallpaperUrl'] for row in result['results']])
+    # A search shows a few cards only; pruning then would throw away the rest.
+    if not query.strip():
+        prune_preview_cache([row[key] for row in result['results']
+                             for key in ('imageUrl', 'wallpaperUrl', 'avatarUrl')])
     return result
 
 
@@ -1243,6 +1284,7 @@ def materialise(directory, manifest, name):
         ext = image_ext(candidate)
         if ext and presets_helper.SCREEN_ASSET_RE.match(stem) and os.path.isfile(candidate):
             shutil.copy2(candidate, os.path.join(presets_dir(), '%s_%s%s' % (name, stem, ext)))
+    presets_helper.dedupe_assets(presets_dir())
     return target
 
 
@@ -1258,16 +1300,245 @@ def unique_preset_name(preferred):
     raise StoreError('Too many presets already share that name.')
 
 
+# ---------------------------------------------------------------------------
+# Clones without pictures
+#
+# A clone exists to know what is published: the manifests, the configs and the
+# history an update is compared against. The pictures already live in the
+# presets folder, so a clone that held them too kept each one three times --
+# there, in the working tree and in .git.
+# ---------------------------------------------------------------------------
+
+def sparse_patterns(folder=None):
+    """What a clone's working tree shows; `folder` is shown with its pictures."""
+    patterns = ['/*']
+    for ext in IMAGE_EXTS + presets_helper.VIDEO_EXTS:
+        patterns.append('!*' + ''.join('[%s%s]' % (c, c.upper()) if c.isalpha() else c for c in ext))
+    if folder is not None:
+        patterns.append('/%s/**' % folder if folder else '/**')
+    return patterns
+
+
+def clone_metadata(url, directory, branch=None):
+    # Deliberately not --depth 1: a shallow clone cannot show what changed
+    # between the version installed and the version being offered.
+    args = ['clone', '--quiet', '--no-checkout', '--single-branch',
+            '--filter=blob:limit=%s' % CLONE_BLOB_LIMIT, '--config', 'ii.metadataOnly=true']
+    if branch:
+        args += ['--branch', branch]
+    code, _, err = git_download(args + [url, directory], cwd=store_dir())
+    if code != 0:
+        return code, err
+    # An empty repository has nothing to check out, and can be published into.
+    if not head_commit(directory):
+        return 0, ''
+    code, _, err = git(['sparse-checkout', 'set', '--no-cone'] + sparse_patterns(), cwd=directory)
+    if code == 0:
+        code, _, err = git_download(['checkout', '--quiet'], cwd=directory)
+    return code, err
+
+
 def clone(slug, directory):
     if os.path.exists(directory):
         shutil.rmtree(directory, ignore_errors=True)
     os.makedirs(store_dir(), exist_ok=True)
-    # Deliberately not --depth 1: a shallow clone cannot show what changed
-    # between the version installed and the version being offered.
-    code, _, err = git_download(['clone', '%s%s.git' % (GIT_BASE, slug), directory], cwd=store_dir())
+    code, err = clone_metadata('%s%s.git' % (GIT_BASE, slug), directory)
     if code != 0:
         shutil.rmtree(directory, ignore_errors=True)
         raise StoreError(git_error(err, 'Could not download the preset.'))
+
+
+def git_flag(directory, key):
+    code, out, _ = git(['config', '--local', '--bool', '--get', key], cwd=directory, timeout=20)
+    return code == 0 and out == 'true'
+
+
+def slim_clone(directory):
+    """Swap a clone that holds pictures for one that does not.
+
+    Covers clones made before they were left out, and one that just published
+    some. It is a fresh clone put at the same commit, so it needs the remote to
+    still be there, and it only replaces a clone that holds nothing of its own:
+    no local change, no stash, no commit that was never pushed. Best effort --
+    otherwise the clone stays as it is and keeps working.
+    """
+    if not os.path.isdir(os.path.join(directory, '.git')):
+        return False
+    if git_flag(directory, 'ii.metadataOnly') and not git_flag(directory, 'ii.hasPictures'):
+        return False
+    commit = head_commit(directory)
+    _, url, _ = git(['remote', 'get-url', 'origin'], cwd=directory, timeout=20)
+    _, branch, _ = git(['symbolic-ref', '--short', 'HEAD'], cwd=directory, timeout=20)
+    code, dirty, _ = git(['status', '--porcelain', '--ignored'], cwd=directory, timeout=60)
+    _, stash, _ = git(['stash', 'list'], cwd=directory, timeout=20)
+    refs_code, heads, _ = git(['for-each-ref', '--format=%(objectname)', 'refs/heads', 'refs/tags'],
+                              cwd=directory, timeout=20)
+    if not commit or not url or not branch or code != 0 or refs_code != 0 or dirty or stash:
+        return False
+
+    base = os.path.basename(directory)
+    fresh = tempfile.mkdtemp(dir=store_dir(), prefix='.clone-')
+    replaced = os.path.join(store_dir(), '.replaced-%s' % base)
+    try:
+        shutil.rmtree(fresh)
+        if clone_metadata(url, fresh, branch)[0] != 0:
+            return False
+        for head in set(heads.split()) | {commit}:
+            if git(['merge-base', '--is-ancestor', head, 'origin/%s' % branch],
+                   cwd=fresh, timeout=60)[0] != 0:
+                return False
+        # The installed commit, not the newest: an update is measured from it.
+        if git_download(['reset', '--hard', '--quiet', commit], cwd=fresh)[0] != 0 \
+                or head_commit(fresh) != commit:
+            return False
+        shutil.rmtree(replaced, ignore_errors=True)
+        os.rename(directory, replaced)
+        try:
+            os.rename(fresh, directory)
+        except OSError:
+            os.rename(replaced, directory)
+            return False
+        shutil.rmtree(replaced, ignore_errors=True)
+        return True
+    except OSError:
+        return False
+    finally:
+        shutil.rmtree(fresh, ignore_errors=True)
+
+
+def sweep_leftovers():
+    """Clear what an interrupted run left behind in the store folder."""
+    try:
+        entries = list(os.scandir(store_dir()))
+        for entry in entries:
+            if entry.name.startswith('.replaced-'):
+                directory = os.path.join(store_dir(), entry.name[len('.replaced-'):])
+                if not os.path.exists(directory):
+                    os.rename(entry.path, directory)
+                    continue
+            elif not entry.name.startswith(('.clone-', '.payload-', '.objects-')):
+                continue
+            if time.time() - entry.stat().st_mtime > 24 * 60 * 60:
+                shutil.rmtree(entry.path, ignore_errors=True)
+    except OSError:
+        pass
+
+
+def tree_files(directory, ref, path):
+    """{path: object id} of the plain files at `path`; a folder ends in '/'."""
+    code, out, _ = git(['ls-tree', '-z', ref] + (['--', path] if path else []), cwd=directory, timeout=30)
+    found = {}
+    for line in out.split('\0') if code == 0 else []:
+        details, _, name = line.partition('\t')
+        # Symbolic links are left out: a repository must not name local files.
+        if name and details.startswith('100'):
+            found[name] = details.split()[2]
+    return found
+
+
+def preset_asset_files(name):
+    """The presets folder's own pictures for `name`."""
+    if not name:
+        return []
+    found = [presets_helper.find_wallpaper_fallback(presets_dir(), name),
+             presets_helper.find_banner_fallback(presets_dir(), name)]
+    found += presets_helper.screen_asset_files(presets_dir(), name).values()
+    return [path for path in found if path and os.path.isfile(path)]
+
+
+@contextlib.contextmanager
+def published_files(directory, local=()):
+    """Yields save(object id, path), which writes a published file to `path`.
+
+    A picture found among `local` is copied from there. The rest comes from the
+    remote, by way of a throwaway object folder: git would otherwise keep
+    everything it downloads in the clone.
+    """
+    known = {}
+    local = [path for path in local if '\n' not in path]
+    if local:
+        code, out, _ = git(['hash-object', '--no-filters', '--'] + local, cwd=directory, timeout=60)
+        if code == 0:
+            known = dict(zip(out.split(), local))
+    with tempfile.TemporaryDirectory(dir=store_dir(), prefix='.objects-') as objects:
+        extra = {'GIT_OBJECT_DIRECTORY': objects,
+                 'GIT_ALTERNATE_OBJECT_DIRECTORIES': os.path.join(directory, '.git', 'objects')}
+
+        def save(object_id, path):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            if object_id in known:
+                shutil.copy2(known[object_id], path)
+                return
+            error = ''
+            for env in (ANONYMOUS_GIT_ENV, FALLBACK_GIT_ENV):
+                try:
+                    with open(path, 'wb') as handle:
+                        proc = subprocess.run(['git', 'cat-file', 'blob', object_id], cwd=directory,
+                                              stdout=handle, stderr=subprocess.PIPE,
+                                              timeout=GIT_TIMEOUT, env={**os.environ, **env, **extra})
+                    if proc.returncode == 0:
+                        return
+                    error = error or proc.stderr.decode('utf-8', 'replace')
+                except subprocess.TimeoutExpired:
+                    error = error or 'fatal: the download timed out'
+            os.unlink(path)
+            raise StoreError('Could not download the preset\'s files: %s'
+                             % git_error(error, 'GitHub did not answer.'))
+
+        yield save
+
+
+@contextlib.contextmanager
+def payload(directory, subpath='', ref='HEAD', name=''):
+    """A temporary folder with what installing the preset at `ref` needs."""
+    prefix = subpath.rstrip('/') + '/' if subpath else ''
+    files = tree_files(directory, ref, prefix)
+    with tempfile.TemporaryDirectory(dir=store_dir(), prefix='.payload-') as folder, \
+            published_files(directory, preset_asset_files(name)) as save:
+
+        def take(relative):
+            # A manifest may name a file further down than the listing goes.
+            path = prefix + relative
+            object_id = files.get(path) or tree_files(directory, ref, path).get(path)
+            if object_id:
+                save(object_id, os.path.join(folder, relative))
+            return bool(object_id)
+
+        take(MANIFEST_NAME)
+        manifest = read_manifest(folder)
+        take(manifest['config'])
+        names = sorted(path[len(prefix):] for path in files)
+        for key, accept in (('wallpaper', wallpaper_ext), ('banner', image_ext)):
+            declared = manifest.get(key)
+            if (isinstance(declared, str) and declared and accept(declared)
+                    and not declared.startswith('/') and '..' not in declared and take(declared)):
+                continue
+            for candidate in names:
+                if candidate.startswith(key + '.') and accept(candidate):
+                    take(candidate)
+                    break
+        for candidate in names:
+            if presets_helper.SCREEN_ASSET_RE.match(os.path.splitext(candidate)[0]) and image_ext(candidate):
+                take(candidate)
+        yield folder
+
+
+def open_for_publishing(directory, subpath, local=()):
+    """Bring a preset's pictures into the clone, ready to be replaced.
+
+    `local` files are handed to git first, so the ones already published are
+    not downloaded again. slim_clone puts the clone back afterwards.
+    """
+    if not git_flag(directory, 'ii.metadataOnly'):
+        return
+    local = [path for path in local if os.path.isfile(path)]
+    git(['config', 'ii.hasPictures', 'true'], cwd=directory, timeout=20)
+    if local:
+        git(['hash-object', '-w', '--no-filters', '--'] + local, cwd=directory, timeout=60)
+    code, _, err = git_download(['sparse-checkout', 'set', '--no-cone'] + sparse_patterns(subpath),
+                                cwd=directory)
+    if code != 0:
+        raise StoreError(git_error(err, 'Could not download the published pictures.'))
 
 
 def head_commit(directory):
@@ -1314,12 +1585,14 @@ def cmd_install(slug, name=None, force=False):
             raise StoreError(compat['reason'])
         preset_name = check_name(name) if name else check_name(manifest['name'].strip())
         preset_name = unique_preset_name(preset_name)
-        materialise(preset_dir, manifest, preset_name)
+        with payload(directory, subpath) as folder:
+            materialise(folder, manifest, preset_name)
     except Exception:
         if is_new_clone and not _other_links_use_dir('', directory):
             shutil.rmtree(directory, ignore_errors=True)
         raise
 
+    slim_clone(directory)
     set_link(preset_name, {
         'repo': slug,
         'baseRepo': base_slug,
@@ -1349,7 +1622,7 @@ def upstream_ref(directory):
 
 
 def remote_manifest(directory, ref, path=MANIFEST_NAME):
-    code, out, _ = git(['show', '%s:%s' % (ref, path)], cwd=directory, timeout=30)
+    code, out, _ = git_download(['show', '%s:%s' % (ref, path)], cwd=directory, timeout=30)
     if code != 0:
         return {}
     try:
@@ -1363,6 +1636,7 @@ def cmd_check_updates():
     updates = []
     problems = []
     fetched_dirs = set()
+    sweep_leftovers()
     for name, link in sorted(links.items(), key=lambda kv: kv[0].lower()):
         directory = link.get('path') or slug_dir(link.get('repo', ''))
         subpath = link.get('subpath', '')
@@ -1377,6 +1651,7 @@ def cmd_check_updates():
                                  'error': git_error(err, 'Could not reach GitHub.')})
                 continue
             fetched_dirs.add(directory)
+            slim_clone(directory)
         ref = upstream_ref(directory)
         rev_args = ['rev-list', '--count', 'HEAD..%s' % ref]
         if subpath:
@@ -1431,15 +1706,18 @@ def cmd_pull(name, force=False):
         raise StoreError(compat['reason'])
 
     before = head_commit(directory)
-    # --ff-only, always: a preset the author force-pushed should fail loudly
-    # rather than leave a half-merged config behind.
-    code, _, err = git_download(['pull', '--ff-only', '--quiet'], cwd=directory, timeout=120)
-    if code != 0:
-        raise StoreError('The preset\'s history was rewritten, so it cannot be updated in place. '
-                         'Remove it and install it again.')
-    preset_dir = os.path.join(directory, subpath) if subpath else directory
-    manifest = read_manifest(preset_dir)
-    materialise(preset_dir, manifest, name)
+    # Everything is downloaded before the clone moves: a connection lost half
+    # way must leave the update pending, not half applied.
+    with payload(directory, subpath, ref, name) as folder:
+        # --ff-only, always: a preset the author force-pushed should fail loudly
+        # rather than leave a half-merged config behind.
+        code, _, err = git_download(['merge', '--ff-only', '--quiet', ref], cwd=directory, timeout=120)
+        if code != 0:
+            raise StoreError('The preset\'s history was rewritten, so it cannot be updated in place. '
+                             'Remove it and install it again.')
+        manifest = read_manifest(folder)
+        materialise(folder, manifest, name)
+    slim_clone(directory)
 
     link.update({
         'commit': head_commit(directory),
@@ -1520,9 +1798,9 @@ def cmd_diff(name, incoming=False):
         if code != 0:
             raise StoreError(git_error(err, 'Could not reach GitHub.'))
         ref = upstream_ref(directory)
-        code, out, _ = git(['show', 'HEAD:%s' % repo_config_rel], cwd=directory, timeout=30)
+        code, out, _ = git_download(['show', 'HEAD:%s' % repo_config_rel], cwd=directory, timeout=30)
         before = json.loads(out) if code == 0 and out else {}
-        code, out, _ = git(['show', '%s:%s' % (ref, repo_config_rel)], cwd=directory, timeout=30)
+        code, out, _ = git_download(['show', '%s:%s' % (ref, repo_config_rel)], cwd=directory, timeout=30)
         after = json.loads(out) if code == 0 and out else {}
         direction = 'incoming'
     else:
@@ -1838,7 +2116,7 @@ def write_readme(directory, manifest):
 
 def check_repo_exists_remote(slug):
     if GIT_BASE != 'https://github.com/':
-        remote_path = os.path.join(GIT_BASE, '%s.git' % slug)
+        remote_path = os.path.join(GIT_BASE.removeprefix('file://'), '%s.git' % slug)
         return os.path.exists(remote_path)
     code, _, _ = gh(['repo', 'view', slug, '--json', 'name'], timeout=30)
     return code == 0
@@ -1913,6 +2191,7 @@ def cmd_publish(name, repo=None, description='', notes='', private=False, screen
 
         if os.path.exists(preset_dir):
             raise StoreError('A preset with identifier "%s" already exists in "%s".' % (preset_id, repo_name))
+        open_for_publishing(directory, subpath, preset_asset_files(name) + list(screenshots or []))
         os.makedirs(preset_dir, exist_ok=True)
     else:
         if os.path.exists(directory):
@@ -2010,6 +2289,7 @@ def cmd_publish(name, repo=None, description='', notes='', private=False, screen
             git(['clean', '-fd'], cwd=directory)
         raise
 
+    slim_clone(directory)
     set_link(name, {
         'repo': full_slug, 'baseRepo': slug, 'subpath': subpath, 'path': directory,
         'commit': head_commit(directory), 'version': manifest['version'],
@@ -2022,6 +2302,15 @@ def cmd_publish(name, repo=None, description='', notes='', private=False, screen
 
 
 def cmd_push_update(name, version=None, bump='patch', notes='', screenshots=None):
+    try:
+        return push_update(name, version, bump, notes, screenshots)
+    finally:
+        link = load_links().get(name) or {}
+        if link.get('owned'):
+            slim_clone(link.get('path') or slug_dir(link.get('repo', '')))
+
+
+def push_update(name, version, bump, notes, screenshots):
     name = check_name(name)
     link = get_link(name)
     if not link.get('owned'):
@@ -2039,6 +2328,7 @@ def cmd_push_update(name, version=None, bump='patch', notes='', screenshots=None
     git(['pull', '--ff-only', '--quiet'], cwd=directory)
 
     preset_dir = os.path.join(directory, subpath) if subpath else directory
+    open_for_publishing(directory, subpath, preset_asset_files(name) + list(screenshots or []))
     manifest = read_manifest(preset_dir)
     manifest = stage_payload(preset_dir, name, manifest, screenshots)
     new_version = version.strip() if version and version.strip() else bump_version(manifest.get('version'), bump)
@@ -2118,18 +2408,30 @@ def owned_preset_dir(name):
 
 
 def cmd_screenshots(name):
-    """The pictures a published preset ships, as files in its local clone."""
+    """The pictures a published preset ships, as local files."""
     name = check_name(name)
-    _, _, _, preset_dir = owned_preset_dir(name)
+    _, directory, subpath, preset_dir = owned_preset_dir(name)
     manifest = read_manifest(preset_dir)
-    root = os.path.realpath(preset_dir)
+    cache = os.path.join(store_dir(), 'browse-cache', 'published')
+    os.makedirs(cache, exist_ok=True)
     shots = []
-    for relative in manifest.get('screenshots') or []:
-        if not isinstance(relative, str):
-            continue
-        path = os.path.realpath(os.path.join(preset_dir, relative))
-        if path.startswith(root + os.sep) and os.path.isfile(path) and image_ext(path):
-            shots.append(path)
+    with published_files(directory) as save:
+        for relative in manifest.get('screenshots') or []:
+            if not isinstance(relative, str) or not image_ext(relative):
+                continue
+            path = '%s/%s' % (subpath, relative) if subpath else relative
+            object_id = tree_files(directory, 'HEAD', path).get(path)
+            if not object_id:
+                continue
+            target = os.path.join(cache, object_id + image_ext(relative))
+            if not os.path.isfile(target):
+                save(object_id, target + '.part')
+                os.replace(target + '.part', target)
+            os.utime(target)
+            shots.append(target)
+    for entry in os.scandir(cache):
+        if entry.path not in shots and time.time() - entry.stat().st_mtime > PREVIEW_CACHE_AGE:
+            os.unlink(entry.path)
     return {'ok': True, 'name': name, 'screenshots': shots,
             'max': MAX_SCREENSHOTS, 'maxBytes': MAX_SCREENSHOT_BYTES}
 
@@ -2155,6 +2457,7 @@ def cmd_set_screenshots(name, screenshots=None):
     before = head_commit(directory)
 
     try:
+        open_for_publishing(directory, subpath, screenshots or [])
         manifest = read_manifest(preset_dir)
         manifest = stage_screenshots(preset_dir, manifest, screenshots or [])
         presets_helper.atomic_write_json(os.path.join(preset_dir, MANIFEST_NAME), manifest)
@@ -2197,6 +2500,8 @@ def cmd_set_screenshots(name, screenshots=None):
             git(['reset', '--hard', '--quiet', before], cwd=directory)
         git(['clean', '-fdq'], cwd=directory)
         raise
+    finally:
+        slim_clone(directory)
 
     link.update({'commit': head_commit(directory), 'updatedAt': today()})
     set_link(name, link)
@@ -2253,6 +2558,9 @@ def cmd_uninstall(name):
         if not _other_links_use_dir(name, directory):
             shutil.rmtree(directory, ignore_errors=True)
     clear_preset_assets(name)
+    # Not part of clear_preset_assets: an update runs that too, and a
+    # repository carries no photos to put back.
+    presets_helper.delete_photos(presets_dir(), name, config_file())
     preset = os.path.join(presets_dir(), '%s.json' % name)
     if os.path.exists(preset):
         os.remove(preset)
