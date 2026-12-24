@@ -18,8 +18,9 @@ Extensions keep patches, build scripts and compatibility fixes with the people w
 
 ## Installing
 
-Open **Settings → Hyprland → Extensions** and paste a GitHub URL, `user/repo`, or the path of a local folder.
+Open **Settings → Hyprland → Extensions**. Published extensions are listed under **Discover**; click one to see its source, or press **Install**. For anything else, paste a GitHub URL, `user/repo`, or the path of a local folder.
 
+- Anyone can publish, so being listed is not an endorsement. **Verified** means the ii maintainer reviewed the repository once; later commits are not covered.
 - A new extension is **off**. None of its code runs until you turn it on.
 - ii records the installed commit. Extensions never update by themselves; **Update** fetches the latest commit.
 - An update to an enabled extension reloads the shell. Reopen Settings to see changes to its page.
@@ -188,6 +189,18 @@ Components in the same folder need no import. Those that stay in the shell do: `
 
 ## Publishing
 
-Push the repository with `extension.json` at its root and share the URL. Say in your README what it runs, what it installs outside its folder, and which versions it supports.
+1. Push the repository to GitHub, public, with `extension.json` at its root on the default branch.
+2. Say in your README what it runs, what it installs outside its folder, and which versions it supports.
+3. Add the topic **`ii-extension`** to the repository. On its GitHub page, click the gear next to **About** and type it under **Topics**, or run this inside your clone:
+
+   ```bash
+   gh repo edit --add-topic ii-extension
+   ```
+
+The shell then lists it under **Discover** by itself; there is nothing to submit. The name, description and icon come from `extension.json`. GitHub can take a few minutes to index a new topic, and the shell keeps its list for an hour.
+
+It is not listed if the repository is private, archived or a fork, if `extension.json` is missing or has no `name`, or if its `api` is not the one the shell provides. Installing by URL still works for forks.
+
+Verified extensions are in [`verified-extensions.json`](verified-extensions.json). To ask for a review, open an issue.
 
 Report problems with the extension system [here](https://github.com/P3DROVFX/ii-p3drovfx/issues). Problems with an extension go to its author.

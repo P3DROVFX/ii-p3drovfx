@@ -28,6 +28,17 @@ Singleton {
     readonly property bool busy: job.running
     readonly property string busyId: job.running ? job.extensionId : ""
 
+    /// What is being installed right now, as it was asked for.
+    property string busySource: ""
+
+    // [{ id, repo, name, description, icon, stars, verified }] from GitHub's ii-extension topic
+    property var discovered: []
+    /// The ones that are not installed yet.
+    readonly property var available: {
+        const repos = Object.values(root.installed).map(entry => root._repoOf(entry.repoUrl));
+        return root.discovered.filter(item => !root.installed[item.id] && !repos.includes(item.repo.toLowerCase()));
+    }
+
     /// The extension whose own settings page is open.
     property string openId: ""
 
@@ -37,7 +48,20 @@ Singleton {
     /// Creates the singleton in the shell; the registry does the rest.
     function load(): void {}
 
+    /// Cached for an hour by the helper. Without a connection the list just stays as it is.
+    function discover(): void {
+        if (!discovery.running)
+            discovery.running = true;
+    }
+
+    function _repoOf(url: string): string {
+        return (/github\.com[\/:]([^\/]+\/[^\/]+?)(?:\.git)?\/?$/.exec(url ?? "")?.[1] ?? "").toLowerCase();
+    }
+
     function install(source: string): void {
+        if (job.running)
+            return;
+        root.busySource = source;
         root._run("", ["install", source, Directories.extensionsPath, Directories.extensionConfigsPath], result => {
             if (root.installed[result.id]) {
                 root.lastError = Translation.tr("%1 is already installed").arg(result.id);
@@ -173,6 +197,24 @@ Singleton {
             root.ready = true;
         }
         onLoadFailed: root.ready = true
+    }
+
+    Process {
+        id: discovery
+        command: ["python3", `${Directories.scriptPath}/extensions.py`, "discover", Directories.extensionsDiscoverCache]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const result = JSON.parse(text);
+                    if (result.status === "ok")
+                        root.discovered = result.extensions;
+                    else
+                        console.warn("[Extensions]", result.error);
+                } catch (e) {
+                    console.warn("[Extensions] Discovery failed:", e);
+                }
+            }
+        }
     }
 
     Process {

@@ -19280,5 +19280,7 @@
     "Could not start. Details are in the shell log.": "Não foi possível iniciar. Os detalhes estão no log do shell.",
     "Local folder": "Pasta local",
     "All off": "Todas desligadas",
-    "Create an extension": "Criar uma extensão"
+    "Create an extension": "Criar uma extensão",
+    "From GitHub, where anyone can publish. The verified ones were reviewed by the ii maintainer.": "Do GitHub, onde qualquer pessoa pode publicar. As verificadas foram revisadas pelo mantenedor do ii.",
+    "Verified": "Verificada"
 }

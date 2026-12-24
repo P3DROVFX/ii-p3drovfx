@@ -24,6 +24,8 @@ HyprSubPage {
         MaterialShape.Shape.SoftBurst, MaterialShape.Shape.Clover4Leaf]
     readonly property bool installing: ExtensionManager.busy && ExtensionManager.busyId === ""
 
+    Component.onCompleted: ExtensionManager.discover()
+
     headerActions: HyprPill {
         materialIcon: "menu_book"
         mainText: page.wide ? Translation.tr("Create an extension") : Translation.tr("Create")
@@ -118,10 +120,86 @@ HyprSubPage {
         Layout.fillWidth: false
         Layout.alignment: Qt.AlignHCenter
         Layout.topMargin: 36
-        visible: ExtensionManager.ready && ExtensionManager.ids.length === 0
+        visible: ExtensionManager.ready && ExtensionManager.ids.length === 0 && ExtensionManager.available.length === 0
         icon: "extension"
         title: Translation.tr("No extensions yet")
         subtitle: Translation.tr("Hyprland plugins and other features live in their own repositories. Paste one above to add it.")
+    }
+
+    AppSettingsSection {
+        Layout.topMargin: 12
+        visible: ExtensionManager.available.length > 0
+        title: Translation.tr("Discover")
+        symbol: "explore"
+        description: Translation.tr("From GitHub, where anyone can publish. The verified ones were reviewed by the ii maintainer.")
+
+        GridLayout {
+            id: discoverTiles
+            Layout.fillWidth: true
+            columns: page.wide ? 2 : 1
+            columnSpacing: 12
+            rowSpacing: 12
+            uniformCellWidths: true
+
+            Repeater {
+                model: ExtensionManager.available
+                delegate: DiscoverTile {}
+            }
+        }
+    }
+
+    /// Something to install. Clicking it opens the source, which is what there is to look at.
+    component DiscoverTile: ColorsFeatureTile {
+        id: offer
+
+        required property var modelData
+        required property int index
+
+        Layout.fillWidth: true
+        Layout.preferredWidth: 1
+        Layout.columnSpan: offer.index === 0 && ExtensionManager.available.length % 2 === 1 ? discoverTiles.columns : 1
+        implicitHeight: 200
+
+        symbol: offer.modelData.icon
+        shapeOff: offer.engaged ? MaterialShape.Shape.Cookie12Sided : MaterialShape.Shape.Cookie7Sided
+        title: offer.modelData.name
+        summary: offer.modelData.description
+        showSwitch: false
+        onToggled: Qt.openUrlExternally(`https://github.com/${offer.modelData.repo}`)
+
+        MaterialSymbol {
+            visible: offer.modelData.verified
+            text: "verified"
+            fill: 1
+            iconSize: 20
+            color: Appearance.colors.colPrimary
+
+            HoverHandler {
+                id: verifiedHover
+            }
+            StyledToolTip {
+                extraVisibleCondition: verifiedHover.hovered
+                text: Translation.tr("Verified")
+            }
+        }
+        StyledText {
+            Layout.fillWidth: true
+            text: [offer.modelData.repo.split("/")[0], offer.modelData.stars > 0 ? `★ ${offer.modelData.stars}` : ""]
+                .filter(part => part).join(" · ")
+            elide: Text.ElideRight
+            font.pixelSize: Appearance.font.pixelSize.smaller
+            font.weight: Font.DemiBold
+            color: offer.colContent
+        }
+        HyprPill {
+            implicitHeight: 36
+            prominent: true
+            enabled: !ExtensionManager.busy
+            materialIcon: "download"
+            mainText: page.installing && ExtensionManager.busySource === offer.modelData.repo
+                ? Translation.tr("Installing…") : Translation.tr("Install")
+            onClicked: ExtensionManager.install(offer.modelData.repo)
+        }
     }
 
     component ExtensionTile: ColorsFeatureTile {

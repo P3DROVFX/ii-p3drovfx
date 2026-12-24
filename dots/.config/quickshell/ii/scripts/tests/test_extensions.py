@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests for scripts/extensions.py. Clones go through git's insteadOf, so no network is used."""
+import importlib.util
 import json
 import os
 import subprocess
@@ -7,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPT = Path(__file__).resolve().parents[1] / "extensions.py"
 MANIFEST = {"api": 1, "name": "Demo", "service": "Service.qml"}
@@ -121,6 +123,74 @@ class ExtensionsTests(unittest.TestCase):
         path = self.install()["path"]
         self.assertIn("Cleanup failed", self.run_helper("remove", path, self.root, "1")["warning"])
         self.assertFalse(Path(path).exists())
+
+
+
+class DiscoverTests(unittest.TestCase):
+    """The network is replaced: `self.web` maps a part of the URL to its answer."""
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("extensions", SCRIPT)
+        self.ext = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.ext)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cache = Path(tmp.name) / "sub" / "discover.json"
+        self.web = {"api.github.com": {"items": []}, "verified-extensions": []}
+        patcher = mock.patch.object(self.ext, "fetch_json", self.fetch)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def fetch(self, url, limit=0):
+        for part, answer in self.web.items():
+            if part in url:
+                return answer
+        raise OSError("offline")
+
+    def publish(self, repo, manifest, stars=0):
+        self.web["api.github.com"]["items"].append({"full_name": repo, "stargazers_count": stars, "description": "repo"})
+        self.web[f"/{repo}/HEAD/"] = manifest
+
+    def names(self):
+        return [entry["name"] for entry in self.ext.discover(str(self.cache))["extensions"]]
+
+    def test_lists_only_what_this_shell_can_install(self):
+        self.publish("a/good", MANIFEST, 3)
+        self.publish("a/newer", {**MANIFEST, "api": 99})
+        self.publish("a/nameless", {"api": 1})
+        self.publish("a/list", [])
+        self.publish("a/bad-id", {**MANIFEST, "id": "../x"})
+        self.web["api.github.com"]["items"].append({"full_name": "a/no-manifest"})
+        found = self.ext.discover(str(self.cache))["extensions"]
+        self.assertEqual(found, [{"id": "good", "repo": "a/good", "name": "Demo", "description": "repo",
+                                  "icon": "extension", "stars": 3, "verified": False}])
+
+    def test_verified_come_first_whatever_the_case(self):
+        self.publish("a/one", {**MANIFEST, "name": "One"})
+        self.publish("B/Two", {**MANIFEST, "name": "Two"})
+        self.web["verified-extensions"] = ["b/two"]
+        self.assertEqual(self.names(), ["Two", "One"])
+
+    def test_text_from_a_repository_carries_no_markup(self):
+        self.publish("a/x", {**MANIFEST, "name": "<img src='http://x'>\nHi", "icon": "<b>"})
+        entry = self.ext.discover(str(self.cache))["extensions"][0]
+        self.assertEqual((entry["name"], entry["icon"]), ("img src='http://x' Hi", "extension"))
+
+    def test_uses_the_cache_until_it_is_old_and_when_offline(self):
+        self.publish("a/x", MANIFEST)
+        self.assertEqual(self.names(), ["Demo"])
+        self.web["/a/x/HEAD/"] = {**MANIFEST, "name": "Renamed"}
+        self.assertEqual(self.names(), ["Demo"])
+        os.utime(self.cache, (1, 1))
+        self.assertEqual(self.names(), ["Renamed"])
+        os.utime(self.cache, (1, 1))
+        self.web.clear()
+        self.assertEqual(self.names(), ["Renamed"])
+
+    def test_offline_without_a_cache_is_an_error(self):
+        self.web.clear()
+        with self.assertRaises(self.ext.ExtensionError):
+            self.ext.discover(str(self.cache))
 
 
 if __name__ == "__main__":

@@ -212,6 +212,7 @@ Singleton {
     readonly property string genericData: StandardPaths.standardLocations(StandardPaths.GenericDataLocation)[0] || ""
     property string extensionsPath: FileUtils.trimFileProtocol(`${Directories.genericData}/ii/extensions`)
     property string extensionsRegistryPath: `${Directories.shellConfig}/extensions.json`
+    property string extensionsDiscoverCache: FileUtils.trimFileProtocol(`${Directories.cache}/ii-extensions/discover.json`)
     property string extensionConfigsPath: `${Directories.shellConfig}/extensions`
     property string widgetExtensionsPath: `${Directories.shellConfig}/widget_extensions.json`
     property string widgetBackupsPath: FileUtils.trimFileProtocol(`${Directories.config}/quickshell/ii/user_widgets/.backups`)

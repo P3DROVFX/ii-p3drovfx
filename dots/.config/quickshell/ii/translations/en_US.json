@@ -18762,5 +18762,7 @@
     "Could not start. Details are in the shell log.": "Could not start. Details are in the shell log.",
     "Local folder": "Local folder",
     "All off": "All off",
-    "Create an extension": "Create an extension"
+    "Create an extension": "Create an extension",
+    "From GitHub, where anyone can publish. The verified ones were reviewed by the ii maintainer.": "From GitHub, where anyone can publish. The verified ones were reviewed by the ii maintainer.",
+    "Verified": "Verified"
 }
