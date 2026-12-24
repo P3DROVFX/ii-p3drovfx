@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Effects
 import Quickshell
 import qs
 import qs.modules.common
@@ -90,7 +89,7 @@ Item {
 
     readonly property AuxiliaryBubbleSurface view: surface
     /** The mask entry for the hit target; empty while the bubble is away. */
-    readonly property Region maskRegion: region
+    readonly property Region maskRegion: face.maskRegion
 
     // ── Wanted, shown, and the one clock ─────────────────────────────────────
     /** A chained bubble waits for its parent to be out: it hangs from its circle. */
@@ -327,8 +326,7 @@ Item {
         // with the bubble frozen half-out at the edge. `noteBubblePointer`
         // deduplicates, so this is safe to fire even when nothing was hovered.
         if (!bubble.shown) {
-            bubble.pointerChanged(false);
-            bubble.holdPending = false;
+            face.release();
         }
         const target = bubble.shown ? 1 : 0;
         // Set here as well: `onAwayChanged` runs after this handler for the same change,
@@ -379,112 +377,10 @@ Item {
         bubble.syncShown();
     }
 
-    // ── Expanded: an island of its own ───────────────────────────────────────
-    /**
-     * Resting on a bubble opens it into an island-style card beside the island, not
-     * the island itself. It grows away from the island - outwards, and down from its
-     * own top edge - pushing everything on that side, and hosts the activity's own
-     * expanded face. This card is the only host of one: expanding the island opens the
-     * dashboard, and LocalSend's drop flow is not a hover view.
-     */
-    readonly property bool isExpanded: bubble.shown && bubble.shownId !== ""
-        && bubble.expandedBubbleId === bubble.shownId
-    /**
-     * The card's width, like the height below: what the face asks for when it can say.
-     * A grid that lays itself out at its own count would otherwise sit inside the
-     * descriptor's worst-case width with the slack split as fat side margins.
-     */
-    property real facePreferredWidth: 0
-    readonly property real expandedWidth: bubble.facePreferredWidth > 0
-        ? bubble.facePreferredWidth : IslandRegistry.widthFor(bubble.shownId, "expanded")
-    /**
-     * The card's height: what the face asks for, when it can say.
-     *
-     * A descriptor's height has to cover the worst case - four agents, a long transfer
-     * list - so a face that usually holds one row was drawn on a card half of which was
-     * empty. A face declaring `preferredExpandedHeight` gets exactly that instead. It
-     * has to derive that number from its own content and never from the card it is
-     * given, or the two chase each other.
-     */
-    property real facePreferredHeight: 0
-    readonly property real expandedHeight: bubble.facePreferredHeight > 0
-        ? bubble.facePreferredHeight : IslandRegistry.heightFor(bubble.shownId, "expanded")
-    readonly property bool canExpand: IslandRegistry.hasExpanded(bubble.shownId)
-
-    /** Hover time before a bubble opens: the island's own, hold to reveal included. */
-    readonly property int dwellMs: bubble.skipsHold ? IslandPolicy.hoverExpandDelayMs : IslandPolicy.revealDwellMs
-    /** A card with buttons opens without the hold; see IslandRegistry.skipsHoldReveal. */
-    readonly property bool skipsHold: IslandRegistry.skipsHoldReveal(bubble.shownId)
-
-    /**
-     * The hold, answered.
-     *
-     * A wait the surface does not acknowledge reads as a dead target: the pointer rests
-     * on a bubble that does nothing until it suddenly becomes a card. The island swells
-     * while it waits, and a bubble does the same through the pill it already animates,
-     * so the affordance costs one spring and no new surface. Only when there is a card
-     * to open - a glance that cannot expand must not promise one.
-     */
-    property bool holdPending: false
-    readonly property real holdSwellScale: 1.12
-    readonly property real holdSwell: (bubble.holdPending && !bubble.isExpanded) ? bubble.holdSwellScale : 1
-
-    Timer {
-        id: dwellTimer
-        interval: bubble.dwellMs
-        onTriggered: {
-            bubble.holdPending = false;
-            if (hover.hovered && bubble.mayExpand && bubble.canExpand && bubble.shown)
-                bubble.expandRequested(bubble.shownId);
-        }
-    }
-    // A short grace, so drifting off the edge of the card does not fold it at once.
-    Timer {
-        id: graceTimer
-        interval: IslandPolicy.collapseGraceMs
-        onTriggered: {
-            if (!hover.hovered && bubble.isExpanded && !bubble.faceHoldsOpen && !GlobalStates.fileDragActive)
-                bubble.collapseRequested(bubble.shownId);
-        }
-    }
-    /**
-     * A face that opened something of its own outside the card — the tray's context
-     * menu — says so through `holdsOpen`. The pointer leaves for that window, and
-     * folding the card under a live menu would take the anchor down with it; the fold
-     * waits for the menu instead, restarting the grace the moment the face lets go.
-     */
-    property bool faceHoldsOpen: false
-    onFaceHoldsOpenChanged: {
-        if (!bubble.faceHoldsOpen && !hover.hovered && bubble.isExpanded && !GlobalStates.fileDragActive)
-            graceTimer.restart();
-    }
-    Connections {
-        target: GlobalStates
-        function onFileDragActiveChanged() {
-            if (!GlobalStates.fileDragActive && !hover.hovered && bubble.isExpanded && !bubble.faceHoldsOpen)
-                graceTimer.restart();
-        }
-    }
-
-    /** The collapsed width: a circle, or the pill the glance asks for. */
-    readonly property real collapsedWidth: Math.max(bubble.diameter, content.preferredWidth)
-    /**
-     * The width the host weighs this bubble by when it shares the bubbles between the
-     * island's sides. Said a turn later: the glance is swapped by the same change that
-     * names the activity, and said at once it was the last glance's width under the new
-     * activity's name.
-     */
-    readonly property real balanceWidth: Math.max(bubble.diameter, content.balanceWidth)
-    function reportWeight() {
-        if (bubble.shownId !== "")
-            bubble.weightChanged(bubble.shownId, bubble.balanceWidth);
-    }
-    onBalanceWidthChanged: Qt.callLater(bubble.reportWeight)
-    onShownIdChanged: Qt.callLater(bubble.reportWeight)
-    property real pillWidth: bubble.isExpanded ? bubble.expandedWidth
-        : bubble.collapsedWidth * bubble.holdSwell
-    property real pillHeight: bubble.isExpanded ? bubble.expandedHeight
-        : bubble.diameter * bubble.holdSwell
+    // ── The size: from what the face asks for, on the island's own spring ────
+    readonly property bool isExpanded: face.isExpanded
+    property real pillWidth: face.wantedWidth
+    property real pillHeight: face.wantedHeight
     // The island's own spring: a small object settles with a small bounce.
     Behavior on pillWidth {
         NumberAnimation {
@@ -499,213 +395,6 @@ Item {
             easing.type: Easing.OutBack
             easing.overshoot: 0.35
         }
-    }
-    /** Round while it is a circle or a pill, the island's card radius once it is taller. */
-    readonly property real pillRadius: Math.min(bubble.pillHeight / 2, Appearance.rounding.large)
-
-    /**
-     * 0 = the glance, 1 = the expanded face: how far the card is open, read off the live
-     * shape rather than a clock of its own. On a separate 200 ms fade the face was in
-     * long before the card had grown and gone long before it had shrunk - a card showing
-     * up behind the bubble, then an empty box folding away. Measured on the shape, the
-     * swap is the growth itself, and a reversal half way stays in step.
-     *
-     * Measured from the swollen size, so the hold's swell never starts the swap, and only
-     * while the card is open or folding (`cardOut`): a glance pill narrowing to a new
-     * width is a shape bigger than its target too, and read as a card it faded the glance
-     * and loaded the face.
-     *
-     * The latch drops a turn after the shape is home, never from inside the change that
-     * got it there: dropping it unloads the face, which resets the card's size, which
-     * this measurement reads - a binding loop on every fold.
-     */
-    property bool cardOut: false
-    function dropCardOut() {
-        if (!bubble.isExpanded && bubble.cardOpenness <= 0)
-            bubble.cardOut = false;
-    }
-    onIsExpandedChanged: {
-        if (bubble.isExpanded)
-            bubble.cardOut = true;
-        else {
-            bubble.heroLandedLatched = false;
-            Qt.callLater(bubble.dropCardOut);
-        }
-    }
-    onCardOpennessChanged: {
-        if (!bubble.isExpanded && bubble.cardOpenness <= 0)
-            Qt.callLater(bubble.dropCardOut);
-    }
-    readonly property real expandBlend: (bubble.isExpanded || bubble.cardOut) ? bubble.cardOpenness : 0
-    /** The shape's openness as measured, whether or not a card is out. */
-    readonly property real cardOpenness: {
-        const fromH = bubble.diameter * bubble.holdSwellScale;
-        const fromW = bubble.collapsedWidth * bubble.holdSwellScale;
-        const spanH = bubble.expandedHeight - fromH;
-        const spanW = bubble.expandedWidth - fromW;
-        if (spanH <= 1 && spanW <= 1)
-            return bubble.isExpanded ? 1 : 0;
-        let open = 0;
-        if (spanH > 1)
-            open = Math.max(open, (bubble.pillHeight - fromH) / spanH);
-        if (spanW > 1)
-            open = Math.max(open, (bubble.pillWidth - fromW) / spanW);
-        return Math.max(0, Math.min(1, open));
-    }
-    /** The glance is gone by a third of the way; the face comes in over the middle. */
-    readonly property real glanceOut: surface.smoothstep(bubble.expandBlend / 0.35)
-    readonly property real faceIn: surface.smoothstep((bubble.expandBlend - 0.3) / 0.45)
-    /**
-     * The face grows with the card from its fixed inner top corner, and the glance grows
-     * into it from the same corner as it fades: at 1.5x a circle's centred icon lands on
-     * a card header's (a 38 px icon 14 px in), so the one icon seems to become the other.
-     */
-    readonly property real faceScale: 0.85 + 0.15 * bubble.expandBlend
-    /**
-     * The hold's swell, carried by the glance too. The shape swells from that same inner
-     * top corner, so a glance left at its own size sat off-centre in the bigger circle,
-     * up and towards the island. Read off the live shape, so it rides the shape's spring.
-     */
-    readonly property real glanceSwell: bubble.diameter > 0
-        ? Math.max(1, Math.min(bubble.holdSwellScale, bubble.pillHeight / bubble.diameter)) : 1
-    readonly property real glanceScale: bubble.glanceSwell
-        + (1.5 * bubble.faceScale - bubble.glanceSwell) * bubble.glanceOut
-
-    /**
-     * The shared elements. A glance and a face that both list `heroItems` (an icon, a
-     * time, a sensor's glyph) hand those over instead of crossfading them: a copy of each
-     * glance element rides the card's growth from where it sits to the place and size of
-     * the face's element at the same index, read off the face's own layout, while the
-     * rest of the glance fades as usual. Crossfaded where they stood, the glance faded
-     * out and the header icon faded in 20 px away: one icon vanishing, another appearing.
-     * A null on either side, or an index only one side has, is no pair.
-     *
-     * Each copy carries both elements and turns from one into the other on the way
-     * (`heroMorph`), so a pair that differs (a battery ring and a device's avatar, a
-     * small time and a big one) lands as the face's own and never pops. Both are textures
-     * of the real elements, hidden where they stand while copied, so neither leaves its
-     * layout, and they exist only in flight: no layer while the bubble or the card sits
-     * still.
-     *
-     * A face element that says `heroBackdrop` (the media card's album art, grown from the
-     * ring) is a backdrop: its copy rides under the face's text instead of over it, and
-     * always fills the live shape, which rounds it. Inside it the glance's element grows
-     * from where it sits until its middle covers the card, then turns into the card's art.
-     */
-    readonly property var heroPairs: {
-        const from = content.heroItems;
-        const face = expandedFace.item;
-        const to = face && face.heroItems ? face.heroItems : [];
-        const pairs = [];
-        for (let i = 0; i < Math.min(from.length, to.length); i++) {
-            if (from[i] && to[i])
-                pairs.push({ from: from[i], to: to[i], backdrop: to[i].heroBackdrop === true });
-        }
-        return pairs;
-    }
-    readonly property bool heroActive: bubble.heroPairs.length > 0
-    property bool heroLandedLatched: false
-    /** The card is fully open: the face shows its own elements and the copies are gone. */
-    readonly property bool heroLanded: bubble.isExpanded && (bubble.heroLandedLatched || bubble.expandBlend >= 0.98)
-    onExpandBlendChanged: {
-        if (bubble.isExpanded && bubble.expandBlend >= 0.98)
-            bubble.heroLandedLatched = true;
-    }
-    readonly property bool heroFlying: bubble.heroActive && !bubble.heroLanded && bubble.expandBlend > 0
-    /**
-     * The copies outlive their flight by a moment. A Loader turned off hides its item at
-     * once but deletes it later, and until then the copies still hid the real elements:
-     * the frame in between drew the card with no art. Past the flight they are hidden and
-     * let go of the elements in one step, and are only then unloaded.
-     */
-    readonly property bool heroLoaded: bubble.heroFlying || heroLinger.running
-
-    onHeroFlyingChanged: {
-        if (!bubble.heroFlying)
-            heroLinger.restart();
-    }
-
-    Timer {
-        id: heroLinger
-        interval: 150
-    }
-    /** How far the copies have turned from the glance's elements into the face's. */
-    readonly property real heroMorph: surface.smoothstep((bubble.expandBlend - 0.25) / 0.6)
-    /** Where a copy starts: the glance's element as the swell left it, in the shape box. */
-    function heroFrom(from) {
-        const g = from.mapToItem(content, 0, 0, from.width, from.height);
-        const k = bubble.glanceSwell;
-        const ox = surface.toRight ? 0 : content.width;
-        return Qt.rect(content.x + ox + (g.x - ox) * k, (content.y + g.y) * k, g.width * k, g.height * k);
-    }
-    /** Where it lands: the face's element, through the face's own scale (its Scale below). */
-    function heroTo(to) {
-        const f = to.mapToItem(expandedFace, 0, 0, to.width, to.height);
-        const ox = surface.toRight ? 0 : expandedFace.width;
-        return Qt.rect(expandedFace.x + ox + (f.x - ox) * bubble.faceScale,
-            expandedFace.y + f.y * bubble.faceScale,
-            f.width * bubble.faceScale, f.height * bubble.faceScale);
-    }
-    /** A pair's copy at `t` of the way, in the shape box. */
-    function heroRect(pair, t) {
-        const a = bubble.heroFrom(pair.from);
-        const b = bubble.heroTo(pair.to);
-        return Qt.rect(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t,
-            a.width + (b.width - a.width) * t, a.height + (b.height - a.height) * t);
-    }
-    /**
-     * How far a backdrop has grown: ahead of the card's own pace, since it is the card's
-     * fill. Taken linearly, a small ring of art sat in an already large, empty card.
-     */
-    readonly property real heroBackdropGrowth: 1 - Math.pow(1 - bubble.expandBlend, 3)
-    /**
-     * A backdrop turns into the card's art sooner than an icon does: blown up from a
-     * 30 px ring, the glance's sharp cover would not hold for long.
-     */
-    readonly property real heroBackdropMorph: surface.smoothstep((bubble.expandBlend - 0.05) / 0.45)
-    /**
-     * Where a backdrop's glance element is drawn at `t`, in the shape box: from where it
-     * sits to a box centred on the shape in which its art (`heroFill` of it: the media
-     * ring's cover, inside the rim) is as wide as the card's own art, the same cover
-     * filled into the card, which is as wide as the longer side.
-     */
-    function heroBackdropFrom(pair, t) {
-        const a = bubble.heroFrom(pair.from);
-        const fill = pair.from.heroFill ?? 1;
-        const w = shapeBox.width;
-        const h = shapeBox.height;
-        const s = Math.max(w, h) / (fill * Math.min(a.width, a.height));
-        const bw = a.width * s;
-        const bh = a.height * s;
-        const bx = (w - bw) / 2;
-        const by = (h - bh) / 2;
-        return Qt.rect(a.x + (bx - a.x) * t, a.y + (by - a.y) * t,
-            a.width + (bw - a.width) * t, a.height + (bh - a.height) * t);
-    }
-    /**
-     * Where the face's backdrop is drawn at `t`: the whole shape at the end, and before
-     * that scaled down with the glance element around its centre, so the two arts stay
-     * one on the other through the crossfade. Drawn at full size while the ring still
-     * moved, the card's planet sat beside the ring's.
-     */
-    function heroBackdropTo(pair, t) {
-        const v = bubble.heroBackdropFrom(pair, t);
-        const end = bubble.heroBackdropFrom(pair, 1);
-        const k = end.width > 0 ? v.width / end.width : 1;
-        const w = shapeBox.width * k;
-        const h = shapeBox.height * k;
-        return Qt.rect(v.x + v.width / 2 - w / 2, v.y + v.height / 2 - h / 2, w, h);
-    }
-    /**
-     * The `sourceRect` that draws `item` over `r` (in the shape box) in a copy filling
-     * the whole shape; what falls outside the item is transparent.
-     */
-    function heroSourceFor(item, r) {
-        if (item.width <= 0 || item.height <= 0 || r.width <= 0 || r.height <= 0)
-            return Qt.rect(0, 0, 0, 0);
-        const sx = item.width / r.width;
-        const sy = item.height / r.height;
-        return Qt.rect(-r.x * sx, -r.y * sy, shapeBox.width * sx, shapeBox.height * sy);
     }
 
     // ── The anchor: the body, or the parent bubble's live circle ─────────────
@@ -727,7 +416,7 @@ Item {
         ? bubble.bodyRadius : bubble.anchorBubble.view.bubbleDiameter / 2
     // An open card draws over the bubbles beside it: a bubble chained off it reaches into
     // it with its field, and drawn after the card its cut left a line across the card.
-    z: bubble.isExpanded || bubble.cardOut ? 1 : 0
+    z: face.isExpanded || face.cardOut ? 1 : 0
 
     // The shape, beneath the body drawn over it.
     AuxiliaryBubbleSurface {
@@ -743,308 +432,40 @@ Item {
         diameter: bubble.diameter
         bubbleWidth: bubble.pillWidth
         bubbleHeight: bubble.pillHeight
-        bubbleRadius: bubble.pillRadius
+        bubbleRadius: face.pillRadius
         gap: bubble.gap
         surfaceColor: bubble.surfaceColor
         shadowEnabled: bubble.shadowEnabled
         cutAtEdge: bubble.anchorBubble === null && bubble.cutAtEdge
     }
 
-    // The glance itself, fading in once the bubble has mostly left.
-    // ── What is drawn inside the shape ───────────────────────────────────────
-    /**
-     * The glance and the expanded face live in one box that follows the *live* shape
-     * and is masked to its rounded outline - the same mask the island puts on its own
-     * content. Clipped to the target size instead, a pill still growing showed its
-     * contents past its edge (the play button before the pill had reached it), and an
-     * expanded face drew its own corners, not the card's.
-     */
-    Item {
-        id: shapeBox
-        visible: surface.visible && bubble.shownId !== ""
-        x: surface.bubbleX - surface.bubbleShapeWidth / 2
-        y: surface.bubbleTop
-        width: surface.bubbleShapeWidth
-        height: surface.bubbleShapeHeight
-
-        layer.enabled: shapeBox.visible
-        layer.effect: MultiEffect {
-            maskEnabled: true
-            maskSource: shapeMask
-            maskThresholdMin: 0.5
-            maskSpreadAtMin: 1.0
-        }
-
-        // The glance keeps the collapsed width and sits at the pill's inner end, so a
-        // growing pill uncovers it and an expansion carries it along while it fades.
-        AuxiliaryBubbleContent {
-            id: content
-            width: bubble.collapsedWidth
-            x: surface.toRight ? 0 : shapeBox.width - width
-            // Centred on the circle's line, scaled from the inner end as it emerges.
-            y: (surface.bubbleDiameter - height) / 2
-            transformOrigin: surface.toRight ? Item.Left : Item.Right
-            activityId: bubble.shownId
-            handOff: bubble.expandBlend
-            diameter: bubble.diameter
-            revealedWidth: surface.bubbleShapeWidth
-            interactive: !bubble.isExpanded
-            // Kept in the scene while its element is being copied, faded or not.
-            visible: opacity > 0 || bubble.heroFlying
-            // On the island's clock the glance goes with the shape (see `glanceBySize`).
-            opacity: (bubble.glanceBySize ? Math.min(1, surface.reach * 2)
-                : surface.contentProgress) * (1 - bubble.glanceOut)
-            scale: surface.growth > 0 ? Math.min(1, surface.bubbleDiameter / bubble.diameter) : 0
-            // Into the card's header, from the shape's inner top corner.
-            transform: Scale {
-                origin.x: surface.toRight ? 0 : content.width
-                origin.y: -content.y
-                xScale: bubble.glanceScale
-                yScale: bubble.glanceScale
-            }
-        }
-
-        // A backdrop's copy in flight, under the face's text (see `heroPairs`).
-        Loader {
-            readonly property bool backdrop: true
-            active: bubble.heroLoaded && bubble.heroPairs.some(pair => pair.backdrop)
-            sourceComponent: heroLayer
-        }
-
-        // The expanded face, laid out once at its final size and revealed by the
-        // growing card: sized to the animating shape it would be re-laid out on every
-        // frame.
-        Loader {
-            id: expandedFace
-            // Anchored at the inner top corner, the one that does not move.
-            x: surface.toRight ? 0 : shapeBox.width - width
-            width: bubble.expandedWidth
-            height: bubble.expandedHeight
-            active: bubble.shownId !== "" && (bubble.isExpanded || bubble.cardOut)
-            visible: bubble.expandBlend > 0.01
-            source: bubble.shownId !== "" ? IslandRegistry.faceFor(bubble.shownId, "expanded") : ""
-            // Comes in and leaves with the card's growth, grown from the corner it hangs by.
-            opacity: bubble.faceIn
-            transform: Scale {
-                origin.x: surface.toRight ? 0 : expandedFace.width
-                origin.y: 0
-                xScale: bubble.faceScale
-                yScale: bubble.faceScale
-            }
-
-            onStatusChanged: {
-                if (status === Loader.Error && bubble.shownId !== "") {
-                    const fallback = IslandRegistry.legacyContentFor(bubble.shownId);
-                    if (source != fallback)
-                        source = fallback;
-                }
-            }
-
-            // For a legacy face that animates its own expansion: this card grows it instead.
-            Binding {
-                target: expandedFace.item && expandedFace.item.hasOwnProperty("inBubbleCard") ? expandedFace.item : null
-                property: "inBubbleCard"
-                value: true
-            }
-            Binding {
-                target: expandedFace.item && expandedFace.item.hasOwnProperty("isExpanded") ? expandedFace.item : null
-                property: "isExpanded"
-                value: true
-            }
-            Binding {
-                target: expandedFace.item && expandedFace.item.hasOwnProperty("panelWidgetsCount") ? expandedFace.item : null
-                property: "panelWidgetsCount"
-                value: 1
-            }
-            // For a face shared by several activities (the Bluetooth devices' card): which
-            // one it was opened for.
-            Binding {
-                target: expandedFace.item && expandedFace.item.hasOwnProperty("activityId") ? expandedFace.item : null
-                property: "activityId"
-                value: bubble.shownId
-            }
-
-            // Back to the descriptor's height the moment the face is gone, so the next
-            // activity to take this bubble is never sized by the last one's card.
-            Binding {
-                target: bubble
-                property: "facePreferredHeight"
-                value: (expandedFace.item && expandedFace.item.preferredExpandedHeight !== undefined)
-                    ? expandedFace.item.preferredExpandedHeight : 0
-                restoreMode: Binding.RestoreBindingOrValue
-            }
-            Binding {
-                target: bubble
-                property: "facePreferredWidth"
-                value: (expandedFace.item && expandedFace.item.preferredExpandedWidth !== undefined)
-                    ? expandedFace.item.preferredExpandedWidth : 0
-                restoreMode: Binding.RestoreBindingOrValue
-            }
-            // The card's open state, for a face that animates its own contents in a
-            // cascade. `isExpanded` stays the legacy face's constant; this one tracks
-            // the bubble, so the face sees the fold coming while the Loader is still
-            // alive fading out.
-            Binding {
-                target: expandedFace.item && expandedFace.item.hasOwnProperty("cardExpanded") ? expandedFace.item : null
-                property: "cardExpanded"
-                value: bubble.isExpanded
-                restoreMode: Binding.RestoreBindingOrValue
-            }
-
-            // The one-way read the height above already uses: whatever the face says.
-            Binding {
-                target: bubble
-                property: "faceHoldsOpen"
-                value: expandedFace.item ? expandedFace.item.holdsOpen === true : false
-                restoreMode: Binding.RestoreBindingOrValue
-            }
-        }
-
-        // The heroes' copies in flight, over the face.
-        Loader {
-            readonly property bool backdrop: false
-            active: bubble.heroLoaded && bubble.heroPairs.some(pair => !pair.backdrop)
-            sourceComponent: heroLayer
-        }
-
-        // The copies in flight, one layer per side of the face. Both elements of a pair
-        // are rendered at the larger of their two sizes once for the flight (a backdrop
-        // at the card's), so a copy grows without blurring and never reallocates. Each
-        // side stays whole until the other is (`min(1, 2x)`): two halves stacked at 0.5
-        // would let the card show through.
-        Component {
-            id: heroLayer
-
-            Item {
-                id: heroCopies
-                // Which heroes this layer carries: its Loader's.
-                readonly property bool backdrop: heroCopies.parent ? heroCopies.parent.backdrop === true : false
-                // Hidden with the elements let go, the moment the flight ends (see `heroLoaded`).
-                visible: bubble.heroFlying
-
-                Repeater {
-                    model: bubble.heroPairs.length
-
-                    Item {
-                        id: heroCopy
-                        required property int index
-                        readonly property var entry: bubble.heroPairs[heroCopy.index] ?? null
-                        readonly property var pair: heroCopy.entry && heroCopy.entry.backdrop === heroCopies.backdrop
-                            ? heroCopy.entry : null
-                        readonly property rect rect: {
-                            if (!heroCopy.pair)
-                                return Qt.rect(0, 0, 0, 0);
-                            return heroCopy.pair.backdrop ? Qt.rect(0, 0, shapeBox.width, shapeBox.height)
-                                : bubble.heroRect(heroCopy.pair, bubble.expandBlend);
-                        }
-                        readonly property real morph: heroCopy.pair && heroCopy.pair.backdrop
-                            ? bubble.heroBackdropMorph : bubble.heroMorph
-                        readonly property real dpr: Screen.devicePixelRatio || 1
-                        readonly property size textureSize: {
-                            if (!heroCopy.pair)
-                                return Qt.size(0, 0);
-                            // A backdrop is the card's size, and its element follows the
-                            // growing shape: sized by that, it would reallocate every frame.
-                            if (heroCopy.pair.backdrop)
-                                return Qt.size(Math.ceil(bubble.expandedWidth * heroCopy.dpr),
-                                    Math.ceil(bubble.expandedHeight * heroCopy.dpr));
-                            return Qt.size(
-                                Math.ceil(Math.max(heroCopy.pair.from.width, heroCopy.pair.to.width) * heroCopy.dpr),
-                                Math.ceil(Math.max(heroCopy.pair.from.height, heroCopy.pair.to.height) * heroCopy.dpr));
-                        }
-                        x: heroCopy.rect.x
-                        y: heroCopy.rect.y
-                        width: heroCopy.rect.width
-                        height: heroCopy.rect.height
-
-                        ShaderEffectSource {
-                            anchors.fill: parent
-                            sourceItem: heroCopy.pair ? heroCopy.pair.from : null
-                            sourceRect: heroCopy.pair && heroCopy.pair.backdrop
-                                ? bubble.heroSourceFor(heroCopy.pair.from,
-                                    bubble.heroBackdropFrom(heroCopy.pair, bubble.heroBackdropGrowth))
-                                : Qt.rect(0, 0, 0, 0)
-                            hideSource: bubble.heroFlying
-                            live: true
-                            smooth: true
-                            textureSize: heroCopy.textureSize
-                            opacity: Math.min(1, 2 * (1 - heroCopy.morph))
-                        }
-
-                        ShaderEffectSource {
-                            anchors.fill: parent
-                            sourceItem: heroCopy.pair ? heroCopy.pair.to : null
-                            sourceRect: heroCopy.pair && heroCopy.pair.backdrop
-                                ? bubble.heroSourceFor(heroCopy.pair.to,
-                                    bubble.heroBackdropTo(heroCopy.pair, bubble.heroBackdropGrowth))
-                                : Qt.rect(0, 0, 0, 0)
-                            hideSource: bubble.heroFlying
-                            live: true
-                            smooth: true
-                            textureSize: heroCopy.textureSize
-                            opacity: Math.min(1, 2 * heroCopy.morph)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // The live shape's outline, rendered only as the box's mask.
-    Item {
-        id: shapeMask
-        x: shapeBox.x
-        y: shapeBox.y
-        width: shapeBox.width
-        height: shapeBox.height
-        visible: false
-        layer.enabled: shapeBox.visible
-
-        Rectangle {
-            anchors.fill: parent
-            antialiasing: true
-            color: "black"
-            radius: Math.min(bubble.pillRadius * surface.growth, Math.min(width, height) / 2)
-        }
-    }
-
-    /**
-     * Where the settled bubble sits. It stays while the island is open from it, even
-     * though the bubble has gone back in: the pointer is still here, and losing it
-     * would close the island it just opened.
-     */
-    Item {
-        id: hit
-        readonly property bool live: bubble.shown && bubble.progress > 0.5
-        x: surface.endX - bubble.pillWidth / 2
-        y: surface.bubbleCenterY - bubble.diameter / 2
-        width: hit.live ? bubble.pillWidth : 0
-        height: hit.live ? bubble.pillHeight : 0
-
-        HoverHandler {
-            id: hover
-            enabled: hit.live
-            onHoveredChanged: {
-                bubble.pointerChanged(hover.hovered);
-                if (hover.hovered) {
-                    graceTimer.stop();
-                    if (!bubble.isExpanded) {
-                        bubble.holdPending = bubble.mayExpand && bubble.canExpand && !bubble.skipsHold;
-                        dwellTimer.restart();
-                    }
-                } else {
-                    dwellTimer.stop();
-                    bubble.holdPending = false;
-                    if (bubble.isExpanded && !GlobalStates.fileDragActive && !bubble.faceHoldsOpen)
-                        graceTimer.restart();
-                }
-            }
-        }
-    }
-
-    Region {
-        id: region
-        item: hit
+    // ── What is drawn inside the shape, and what it opens into ───────────────
+    BubbleFace {
+        id: face
+        shownId: bubble.shownId
+        shown: bubble.shown
+        reachable: bubble.progress > 0.5
+        expandedBubbleId: bubble.expandedBubbleId
+        mayExpand: bubble.mayExpand
+        toRight: surface.toRight
+        diameter: bubble.diameter
+        shapeVisible: surface.visible
+        shapeCenterX: surface.bubbleX
+        shapeTop: surface.bubbleTop
+        shapeWidth: surface.bubbleShapeWidth
+        shapeHeight: surface.bubbleShapeHeight
+        lineHeight: surface.bubbleDiameter
+        growth: surface.growth
+        // On the island's clock the glance goes with the shape (see `glanceBySize`).
+        glanceOpacity: bubble.glanceBySize ? Math.min(1, surface.reach * 2) : surface.contentProgress
+        pillWidth: bubble.pillWidth
+        pillHeight: bubble.pillHeight
+        restCenterX: surface.endX
+        restTop: surface.bubbleCenterY - bubble.diameter / 2
+        onExpandRequested: activityId => bubble.expandRequested(activityId)
+        onCollapseRequested: activityId => bubble.collapseRequested(activityId)
+        onPointerChanged: over => bubble.pointerChanged(over)
+        onWeightChanged: (activityId, width) => bubble.weightChanged(activityId, width)
     }
 
     // Reach, live: the bar widens its gap for whatever of the travel is on screen.

@@ -5962,6 +5962,11 @@ Singleton {
                     // workspace change arrives while the island already shows something,
                     // it moves out into the bubble instead of taking the island over.
                     property bool auxiliaryBubble: true
+                    property string bubbleStyle: "classic" // "classic": each on its own; "stacked": a liquid pile a side
+                    property int bubbleStackSize: 4 // Most bubbles drawn per pile, the counter included
+                    property bool bubbleStackFan: true // Hovering a pile spreads it
+                    property bool bubbleNews: true // A bubble with news comes to the front and says it
+                    property int bubbleLiquidity: 100 // Percent: how much a pile stretches, wobbles and clings
                     // The wallpaper picker opens inside the island - one row of
                     // wallpapers with the path above and the toolbars below - instead of
                     // the full-screen selector. Off gives back the standalone selector.

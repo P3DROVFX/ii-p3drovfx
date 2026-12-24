@@ -16,6 +16,8 @@ import qs.modules.ii.bar.registry
 import qs.modules.ii.dynamicIsland.core
 import qs.modules.ii.dynamicIsland.dashboard
 import qs.modules.ii.dynamicIsland.bubble
+import qs.modules.ii.dynamicIsland.bubble.stacked
+import "../../bubble/stacked/StackOrder.js" as StackOrder
 
 /**
  * The notch: one surface hanging from the top edge, driven by the engine.
@@ -975,7 +977,6 @@ Scope {
             // the loader still reports a height, and the island opened as a tall empty box.
             if (LauncherSearch.query === "" && !root.searchPanelOwned && integratedOverviewVisible)
                 return Math.min(root.heightCap, ovHeight);
-
             const wanted = notchContent.searchTargetHeight;
             const search = wanted > 0 ? wanted : 54;
             // While searching, hold at least ovHeight while overview is fading out so it doesn't dip
@@ -1450,6 +1451,125 @@ Scope {
         }
     }
     onBubbleSlotsChanged: Qt.callLater(root.syncBubbleDelegates)
+
+    // ── Stacked bubbles: a pile a side instead of a chain ────────────────────
+    readonly property bool bubbleStacked: IslandPolicy.bubbleStacked
+    /** Each side's pile, front first. Which side is the activity's own (see StackOrder.sideOf). */
+    property var bubbleStacks: StackOrder.emptyOrder()
+    /** The bubble the user put in front of each pile: news waits behind it until it leaves. */
+    property var bubbleChosen: ({ right: "", left: "" })
+    /** Everything seated beside the island, whichever way it is laid out. */
+    readonly property var seatedBubbles: root.bubbleStacked
+        ? root.bubbleStacks.right.concat(root.bubbleStacks.left) : root.bubbleSlots
+
+    /**
+     * A side's pile as it is drawn, front first. A bubble with something to say, or with
+     * its card open, stands in front for the while without losing its place.
+     */
+    function shownStack(side) {
+        const list = root.bubbleStacks[side].filter(id => root.bubbleAway.indexOf(id) === -1);
+        const lead = list.indexOf(root.expandedBubbleId) !== -1 ? root.expandedBubbleId : (bubbleNews.current?.id ?? "");
+        return StackOrder.focus(list, lead);
+    }
+
+    BubbleNews {
+        id: bubbleNews
+        active: root.bubbleStacked && root.bubbleEnabled && IslandPolicy.bubbleNews
+        ready: !root.anyBubbleHovered && root.expandedBubbleId === "" && root.bubblesOut && !GlobalStates.screenLocked
+        held: root.anyBubbleHovered
+        onEnded: id => root.requestBubbleCollapse(id)
+        onIdsChanged: root.updateBubbles()
+    }
+    /** The island is at rest, with its bubbles beside it. */
+    readonly property bool bubblesOut: root.bubbleEnabled && !root.expanded && !root.largePageActive && !root.dashboardActive
+        && !root.hidden && !root.fullscreenOsdOnly
+
+    function setBubbleStack(side, ids) {
+        const next = { right: root.bubbleStacks.right, left: root.bubbleStacks.left };
+        next[side] = ids;
+        if (!StackOrder.sameOrder(next, root.bubbleStacks))
+            root.bubbleStacks = next;
+    }
+
+    function updateStacks() {
+        const now = Date.now();
+        const eligible = IslandPolicy.bubbleActivities;
+        const present = [];
+        let wait = -1;
+        for (const id of eligible) {
+            const activity = controller.activities.find(entry => entry.id === id);
+            const speaks = bubbleNews.ids.indexOf(id) !== -1;
+            if (!activity && !speaks)
+                continue;
+            if (activity && !speaks && root.seatedBubbles.indexOf(id) === -1) {
+                // The rules an arrival waits by are the chain's: see `updateBubbles`.
+                if (controller.holdsCenter(activity) || (root.expanded && root.pagedId === id))
+                    continue;
+                const settle = IslandPolicy.bubbleDirectActivities.indexOf(id) === -1 ? (activity.settleMs || 0) : 0;
+                const left = settle - (now - (activity.arrivedAt || 0));
+                if (left > 0) {
+                    wait = wait < 0 ? left : Math.min(wait, left);
+                    continue;
+                }
+            }
+            present.push(id);
+        }
+        // An open card, or the pile under the pointer, keeps its front as a chosen one does.
+        const held = {};
+        for (const side of ["right", "left"]) {
+            const front = root.bubbleStacks[side][0] ?? "";
+            const busy = front !== "" && (front === root.expandedBubbleId || root.bubblePointers[side === "right" ? 0 : 1] === true);
+            held[side] = busy ? front : root.bubbleChosen[side];
+        }
+        const next = StackOrder.arrange(root.bubbleStacks, present, eligible, held);
+        if (!StackOrder.sameOrder(next, root.bubbleStacks))
+            root.bubbleStacks = next;
+        if (wait > 0) {
+            bubbleSettleTimer.interval = Math.ceil(wait) + 20;
+            bubbleSettleTimer.restart();
+        }
+    }
+
+    /** Brings a bubble to the front, and an open card on to it. */
+    function focusBubble(side, activityId) {
+        // The hand decides from here on, not what a bubble had to say.
+        bubbleNews.dismiss();
+        const chosen = Object.assign({}, root.bubbleChosen);
+        chosen[side] = activityId;
+        root.bubbleChosen = chosen;
+        const wasOpen = root.expandedBubbleId !== "";
+        root.setBubbleStack(side, StackOrder.focus(root.bubbleStacks[side], activityId));
+        if (wasOpen)
+            root.expandedBubbleId = IslandRegistry.hasExpanded(activityId) ? activityId : "";
+    }
+    /** `index` counts the bubbles on show; one away holding the centre keeps its own place. */
+    function moveBubble(side, activityId, index) {
+        const at = root.shownStack(side).filter(id => id !== activityId)[index];
+        bubbleNews.dismiss();
+        const rest = root.bubbleStacks[side].filter(id => id !== activityId);
+        root.setBubbleStack(side, StackOrder.moveTo(root.bubbleStacks[side], activityId, at ? rest.indexOf(at) : rest.length));
+        root.chooseFront(side);
+    }
+    function cycleBubbles(side, step) {
+        bubbleNews.dismiss();
+        root.setBubbleStack(side, StackOrder.cycle(root.bubbleStacks[side], step));
+        root.chooseFront(side);
+    }
+    function chooseFront(side) {
+        const chosen = Object.assign({}, root.bubbleChosen);
+        chosen[side] = root.bubbleStacks[side][0] ?? "";
+        root.bubbleChosen = chosen;
+    }
+
+    // One way of laying them out never leaves its claims behind for the other.
+    onBubbleStackedChanged: {
+        root.expandedBubbleId = "";
+        root.bubblePointers = [];
+        root.bubbleReaches = [];
+        root.bubbleStacks = StackOrder.emptyOrder();
+        root.bubbleChosen = { right: "", left: "" };
+        root.updateBubbles();
+    }
     /**
      * Seated activities holding the island's centre for the moment (a turn announced, an
      * agent asking): their bubble goes in, but they keep their place in the chain.
@@ -1458,13 +1578,19 @@ Scope {
      * closer in, and the activity came back at the chain's tip - two bubbles traded
      * places and a third blinked, for an announcement.
      */
-    readonly property var bubbleAway: root.bubbleSlots.filter(id => id !== ""
+    readonly property var bubbleAway: root.seatedBubbles.filter(id => id !== ""
         && controller.activities.some(activity => activity.id === id && controller.holdsCenter(activity)))
-    readonly property var bubbleHeld: root.bubbleSlots.filter(id => id !== "" && root.bubbleAway.indexOf(id) === -1)
+    readonly property var bubbleHeld: root.seatedBubbles.filter(id => id !== "" && root.bubbleAway.indexOf(id) === -1)
 
     function updateBubbles() {
-        if (!root.bubbleEnabled) {
+        if (!root.bubbleEnabled || root.bubbleStacked)
             root.bubbleSlots = [];
+        if (!root.bubbleEnabled) {
+            root.bubbleStacks = StackOrder.emptyOrder();
+            return;
+        }
+        if (root.bubbleStacked) {
+            root.updateStacks();
             return;
         }
         const list = controller.activities;
@@ -1876,6 +2002,11 @@ Scope {
             if (slot)
                 regions.push(slot.maskRegion);
         }
+        for (let i = 0; i < bubbleStackRepeater.count; i++) {
+            const pile = bubbleStackRepeater.itemAt(i);
+            if (pile)
+                regions.push(...pile.maskRegions);
+        }
         return regions;
     }
 
@@ -2255,6 +2386,56 @@ Scope {
             }
         }
 
+        // The stacked ones: the same place and the same measures, a pile a side.
+        Repeater {
+            id: bubbleStackRepeater
+            model: root.bubbleStacked ? ["right", "left"] : []
+            BubbleStack {
+                id: pile
+                required property string modelData
+                required property int index
+                anchors.fill: parent
+                opacity: root.oledFade
+                side: pile.modelData
+                ids: root.shownStack(pile.modelData)
+                news: bubbleNews.current
+                onBodyKicked: amount => liquidBody.kick(amount)
+                out: root.bubblesOut
+                expandedBubbleId: root.expandedBubbleId
+                mayExpand: root.bubbleMayExpand
+                maxVisible: IslandPolicy.bubbleStackSize
+                fans: IslandPolicy.bubbleStackFan
+                liquidity: IslandPolicy.bubbleLiquidity
+                diameter: root.bubbleDiameter
+                gap: root.bubbleGap
+                centerY: container.y + container.scale * (Math.min(container.height / liquidBody.scaleY, root.bubbleRestHeight) / 2 + root.sculptBubbleDrop)
+                    - (root.centerInBar ? (1 - root.centerBarProgress) * root.bubbleDiameter : 0)
+                bodyCenterX: container.x + container.width / 2
+                bodyTop: container.y
+                bodyWidth: notchBody.bodyWidth * container.scale
+                bodyHeight: notchBody.height * container.scale
+                bodyRadius: notchBody.bodyRadius * container.scale
+                reservedEdge: container.x + container.width / 2
+                    + (pile.modelData === "right" ? 1 : -1) * IslandGeometry.centerWidth / 2
+                surfaceColor: notchBody.color
+                shadowEnabled: notchBody.layer.enabled
+                cutAtEdge: root.sculptedFlare
+                onExpandRequested: activityId => {
+                    // A click on the other pile moves the open card over to it.
+                    if (root.expandedBubbleId !== "" && root.expandedBubbleId !== activityId)
+                        root.expandedBubbleId = "";
+                    root.requestBubbleExpand(activityId);
+                }
+                onCollapseRequested: activityId => root.requestBubbleCollapse(activityId)
+                onFocusRequested: activityId => root.focusBubble(pile.modelData, activityId)
+                onMoveRequested: (activityId, index) => root.moveBubble(pile.modelData, activityId, index)
+                onCycleRequested: step => root.cycleBubbles(pile.modelData, step)
+                onPointerChanged: over => root.noteBubblePointer(pile.index, over)
+                onReachChanged: reach => root.noteBubbleReach(pile.index,
+                    pile.modelData === "right" ? reach : 0, pile.modelData === "right" ? 0 : reach)
+            }
+        }
+
         Item {
             id: container
 
@@ -2371,7 +2552,9 @@ Scope {
              * the bar closes the gap it leaves (the published width follows this). As
              * with the height, the size animates once and the reveal scales the result.
              */
-            property real animatedWidth: root.targetWidth + 2 * root.filletSize
+            property real animatedWidth: root.bubbleStacked ? liquidBody.drawnWidth : root.targetWidth + 2 * root.filletSize
+            /** The width the bar makes room for: without the liquid's jelly, or its groups would tremble. */
+            readonly property real layoutWidth: container.width / (root.bubbleStacked ? liquidBody.scaleX : 1)
             // The pill keeps its size and slides instead (see `y`).
             width: (root.centerInBar && !root.pillShape) ? root.centerBarProgress * container.animatedWidth : container.animatedWidth
             /**
@@ -2381,7 +2564,7 @@ Scope {
              * then animated the product - a second animation chasing a value the reveal
              * was already moving every frame, so hiding lagged and settled late.
              */
-            property real animatedHeight: root.targetHeight
+            property real animatedHeight: root.bubbleStacked ? liquidBody.drawnHeight : root.targetHeight
             height: (root.centerInBar && !root.pillShape) ? root.centerBarProgress * container.animatedHeight : container.animatedHeight
 
             y: {
@@ -2492,11 +2675,29 @@ Scope {
             readonly property int morphMs: Math.round((container.dampedMorph ? 420 : 500) * Appearance.animMultiplier)
 
             Behavior on animatedWidth {
+                enabled: !root.bubbleStacked
                 NumberAnimation {
                     duration: container.morphMs
                     easing.type: Easing.BezierSpline
                     easing.bezierCurve: container.morphCurve
                 }
+            }
+
+            /** The stacked engine's size: springs, and the jelly the bubbles have. */
+            LiquidBody {
+                id: liquidBody
+                active: root.bubbleStacked
+                targetWidth: root.targetWidth + 2 * root.filletSize
+                targetHeight: root.targetHeight
+                heavy: container.dampedMorph
+                hurried: container.closing || container.returningToOverview
+                pressed: bodyPress.active && !root.expanded
+                liquidity: IslandPolicy.bubbleLiquidity
+            }
+            // Passive: whatever the click is for still gets it.
+            PointHandler {
+                id: bodyPress
+                enabled: root.bubbleStacked
             }
 
             readonly property bool returningToOverview: root.searchActive
@@ -2507,6 +2708,7 @@ Scope {
                 && container.animatedHeight > ((notchContent.overviewTargetHeight > 0 ? notchContent.overviewTargetHeight + notchContent.overviewGap : 0) + 54 + 10)
 
             Behavior on animatedHeight {
+                enabled: !root.bubbleStacked
                 NumberAnimation {
                     duration: container.closing ? root.centerBarCloseMs
                         : container.returningToOverview ? Appearance.animation.elementMoveFast.duration
@@ -2548,8 +2750,8 @@ Scope {
                 value: root.centerInBar
                     ? 2 * Math.round((root.pillShape
                         // No shoulders on a pill: only the body takes room in the bar.
-                        ? (container.width - 2 * root.filletSize) * root.centerBarProgress
-                        : container.width) * container.scale / 2)
+                        ? (container.layoutWidth - 2 * root.filletSize) * root.centerBarProgress
+                        : container.layoutWidth) * container.scale / 2)
                     : 0
                 restoreMode: Binding.RestoreBindingOrValue
             }

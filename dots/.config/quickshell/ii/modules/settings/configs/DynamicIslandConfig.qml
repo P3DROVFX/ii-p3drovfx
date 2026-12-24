@@ -725,6 +725,18 @@ Item {
                         ColorsFeatureTile {
                             width: extraTiles.tileWidth
                             height: 176
+                            visible: dynamicIslandConfigRoot.fn.auxiliaryBubble
+                            symbol: "stacks"
+                            shapeOn: MaterialShape.Shape.Clover4Leaf
+                            title: Translation.tr("Stacked bubbles")
+                            summary: checked ? Translation.tr("A liquid pile on each side: click a bubble to bring it to the front, drag to reorder, scroll to turn the pile")
+                                : Translation.tr("Each bubble stands on its own beside the island")
+                            checked: dynamicIslandConfigRoot.fn.bubbleStyle === "stacked"
+                            onToggled: value => dynamicIslandConfigRoot.fn.bubbleStyle = value ? "stacked" : "classic"
+                        }
+                        ColorsFeatureTile {
+                            width: extraTiles.tileWidth
+                            height: 176
                             symbol: "subtitles"
                             shapeOn: MaterialShape.Shape.Cookie7Sided
                             title: Translation.tr("Teleprompter")
@@ -734,6 +746,61 @@ Item {
                             configurable: true
                             onConfigureRequested: subPageOverlay.open(Qt.resolvedUrl("features/TeleprompterConfig.qml"))
                             onToggled: value => Config.options.dynamicIsland.widgets.teleprompter.enable = value
+                        }
+                    }
+                }
+
+                ColumnLayout {
+                    visible: dynamicIslandConfigRoot.fn.auxiliaryBubble && dynamicIslandConfigRoot.fn.bubbleStyle === "stacked"
+                    Layout.fillWidth: true
+                    Layout.topMargin: 8
+                    spacing: Appearance.sizes.elevationMargin / 2
+
+                    Loader {
+                        Layout.fillWidth: true
+                        active: parent.visible
+                        sourceComponent: StackedBubblesStage {}
+                    }
+                    ConfigSwitch {
+                        buttonIcon: "expand_content"
+                        text: Translation.tr("Spread the pile on hover")
+                        checked: dynamicIslandConfigRoot.fn.bubbleStackFan
+                        onCheckedChanged: dynamicIslandConfigRoot.fn.bubbleStackFan = checked
+                        StyledToolTip {
+                            text: Translation.tr("Resting the pointer on a pile moves its bubbles apart, so the ones behind are easier to see and click")
+                        }
+                    }
+                    ConfigSwitch {
+                        buttonIcon: "campaign"
+                        text: Translation.tr("Bubbles announce what happens")
+                        checked: dynamicIslandConfigRoot.fn.bubbleNews
+                        onCheckedChanged: dynamicIslandConfigRoot.fn.bubbleNews = checked
+                        StyledToolTip {
+                            text: Translation.tr("A timer ending, a job finishing or a new track brings its bubble to the front for a moment, to say it")
+                        }
+                    }
+                    ConfigSpinBox {
+                        icon: "stacks"
+                        text: Translation.tr("Most bubbles per side")
+                        value: dynamicIslandConfigRoot.fn.bubbleStackSize
+                        from: 2
+                        to: 6
+                        stepSize: 1
+                        onValueChanged: dynamicIslandConfigRoot.fn.bubbleStackSize = value
+                        StyledToolTip {
+                            text: Translation.tr("Past this the last bubble counts the rest; click it to bring them forward")
+                        }
+                    }
+                    ConfigSpinBox {
+                        icon: "water_drop"
+                        text: Translation.tr("Liquid motion (%)")
+                        value: dynamicIslandConfigRoot.fn.bubbleLiquidity
+                        from: 0
+                        to: 150
+                        stepSize: 25
+                        onValueChanged: dynamicIslandConfigRoot.fn.bubbleLiquidity = value
+                        StyledToolTip {
+                            text: Translation.tr("How much the island and its bubbles stretch, wobble and cling to each other. At 0 they only slide")
                         }
                     }
                 }

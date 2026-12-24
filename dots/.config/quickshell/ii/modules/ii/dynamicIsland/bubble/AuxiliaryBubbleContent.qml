@@ -3,8 +3,10 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs
 import qs.modules.common
+import qs.modules.common.widgets
 // Opened by address below: stock Quickshell finds what these folders use only if they are imported.
 import qs.modules.ii.dynamicIsland.bubble.glances as GlanceFiles
+import qs.modules.ii.dynamicIsland.bubble.stacked.pills as PillFiles
 
 /**
  * What an auxiliary bubble shows: a glance at an activity, never the activity itself.
@@ -62,9 +64,29 @@ Item {
     property bool glanceOnly: false
     /** How far this glance is being handed to its card, 0 to 1 (the bubble's expansion). */
     property real handOff: 0
+    /** Drawn by the stacked bubbles: what counts something shows as a pill with a progress rim. */
+    property bool stacked: false
+    /** Tucked behind the focused bubble: a circle, whatever the glance would rather be. */
+    property bool compact: false
+    /** The pill's growth while a hold waits, already applied to the glance by its host. */
+    property real swell: 1
+    /** Which end is the inner one, the island's. */
+    property bool toRight: true
+
+    /** Something to say beside the glyph (see BubbleNews), or null. */
+    property var news: null
+    readonly property bool speaking: (root.news?.text ?? "") !== ""
+    /** Kept while it fades out. */
+    property string spokenText: ""
+    onNewsChanged: {
+        // Not `speaking`: this runs before that binding has caught up.
+        if ((root.news?.text ?? "") !== "")
+            root.spokenText = root.news.text;
+    }
 
     /** How wide this glance wants the bubble to be. */
-    readonly property real preferredWidth: glance.item ? glance.item.preferredWidth : root.diameter
+    readonly property real preferredWidth: root.speaking ? Math.ceil(root.diameter + spoken.width + root.endPadding)
+        : glance.item && !root.compact ? glance.item.preferredWidth : root.diameter
     /**
      * What this glance weighs when the island shares its bubbles between its two sides:
      * the width it asks for, unless it says otherwise (`balanceWidth`). A glance whose
@@ -118,19 +140,50 @@ Item {
         earbuds: "glances/EarbudsGlance.qml", btPhone: "glances/PhoneGlance.qml", progress: "glances/ProgressGlance.qml"
     })
 
+    /** Full paths here too, for the same reason. */
+    readonly property var pillFiles: ({
+        media: "stacked/pills/MediaPill.qml", recording: "stacked/pills/RecordingPill.qml",
+        timer: "stacked/pills/TimerPill.qml", progress: "stacked/pills/ProgressPill.qml"
+    })
+
     function loadGlance() {
-        const file = root.glanceFiles[root.activityId];
+        const file = (root.stacked ? root.pillFiles[root.activityId] : undefined) ?? root.glanceFiles[root.activityId];
         if (file)
             glance.setSource(Qt.resolvedUrl(file), { host: root });
         else
             glance.source = "";
     }
     onActivityIdChanged: root.loadGlance()
+    onStackedChanged: root.loadGlance()
     Component.onCompleted: root.loadGlance()
 
     Loader {
         id: glance
-        anchors.fill: parent
+        // A lone glyph stays at the inner end while its bubble speaks; a pill's own rim
+        // goes round the words too.
+        readonly property bool aside: root.speaking && root.pillFiles[root.activityId] === undefined
+        x: glance.aside && !root.toRight ? root.width - root.diameter : 0
+        width: glance.aside ? root.diameter : root.width
+        height: root.height
         active: root.activityId !== ""
+    }
+
+    StyledText {
+        id: spoken
+        // Held from the inner end, where the glyph is: the width under it is springing.
+        x: root.toRight ? root.diameter : root.width - root.diameter - spoken.width
+        anchors.verticalCenter: parent.verticalCenter
+        width: Math.min(spoken.implicitWidth, Math.round(root.diameter * 6))
+        text: root.spokenText
+        elide: Text.ElideRight
+        maximumLineCount: 1
+        font.pixelSize: Appearance.font.pixelSize.small
+        font.weight: Font.DemiBold
+        color: glance.item?.newsColor ?? (root.news?.failed ? Appearance.m3colors.m3error : root.colText)
+        opacity: root.speaking ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity {
+            animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(spoken)
+        }
     }
 }

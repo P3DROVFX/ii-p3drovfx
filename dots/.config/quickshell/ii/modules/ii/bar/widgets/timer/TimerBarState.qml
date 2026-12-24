@@ -79,6 +79,18 @@ QtObject {
         GlobalStates.openClockApp("alarms");
     }
 
+    /**
+     * The one thing the island's timer bubble speaks for: what is moving first, then an
+     * alarm about to ring, then whatever is on hold; "idle" with none of them.
+     */
+    readonly property string leadKind: root.pomodoroRunning ? "pomodoro"
+        : root.hasCountdown && !root.countdownPaused ? "countdown"
+        : root.stopwatchRunning ? "stopwatch"
+        : root.hasUpcomingAlarm ? "alarm"
+        : root.hasPomodoro ? "pomodoro"
+        : root.hasCountdown ? "countdown"
+        : root.hasStopwatch ? "stopwatch" : "idle"
+
     readonly property bool visible: (root.showStopwatch && root.hasStopwatch)
         || (root.showPomodoro && root.hasPomodoro)
         || (root.showCountdowns && root.hasCountdown)

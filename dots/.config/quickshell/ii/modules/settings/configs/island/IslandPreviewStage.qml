@@ -707,6 +707,7 @@ Item {
                     activityId: root.shownPlan.bubble
                     diameter: root.bubbleDiameter
                     interactive: false
+                    stacked: IslandPolicy.bubbleStacked
                     opacity: root.shownPlan.bubbleCard ? 0 : 1
                     Behavior on opacity {
                         animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)

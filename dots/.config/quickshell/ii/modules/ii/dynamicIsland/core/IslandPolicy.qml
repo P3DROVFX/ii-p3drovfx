@@ -178,6 +178,27 @@ Singleton {
     }
 
     /**
+     * The stacked engine: each side's bubbles pile behind a focused one, driven by one
+     * liquid simulation (see bubble/stacked/BubbleStack.qml). Off, every bubble stands on
+     * its own, as they always have.
+     */
+    readonly property bool bubbleStacked: root.legacy?.bubbleStyle === "stacked"
+    /** The most bubbles a pile draws, the counter included. */
+    readonly property int bubbleStackSize: Math.max(2, Math.min(6, root.legacy?.bubbleStackSize ?? 4))
+    /** Resting the pointer on a pile spreads it. */
+    readonly property bool bubbleStackFan: root.legacy?.bubbleStackFan ?? true
+    /** A bubble with news comes to the front and says it (see BubbleNews). */
+    readonly property bool bubbleNews: root.legacy?.bubbleNews ?? true
+    /** The timer bubble stays at hand with nothing counting, to start one from. */
+    readonly property bool timerAtHand: root.legacy?.timerAtHand ?? false
+    /** A timer card is open: its bubble outlives the last timer cancelled from it. */
+    property bool timerCardOpen: false
+    /** ...and a new timer is being dialled on it. */
+    property bool timerCardAdding: false
+    /** How much the pile and the island stretch, wobble and cling: 0 is a plain spring. */
+    readonly property real bubbleLiquidity: Math.max(0, Math.min(1.5, (root.legacy?.bubbleLiquidity ?? 100) / 100))
+
+    /**
      * The activities a bubble may take, in the order they are seated when several
      * arrive together. Each gets its own slot; the first two take the island's right
      * and left, the rest chain outwards from them.

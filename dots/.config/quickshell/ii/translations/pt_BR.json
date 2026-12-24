@@ -19295,5 +19295,19 @@
     "Progressive blur fade behind the dock": "Desfoque gradiente progressivo por baixo da dock",
     "Soft shadow under dock": "Sombra suave abaixo da dock",
     "Adds a subtle, non-directional ambient shadow behind the dock along its screen edge": "Adiciona uma sombra ambiente sutil e não direcional por baixo da dock ao longo da borda da tela",
-    "Subtle ambient shadow behind the dock": "Sombra ambiente sutil por baixo da dock"
+    "Subtle ambient shadow behind the dock": "Sombra ambiente sutil por baixo da dock",
+    "Stacked bubbles": "Bolhas empilhadas",
+    "A liquid pile on each side: click a bubble to bring it to the front, drag to reorder, scroll to turn the pile": "Uma pilha líquida de cada lado: clique numa bolha para trazê-la à frente, arraste para reordenar, role para girar a pilha",
+    "Each bubble stands on its own beside the island": "Cada bolha fica separada ao lado da island",
+    "Spread the pile on hover": "Abrir a pilha ao passar o ponteiro",
+    "Resting the pointer on a pile moves its bubbles apart, so the ones behind are easier to see and click": "Parar o ponteiro sobre uma pilha afasta as bolhas, e as de trás ficam mais fáceis de ver e clicar",
+    "Most bubbles per side": "Máximo de bolhas por lado",
+    "Past this the last bubble counts the rest; click it to bring them forward": "Acima disso a última bolha conta as que faltam; clique nela para trazê-las à frente",
+    "Liquid motion (%)": "Movimento líquido (%)",
+    "Recorded %1": "Gravado: %1",
+    "%1% battery left": "%1% de bateria restante",
+    "Bubbles announce what happens": "Bolhas anunciam o que acontece",
+    "A timer ending, a job finishing or a new track brings its bubble to the front for a moment, to say it": "Um timer que acaba, uma tarefa que termina ou uma faixa nova traz a bolha à frente por um instante para avisar",
+    "How much the island and its bubbles stretch, wobble and cling to each other. At 0 they only slide": "Quanto a island e as bolhas esticam, balançam e grudam umas nas outras. Em 0 elas só deslizam",
+    "%1 is done": "%1 terminou"
 }

@@ -8,7 +8,7 @@ import qs.modules.common.widgets
 Item {
     required property var host
     id: privacy
-    readonly property var kinds: Privacy.activeKinds
+    readonly property var kinds: host.compact ? Privacy.activeKinds.slice(0, 1) : Privacy.activeKinds
     readonly property int iconSize: Math.round(host.diameter * 0.5)
     readonly property real preferredWidth: privacy.kinds.length <= 1 ? host.diameter
         : privacyRow.implicitWidth + 2 * Math.max(host.endPadding, Math.round(host.diameter * 0.26))

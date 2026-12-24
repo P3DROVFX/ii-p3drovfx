@@ -18777,5 +18777,19 @@
     "Progressive blur fade behind the dock": "Progressive blur fade behind the dock",
     "Soft shadow under dock": "Soft shadow under dock",
     "Adds a subtle, non-directional ambient shadow behind the dock along its screen edge": "Adds a subtle, non-directional ambient shadow behind the dock along its screen edge",
-    "Subtle ambient shadow behind the dock": "Subtle ambient shadow behind the dock"
+    "Subtle ambient shadow behind the dock": "Subtle ambient shadow behind the dock",
+    "Stacked bubbles": "Stacked bubbles",
+    "A liquid pile on each side: click a bubble to bring it to the front, drag to reorder, scroll to turn the pile": "A liquid pile on each side: click a bubble to bring it to the front, drag to reorder, scroll to turn the pile",
+    "Each bubble stands on its own beside the island": "Each bubble stands on its own beside the island",
+    "Spread the pile on hover": "Spread the pile on hover",
+    "Resting the pointer on a pile moves its bubbles apart, so the ones behind are easier to see and click": "Resting the pointer on a pile moves its bubbles apart, so the ones behind are easier to see and click",
+    "Most bubbles per side": "Most bubbles per side",
+    "Past this the last bubble counts the rest; click it to bring them forward": "Past this the last bubble counts the rest; click it to bring them forward",
+    "Liquid motion (%)": "Liquid motion (%)",
+    "Recorded %1": "Recorded %1",
+    "%1% battery left": "%1% battery left",
+    "Bubbles announce what happens": "Bubbles announce what happens",
+    "A timer ending, a job finishing or a new track brings its bubble to the front for a moment, to say it": "A timer ending, a job finishing or a new track brings its bubble to the front for a moment, to say it",
+    "How much the island and its bubbles stretch, wobble and cling to each other. At 0 they only slide": "How much the island and its bubbles stretch, wobble and cling to each other. At 0 they only slide",
+    "%1 is done": "%1 is done"
 }
