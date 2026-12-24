@@ -977,6 +977,12 @@ Scope {
             // the loader still reports a height, and the island opened as a tall empty box.
             if (LauncherSearch.query === "" && !root.searchPanelOwned && integratedOverviewVisible)
                 return Math.min(root.heightCap, ovHeight);
+            // The same without a grid: straight back to the bare field. Asked of the search
+            // face, its height holds until the rows have faded, and the island stood there
+            // empty before it began a fold that closing starts at once.
+            if (LauncherSearch.query === "" && !root.searchPanelOwned)
+                return Math.min(root.heightCap, notchContent.searchFieldHeight);
+
             const wanted = notchContent.searchTargetHeight;
             const search = wanted > 0 ? wanted : 54;
             // While searching, hold at least ovHeight while overview is fading out so it doesn't dip
