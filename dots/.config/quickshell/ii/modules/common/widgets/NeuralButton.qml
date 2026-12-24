@@ -14,6 +14,7 @@ RippleButton {
 
     property string mainText: ""
     property string materialIcon: ""
+    property real iconSize: Appearance.font.pixelSize.larger
     property int tone: NeuralButton.Tone.Tonal
     property int iconMotion: NeuralButton.IconMotion.Still
     // A task this button started. Light circles the outline until it ends.
@@ -86,7 +87,7 @@ RippleButton {
                 y: (row.height - height) / 2 - 2 * neuralButton.lean - 3 * neuralButton.lift
                 rotation: neuralButton.iconTurn - 16 * neuralButton.lift
                 text: neuralButton.materialIcon
-                iconSize: Appearance.font.pixelSize.larger
+                iconSize: neuralButton.iconSize
                 fill: 1
                 color: neuralButton.colText
             }

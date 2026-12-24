@@ -957,6 +957,24 @@ Singleton {
             "configPage": "widgets/DesktopMediaPlayersConfig.qml"
         },
         {
+            "widgetId": "media_neural_fade",
+            "name": Translation.tr("Neural Fade (2x1)"),
+            "category": "Media",
+            "qmlPath": Qt.resolvedUrl("media/NeuralFadeMediaWidget.qml"),
+            "icon": "album",
+            "description": Translation.tr("Album artwork fades into the background beside a bold title and glowing playback controls."),
+            "configPage": "widgets/DesktopNeuralFadeConfig.qml"
+        },
+        {
+            "widgetId": "media_neural",
+            "name": Translation.tr("Neural Media (2x1)"),
+            "category": "Media",
+            "qmlPath": Qt.resolvedUrl("media/NeuralMediaWidget.qml"),
+            "icon": "graphic_eq",
+            "description": Translation.tr("Circular cover, wavy seek bar and playback controls with Neural Expressive lighting."),
+            "configPage": "widgets/DesktopNeuralMediaConfig.qml"
+        },
+        {
             "widgetId": "media_deck",
             "name": Translation.tr("Deck Media (2x1)"),
             "category": "Media",

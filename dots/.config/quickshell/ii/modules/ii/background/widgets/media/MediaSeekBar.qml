@@ -22,7 +22,7 @@ Item {
         active: root.source.player?.canSeek ?? false
         sourceComponent: StyledSlider {
             configuration: StyledSlider.Configuration.Wavy
-            animateWave: root.source.animate
+            animateWave: root.source.animate && !Appearance.reducedMotion
             highlightColor: root.highlightColor
             trackColor: root.trackColor
             handleColor: root.highlightColor
@@ -49,7 +49,7 @@ Item {
         active: !sliderLoader.active
         sourceComponent: StyledProgressBar {
             wavy: root.source.isPlaying
-            animateWave: root.source.animate
+            animateWave: root.source.animate && !Appearance.reducedMotion
             highlightColor: root.highlightColor
             trackColor: root.trackColor
             value: root.source.progress

@@ -30,7 +30,8 @@ NeuralGroup {
     property real radius: Appearance.rounding.verylarge
     // Room beside the card before an ancestor clips it.
     property alias sideFade: artwork.sideFade
-    property color colSurface: Appearance.m3colors.darkmode
+    property color colSurface: defaultSurface
+    readonly property color defaultSurface: Appearance.m3colors.darkmode
         ? ColorUtils.mix(Appearance.m3colors.m3surfaceContainerLowest, Appearance.m3colors.m3shadow, 0.42)
         : Appearance.m3colors.m3surfaceContainerLowest
     property color colLight: Appearance.m3colors.darkmode
@@ -150,7 +151,10 @@ NeuralGroup {
     NeuralSurface {
         id: artwork
         radius: neuralCard.radius
-        surface: neuralCard.colSurface
+        // The shader mixes opaque RGB. Apply the surface alpha to the paint
+        // alone so a translucent card keeps its content at full contrast.
+        opacity: neuralCard.colSurface.a
+        surface: Qt.rgba(neuralCard.colSurface.r, neuralCard.colSurface.g, neuralCard.colSurface.b, 1)
         accent: neuralCard.colLight
         ink: neuralCard.colDots
         phase: orbit.sweeping || neuralCard.landed ? orbit.phase : neuralCard.landingFrom + neuralCard.landingAhead * neuralCard.landing

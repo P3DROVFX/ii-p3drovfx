@@ -5052,6 +5052,24 @@ Singleton {
                         property bool accentTitle: true
                         property bool showPlayLabel: true
                     }
+                    property JsonObject media_neural_fade: JsonObject {
+                        property bool enable: false
+                        property string placementStrategy: "free"
+                        property real x: 200
+                        property real y: 200
+                        property int widgetSize: 100
+                        property bool dynamicAlbumColors: false
+                    }
+                    property JsonObject media_neural: JsonObject {
+                        property bool enable: false
+                        property string placementStrategy: "free"
+                        property real x: 200
+                        property real y: 200
+                        property int widgetSize: 100
+                        property bool dynamicAlbumColors: false
+                        property bool showPlayerChip: true
+                        property bool showTimes: true
+                    }
                     property JsonObject media_deck: JsonObject {
                         property bool enable: false
                         property string placementStrategy: "free"
