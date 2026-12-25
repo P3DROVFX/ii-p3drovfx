@@ -11,6 +11,7 @@ import qs.modules.common
 import qs.modules.ii.bar.widgets.workspaces
 import qs.modules.ii.bar.widgets.clock
 import qs.modules.ii.bar.widgets.media
+import qs.modules.ii.bar.widgets.audioVisualizer
 import qs.modules.ii.bar.widgets.battery
 import qs.modules.ii.bar.widgets.bluetooth
 import qs.modules.ii.bar.widgets.resources
@@ -82,6 +83,7 @@ Singleton {
             case "workspaces":             return s.workspaces   ?? "default";
             case "clock":                  return s.clock        ?? "default";
             case "music_player":           return s.media        ?? "default";
+            case "audio_visualizer":       return s.audioVisualizer ?? "neural";
             case "utility_buttons":        return s.utilButtons  ?? "default";
             case "weather":                return s.weather      ?? "default";
             case "dashboard_panel_button": return s.dashboard    ?? "default";
@@ -135,6 +137,7 @@ Singleton {
         switch (widgetId) {
             case "clock":                  return s.clock === "expressive" || s.clock === "neural" || s.clock === "relief";
             case "music_player":           return s.media === "expressive" || s.media === "neural" || s.media === "ring" || s.media === "tonal";
+            case "audio_visualizer":       return s.audioVisualizer === "neural";
             case "workspaces":             return s.workspaces === "expressive";
             case "utility_buttons":        return s.utilButtons !== "default";
             case "weather":                return s.weather === "expressive" || s.weather === "horizon" || s.weather === "tessera" || s.weather === "sculpt";
@@ -199,6 +202,9 @@ Singleton {
             if (style === "index") return ({ url: "widgets/workspaces/IndexWorkspaces.qml", props: "vertical" });
             if (style === "pills") return ({ url: "widgets/workspaces/PillsWorkspaces.qml", props: "vertical" });
             return ({ url: "widgets/workspaces/Workspaces.qml", props: "vertical" });
+        case "audio_visualizer":
+            if (style === "neural") return ({ url: "widgets/audioVisualizer/NeuralAudioVisualizer.qml", props: "vertical" });
+            return ({ url: "widgets/audioVisualizer/AudioVisualizer.qml", props: "vertical" });
         case "music_player":
             if (isExp) return ({ url: "widgets/media/ExpressiveMedia.qml", props: "vertical" });
             if (style === "neural") return isVert ? ({ url: "../verticalBar/VerticalNeuralMedia.qml", props: "none" }) : ({ url: "widgets/media/NeuralMedia.qml", props: "vertical" });

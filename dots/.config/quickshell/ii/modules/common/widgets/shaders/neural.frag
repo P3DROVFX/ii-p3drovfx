@@ -24,6 +24,7 @@ layout(std140, binding = 0) uniform buf {
     vec3 wave;
     float vigor;
     float emphasis;
+    float diffusion;
 };
 
 float glow(vec2 offset) {
@@ -110,12 +111,12 @@ void main() {
         float passing = arc * door.z * (1.0 - follow);
         arc = max(arc, home * door.z * (1.0 - smoothstep(0.0, 0.7, follow)));
         float ring = ripple(p, size, 1000.0, 15.0);
-        blur += arc * (9.0 + 2.0 * heat + 6.0 * flash);
+        blur += arc * (9.0 * diffusion + 2.0 * heat + 6.0 * flash);
         float light = arc * exp(-abs(edge) / 16.0) + 0.35 * ring;
         col = mix(surface.rgb, accent.rgb, min(0.85, (0.54 + 0.12 * heat + 0.22 * emphasis) * light));
         float dots = halftone(p - (pointer - 0.5 * size) * 0.15 * follow, 3.7, min(arc + 0.9 * ring, 1.3));
         col = mix(col, ink.rgb, (0.45 + 0.12 * emphasis) * dots * max(smoothstep(-21.0, -8.0, edge), 0.45 * ring));
-        halo = (0.18 * heat * arc + 0.55 * passing + flash * (0.20 + 0.55 * arc)) * (1.0 - smoothstep(0.0, margin, edge));
+        halo = ((0.18 * heat + 0.24 * max(diffusion - 1.0, 0.0)) * arc + 0.55 * passing + flash * (0.20 + 0.55 * arc)) * (1.0 - smoothstep(0.0, margin, edge));
     } else {
         col = banner(p, size, edge, blur);
     }

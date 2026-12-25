@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import qs.services
 
 Singleton {
     id: root
@@ -114,6 +115,17 @@ Singleton {
                 }
             ],
             configPage: "MediaPlayerConfig.qml"
+        },
+        {
+            id: "audio_visualizer",
+            icon: "graphic_eq",
+            title: Translation.tr("Audio visualizer"),
+            styleConfigKey: "audioVisualizer",
+            styleOptions: [
+                { displayName: Translation.tr("Default"), icon: "style", value: "default" },
+                { displayName: Translation.tr("Neural"), icon: "neurology", value: "neural" }
+            ],
+            configPage: "AudioVisualizerConfig.qml"
         },
         {
             id: "workspaces",

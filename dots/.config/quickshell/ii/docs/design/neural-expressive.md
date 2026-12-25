@@ -227,7 +227,8 @@ relative to its parent. Size the parent through the layout.
 | Input | Meaning |
 | --- | --- |
 | `radius`, `surface`, `accent`, `ink` | Required corner radius and three theme colors. Use solid roles because the shader computes coverage itself. |
-| `isButton` | Real value 0 for the card path, 1 for the control path. It also selects 22 or 12 pixels of paint margin. |
+| `isButton` | Real value 0 for the card path, 1 for the control path. The default paint margins are 22 and 12 pixels respectively. |
+| `diffusion` | Multiplier for softness at lit button arcs. The default is 1. The bar visualizer uses 1.9 for a deeper inward fade and a soft outer glow inside the same paint margin. |
 | `sideFade` | Available horizontal space outside the control. Defaults to its paint margin. Pass the actual gutter on a page. |
 | `lights` | Two normalized button light centers packed as `(x1, y1, x2, y2)`. The origin is the top left. |
 | `pointer` | Local pointer in the unexpanded parent. The default is the center. |
@@ -240,7 +241,8 @@ relative to its parent. Size the parent through the layout.
 | `emphasis` | Button only. Raises the resting arcs of one action, 0 to 1. |
 | `door` | Button only. Local edge point where light crosses to or from a neighbor, plus 1 when it does. Change it only while `follow` is close to 0 or 1. |
 | `ripple(x, y)`, `waveDuration` | Sends one ring of larger dots out from a local point. Does nothing with reduced motion. |
-| `margin`, `extent`, `orbit` | Derived by the host. The last vector carries the edge point in local pixels and its strength. |
+| `margin` | Paint space on each side. A compact host can set it to the available positive inset, as the [bar visualizer](../../modules/ii/bar/widgets/audioVisualizer/NeuralAudioVisualizer.qml) does with 4 pixels. |
+| `extent`, `orbit` | Derived by the host. The last vector carries the edge point in local pixels and its strength. |
 
 Use the inherited `visible` result to select the fallback. The host hides on
 the Qt Quick software backend and when the shader reports an error. A solid

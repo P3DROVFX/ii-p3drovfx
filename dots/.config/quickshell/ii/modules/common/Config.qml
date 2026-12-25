@@ -1222,7 +1222,7 @@ Singleton {
     //
     // Bump `currentConfigVersion` and add a matching block to `migrateRaw()`
     // whenever an existing key changes type or meaning.
-    readonly property int currentConfigVersion: 35
+    readonly property int currentConfigVersion: 36
     // Defaults have to be captured before the file lands, because deserializing
     // is what destroys them. FileView loads asynchronously, so at component
     // completion the adapter still holds nothing but the QML defaults.
@@ -2031,6 +2031,23 @@ Singleton {
             }
         }
 
+        // v35 -> v36: the three early visualizer styles are Neural variants.
+        // A numeric "length" makes isArrayLike() mistake this block for a list.
+        if (from < 36 && raw.bar && typeof raw.bar === "object" && !Array.isArray(raw.bar)) {
+            const style = raw.bar.styles?.audioVisualizer;
+            if (style === "neuralWave" || style === "neuralDots") {
+                raw.bar.styles.audioVisualizer = "neural";
+                if (!raw.bar.audioVisualizer || typeof raw.bar.audioVisualizer !== "object" || Array.isArray(raw.bar.audioVisualizer))
+                    raw.bar.audioVisualizer = {};
+                raw.bar.audioVisualizer.neuralVariant = style === "neuralWave" ? "wave" : "dots";
+            }
+            const visualizer = raw.bar.audioVisualizer;
+            if (visualizer && typeof visualizer === "object" && !Array.isArray(visualizer) && visualizer.length !== undefined) {
+                visualizer.lengthPx = visualizer.lengthPx ?? visualizer.length;
+                delete visualizer.length;
+            }
+        }
+
         raw.configVersion = root.currentConfigVersion;
         console.log(`[Config] Migrated config schema ${from} -> ${root.currentConfigVersion}`);
         return true;
@@ -2162,6 +2179,8 @@ Singleton {
             "background.mediaMode.syllable.textHighlightStyle": [0, 1],
             "bar.cornerStyle": [0, 1, 2, 3],
             "bar.barGroupStyle": [0, 1, 2],
+            "bar.styles.audioVisualizer": ["default", "neural"],
+            "bar.audioVisualizer.neuralVariant": ["bars", "wave", "dots"],
             "bar.barBackgroundStyle": [0, 1, 2, 3],
             "dock.dockStyle": ["floating", "islands", "hug", "dynamic_island", "transparent", "full_width", "full_width_concave"],
             "bar.mediaPlayer.popupStyle": ["default", "expressive", "android"],
@@ -5956,6 +5975,7 @@ Singleton {
                     property string activeWindow: "default"
                     property string clock: "expressive" // default, material, expressive, neural, relief
                     property string media: "default" // default | expressive | neural | ring | tonal
+                    property string audioVisualizer: "neural" // default | neural
                     property string notification: "default" // notifications_button: default | expressive
                     property string utilButtons: "expressive" // default | expressive | segments | sculpt
                     property string workspaces: "default" // default | minimal | expressive | dock | index
@@ -6167,6 +6187,13 @@ Singleton {
                 property bool enableVolumeScroll: true
                 property bool enableBrightnessScroll: true
                 property bool sidebarClickOpen: true
+
+                property JsonObject audioVisualizer: JsonObject {
+                    property string neuralVariant: "bars" // bars | wave | dots
+                    property int lengthPx: 136
+                    property int sensitivity: 100
+                    property bool hideWhenIdle: false
+                }
 
                 property JsonObject mediaPlayer: JsonObject {
                     property string colorMode: "primary"

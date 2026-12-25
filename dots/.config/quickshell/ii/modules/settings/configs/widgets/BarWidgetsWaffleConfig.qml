@@ -230,6 +230,15 @@ ContentPage {
             }
 
             ServiceCard {
+                cardIcon: "graphic_eq"
+                cardShape: "SoftBurst"
+                cardHue: 320
+                title: Translation.tr("Audio visualizer")
+                description: Translation.tr("Bar group style or Neural with bars, wave or dots")
+                onOpenCard: root.openComponentPage("audio_visualizer")
+            }
+
+            ServiceCard {
                 cardIcon: "sports_soccer"
                 cardShape: "Circle"
                 cardHue: 320

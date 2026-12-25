@@ -4,13 +4,17 @@ import qs.modules.common
 // Analytic masks keep the card and each button to one draw, without
 // sampling a copy of the page or blurring any of the controls' content.
 ShaderEffect {
+    id: neuralSurface
     required property real radius
     required property color surface
     required property color accent
     required property color ink
     property real isButton: 0
-    readonly property real margin: isButton ? 12 : 22
+    // Compact hosts can limit diffusion to the space inside their bar.
+    property real margin: isButton ? 12 : 22
     property real sideFade: margin
+    // Local softness of the two button arcs, independent of paint bounds.
+    property real diffusion: 1
     property real flash: 0
     property real heat: 0
     // How far a button's two arcs have traveled from `lights` to `pointer`.
@@ -95,7 +99,7 @@ ShaderEffect {
         running: false
         from: 0
         to: 1
-        duration: waveDuration
+        duration: neuralSurface.waveDuration
         easing.type: Easing.OutQuad
     }
 
