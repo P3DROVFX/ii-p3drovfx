@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import qs.modules.common
+import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.services
 
@@ -356,15 +357,24 @@ Item {
             }
 
             // ── Stage ─────────────────────────────────────────────
-            Item {
+            Rectangle {
+                readonly property bool glassBackdrop: Config.options.appearance.transparency.enable
+                    && Appearance.backgroundTransparency > 0
                 Layout.fillWidth: true
-                Layout.preferredHeight: stageColumn.implicitHeight
+                Layout.preferredHeight: stageColumn.implicitHeight + (glassBackdrop ? 32 : 0)
                 visible: !engine.isFinished
+                radius: Appearance.rounding.large
+                color: glassBackdrop ? ColorUtils.applyAlpha(Appearance.m3colors.m3surfaceContainer, 0.74) : "transparent"
+                border.width: glassBackdrop ? 1 : 0
+                border.color: ColorUtils.applyAlpha(Appearance.colors.colOutlineVariant, 0.45)
 
                 ColumnLayout {
                     id: stageColumn
                     anchors.left: parent.left
                     anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.leftMargin: parent.glassBackdrop ? 22 : 0
+                    anchors.rightMargin: parent.glassBackdrop ? 22 : 0
                     spacing: Appearance.sizes.elevationMargin / 2
 
                     RowLayout {

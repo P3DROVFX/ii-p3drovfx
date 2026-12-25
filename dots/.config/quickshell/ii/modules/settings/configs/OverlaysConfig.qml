@@ -33,7 +33,12 @@ Item {
     property bool modesKeybindFound: true
     property bool galleryIsDefaultViewer: false
     property bool galleryDefaultBusy: false
+    property bool fileManagerIsDefault: false
+    property bool fileManagerPortalEnabled: false
+    property bool fileManagerHyprKeybind: false
+    property bool fileManagerDefaultBusy: false
     property bool textEditorIsDefaultMarkdown: false
+    property bool textEditorIsDefaultText: false
     property bool textEditorShowInLauncher: false
     property bool textEditorDefaultBusy: false
     property int fmBrandingRev: 0
@@ -56,6 +61,7 @@ Item {
     readonly property string cameraGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-camera.png`
     readonly property string musicGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-music.png`
     readonly property string galleryDefaultScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/gallery/set_default_viewer.sh`
+    readonly property string fileManagerIntegrationScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/filemanager/install_system_integration.sh`
     readonly property string textEditorIntegrationScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/texteditor/system_integration.sh`
 
     function refreshFileManagerBranding() {
@@ -126,7 +132,8 @@ Item {
             onStreamFinished: {
                 overlaysConfigRoot.galleryDefaultBusy = false;
                 try {
-                    const res = JSON.parse(this.text || "{}");
+                    const lines = String(this.text || "").trim().split("\n").filter(Boolean);
+                    const res = JSON.parse(lines[lines.length - 1] || "{}");
                     if (typeof res.isDefault === "boolean")
                         overlaysConfigRoot.galleryIsDefaultViewer = res.isDefault;
                 } catch (e) {}
@@ -135,12 +142,50 @@ Item {
         onExited: overlaysConfigRoot.galleryDefaultBusy = false
     }
 
-    function toggleTextEditorDefaultMarkdown() {
+    function toggleFileManagerDefault() {
+        if (fileManagerIntegProc.running)
+            return;
+        overlaysConfigRoot.fileManagerDefaultBusy = true;
+        const sc = overlaysConfigRoot.fileManagerIntegrationScript;
+        const enableAll = !(overlaysConfigRoot.fileManagerIsDefault && overlaysConfigRoot.fileManagerPortalEnabled);
+        fileManagerIntegProc.command = enableAll
+            ? ["bash", "-c", `"$1" enable-default-fm >/dev/null && "$1" enable-hypr-keybind >/dev/null && "$1" enable-portal`, "--", sc]
+            : ["bash", "-c", `"$1" disable-portal >/dev/null && "$1" disable-hypr-keybind >/dev/null && "$1" disable-default-fm`, "--", sc];
+        fileManagerIntegProc.running = true;
+    }
+
+    Process {
+        id: fileManagerIntegProc
+        running: true
+        command: ["bash", overlaysConfigRoot.fileManagerIntegrationScript, "status"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                overlaysConfigRoot.fileManagerDefaultBusy = false;
+                try {
+                    const lines = String(this.text || "").trim().split("\n").filter(Boolean);
+                    const res = JSON.parse(lines[lines.length - 1] || "{}");
+                    const st = (res && typeof res.status === "object" && res.status) ? res.status : res;
+                    if (typeof st.isDefaultFileManager === "boolean")
+                        overlaysConfigRoot.fileManagerIsDefault = st.isDefaultFileManager;
+                    if (typeof st.portalEnabled === "boolean")
+                        overlaysConfigRoot.fileManagerPortalEnabled = st.portalEnabled;
+                    if (typeof st.hyprKeybindEnabled === "boolean")
+                        overlaysConfigRoot.fileManagerHyprKeybind = st.hyprKeybindEnabled;
+                } catch (e) {}
+            }
+        }
+        onExited: overlaysConfigRoot.fileManagerDefaultBusy = false
+    }
+
+    function toggleTextEditorDefault() {
         if (textEditorIntegProc.running)
             return;
         overlaysConfigRoot.textEditorDefaultBusy = true;
-        textEditorIntegProc.command = ["bash", overlaysConfigRoot.textEditorIntegrationScript,
-            overlaysConfigRoot.textEditorIsDefaultMarkdown ? "disable-default" : "enable-default", "markdown"];
+        const sc = overlaysConfigRoot.textEditorIntegrationScript;
+        const enableAll = !(overlaysConfigRoot.textEditorIsDefaultMarkdown && overlaysConfigRoot.textEditorIsDefaultText);
+        textEditorIntegProc.command = enableAll
+            ? ["bash", "-c", `"$1" enable-default markdown >/dev/null && "$1" enable-default text`, "--", sc]
+            : ["bash", "-c", `"$1" disable-default markdown >/dev/null && "$1" disable-default text`, "--", sc];
         textEditorIntegProc.running = true;
     }
 
@@ -169,6 +214,8 @@ Item {
                     const res = JSON.parse(this.text || "{}");
                     if (typeof res.defaultMarkdown === "boolean")
                         overlaysConfigRoot.textEditorIsDefaultMarkdown = res.defaultMarkdown;
+                    if (typeof res.defaultText === "boolean")
+                        overlaysConfigRoot.textEditorIsDefaultText = res.defaultText;
                     if (typeof res.showInLauncher === "boolean")
                         overlaysConfigRoot.textEditorShowInLauncher = res.showInLauncher;
                 } catch (e) {}
@@ -836,9 +883,11 @@ Item {
                 summary: Translation.tr("Standalone Material 3 Expressive file manager. Runs in its own process and frees all RAM on close.")
                 keys: {
                     const bind = HyprlandBinds.effective.find(row => row.kind === "bind"
-                        && String(row.action ?? "").includes("quickshell:fileManagerOpen"));
+                        && (String(row.action ?? "").includes("quickshell:fileManagerOpen")
+                            || String(row.action ?? "").includes("filemanager/launch.sh")
+                            || String(row.action ?? "").includes("ii-filemanager")));
                     if (!bind)
-                        return [];
+                        return overlaysConfigRoot.fileManagerHyprKeybind ? ["Super", "E"] : [];
                     const mods = Array.from(bind.mods ?? []).map(m => m.charAt(0) + m.slice(1).toLowerCase());
                     return mods.concat([String(bind.key ?? "").toUpperCase()]).filter(Boolean);
                 }
@@ -880,6 +929,24 @@ Item {
                     }
                     StyledToolTip {
                         text: Translation.tr("Open Hyprland Shortcuts to enable or edit the File Manager keybind.")
+                    }
+                }
+
+                ColorsChip {
+                    readonly property bool allDefault: overlaysConfigRoot.fileManagerIsDefault && overlaysConfigRoot.fileManagerPortalEnabled
+                    symbol: allDefault ? "verified" : "folder_special"
+                    label: overlaysConfigRoot.fileManagerDefaultBusy
+                        ? Translation.tr("Updating…")
+                        : (allDefault ? Translation.tr("Default") : Translation.tr("Set as default"))
+                    chosen: allDefault
+                    colContent: fileManagerCard.colOnPlate
+                    colChosen: fileManagerCard.colStrong
+                    colOnChosen: fileManagerCard.colOnStrong
+                    onClicked: overlaysConfigRoot.toggleFileManagerDefault()
+                    StyledToolTip {
+                        text: allDefault
+                            ? Translation.tr("File Manager is your default for folders, Open/Save dialogs (portal) and Super+E. Click to restore previous defaults.")
+                            : Translation.tr("Set File Manager as default for folders, system file picker dialogs and Super+E.")
                     }
                 }
             }
@@ -945,19 +1012,20 @@ Item {
                 }
 
                 ColorsChip {
-                    symbol: overlaysConfigRoot.textEditorIsDefaultMarkdown ? "verified" : "markdown"
+                    readonly property bool allDefault: overlaysConfigRoot.textEditorIsDefaultMarkdown && overlaysConfigRoot.textEditorIsDefaultText
+                    symbol: allDefault ? "verified" : "description"
                     label: overlaysConfigRoot.textEditorDefaultBusy
                         ? Translation.tr("Updating…")
-                        : Translation.tr("Default MD")
-                    chosen: overlaysConfigRoot.textEditorIsDefaultMarkdown
+                        : (allDefault ? Translation.tr("Default") : Translation.tr("Set as default"))
+                    chosen: allDefault
                     colContent: textEditorCard.colOnPlate
                     colChosen: textEditorCard.colStrong
                     colOnChosen: textEditorCard.colOnStrong
-                    onClicked: overlaysConfigRoot.toggleTextEditorDefaultMarkdown()
+                    onClicked: overlaysConfigRoot.toggleTextEditorDefault()
                     StyledToolTip {
-                        text: overlaysConfigRoot.textEditorIsDefaultMarkdown
-                            ? Translation.tr("Text Editor is your default Markdown app. Click to restore your previous app.")
-                            : Translation.tr("Set Text Editor as the default app for Markdown files.")
+                        text: allDefault
+                            ? Translation.tr("Text Editor is your default app for Markdown and plain text files. Click to restore your previous apps.")
+                            : Translation.tr("Set Text Editor as the default app for Markdown and plain text files.")
                     }
                 }
             }
@@ -1317,7 +1385,7 @@ Item {
                         return Translation.tr("Off");
                     const styles = { "default": Translation.tr("Android"), "minimalist": Translation.tr("Minimal"),
                                      "material": Translation.tr("Material"), "tuner": Translation.tr("Tuner") };
-                    return Translation.tr("%1 style · %2 s").arg(styles[Config.options.osd.style ?? "default"] ?? "").arg(((Config.options.osd.timeout ?? 3000) / 1000).toFixed(1));
+                    return Translation.tr("%1 style, %2 s").arg(styles[Config.options.osd.style ?? "default"] ?? "").arg(((Config.options.osd.timeout ?? 3000) / 1000).toFixed(1));
                 }
                 hasSwitch: true
                 checked: Config.options.osd.enable
@@ -1332,7 +1400,7 @@ Item {
                 summary: {
                     const style = (Config.options.osk.style ?? "deck") === "deck" ? Translation.tr("Deck") : Translation.tr("Classic");
                     const auto = Config.options.osk.autoShow.enable ? Translation.tr("shows on touch") : Translation.tr("Super + K");
-                    return `${style} · ${auto}`;
+                    return `${style}, ${auto}`;
                 }
                 hasSwitch: true
                 checked: GlobalStates.oskOpen

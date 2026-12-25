@@ -29,13 +29,8 @@ Item {
 
     readonly property real lineHeight: Math.round(root.fontSize * 1.62)
     readonly property real charWidth: Math.max(1, sizingMetrics.advanceWidth)
-    // A translucent shell lets the wallpaper through behind the words, where
-    // the grey of the text still to type vanishes over light patches; there it
-    // is a strong black instead. Typed text and errors keep the theme colours.
-    readonly property bool translucent: Config.options.appearance.transparency.enable
-        && Appearance.backgroundTransparency > 0
     readonly property color inkColor: Appearance.colors.colOnSurface
-    readonly property color untypedColor: root.translucent ? "#000000" : Appearance.colors.colSubtext
+    readonly property color untypedColor: Appearance.colors.colSubtext
     readonly property var targetWords: root.engine?.targetWords ?? []
     readonly property int currentWordIndex: root.engine?.currentWordIndex ?? 0
     readonly property string typedCurrentWord: root.wordInput(root.currentWordIndex)

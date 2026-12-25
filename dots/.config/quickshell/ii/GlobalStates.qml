@@ -1654,11 +1654,17 @@ Singleton {
         root.policiesPanelOpen = false;
         root.dashboardPanelOpen = false;
         root.mediaControlsOpen = false;
-        if (!root._editKeepWorkspace)
+        root._editWorkspaceGuardArmed = false;
+        editWorkspaceGuardTimer.stop();
+        if (!root._editKeepWorkspace) {
             root._editClearWorkspace();
+            editWorkspaceGuardTimer.restart();
+        }
     }
 
     function _leaveEditMode() {
+        root._editWorkspaceGuardArmed = false;
+        editWorkspaceGuardTimer.stop();
         root._editKeepWorkspace = false;
         root.closeEditWidgetMenu();
         root.closeEditBarMenu();
@@ -1692,6 +1698,62 @@ Singleton {
     property var lockTempWorkspaces: ({})
     property int _editSavedWorkspace: 0
     property int _editTempWorkspace: 0
+    property bool _editWorkspaceGuardArmed: false
+
+    Timer {
+        id: editWorkspaceGuardTimer
+        // Wait for _editClearWorkspace()'s hyprctl batch to land before
+        // treating windows on editModeMonitor as a user workspace switch.
+        interval: 550
+        repeat: false
+        onTriggered: {
+            if (!root.editMode || root._editKeepWorkspace)
+                return;
+            root._editWorkspaceGuardArmed = true;
+            root._checkEditWorkspaceCovered();
+        }
+    }
+
+    function _checkEditWorkspaceCovered() {
+        if (!root.editMode || root._editKeepWorkspace)
+            return;
+        const mon = root.editModeMonitor;
+        if (mon === "")
+            return;
+        const mData = HyprlandData.monitors.find(m => m.name === mon);
+        const ws = mData?.activeWorkspace?.id;
+        if (ws === undefined || ws === null)
+            return;
+        if (!root._editWorkspaceGuardArmed) {
+            if (root._editTempWorkspace !== 0 && ws === root._editTempWorkspace) {
+                editWorkspaceGuardTimer.stop();
+                root._editWorkspaceGuardArmed = true;
+            } else {
+                return;
+            }
+        }
+        const hasSpecial = (mData.specialWorkspace?.name ?? "") !== "";
+        const hasWindows = (HyprlandData.windowList ?? []).some(w => w.workspace?.id === ws && !w.pinned);
+        if (hasSpecial || hasWindows) {
+            // The user moved to a workspace with windows (or opened one over
+            // the edit canvas): exit edit mode without yanking them back.
+            root._editSavedWorkspace = 0;
+            root._editTempWorkspace = 0;
+            root.editMode = false;
+        }
+    }
+
+    Connections {
+        target: HyprlandData
+        enabled: root.editMode && !root._editKeepWorkspace
+
+        function onMonitorsChanged() {
+            root._checkEditWorkspaceCovered();
+        }
+        function onWindowListChanged() {
+            root._checkEditWorkspaceCovered();
+        }
+    }
 
     function _editClearWorkspace() {
         root._editSavedWorkspace = 0;

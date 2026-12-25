@@ -886,6 +886,8 @@ if __ii_alt_tab_v ~= 2 then
     end
     hl.bind("Home", function() g("Home") end, { ignore_mods = true })
     hl.bind("End", function() g("End") end, { ignore_mods = true })
+    hl.bind("mouse_down", function() g("Next") end, { ignore_mods = true })
+    hl.bind("mouse_up", function() g("Prev") end, { ignore_mods = true })
   end
   hl.define_submap(S, function()
     for _, k in ipairs({ "ALT_L", "ALT_R", "code:64", "code:108" }) do
@@ -935,6 +937,16 @@ if __ii_alt_tab_code_release ~= 1 then
       hl.bind(k, release, { release = true, ignore_mods = true, non_consuming = true })
     end
   end)
+end
+if __ii_alt_tab_wheel ~= 1 then
+  __ii_alt_tab_wheel = 1
+  local S, T = "${root.submapName}", "${root.typingSubmapName}"
+  local function bindWheel()
+    hl.bind("mouse_down", function() __ii_alt_tab_g("Next") end, { ignore_mods = true })
+    hl.bind("mouse_up", function() __ii_alt_tab_g("Prev") end, { ignore_mods = true })
+  end
+  hl.define_submap(S, bindWheel)
+  hl.define_submap(T, bindWheel)
 end`
 
     /**

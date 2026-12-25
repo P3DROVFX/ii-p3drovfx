@@ -850,7 +850,7 @@ PanelWindow {
                 }
                 StyledText {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: Translation.tr("Scroll to resize · click or Esc to leave")
+                    text: Translation.tr("Scroll to resize — click or Esc to leave")
                     font.pixelSize: Appearance.font.pixelSize.smaller
                     color: Appearance.m3colors.m3inverseOnSurface
                 }
@@ -1072,7 +1072,7 @@ PanelWindow {
                 StyledToolTip {
                     requireOverlay: false
                     extraVisibleCondition: gripHover.hovered && !gripDrag.active
-                    text: Translation.tr("Drag to move · drop on a side edge to stand it up")
+                    text: Translation.tr("Drag to move — drop on a side edge to stand it up")
                 }
 
                 DragHandler {
@@ -1144,6 +1144,14 @@ PanelWindow {
     readonly property bool flyoutShown: root.flyout.length > 0 && root.trayShown && !LiveDraw.trayCollapsed
     onTrayShownChanged: if (!root.trayShown) root.flyout = ""
 
+    Connections {
+        target: LiveDraw
+        function onTrayCollapsedChanged() {
+            if (LiveDraw.trayCollapsed)
+                root.flyout = "";
+        }
+    }
+
     function toggleFlyout(kind, anchor) {
         if (root.flyout === kind) {
             root.flyout = "";
@@ -1161,9 +1169,13 @@ PanelWindow {
         readonly property point anchorCentre: {
             void tray.x;
             void tray.y;
+            void tray.width;
+            void tray.height;
             const a = root.flyoutAnchor;
             if (!a)
                 return Qt.point(tray.x + tray.width / 2, tray.y + tray.height / 2);
+            void a.x;
+            void a.y;
             return a.mapToItem(root.contentItem, a.width / 2, a.height / 2);
         }
         readonly property bool above: tray.y + tray.height / 2 > root.height / 2

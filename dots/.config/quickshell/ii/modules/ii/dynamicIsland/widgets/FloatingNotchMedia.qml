@@ -719,10 +719,10 @@ Item {
             opacity: 0.5
         }
 
-        // ── Radial gradient dimming overlay ──────────────────────────────────
+        // ── Dimming scrim over album art for text legibility ─────────────────
         Item {
             anchors.fill: parent
-            opacity: root.playing ? 0.7 : 0.85
+            opacity: root.playing ? 0.85 : 0.95
 
             Behavior on opacity {
                 NumberAnimation {
@@ -734,10 +734,10 @@ Item {
             Rectangle {
                 anchors.fill: parent
                 gradient: Gradient {
-                    GradientStop { position: 0.0; color: ColorUtils.applyAlpha(root.artDimColor, 0.0) }
-                    GradientStop { position: 0.5; color: ColorUtils.applyAlpha(root.artDimColor, 0.05) }
-                    GradientStop { position: 0.8; color: ColorUtils.applyAlpha(root.artDimColor, 0.25) }
-                    GradientStop { position: 1.0; color: ColorUtils.applyAlpha(root.artDimColor, 0.45) }
+                    GradientStop { position: 0.0; color: ColorUtils.applyAlpha(root.artDimColor, 0.42) }
+                    GradientStop { position: 0.5; color: ColorUtils.applyAlpha(root.artDimColor, 0.50) }
+                    GradientStop { position: 0.8; color: ColorUtils.applyAlpha(root.artDimColor, 0.60) }
+                    GradientStop { position: 1.0; color: ColorUtils.applyAlpha(root.artDimColor, 0.68) }
                 }
             }
 
@@ -807,7 +807,7 @@ Item {
 
                     Layout.fillWidth: true
                     font.pixelSize: Appearance.font.pixelSize.smallest
-                    color: Appearance.colors.colOnSurfaceVariant
+                    color: ColorUtils.applyAlpha(Appearance.colors.colOnSurface, 0.82)
                     text: root.displayArtist
                     maximumLineCount: 1
                     elide: Text.ElideRight
@@ -905,10 +905,10 @@ Item {
             Component.onCompleted: setSource(Qt.resolvedUrl("NotchMediaArt.qml"), {host: root, layoutItem: expandedBg, artOpacity: 0.85})
         }
 
-        // Radial gradient dimming overlay
+        // Dimming scrim over album art so white/bright covers stay legible
         Item {
             anchors.fill: parent
-            opacity: root.playing ? 0.55 : 0.75
+            opacity: root.playing ? 0.92 : 1.0
 
             Behavior on opacity {
                 NumberAnimation {
@@ -920,10 +920,10 @@ Item {
             Rectangle {
                 anchors.fill: parent
                 gradient: Gradient {
-                    GradientStop { position: 0.0; color: ColorUtils.applyAlpha(root.artDimColor, 0.0) }
-                    GradientStop { position: 0.5; color: ColorUtils.applyAlpha(root.artDimColor, 0.05) }
-                    GradientStop { position: 0.8; color: ColorUtils.applyAlpha(root.artDimColor, 0.25) }
-                    GradientStop { position: 1.0; color: ColorUtils.applyAlpha(root.artDimColor, 0.45) }
+                    GradientStop { position: 0.0; color: ColorUtils.applyAlpha(root.artDimColor, 0.50) }
+                    GradientStop { position: 0.5; color: ColorUtils.applyAlpha(root.artDimColor, 0.58) }
+                    GradientStop { position: 0.8; color: ColorUtils.applyAlpha(root.artDimColor, 0.66) }
+                    GradientStop { position: 1.0; color: ColorUtils.applyAlpha(root.artDimColor, 0.76) }
                 }
             }
 
@@ -1128,8 +1128,8 @@ Item {
                                     function getOpacityForOffset(offset) {
                                         let dist = Math.abs(offset);
                                         if (dist === 0) return 1.0;
-                                        if (dist === 1) return 0.35;
-                                        return 0.1;
+                                        if (dist === 1) return 0.52;
+                                        return 0.15;
                                     }
                                 property real targetOpacity: getOpacityForOffset(lineOffset)
                                 property real startOpacity: getOpacityForOffset(oldLineOffset)
@@ -1187,7 +1187,7 @@ Item {
                     Layout.fillWidth: true
                     font.family: Appearance.font.family.main
                     font.pixelSize: Appearance.font.pixelSize.small
-                    color: Appearance.colors.colOnSurfaceVariant
+                    color: ColorUtils.applyAlpha(Appearance.colors.colOnSurface, 0.82)
                     text: root.displayArtist
                     maximumLineCount: 1
                     elide: Text.ElideRight

@@ -86,7 +86,9 @@ HyprSubPage {
         { "key": "Y", "icon": "music_note", "name": Translation.tr("Music"),
           "globals": ["musicOpen"], "about": "Shell: Open Music" },
         { "key": "F", "icon": "folder_open", "name": Translation.tr("File Manager"),
-          "globals": ["fileManagerOpen"], "about": "Shell: Open File Manager" }
+          "globals": ["fileManagerOpen"], "about": "Shell: Open File Manager" },
+        { "key": "E", "icon": "edit_note", "name": Translation.tr("Text Editor"),
+          "globals": ["textEditorOpen"], "about": "Shell: Open Text Editor" }
     ]
 
     function openEditor() {
