@@ -345,10 +345,10 @@ Singleton {
             root.loadSortOptions();
             if (Config.options.background.useWallpaperEngine) {
                 if (Config.options.background.wallpaperEngineId) {
-                    root.apply(Config.options.background.wallpaperEngineId, Appearance.m3colors.darkmode);
+                    root.apply(Config.options.background.wallpaperEngineId, null);
                 }
             } else if (root.isVideoFile(Config.options.background.wallpaperPath.toLowerCase())) {
-                root.apply(Config.options.background.wallpaperPath, Appearance.m3colors.darkmode);
+                root.apply(Config.options.background.wallpaperPath, null);
             }
             root.enforceVideoWallpaperConstraints();
             root.recordRecent(Config.options.background.wallpaperPath);
@@ -464,10 +464,11 @@ Singleton {
         }
         if (optionsChanged) Config.saveOptionsNow();
         const requestSeq = root._nextRequestSeq();
+        const modeArgs = darkMode === null ? [] : ["--mode", darkMode ? "dark" : "light"];
         Quickshell.execDetached([
             "env", "-u", "LD_LIBRARY_PATH", "-u", "PYTHONHOME", "-u", "PYTHONPATH",
             `PATH=${root.envBinPath}`, "bash", Directories.wallpaperSwitchScriptPath,
-            "--mode", darkMode ? "dark" : "light", "--image", path,
+            ...modeArgs, "--image", path,
             "--request-seq", String(requestSeq)
         ]);
         root.changed();
