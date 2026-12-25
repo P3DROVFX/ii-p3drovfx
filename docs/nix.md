@@ -58,8 +58,8 @@ Options:
   shell writes into its own directory).
 - Makes `$XDG_STATE_HOME/quickshell/.venv` a link to a Python environment with the
   packages the shell and its colour generator import (materialyoucolor, numpy,
-  OpenCV, Pillow, pygobject, dbus-python, and others). The setup script's venv
-  there is left alone.
+  OpenCV, Pillow, pygobject, dbus-python, and others), and a `bin/activate` for
+  the scripts that source one. The setup script's venv there is left alone.
 - Adds to `home.packages`: the Quickshell build with the QML modules it needs,
   and the runtime tools listed in `flake.nix` (`runtimeDeps`).
 
@@ -143,9 +143,6 @@ setup script and the module both leave alone.
   `ii-p3drovfx.quickshell`.
 - **`kde-material-you-colors` is not packaged** (not in nixpkgs). It is used only
   by the KDE theming step of the colour switch; that step is skipped here.
-- **Helper scripts that `source .../bin/activate`** (least-busy-region, trim cover
-  borders, the Google token helper) need a real virtual environment. The colour
-  generator runs `$venv/bin/python3` directly and works with the link.
 - **Optional features** (calendar sync, phone integration, VPN clients, Docker, and
   the rest of the optional tier in `defaults/dependencies.json`) are not installed.
 - **Native helpers are not built.** The Rust and C++ helpers (`sni_watcher`,

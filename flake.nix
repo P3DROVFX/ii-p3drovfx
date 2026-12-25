@@ -320,6 +320,31 @@
         '';
       };
 
+    # What the venv link points to: a Python environment with an `activate`.
+    # Several scripts source $venv/bin/activate as they would a virtualenv's,
+    # hyprconfigurator.py (every Hyprland setting the shell writes) in its
+    # shebang line; a Python environment has none, so they exited before
+    # running. This one puts the environment first on PATH, and its
+    # `deactivate` puts PATH back.
+    mkVenv = pkgs: python:
+      pkgs.symlinkJoin {
+        name = "ii-p3drovfx-python-venv";
+        paths = [python];
+        postBuild = ''
+          cat > "$out/bin/activate" <<EOF
+          _ii_venv_path=\$PATH
+          PATH=$out/bin:\$PATH
+          export PATH
+          deactivate() {
+              PATH=\$_ii_venv_path
+              export PATH
+              unset _ii_venv_path
+              unset -f deactivate
+          }
+          EOF
+        '';
+      };
+
     # Interpreters the upstream scripts name by absolute path that NixOS does
     # not provide. Rewritten to the env form, which works everywhere.
     fixShebangs = ''
@@ -461,7 +486,7 @@
           iiP3drovfxVenv = lib.hm.dag.entryAfter ["writeBoundary"] ''
             $DRY_RUN_CMD ${mkVenvLink pkgs}/bin/ii-p3drovfx-venv \
               "${venvDir}" \
-              "${pythonEnv pkgs}"
+              "${mkVenv pkgs (pythonEnv pkgs)}"
           '';
         };
       };
@@ -613,6 +638,12 @@
           ${sync} "$home/quickshell/legacy" ${shellDir} ${manifest}
           test ! -L "$home/quickshell/legacy"
           test -f "$home/quickshell/legacy/shell.qml"
+
+          # The venv link's target has an activate the shell's scripts can source
+          # (as hyprconfigurator.py does in its shebang), and a deactivate.
+          shim=${mkVenv pkgs pkgs.python3}
+          sh -c ". $shim/bin/activate && command -v python3 && deactivate && command -v deactivate || true" > "$home/venv.out"
+          test "$(cat "$home/venv.out")" = "$shim/bin/python3"
 
           # The venv link: created, kept on a re-run, and a real venv is left alone.
           ${venv} "$home/state/quickshell/.venv" ${pkgs.python3}
