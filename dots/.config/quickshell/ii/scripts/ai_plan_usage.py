@@ -1095,6 +1095,19 @@ def extract_arg(command_line: str, name: str) -> str:
     return match.group(1).strip("\"'") if match else ""
 
 
+def process_environment(pid: int, name: str) -> str:
+    """One variable of a process of this user; the kernel refuses anybody else's."""
+    try:
+        raw = Path(f"/proc/{pid}/environ").read_bytes()
+    except OSError:
+        return ""
+    prefix = name.encode() + b"="
+    for entry in raw.split(b"\0"):
+        if entry.startswith(prefix):
+            return entry[len(prefix):].decode("utf-8", "replace")
+    return ""
+
+
 def antigravity_candidates() -> list[dict[str, Any]]:
     try:
         output = subprocess.check_output(
@@ -1116,7 +1129,11 @@ def antigravity_candidates() -> list[dict[str, Any]]:
             continue
         if "antigravity" not in lowered and not is_agy:
             continue
-        token = extract_arg(command, "--csrf_token")
+        # agy 1.6 serves the same API from its hub and gets the token through the
+        # environment instead of the command line, where every user could read it.
+        token = extract_arg(command, "--csrf_token") or process_environment(
+            pid, "ANTIGRAVITY_SERVER_CSRF_TOKEN"
+        )
         if not token:
             continue
         is_cli = "antigravity-cli" in lowered or is_agy
@@ -1137,7 +1154,7 @@ def antigravity_candidates() -> list[dict[str, Any]]:
 
 def listening_ports(pid: int, command_line: str = "") -> list[int]:
     ports: list[int] = []
-    for argument in ("--https_server_port", "--extension_server_port"):
+    for argument in ("--https_server_port", "--extension_server_port", "--hub-port"):
         raw = extract_arg(command_line, argument)
         if raw.isdigit() and int(raw) > 0:
             ports.append(int(raw))
@@ -1314,6 +1331,15 @@ def parse_antigravity_status(
     )
 
 
+def antigravity_plan(port: int, token: str, use_https: bool) -> str:
+    """The plan name, which the quota summary leaves out. Quotas stand without it."""
+    try:
+        status = antigravity_request(port, token, ANTIGRAVITY_STATUS_PATH, use_https)
+        return str(parse_antigravity_status(status).get("plan") or "")
+    except (OSError, RuntimeError, ValueError):
+        return ""
+
+
 def collect_antigravity(cache_dir: Path) -> dict[str, Any]:
     cached = load_provider_cache(cache_dir, "antigravity")
     last_error = "Start agy or Antigravity to read its local quota service"
@@ -1328,6 +1354,10 @@ def collect_antigravity(cache_dir: Path) -> dict[str, Any]:
                     )
                     result = parse_antigravity_summary(summary, source=source)
                     if result["available"]:
+                        if not result["plan"]:
+                            result["plan"] = antigravity_plan(
+                                port, str(candidate["token"]), use_https
+                            )
                         save_provider_cache(cache_dir, result)
                         return result
                 except (OSError, RuntimeError, ValueError, json.JSONDecodeError) as error:

@@ -416,6 +416,39 @@ class AiPlanUsageParserTests(unittest.TestCase):
             )
             self.assertIsNone(MODULE.load_provider_cache(cache_dir, "claude"))
 
+    def test_antigravity_hub_token_comes_from_the_environment(self) -> None:
+        listing = (
+            "  41 /home/u/.gemini/bin/agy --hub --hub-port=4242 --app_data_dir=antigravity\n"
+            "  42 agy\n"
+        )
+        tokens = {41: "secret"}
+        with mock.patch.object(
+            MODULE.subprocess, "check_output", return_value=listing
+        ), mock.patch.object(
+            MODULE, "process_environment", side_effect=lambda pid, _name: tokens.get(pid, "")
+        ):
+            candidates = MODULE.antigravity_candidates()
+        self.assertEqual([(c["pid"], c["token"]) for c in candidates], [(41, "secret")])
+        with mock.patch.object(MODULE.subprocess, "check_output", return_value=""):
+            self.assertEqual(MODULE.listening_ports(41, candidates[0]["command"]), [4242])
+
+    def test_antigravity_plan_is_read_from_the_status(self) -> None:
+        def request(_port, _token, path, _https):
+            if path == MODULE.ANTIGRAVITY_STATUS_PATH:
+                return {"userStatus": {"planStatus": {"planInfo": {"planName": "Pro"}}}}
+            return {"response": {"groups": [{"displayName": "Gemini Models", "buckets": [
+                {"window": "5h", "remainingFraction": 0.5}]}]}}
+
+        candidate = {"pid": 41, "token": "secret", "command": "agy", "kind": "agy"}
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(
+            MODULE, "antigravity_candidates", return_value=[candidate]
+        ), mock.patch.object(MODULE, "listening_ports", return_value=[4242]), mock.patch.object(
+            MODULE, "antigravity_request", side_effect=request
+        ):
+            result = MODULE.collect_antigravity(Path(directory))
+        self.assertEqual((result["plan"], len(result["items"])), ("Pro", 1))
+        self.assertNotIn("secret", json.dumps(result))
+
     def test_antigravity_null_response_is_an_unavailable_snapshot(self) -> None:
         result = MODULE.parse_antigravity_status({"response": None})
         self.assertFalse(result["available"])
