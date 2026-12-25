@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Translucent face with the hour hand punched out -->
+  <path fill="#ffffff" fill-rule="evenodd" opacity="0.5" d="M128 20a108 108 0 1 1 0 216a108 108 0 1 1 0-216ZM116.50 147.92L71.47 121.92A23 23 0 0 1 94.47 82.08L139.50 108.08A23 23 0 0 1 116.50 147.92Z"/>
+  <!-- Minute hand and the dot at six -->
+  <path fill="#ffffff" d="M121.50 116.74L190.78 76.74A13 13 0 0 1 203.78 99.26L134.50 139.26A13 13 0 0 1 121.50 116.74Z"/>
+  <circle cx="128" cy="208" r="13" fill="#ffffff"/>
+</svg>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <radialGradient id="clock-face" gradientUnits="userSpaceOnUse" cx="128" cy="128" r="108">
+      <stop offset="0" stop-color="#c0aafa"/>
+      <stop offset="1" stop-color="#8b74c8"/>
+    </radialGradient>
+    <radialGradient id="clock-minute" gradientUnits="userSpaceOnUse" cx="128" cy="128" r="26">
+      <stop offset="0.3" stop-color="#efb8c8"/>
+      <stop offset="1" stop-color="#f8f1ff"/>
+    </radialGradient>
+  </defs>
+  <circle cx="128" cy="128" r="108" fill="url(#clock-face)"/>
+  <path fill="none" stroke="#381f70" stroke-width="42" stroke-linecap="round" d="M128 128L82.97 102"/>
+  <path fill="none" stroke="url(#clock-minute)" stroke-width="21" stroke-linecap="round" d="M128 128L199.62 86.65"/>
+  <circle cx="128" cy="210.4" r="10.5" fill="#e9ddfc"/>
+</svg>

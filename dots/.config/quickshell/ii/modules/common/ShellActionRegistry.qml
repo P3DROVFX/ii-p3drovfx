@@ -58,7 +58,19 @@ Singleton {
             searchable: true,
             enabled: () => true
         },
-        { id: "clock", name: "Clock", icon: "alarm", category: "shell", searchable: true, enabled: () => Config.options.clockApp?.enable ?? true },
+        {
+            id: "clock",
+            name: "Clock",
+            icon: "alarm",
+            customLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-clock.png`,
+            customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-clock.svg")}`,
+            customMonoLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-clock-mono.png`,
+            customMonoLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-clock-symbolic.svg")}`,
+            customIiPackLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-clock-iipack.png`,
+            category: "shell",
+            searchable: true,
+            enabled: () => Config.options.clockApp?.enable ?? true
+        },
         { id: "easyEffects", name: "EasyEffects", icon: "graphic_eq", category: "shell", searchable: true, enabled: () => Config.options.easyEffects?.appEnable ?? true },
         {
             id: "email",

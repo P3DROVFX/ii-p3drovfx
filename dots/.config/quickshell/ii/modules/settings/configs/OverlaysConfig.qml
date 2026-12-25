@@ -44,6 +44,7 @@ Item {
     readonly property string galleryBrandingScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/gallery/render_icon.py`
     readonly property string galleryGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-gallery.png`
     readonly property string shellAppsBrandingScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/apps/render_app_icons.py`
+    readonly property string clockGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-clock.png`
     readonly property string calendarGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-calendar.png`
     readonly property string emailGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-email.png`
     readonly property string notesGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-notes.png`
@@ -312,7 +313,8 @@ Item {
                 height: shelf.cardHeight
                 accent: "secondary"
                 symbol: "alarm"
-                customLogoSource: Config.appIconUrl("clock")
+                customLogoSource: Config.appIconUrl("clock") || `file://${overlaysConfigRoot.clockGeneratedLogoPath}?r=${overlaysConfigRoot.shellAppsBrandingRev}`
+                customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-clock.svg")}`
                 shape: MaterialShape.Shape.Sunny
                 title: Translation.tr("Clock")
                 summary: Translation.tr("Alarms, world clock, timers, stopwatch and pomodoro. Runs in its own process and frees all RAM on close; services stay active in the shell.")

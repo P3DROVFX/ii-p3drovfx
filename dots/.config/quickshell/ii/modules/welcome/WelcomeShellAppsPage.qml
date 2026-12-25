@@ -31,6 +31,8 @@ Item {
     readonly property string galleryFallbackLogo: `file://${Quickshell.shellPath("assets/icons/ii-gallery.svg")}`
     readonly property string notesGeneratedLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-notes.png`
     readonly property string notesFallbackLogo: `file://${Quickshell.shellPath("assets/icons/ii-notes.svg")}`
+    readonly property string clockGeneratedLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-clock.png`
+    readonly property string clockFallbackLogo: `file://${Quickshell.shellPath("assets/icons/ii-clock.svg")}`
     readonly property string emailGeneratedLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-email.png`
     readonly property string emailFallbackLogo: `file://${Quickshell.shellPath("assets/icons/ii-email.svg")}`
     readonly property string calendarGeneratedLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-calendar.png`
@@ -69,8 +71,8 @@ Item {
                 title: Translation.tr("Clock"),
                 summary: Translation.tr("Alarms, world clock, timers & pomodoro"),
                 symbol: "alarm",
-                customLogo: "",
-                customLogoFallback: "",
+                customLogo: root.clockGeneratedLogo,
+                customLogoFallback: root.clockFallbackLogo,
                 shape: MaterialShape.Shape.Cookie7Sided,
                 enabled: Config.options.clockApp?.enable ?? true,
                 canOpen: true
