@@ -17,15 +17,17 @@ import qs.modules.ii.dynamicIsland.bubble.stacked.pills as PillFiles
  * is given - it is clipped while the pill is still catching up.
  *
  *   media       the bar's vertical ring (cover in a scalloped rim sweeping with the
- *               track); on a track change it opens into a pill with part of the title,
- *               and while paused into a pill with a play button
+ *               track); on a track change it opens into a pill filled by the cover, with
+ *               the title on it, and while paused into one with a play button. In a pile
+ *               it is that pill all along
  *   workspaces  the active-workspace indicator
- *   ai          the working agent's icon
+ *   ai          a pill: the working agent's mark and how long it has been at it; the
+ *               mark alone at rest
  *   dictation   the microphone, breathing while it listens
- *   recording   a pill: a still error-coloured dot and the elapsed time, its digits
- *               rolling like the bar's record indicator
- *   timer       a pill: the expressive timer marker and the time left (pomodoro,
- *               countdown, or the stopwatch); paused, it folds to the marker alone
+ *   recording   a pill filled in the error colour: a still dot and the elapsed time, its
+ *               digits rolling like the bar's record indicator
+ *   timer       a pill: the expressive timer marker and the time (pomodoro, countdown, or
+ *               the stopwatch), what is left of it round the rim
  *   update      the update glyph, with how many commits behind in the corner
  *   privacy     one glyph per sensor held, in the phones' colours
  *   discordVoice  whoever is talking (else yourself) in a ring that lights while
@@ -39,11 +41,11 @@ import qs.modules.ii.dynamicIsland.bubble.stacked.pills as PillFiles
  *   charging    a pill: a bolt and the battery in figures
  *   systemTray  the tray's own chevron, the count of programs in a badge
  *   easyEffects the loaded preset's glyph, dimmed while bypassed; a scroll switches preset
- *   earbuds     the connected headset's glyph inside a ring that is its battery,
+ *   earbuds     a pill: the connected headset's glyph and its battery in figures,
  *               error-coloured at 15 % and below
  *   btPhone     the same for a phone connected over Bluetooth
- *   progress    a pill: the running job's glyph in a ring that is its progress, and the
- *               percentage (video render, downloads, file transfers)
+ *   progress    a pill: the running job's glyph and percentage, with its progress round
+ *               the rim (video render, downloads, file transfers)
  *
  * Resting on the bubble opens it into its own expanded card; the only thing a glance
  * does itself is media's play button while paused.
@@ -64,13 +66,13 @@ Item {
      */
     property real revealedWidth: root.width
     /**
-     * Hosted inside the island itself (its resting face): no pill growth for media -
-     * no title, no play button - and no pill padding at the ends of the others.
+     * Hosted inside the island itself (its resting face): the plain glances, which have no
+     * pill of their own, and no pill padding at their ends.
      */
     property bool glanceOnly: false
     /** How far this glance is being handed to its card, 0 to 1 (the bubble's expansion). */
     property real handOff: 0
-    /** Drawn by the stacked bubbles: what counts something shows as a pill with a progress rim. */
+    /** One of a pile: media is a pill there even while it only plays. */
     property bool stacked: false
     /** Tucked behind the focused bubble: a circle, whatever the glance would rather be. */
     property bool compact: false
@@ -133,20 +135,18 @@ Item {
     /**
      * Full paths from this file, never names joined at runtime: the Quickshell scanner
      * only picks up a `.qml` string it can resolve from here. Joined as "glances/" + name,
-     * no glance was scanned, so the types they share from their folder (BatteryRing,
-     * CountBadge) were never registered: "BatteryRing is not a type" on stock Quickshell,
-     * and the earbuds bubble stayed an empty circle.
+     * no glance was scanned, so the types they share from their folder (CountBadge)
+     * were never registered: "is not a type" on stock Quickshell, and an empty circle.
      */
     readonly property var glanceFiles: ({
-        media: "glances/MediaGlance.qml", workspaces: "glances/WorkspaceGlance.qml", ai: "glances/AiGlance.qml",
+        workspaces: "glances/WorkspaceGlance.qml", ai: "glances/AiGlance.qml",
         dictation: "glances/DictationGlance.qml", recording: "glances/RecordingGlance.qml", timer: "glances/TimerGlance.qml",
         mode: "glances/ModeGlance.qml", update: "glances/UpdateGlance.qml", privacy: "glances/PrivacyGlance.qml",
         discordVoice: "glances/DiscordGlance.qml", phoneMirror: "glances/PhoneMirrorGlance.qml", phoneLink: "glances/PhoneLinkGlance.qml",
-        shelf: "glances/ShelfGlance.qml", systemTray: "glances/SystemTrayGlance.qml", easyEffects: "glances/EasyEffectsGlance.qml",
-        earbuds: "glances/EarbudsGlance.qml", btPhone: "glances/PhoneGlance.qml", progress: "glances/ProgressGlance.qml"
+        shelf: "glances/ShelfGlance.qml", systemTray: "glances/SystemTrayGlance.qml", easyEffects: "glances/EasyEffectsGlance.qml"
     })
 
-    /** Full paths here too, for the same reason. */
+    /** What stands on its own as a pill, stacked or not. Full paths here too, for the same reason. */
     readonly property var pillFiles: ({
         media: "stacked/pills/MediaPill.qml", recording: "stacked/pills/RecordingPill.qml",
         timer: "stacked/pills/TimerPill.qml", progress: "stacked/pills/ProgressPill.qml",
@@ -160,15 +160,13 @@ Item {
     })
 
     function loadGlance() {
-        const file = (root.stacked || (!root.glanceOnly && !root.glanceFiles[root.activityId]) ? root.pillFiles[root.activityId] : undefined)
-            ?? root.glanceFiles[root.activityId];
+        const file = (root.glanceOnly ? undefined : root.pillFiles[root.activityId]) ?? root.glanceFiles[root.activityId];
         if (file)
             glance.setSource(Qt.resolvedUrl(file), { host: root });
         else
             glance.source = "";
     }
     onActivityIdChanged: root.loadGlance()
-    onStackedChanged: root.loadGlance()
     Component.onCompleted: root.loadGlance()
 
     Loader {

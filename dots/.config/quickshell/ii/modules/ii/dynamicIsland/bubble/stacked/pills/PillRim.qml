@@ -2,7 +2,7 @@ import QtQuick
 import qs.modules.common
 
 /**
- * The body of a stacked pill: its progress as a rim round the capsule, and a picture
+ * The body of a pill: its progress as a rim round the capsule, and a picture
  * inside it when there is one. One shader for both, so a cover needs no mask of its own.
  */
 Item {

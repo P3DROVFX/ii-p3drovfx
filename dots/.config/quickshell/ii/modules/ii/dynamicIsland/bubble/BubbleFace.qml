@@ -62,7 +62,7 @@ Item {
     property Component cut: null
     /** Buttons on the glance answer. */
     property bool interactive: true
-    /** Drawn by the stacked bubbles; see AuxiliaryBubbleContent. */
+    /** One of a pile; see AuxiliaryBubbleContent. */
     property bool stacked: false
     property bool compact: false
     property var news: null

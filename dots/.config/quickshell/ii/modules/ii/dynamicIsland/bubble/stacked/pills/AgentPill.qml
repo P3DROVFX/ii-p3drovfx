@@ -19,8 +19,10 @@ Item {
     readonly property bool wide: !marker.resting && !pill.host.compact
     readonly property real markerInset: Math.max(3, Math.round(pill.host.diameter * 0.14))
     readonly property real markerSize: pill.host.diameter - 2 * pill.markerInset
-    readonly property real preferredWidth: marker.resting ? pill.host.diameter
-        : Math.round(pill.markerInset + pill.markerSize + 6 + time.implicitWidth + pill.host.endPadding + 2)
+    readonly property real wideWidth: Math.round(pill.markerInset + pill.markerSize + 6 + time.implicitWidth + pill.host.endPadding + 2)
+    readonly property real preferredWidth: marker.resting ? pill.host.diameter : pill.wideWidth
+    /** Weighed working: every turn's end would move another bubble across the island. */
+    readonly property real balanceWidth: Math.max(Math.round(pill.host.diameter * 2.3), pill.wideWidth)
     readonly property var heroItems: [marker]
 
     AgentPortrait {
@@ -41,7 +43,7 @@ Item {
         id: time
         anchors.verticalCenter: parent.verticalCenter
         readonly property real from: pill.markerInset + pill.markerSize
-        x: time.from + (pill.preferredWidth - time.from - pill.markerInset - time.implicitWidth) / 2
+        x: time.from + (pill.wideWidth - time.from - pill.markerInset - time.implicitWidth) / 2
         value: AiStatusService.clockText(AiStatusService.runtimeFor(pill.agent))
         pixelSize: Appearance.font.pixelSize.small
         colText: marker.asking ? Appearance.colors.colPrimary : pill.host.colText
