@@ -34,8 +34,9 @@ QtObject {
     property bool defaultPromptDismissed: false
     property bool helperPromptDismissed: false
 
-    // ── System default photo viewer state (XDG MIME) ────────────────────
+    // ── System default photo and video viewer state (XDG MIME) ────────────────────
     property bool isDefaultViewer: false
+    property bool isDefaultVideo: false
     property bool defaultViewerChecked: false
     property bool defaultViewerBusy: false
 
@@ -766,13 +767,14 @@ QtObject {
         defaultViewerProc.running = true;
     }
 
-    function setDefaultViewer(enable): void {
+    function setDefaultViewer(enable, video = false): void {
         if (defaultViewerProc.running)
             return;
         store.defaultViewerBusy = true;
         const mode = enable ? "enable" : "disable";
+        defaultViewerProc.video = video;
         defaultViewerProc.actionMode = mode;
-        defaultViewerProc.command = ["bash", store.defaultViewerScriptPath, mode];
+        defaultViewerProc.command = ["bash", store.defaultViewerScriptPath, mode, video ? "video" : "image"];
         defaultViewerProc.running = true;
     }
 
@@ -1208,7 +1210,15 @@ QtObject {
 
     property Process _defaultViewerProc: Process {
         id: defaultViewerProc
+        property bool video: false
         property string actionMode: "status"
+
+        function showError(): void {
+            store.showSnack(video
+                ? Translation.tr("Could not update default video player")
+                : Translation.tr("Could not update default photo viewer"), "", null);
+        }
+
         stdout: StdioCollector {
             onStreamFinished: {
                 store.defaultViewerBusy = false;
@@ -1217,11 +1227,24 @@ QtObject {
                     const res = JSON.parse(this.text || "{}");
                     if (typeof res.isDefault === "boolean")
                         store.isDefaultViewer = res.isDefault;
-                    if (defaultViewerProc.actionMode === "enable" && res.ok) {
+                    if (typeof res.isDefaultVideo === "boolean")
+                        store.isDefaultVideo = res.isDefaultVideo;
+                    if (defaultViewerProc.actionMode === "status" || !res.ok)
+                        return;
+                    const active = defaultViewerProc.video ? store.isDefaultVideo : store.isDefaultViewer;
+                    if (active !== (defaultViewerProc.actionMode === "enable")) {
+                        defaultViewerProc.showError();
+                        return;
+                    }
+                    if (defaultViewerProc.video) {
+                        store.showSnack(store.isDefaultVideo
+                            ? Translation.tr("Gallery set as default video player")
+                            : Translation.tr("Gallery removed as default video player"), "", null);
+                    } else if (defaultViewerProc.actionMode === "enable") {
                         store.defaultPromptDismissed = true;
                         store.savePrefs();
                         store.showSnack(Translation.tr("Gallery set as default photo viewer"), "", null);
-                    } else if (defaultViewerProc.actionMode === "disable" && res.ok) {
+                    } else {
                         store.showSnack(Translation.tr("Gallery removed as default photo viewer"), "", null);
                     }
                 } catch (e) {}
@@ -1231,7 +1254,7 @@ QtObject {
             store.defaultViewerBusy = false;
             store.defaultViewerChecked = true;
             if (code !== 0 && defaultViewerProc.actionMode !== "status")
-                store.showSnack(Translation.tr("Could not update default photo viewer"), "", null);
+                defaultViewerProc.showError();
         }
     }
 

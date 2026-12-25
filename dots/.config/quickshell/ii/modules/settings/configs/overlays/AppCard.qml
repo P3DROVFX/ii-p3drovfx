@@ -82,6 +82,7 @@ Rectangle {
             spacing: 10
 
             RowLayout {
+                id: cardHeader
                 Layout.fillWidth: true
                 spacing: 14
 
@@ -171,6 +172,8 @@ Rectangle {
 
             StyledText {
                 id: summaryText
+                // A second row of actions occupies the summary area.
+                visible: chipRow.y >= parent.y + cardHeader.height + parent.spacing + summaryMetrics.height * 2
                 Layout.fillWidth: true
                 Layout.preferredHeight: summaryMetrics.height * 2
                 text: root.warning.length > 0 ? root.warning : root.summary
