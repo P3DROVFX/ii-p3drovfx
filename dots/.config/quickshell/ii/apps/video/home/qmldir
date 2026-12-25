@@ -1,0 +1,16 @@
+module qs.video.home
+HomeShell 1.0 HomeShell.qml
+HomeTopBar 1.0 HomeTopBar.qml
+HomeRail 1.0 HomeRail.qml
+HomeBottomBar 1.0 HomeBottomBar.qml
+HomePage 1.0 HomePage.qml
+LibraryPage 1.0 LibraryPage.qml
+PlaylistsPage 1.0 PlaylistsPage.qml
+SettingsPage 1.0 SettingsPage.qml
+SettingsSection 1.0 SettingsSection.qml
+SettingsRow 1.0 SettingsRow.qml
+VideoTile 1.0 VideoTile.qml
+VideoTileMenu 1.0 VideoTileMenu.qml
+HomePillButton 1.0 HomePillButton.qml
+WavyProgress 1.0 WavyProgress.qml
+UrlSheet 1.0 UrlSheet.qml

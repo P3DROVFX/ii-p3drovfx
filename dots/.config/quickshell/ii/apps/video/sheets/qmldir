@@ -1,0 +1,15 @@
+module qs.video.sheets
+SheetHost 1.0 SheetHost.qml
+SheetRow 1.0 SheetRow.qml
+SheetToggle 1.0 SheetToggle.qml
+SheetChip 1.0 SheetChip.qml
+SheetSegmented 1.0 SheetSegmented.qml
+SheetSlider 1.0 SheetSlider.qml
+SheetStepper 1.0 SheetStepper.qml
+QueueSheet 1.0 QueueSheet.qml
+SubtitlesSheet 1.0 SubtitlesSheet.qml
+AudioSheet 1.0 AudioSheet.qml
+PictureSheet 1.0 PictureSheet.qml
+PlaybackSheet 1.0 PlaybackSheet.qml
+InfoSheet 1.0 InfoSheet.qml
+ShortcutsSheet 1.0 ShortcutsSheet.qml

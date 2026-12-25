@@ -33,16 +33,21 @@ Item {
     property bool modesKeybindFound: true
     property bool galleryIsDefaultViewer: false
     property bool galleryIsDefaultVideo: false
+    property bool videoIsDefaultPlayer: false
+    property bool _galleryDefaultMutated: false
     property bool textEditorIsDefaultMarkdown: false
     property bool textEditorShowInLauncher: false
     property bool textEditorDefaultBusy: false
     property int fmBrandingRev: 0
     property int galleryBrandingRev: 0
+    property int videoBrandingRev: 0
     property int shellAppsBrandingRev: 0
     readonly property string fmBrandingScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/filemanager/render_branding.py`
     readonly property string fmGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-filemanager.png`
     readonly property string galleryBrandingScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/gallery/render_icon.py`
     readonly property string galleryGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-gallery.png`
+    readonly property string videoBrandingScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/video/render_icon.py`
+    readonly property string videoGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-video.png`
     readonly property string shellAppsBrandingScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/apps/render_app_icons.py`
     readonly property string clockGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-clock.png`
     readonly property string calendarGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-calendar.png`
@@ -56,6 +61,7 @@ Item {
     readonly property string cameraGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-camera.png`
     readonly property string musicGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-music.png`
     readonly property string galleryDefaultScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/gallery/set_default_viewer.sh`
+    readonly property string videoDefaultScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/video/default_player.py`
     readonly property string textEditorIntegrationScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/texteditor/system_integration.sh`
 
     function refreshFileManagerBranding() {
@@ -63,6 +69,8 @@ Item {
             fmBrandingProc.running = true;
         if (!galleryBrandingProc.running)
             galleryBrandingProc.running = true;
+        if (!videoBrandingProc.running)
+            videoBrandingProc.running = true;
         if (!shellAppsBrandingProc.running)
             shellAppsBrandingProc.running = true;
     }
@@ -100,6 +108,16 @@ Item {
     }
 
     Process {
+        id: videoBrandingProc
+        running: true
+        command: ["python3", overlaysConfigRoot.videoBrandingScript]
+        onExited: (code, status) => {
+            if (code === 0)
+                overlaysConfigRoot.videoBrandingRev += 1;
+        }
+    }
+
+    Process {
         id: shellAppsBrandingProc
         running: true
         command: ["python3", overlaysConfigRoot.shellAppsBrandingScript]
@@ -109,13 +127,30 @@ Item {
         }
     }
 
+    function refreshVideoDefaultStatus() {
+        if (videoDefaultProc.running)
+            return;
+        videoDefaultProc.command = ["python3", overlaysConfigRoot.videoDefaultScript, "status"];
+        videoDefaultProc.running = true;
+    }
+
     function toggleGalleryDefaultViewer(video) {
-        if (galleryDefaultProc.running)
+        if (galleryDefaultProc.running || videoDefaultProc.running)
             return;
         const current = video ? galleryIsDefaultVideo : galleryIsDefaultViewer;
+        overlaysConfigRoot._galleryDefaultMutated = true;
         galleryDefaultProc.command = ["bash", overlaysConfigRoot.galleryDefaultScript,
             current ? "disable" : "enable", video ? "video" : "image"];
         galleryDefaultProc.running = true;
+    }
+
+    function toggleVideoDefaultPlayer() {
+        if (videoDefaultProc.running || galleryDefaultProc.running)
+            return;
+        const current = overlaysConfigRoot.videoIsDefaultPlayer;
+        videoDefaultProc.command = ["python3", overlaysConfigRoot.videoDefaultScript,
+            current ? "disable" : "enable", "video"];
+        videoDefaultProc.running = true;
     }
 
     Process {
@@ -130,6 +165,29 @@ Item {
                         overlaysConfigRoot.galleryIsDefaultViewer = res.isDefault;
                     if (typeof res.isDefaultVideo === "boolean")
                         overlaysConfigRoot.galleryIsDefaultVideo = res.isDefaultVideo;
+                } catch (e) {}
+                if (overlaysConfigRoot._galleryDefaultMutated) {
+                    overlaysConfigRoot._galleryDefaultMutated = false;
+                    overlaysConfigRoot.refreshVideoDefaultStatus();
+                }
+            }
+        }
+    }
+
+    Process {
+        id: videoDefaultProc
+        running: true
+        command: ["python3", overlaysConfigRoot.videoDefaultScript, "status"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const res = JSON.parse(this.text || "{}");
+                    if (res.ok !== false) {
+                        if (typeof res.video?.isDefault === "boolean")
+                            overlaysConfigRoot.videoIsDefaultPlayer = res.video.isDefault;
+                        if (typeof res.gallery?.isDefault === "boolean")
+                            overlaysConfigRoot.galleryIsDefaultVideo = res.gallery.isDefault;
+                    }
                 } catch (e) {}
             }
         }
@@ -199,7 +257,7 @@ Item {
             readonly property var allCards: [
                 shelf.notes, shelf.clock, shelf.easyEffects, shelf.liveDraw,
                 shelf.usage, shelf.modes, shelf.email, shelf.calendar,
-                shelf.gallery, shelf.music, shelf.fileManager, shelf.health, shelf.vitals, shelf.weather, shelf.calculator
+                shelf.gallery, shelf.video, shelf.music, shelf.fileManager, shelf.health, shelf.vitals, shelf.weather, shelf.calculator
             ]
             readonly property int loaded: allCards.filter(card => card && card.visible && card.checked).length
             readonly property int total: allCards.filter(card => card && card.visible).length
@@ -240,6 +298,7 @@ Item {
             property alias email: emailCard
             property alias calendar: calendarCard
             property alias gallery: galleryCard
+            property alias video: videoCard
             property alias music: musicCard
             property alias fileManager: fileManagerCard
             property alias health: healthCard
@@ -698,7 +757,7 @@ Item {
                 }
 
                 ColorsChip {
-                    enabled: !galleryDefaultProc.running
+                    enabled: !galleryDefaultProc.running && !videoDefaultProc.running
                     symbol: "movie"
                     label: galleryCard.width < 360 ? Translation.tr("Videos") : Translation.tr("Default for videos")
                     chosen: overlaysConfigRoot.galleryIsDefaultVideo
@@ -710,6 +769,83 @@ Item {
                         text: overlaysConfigRoot.galleryIsDefaultVideo
                             ? Translation.tr("Restore your previous video player")
                             : Translation.tr("Set Gallery as your default video player")
+                    }
+                }
+            }
+
+            AppCard {
+                id: videoCard
+                width: shelf.cardWidth
+                height: shelf.cardHeight
+                accent: "secondary"
+                symbol: "movie"
+                customLogoSource: Config.appIconUrl("video") || `file://${overlaysConfigRoot.videoGeneratedLogoPath}?r=${overlaysConfigRoot.videoBrandingRev}`
+                customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-video.svg")}`
+                shape: MaterialShape.Shape.Cookie7Sided
+                title: Translation.tr("Video")
+                summary: Translation.tr("Standalone video player with subtitles, tracks & hardware decoding. Runs in its own process and frees all RAM on close.")
+                keys: {
+                    const bind = HyprlandBinds.effective.find(row => row.kind === "bind"
+                        && String(row.action ?? "").includes("quickshell:videoOpen"));
+                    if (!bind)
+                        return [];
+                    const mods = Array.from(bind.mods ?? []).map(m => m.charAt(0) + m.slice(1).toLowerCase());
+                    return mods.concat([String(bind.key ?? "").toUpperCase()]).filter(Boolean);
+                }
+                checked: Config.options.videoApp?.enable ?? true
+                onToggled: value => {
+                    if (Config.ready && Config.options.videoApp)
+                        Config.options.videoApp.enable = value;
+                }
+                onOpenRequested: GlobalStates.openVideoApp("")
+
+                ColorsChip {
+                    readonly property bool isFloating: Config.options.videoApp?.openFloating ?? true
+                    symbol: isFloating ? "picture_in_picture_alt" : "grid_view"
+                    label: isFloating ? Translation.tr("Floating") : Translation.tr("Tiling")
+                    chosen: isFloating
+                    colContent: videoCard.colOnPlate
+                    colChosen: videoCard.colStrong
+                    colOnChosen: videoCard.colOnStrong
+                    onClicked: {
+                        if (Config.ready && Config.options.videoApp)
+                            Config.options.videoApp.openFloating = !isFloating;
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Toggle whether Video opens as a centered floating window or tiled.")
+                    }
+                }
+
+                ColorsChip {
+                    readonly property bool hasShortcut: videoCard.keys.length > 0
+                    symbol: "keyboard"
+                    label: hasShortcut ? Translation.tr("Shortcut") : Translation.tr("Set shortcut")
+                    chosen: hasShortcut
+                    colContent: videoCard.colOnPlate
+                    colChosen: videoCard.colStrong
+                    colOnChosen: videoCard.colOnStrong
+                    onClicked: {
+                        HyprlandGui.openTab("shortcuts");
+                        GlobalStates.openSettingsPage("hyprland");
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Open Hyprland Shortcuts to enable or edit the Video keybind.")
+                    }
+                }
+
+                ColorsChip {
+                    enabled: !videoDefaultProc.running && !galleryDefaultProc.running
+                    symbol: "movie"
+                    label: videoCard.width < 360 ? Translation.tr("Default") : Translation.tr("Default player")
+                    chosen: overlaysConfigRoot.videoIsDefaultPlayer
+                    colContent: videoCard.colOnPlate
+                    colChosen: videoCard.colStrong
+                    colOnChosen: videoCard.colOnStrong
+                    onClicked: overlaysConfigRoot.toggleVideoDefaultPlayer()
+                    StyledToolTip {
+                        text: overlaysConfigRoot.videoIsDefaultPlayer
+                            ? Translation.tr("Video is your default Linux video player. Click to restore your previous player.")
+                            : Translation.tr("Set Video as your default Linux video player in file managers.")
                     }
                 }
             }

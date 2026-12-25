@@ -1,0 +1,225 @@
+# Prebuilt MpvPlayer QML plugin (plugins/mpv-player): one GitHub pre-release
+# per source hash, built once per architecture in debian:13 (Qt 6.8, libmpv.so.2
+# only — no FFmpeg libs) for x86_64 and aarch64.
+#
+# Tag mpv-player-<first 16 hex of the source hash>; assets
+# ii-mpv-player-<x86_64|aarch64>.tar.gz and SHA256SUMS. scripts/video/player-plugin.sh
+# provides the tag, package lists, build step, and smoke test so CI and local
+# container runs stay identical.
+#
+# A push builds the sources whose release does not exist yet, then checks the
+# x86_64 binary in clean debian:13, ubuntu:26.04, fedora:latest, and
+# archlinux:latest containers with runtime packages only.
+# Once a day, pre-releases older than 30 days with this tag prefix that are not
+# main's or dev's head are deleted.
+name: MpvPlayer plugin
+
+on:
+  push:
+    branches: [main, dev]
+    paths:
+      - "dots/.config/quickshell/ii/plugins/mpv-player/CMakeLists.txt"
+      - "dots/.config/quickshell/ii/plugins/mpv-player/src/**"
+      - "dots/.config/quickshell/ii/scripts/video/player-plugin.sh"
+      - ".github/workflows/mpv-player.yml"
+  workflow_dispatch:
+  schedule:
+    - cron: "25 5 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mpv-player-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PLUGIN_SCRIPT: dots/.config/quickshell/ii/scripts/video/player-plugin.sh
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  plan:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        run: |
+          tag="$(bash "$PLUGIN_SCRIPT" tag)"
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "$tag exists: these sources are built already."
+            echo "build=false" >>"$GITHUB_OUTPUT"
+          else
+            echo "build=true" >>"$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, os: ubuntu-latest, image: "debian:13" }
+          - { arch: aarch64, os: ubuntu-24.04-arm, image: "debian:13" }
+    runs-on: ${{ matrix.os }}
+    container:
+      image: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Packages
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          # shellcheck disable=SC2046
+          apt-get install -y --no-install-recommends $(bash "$PLUGIN_SCRIPT" ci-deps)
+
+      - name: Build and package
+        run: bash "$PLUGIN_SCRIPT" package out
+
+      - name: Smoke test
+        run: bash "$PLUGIN_SCRIPT" smoke-test out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mpv-player-${{ matrix.arch }}
+          path: out/MpvPlayer
+          if-no-files-found: error
+          retention-days: 3
+
+  check:
+    needs: [plan, build]
+    # Also when only aarch64 failed to build: x86_64 is still checked and published.
+    if: ${{ !cancelled() && needs.plan.outputs.build == 'true' }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { family: debian, image: "debian:13" }
+          - { family: ubuntu, image: "ubuntu:26.04" }
+          - { family: fedora, image: "fedora:latest" }
+          - { family: arch, image: "archlinux:latest" }
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: mpv-player-x86_64
+          path: artifact/MpvPlayer
+
+      - name: Install runtime packages
+        run: |
+          family="${{ matrix.family }}"
+          pkgs="$(bash "$PLUGIN_SCRIPT" runtime-deps "$family")"
+          case "$family" in
+            debian|ubuntu)
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update
+              # shellcheck disable=SC2086
+              apt-get install -y --no-install-recommends $pkgs
+              ;;
+            fedora)
+              # shellcheck disable=SC2086
+              dnf install -y --setopt=install_weak_deps=False $pkgs
+              ;;
+            arch)
+              # shellcheck disable=SC2086
+              pacman -Syu --noconfirm --needed $pkgs
+              ;;
+          esac
+
+      - name: Fetch from file:// and smoke-test
+        run: |
+          repo="$(mktemp -d)"
+          tarball="$repo/ii-mpv-player-x86_64.tar.gz"
+          tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner \
+            -cf - -C artifact MpvPlayer | gzip -n >"$tarball"
+          (cd "$repo" && sha256sum ii-mpv-player-x86_64.tar.gz >SHA256SUMS)
+          qml_home="$(mktemp -d)"
+          export USER_QML_DIR="$qml_home"
+          export II_VIDEO_PLUGIN_BASE_URL="file://$repo"
+          bash "$PLUGIN_SCRIPT" fetch
+          bash "$PLUGIN_SCRIPT" smoke-test "$qml_home"
+
+  publish:
+    needs: [plan, build, check]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.build == 'true' && needs.check.result == 'success'
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mpv-player-*
+          path: artifacts
+
+      - name: Pack and publish
+        run: |
+          mkdir -p out
+          assets=()
+          for arch in x86_64 aarch64; do
+            dir="artifacts/mpv-player-${arch}"
+            if [[ ! -d "$dir" || ! -f "$dir/qmldir" ]]; then
+              echo "::warning::Skipping $arch (missing artifact)"
+              continue
+            fi
+            stage="$(mktemp -d)"
+            cp -a "$dir" "$stage/MpvPlayer"
+            tarball="out/ii-mpv-player-${arch}.tar.gz"
+            tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner \
+              -cf - -C "$stage" MpvPlayer | gzip -n >"$tarball"
+            rm -rf "$stage"
+            assets+=("ii-mpv-player-${arch}.tar.gz")
+          done
+          if ((${#assets[@]} == 0)); then
+            echo "::error::No architecture produced an artifact"
+            exit 1
+          fi
+          cd out
+          sha256sum "${assets[@]}" >SHA256SUMS
+          cat SHA256SUMS
+          if ! gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "ii MpvPlayer plugin ${TAG##*-}" \
+            --notes "Prebuilt MpvPlayer QML plugin (commit $GITHUB_SHA). Downloaded by scripts/video/player-plugin.sh; not a shell release." \
+            --prerelease --latest=false \
+            "${assets[@]}" SHA256SUMS; then
+            # main and dev with the same sources race to publish the same tag.
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null || exit 1
+            echo "$TAG was published meanwhile."
+          fi
+
+  prune:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main, path: main }
+      - uses: actions/checkout@v4
+        with: { ref: dev, path: dev }
+      - name: Delete old plugin releases
+        run: |
+          keep=()
+          for tree in main dev; do
+            [[ -f "$tree/$PLUGIN_SCRIPT" ]] && keep+=("$(bash "$tree/$PLUGIN_SCRIPT" tag)")
+          done
+          ((${#keep[@]} > 0)) || exit 0
+          cutoff="$(date -d '30 days ago' +%s)"
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName,createdAt,isPrerelease \
+            --jq '.[] | select(.isPrerelease) | "\(.tagName) \(.createdAt)"' |
+            while read -r tag at; do
+              [[ "$tag" =~ ^mpv-player-[0-9a-f]{16}$ ]] || continue
+              printf '%s\n' "${keep[@]}" | grep -qxF "$tag" && continue
+              (($(date -d "$at" +%s) < cutoff)) || continue
+              echo "Deleting $tag ($at)"
+              gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+            done

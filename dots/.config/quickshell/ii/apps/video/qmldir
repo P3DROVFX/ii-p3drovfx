@@ -1,0 +1,6 @@
+module qs.video
+singleton VideoStore 1.0 VideoStore.qml
+singleton VideoQueue 1.0 VideoQueue.qml
+singleton VideoLibrary 1.0 VideoLibrary.qml
+VideoMpris 1.0 VideoMpris.qml
+VideoWindow 1.0 VideoWindow.qml

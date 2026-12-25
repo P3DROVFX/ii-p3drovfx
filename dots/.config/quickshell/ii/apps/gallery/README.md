@@ -9,7 +9,7 @@ Standalone Material 3 Expressive photo & video gallery integrated into the `ii` 
 - **Phone Gallery (`ii tools`):** Live integration with the shell's `PhoneGalleryService` over IPC (`qs -c ii ipc call phoneGallery ...`) without booting `IiLinkService` inside the Gallery process. Browse phone albums, view full-resolution photos, play mounted videos, and save items directly to `~/Pictures/Phone`.
 - **Unified Media Viewer (lazy-loaded):**
   - **Images:** Wheel zoom (100%–400%), double-click zoom, drag pan, 90° rotation, favorite, copy path, details side sheet, move to trash.
-  - **Videos:** `QtMultimedia` `MediaPlayer` + `AudioOutput` with autoplay, M3E wavy progress bar (`WavyLine`) with click/drag seek, ±10s skip, volume slider & mute, playback speed (`0.5×`–`2×`), loop, and fullscreen.
+  - **Videos:** Shared `qs.modules.common.video` player (`VideoPlayer` + `CompactControls`, lazy-loaded only while a video is open) using `libmpv` with automatic `QtMultimedia` fallback, autoplay, wavy seek bar, ±10s skip, volume slider & mute (persisted `0..1` in store, `0..100` in engine, no boost), playback speed & loop carryover across videos in the session, fullscreen, and **Open in ii Video** (`scripts/video/launch.sh`).
   - **Shell & Phone Actions:** 1-click **Set as desktop wallpaper**, **Set as lockscreen wallpaper** (in Details sheet), **Set as profile avatar**, **Send to phone** (PC → Phone via `ii tools`), and **Save to PC** (Phone → PC).
 - **Live Theme:** Uses `apps/modules/common/Appearance.qml` (`colors.json` watcher), reacting immediately to matugen wallpaper/theme changes.
 - **App Settings:** Stored in `${Directories.appsState}/gallery.json` (never in the shell's `config.json`).
@@ -52,7 +52,7 @@ When launched from the shell (`GlobalStates.openGalleryApp()`), it first tries t
 | `apps/gallery/GallerySettingsPage.qml` | Grid size (`P`/`M`/`G`), sort order, playback switches, timeline folder toggles, and library breakdown. |
 | `apps/gallery/GalleryAddFolderSheet.qml` | Right-hand side sheet with suggested XDG folders, custom path validation, and native folder picker. |
 | `apps/gallery/GalleryMediaTile.qml` | Lightweight `ClippingRectangle` tile (`cache: false`, bounded `sourceSize`, zero `layer.enabled`/`OpacityMask`). |
-| `apps/gallery/GalleryViewer.qml` | Unified photo & video viewer with `QtMultimedia`, `WavyLine` seek bar, zoom/pan/rotate, details sheet, filmstrip, and shell/phone actions. |
+| `apps/gallery/GalleryViewer.qml` | Unified photo & video viewer using `qs.modules.common.video` (`VideoPlayer` + `CompactControls`, loaded only for videos), zoom/pan/rotate, details sheet, filmstrip, and shell/phone actions. |
 | `scripts/gallery/scan_gallery.py` | Zero-daemon Python helper for fast media scanning (auto-skips `.git`/code repos/icon packs), on-demand `ffmpeg`/`ffprobe` video thumbnails, `gio trash`, and folder picker. |
 
 ## Shell integration (no `.desktop` file)

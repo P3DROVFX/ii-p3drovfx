@@ -354,6 +354,18 @@ Singleton {
         ]);
     }
 
+    function openVideoApp(path = ""): void {
+        if (!(Config.options?.videoApp?.enable ?? true))
+            return;
+        const launcher = Quickshell.shellPath("scripts/video/launch.sh");
+        const cleanPath = String(path ?? "").trim();
+        const floating = Config.options?.videoApp?.openFloating ?? true;
+        const args = [launcher, floating ? "--floating" : "--tiling"];
+        if (cleanPath.length > 0)
+            args.push("--", cleanPath);
+        Quickshell.execDetached(args);
+    }
+
     function openMusicApp(): void {
         if (!(Config.options?.musicApp?.enable ?? true))
             return;
@@ -3257,6 +3269,28 @@ Singleton {
         name: "galleryOpen"
         description: "Opens the standalone Gallery app"
         onPressed: root.openGalleryApp("")
+    }
+
+    IpcHandler {
+        target: "video"
+
+        function open(): void {
+            root.openVideoApp("");
+        }
+
+        function openPath(path: string): void {
+            root.openVideoApp(path);
+        }
+
+        function quit(): void {
+            Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/video.qml"), "ipc", "call", "video", "quit"]);
+        }
+    }
+
+    GlobalShortcut {
+        name: "videoOpen"
+        description: "Opens the standalone Video app"
+        onPressed: root.openVideoApp("")
     }
 
     IpcHandler {

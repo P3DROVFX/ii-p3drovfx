@@ -1,0 +1,11 @@
+module qs.modules.common.video
+singleton VideoStyle 1.0 VideoStyle.qml
+singleton VideoEngineSetup 1.0 VideoEngineSetup.qml
+VideoPlayer 1.0 VideoPlayer.qml
+VideoIconButton 1.0 VideoIconButton.qml
+VideoPlayButton 1.0 VideoPlayButton.qml
+VideoSeekBar 1.0 VideoSeekBar.qml
+VideoVolume 1.0 VideoVolume.qml
+VideoOsd 1.0 VideoOsd.qml
+VideoToolTip 1.0 VideoToolTip.qml
+CompactControls 1.0 CompactControls.qml

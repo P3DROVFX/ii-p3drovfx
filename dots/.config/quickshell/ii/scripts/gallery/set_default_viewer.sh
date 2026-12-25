@@ -4,13 +4,10 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-OPEN_SCRIPT="$(realpath "$SCRIPT_DIR/open_in_gallery.sh")"
-APPS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 DESKTOP_ID="ii-gallery.desktop"
-DESKTOP_FILE="$APPS_DIR/$DESKTOP_ID"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/quickshell/user/generated/apps"
 IMAGE_BACKUP="$STATE_DIR/gallery-prev-mime.json"
-VIDEO_BACKUP="$STATE_DIR/gallery-prev-video-mime.json"
+DEFAULT_PLAYER="$(realpath "$SCRIPT_DIR/../video/default_player.py")"
 
 IMAGE_MIMES=(
     "image/jpeg"
@@ -24,17 +21,11 @@ IMAGE_MIMES=(
     "image/x-portable-pixmap"
 )
 
-VIDEO_MIMES=(
-    video/mp4 video/x-matroska video/webm video/quicktime video/vnd.avi
-    video/x-msvideo video/x-m4v video/3gpp video/ogg video/mp2t video/x-flv video/x-ms-wmv
-)
-
 IMAGE_CHECK=(image/png image/jpeg)
-VIDEO_CHECK=(video/mp4 video/webm video/x-matroska)
 
 case "${2:-image}" in
-    image) BACKUP_FILE="$IMAGE_BACKUP"; MIMES=("${IMAGE_MIMES[@]}"); CHECK=("${IMAGE_CHECK[@]}") ;;
-    video) BACKUP_FILE="$VIDEO_BACKUP"; MIMES=("${VIDEO_MIMES[@]}"); CHECK=("${VIDEO_CHECK[@]}") ;;
+    image) KIND=image; BACKUP_FILE="$IMAGE_BACKUP"; MIMES=("${IMAGE_MIMES[@]}"); CHECK=("${IMAGE_CHECK[@]}") ;;
+    video) KIND=video ;;
     *) echo "Expected image or video" >&2; exit 1 ;;
 esac
 
@@ -45,51 +36,27 @@ is_default() {
     done
 }
 
+gallery_video_enabled() {
+    python3 "$DEFAULT_PLAYER" status 2>/dev/null | jq -e '.gallery.isDefault == true' >/dev/null 2>&1
+}
+
 cmd_status() {
     local image=false video=false current
     current="$(xdg-mime query default image/png 2>/dev/null || true)"
     [[ "$current" == "$DESKTOP_ID" ]] && is_default image/jpeg && image=true
-    is_default "${VIDEO_CHECK[@]}" && video=true
+    if gallery_video_enabled; then
+        video=true
+    fi
     printf '{"ok":true,"isDefault":%s,"isDefaultVideo":%s,"current":"%s"}\n' "$image" "$video" "${current//\"/}"
 }
 
-# Both kinds share one launcher. Only advertise enabled types so Gallery
-# cannot become the fallback for a disabled category without a prior handler.
+# Delegate ii-gallery.desktop generation to default_player.py so MIME lists stay in one place.
 sync_desktop() {
-    local -a advertised=()
-    if [[ -f "$IMAGE_BACKUP" ]]; then advertised+=("${IMAGE_MIMES[@]}"); fi
-    if [[ -f "$VIDEO_BACKUP" ]]; then advertised+=("${VIDEO_MIMES[@]}"); fi
-    if (( ${#advertised[@]} )); then
-        write_desktop "${advertised[@]}"
-    else
-        rm -f "$DESKTOP_FILE"
-    fi
-    if command -v update-desktop-database >/dev/null 2>&1; then
-        update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true
-    fi
-}
-
-write_desktop() {
-    ICON_NAME="$(jq -r '.appIcons.gallery // empty' "${XDG_CONFIG_HOME:-$HOME/.config}/illogical-impulse/config.json" 2>/dev/null || true)"
-    cat > "$DESKTOP_FILE" <<EOF
-[Desktop Entry]
-Type=Application
-Name=Gallery
-GenericName=Photo and Video Viewer
-Comment=View photos and videos in ii Gallery
-Exec="$OPEN_SCRIPT" %f
-Icon=${ICON_NAME:-ii-gallery}
-Terminal=false
-NoDisplay=true
-StartupNotify=false
-Categories=Graphics;Viewer;
-MimeType=$(IFS=';'; echo "$*");
-EOF
-    chmod 644 "$DESKTOP_FILE"
+    python3 "$DEFAULT_PLAYER" refresh >/dev/null
 }
 
 cmd_enable() {
-    mkdir -p "$APPS_DIR" "$STATE_DIR"
+    mkdir -p "$STATE_DIR"
 
     # Save previous default handlers once (so 1-click remove restores them cleanly)
     if [ ! -f "$BACKUP_FILE" ]; then
@@ -168,6 +135,33 @@ PY
 }
 
 ACTION="${1:-status}"
+if [[ "$KIND" == video ]]; then
+    case "$ACTION" in
+        status) cmd_status ;;
+        enable)
+            python3 "$DEFAULT_PLAYER" enable gallery >/dev/null
+            cmd_status
+            ;;
+        disable)
+            python3 "$DEFAULT_PLAYER" disable gallery >/dev/null
+            cmd_status
+            ;;
+        toggle)
+            if gallery_video_enabled; then
+                python3 "$DEFAULT_PLAYER" disable gallery >/dev/null
+            else
+                python3 "$DEFAULT_PLAYER" enable gallery >/dev/null
+            fi
+            cmd_status
+            ;;
+        *)
+            echo "Usage: $0 {status|enable|disable|toggle} [image|video]" >&2
+            exit 1
+            ;;
+    esac
+    exit 0
+fi
+
 case "$ACTION" in
     status)  cmd_status ;;
     enable)  cmd_enable ;;
