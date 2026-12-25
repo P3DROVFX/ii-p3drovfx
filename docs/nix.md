@@ -48,9 +48,12 @@ Hyprland config already does.
 Options:
 
 - `ii-p3drovfx.package`: the shell tree (default: this flake's package).
-- `ii-p3drovfx.quickshell`: the Quickshell build (default: `pkgs.quickshell`). The
-  nixpkgs build does not include the patches in `scripts/quickshell-build`, and
-  the shell runs without them (slower startup, some fallbacks).
+- `ii-p3drovfx.quickshell`: the Quickshell build. The default is the one the
+  fork's own packages build: nixpkgs' Quickshell moved to the upstream commit in
+  `scripts/quickshell-build/revision`, with every patch there (also
+  `packages.<system>.quickshell-ii-git`). No binary cache has it, so the first
+  switch compiles it, a few minutes. `pkgs.quickshell` runs the shell too,
+  without the patches (slower startup, some fallbacks).
 
 ## What the module does
 
@@ -136,11 +139,10 @@ setup script and the module both leave alone.
   Nix install updates through the flake input instead.
 - **Hyprland, fonts and the GTK/KDE stack are not declared.** Hyprland's config
   (`dots/.config/hypr`) is not installed by this module.
-- **Quickshell is the nixpkgs release (0.3.2), not the pinned upstream commit,
-  and carries none of the patches in `scripts/quickshell-build`.** The shell loads
-  and runs; the startup and memory work in those patches is absent, and the
-  features that probe for them fall back. Pass a patched build with
-  `ii-p3drovfx.quickshell`.
+- **The patched Quickshell has not been compiled or run on NixOS.** It
+  evaluates on both systems and its patches apply to the pinned source. Its
+  input (`quickshell-src` in `flake.nix`) must move with
+  `scripts/quickshell-build/revision`; evaluation fails while they differ.
 - **`kde-material-you-colors` is not packaged** (not in nixpkgs). It is used only
   by the KDE theming step of the colour switch; that step is skipped here.
 - **ii Music needs nix-ld on NixOS.** Its backend runs a Java runtime it

@@ -19,6 +19,14 @@
       url = "github:end-4/rounded-polygon-qmljs/e31ec4cb4ebf6a46b267f5c42eabf6874916fa16";
       flake = false;
     };
+
+    # The upstream Quickshell commit the fork's patches apply to: QS_COMMIT in
+    # dots/.config/quickshell/ii/scripts/quickshell-build/revision. Bump both
+    # together; evaluation fails while they differ.
+    quickshell-src = {
+      url = "git+https://git.outfoxxed.me/quickshell/quickshell?rev=9b0f339b19057f4731bf3b48293307d7ef241671&shallow=1";
+      flake = false;
+    };
   };
 
   outputs = {
@@ -26,6 +34,7 @@
     nixpkgs,
     home-manager,
     rounded-polygon-qmljs,
+    quickshell-src,
   }: let
     inherit (nixpkgs) lib;
     systems = ["x86_64-linux" "aarch64-linux"];
@@ -96,6 +105,47 @@
     # node. On the wrapper's PATH rather than the profile: the app starts from
     # `qs -p`, and a node of the user's own would collide with this one.
     musicTools = pkgs: [pkgs.uv pkgs.nodejs];
+
+    # A field of scripts/quickshell-build/revision, the fork's record of the
+    # Quickshell its patches are for.
+    qsRevision = name:
+      lib.removePrefix "${name}="
+      (lib.findFirst (lib.hasPrefix "${name}=")
+        (throw "scripts/quickshell-build/revision has no ${name}")
+        (lib.splitString "\n" (builtins.readFile ./dots/.config/quickshell/ii/scripts/quickshell-build/revision)));
+
+    # The Quickshell the fork's Arch and Fedora packages build (qs-build.sh):
+    # the pinned upstream commit with every patch in scripts/quickshell-build
+    # (startup time, memory, crash fixes, and the exclusive-zone and corner
+    # surfaces the shell probes for). nixpkgs' expression, moved to that
+    # commit; built from the given pkgs, so its Qt is that of the modules
+    # beside it.
+    mkPatchedQuickshell = pkgs: let
+      patchDir = ./dots/.config/quickshell/ii/scripts/quickshell-build/patches;
+    in
+      assert lib.assertMsg (quickshell-src.rev == qsRevision "QS_COMMIT")
+      "the quickshell-src input is at ${quickshell-src.rev} but scripts/quickshell-build/revision at ${qsRevision "QS_COMMIT"}: set the input's rev and run `nix flake lock`";
+        pkgs.quickshell.overrideAttrs (prev: {
+          pname = "quickshell-ii-git";
+          version = qsRevision "QS_VERSION";
+          src = quickshell-src;
+          # The fork's patches alone, in name order, as its own recipes apply
+          # them: one nixpkgs carries for its release is not written for this
+          # commit.
+          patches =
+            map (n: patchDir + "/${n}")
+            (lib.sort lib.lessThan (builtins.filter (lib.hasSuffix ".patch") (builtins.attrNames (builtins.readDir patchDir))));
+          cmakeFlags =
+            # `qs --version` reports GIT_REVISION; nixpkgs sets it to the tag.
+            builtins.filter (f: builtins.match "-DGIT_REVISION.*" f == null) prev.cmakeFlags
+            ++ [
+              (lib.cmakeFeature "GIT_REVISION" quickshell-src.rev)
+              # qs-build.sh's QS_CMAKE_OPTIONS: modules nothing in the config imports.
+              (lib.cmakeBool "X11" false)
+              (lib.cmakeBool "I3" false)
+              (lib.cmakeBool "SERVICE_GREETD" false)
+            ];
+        });
 
     # The Quickshell binaries (`qs` and `quickshell`) wrapped with the modules
     # above. wrapQtAppsHook's arguments carry both what they bring: QML imports,
@@ -509,6 +559,7 @@
       default = mkPackage (pkgsFor system);
       # The sync script on its own: `nix run .#sync -- DEST SRC MANIFEST`.
       sync = mkSync (pkgsFor system);
+      quickshell-ii-git = mkPatchedQuickshell (pkgsFor system);
     });
 
     homeModules.default = {
@@ -533,12 +584,12 @@
 
         quickshell = lib.mkOption {
           type = lib.types.package;
-          default = pkgs.quickshell;
-          defaultText = lib.literalExpression "pkgs.quickshell";
+          default = mkPatchedQuickshell pkgs;
+          defaultText = lib.literalMD "`pkgs.quickshell` at the commit and with the patches of scripts/quickshell-build (this flake's `quickshell-ii-git`)";
           description = ''
-            The Quickshell build that runs the shell. nixpkgs' build does not
-            include the patches in scripts/quickshell-build; pass a patched build
-            here if you use one.
+            The Quickshell build that runs the shell. The default is compiled on
+            the first switch (no binary cache has it); `pkgs.quickshell` also
+            runs the shell, without the patches.
           '';
         };
       };

@@ -36,10 +36,29 @@
         "type": "github"
       }
     },
+    "quickshell-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1792651682,
+        "narHash": "sha256-TiCGqLMpNIy7FERewgfKVluPsLVF96uc6x6xwZnMjdQ=",
+        "ref": "HEAD",
+        "rev": "9b0f339b19057f4731bf3b48293307d7ef241671",
+        "shallow": true,
+        "type": "git",
+        "url": "https://git.outfoxxed.me/quickshell/quickshell"
+      },
+      "original": {
+        "rev": "9b0f339b19057f4731bf3b48293307d7ef241671",
+        "shallow": true,
+        "type": "git",
+        "url": "https://git.outfoxxed.me/quickshell/quickshell"
+      }
+    },
     "root": {
       "inputs": {
         "home-manager": "home-manager",
         "nixpkgs": "nixpkgs",
+        "quickshell-src": "quickshell-src",
         "rounded-polygon-qmljs": "rounded-polygon-qmljs"
       }
     },
