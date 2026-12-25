@@ -52,6 +52,9 @@ Item {
     property real restWidth: face.pillWidth
     property real restHeight: face.pillHeight
 
+    /** How far the glance grows with its bubble. */
+    property real glanceSwellMax: face.holdSwellScale
+
     /** The jelly: the drawn shape stretched about its centre. */
     property real stretchX: 1
     property real stretchY: 1
@@ -266,7 +269,7 @@ Item {
      * up and towards the island. Read off the live shape, so it rides the shape's spring.
      */
     readonly property real glanceSwell: face.diameter > 0
-        ? Math.max(1, Math.min(face.holdSwellScale, face.pillHeight / face.diameter)) : 1
+        ? Math.max(1, Math.min(face.glanceSwellMax, face.pillHeight / face.diameter)) : 1
     readonly property real glanceScale: face.glanceSwell
         + (1.5 * face.faceScale - face.glanceSwell) * face.glanceOut
 
@@ -424,6 +427,8 @@ Item {
         height: face.shapeHeight
 
         layer.enabled: shapeBox.visible
+        // It is drawn swollen and stretched, never quite at its own size.
+        layer.smooth: true
         layer.effect: face.cut ?? outlineCut
 
         transform: Scale {

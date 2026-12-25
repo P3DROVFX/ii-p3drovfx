@@ -84,6 +84,10 @@ Item {
         return rank >= 0 && rank < pile.shownIds.length ? (pile.bubbles[pile.shownIds[rank]] ?? null) : null;
     }
     readonly property var lifted: Object.values(pile.bubbles).find(bubble => bubble && bubble.dragging) ?? null
+    /** The one over all the others: in the hand, or grown under the pointer. */
+    readonly property var raised: pile.lifted ?? Object.values(pile.bubbles).find(bubble => bubble && bubble.risen) ?? null
+    /** The size of a bubble behind once the pointer has rested on it: a click now opens it. */
+    readonly property real primedSize: 2 * Math.round(pile.diameter * 0.65)
 
     function sync() {
         for (const id of pile.shownIds) {
@@ -158,7 +162,10 @@ Item {
         if (id === Order.MORE_ID) {
             pile.cycleRequested(-1);
         } else if (pile.shownIds[0] !== id) {
+            const primed = pile.bubbles[id]?.primed === true;
             pile.focusRequested(id);
+            if (primed)
+                pile.expandRequested(id);
         } else if (pile.front && pile.front.card.canExpand) {
             pile.expandRequested(id);
         }
@@ -293,8 +300,8 @@ Item {
             const wasW = sim.w;
             const wasH = sim.h;
             moved(sim, "offset", target, seat, 0.05);
-            moved(sim, "w", present ? Math.max(d, bubble.reducedToCircle ? d : bubble.wantedWidth) : d, seat, 0.05);
-            moved(sim, "h", present ? Math.max(d, bubble.reducedToCircle ? d : bubble.wantedHeight) : d, seat, 0.05);
+            moved(sim, "w", present ? Math.max(d, bubble.reducedToCircle && !bubble.primed ? d : bubble.wantedWidth) : d, seat, 0.05);
+            moved(sim, "h", present ? Math.max(d, bubble.reducedToCircle && !bubble.primed ? d : bubble.wantedHeight) : d, seat, 0.05);
             moved(sim, "presence", present ? 1 : (ahead !== null ? 0 : 0.85), Liquid.SPRINGS.seat, 0.002);
 
             // Under the hand.

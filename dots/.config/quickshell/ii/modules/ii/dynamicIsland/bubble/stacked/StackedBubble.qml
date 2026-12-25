@@ -5,6 +5,7 @@ import qs
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.ii.dynamicIsland.bubble
+import qs.modules.ii.dynamicIsland.core
 import "StackOrder.js" as Order
 
 /**
@@ -57,8 +58,10 @@ Item {
 
     // ── What it wants ────────────────────────────────────────────────────────
     readonly property alias card: face
-    readonly property real wantedWidth: bubble.isCounter ? bubble.stack.diameter : face.wantedWidth
-    readonly property real wantedHeight: bubble.isCounter ? bubble.stack.diameter : face.wantedHeight
+    readonly property real wantedWidth: bubble.isCounter ? bubble.stack.diameter
+        : bubble.primed ? bubble.stack.primedSize : face.wantedWidth
+    readonly property real wantedHeight: bubble.isCounter ? bubble.stack.diameter
+        : bubble.primed ? bubble.stack.primedSize : face.wantedHeight
     readonly property bool isExpanded: !bubble.isCounter && face.isExpanded
     onWantedWidthChanged: bubble.stack.wake()
     onWantedHeightChanged: bubble.stack.wake()
@@ -83,6 +86,39 @@ Item {
     onDragYChanged: bubble.stack.wake()
     onRankChanged: bubble.stack.wake()
 
+    /**
+     * Behind the front one, with the pointer resting on it for longer than the front one
+     * takes to open: it grows over its neighbours, and one click brings it forward open
+     * instead of only forward. Nothing else in the pile moves for it, so it cannot slide
+     * out from under the pointer that grew it.
+     */
+    property bool primed: false
+    readonly property bool mayPrime: bubble.rank > 0 && bubble.present && !bubble.isCounter && face.canExpand
+        && bubble.stack.mayExpand && bubble.stack.lifted === null
+    readonly property bool resting: bubble.mayPrime && bubble.hovered
+    onRestingChanged: if (!bubble.resting) bubble.primed = false
+    /** Still over the others while it shrinks back, or they would cut into it on the way. */
+    property bool risen: false
+    onPrimedChanged: {
+        if (bubble.primed) {
+            bubble.risen = true;
+            bubble.stack.excite(bubble);
+        } else {
+            bubble.sink();
+        }
+        bubble.stack.wake();
+    }
+    onLiveHeightChanged: if (bubble.risen) bubble.sink()
+    function sink() {
+        if (!bubble.primed && (bubble.rank <= 0 || bubble.liveHeight < bubble.stack.diameter * 1.04))
+            bubble.risen = false;
+    }
+    Timer {
+        interval: IslandPolicy.primeDwellMs
+        running: bubble.resting && !bubble.primed && !touch.pressed
+        onTriggered: bubble.primed = true
+    }
+
     /** Where it rests, from the pile's layout: the pointer's target never wobbles. */
     readonly property real restOffset: bubble.stack.restOffsets[bubble.rank] ?? 0
     readonly property real restCenterX: bubble.stack.edge + bubble.stack.direction * bubble.restOffset
@@ -92,12 +128,13 @@ Item {
 
     anchors.fill: parent
     // The front one is drawn, and touched, over the rest; one going home, under them all.
-    z: bubble.dragging ? 60 : (bubble.rank >= 0 ? 50 - bubble.rank : 0)
+    z: bubble.stack.raised === bubble ? 60 : (bubble.rank >= 0 ? 50 - bubble.rank : 0)
 
     /**
      * Under the contents, so a button on the glance keeps its click.
      *
-     *   click   on the front bubble opens it; on any other brings it to the front
+     *   click   on the front bubble opens it; on any other brings it to the front,
+     *           and opens it too once it has grown under the pointer (`primed`)
      *   drag    pulls it off the pile, its neck stretching; dropped nearer the island it
      *           takes that place, and pulled down it opens
      *   wheel   turns the pile
@@ -162,12 +199,13 @@ Item {
         ShaderEffect {
             /**
              * What covers this one: the two in front of it, or for one going home the
-             * first two of the pile. One being dragged is lifted over every other.
+             * first two of the pile. One dragged or grown is over every other.
              */
-            readonly property var lifted: bubble.stack.lifted !== bubble ? bubble.stack.lifted : null
-            readonly property var ahead: bubble.dragging ? null
+            readonly property bool over: bubble.stack.raised === bubble
+            readonly property var lifted: over ? null : bubble.stack.raised
+            readonly property var ahead: over ? null
                 : bubble.rank < 0 ? bubble.stack.bubbleAt(0) : bubble.stack.bubbleAt(bubble.rank - 1)
-            readonly property var beyond: bubble.dragging ? null : lifted !== null ? lifted
+            readonly property var beyond: over ? null : lifted !== null ? lifted
                 : bubble.rank < 0 ? bubble.stack.bubbleAt(1) : bubble.stack.bubbleAt(bubble.rank - 2)
             property vector4d own: bubble.shape
             property vector4d ownForm: bubble.form
@@ -205,6 +243,7 @@ Item {
         restTop: bubble.restTop
         restWidth: bubble.wantedWidth
         restHeight: bubble.wantedHeight
+        glanceSwellMax: bubble.stack.primedSize / Math.max(1, bubble.stack.diameter)
         stretchX: bubble.scaleX
         stretchY: bubble.scaleY
         cut: liquidCut
@@ -229,6 +268,7 @@ Item {
             visible: bubble.presence > 0.02
             opacity: Math.max(0, Math.min(1, (bubble.presence - 0.45) / 0.4))
             layer.enabled: counter.visible
+            layer.smooth: true
             layer.effect: liquidCut
             transform: Scale {
                 origin.x: counter.width / 2

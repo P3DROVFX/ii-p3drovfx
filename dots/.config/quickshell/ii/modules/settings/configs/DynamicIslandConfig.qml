@@ -729,7 +729,7 @@ Item {
                             symbol: "stacks"
                             shapeOn: MaterialShape.Shape.Clover4Leaf
                             title: Translation.tr("Stacked bubbles")
-                            summary: checked ? Translation.tr("A liquid pile on each side: click a bubble to bring it to the front, drag to reorder, scroll to turn the pile")
+                            summary: checked ? Translation.tr("A liquid pile on each side: click a bubble to bring it to the front, or rest on it until it grows and one click opens it. Drag to reorder, scroll to turn the pile")
                                 : Translation.tr("Each bubble stands on its own beside the island")
                             checked: dynamicIslandConfigRoot.fn.bubbleStyle === "stacked"
                             onToggled: value => dynamicIslandConfigRoot.fn.bubbleStyle = value ? "stacked" : "classic"
@@ -952,7 +952,7 @@ Item {
                         }
 
                         StyledToolTip {
-                            text: Translation.tr("Hold the pointer on the island to open the dashboard")
+                            text: Translation.tr("How long the pointer rests on the island before the dashboard opens. Stacked bubbles behind the front one follow it too: they grow after a slightly longer hold")
                         }
                     }
 

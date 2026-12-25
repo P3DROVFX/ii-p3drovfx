@@ -155,6 +155,14 @@ Singleton {
         ? root.holdToRevealMs : root.hoverExpandDelayMs
 
     /**
+     * How long a pointer rests on a bubble behind the front one before it grows and one
+     * click opens it. It follows the hold for every bubble, cards with buttons included:
+     * growing is a hold, whatever its card does. Longer than the front one takes, so that
+     * crossing a pile grows nothing.
+     */
+    readonly property int primeDwellMs: Math.round(root.revealDwellMs * 1.4)
+
+    /**
      * How long a surface waits after the pointer leaves before it folds.
      *
      * One answer for the island and for the bubbles, like `revealDwellMs` above. The
