@@ -7574,6 +7574,7 @@ Singleton {
                 property string weather: ""
                 property string calculator: ""
                 property string programs: ""
+                property string monitor: ""
             }
 
             property JsonObject fileManagerApp: JsonObject {
@@ -7684,6 +7685,14 @@ Singleton {
             property JsonObject programsApp: JsonObject {
                 property bool enable: true
                 property bool openFloating: true
+            }
+
+            // Standalone ii System Monitor (apps/monitor.qml). `history` keeps one line of readings a
+            // minute while the app is closed, for its 1 h and 24 h charts and its heavy load warning.
+            property JsonObject monitorApp: JsonObject {
+                property bool enable: true
+                property bool openFloating: true
+                property bool history: true
             }
 
             // Standalone ii Calculator (apps/calculator.qml).

@@ -229,6 +229,11 @@ Singleton {
         root._shellIpc(id ? ["programsApp", "uninstall", id] : ["programsApp", "open"]);
     }
 
+    function openMonitorApp(page = ""): void {
+        const p = String(page ?? "");
+        root._shellIpc(p ? ["monitorApp", "openPage", p] : ["monitorApp", "open"]);
+    }
+
     function openWeatherApp(page = ""): void {
         const p = String(page ?? "");
         root._shellIpc(p ? ["weatherApp", "openPage", p] : ["weatherApp", "open"]);

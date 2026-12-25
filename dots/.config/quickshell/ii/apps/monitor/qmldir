@@ -1,0 +1,10 @@
+module qs.monitor
+singleton MonitorStyle 1.0 MonitorStyle.qml
+singleton MonitorFormat 1.0 MonitorFormat.qml
+singleton MonitorData 1.0 MonitorData.qml
+singleton MonitorNames 1.0 MonitorNames.qml
+singleton MonitorDevices 1.0 MonitorDevices.qml
+singleton MonitorProcesses 1.0 MonitorProcesses.qml
+singleton MonitorStore 1.0 MonitorStore.qml
+singleton MonitorSystem 1.0 MonitorSystem.qml
+MonitorAppContent 1.0 MonitorAppContent.qml

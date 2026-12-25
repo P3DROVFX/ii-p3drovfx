@@ -50,6 +50,7 @@ Item {
     readonly property string textEditorGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-texteditor.png`
     readonly property string calculatorGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-calculator.png`
     readonly property string programsGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-programs.png`
+    readonly property string monitorGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-monitor.png`
     readonly property string cameraGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-camera.png`
     readonly property string musicGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-music.png`
     readonly property string galleryDefaultScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/gallery/set_default_viewer.sh`
@@ -243,6 +244,7 @@ Item {
             property alias vitals: vitalsCard
             property alias calculator: calculatorCard
             property alias programs: programsCard
+            property alias monitor: monitorCard
             property alias weather: weatherCard
 
             AppCard {
@@ -1160,6 +1162,69 @@ Item {
                     }
                     StyledToolTip {
                         text: Translation.tr("Toggle whether Programs opens as a centered floating window or tiled.")
+                    }
+                }
+            }
+
+            AppCard {
+                id: monitorCard
+                width: shelf.cardWidth
+                height: shelf.cardHeight
+                accent: "tertiary"
+                symbol: "monitoring"
+                customLogoSource: Config.appIconUrl("monitor") || `file://${overlaysConfigRoot.monitorGeneratedLogoPath}?r=${overlaysConfigRoot.shellAppsBrandingRev}`
+                customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-monitor.svg")}`
+                shape: MaterialShape.Shape.Cookie7Sided
+                title: Translation.tr("System Monitor")
+                summary: Translation.tr("Every part of the computer live, what uses it most, its services and what starts with it.")
+                keys: {
+                    const binds = HyprlandBinds.effective ?? [];
+                    const bind = binds.find(row => row.kind === "bind"
+                        && (String(row.action ?? "").includes("quickshell:monitorAppToggle")
+                            || String(row.action ?? "").includes("quickshell:monitorAppOpen")));
+                    if (!bind)
+                        return [];
+                    const mods = Array.from(bind.mods ?? []).map(m => m.charAt(0) + m.slice(1).toLowerCase());
+                    return mods.concat([String(bind.key ?? "").toUpperCase()]).filter(Boolean);
+                }
+                checked: Config.options.monitorApp?.enable ?? true
+                onToggled: value => {
+                    if (Config.ready && Config.options.monitorApp)
+                        Config.options.monitorApp.enable = value;
+                }
+                onOpenRequested: GlobalStates.openMonitorApp("")
+
+                ColorsChip {
+                    readonly property bool isFloating: Config.options.monitorApp?.openFloating ?? true
+                    symbol: isFloating ? "picture_in_picture_alt" : "grid_view"
+                    label: isFloating ? Translation.tr("Floating") : Translation.tr("Tiling")
+                    chosen: isFloating
+                    colContent: monitorCard.colOnPlate
+                    colChosen: monitorCard.colStrong
+                    colOnChosen: monitorCard.colOnStrong
+                    onClicked: {
+                        if (Config.ready && Config.options.monitorApp)
+                            Config.options.monitorApp.openFloating = !isFloating;
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Toggle whether System Monitor opens as a centered floating window or tiled.")
+                    }
+                }
+
+                ColorsChip {
+                    readonly property bool keeps: Config.options.monitorApp?.history ?? true
+                    symbol: "history"
+                    label: Translation.tr("History")
+                    chosen: keeps
+                    colContent: monitorCard.colOnPlate
+                    colChosen: monitorCard.colStrong
+                    colOnChosen: monitorCard.colOnStrong
+                    onClicked: {
+                        if (Config.ready && Config.options.monitorApp)
+                            Config.options.monitorApp.history = !keeps;
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Take one reading a minute while the app is closed, for its 1 hour and 24 hour charts and its warnings.")
                     }
                 }
             }

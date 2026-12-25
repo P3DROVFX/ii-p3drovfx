@@ -42,7 +42,7 @@ ASSETS_ICONS_DIR = REPO_ROOT / "assets" / "icons"
 GENERATED_DIR = Path.home() / ".local" / "state" / "quickshell" / "user" / "generated" / "apps"
 OUT_META_JSON = GENERATED_DIR / "shell-apps-branding.json"
 
-APPS = ("calculator", "calendar", "camera", "music", "email", "notes", "programs", "texteditor")
+APPS = ("calculator", "calendar", "camera", "music", "email", "monitor", "notes", "programs", "texteditor")
 
 DEFAULT_PURPLE_COLORS = {
     "primary": "#ccbdff",
@@ -157,6 +157,20 @@ def _build_calculator_svg(s: dict[str, str]) -> str:
     <path stroke="{s["t_mid"]}" d="M149 183h26 M149 199h26"/>
   </g>
 </svg>
+'''
+
+
+def _build_monitor_svg(s: dict[str, str]) -> str:
+    """A chip whose cores are the capsules of the app's processor chart."""
+    pins = "".join(f'  <rect x="{x}" y="16" width="16" height="224" rx="8" fill="{s["mid"]}"/>\n'
+                   f'  <rect x="16" y="{x}" width="224" height="16" rx="8" fill="{s["mid"]}"/>\n'
+                   for x in (80, 120, 160))
+    bars = "".join(f'  <rect x="{x}" y="{188 - h}" width="28" height="{h}" rx="14" fill="{c}"/>\n'
+                   for x, h, c in ((68, 56, s["main"]), (114, 120, s["t_pale"]), (160, 84, s["paper1"])))
+    return f'''<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+{pins}  <rect x="36" y="36" width="184" height="184" rx="52" fill="{s["dark"]}"/>
+{bars}</svg>
 '''
 
 
@@ -341,6 +355,7 @@ BUILDERS = {
     "camera": _build_camera_svg,
     "music": _build_music_svg,
     "email": _build_email_svg,
+    "monitor": _build_monitor_svg,
     "notes": _build_notes_svg,
     "programs": _build_programs_svg,
     "texteditor": _build_texteditor_svg,

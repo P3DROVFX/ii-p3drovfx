@@ -522,6 +522,42 @@ Singleton {
         ]);
     }
 
+    /// Standalone ii System Monitor (apps/monitor.qml). Runs in its own qs -p process so closing it
+    /// returns 100% of its memory to the OS and stops its readings. `page` is one of its pages:
+    /// home, proc, cpu, mem, gpu, npu, disk, net, bat, hw, sys.
+    function openMonitorApp(page = ""): void {
+        if (!(Config.options?.monitorApp?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/monitor.qml");
+        const id = /^[a-z]+$/.test(String(page ?? "")) ? String(page) : "";
+        const floating = Config.options?.monitorApp?.openFloating ?? true;
+        const plain = "II_MONITOR_PAGE=\"$2\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
+        const launchScript = floating
+            ? "hyprctl dispatch \"hl.dsp.exec_cmd(\\\"[float; center] env II_MONITOR_PAGE=$2 qs -p $ENTRY\\\")\" 2>/dev/null | grep -qi '^ok' || hyprctl dispatch exec \"[float; center] env II_MONITOR_PAGE=$2 qs -p $ENTRY\" 2>/dev/null | grep -qi '^ok' || " + plain
+            : plain;
+        const reuse = id.length > 0 ? "ipc call monitor page \"$2\"" : "ipc call monitor open";
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; qs -p \"$ENTRY\" " + reuse + " >/dev/null 2>&1 || { " + launchScript + "; }",
+            "--", entry, id
+        ]);
+    }
+
+    function closeMonitorApp(): void {
+        Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/monitor.qml"), "ipc", "call", "monitor", "quit"]);
+    }
+
+    function toggleMonitorApp(): void {
+        if (!(Config.options?.monitorApp?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/monitor.qml");
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; qs -p \"$ENTRY\" ipc call monitor quit >/dev/null 2>&1 || qs -c ii ipc call monitorApp open >/dev/null 2>&1",
+            "--", entry
+        ]);
+    }
+
     /// Standalone ii Weather app (apps/weather.qml). Runs in its own qs -p process so closing it
     /// returns 100% of its memory to the OS.
     property bool weatherAppOpen: false
@@ -3010,6 +3046,42 @@ Singleton {
         name: "programsAppToggle"
         description: "Toggles the standalone ii Programs app"
         onPressed: root.toggleProgramsApp()
+    }
+
+    IpcHandler {
+        target: "monitorApp"
+
+        function open(): void {
+            root.openMonitorApp("");
+        }
+
+        function openPage(page: string): void {
+            root.openMonitorApp(page);
+        }
+
+        function close(): void {
+            root.closeMonitorApp();
+        }
+
+        function quit(): void {
+            root.closeMonitorApp();
+        }
+
+        function toggle(): void {
+            root.toggleMonitorApp();
+        }
+    }
+
+    GlobalShortcut {
+        name: "monitorAppOpen"
+        description: "Opens the standalone ii System Monitor app"
+        onPressed: root.openMonitorApp("")
+    }
+
+    GlobalShortcut {
+        name: "monitorAppToggle"
+        description: "Toggles the standalone ii System Monitor app"
+        onPressed: root.toggleMonitorApp()
     }
 
     IpcHandler {

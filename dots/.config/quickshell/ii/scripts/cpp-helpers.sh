@@ -10,12 +10,12 @@
 # release and builds instead. II_HELPERS_REPO overrides where releases are looked
 # for (owner/repo). x86_64 only: elsewhere they are built here.
 #
-# The nine helpers in HELPERS that are not in OPTIONAL always shipped (as binaries
+# The helpers in HELPERS that are not in OPTIONAL always shipped (as binaries
 # committed to the repository, before the CI): the installer and the updater
 # download them. The two in OPTIONAL are the File Manager's and the Gallery's
 # accelerators; their apps download them when they are wanted
 # (scripts/{filemanager,gallery}/build_helper.sh) and use a slower Python path
-# meanwhile. Every helper but gallery_helper has a Python twin, which
+# meanwhile. Every helper but gallery_helper and sysmon has a Python twin, which
 # native_or_python.sh runs while the binary is missing or cannot load.
 #
 # Not here: scripts/brightness/ii-gamma-control compiles its helper itself, at
@@ -97,6 +97,7 @@ HELPERS=(
     "jobview_monitor:services:gio"
     "fs_helper:scripts/filemanager:"
     "gallery_helper:scripts/gallery:qt6"
+    "sysmon:scripts/sysmon:gio"
 )
 
 # Opt-in: their apps install them when wanted. Every other helper is a default.
