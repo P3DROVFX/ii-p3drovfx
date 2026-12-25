@@ -81,6 +81,8 @@ HyprSubPage {
           "globals": ["calendarOpen"], "about": "Shell: Open Calendar" },
         { "key": "G", "icon": "photo_library", "name": Translation.tr("Gallery"),
           "globals": ["galleryOpen"], "about": "Shell: Open Gallery" },
+        { "key": "L", "icon": "movie", "name": Translation.tr("Video"),
+          "globals": ["videoOpen"], "about": "Shell: Open Video" },
         { "key": "V", "icon": "photo_camera", "name": Translation.tr("Camera"),
           "globals": ["cameraOpen"], "about": "Shell: Open Camera" },
         { "key": "Y", "icon": "music_note", "name": Translation.tr("Music"),

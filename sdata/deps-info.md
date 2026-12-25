@@ -226,6 +226,11 @@ Extra dependencies.
 - `jemalloc`
 - `mesa`
 
+## MpvPlayer plugin (ii Video and ii Gallery)
+- Nobody has to compile it: `scripts/video/player-plugin.sh ensure` (called by the updater and by the apps) downloads the build that the CI published for exactly these sources, checks its SHA-256 and installs it in `~/.local/lib/qt6/qml`.
+- Needs `mpv` (libmpv.so.2) at run time. Without the plugin or without libmpv both apps play videos with QtMultimedia.
+- `scripts/video/build-mpv-player-plugin.sh`, or "Rebuild manually" in ii Video's settings, compiles it here instead. Only that needs `cmake`, a C++ compiler and the development files of `mpv`, `qt6-base` and `qt6-declarative`; `--status` prints what is missing.
+
 ## illogical-impulse-bibata-modern-classic-bin
 - [source](https://github.com/ful1e5/Bibata_Cursor)
 - Used in Hyprland config, not necessary.

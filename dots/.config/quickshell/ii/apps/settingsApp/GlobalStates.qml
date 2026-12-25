@@ -203,6 +203,11 @@ Singleton {
         root._shellIpc(target ? ["gallery", "openPath", target] : ["gallery", "open"]);
     }
 
+    function openVideoApp(path = ""): void {
+        const target = String(path ?? "");
+        root._shellIpc(target ? ["video", "openPath", target] : ["video", "open"]);
+    }
+
     function openTextEditorApp(path = ""): void {
         const target = String(path ?? "");
         root._shellIpc(["texteditor", "open", target]);

@@ -7572,6 +7572,15 @@ Singleton {
             }
 
             /**
+             * Standalone Video player app (apps/video.qml). Runs in its own qs -p process so closing
+             * it returns all memory to the OS.
+             */
+            property JsonObject videoApp: JsonObject {
+                property bool enable: true
+                property bool openFloating: true
+            }
+
+            /**
              * Standalone Camera app (apps/camera.qml). Runs in its own qs -p process so
              * QtMultimedia's FFmpeg backend and capture buffers never cost memory in the shell.
              * Preferences live in `${Directories.appsState}/camera.json`.
@@ -7600,6 +7609,7 @@ Singleton {
                 property string email: ""
                 property string calendar: ""
                 property string gallery: ""
+                property string video: ""
                 property string music: ""
                 property string filemanager: ""
                 property string texteditor: ""

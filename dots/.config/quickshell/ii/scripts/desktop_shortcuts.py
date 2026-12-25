@@ -182,6 +182,7 @@ def resolve_path(path: Path):
 
 SHELL_APPS = {
     "gallery": {"name": "Gallery", "icon": "material:photo_library", "exec": "qs -c ii ipc call gallery open"},
+    "video": {"name": "Video", "icon": "material:movie", "exec": "qs -c ii ipc call video open"},
     "clock": {"name": "Clock", "icon": "material:alarm", "exec": "qs -c ii ipc call clock open"},
     "notes": {"name": "Notes", "icon": "material:note_stack", "exec": "qs -c ii ipc call notes open"},
     "easyeffects": {"name": "EasyEffects", "icon": "material:graphic_eq", "exec": "qs -c ii ipc call easyEffects open"},

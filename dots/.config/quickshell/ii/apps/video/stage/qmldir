@@ -1,0 +1,8 @@
+module qs.video.stage
+StagePage 1.0 StagePage.qml
+StageSession 1.0 StageSession.qml
+StageTopBar 1.0 StageTopBar.qml
+StageDock 1.0 StageDock.qml
+StageMenu 1.0 StageMenu.qml
+StagePip 1.0 StagePip.qml
+StageOverlays 1.0 StageOverlays.qml

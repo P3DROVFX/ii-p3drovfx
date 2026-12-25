@@ -22,7 +22,7 @@ Singleton {
     // sizes, dock height). Add a path when a reused widget needs it; anything else
     // stays out of the app's heap.
     readonly property var sections: [
-        "appearance", "interactions", "language", "time", "apps", "appIcons.music", "userProfile",
+        "appearance", "interactions", "language", "time", "apps", "appIcons.music", "appIcons.video", "appIcons.gallery", "userProfile",
         "googleDrive", // read-only: Home Cloud card shows the shell's last backup state
         "calendar", "calendarApp", "modes.enable", "modes.modes", "todo.provider", "cheatsheet.timetableTodayFirst", "cheatsheet.enableTimetable",
         "iiTools.calendar", // read-only: which phone calendars show, colors, write access
@@ -56,6 +56,12 @@ Singleton {
 
     property var options: ({})
     property bool ready: false
+
+    /** Themed icon the user chose for an app; "" when unset or missing from the theme (as in the shell's Config). */
+    function appIconUrl(appId: string): string {
+        const name = root.options?.appIcons?.[appId] ?? "";
+        return name ? Quickshell.iconPath(name, true) : "";
+    }
 
     // Kept so code written for the shell's Config still runs; nothing is written.
     property bool blockWrites: true

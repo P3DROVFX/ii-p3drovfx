@@ -3724,6 +3724,7 @@ apply_config() {
     # shell spends none of it down: the running helpers keep going on their old
     # binaries, and each rebuild installs through a rename that the shell notices.
     run_helper_rebuild "$TARGET_DIR"
+    video_plugin_step "$TARGET_DIR"
     offer_qt_hook "$TARGET_DIR"
 
     # Applying again is still an installation experience, and switching a fork
@@ -3739,6 +3740,24 @@ apply_config() {
     ui_result ok "$verb complete $G_SEP $(ui_elapsed)" \
         "$summary" \
         "$(tilde "$TARGET_DIR")"
+    return 0
+}
+
+# video_plugin_step <target_dir> — best-effort prebuilt MpvPlayer QML plugin.
+video_plugin_step() {
+    local target="$1" script="$1/scripts/video/player-plugin.sh"
+    [[ -f "$script" ]] || return 0
+    [[ "$OPT_NATIVE" == source ]] && return 0
+    local log="$LOG_FILE" out err
+    { : >>"$log"; } 2>/dev/null || log=/dev/null
+    out="$(bash "$script" ensure 2>>"$log" || true)"
+    [[ -n "$out" ]] || return 0
+    if grep -q '"ok":true' <<<"$out"; then
+        ui_ok "MpvPlayer" "downloaded"
+    else
+        err="$(sed -n 's/.*"error":"\([^"]*\)".*/\1/p' <<<"$out")"
+        ui_warn "MpvPlayer: prebuilt unavailable (${err:-failed})"
+    fi
     return 0
 }
 

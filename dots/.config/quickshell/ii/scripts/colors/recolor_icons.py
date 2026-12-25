@@ -1395,7 +1395,7 @@ def _generate_locked(token):
     scripts_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     brand_env = os.environ.copy()
     brand_env["II_DYNAMIC_THEME_DIR"] = NEW_THEME_PATH
-    for rel_script in (("filemanager", "render_branding.py"), ("gallery", "render_icon.py"), ("apps", "render_app_icons.py")):
+    for rel_script in (("filemanager", "render_branding.py"), ("gallery", "render_icon.py"), ("video", "render_icon.py"), ("apps", "render_app_icons.py")):
         brand_script = os.path.join(scripts_root, *rel_script)
         if os.path.isfile(brand_script):
             try:

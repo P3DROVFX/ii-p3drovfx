@@ -48,7 +48,9 @@ packages = [
   # Media Downloader (yt-dlp, ffmpeg, aria2)
   "yt-dlp",
   "ffmpeg",
-  "aria2"
+  "aria2",
+  # ii Video and Gallery (libmpv)
+  "mpv-libs"
 ]
 
 # Cursor themes
