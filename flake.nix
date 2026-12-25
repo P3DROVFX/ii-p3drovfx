@@ -208,6 +208,19 @@
           LC_ALL=C sort -u -- "$manifest" > "$work/new"
           mkdir -p -- "$dest"
 
+          # True if a directory between $dest and the file is a link.
+          behind_link() {
+            local p
+            p=$(dirname -- "$1")
+            while [ "$p" != . ]; do
+              if [ -L "$dest/$p" ]; then
+                return 0
+              fi
+              p=$(dirname -- "$p")
+            done
+            return 1
+          }
+
           # A run killed mid-copy can leave shipped directories with the store's
           # read-only mode, which would block this one.
           (cd -- "$src" && find . -type d -print0) | while IFS= read -r -d "" d; do
@@ -227,6 +240,11 @@
             # Shipped by the previous version and not by this one: delete them,
             # and the directories they leave empty.
             comm -23 "$work/old" "$work/new" | while IFS= read -r f; do
+              # A directory now (an interrupted run), or reached through a
+              # link of the user's: not ours to delete.
+              if { [ -d "$dest/$f" ] && [ ! -L "$dest/$f" ]; } || behind_link "$f"; then
+                continue
+              fi
               rm -f -- "$dest/$f"
               d=$(dirname -- "$dest/$f")
               while [ "$d" != "$dest" ] && rmdir -- "$d" 2>/dev/null; do
@@ -526,6 +544,31 @@
           ${sync} "$home/quickshell/partial" "$home/broken" "$home/broken.manifest"
           test "$(cat "$home/quickshell/partial/sub/b")" = b
           cmp "$home/broken.manifest" "$home/quickshell/partial/.ii-p3drovfx-manifest"
+
+          # A dropped file is not deleted through a directory the user replaced
+          # with a link, and a path that is a directory by now does not wedge
+          # the run.
+          mkdir -p "$home/v1/sub" "$home/v2" "$home/mine"
+          echo a > "$home/v1/a"
+          echo b > "$home/v1/sub/b"
+          echo c > "$home/v1/c"
+          printf 'a\nc\nsub/b\n' > "$home/v1.manifest"
+          mkdir "$home/v2/c"
+          echo a > "$home/v2/a"
+          echo d > "$home/v2/c/d"
+          printf 'a\nc/d\n' > "$home/v2.manifest"
+          up="$home/quickshell/upgrade"
+          ${sync} "$up" "$home/v1" "$home/v1.manifest"
+          rm -r "$up/sub"
+          echo keep > "$home/mine/b"
+          ln -s "$home/mine" "$up/sub"
+          # As left by an upgrade killed after it made the new directory.
+          rm "$up/c"
+          mkdir "$up/c"
+          printf 'a\nc\nc/d\nsub/b\n' > "$up/.ii-p3drovfx-manifest"
+          ${sync} "$up" "$home/v2" "$home/v2.manifest"
+          test "$(cat "$home/mine/b")" = keep
+          test "$(cat "$up/c/d")" = d
 
           # An empty manifest is refused before anything is written.
           : > "$home/empty.manifest"
