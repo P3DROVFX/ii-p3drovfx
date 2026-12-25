@@ -204,7 +204,19 @@ Singleton {
             searchable: true,
             enabled: () => Config.options.monitorApp?.enable ?? true
         },
-        { id: "weather", name: "Weather", icon: "partly_cloudy_day", category: "shell", searchable: true, enabled: () => Config.options.weatherApp?.enable ?? true }
+        {
+            id: "weather",
+            name: "Weather",
+            icon: "partly_cloudy_day",
+            customLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-weather.png`,
+            customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-weather.svg")}`,
+            customMonoLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-weather-mono.png`,
+            customMonoLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-weather-symbolic.svg")}`,
+            customIiPackLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-weather-iipack.png`,
+            category: "shell",
+            searchable: true,
+            enabled: () => Config.options.weatherApp?.enable ?? true
+        }
     ]
 
     /// The shell's own windowed apps. Search lists them as apps rather than as actions.

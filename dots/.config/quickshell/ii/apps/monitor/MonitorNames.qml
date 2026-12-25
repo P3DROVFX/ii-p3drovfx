@@ -67,7 +67,7 @@ Singleton {
     }
     // The shell and its apps are all one program, `qs`; what they were started with tells them apart.
     readonly property var _apps: ({ "calculator": "calculate", "calendar": "calendar_month", "camera": "photo_camera", "clock": "schedule", "email": "mail", "filemanager": "folder", "gallery": "photo_library", "monitor": "monitoring", "music": "music_note", "notes": "sticky_note_2", "programs": "apps", "settings": "settings", "texteditor": "edit_note", "vitals": "cardiology", "weather": "partly_cloudy_day" })
-    readonly property var _drawn: ["calculator", "calendar", "camera", "clock", "email", "filemanager", "gallery", "monitor", "music", "notes", "programs", "texteditor"]
+    readonly property var _drawn: ["calculator", "calendar", "camera", "clock", "email", "filemanager", "gallery", "monitor", "music", "notes", "programs", "texteditor", "weather"]
     function _quickshell(cmd: string): var {
         const file = cmd.match(/([^\/\s]+)\/([^\/\s]+)\.qml(?:\s|$)/), shape = s => Shapes.SHAPES[Shapes.CYCLE[root._hash(s) % Shapes.CYCLE.length]];
         const id = file && file[2] !== "shell" ? file[2].replace(/-picker$/, "") : "";

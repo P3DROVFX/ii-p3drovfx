@@ -52,6 +52,7 @@ Item {
     readonly property string calculatorGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-calculator.png`
     readonly property string programsGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-programs.png`
     readonly property string monitorGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-monitor.png`
+    readonly property string weatherGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-weather.png`
     readonly property string cameraGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-camera.png`
     readonly property string musicGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-music.png`
     readonly property string galleryDefaultScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/gallery/set_default_viewer.sh`
@@ -1237,7 +1238,8 @@ Item {
                 height: shelf.cardHeight
                 accent: "primary"
                 symbol: "partly_cloudy_day"
-                customLogoSource: Config.appIconUrl("weather")
+                customLogoSource: Config.appIconUrl("weather") || `file://${overlaysConfigRoot.weatherGeneratedLogoPath}?r=${overlaysConfigRoot.shellAppsBrandingRev}`
+                customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-weather.svg")}`
                 shape: MaterialShape.Shape.Cookie12Sided
                 title: Translation.tr("Weather")
                 summary: Translation.tr("Live conditions, 5-day 3-hour forecast, air quality and weather maps. Runs in its own process and frees all RAM on close.")
