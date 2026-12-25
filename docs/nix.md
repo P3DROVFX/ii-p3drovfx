@@ -71,12 +71,14 @@ system configuration.
 
 The sync script (`ii-p3drovfx-sync`) runs on each switch. The package writes a
 manifest of the files it ships; the script records the manifest it last installed
-in `ii/.ii-p3drovfx-manifest`.
+in `ii/.ii-p3drovfx-manifest`, and the package itself in `ii/.ii-p3drovfx-source`.
+A switch that does not change the package writes nothing, since the running shell
+reloads when a file in its directory changes.
 
 | Situation | Result |
 |---|---|
 | Shipped file changed upstream | Overwritten, and named in the switch output |
-| Shipped file edited locally | Restored to the package version, and named in the switch output. Local edits to shipped files are not kept: fork the repository to change shipped files |
+| Shipped file edited locally | Restored to the package version at the next update, and named in the switch output. Local edits to shipped files are not kept: fork the repository to change shipped files |
 | File shipped by the previous version, not by this one | Deleted, with directories it leaves empty |
 | Runtime file (`.env`, settings state, build output, anything not shipped) | Kept |
 | Destination is a link into `/nix/store` (older module) | Replaced by a copy |
@@ -86,8 +88,6 @@ in `ii/.ii-p3drovfx-manifest`.
 | Manifest missing or empty | Refused before anything is written |
 
 The copy is owner-writable and keeps the executable bits the repository records.
-A re-run with no upstream change changes no file content or mode and prints
-nothing (the copies' modification times are refreshed).
 
 ## Update
 

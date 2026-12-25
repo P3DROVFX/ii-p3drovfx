@@ -171,6 +171,7 @@
           src=$2
           manifest=$3
           state=$dest/.ii-p3drovfx-manifest
+          installed=$dest/.ii-p3drovfx-source
 
           # Refuse before writing anything if the package is incomplete.
           if [ ! -s "$manifest" ] || [ ! -d "$src" ]; then
@@ -203,10 +204,20 @@
             fi
           fi
 
+          # This exact package is in place already. Rewriting its files anyway
+          # would make the running shell reload (it watches its directory) and
+          # reset the caches that compare modification times.
+          if [ -f "$state" ] && [ "$(cat -- "$installed" 2>/dev/null)" = "$src" ]; then
+            exit 0
+          fi
+
           work=$(mktemp -d)
           trap 'rm -rf -- "$work"' EXIT
           LC_ALL=C sort -u -- "$manifest" > "$work/new"
           mkdir -p -- "$dest"
+          # Written again only once this run has finished, so a run that stops
+          # partway is never taken for a complete one, rollbacks included.
+          rm -f -- "$installed"
 
           # True if a directory between $dest and the file is a link.
           behind_link() {
@@ -261,7 +272,9 @@
 
           # Shipped files the copy is about to overwrite: changed upstream, or
           # edited locally. Named so that a local edit is never reverted silently.
-          (cd -- "$src" && diff -rq -- . "$dest" 2>/dev/null) \
+          # Not through the links the tree ships (apps/ links into modules/):
+          # each changed file is named once, under its own path.
+          (cd -- "$src" && diff -rq --no-dereference -- . "$dest" 2>/dev/null) \
             | sed -n 's|^Files \./\(.*\) and .* differ$|\1|p' > "$work/changed" || true
           if [ -s "$work/changed" ]; then
             echo "ii-p3drovfx: restoring $(wc -l < "$work/changed") shipped file(s) to the package version:" >&2
@@ -274,6 +287,7 @@
           (cd -- "$src" && find . ! -type l -print0) | (cd -- "$dest" && xargs -0r chmod u+w --)
 
           record "$work/new"
+          printf '%s\n' "$src" > "$installed"
         '';
       };
 
@@ -484,10 +498,18 @@
           test -w "$dest/shell.qml"
           test -f "$dest/modules/common/widgets/shapes/ShapeCanvas.qml"
           test -x "$dest/scripts/quickshell-guard/qs-guard.sh"
-          diff -r ${shellDir} "$dest" --exclude=.ii-p3drovfx-manifest
+          diff -r ${shellDir} "$dest" --exclude=.ii-p3drovfx-manifest --exclude=.ii-p3drovfx-source
           cmp ${manifest} "$dest/.ii-p3drovfx-manifest"
 
-          # Runtime state written by the shell is not touched by a re-run.
+          # A re-run with the same package writes nothing.
+          before=$(stat -c %z "$dest/shell.qml")
+          ${sync} "$dest" ${shellDir} ${manifest}
+          test "$(stat -c %z "$dest/shell.qml")" = "$before"
+
+          # An update (the same tree under another store path, as a new version
+          # would be) keeps runtime state written by the shell.
+          next="$home/next"
+          cp -r ${shellDir} "$next"
           echo secret > "$dest/.env"
           chmod 400 "$dest/.env"
           echo local > "$dest/scripts/user-local-file"
@@ -497,7 +519,7 @@
           printf 'obsolete.qml\n' >> "$dest/.ii-p3drovfx-manifest"
           LC_ALL=C sort -o "$dest/.ii-p3drovfx-manifest" "$dest/.ii-p3drovfx-manifest"
 
-          ${sync} "$dest" ${shellDir} ${manifest}
+          ${sync} "$dest" "$next" ${manifest}
           test "$(cat "$dest/.env")" = secret
           test "$(stat -c %a "$dest/.env")" = 400
           test "$(cat "$dest/scripts/user-local-file")" = local
