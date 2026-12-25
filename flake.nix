@@ -81,6 +81,16 @@
         syntax-highlighting
       ];
 
+    # What scripts/brightness/ii-gamma-control needs to compile its helper when
+    # it first starts. Night light and every gamma change go through that
+    # helper, and services/Hyprsunset.qml wants it by default, so without these
+    # it exited at once and was restarted every 1.5 s, forever. Its protocol
+    # code is compiled without pkg-config's flags, hence CPATH. The ld wrapper
+    # records the store paths it links in the binary.
+    buildTools = pkgs: [pkgs.stdenv.cc pkgs.pkg-config pkgs.wayland-scanner];
+    buildPkgConfigPath = pkgs: lib.makeSearchPath "lib/pkgconfig" [(lib.getDev pkgs.wayland)];
+    buildCPath = pkgs: lib.makeSearchPath "include" [(lib.getDev pkgs.wayland)];
+
     # The Quickshell binaries (`qs` and `quickshell`) wrapped with the modules
     # above. wrapQtAppsHook's arguments carry both what they bring: QML imports,
     # and Qt plugins (QtMultimedia's playback backend, qtimageformats' WebP and
@@ -104,6 +114,9 @@
           for b in qs quickshell; do
             makeWrapper ${quickshell}/bin/$b "$out/bin/$b" \
               "''${qtWrapperArgs[@]}" \
+              --prefix PATH : ${lib.makeBinPath (buildTools pkgs)} \
+              --prefix PKG_CONFIG_PATH : ${buildPkgConfigPath pkgs} \
+              --prefix CPATH : ${buildCPath pkgs} \
               --prefix XDG_DATA_DIRS : ${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}
           done
           runHook postInstall
@@ -492,6 +505,13 @@
               "${configDir}" \
               "${cfg.package}/share/${configName}" \
               "${cfg.package}/share/${configName}-manifest.txt"
+          '';
+
+          # A gamma helper compiled under an earlier generation links that
+          # generation's libraries, which a garbage collection can remove.
+          # Dropped here, it is compiled again when it next starts.
+          iiP3drovfxGammaHelper = lib.hm.dag.entryAfter ["writeBoundary"] ''
+            $DRY_RUN_CMD rm -rf -- "''${TMPDIR:-/tmp}/quickshell-''${USER:-$(id -un)}/ii-gamma-control"
           '';
 
           iiP3drovfxVenv = lib.hm.dag.entryAfter ["writeBoundary"] ''
