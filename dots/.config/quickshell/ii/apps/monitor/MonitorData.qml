@@ -17,7 +17,7 @@ Singleton {
     id: root
 
     readonly property string fixture: Quickshell.env("II_MONITOR_FIXTURE") ?? ""
-    readonly property string helperPath: `${Directories.scriptPath}/sysmon/sysmon`
+    readonly property string launcher: `${Directories.scriptPath}/sysmon/run.sh`
     readonly property string stateDir: `${Directories.appsState}/../sysmon`
 
     property var machine: null
@@ -27,8 +27,10 @@ Singleton {
     readonly property bool ready: root.tick?.ready ?? false
     property bool live: true
     property int interval: 1000
-    /// starting | running | missing (no binary) | failed
+    /// starting | fetch | build | running | failed
     property string status: "starting"
+    property string diagnostic: ""
+    property bool _retried: false
 
     /// pid → {pid, comm, exe, cmd, user, uid, ppid, group, start, kernel}
     property var info: ({})
@@ -127,7 +129,7 @@ Singleton {
         root.send("want " + w.join(","));
     }
     function send(line: string): void {
-        if (helper.running)
+        if (helper.running && root.status === "running")
             helper.write(line + "\n");
     }
     function askHistory(range: string): void {
@@ -177,6 +179,15 @@ Singleton {
         else if (m.type === "machine") {
             const before = root.machine;
             root.machine = m;
+            if (!root.fixture.length && root.status !== "running") {
+                root.status = "running";
+                root._want();
+                root.send("interval " + root.interval);
+                if (root.expanded.length)
+                    root.send("expand " + root.expanded.join(","));
+                if (!root.live)
+                    root.send("pause");
+            }
             if (before)
                 root.hardwareSwapped(before, m);
         } else if (m.type === "history") {
@@ -248,38 +259,51 @@ Singleton {
         root.beat++;
     }
 
+    Component.onCompleted: if (!root.fixture.length) root.start("auto")
+
+    function start(action: string): void {
+        if (helper.running || root.fixture.length)
+            return;
+        if (action !== "run")
+            root._retried = false;
+        root.status = "starting";
+        root.diagnostic = "";
+        root.info = {};
+        root._rings = {};
+        helper.command = ["bash", root.launcher, action, "live", "--state", root.stateDir, "--interval", String(root.interval)];
+        helper.running = true;
+    }
+
     Process {
         id: helper
-        running: root.fixture.length === 0
         stdinEnabled: true
-        command: [root.helperPath, "live", "--state", root.stateDir, "--interval", String(root.interval)]
         stdout: SplitParser {
             onRead: line => root.handle(line)
         }
         stderr: SplitParser {
-            onRead: line => console.warn("[Monitor]", line)
+            onRead: line => {
+                if (line === "sysmon-setup:build" || line === "sysmon-setup:fetch") {
+                    root.status = line.slice("sysmon-setup:".length);
+                    return;
+                }
+                console.warn("[Monitor]", line);
+                root.diagnostic = (root.diagnostic + line + "\n").slice(-1200);
+            }
         }
-        onStarted: {
-            root.status = "running";
-            root._want();
-            if (!root.live)
-                root.send("pause");
-        }
-        onExited: code => {
-            root.status = root.tick ? "failed" : "missing";
-            // Back once if it dies on the way; a helper that cannot start stays down.
-            if (root.tick)
+        onExited: {
+            if (root.status === "running" && !root._retried) {
+                root._retried = true;
+                root.status = "starting";
                 again.start();
+            } else {
+                root.status = "failed";
+            }
         }
     }
     Timer {
         id: again
         interval: 1500
-        onTriggered: {
-            root.info = {};
-            root._rings = {};
-            helper.running = true;
-        }
+        onTriggered: root.start("run")
     }
 
     FileView {

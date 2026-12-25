@@ -75,8 +75,14 @@ FocusScope {
             }
         }
 
+        MonitorSetup {
+            anchors.fill: page
+            visible: !page.visible
+        }
+
         Loader {
             id: page
+            visible: MonitorData.status === "running" || MonitorStore.page === "sys"
             focus: true
             anchors {
                 left: rail.right; leftMargin: MonitorStyle.gap

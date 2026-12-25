@@ -34,7 +34,20 @@ python3 apps/monitor/tests/shots.py frames.json fixtures/ out/ [frame ...]
 python3 apps/monitor/tests/shots.py --live out/ cpu disk
 ```
 
-Build the helper with `scripts/cpp-helpers.sh build sysmon`; test it with `python3 scripts/tests/test_sysmon.py`.
+## Installing sysmon
+
+The installer includes sysmon by default. On a fresh checkout, the history recorder or the app runs
+`scripts/sysmon/run.sh auto`. It checks the installed helper, downloads the matching GitHub release
+on x86_64 and verifies its checksum and libraries. If that fails, it builds locally. Previously local
+builds try compilation first. A local build needs a C++20 compiler, pkg-config and GLib development
+files (gio-2.0 and gio-unix-2.0).
+
+If setup fails, choose **Download from GitHub** or **Compile locally** in the app. The monitor starts
+reading immediately after a successful repair. The same commands are available in a terminal with
+`bash scripts/cpp-helpers.sh fetch sysmon` or `bash scripts/cpp-helpers.sh build sysmon`.
+
+Run `python3 scripts/tests/test_sysmon_setup.py` for offline installation tests and
+`python3 scripts/tests/test_sysmon.py` for the built helper.
 
 ## Motion
 

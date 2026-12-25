@@ -2578,7 +2578,7 @@ struct App {
     void machine() {
         Json j;
         char host[256] = "";
-        gethostname(host, sizeof host - 1);
+        if (ROOT.empty()) gethostname(host, sizeof host - 1);
         // Without a name of its own the machine borrows its address; the model says more.
         in_addr ip{};
         if (string h = host; h.empty() || startsWith(h, "localhost") || inet_pton(AF_INET, host, &ip) == 1) {

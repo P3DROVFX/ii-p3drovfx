@@ -19,7 +19,7 @@ import qs.modules.common.functions
 Singleton {
     id: root
 
-    readonly property string helper: Quickshell.shellPath("scripts/sysmon/sysmon")
+    readonly property string helper: Quickshell.shellPath("scripts/sysmon/run.sh")
     readonly property bool enabled: Config.ready && (Config.options?.monitorApp?.enable ?? true) && (Config.options?.monitorApp?.history ?? true) && Quickshell.env("II_SANDBOX") !== "1"
     property int _failures: 0
 
@@ -31,7 +31,7 @@ Singleton {
 
     Process {
         id: recorder
-        command: [root.helper, "record"]
+        command: ["bash", root.helper, root._failures === 0 ? "auto" : "run", "record"]
         running: root.enabled
         stdout: SplitParser {
             onRead: line => {
@@ -45,16 +45,17 @@ Singleton {
             }
         }
         onExited: {
-            // A missing helper (an install without a compiler) must not be started over and over.
-            if (!root.enabled || ++root._failures > 3)
+            if (!root.enabled)
                 return;
+            // Never download in a retry loop. A repair in the app also restores recording.
+            root._failures++;
             retry.restart();
         }
     }
 
     Timer {
         id: retry
-        interval: 60000
+        interval: root._failures > 3 ? 600000 : 60000
         onTriggered: recorder.running = root.enabled
     }
 

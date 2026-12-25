@@ -104,6 +104,7 @@ RowLayout {
 
     DynCard {
         id: liveBtn
+        visible: MonitorData.status === "running"
         Layout.leftMargin: 8
         Layout.preferredWidth: liveRow.implicitWidth + 32
         Layout.preferredHeight: 44

@@ -32,6 +32,8 @@ on:
       - "dots/.config/quickshell/ii/scripts/**/*_src/**"
       - "dots/.config/quickshell/ii/**/*.cpp"
       - "dots/.config/quickshell/ii/scripts/cpp-helpers.sh"
+      - "dots/.config/quickshell/ii/scripts/sysmon/run.sh"
+      - "dots/.config/quickshell/ii/scripts/tests/test_sysmon*.py"
       - "dots/.config/quickshell/ii/scripts/rust-helpers.sh"
       - ".github/workflows/helpers.yml"
   workflow_dispatch:
@@ -64,6 +66,9 @@ jobs:
       publish: ${{ steps.plan.outputs.publish }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Test System Monitor installation and repair
+        run: python3 "$II/scripts/tests/test_sysmon_setup.py"
 
       - name: Decide what to build
         id: plan
@@ -199,7 +204,7 @@ jobs:
       - name: Packages
         run: |
           # Every library a helper links, headers included (Arch ships them in the package).
-          pacman -Syu --noconfirm --needed git glib2 libxkbcommon qt6-base rust clang libbpf
+          pacman -Syu --noconfirm --needed git glib2 libxkbcommon qt6-base rust clang libbpf python
 
       - uses: actions/checkout@v4
 
@@ -215,6 +220,13 @@ jobs:
             (cd "$src" && cargo build --release)
             cp "$src/target/release/$NAME" "out/$NAME-$ARCH"
           fi
+
+      - name: Check System Monitor readings on a simulated machine
+        if: matrix.name == 'sysmon'
+        run: |
+          mkdir -p stage/scripts/tests
+          cp "$II/scripts/tests/test_sysmon.py" stage/scripts/tests/
+          timeout 30 python3 stage/scripts/tests/test_sysmon.py SysmonTest.test_bare_machine_has_no_ghost_parts SysmonTest.test_parts_that_leave_while_running
 
       - name: Loads?
         run: |

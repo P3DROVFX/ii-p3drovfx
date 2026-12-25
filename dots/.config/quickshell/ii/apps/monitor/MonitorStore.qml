@@ -110,6 +110,14 @@ Singleton {
     // Asked again as long as a sheet is open: its chart moves.
     Connections {
         target: MonitorData
+        function onStatusChanged() {
+            if (MonitorData.status !== "running" || MonitorData.fixture.length)
+                return;
+            if (root.range !== "1m" || ["disk", "net", "bat"].includes(root.page))
+                MonitorData.askHistory(root.range === "1m" ? "1h" : root.range);
+            if (root.page === "bat")
+                MonitorData.askAccessories();
+        }
         function onBeatChanged() {
             if (root.selected)
                 MonitorData.askDetail(root.selected);

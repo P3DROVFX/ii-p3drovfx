@@ -2163,7 +2163,11 @@ native_helpers_step() {
                 rows+=("$name"$'\t'"old binary kept ($why)")
                 carried=$((carried + 1))
             else
-                rows+=("$name"$'\t'"none, its Python twin runs ($why)")
+                if [[ "$name" == sysmon ]]; then
+                    rows+=("$name"$'\t'"unavailable, open System Monitor to download or compile ($why)")
+                else
+                    rows+=("$name"$'\t'"none, its Python twin runs ($why)")
+                fi
                 lost=$((lost + 1))
             fi
         done
