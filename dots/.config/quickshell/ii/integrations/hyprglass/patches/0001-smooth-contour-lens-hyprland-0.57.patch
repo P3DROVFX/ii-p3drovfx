@@ -1,55 +1,193 @@
+diff --git a/src/BurstLimiter.hpp b/src/BurstLimiter.hpp
+new file mode 100644
+index 0000000..46b80f3
+--- /dev/null
++++ b/src/BurstLimiter.hpp
+@@ -0,0 +1,34 @@
++#pragma once
++
++#include <algorithm>
++#include <chrono>
++#include <optional>
++
++// Full speed for a while, a steady rate after that. What moves on screen (a sidebar sliding in,
++// the desktop's parallax) lasts under a second and has to be followed frame by frame; what never
++// stops (a visualizer, a video) falls back to the steady rate. Each pass takes a token, tokens
++// come back at the steady rate, and a quiet spell fills the bucket again.
++class CBurstLimiter {
++  public:
++    using clock = std::chrono::steady_clock;
++
++    // Nullopt when it may run now, otherwise when it may.
++    [[nodiscard]] std::optional<clock::time_point> take(clock::time_point now, double perSecond, double burst) noexcept {
++        const double elapsed = m_started ? std::max(std::chrono::duration<double>(now - m_last).count(), 0.0) : 0.0;
++        m_tokens  = m_started ? std::min(m_tokens + elapsed * perSecond, burst) : burst;
++        m_started = true;
++        m_last    = now;
++
++        // the epsilon: a timer armed for the exact moment must not find a hair less than one
++        if (m_tokens >= 1.0 - 1e-3) {
++            m_tokens = std::max(m_tokens - 1.0, 0.0);
++            return std::nullopt;
++        }
++        return now + std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>((1.0 - m_tokens) / perSecond));
++    }
++
++  private:
++    bool              m_started = false;
++    double            m_tokens  = 0.0;
++    clock::time_point m_last{};
++};
 diff --git a/src/Contour.cpp b/src/Contour.cpp
-index 39431f3..89cdba8 100644
+index 39431f3..e1887e9 100644
 --- a/src/Contour.cpp
 +++ b/src/Contour.cpp
-@@ -238,7 +238,7 @@ bool CField::build(Render::CRenderContext& ctx, const SBuildKey& key, const SP<R
+@@ -107,12 +107,10 @@ CField::EInvalidation CField::invalidate(std::chrono::steady_clock::time_point n
+         return EInvalidation::None;
+     }
+ 
+-    if (now - m_lastBuild < MIN_REBUILD_INTERVAL) {
+-        m_deferredAt = m_lastBuild + MIN_REBUILD_INTERVAL;
++    m_deferredAt = m_limiter.take(now, REBUILDS_PER_SECOND, REBUILD_BURST);
++    if (m_deferredAt)
+         return EInvalidation::Deferred;
+-    }
+ 
+-    m_deferredAt.reset();
+     m_dirty = true;
+     return EInvalidation::Now;
+ }
+@@ -124,7 +122,10 @@ CField::EInvalidation CField::flushDeferred(std::chrono::steady_clock::time_poin
+     if (now < *m_deferredAt)
+         return EInvalidation::Deferred;
+ 
+-    m_deferredAt.reset();
++    m_deferredAt = m_limiter.take(now, REBUILDS_PER_SECOND, REBUILD_BURST);
++    if (m_deferredAt)
++        return EInvalidation::Deferred;
++
+     m_dirty           = true;
+     m_uncoveredFrames = 0;
+     return EInvalidation::Now;
+@@ -202,7 +203,7 @@ bool CField::build(Render::CRenderContext& ctx, const SBuildKey& key, const SP<R
+         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+     };
+ 
+-    // 1. which texels are inside the outline: the layer's alpha against the mask threshold,
++    // 1. how much of each texel the content covers: the layer's alpha against the mask threshold,
+     //    scaled by its fade so a layer part way through a fade keeps its shape
+     {
+         const auto& uniforms = programs->seedUniforms;
+@@ -216,7 +217,7 @@ bool CField::build(Render::CRenderContext& ctx, const SBuildKey& key, const SP<R
          });
      }
  
--    // 4-5. round the creases where distances from two edges meet
-+    // 4-5. round the creases where distances from two edges meet, and scan local card chords
+-    // 2-3. exact distance transform, one axis then the other; the last one resolves the signed distance
++    // 2-3. how far each covered texel is from the outline, along the columns and then the rows
      {
-         const auto& uniforms = programs->smoothUniforms;
+         const auto& uniforms = programs->edtUniforms;
          const auto  common = [&] {
-@@ -246,6 +246,8 @@ bool CField::build(Render::CRenderContext& ctx, const SBuildKey& key, const SP<R
+@@ -229,12 +230,10 @@ bool CField::build(Render::CRenderContext& ctx, const SBuildKey& key, const SP<R
+         pass(programs->edt, second, first, [&] {
+             common();
+             glUniform2f(uniforms.direction, 0.0f, 1.0f);
+-            glUniform1i(uniforms.resolveSigned, 0);
+         });
+         pass(programs->edt, first, second, [&] {
+             common();
+             glUniform2f(uniforms.direction, 1.0f, 0.0f);
+-            glUniform1i(uniforms.resolveSigned, 1);
+         });
+     }
+ 
+@@ -246,6 +245,7 @@ bool CField::build(Render::CRenderContext& ctx, const SBuildKey& key, const SP<R
              glUniform2f(uniforms.fieldSize, fieldWidth, fieldHeight);
              glUniform1i(uniforms.radius, plan.smoothRadius);
              glUniform1f(uniforms.negHalfInvSigmaSq, plan.smoothNegHalfInvSigmaSq);
-+            glUniform1i(uniforms.chordMaxTexels, plan.chordMaxTexels);
 +            glUniform1f(uniforms.texelPx, divisor);
          };
          pass(programs->smooth, second, first, [&] {
              common();
-@@ -257,11 +259,15 @@ bool CField::build(Render::CRenderContext& ctx, const SBuildKey& key, const SP<R
+@@ -257,10 +257,23 @@ bool CField::build(Render::CRenderContext& ctx, const SBuildKey& key, const SP<R
          });
      }
  
 -    // 6. the field the glass shader reads: distance and gradient
-+    // 6. the field the glass shader reads: distance, stadium-radial outward direction and local half-span
++    // 6. from every texel, the way to the centre line of the card it is in
++    {
++        const auto& uniforms = programs->centerUniforms;
++        for (int i = 0; i <= CENTER_DOUBLINGS; i++) {
++            pass(programs->center, i % 2 == 0 ? second : first, i % 2 == 0 ? first : second, [&] {
++                glUniform1i(uniforms.tex, 0);
++                glUniform2f(uniforms.fieldSize, fieldWidth, fieldHeight);
++                glUniform1f(uniforms.texelPx, divisor);
++                glUniform1i(uniforms.follow, i > 0 ? 1 : 0);
++            });
++        }
++    }
++
++    // 7. the field the glass shader reads: distance, outward direction and the card's depth
      {
          const auto& uniforms = programs->packUniforms;
-         pass(programs->pack, m_field, first, [&] {
-+            glActiveTexture(GL_TEXTURE1);
-+            second->getTexture()->bind();
-+            glActiveTexture(GL_TEXTURE0);
+-        pass(programs->pack, m_field, first, [&] {
++        pass(programs->pack, m_field, second, [&] {
              glUniform1i(uniforms.tex, 0);
-+            glUniform1i(uniforms.chordXTex, 1);
              glUniform2f(uniforms.fieldSize, fieldWidth, fieldHeight);
              glUniform1f(uniforms.texelPx, divisor);
-         });
+@@ -281,7 +294,6 @@ bool CField::build(Render::CRenderContext& ctx, const SBuildKey& key, const SP<R
+     m_dirty           = false;
+     m_uncoveredFrames = 0;
+     m_deferredAt.reset();
+-    m_lastBuild       = std::chrono::steady_clock::now();
+     return true;
+ }
+ 
 diff --git a/src/Contour.hpp b/src/Contour.hpp
-index 449fdd2..28716d2 100644
+index 449fdd2..1553bca 100644
 --- a/src/Contour.hpp
 +++ b/src/Contour.hpp
-@@ -73,6 +73,7 @@ struct SPlan {
-     int   reachTexels = 0;
-     int   smoothRadius = 0;
-     float smoothNegHalfInvSigmaSq = 0.0f;
-+    int   chordMaxTexels = 0;
+@@ -1,5 +1,7 @@
+ #pragma once
  
-     [[nodiscard]] bool operator==(const SPlan&) const noexcept = default;
- };
-@@ -109,10 +110,14 @@ struct SPlan {
++#include "BurstLimiter.hpp"
++
+ #include <algorithm>
+ #include <chrono>
+ #include <cmath>
+@@ -39,11 +41,6 @@ inline constexpr int  MAX_DIVISOR      = 8;
+ // No field side goes past what any GPU takes as a texture size, whatever the area.
+ inline constexpr int  MAX_FIELD_SIDE   = 8192;
+ 
+-// Squared distances live in half floats: this stands for "none within reach" (the shaders'
+-// FAR) and has to stay above any squared distance the passes can add up to.
+-inline constexpr float NO_DISTANCE_SQUARED = 16384.0f;
+-static_assert(2 * MAX_REACH_TEXELS * MAX_REACH_TEXELS < NO_DISTANCE_SQUARED);
+-
+ // The Gaussian that rounds the creases where distances from two edges meet.
+ inline constexpr float SMOOTH_SIGMA_PER_BEZEL = 0.3f;
+ inline constexpr float SMOOTH_SIGMA_MIN_PX    = 1.0f;
+@@ -51,9 +48,17 @@ inline constexpr float SMOOTH_SIGMA_MAX_PX    = 12.0f;
+ inline constexpr float SMOOTH_SIGMA_MIN_TEXELS = 0.75f;
+ inline constexpr int   SMOOTH_MAX_RADIUS      = 12; // texels each side; the shader loops to a uniform
+ 
+-// A client that commits every frame still rebuilds at most this often: the last change
+-// of a burst is rebuilt once the interval has passed.
+-inline constexpr std::chrono::milliseconds MIN_REBUILD_INTERVAL{33};
++// The way from each texel to its card's centre line starts as one step and doubles this many
++// times: 16 steps reach the middle of the deepest panel. Even, so that the passes end where
++// the last one reads.
++inline constexpr int CENTER_DOUBLINGS = 4;
++static_assert(CENTER_DOUBLINGS % 2 == 0);
++
++// The outline is rebuilt with every change of the content: an older one puts the glass behind a
++// panel that slides. A client that never stops changing gets this many a second instead, once
++// it has used up the burst.
++inline constexpr double REBUILDS_PER_SECOND = 60.0;
++inline constexpr double REBUILD_BURST       = 120.0;
+ 
+ // While the layer fades in, its alpha is too coarse for a clean outline: that field is
+ // provisional, and rebuilt once the layer is at least this opaque.
+@@ -109,7 +114,9 @@ struct SPlan {
          plan.fieldHeight = static_cast<int>(height);
          plan.reachTexels = reach;
  
@@ -60,10 +198,14 @@ index 449fdd2..28716d2 100644
          const float sigmaTexels = std::max(sigmaPx / static_cast<float>(divisor), SMOOTH_SIGMA_MIN_TEXELS);
          plan.smoothRadius            = std::min(static_cast<int>(std::ceil(3.0f * sigmaTexels)), SMOOTH_MAX_RADIUS);
          plan.smoothNegHalfInvSigmaSq = -0.5f / (sigmaTexels * sigmaTexels);
-+        const float chordReachPx     = std::max(220.0f * (monitorScale > 0.0f ? monitorScale : 1.0f), plan.reachPx);
-+        plan.chordMaxTexels          = std::clamp(static_cast<int>(std::ceil(chordReachPx / static_cast<float>(divisor))), 32, 128);
-         return plan;
-     }
+@@ -197,7 +204,7 @@ class CField {
+     bool                                                      m_dirty     = false;
+     bool                                                      m_counted   = false; // counted in SScratch::users
+     int                                                       m_uncoveredFrames = 0;
+-    std::chrono::steady_clock::time_point                     m_lastBuild{};
++    CBurstLimiter                                             m_limiter;
+     std::optional<std::chrono::steady_clock::time_point>      m_deferredAt;
+ };
  
 diff --git a/src/GlassDecoration.cpp b/src/GlassDecoration.cpp
 index 94759b8..88c9857 100644
@@ -201,10 +343,31 @@ index c03c1b7..317e7e4 100644
      // Whether we currently hold the noblur window property on our window.
      // Glass replaces Hyprland's blur, and Hyprland's cached-blur optimization
 diff --git a/src/GlassLayerSurface.cpp b/src/GlassLayerSurface.cpp
-index 9f2f9dc..cee96c3 100644
+index 9f2f9dc..f4f008c 100644
 --- a/src/GlassLayerSurface.cpp
 +++ b/src/GlassLayerSurface.cpp
-@@ -410,13 +410,20 @@ bool CGlassLayerSurface::wantsBackgroundResample(PHLMONITOR monitor, const CBox&
+@@ -331,16 +331,11 @@ void CGlassLayerSurface::markBackgroundDirty() {
+     const auto& config = g_pGlobalState->config;
+     const int64_t fps = config.layersLiveResampleFps ? **config.layersLiveResampleFps : 0;
+     const auto now = std::chrono::steady_clock::now();
+-    if (fps > 0) {
+-        const auto interval = std::chrono::nanoseconds(1'000'000'000 / fps);
+-        if (now - m_lastDirtyMark < interval) {
+-            m_deferredResampleAt = m_lastDirtyMark + interval;
+-            BackgroundDamageObserver::deferResample(*m_deferredResampleAt);
+-            return;
+-        }
++    m_deferredResampleAt = fps > 0 ? m_resampleLimiter.take(now, static_cast<double>(fps), RESAMPLE_BURST) : std::nullopt;
++    if (m_deferredResampleAt) {
++        BackgroundDamageObserver::deferResample(*m_deferredResampleAt);
++        return;
+     }
+-    m_deferredResampleAt.reset();
+-    m_lastDirtyMark = now;
+ 
+     m_backgroundDirty = true;
+     // damage the full sample region: outside the committed area the framebuffer
+@@ -410,13 +405,20 @@ bool CGlassLayerSurface::wantsBackgroundResample(PHLMONITOR monitor, const CBox&
      // region mode: the cached texture is still region-shrunk.
      const bool regionBoxChanged = sampleRegionBox(monitor, layerBox) != m_cachedRegionSampleBox;
  
@@ -226,7 +389,7 @@ index 9f2f9dc..cee96c3 100644
  }
  
  void CGlassLayerSurface::sampleAndRedirect(Render::CRenderContext& ctx, PHLMONITOR monitor, float alpha, bool xray) {
-@@ -500,7 +507,8 @@ void CGlassLayerSurface::sampleAndRedirect(Render::CRenderContext& ctx, PHLMONIT
+@@ -500,7 +502,8 @@ void CGlassLayerSurface::sampleAndRedirect(Render::CRenderContext& ctx, PHLMONIT
          m_sampledPixelBox       = *layerBox;
  
          float blurRadius     = blurStrength * 12.0f / downscale;
@@ -236,7 +399,7 @@ index 9f2f9dc..cee96c3 100644
  
          if (resolveContext.config.blurFold && **resolveContext.config.blurFold) {
              const GlassRenderer::SFoldedBlur folded = GlassRenderer::foldBlurPasses(blurRadius, blurIterations);
-@@ -513,6 +521,8 @@ void CGlassLayerSurface::sampleAndRedirect(Render::CRenderContext& ctx, PHLMONIT
+@@ -513,6 +516,8 @@ void CGlassLayerSurface::sampleAndRedirect(Render::CRenderContext& ctx, PHLMONIT
          m_hasCachedSample      = true;
          m_cachedFromSnapshot   = xray;
          m_lastSceneGeneration  = currentGeneration;
@@ -246,10 +409,38 @@ index 9f2f9dc..cee96c3 100644
      } else {
          // background unchanged, reuse cached blur — skip 7 GPU operations
 diff --git a/src/GlassLayerSurface.hpp b/src/GlassLayerSurface.hpp
-index 0c20cad..416520a 100644
+index 0c20cad..b9de9da 100644
 --- a/src/GlassLayerSurface.hpp
 +++ b/src/GlassLayerSurface.hpp
-@@ -145,6 +145,8 @@ class CGlassLayerSurface {
+@@ -1,5 +1,7 @@
+ #pragma once
+ 
++#include "BurstLimiter.hpp"
++
+ #include "Contour.hpp"
+ #include "GlassRenderer.hpp"
+ #include "PluginConfig.hpp"
+@@ -76,7 +78,7 @@ class CGlassLayerSurface {
+     [[nodiscard]] bool liveResampleEnabled() const;
+ 
+     // mask_mode = contour: the app committed new content, so the outline field is stale.
+-    // Rebuilt on the layer's next draw, at most every Contour::MIN_REBUILD_INTERVAL.
++    // Rebuilt on the layer's next draw, within Contour::REBUILDS_PER_SECOND after a burst.
+     void markContourContentChanged();
+ 
+     // The field is held, so a commit of this layer's own content matters.
+@@ -121,7 +123,9 @@ class CGlassLayerSurface {
+     GlassRenderer::SSampleMap m_sampleMap;
+     bool         m_hasCachedSample = false;
+     bool         m_backgroundDirty = false;
+-    std::chrono::steady_clock::time_point m_lastDirtyMark{};
++    // The live_resample_fps limit, after a burst long enough for what moves behind the glass.
++    static constexpr double RESAMPLE_BURST = 90.0;
++    CBurstLimiter m_resampleLimiter;
+     // A mark the rate limit held back: the last change of a burst must still land.
+     std::optional<std::chrono::steady_clock::time_point> m_deferredResampleAt;
+ 
+@@ -145,6 +149,8 @@ class CGlassLayerSurface {
      // Scene generation at last blur — skip re-sampling when only the layer
      // surface content changed (e.g. clock tick) but the background didn't.
      uint64_t     m_lastSceneGeneration = 0;
@@ -483,7 +674,7 @@ index b99e64f..0fe861f 100644
      HyprlandAPI::addLuaFunction(handle, "hyprglass", "config", handleLuaConfig);
  }
 diff --git a/src/ShaderManager.cpp b/src/ShaderManager.cpp
-index 68ed282..951bd92 100644
+index 68ed282..402a82e 100644
 --- a/src/ShaderManager.cpp
 +++ b/src/ShaderManager.cpp
 @@ -52,6 +52,7 @@ bool CShaderManager::compileGlassProgram(SGlassProgram& glass, GlassFeatureMask
@@ -494,21 +685,54 @@ index 68ed282..951bd92 100644
      glassUniforms.monitorScale        = glGetUniformLocation(program, "monitorScale");
      glassUniforms.fresnelColor        = glGetUniformLocation(program, "fresnelColor");
      glassUniforms.fresnelColorAlpha   = glGetUniformLocation(program, "fresnelColorAlpha");
-@@ -152,9 +153,12 @@ bool CShaderManager::compileContourPrograms() {
+@@ -124,6 +125,7 @@ bool CShaderManager::compileContourPrograms() {
+     if (!m_contour.seed->createProgram(vertex, loadShaderSource("contourseed.frag"), true, true) ||
+         !m_contour.edt->createProgram(vertex, loadShaderSource("contouredt.frag"), true, true) ||
+         !m_contour.smooth->createProgram(vertex, loadShaderSource("contoursmooth.frag"), true, true) ||
++        !m_contour.center->createProgram(vertex, loadShaderSource("contourcenter.frag"), true, true) ||
+         !m_contour.pack->createProgram(vertex, loadShaderSource("contourfield.frag"), true, true))
+         return false;
+ 
+@@ -142,7 +144,6 @@ bool CShaderManager::compileContourPrograms() {
+     edt.fieldSize      = locate(m_contour.edt, "fieldSize");
+     edt.direction      = locate(m_contour.edt, "direction");
+     edt.reachTexels    = locate(m_contour.edt, "reachTexels");
+-    edt.resolveSigned  = locate(m_contour.edt, "resolveSigned");
+     edt.texelPx        = locate(m_contour.edt, "texelPx");
+     edt.reachPx        = locate(m_contour.edt, "reachPx");
+ 
+@@ -152,6 +153,13 @@ bool CShaderManager::compileContourPrograms() {
      smooth.direction         = locate(m_contour.smooth, "direction");
      smooth.radius            = locate(m_contour.smooth, "radius");
      smooth.negHalfInvSigmaSq = locate(m_contour.smooth, "negHalfInvSigmaSq");
-+    smooth.chordMaxTexels    = locate(m_contour.smooth, "chordMaxTexels");
 +    smooth.texelPx           = locate(m_contour.smooth, "texelPx");
++
++    auto& center     = m_contour.centerUniforms;
++    center.tex       = locate(m_contour.center, "tex");
++    center.fieldSize = locate(m_contour.center, "fieldSize");
++    center.texelPx   = locate(m_contour.center, "texelPx");
++    center.follow    = locate(m_contour.center, "follow");
  
      auto& pack     = m_contour.packUniforms;
      pack.tex       = locate(m_contour.pack, "tex");
-+    pack.chordXTex = locate(m_contour.pack, "chordXTex");
-     pack.fieldSize = locate(m_contour.pack, "fieldSize");
-     pack.texelPx   = locate(m_contour.pack, "texelPx");
- 
+@@ -176,6 +184,7 @@ const SContourPrograms* CShaderManager::contourPrograms() {
+     m_contour.seed->destroy();
+     m_contour.edt->destroy();
+     m_contour.smooth->destroy();
++    m_contour.center->destroy();
+     m_contour.pack->destroy();
+     HyprlandAPI::addNotification(PHANDLE,
+         std::format("[{}] The contour shaders failed to compile, layers fall back to mask_mode = alpha", PLUGIN_NAME),
+@@ -229,6 +238,7 @@ void CShaderManager::destroy() noexcept {
+         m_contour.seed->destroy();
+         m_contour.edt->destroy();
+         m_contour.smooth->destroy();
++        m_contour.center->destroy();
+         m_contour.pack->destroy();
+     }
+     m_contour         = {};
 diff --git a/src/ShaderManager.hpp b/src/ShaderManager.hpp
-index 4f22892..9f268f7 100644
+index 4f22892..c44168f 100644
 --- a/src/ShaderManager.hpp
 +++ b/src/ShaderManager.hpp
 @@ -31,6 +31,7 @@ struct SGlassUniforms {
@@ -519,21 +743,32 @@ index 4f22892..9f268f7 100644
      GLint monitorScale = -1;
      GLint fresnelColor = -1;
      GLint fresnelColorAlpha = -1;
-@@ -105,10 +106,10 @@ struct SContourPrograms {
-         GLint tex = -1, fieldSize = -1, direction = -1, reachTexels = -1, resolveSigned = -1, texelPx = -1, reachPx = -1;
+@@ -96,17 +97,21 @@ struct SContourPrograms {
+     SP<CShader> seed   = makeShared<CShader>();
+     SP<CShader> edt    = makeShared<CShader>();
+     SP<CShader> smooth = makeShared<CShader>();
++    SP<CShader> center = makeShared<CShader>();
+     SP<CShader> pack   = makeShared<CShader>();
+ 
+     struct {
+         GLint tex = -1, boxOffsetPx = -1, boxSizePx = -1, sourceSizePx = -1, divisor = -1, threshold = -1;
+     } seedUniforms;
+     struct {
+-        GLint tex = -1, fieldSize = -1, direction = -1, reachTexels = -1, resolveSigned = -1, texelPx = -1, reachPx = -1;
++        GLint tex = -1, fieldSize = -1, direction = -1, reachTexels = -1, texelPx = -1, reachPx = -1;
      } edtUniforms;
      struct {
 -        GLint tex = -1, fieldSize = -1, direction = -1, radius = -1, negHalfInvSigmaSq = -1;
-+        GLint tex = -1, fieldSize = -1, direction = -1, radius = -1, negHalfInvSigmaSq = -1, chordMaxTexels = -1, texelPx = -1;
++        GLint tex = -1, fieldSize = -1, direction = -1, radius = -1, negHalfInvSigmaSq = -1, texelPx = -1;
      } smoothUniforms;
++    struct {
++        GLint tex = -1, fieldSize = -1, texelPx = -1, follow = -1;
++    } centerUniforms;
      struct {
--        GLint tex = -1, fieldSize = -1, texelPx = -1;
-+        GLint tex = -1, chordXTex = -1, fieldSize = -1, texelPx = -1;
+         GLint tex = -1, fieldSize = -1, texelPx = -1;
      } packUniforms;
- };
- 
 diff --git a/src/Shaders.hpp b/src/Shaders.hpp
-index 66ce430..0e31ce2 100644
+index 66ce430..b820537 100644
 --- a/src/Shaders.hpp
 +++ b/src/Shaders.hpp
 @@ -113,6 +113,32 @@ uniform float lensReflectionReachPx; // farthest the rim mirrors outside the gla
@@ -569,7 +804,68 @@ index 66ce430..0e31ce2 100644
  // refraction_strength that bends by exactly what Snell's law gives
  const float LENS_REFERENCE_STRENGTH = 0.6;
  #endif
-@@ -435,7 +461,13 @@ void main() {
+@@ -142,7 +168,7 @@ const float FROST_DIM = 0.10;             // ... and slightly deeper, at full am
+ #ifdef HYPRGLASS_FEATURE_CONTOUR
+ // Layers with mask_mode = contour: the edge follows the outline the app draws, read
+ // from a distance field (Contour.hpp) instead of the layer's rectangle.
+-uniform highp sampler2D contourTex; // r: signed distance to the outline in px (negative inside), gb: its gradient
++uniform highp sampler2D contourTex; // r: signed distance to the outline in px (negative inside), gb: outward direction, a: depth of the card
+ uniform vec2 contourUVScale;      // box UV -> field UV: the field covers whole texels, the box need not
+ uniform float contourReferencePx; // the bezel is a fraction of this, not of the layer's short side
+ uniform float contourReachPx;     // where the field stops; the edge effects fade out before it
+@@ -151,6 +177,42 @@ uniform float contourReachPx;     // where the field stops; the edge effects fad
+ in vec2 v_texcoord;
+ layout(location = 0) out vec4 fragColor;
+ 
++#ifdef HYPRGLASS_FEATURE_CONTOUR
++// The field at this pixel. Between two cards a few px apart one texel holds the edge of both,
++// and filtering across it would bend the first pixels of a card like its neighbour's. There
++// the full-size mask tells which card the pixel is on, and the field is read a little further
++// inside that one.
++vec4 sampleContour(vec2 uv) {
++    vec4 field = texture(contourTex, uv * contourUVScale);
++    vec2 size  = vec2(textureSize(contourTex, 0));
++    vec2 texelPx = fullSize / (size * contourUVScale);
++    if (useMask != 1 || field.r < -3.0 * texelPx.x) return field;
++
++    ivec2 lo = ivec2(clamp(floor(uv * contourUVScale * size - 0.5), vec2(0.0), size - 1.0));
++    vec2 across = vec2(0.0);
++    for (int i = 0; i < 4; i++) {
++        vec4 t = texelFetch(contourTex, min(lo + ivec2(i & 1, i >> 1), ivec2(size) - 1), 0);
++        if (t.a < 0.0) across += dot(across, t.gb) < 0.0 ? -t.gb : t.gb;
++    }
++    float len = length(across);
++    if (len < 0.01) return field;
++    across /= len;
++
++    // the empty side is the one where the mask runs out first
++    float side = 0.0;
++    for (float px = 1.0; px <= 2.0 * texelPx.x && side == 0.0; px += 1.0) {
++        vec2 off = across * px * invFullSize;
++        float ahead  = texture(maskTex, clamp((uv + off) * maskUVScale + maskUVOffset, 0.001, 0.999)).a;
++        float behind = texture(maskTex, clamp((uv - off) * maskUVScale + maskUVOffset, 0.001, 0.999)).a;
++        if (min(ahead, behind) < maskAlphaThreshold) side = ahead < behind ? 1.0 : -1.0;
++    }
++    vec2 inwardPx = -side * across * 1.75 * texelPx;
++    field = texture(contourTex, (uv + inwardPx * invFullSize) * contourUVScale);
++    field.r = min(field.r + 1.75 * texelPx.x, 0.0);
++    return field;
++}
++#endif
++
+ // ============================================================================
+ // TEXTURE SAMPLING (window UV -> padded texture UV)
+ // ============================================================================
+@@ -379,7 +441,7 @@ void main() {
+ #ifdef HYPRGLASS_FEATURE_CONTOUR
+     // The traced outline replaces the layer box. The mask above already limits the glass
+     // to the visible content, so the outline only shapes the edge effects, not the cut.
+-    vec4  contourSample  = texture(contourTex, uv * contourUVScale);
++    vec4  contourSample  = sampleContour(uv);
+     float cornerSdf      = contourSample.r;
+     float cornerAlpha    = 1.0;
+     float contourGradLen = length(contourSample.gb);
+@@ -435,7 +497,13 @@ void main() {
      // The field is smoothed, so it has no corner seam to avoid. Its reach is the end of the
      // data: the window takes the effects to zero before it, rather than cutting them off.
      float bevelSdf = cornerSdf;
@@ -583,7 +879,7 @@ index 66ce430..0e31ce2 100644
                            (1.0 - smoothstep(0.5 * contourReachPx, contourReachPx, -bevelSdf));
      vec2 inwardDir = -contourOutward;
  #else
-@@ -445,48 +477,98 @@ void main() {
+@@ -445,48 +513,100 @@ void main() {
      vec2 posPx = (glassUV - 0.5) * glassBoxSizePx; // pixel-space position for the edge-flow direction below
  #endif
  
@@ -592,12 +888,14 @@ index 66ce430..0e31ce2 100644
 +    // Figma-style convex lens refraction: pulls background samples inward toward
 +    // each card's stadium centerline/center with a C2-smooth stretch-dominant
 +    // bezel profile so borders zoom outward instead of folding into mirrored repeats.
-+    // contourSample.a holds the card's exact local half-span (from Contour.cpp).
++    // contourSample.a holds how deep the card is at its centre line (contourfield.frag).
 +    vec2 offsetG = vec2(0.0);
 +    float lensDispScale = 0.0;
 +    float maxSafeSpanPx = min(220.0 * monitorScale, max(contourReachPx * 0.94, 8.0 * monitorScale));
-+    float localSpanPx = clamp(contourSample.a, 8.0 * monitorScale, maxSafeSpanPx);
 +    float depthPx = max(-bevelSdf, 0.0);
++    // panels deeper than this keep a rim that grows with depth instead of one lens edge to edge
++    float wideSpanPx = 0.5 * (max(220.0 * monitorScale, contourReachPx) + depthPx);
++    float localSpanPx = clamp(min(contourSample.a, wideSpanPx), 8.0 * monitorScale, maxSafeSpanPx);
 +    float depthParam = clamp(refractionSpread, 0.0, 1.0);
 +    float reachPx = max(mix(0.10, 1.00, depthParam) * localSpanPx, 1e-4);
 +    float depthGate = smoothstep(0.0, 0.10, depthParam);
@@ -656,7 +954,7 @@ index 66ce430..0e31ce2 100644
 -        float rise = sqrt(max(1.0 - u * u, 0.0));
 -        lensSurfacePx = lensHeightPx * rise;
 -        lensNormal    = normalize(vec2(-u / bezelWidthPx, rise / max(lensHeightPx, 1e-3)));
- 
+-
 -#ifdef HYPRGLASS_FEATURE_CONTOUR
 -        lensInward = inwardDir;
 -#else
@@ -664,7 +962,7 @@ index 66ce430..0e31ce2 100644
 -                         lensEdgeSDF(uv + vec2(0.0, invFullSize.y)) - bevelSdf);
 -        float gradLen = length(grad);
 -        if (gradLen > 1e-4) lensInward = -grad / gradLen;
--
+ 
 -        lensCornerWeight = lensCornerFade(uv, bezelWidthPx);
 -#endif
 -        float gain   = refractionStrength / LENS_REFERENCE_STRENGTH * lensCornerWeight;
@@ -718,7 +1016,7 @@ index 66ce430..0e31ce2 100644
  #else
      // ========================================
      // EDGE REFRACTION
-@@ -554,16 +636,37 @@ void main() {
+@@ -554,16 +674,37 @@ void main() {
      vec2 uvB = uv + offsetB + domeUV;
  
  #ifdef HYPRGLASS_FEATURE_LENS_EDGE
@@ -758,7 +1056,7 @@ index 66ce430..0e31ce2 100644
  
  #ifdef HYPRGLASS_FEATURE_FROST
      // Frosted glass (frost): the backdrop was blurred further above; it also gets
-@@ -606,7 +709,7 @@ void main() {
+@@ -606,7 +747,7 @@ void main() {
      // ========================================
      color = mix(color, tintColor, tintAlpha);
  
@@ -767,7 +1065,7 @@ index 66ce430..0e31ce2 100644
      // ========================================
      // RIM REFLECTION — the rim mirrors what is around the glass, as much as
      // Schlick's Fresnel term gives for its slope: strongest where it is steepest.
-@@ -630,6 +733,17 @@ void main() {
+@@ -630,6 +771,17 @@ void main() {
      }
  #endif
  
@@ -785,7 +1083,7 @@ index 66ce430..0e31ce2 100644
      // grain-free copy for the rim tints, so the grain does not speckle their hue
      vec3 tintSource = color;
  
-@@ -641,6 +755,98 @@ void main() {
+@@ -641,6 +793,98 @@ void main() {
      if (noiseStrength > 0.001)
          color += (pixelHash(floor(uv * fullSize)) - 0.5) * noiseStrength * 0.1;
  
@@ -884,7 +1182,7 @@ index 66ce430..0e31ce2 100644
      // ========================================
      // BEVEL — thin lit line hugging the edge, brightest on the side facing the light
      // ========================================
-@@ -722,6 +928,8 @@ void main() {
+@@ -722,6 +966,8 @@ void main() {
          color *= 1.0 - shadow;
      }
  
@@ -893,7 +1191,7 @@ index 66ce430..0e31ce2 100644
  #ifdef HYPRGLASS_FEATURE_FOCUS_LIGHT
      // ========================================
      // FOCUS LIGHT — the active window's edge lit all the way round: a bright
-@@ -749,7 +957,7 @@ void main() {
+@@ -749,7 +995,7 @@ void main() {
      // float framebuffers (FP16 under wide-gamut cm) store unbounded values and
      // the glass re-samples its own output: unclamped color diverges over frames
      color = clamp(color, 0.0, 1.0);
@@ -902,163 +1200,425 @@ index 66ce430..0e31ce2 100644
  
      if (hasMask) {
          // Layers only: composite the rendered surface over the glass effect
-@@ -914,16 +1122,18 @@ void main() {
-         // an outside texel has best.x == 0: its own squared distance to "outside" is nothing
-         float signedPx = best.x > 0.0 ? -(sqrt(best.x) - 0.5) * texelPx
-                                       :  (sqrt(best.y) - 0.5) * texelPx;
--        fragColor = vec4(clamp(signedPx, -reachPx, reachPx), 0.0, 0.0, 1.0);
-+        float clampedSdf = clamp(signedPx, -reachPx, reachPx);
-+        fragColor = vec4(clampedSdf, 0.0, 0.0, clampedSdf);
-     } else {
-         fragColor = vec4(best, 0.0, 1.0);
+@@ -825,13 +1071,13 @@ void main() {
+     // when the layer's content changes. Texel (i, j) is framebuffer row j, like everywhere else.
+     // ----------------------------------------------------------------------------
+ 
+-    // Pass 1: which texels are inside the outline. The result is the start of a distance
+-    // transform: per channel the squared distance to the nearest texel of the other kind
+-    // (r: for an inside texel, to an outside one; g: the opposite), 0 on texels of that
+-    // other kind and FAR where nothing is known yet.
++    // Pass 1: how much of each texel the content covers, coming in from its top, bottom, left
++    // and right, in px; FULL when all of it is. A gap between two cards is at least a px of
++    // nothing, so it always leaves a texel that is not full, and each card finds its own side.
+     {"contourseed.frag", R"GLSL(
+ #version 300 es
+ precision highp float;
++precision highp int;
+ precision highp sampler2D;
+ 
+ uniform sampler2D tex;       // the layer's own render, alpha is the mask
+@@ -843,38 +1089,109 @@ uniform float threshold;     // alpha at which the app's content counts
+ 
+ layout(location = 0) out vec4 fragColor;
+ 
+-const float FAR = 16384.0;   // above any squared distance within reach, and exact in half floats (Contour.hpp)
++const float FULL = 1000.0;   // the content covers the whole texel (contouredt.frag)
++
++// Alpha of a row (axis y) or a column (axis x) of the texel's block, averaged across it. A tap
++// between two pixels averages both in hardware. `at` counts px from the block's first one.
++float line(vec2 origin, vec2 axis, float at, out float lowest) {
++    vec2  side  = axis.yx;
++    float taps  = max(divisor * 0.5, 1.0);
++    float first = divisor > 1.5 ? 1.0 : 0.5;
++    float sum   = 0.0;
++    lowest = 1.0;
++    for (float i = 0.0; i < taps; i += 1.0) {
++        vec2 p = origin + axis * (at + 0.5) + side * (first + 2.0 * i);
++        // outside the box the layer's render is not cleared, so it holds old frames
++        if (any(lessThan(p, vec2(0.0))) || any(greaterThan(p, boxSizePx))) { lowest = 0.0; continue; }
++        // past the monitor the layer is cut off: carry its edge on
++        vec2  q = clamp(boxOffsetPx + p, vec2(0.5), sourceSizePx - 0.5);
++        float a = texture(tex, q / sourceSizePx).a;
++        lowest = min(lowest, a);
++        sum += a;
++    }
++    return sum / taps;
++}
++
++// How many px of the block the content covers, coming in from each end. An antialiased edge
++// counts for its share, against the px before it, so the outline moves smoothly with the
++// content and not a px (or a texel) at a time. Slightly negative when that share already ends
++// in the previous block. Returns the lowest alpha in the block.
++float extents(vec2 origin, vec2 axis, out vec2 covered) {
++    int   n = int(divisor);
++    float a[12];
++    float lowest = 1.0;
++    for (int i = 0; i < n + 4; i++) {
++        float low;
++        a[i] = line(origin, axis, float(i - 2), low);
++        if (i >= 2 && i < n + 2) lowest = min(lowest, low);
++    }
++    for (int end = 0; end < 2; end++) {
++        int   from = end == 0 ? 2 : n + 1;
++        int   dir  = end == 0 ? 1 : -1;
++        float before = a[from - dir];
++        float sum = 0.0;
++        if (a[from] < threshold) {
++            float body = a[from - 2 * dir];
++            if (before >= threshold) sum = min(before / max(body, before), 1.0) - 1.0;
++        } else {
++            float body = max(before, a[from]);
++            for (int i = 0; i < n; i++) {
++                float v = a[from + i * dir];
++                if (v < threshold) break;
++                sum += min(v / body, 1.0);
++            }
++        }
++        if (end == 0) covered.x = sum; else covered.y = sum;
++    }
++    return lowest;
++}
+ 
+ void main() {
+-    vec2 texel = floor(gl_FragCoord.xy);
+-
+-    // Mean alpha over the texel's block. A tap on the shared corner of 2x2 pixels already
+-    // averages them in hardware, so one tap per 2 px, and only the block's own pixels.
+-    float taps    = max(divisor * 0.5, 1.0);
+-    float stepPx  = divisor > 1.5 ? 2.0 : 1.0;
+-    float startPx = divisor > 1.5 ? 1.0 : 0.5;
+-    float sum = 0.0;
+-    for (float j = 0.0; j < taps; j += 1.0) {
+-        for (float i = 0.0; i < taps; i += 1.0) {
+-            vec2 p = texel * divisor + vec2(startPx + i * stepPx, startPx + j * stepPx);
+-            // never past the box: outside it the layer's render is not cleared, so it holds old frames
+-            p = clamp(p, vec2(0.5), boxSizePx - 0.5);
+-            // past the monitor the layer is cut off: carry its edge on
+-            vec2 q = clamp(boxOffsetPx + p, vec2(0.5), sourceSizePx - 0.5);
+-            sum += texture(tex, q / sourceSizePx).a;
++    vec2 origin = floor(gl_FragCoord.xy) * divisor;
++
++    // Most blocks are all panel or all empty, and a few taps tell: the block's quarters, then
++    // the px around it when they hold nothing. Any gap or edge makes one quarter differ.
++    vec2 whole = boxOffsetPx + origin;
++    if (divisor > 3.0 && all(greaterThan(origin, vec2(1.0))) && all(greaterThan(whole, vec2(1.0))) &&
++        all(lessThan(origin + divisor + 2.0, boxSizePx)) && all(lessThan(whole + divisor + 2.0, sourceSizePx))) {
++        float low  = 1.0;
++        float high = 0.0;
++        float taps = divisor * 0.5;
++        for (float i = 0.0; i < taps * taps; i += 1.0) {
++            vec2  p = whole + 1.0 + 2.0 * vec2(mod(i, taps), floor(i / taps));
++            float a = texture(tex, p / sourceSizePx).a;
++            low  = min(low, a);
++            high = max(high, a);
++        }
++        if (low >= threshold && high - low < 0.006) {
++            fragColor = vec4(FULL);
++            return;
++        }
++        if (high == 0.0) {
++            for (float i = 0.0; i < taps; i += 1.0) {
++                float t = 1.0 + 2.0 * i;
++                high += texture(tex, (whole + vec2(t, -1.0)) / sourceSizePx).a + texture(tex, (whole + vec2(t, divisor + 1.0)) / sourceSizePx).a +
++                        texture(tex, (whole + vec2(-1.0, t)) / sourceSizePx).a + texture(tex, (whole + vec2(divisor + 1.0, t)) / sourceSizePx).a;
++            }
++            if (high == 0.0) {
++                fragColor = vec4(0.0);
++                return;
++            }
+         }
      }
+ 
+-    bool inside = sum / (taps * taps) >= threshold;
+-    fragColor = vec4(inside ? FAR : 0.0, inside ? 0.0 : FAR, 0.0, 1.0);
++    vec2 vertical, horizontal;
++    float lowest = extents(origin, vec2(0.0, 1.0), vertical);
++    lowest = min(lowest, extents(origin, vec2(1.0, 0.0), horizontal));
++    // from the top, the bottom, the left, the right
++    fragColor = lowest >= threshold ? vec4(FULL) : vec4(vertical, horizontal);
+ }
+ )GLSL"},
+ 
+-    // Passes 2 and 3: the exact Euclidean distance transform, one axis at a time (squared
+-    // distance = min over the row of (offset^2 + what the previous axis found)), looking at
+-    // most reachTexels away. Texels past the box count as outside, so a layer's own edge is an
+-    // outline. The last pass turns both distances into one signed distance in framebuffer px,
+-    // half a texel in from each class's centre so that zero is the outline itself.
++    // Passes 2 and 3: the distance from every fully covered texel to its card's outline, in
++    // framebuffer px. The first one finds the outline above and below each texel; the second
++    // looks along the row, at the outline drawn through those points. The search stops at the
++    // outline, so another card never counts, however close. A layer's own edge is an outline.
+     {"contouredt.frag", R"GLSL(
+ #version 300 es
+ precision highp float;
+@@ -883,47 +1200,88 @@ precision highp sampler2D;
+ 
+ uniform sampler2D tex;
+ uniform vec2 fieldSize;       // texels
+-uniform vec2 direction;       // (1, 0) or (0, 1)
++uniform vec2 direction;       // (0, 1), then (1, 0)
+ uniform int reachTexels;
+-uniform int resolveSigned;    // 1 on the last pass
+ uniform float texelPx;        // framebuffer px per texel
+-uniform float reachPx;        // the signed distance is clamped to +-this
++uniform float reachPx;        // the distance is clamped to this
+ 
+ layout(location = 0) out vec4 fragColor;
+ 
+-const float FAR = 16384.0;
++const float FULL = 1000.0;
+ 
+-vec2 known(vec2 p) {
+-    if (p.x < 0.0 || p.y < 0.0 || p.x >= fieldSize.x || p.y >= fieldSize.y)
+-        return vec2(0.0, FAR);
+-    return texelFetch(tex, ivec2(p), 0).rg;
++vec4 known(ivec2 p) {
++    if (p.x < 0 || p.y < 0 || p.x >= int(fieldSize.x) || p.y >= int(fieldSize.y))
++        return vec4(-1.0, -1.0, 0.0, 0.0);
++    return texelFetch(tex, p, 0);
+ }
+ 
+-void main() {
+-    vec2 p = floor(gl_FragCoord.xy);
+-    vec2 best = known(p);
++// 1: the outline above and below. Out: px to each (-1 off the card), then what the block
++// covers from the left and the right.
++vec4 vertical(ivec2 p) {
++    vec4 own = known(p);
++    if (own.x < FULL) return vec4(-1.0, -1.0, own.zw);
++
++    float up = reachPx;
+     for (int k = 1; k <= reachTexels; k++) {
+-        float offsetSq = float(k * k);
+-        // nothing farther can beat what is found
+-        if (offsetSq >= max(best.x, best.y)) break;
+-        vec2 step = direction * float(k);
+-        best = min(best, min(known(p + step), known(p - step)) + offsetSq);
+-    }
+-
+-    if (resolveSigned == 1) {
+-        // an outside texel has best.x == 0: its own squared distance to "outside" is nothing
+-        float signedPx = best.x > 0.0 ? -(sqrt(best.x) - 0.5) * texelPx
+-                                      :  (sqrt(best.y) - 0.5) * texelPx;
+-        fragColor = vec4(clamp(signedPx, -reachPx, reachPx), 0.0, 0.0, 1.0);
+-    } else {
+-        fragColor = vec4(best, 0.0, 1.0);
++        vec4 s = known(p - ivec2(0, k));
++        if (s.x < FULL) { up = (float(k) - 0.5) * texelPx + (p.y - k < 0 ? 0.0 : s.y); break; }
++    }
++    float down = reachPx;
++    for (int k = 1; k <= reachTexels; k++) {
++        vec4 s = known(p + ivec2(0, k));
++        if (s.x < FULL) { down = (float(k) - 0.5) * texelPx + (p.y + k >= int(fieldSize.y) ? 0.0 : s.x); break; }
++    }
++    return vec4(max(up, 0.01), max(down, 0.01), 0.0, 0.0);
++}
++
++float toSegment(vec2 a, vec2 b) { // from the origin
++    vec2 d = b - a;
++    return length(a + d * clamp(-dot(a, d) / max(dot(d, d), 1e-6), 0.0, 1.0));
++}
++
++// 2: the nearest of all the outline the row sees.
++float nearest(ivec2 p, vec4 own) {
++    float best = min(min(own.x, own.y), reachPx);
++    for (int side = 0; side < 2; side++) {
++        int  dir = side == 0 ? 1 : -1;
++        vec2 above = vec2(0.0, own.x);
++        vec2 below = vec2(0.0, own.y);
++        for (int k = 1; k <= reachTexels; k++) {
++            if ((float(k) - 1.0) * texelPx >= best) break;
++            vec4 s = known(p + ivec2(k * dir, 0));
++            if (s.x < 0.0) {
++                vec2 edge = vec2(max((float(k) - 0.5) * texelPx + (dir > 0 ? s.z : s.w), 0.01), 0.0);
++                best = min(best, min(toSegment(above, edge), toSegment(below, edge)));
++                break;
++            }
++            vec2 a = vec2(float(k) * texelPx, s.x);
++            vec2 b = vec2(float(k) * texelPx, s.y);
++            // out of reach both ways is not an outline
++            if (min(above.y, a.y) < reachPx) best = min(best, toSegment(above, a));
++            if (min(below.y, b.y) < reachPx) best = min(best, toSegment(below, b));
++            above = a;
++            below = b;
++        }
+     }
++    return best;
++}
++
++void main() {
++    ivec2 p = ivec2(gl_FragCoord.xy);
++    if (direction.y > 0.5) {
++        fragColor = vertical(p);
++        return;
++    }
++    vec4 own = known(p);
++    fragColor = own.x < 0.0 ? vec4(2.0 * texelPx, 0.0, 0.0, 1.0) : vec4(-nearest(p, own), 0.0, 0.0, -1.0);
  }
  )GLSL"},
  
 -    // Passes 4 and 5: a Gaussian along one axis on the signed distance. The distance is linear
 -    // through the outline, so this leaves the outline where it is and only rounds the creases
 -    // where distances from two edges meet at a corner.
-+    // Passes 4 and 5: Gaussian smoothing on the signed distance plus a boundary-stopped
-+    // chord scan along each axis. Stopping at rawSdf >= 0 isolates adjacent widgets cleanly.
-+    //   Pass X (direction.x > 0.5): outputs (smoothSdfX, dxCenterPx, halfWidthPx, rawSdf)
-+    //   Pass Y (direction.y > 0.5): outputs (smoothSdfXY, dyCenterPx, halfHeightPx, maxHalfWidthPx)
++    // Passes 4 and 5: Gaussian smoothing of the distance, one axis at a time, inside each card
++    // only. Where a tap leaves the card, the one opposite it stands in with the slope turned
++    // round: a straight edge comes out exactly as it went in, and a neighbour weighs nothing.
++    // The first pass also carries the distance on to the texels just outside, so that filtering
++    // across the outline stays true. Out: r smoothed distance, a below zero inside a card.
      {"contoursmooth.frag", R"GLSL(
  #version 300 es
  precision highp float;
-@@ -935,6 +1145,8 @@ uniform vec2 fieldSize;
+@@ -935,26 +1293,123 @@ uniform vec2 fieldSize;
  uniform vec2 direction;
  uniform int radius;           // taps each side
  uniform float negHalfInvSigmaSq;
-+uniform int chordMaxTexels;
 +uniform float texelPx;
  
  layout(location = 0) out vec4 fragColor;
  
-@@ -942,19 +1154,71 @@ void main() {
++vec4 at(ivec2 p) {
++    if (p.x < 0 || p.y < 0 || p.x >= int(fieldSize.x) || p.y >= int(fieldSize.y))
++        return vec4(0.0, 0.0, 0.0, 1.0);
++    return texelFetch(tex, p, 0);
++}
++
+ void main() {
      ivec2 p = ivec2(gl_FragCoord.xy);
-     ivec2 last = ivec2(fieldSize) - 1;
+-    ivec2 last = ivec2(fieldSize) - 1;
      ivec2 axis = ivec2(direction);
 -    float sum = 0.0;
 -    float weights = 0.0;
 -    for (int k = -radius; k <= radius; k++) {
-+    vec4 centre = texelFetch(tex, p, 0);
++    vec4 centre = at(p);
++
++    if (centre.a >= 0.0) {
++        fragColor = centre;
++        if (axis.x == 0) return;
++        float sum = 0.0;
++        float count = 0.0;
++        for (int i = 0; i < 9; i++) {
++            ivec2 o = ivec2(i % 3 - 1, i / 3 - 1);
++            vec4 near = at(p + o);
++            vec4 next = at(p + 2 * o);
++            if (i == 4 || near.a >= 0.0 || next.a >= 0.0) continue;
++            sum += 2.0 * near.r - next.r;
++            count += 1.0;
++        }
++        if (count > 0.0) fragColor.r = sum / count;
++        return;
++    }
 +
 +    float sum = centre.r;
 +    float weights = 1.0;
-+    for (int k = 1; k <= radius; k++) {
++    bool onP = true;
++    bool onN = true;
++    for (int k = 1; k <= radius && (onP || onN); k++) {
          float w = exp(float(k * k) * negHalfInvSigmaSq);
 -        sum += w * texelFetch(tex, clamp(p + axis * k, ivec2(0), last), 0).r;
 -        weights += w;
-+        float vp = texelFetch(tex, clamp(p + axis * k, ivec2(0), last), 0).r;
-+        float vn = texelFetch(tex, clamp(p - axis * k, ivec2(0), last), 0).r;
-+        sum += w * (vp + vn);
++        vec4 sp = at(p + axis * k);
++        vec4 sn = at(p - axis * k);
++        onP = onP && sp.a < 0.0;
++        onN = onN && sn.a < 0.0;
++        if (onP && onN) sum += w * (sp.r + sn.r);
++        else            sum += w * 2.0 * centre.r;
 +        weights += 2.0 * w;
 +    }
-+    float smoothSdf = sum / weights;
++    fragColor = vec4(sum / weights, 0.0, 0.0, centre.a);
++}
++)GLSL"},
 +
-+    float dCenterPx = 0.0;
-+    float halfExtentPx = 0.0;
-+    float maxCrossHalf = centre.b;
-+    if (centre.a < 0.0) {
-+        float distPos = 0.5;
-+        float distNeg = 0.5;
-+        for (int k = 1; k <= chordMaxTexels; k++) {
-+            ivec2 q = p + axis * k;
-+            if (q.x < 0 || q.y < 0 || q.x > last.x || q.y > last.y) {
-+                distPos = float(k) - 0.5;
-+                break;
-+            }
-+            vec4 s = texelFetch(tex, q, 0);
-+            if (s.a >= 0.0) {
-+                float prevSdf = texelFetch(tex, q - axis, 0).a;
-+                float frac = clamp(-prevSdf / max(s.a - prevSdf, 1e-4), 0.0, 1.0);
-+                distPos = float(k - 1) + frac;
-+                break;
-+            }
-+            maxCrossHalf = max(maxCrossHalf, s.b);
-+            distPos = float(k) + 0.5;
-+        }
-+        for (int k = 1; k <= chordMaxTexels; k++) {
-+            ivec2 q = p - axis * k;
-+            if (q.x < 0 || q.y < 0 || q.x > last.x || q.y > last.y) {
-+                distNeg = float(k) - 0.5;
-+                break;
-+            }
-+            vec4 s = texelFetch(tex, q, 0);
-+            if (s.a >= 0.0) {
-+                float prevSdf = texelFetch(tex, q + axis, 0).a;
-+                float frac = clamp(-prevSdf / max(s.a - prevSdf, 1e-4), 0.0, 1.0);
-+                distNeg = float(k - 1) + frac;
-+                break;
-+            }
-+            maxCrossHalf = max(maxCrossHalf, s.b);
-+            distNeg = float(k) + 0.5;
-+        }
-+        dCenterPx = 0.5 * (distPos - distNeg) * texelPx;
-+        halfExtentPx = 0.5 * (distPos + distNeg) * texelPx;
++    // Pass 6 and the ones after it: from every texel inside a card, the way to the card's own
++    // centre line. The first one climbs one step away from the outline, along the slope of the
++    // distance averaged over a disc that ends before the outline. Each later one (follow = 1)
++    // doubles the way: where I go, then where that place goes.
++    // Distances and discs change smoothly with position and never see past the outline, so
++    // nothing jumps when a card touches another or something sticks out of a panel.
++    // Out: r smoothed distance, gb the way in px, a the distance as it came.
++    {"contourcenter.frag", R"GLSL(
++#version 300 es
++precision highp float;
++precision highp int;
++precision highp sampler2D;
++
++uniform sampler2D tex;
++uniform vec2 fieldSize;
++uniform float texelPx;
++uniform int follow;
++
++layout(location = 0) out vec4 fragColor;
++
++// half-float textures need not filter: by hand
++vec4 at(vec2 texel) {
++    vec2 q = clamp(texel - 0.5, vec2(0.0), fieldSize - 1.0);
++    ivec2 lo = ivec2(q);
++    ivec2 hi = min(lo + 1, ivec2(fieldSize) - 1);
++    vec2 f = q - vec2(lo);
++    return mix(mix(texelFetch(tex, lo, 0), texelFetch(tex, ivec2(hi.x, lo.y), 0), f.x),
++               mix(texelFetch(tex, ivec2(lo.x, hi.y), 0), texelFetch(tex, hi, 0), f.x), f.y);
++}
++
++const int   TAPS   = 16;
++const float GOLDEN = 2.39996323;
++
++void main() {
++    vec4 centre = texelFetch(tex, ivec2(gl_FragCoord.xy), 0);
++    if (centre.a >= 0.0) {
++        fragColor = vec4(centre.r, 0.0, 0.0, centre.a);
++        return;
 +    }
 +
-+    if (direction.x > 0.5) {
-+        fragColor = vec4(smoothSdf, dCenterPx, halfExtentPx, centre.a);
-+    } else {
-+        fragColor = vec4(smoothSdf, dCenterPx, halfExtentPx, maxCrossHalf);
++    if (follow == 1) {
++        vec2 way = centre.gb + at(gl_FragCoord.xy + centre.gb / texelPx).gb;
++        fragColor = vec4(centre.r, way, centre.a);
++        return;
      }
 -    fragColor = vec4(sum / weights, 0.0, 0.0, 1.0);
++
++    float depth  = max(-centre.r / texelPx, 2.0); // texels
++    float radius = 0.9 * depth;
++    vec2  slope  = vec2(0.0);
++    float weight = 0.0;
++    for (int i = 0; i < TAPS; i++) {
++        float r = sqrt((float(i) + 0.5) / float(TAPS));
++        float t = float(i) * GOLDEN;
++        vec2  o = r * vec2(cos(t), sin(t));
++        // taps in opposite pairs, so a flat distance gives exactly no slope
++        slope  += o * (at(gl_FragCoord.xy - o * radius).r - at(gl_FragCoord.xy + o * radius).r);
++        weight += r * r;
++    }
++    slope /= weight * radius * texelPx; // 1 on a plain slope, 0 on the centre line
++    fragColor = vec4(centre.r, slope * 0.5 * depth * texelPx, centre.a);
  }
  )GLSL"},
  
 -    // Pass 6: the field the glass shader reads. r: the signed distance, gb: its gradient
 -    // (outward, about unit length), so the shader needs one fetch for both.
-+    // Pass 6: the field the glass shader reads.
-+    // r: smoothed signed distance, gb: stadium-radial outward direction, a: local card half-span in px.
++    // Last pass: the field the glass shader reads.
++    // r: smoothed signed distance, gb: outward direction (away from the card's centre line),
++    // a: how deep the card is there, in px. Negative on the texels of a gap between two cards,
++    // where gb is the way across it: the glass shader then picks the side the pixel is on.
      {"contourfield.frag", R"GLSL(
  #version 300 es
  precision highp float;
-@@ -962,20 +1226,93 @@ precision highp int;
- precision highp sampler2D;
- 
- uniform sampler2D tex;
-+uniform sampler2D chordXTex;
- uniform vec2 fieldSize;
- uniform float texelPx;
+@@ -967,15 +1422,59 @@ uniform float texelPx;
  
  layout(location = 0) out vec4 fragColor;
  
-+vec3 computeInside(ivec2 p, ivec2 last) {
-+    vec4 passY = texelFetch(tex, p, 0);
-+    vec4 passX = texelFetch(chordXTex, p, 0);
++float distanceAt(vec2 texel) {
++    vec2 q = clamp(texel - 0.5, vec2(0.0), fieldSize - 1.0);
++    ivec2 lo = ivec2(q);
++    ivec2 hi = min(lo + 1, ivec2(fieldSize) - 1);
++    vec2 f = q - vec2(lo);
++    return mix(mix(texelFetch(tex, lo, 0).r, texelFetch(tex, ivec2(hi.x, lo.y), 0).r, f.x),
++               mix(texelFetch(tex, ivec2(lo.x, hi.y), 0).r, texelFetch(tex, hi, 0).r, f.x), f.y);
++}
 +
-+    float dxCenter = passX.g;
-+    float dyCenter = passY.g;
-+    float hxFull = max(passY.a, passX.b);
-+
-+    // Linear X lookup on the card's horizontal centerline avoids any 1-texel seam across cx.
-+    float fx = clamp(float(p.x) + dxCenter / texelPx, 0.0, float(last.x));
-+    int x0 = int(floor(fx));
-+    int x1 = min(x0 + 1, last.x);
-+    float hyCenter = mix(texelFetch(tex, ivec2(x0, p.y), 0).b,
-+                         texelFetch(tex, ivec2(x1, p.y), 0).b,
-+                         fract(fx));
-+    float hyFull = max(hyCenter, passY.b);
-+
-+    // Ignore sub-2-texel aspect jitter so squares stay perfectly radial with zero spine notch.
-+    float aspectTol = 2.0 * texelPx;
-+    float spineX = max(hxFull - hyFull - aspectTol, 0.0);
-+    float spineY = max(hyFull - hxFull - aspectTol, 0.0);
-+    vec2 toSpine = vec2(
-+        sign(dxCenter) * max(abs(dxCenter) - spineX, 0.0),
-+        sign(dyCenter) * max(abs(dyCenter) - spineY, 0.0)
-+    );
-+    float span = min(hxFull, hyFull);
-+    float len = length(toSpine);
-+    vec2 normBoxOut = vec2(-dxCenter / max(hxFull, 1.0), -dyCenter / max(hyFull, 1.0));
-+    float nbLen = length(normBoxOut);
-+    vec2 radialOut = nbLen > 1e-3 ? normBoxOut / nbLen : vec2(0.0);
-+    vec2 baseOut = len > 1e-3 ? (-toSpine / len) : radialOut;
-+    vec2 mixedOut = mix(baseOut, radialOut, 0.45);
-+    float mLen = length(mixedOut);
-+    vec2 outward = mLen > 1e-3 ? (mixedOut / mLen) * smoothstep(0.0, 2.0 * texelPx, len) : vec2(0.0);
-+    return vec3(outward, span);
++vec3 inside(ivec2 p, vec4 s) {
++    float len = length(s.gb);
++    vec2 outward = len > 1e-3 ? -s.gb / len * smoothstep(0.0, 2.0 * texelPx, len) : vec2(0.0);
++    return vec3(outward, max(-distanceAt(vec2(p) + 0.5 + s.gb / texelPx), 0.0));
 +}
 +
  void main() {
@@ -1070,47 +1630,41 @@ index 66ce430..0e31ce2 100644
 -    float above  = texelFetch(tex, clamp(p + ivec2(0, -1), ivec2(0), last), 0).r;
 -    float below  = texelFetch(tex, clamp(p + ivec2(0, 1), ivec2(0), last), 0).r;
 -    fragColor = vec4(centre, vec2(right - left, below - above) / (2.0 * texelPx), 1.0);
-+    vec4 passY = texelFetch(tex, p, 0);
-+    vec4 passX = texelFetch(chordXTex, p, 0);
-+    float smoothSdf = passY.r;
++    vec4 centre = texelFetch(tex, p, 0);
 +
-+    if (passX.a < 0.0) {
-+        vec3 info = computeInside(p, last);
-+        fragColor = vec4(smoothSdf, info.xy, info.z);
++    if (centre.a < 0.0) {
++        fragColor = vec4(centre.r, inside(p, centre));
 +        return;
 +    }
 +
-+    // Borrow the nearest inside direction/span in the 1-texel exterior rim so
-+    // hardware linear filtering across the card silhouette stays clean.
-+    if (smoothSdf < 3.5 * texelPx) {
-+        vec2 sumDir = vec2(0.0);
-+        float maxSpan = 0.0;
-+        float count = 0.0;
-+        for (int dy = -1; dy <= 1; ++dy) {
-+            for (int dx = -1; dx <= 1; ++dx) {
-+                if (dx == 0 && dy == 0) continue;
-+                ivec2 q = clamp(p + ivec2(dx, dy), ivec2(0), last);
-+                if (texelFetch(chordXTex, q, 0).a < 0.0) {
-+                    vec3 info = computeInside(q, last);
-+                    sumDir += info.xy;
-+                    maxSpan = max(maxSpan, info.z);
-+                    count += 1.0;
-+                }
++    // The texels along the outline belong to the card for part of their pixels: they take what
++    // the nearest inside texels say, so linear filtering across the outline stays clean.
++    vec3  sum = vec3(0.0);
++    vec2  across = vec2(0.0);
++    float count = 0.0;
++    for (int dy = -1; dy <= 1; ++dy) {
++        for (int dx = -1; dx <= 1; ++dx) {
++            ivec2 q = clamp(p + ivec2(dx, dy), ivec2(0), last);
++            vec4 s = texelFetch(tex, q, 0);
++            if (s.a < 0.0) {
++                vec3 info = inside(q, s);
++                sum += info;
++                across += dot(across, info.xy) < 0.0 ? -info.xy : info.xy;
++                count += 1.0;
 +            }
 +        }
-+        if (count > 0.0) {
-+            float dLen = length(sumDir);
-+            vec2 dir = dLen > 1e-4 ? sumDir / dLen : vec2(0.0);
-+            fragColor = vec4(smoothSdf, dir, maxSpan);
++    }
++    if (count > 0.0) {
++        float len = length(sum.xy);
++        float acrossLen = length(across);
++        if (len < 0.5 * acrossLen) {
++            fragColor = vec4(0.0, across / acrossLen, -1.0);
 +            return;
 +        }
++        fragColor = vec4(centre.r, len > 1e-4 ? sum.xy / len : vec2(0.0), sum.z / count);
++        return;
 +    }
-+
-+    float left  = texelFetch(tex, clamp(p + ivec2(-1, 0), ivec2(0), last), 0).r;
-+    float right = texelFetch(tex, clamp(p + ivec2( 1, 0), ivec2(0), last), 0).r;
-+    float above = texelFetch(tex, clamp(p + ivec2( 0,-1), ivec2(0), last), 0).r;
-+    float below = texelFetch(tex, clamp(p + ivec2( 0, 1), ivec2(0), last), 0).r;
-+    fragColor = vec4(smoothSdf, vec2(right - left, below - above) / (2.0 * texelPx), 0.0);
++    fragColor = vec4(max(centre.r, centre.a), 0.0, 0.0, 0.0);
  }
  )GLSL"},
  };

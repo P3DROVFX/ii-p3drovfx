@@ -17,7 +17,7 @@
 
 - **Frost** (`0–2`, padrão `0,25`): suavização do fundo; invalida o cache de blur ao vivo tanto em layers quanto em janelas.
 - **Refraction** (`0–6`, padrão `3,20`): lente convexa cúbica apontando para o centro/eixo de estádio de cada painel ou janela.
-- **Depth** (`0–1`, padrão `0,90`): alcance da lente a partir da borda (proporcional ao `localHalfSpanPx` de cada cartão).
+- **Depth** (`0–1`, padrão `0,90`): alcance da lente a partir da borda (proporcional à profundidade de cada card, medida na linha central dele).
 - **Dispersion** (`0–1`, padrão `0,15`): dispersão prismática espectral de 5 taps (quase nula no padrão, suave em valores altos sem faixas RGB artificiais).
 - **Splay** (`0–1`, padrão `0,35`): espalhamento da luz especular direcional na borda em resolução total; `0` desliga a linha. Pixels de antialiasing só recebem vidro na proporção do painel que cobrem, então cards opacos não mostram a linha nos cantos.
 - **Refracted light border** (`edgeLight`, `0–1`, padrão `0,5`, `0` desliga): comprime o fundo nos últimos pixels do vidro e o clareia, formando uma borda luminosa com as cores do que está atrás. A curva e o brilho são adaptados do [LiquidGlass de OverShifted](https://github.com/OverShifted/LiquidGlass) (licença abaixo).
@@ -25,6 +25,12 @@
 ## Máscara e transparência
 
 O vidro dos painéis só cobre o que está acima de `mask_threshold` e entra gradualmente em `mask_feather`. `ii_set_liquid_glass_surface_alpha(painéis, widgets)` recebe a opacidade real das superfícies e `fitMask` encaixa os dois valores abaixo dela, por meio de `hg.ii_layer_mask`. Acima de ~29% de opacidade nada muda. Com valores fixos, painéis a 94% de transparência (alfa 0,06) ficavam sem vidro; janelas de apps não usam máscara e não eram afetadas.
+
+## Campo de contorno
+
+O campo diz, em cada ponto, a distância até a borda, a direção até a linha central do card e a profundidade dele. Ele é contínuo: um widget vizinho ou um tooltip que sobra do painel só altera o vidro no ponto de contato. Vãos de 1 px ou mais separam dois cards; encostados ou sobrepostos, eles formam uma única lente.
+
+Ele tem 1/4 da resolução, mas a borda é medida em frações de px, para o vidro não tremer quando o painel se move. É refeito a cada mudança do conteúdo; depois de ~1 s sem parar, no máximo 60 vezes por segundo. O fundo desfocado segue a mesma regra, com `live_resample_fps` como limite.
 
 ## Superfícies cobertas (`panels.lua`)
 
