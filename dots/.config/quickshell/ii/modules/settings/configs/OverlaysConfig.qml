@@ -1230,6 +1230,30 @@ Item {
                         text: Translation.tr("Take one reading a minute while the app is closed, for its 1 hour and 24 hour charts and its warnings.")
                     }
                 }
+
+                ColorsChip {
+                    readonly property bool hasShortcut: monitorCard.keys.length > 0
+                    symbol: "keyboard"
+                    label: hasShortcut ? Translation.tr("Shortcut") : Translation.tr("Set shortcut")
+                    chosen: hasShortcut
+                    colContent: monitorCard.colOnPlate
+                    colChosen: monitorCard.colStrong
+                    colOnChosen: monitorCard.colOnStrong
+                    // No key ships for this app, so the list of shortcuts has nothing to edit:
+                    // go straight to the editor, with the action already filled in.
+                    onClicked: {
+                        const bound = HyprlandBinds.boundToGlobal("quickshell:monitorAppToggle")
+                            ?? HyprlandBinds.boundToGlobal("quickshell:monitorAppOpen");
+                        if (bound)
+                            HyprlandBinds.requestEditBind(bound);
+                        else
+                            HyprlandBinds.requestNewBind("global", "quickshell:monitorAppToggle",
+                                Translation.tr("Toggle System Monitor"));
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Choose the keys that open and close System Monitor.")
+                    }
+                }
             }
 
             AppCard {
