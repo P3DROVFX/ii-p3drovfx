@@ -3,15 +3,17 @@ import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.ii.bar.widgets.indicators
 
-/** A battery as its number and nothing else; its digits roll when it changes, and it reddens when low. */
+/** A battery, or another share of a whole, as its number and nothing else; its digits roll when it changes, and a battery's reddens when low. */
 Row {
     id: battery
 
     property int level: 0
     property bool charging: false
     property real size: 34
-    readonly property bool low: battery.level <= 15 && !battery.charging
-    readonly property color ink: battery.low ? Appearance.m3colors.m3error : Appearance.colors.colOnLayer0
+    /** Low is bad news for a battery, not for a job that has just begun. */
+    property bool warns: true
+    readonly property bool low: battery.warns && battery.level <= 15 && !battery.charging
+    property color ink: battery.low ? Appearance.m3colors.m3error : Appearance.colors.colOnLayer0
 
     spacing: Math.round(battery.size * 0.06)
     Accessible.role: Accessible.StaticText

@@ -31,15 +31,15 @@ Singleton {
 
     function formatEta(seconds) {
         if (seconds <= 0 || !isFinite(seconds)) return "";
-        if (seconds < 60) return Math.ceil(seconds) + "s restantes";
+        if (seconds < 60) return Translation.tr("%1 left").arg(Math.ceil(seconds) + "s");
         let mins = Math.floor(seconds / 60);
         let secs = Math.ceil(seconds % 60);
         if (mins < 60) {
-            return mins + "m " + secs + "s restantes";
+            return Translation.tr("%1 left").arg(mins + "m " + secs + "s");
         }
         let hours = Math.floor(mins / 60);
         let remMins = mins % 60;
-        return hours + "h " + remMins + "m restantes";
+        return Translation.tr("%1 left").arg(hours + "h " + remMins + "m");
     }
 
     // Monitor for the org.kde.JobViewServer session DBus process
@@ -183,8 +183,8 @@ Singleton {
      * A long job the shell runs itself - a media download, a speed test - by a stable id.
      *
      * `job` carries what the island draws: `percent`, `message`, `appName`, and optionally
-     * `icon` (a Material Symbol for the face), `speedText` and `etaText`. Called again
-     * with the same id, it updates the job in place.
+     * `icon` (a Material Symbol for the face), `speedText`, `etaText` and `cancel` (what the
+     * card's Cancel does). Called again with the same id, it updates the job in place.
      */
     function reportShellJob(id, job) {
         let next = root.jobs.filter(j => !(j.source === "shell" && j.id === id));
@@ -198,7 +198,8 @@ Singleton {
             unit: "",
             speedText: "",
             progressText: "",
-            etaText: ""
+            etaText: "",
+            cancel: null
         }, job, { id: id, source: "shell", state: "running" }));
         root.jobs = next;
     }

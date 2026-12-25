@@ -9,8 +9,8 @@
  * glyphs go left.
  */
 
-/** The activities whose focused bubble is a pill with a progress rim, most urgent first. */
-var PILL_IDS = ["recording", "timer", "progress", "media"];
+/** The activities that count something, most urgent first. */
+var PILL_IDS = ["phoneCall", "recording", "timer", "event", "progress", "phoneLive", "sports", "media"];
 /** The bubble standing for the ones that did not fit. */
 var MORE_ID = "__more";
 

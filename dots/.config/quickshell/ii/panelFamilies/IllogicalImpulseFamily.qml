@@ -178,9 +178,9 @@ Scope {
         panelUrl: Qt.resolvedUrl("../modules/ii/bluetoothConnectionPopup/BluetoothConnectionPopup.qml")
     }
     PanelUrlLoader {
-        // A call on the phone, when the island is not the one showing it.
-        // Inner LazyLoader gates the PanelWindow on !IslandPolicy.ownsPhoneCall.
-        panelUrl: Qt.resolvedUrl("../modules/ii/phoneCallPopup/PhoneCallPopup.qml")
+        // A call on the phone, when the island is not the one showing it: a notification.
+        extraCondition: !IslandPolicy.ownsPhoneCall
+        panelUrl: Qt.resolvedUrl("../modules/ii/phoneCallNotice/PhoneCallNotice.qml")
     }
     PanelUrlLoader {
         // Inner LazyLoader gates the PanelWindow on !IslandPolicy.ownsKeyboardPopup.

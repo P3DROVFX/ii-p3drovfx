@@ -5890,6 +5890,10 @@ Singleton {
                         property string side: "right"
                         property int notchHeight: 36
                     }
+                    // The next calendar event, as a bubble (only while bubbles are on).
+                    property JsonObject event: JsonObject {
+                        property bool enable: true
+                    }
                     // A phone connected over Bluetooth, as a bubble (only while bubbles are on).
                     property JsonObject btPhone: JsonObject {
                         property bool enable: true
@@ -6144,6 +6148,8 @@ Singleton {
                     // The next reminder within the hour beside the clock. On by default,
                     // unlike the other glances: it is only there in the hour before one.
                     property bool disableReminderSoon: false
+                    // The next calendar event from 15 min before it starts, as an auxiliary bubble.
+                    property bool disableEvent: false
                     property bool disableSongRec: false
                     // Live games of the teams in the bar's sports team filter.
                     property bool disableSports: false

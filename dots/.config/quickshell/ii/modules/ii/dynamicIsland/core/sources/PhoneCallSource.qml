@@ -9,8 +9,9 @@ import qs.modules.ii.dynamicIsland.core
  *
  * Three shapes of one activity. Ringing is an interrupt with the highest priority on the
  * island: it takes the centre and nothing - a notification included - takes it back until
- * the call is answered or gone. Talking is a live glance beside the clock with the call's
- * length. A missed call is said once, in the centre, and leaves.
+ * the call is answered, silenced or gone. Silenced, it goes on in its bubble with the answers
+ * on its card; without bubbles it stays, for there would be no way left to answer it. Talking
+ * is a bubble with the call's length. A missed call is said once, in the centre, and leaves.
  */
 ContinuousSource {
     id: source
@@ -29,8 +30,11 @@ ContinuousSource {
 
     readonly property bool announcing: source.missedShowing && !PhoneCallService.active
     /** A missed call is a one-line pill, not the ringing card's box; see NotchIsland. */
-    readonly property var sizeOverride: source.phase === "missed" ? ({ width: 320, height: -1 }) : null
-    readonly property string tierOverride: source.callState === "ringing" ? "interrupt"
+    readonly property var sizeOverride: source.phase === "missed" ? ({ width: 320, height: -1 })
+        : source.answersHere ? ({ width: 480, height: 84 }) : null
+    /** The ringing face has room for one more button; see FloatingNotchPhoneCall. */
+    readonly property bool answersHere: source.phase === "ringing" && PhoneCallService.canUsePc && !PhoneCallService.pcAudioAuto
+    readonly property string tierOverride: source.callState === "ringing" && !(PhoneCallService.silenced && IslandPolicy.auxiliaryBubble) ? "interrupt"
         : (source.announcing ? "transient" : "live")
 
     onPhaseChanged: if (source.active) source.revision += 1

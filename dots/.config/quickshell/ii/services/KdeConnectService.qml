@@ -290,7 +290,7 @@ Singleton {
      *  ("Previsão de entrega" · "20:46 - 20:56") and one supporting line. Apps put the
      *  status in different places; a title over a bare value (iFood) is a chip, and the
      *  status is then the first free line. */
-    function _liveView(u) {
+    function liveView(u) {
         const lines = (u.lines ?? []).slice()
         let status = "", detail = "", chipLabel = "", chipValue = ""
         if (u.text && root._isValueText(u.text)) {
@@ -317,11 +317,29 @@ Singleton {
         }
     }
 
+    /** The clock a live update runs by ("4:32"), counting down or up; "" when it has none. */
+    function liveClock(u, now): string {
+        if (!((u?.chrono ?? 0) > 0))
+            return ""
+        const s = Math.max(0, Math.floor((u.countdown ? u.chrono - now : now - u.chrono) / 1000))
+        const tail = String(s % 60).padStart(2, "0")
+        return s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}:${tail}`
+            : `${Math.floor(s / 60)}:${tail}`
+    }
+
+    /** The live updates still worth a place on screen: one put away by hand is back as soon
+     *  as it says something new (a change of numbers only is not). */
+    property var _livesAway: ({})   // live id → status signature
+    readonly property var shownLives: root.liveUpdates.filter(u => root._livesAway[u.id] !== root._liveStatusSignature(u))
+    function putLiveAway(u) {
+        root._livesAway = Object.assign({}, root._livesAway, { [u.id]: root._liveStatusSignature(u) })
+    }
+
     function _liveSummary(u) {
-        return root._liveView(u).status || u.appName
+        return root.liveView(u).status || u.appName
     }
     function _liveBody(u) {
-        const v = root._liveView(u)
+        const v = root.liveView(u)
         const chip = v.chipValue ? (v.chipLabel ? v.chipLabel + ": " : "") + v.chipValue : ""
         return [chip, v.detail].filter(s => s).join("\n")
     }
@@ -342,7 +360,7 @@ Singleton {
         for (const u of root.liveUpdates) {
             alive[u.id] = true
             const sig = root._liveStatusSignature(u)
-            const view = root._liveView(u)
+            const view = root.liveView(u)
             const summary = root._liveSummary(u)
             const body = root._liveBody(u)
             const prev = map[u.id]

@@ -22,7 +22,7 @@ ContinuousSource {
 
     // Not while the check is still counting commits: the announcement would go out
     // without its number, and the glance would appear a second before it.
-    condition: ShellUpdates.hasUpdate && !ShellUpdates.checking
+    condition: ShellUpdates.hasUpdate && !ShellUpdates.checking && ShellUpdates.remoteCommit !== ShellUpdates.putAwayCommit
     payload: ShellUpdates.remoteCommit
 
     /** How long the announcement holds the centre before folding into its bubble. */

@@ -35,9 +35,9 @@ const activities = [
     { id: "bluetooth", key: "disableBluetooth", group: "temporary", icon: "bluetooth", shape: "Gem",
       label: "Bluetooth", tip: "Show the device and its battery when Bluetooth connects. Off hands the connection popup back to the bar" },
     { id: "battery", key: "disableBattery", group: "temporary", icon: "battery_charging_full", shape: "Pill",
-      label: "Battery charging", tip: "Show the charging status when the charger is plugged in" },
+      label: "Battery charging", tip: "The laptop charging: with bubbles on, a bubble with its level, when it will be full and a button to pass the charge limit once; otherwise a moment in the centre when the charger is plugged in" },
     { id: "clipboard", key: "disableClipboard", group: "temporary", icon: "content_paste", shape: "Slanted",
-      label: "Clipboard", tip: "Show a new clipboard entry as it is copied" },
+      label: "Clipboard", tip: "What was just copied: with bubbles on, a bubble that opens links, converts colours, edits pictures, translates text or turns it into a QR code; otherwise a moment in the centre" },
     { id: "vpn", key: "disableVpn", group: "temporary", icon: "vpn_key", shape: "Pentagon",
       label: "VPN", tip: "Say when a VPN or Tailscale connects or drops, including connections started outside the shell" },
 
@@ -56,9 +56,11 @@ const activities = [
     { id: "songRec", key: "disableSongRec", group: "active", icon: "music_cast", shape: "Flower",
       label: "Song recognition", tip: "Show that a song is being listened for, then the song it found" },
     { id: "sports", key: "disableSports", group: "active", icon: "sports_soccer", shape: "Sunny",
-      label: "Live sports", tip: "The score of a live game beside the clock, and a moment in the centre when it changes. Follows the bar's sports team filter" },
+      label: "Live sports", tip: "A live game of your teams: with bubbles on, a bubble with the score, the scorers and the other games being played; otherwise the score beside the clock. Follows the bar's sports team filter" },
+    { id: "event", key: "disableEvent", widget: "event", group: "active", icon: "event_upcoming", shape: "Cookie7Sided",
+      label: "Next event", tip: "The next calendar event from 15 minutes before it starts, with a button to join its call. Needs auxiliary bubbles" },
     { id: "phoneLive", key: "disablePhoneLive", group: "active", icon: "electric_moped", shape: "Pentagon",
-      label: "Phone live updates", tip: "Live notifications from the phone - an order on its way, a ride arriving - beside the clock, and a moment in the centre when they change. Needs the ii tools app on the phone" },
+      label: "Phone live updates", tip: "Live notifications from the phone - an order on its way, a ride arriving - in a bubble with the app on its way, when it arrives and what changed; beside the clock without bubbles. Needs the ii tools app on the phone" },
     { id: "progress", key: "disableProgress", group: "active", icon: "progress_activity", shape: "Arch",
       label: "Live progress", tip: "Show background transfers and builds while they run" },
     { id: "localSend", key: "disableLocalSend", group: "active", icon: "share", shape: "Arrow",
@@ -84,12 +86,12 @@ const activities = [
     { id: "discordVoice", key: "disableDiscordVoice", group: "active", icon: "headset_mic", shape: "Ghostish",
       label: "Discord voice", tip: "Name the channel when you join a Discord call, then show who is talking and whether you are muted. Click it to mute. Only starts watching once Discord or Vesktop has opened a window" },
     { id: "phoneLink", key: "disablePhoneLink", group: "active", icon: "phonelink", shape: "ClamShell",
-      label: "Phone camera & mic", tip: "Show when the phone's camera or microphone is streaming into this computer, with a way to stop it" },
+      label: "Phone camera & mic", tip: "The phone as this computer's webcam or microphone, with its lenses, mirror, rotation and mute, and a way to stop it" },
     { id: "phoneMirror", key: "disablePhoneMirror", group: "active", icon: "mobile_screen_share", shape: "Square",
-      label: "Phone mirror", tip: "Show while the phone's screen or one of its apps is mirrored into a window, with a way to jump to it or stop it" },
+      label: "Phone mirror", tip: "Show while the phone's screen or one of its apps is mirrored into a window, with its keys, screen recording and a way to stop it" },
 
     { id: "phoneCall", key: "disablePhoneCall", group: "alert", icon: "call", shape: "Cookie6Sided",
-      label: "Phone calls", tip: "A call ringing on the paired phone, with Answer and Decline over ADB, then the call in progress" },
+      label: "Phone calls", tip: "A call ringing on the paired phone, with Decline, Silence and Answer, then a bubble with the call in progress and where its sound is. When off, calls come as notifications" },
     { id: "fingerprint", key: "disableFingerprint", group: "alert", icon: "fingerprint", shape: "PixelCircle",
       label: "Fingerprint prompt", tip: "Ask for a touch whenever anything waits on the fingerprint reader: sudo in a terminal, polkit, pkexec. The lock screen keeps its own prompt" },
     { id: "alarm", key: "disableAlarm", group: "alert", icon: "alarm", shape: "SoftBoom",
@@ -130,11 +132,30 @@ const sources = {
 };
 
 function samplesFor(nowSeconds) {
+    const at = minutes => new Date((nowSeconds + minutes * 60) * 1000);
     return {
+        event: {
+            event: { content: "Design review", startDate: at(8), endDate: at(38), location: "Room 2", url: "" },
+            meetingUrl: "https://meet.example.com/review",
+            next: [{ content: "Lunch with Ana", startDate: at(150), endDate: at(210), location: "", url: "" }]
+        },
+        sports: {
+            games: [{ id: "preview", state: "in", sport: "soccer", isLeaderboard: false, league: "Premier League", status: "67'", link: "",
+                      home: { id: "1", name: "Harbour", score: "2", logo: "" }, away: { id: "2", name: "Northside", score: "1", logo: "" },
+                      scorers: [{ teamId: "1", name: "J. Silva", minute: "12'" }, { teamId: "2", name: "T. Moore", minute: "31'" }, { teamId: "1", name: "J. Silva", minute: "55'" }] }]
+        },
         alarm: { alarm: { time: "07:30", label: "Morning run" } },
         recording: { state: { active: true, paused: false, seconds: 83 } },
-        progress: { jobs: [{ id: "preview", state: "running", percent: 62, message: "Building shell", appName: "make", icon: "build" }] },
-        phoneCall: { displayName: "Ana Souza", avatarPath: "" },
+        progress: { jobs: [{ id: "preview", source: "shell", state: "running", percent: 62, message: "Holiday.mp4", appName: "Media downloader",
+                             icon: "download", speedText: "8.4 MB/s", etaText: "00:41", cancel: () => {} }] },
+        mode: { mode: { id: "", name: "Focus", icon: "target", color: "purple", shape: "Cookie9Sided" }, since: (nowSeconds - 2400) * 1000, endsAt: (nowSeconds + 3000) * 1000 },
+        privacy: { items: [{ kind: "camera", app: "Firefox", since: (nowSeconds - 780) * 1000 }, { kind: "microphone", app: "Firefox", since: (nowSeconds - 780) * 1000 }] },
+        update: { behind: 12, commits: [
+            { type: "feat", summary: "open a stacked bubble with one click" },
+            { type: "fix", summary: "even margins around the notification icons" }] },
+        phoneCall: { displayName: "Ana Souza", number: "(11) 95555-0142", avatarPath: "", stateSince: (nowSeconds - 252) * 1000, onPc: true },
+        phoneLive: { lives: [{ id: "preview", publicId: "", package: "", appName: "Food delivery", title: "Estimated arrival", text: "20:46 - 20:56", sub: "", critical: "",
+                               lines: ["Your order is on its way"], progress: 0.62, indeterminate: false, chrono: 0, countdown: false, color: "", iconPath: "", posted: 0 }] },
         discordVoice: {
             channel: { name: "General" },
             participants: [

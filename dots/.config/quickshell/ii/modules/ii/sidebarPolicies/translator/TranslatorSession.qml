@@ -18,11 +18,13 @@ Item {
     visible: false
 
     property string text: ""
+    /// What it is translated into; the shared choice, unless a host has a reason of its own.
+    property string target: TranslatorService.targetLanguage
 
     readonly property string trimmed: root.text.trim()
     readonly property bool hasInput: root.trimmed.length > 0
     readonly property string sourceCode: TranslatorService.codeOf(TranslatorService.sourceLanguage)
-    readonly property string targetCode: TranslatorService.codeOf(TranslatorService.targetLanguage)
+    readonly property string targetCode: TranslatorService.codeOf(root.target)
     readonly property string requestKey: [TranslatorService.engine, TranslatorService.hostLanguage, root.sourceCode, root.targetCode, root.trimmed].join("\u0001")
 
     property var result: null

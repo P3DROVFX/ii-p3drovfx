@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Quickshell
 import qs.services
 import qs.modules.ii.dynamicIsland.core
 
@@ -72,7 +73,38 @@ ContinuousSource {
      */
     property bool _baselined: false
 
+    /**
+     * Since when each app has held each sensor, by "kind|app": how long it has been
+     * listening is half of what the card is for. Kept across a live reload, which
+     * nothing but the shell went through.
+     */
+    property PersistentProperties _held: PersistentProperties {
+        reloadableId: "islandPrivacySince"
+        property var since: ({})
+    }
+    function sinceOf(kind, app) {
+        return Number(source._held.since[kind + "|" + app] ?? 0);
+    }
+    function _stamp() {
+        const since = {};
+        for (const item of Privacy.activeItems) {
+            const key = String(item.kind) + "|" + String(item.app ?? "");
+            since[key] = source._held.since[key] ?? Date.now();
+        }
+        source._held.since = since;
+    }
+    property Connections _privacy: Connections {
+        target: Privacy
+        function onActiveItemsChanged() {
+            // Before the probe has spoken the list is empty for want of an answer.
+            if (Privacy._lastSerialized !== "")
+                source._stamp();
+        }
+    }
+    Component.onDestruction: IslandPolicy.offerSource(source, false)
+
     Component.onCompleted: {
+        IslandPolicy.offerSource(source, true);
         // The bar's pill may have started the probe first: then its first report has
         // already been and gone, and what it said is the baseline.
         if (Privacy._lastSerialized !== "") {

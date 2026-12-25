@@ -5,7 +5,7 @@ import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.widgets
 
-/** A Bluetooth device's picture on a shape that answers the pointer; a glyph where there is no picture. */
+/** A device's picture on a shape that answers the pointer; a glyph where there is no picture. A Bluetooth device brings its own of both. */
 Item {
     id: portrait
 
@@ -14,7 +14,12 @@ Item {
     property int shape: MaterialShape.Shape.Cookie9Sided
     property real size: 108
     readonly property bool hovered: pointer.hovered
-    readonly property string source: BluetoothDeviceImages.sourceFor(portrait.device)
+    property string source: BluetoothDeviceImages.sourceFor(portrait.device)
+    property color fill: ColorUtils.mix(Appearance.colors.colPrimaryContainer, Appearance.colors.colPrimary, 0.72)
+    property color ink: Appearance.colors.colOnPrimaryContainer
+    /** The picture's share of the shape. */
+    property real pictureScale: 0.8
+    property string symbol: portrait.device ? Icons.getBluetoothDeviceMaterialSymbol(portrait.device.icon || "") : "bluetooth"
 
     implicitWidth: portrait.size
     implicitHeight: portrait.size
@@ -33,7 +38,7 @@ Item {
         anchors.fill: parent
         implicitSize: portrait.size
         shape: portrait.hovered && portrait.connected ? MaterialShape.Shape.Cookie12Sided : portrait.shape
-        color: portrait.connected ? ColorUtils.mix(Appearance.colors.colPrimaryContainer, Appearance.colors.colPrimary, 0.72) : Appearance.colors.colSurfaceContainerHighest
+        color: portrait.connected ? portrait.fill : Appearance.colors.colSurfaceContainerHighest
         Behavior on color {
             animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(backdrop)
         }
@@ -61,7 +66,7 @@ Item {
         Image {
             id: photo
             anchors.centerIn: parent
-            width: Math.round(portrait.size * 0.8)
+            width: Math.round(portrait.size * portrait.pictureScale)
             height: width
             source: portrait.source
             sourceSize: Qt.size(Math.ceil(width * Screen.devicePixelRatio), Math.ceil(height * Screen.devicePixelRatio))
@@ -73,10 +78,10 @@ Item {
         MaterialSymbol {
             anchors.centerIn: parent
             visible: !photo.visible
-            text: portrait.device ? Icons.getBluetoothDeviceMaterialSymbol(portrait.device.icon || "") : "bluetooth"
+            text: portrait.symbol
             fill: 1
             iconSize: Math.round(portrait.size * 0.5)
-            color: portrait.connected ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnSurfaceVariant
+            color: portrait.connected ? portrait.ink : Appearance.colors.colOnSurfaceVariant
         }
     }
 }

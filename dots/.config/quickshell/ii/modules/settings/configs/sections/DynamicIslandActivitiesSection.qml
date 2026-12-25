@@ -69,7 +69,7 @@ ColumnLayout {
                 visible: (Config.options.bar.floatingNotch.enable || Config.options.bar.floatingNotch.centerInBar)
                 checked: !Config.options.bar.floatingNotch.disableClipboard
                 onCheckedChanged: Config.options.bar.floatingNotch.disableClipboard = !checked
-                StyledToolTip { text: Translation.tr("Show a new clipboard entry as it is copied") }
+                StyledToolTip { text: Translation.tr("What was just copied: with bubbles on, a bubble that opens links, converts colours, edits pictures, translates text or turns it into a QR code; otherwise a moment in the centre") }
             }
 
             ConfigSwitch {
@@ -181,7 +181,16 @@ ColumnLayout {
                 visible: (Config.options.bar.floatingNotch.enable || Config.options.bar.floatingNotch.centerInBar)
                 checked: !Config.options.bar.floatingNotch.disableSports
                 onCheckedChanged: Config.options.bar.floatingNotch.disableSports = !checked
-                StyledToolTip { text: Translation.tr("The score of a live game beside the clock, and a moment in the centre when it changes. Follows the bar's sports team filter") }
+                StyledToolTip { text: Translation.tr("A live game of your teams: with bubbles on, a bubble with the score, the scorers and the other games being played; otherwise the score beside the clock. Follows the bar's sports team filter") }
+            }
+
+            ConfigSwitch {
+                buttonIcon: "event_upcoming"
+                text: Translation.tr("Next event")
+                visible: (Config.options.bar.floatingNotch.enable || Config.options.bar.floatingNotch.centerInBar)
+                checked: !Config.options.bar.floatingNotch.disableEvent
+                onCheckedChanged: Config.options.bar.floatingNotch.disableEvent = !checked
+                StyledToolTip { text: Translation.tr("The next calendar event from 15 minutes before it starts, with a button to join its call. Needs auxiliary bubbles") }
             }
 
             ConfigSwitch {

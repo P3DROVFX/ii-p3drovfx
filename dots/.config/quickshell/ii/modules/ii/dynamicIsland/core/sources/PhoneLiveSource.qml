@@ -11,16 +11,17 @@ import qs.modules.ii.dynamicIsland.core
  * notifications KDE Connect would drop (see KdeConnectService.liveUpdates). Without
  * the app the list is always empty and this never begins.
  *
- * The newest one sits beside the clock for as long as it lasts. The interruption -
- * "out for delivery" - is its shell notification (KdeConnectService._syncLivePopups),
- * which the island shows like any other, so this source never takes the centre.
+ * A bubble for as long as it lasts, the newest in front and the others on its card; put away
+ * by hand, it is back when it says something new. This source never takes the centre: a new
+ * status ("out for delivery") is said by the bubble (BubbleNews), or, when it cannot, by the
+ * shell notification every live update has (KdeConnectService._syncLivePopups).
  */
 ContinuousSource {
     id: source
 
     activityId: "phoneLive"
 
-    readonly property var current: (KdeConnectService.liveUpdates ?? [])[0] ?? null
+    readonly property var current: (KdeConnectService.shownLives ?? [])[0] ?? null
 
     condition: source.current !== null
     payload: source.current

@@ -71,6 +71,8 @@ Item {
     OptionalSourceLoader { id: progressLoader; policyId: "progress"; fileName: "ProgressSource.qml" }
     OptionalSourceLoader { id: earbudsLoader; policyId: "earbuds"; fileName: "EarbudsSource.qml" }
     OptionalSourceLoader { id: btPhoneLoader; policyId: "bluetooth"; fileName: "BluetoothPhoneSource.qml" }
+    OptionalSourceLoader { id: chargingLoader; policyId: "battery"; fileName: "ChargingSource.qml" }
+    OptionalSourceLoader { id: eventLoader; policyId: "event"; fileName: "EventSoonSource.qml" }
     OptionalSourceLoader { id: weatherLoader; policyId: "weather"; fileName: "WeatherSource.qml" }
     OptionalSourceLoader { id: batteryGlanceLoader; policyId: "batteryGlance"; fileName: "BatteryGlanceSource.qml" }
     OptionalSourceLoader { id: dateGlanceLoader; policyId: "date"; fileName: "DateGlanceSource.qml" }
@@ -109,6 +111,8 @@ Item {
     readonly property var progress: progressLoader.item
     readonly property var earbuds: earbudsLoader.item
     readonly property var btPhone: btPhoneLoader.item
+    readonly property var charging: chargingLoader.item
+    readonly property var event: eventLoader.item
     readonly property var weather: weatherLoader.item
     readonly property var batteryGlance: batteryGlanceLoader.item
     readonly property var dateGlance: dateGlanceLoader.item
@@ -136,7 +140,7 @@ Item {
         // Live and ambient.
         ai, media, timer, recording, dictation, localSend, shelf, progress, songRec, teleprompter,
         // Side glances.
-        earbuds, btPhone, weather, batteryGlance, dateGlance, reminderSoon, privacy, discordVoice, phoneMirror, phoneLink, sports, phoneLive,
+        earbuds, btPhone, charging, event, weather, batteryGlance, dateGlance, reminderSoon, privacy, discordVoice, phoneMirror, phoneLink, sports, phoneLive,
         // Announcements.
         health, phoneMirrorError, phoneKeyboard, workspaces, clipboard, battery, wifi, bluetooth, keyboard, mode, update, vpn, systemTray,
         easyEffects

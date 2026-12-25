@@ -134,6 +134,17 @@ Item {
     Connections {
         target: news.active ? Notifications : null
         function onNotify(notification) {
+            // A live update's new status, the same way.
+            if (notification?.live && notification.liveData?.publicId) {
+                if (!notification.popup)
+                    return;
+                news.say("phoneLive", notification.summary);
+                if (news.current?.id === "phoneLive")
+                    notification.popup = false;
+                else
+                    news.waiting = news.waiting.filter(entry => entry.id !== "phoneLive");
+                return;
+            }
             if (notification?.appName !== "Shell" || (notification.category !== "alarm" && notification.summary !== "Pomodoro"))
                 return;
             if (news.current?.id === "timer")
@@ -193,6 +204,32 @@ Item {
             if (s > 0)
                 news.say("recording", Translation.tr("Recorded %1").arg(clock));
             news.ended("recording");
+        }
+    }
+
+    Connections {
+        target: news.active ? SportsService : null
+        function onGoalScored(goal) {
+            news.say("sports", Translation.tr("Goal! %1").arg(goal.scorer !== "" ? goal.scorer : goal.teamName), { logo: goal.teamLogo });
+        }
+    }
+    property double _talkingSince: 0
+    Connections {
+        target: news.active ? PhoneCallService : null
+        function onCallStateChanged() {
+            const talking = PhoneCallService.callState === "talking";
+            if (!talking && news._talkingSince > 0) {
+                const s = Math.max(0, Math.round((Date.now() - news._talkingSince) / 1000));
+                news.say("phoneCall", Translation.tr("Call ended · %1").arg(Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0")), { icon: "call_end" });
+                news.ended("phoneCall");
+            }
+            news._talkingSince = talking ? Date.now() : 0;
+        }
+    }
+    Connections {
+        target: news.active ? CalendarNotifier : null
+        function onSoonStarted(event) {
+            news.say("event", Translation.tr("Starting now"));
         }
     }
 

@@ -97,6 +97,9 @@ Singleton {
     readonly property bool activeIsManual: root.activeSource === "manual" || root.activeSource === "routine"
     readonly property real activeSince: root.state.activeSince
     readonly property real activeEndsAt: root.state.activeEndsAt
+    /** The end is a timer of ours, so it can be moved; a schedule's or a calendar's cannot. */
+    readonly property bool endIsTimer: root.state.endsByHand || (root.activeMode?.end?.autoOffMin ?? 0) > 0
+    readonly property bool canMoveEnd: root.active && !root.calendarActive && (root.activeEndsAt <= 0 || root.endIsTimer)
     readonly property string lastUsedModeId: root.state.lastUsedModeId
     readonly property var lastUsedMode: root.modeById(root.lastUsedModeId)
     readonly property var history: ModeSchema.toArray(root.state.history)
@@ -638,6 +641,7 @@ Singleton {
         root.state.activeSource = source;
         root.state.activeSince = Date.now();
         root.state.activeEndsAt = 0;
+        root.state.endsByHand = false;
         root.state.snapshot = [];
         root.state.failed = [];
 
@@ -707,6 +711,7 @@ Singleton {
         root.state.calendarModeIds = [];
         root.state.activeSince = 0;
         root.state.activeEndsAt = 0;
+        root.state.endsByHand = false;
         root.state.snapshot = [];
         root.state.failed = [];
         root.appendHistory("mode", id, "end", reason);
@@ -890,7 +895,7 @@ Singleton {
     function armAutoOff() {
         autoOffTimer.stop();
         const def = root.activeMode;
-        if (!def || def.end.autoOffMin <= 0 || root.state.activeEndsAt <= 0)
+        if (!def || !root.endIsTimer || root.state.activeEndsAt <= 0)
             return;
         // A little late rather than a hair early, or checkAutoOff() sees a
         // deadline that is still a few ms away and waits for the minute tick.
@@ -901,10 +906,26 @@ Singleton {
     // Timers do not tick through suspend; the clock does.
     function checkAutoOff() {
         const def = root.activeMode;
-        if (!def || def.end.autoOffMin <= 0)
+        if (!def || !root.endIsTimer)
             return;
-        if (root.state.activeEndsAt > 0 && Date.now() >= root.state.activeEndsAt)
-            root.deactivate("timer");
+        if (root.state.activeEndsAt <= 0 || Date.now() < root.state.activeEndsAt)
+            return;
+        // An end picked by hand is a stop by hand: conditions that still hold must not
+        // start the mode right back.
+        if (root.state.endsByHand && root.triggersHold(root.watcherFor(root.activeModeId)))
+            root.setSuppressed(root.activeModeId, true);
+        root.deactivate("timer");
+    }
+
+    /** This much longer: from the end it has, or from now when it had none. */
+    function extend(minutes) {
+        if (!root.canMoveEnd || !(minutes > 0))
+            return false;
+        const from = Math.max(Date.now(), root.state.activeEndsAt);
+        root.state.endsByHand = true;
+        root.state.activeEndsAt = from + minutes * 60000;
+        root.armAutoOff();
+        return true;
     }
 
     // ---------------------------------------------------------------- routines

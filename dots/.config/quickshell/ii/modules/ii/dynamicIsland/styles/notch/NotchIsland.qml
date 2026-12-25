@@ -1974,6 +1974,9 @@ Scope {
         root.bubblePointers = list;
     }
     readonly property bool anyBubbleHovered: root.bubblePointers.some(over => over === true)
+    /** What was copied leaves on a timer, but not from under the hand reaching for it. */
+    readonly property bool clipboardHeld: root.anyBubbleHovered || root.expandedBubbleId === "clipboard"
+    onClipboardHeldChanged: controller.sources.setHovered("clipboard", root.clipboardHeld)
 
     /** A bubble under the pointer always wins over the island around it. */
     readonly property bool pointerOnBody: !root.anyBubbleHovered

@@ -30,7 +30,13 @@ import qs.modules.ii.dynamicIsland.bubble.stacked.pills as PillFiles
  *   privacy     one glyph per sensor held, in the phones' colours
  *   discordVoice  whoever is talking (else yourself) in a ring that lights while
  *               anyone talks and turns red while you are muted, with the headcount
- *   phoneLink   the phone's camera and/or microphone glyph while they stream here
+ *   phoneLink   a pill: the phone as webcam or microphone, muted or not
+ *   phoneMirror a pill: the phone on this screen; in red, its recording's time
+ *   event       a pill: the next event's title, the minutes left on its marker and round
+ *               the rim
+ *   sports      a pill: a live game's crests and score, and the minute
+ *   clipboard   a pill: what was just copied, by its kind; a colour is its own swatch
+ *   charging    a pill: a bolt and the battery in figures
  *   systemTray  the tray's own chevron, the count of programs in a badge
  *   easyEffects the loaded preset's glyph, dimmed while bypassed; a scroll switches preset
  *   earbuds     the connected headset's glyph inside a ring that is its battery,
@@ -145,11 +151,17 @@ Item {
         media: "stacked/pills/MediaPill.qml", recording: "stacked/pills/RecordingPill.qml",
         timer: "stacked/pills/TimerPill.qml", progress: "stacked/pills/ProgressPill.qml",
         earbuds: "stacked/pills/DevicePill.qml", btPhone: "stacked/pills/DevicePill.qml",
-        ai: "stacked/pills/AgentPill.qml"
+        ai: "stacked/pills/AgentPill.qml", event: "stacked/pills/EventPill.qml",
+        sports: "stacked/pills/SportsPill.qml", clipboard: "stacked/pills/ClipboardPill.qml",
+        charging: "stacked/pills/ChargingPill.qml", phoneLink: "stacked/pills/PhoneLinkPill.qml",
+        phoneMirror: "stacked/pills/PhoneMirrorPill.qml", privacy: "stacked/pills/PrivacyPill.qml",
+        mode: "stacked/pills/ModePill.qml", update: "stacked/pills/UpdatePill.qml",
+        phoneCall: "stacked/pills/PhoneCallPill.qml", phoneLive: "stacked/pills/PhoneLivePill.qml"
     })
 
     function loadGlance() {
-        const file = (root.stacked ? root.pillFiles[root.activityId] : undefined) ?? root.glanceFiles[root.activityId];
+        const file = (root.stacked || (!root.glanceOnly && !root.glanceFiles[root.activityId]) ? root.pillFiles[root.activityId] : undefined)
+            ?? root.glanceFiles[root.activityId];
         if (file)
             glance.setSource(Qt.resolvedUrl(file), { host: root });
         else

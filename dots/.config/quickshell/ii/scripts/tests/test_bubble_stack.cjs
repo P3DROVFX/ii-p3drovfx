@@ -26,6 +26,11 @@ const tests = {
         const order = O.arrange(O.emptyOrder(), ['media', 'update', 'timer', 'ai', 'recording'], ELIGIBLE, {});
         same(order, { right: ['recording', 'timer', 'media'], left: ['ai', 'update'] });
     },
+    'an event and a game count too; charging and a copy do not'() {
+        const eligible = ELIGIBLE.concat(['event', 'sports', 'clipboard', 'charging']);
+        const order = O.arrange(O.emptyOrder(), ['media', 'sports', 'charging', 'event', 'clipboard', 'timer'], eligible, {});
+        same(order, { right: ['timer', 'event', 'sports', 'media'], left: ['clipboard', 'charging'] });
+    },
     'an arrival takes the front, unless the front was chosen'() {
         const before = { right: ['media'], left: ['ai', 'update'] };
         same(O.arrange(before, ['media', 'ai', 'update', 'mode'], ELIGIBLE, {}).left, ['mode', 'ai', 'update']);

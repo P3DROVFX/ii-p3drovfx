@@ -16,7 +16,7 @@ Rectangle {
     implicitWidth: callRow.implicitWidth + 16
     implicitHeight: Math.round(face.glanceSize * 0.82)
     radius: height / 2
-    color: "#34C759"
+    color: Appearance.m3colors.m3success
 
     property double now: Date.now()
     Timer {
@@ -38,13 +38,13 @@ Rectangle {
             text: "call"
             fill: 1
             iconSize: Math.round(face.glanceSize * 0.5)
-            color: "#000000"
+            color: Appearance.m3colors.m3onSuccess
         }
 
         Text {
             anchors.verticalCenter: parent.verticalCenter
             text: Math.floor(callGlance.seconds / 60) + ":" + String(callGlance.seconds % 60).padStart(2, "0")
-            color: "#000000"
+            color: Appearance.m3colors.m3onSuccess
             font.family: face.clockFamily
             font.pixelSize: face.clockSize - 2
             font.weight: Font.Bold

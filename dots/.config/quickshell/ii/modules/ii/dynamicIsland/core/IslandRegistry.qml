@@ -223,19 +223,22 @@ Singleton {
         },
         {
             id: "clipboard",
+            hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
             legacyContent: "FloatingNotchClipboard.qml",
             tier: "transient",
             icon: "content_paste",
             label: "Clipboard",
             preferredSide: "left",
-            canDetach: false,          // it says one thing and leaves
+            canDetach: true,           // a bubble while they are on; the centre's "Copied" otherwise
             settleMs: 0,
             ttlMs: 2500,
             // Room for the teleprompter's send button beside the label.
             compact: { width: 218, height: -1 },
             orb: { size: -1 },
-            expanded: { width: 0, height: 0 },   // no expanded face: expanding opens the dashboard
-            content: {}
+            expanded: { width: 400, height: 190 },
+            content: {
+                expanded: "activities/clipboard/ClipboardExpanded.qml"
+            }
         },
         {
             id: "timer",
@@ -348,6 +351,41 @@ Singleton {
             }
         },
         {
+            // The laptop charging: a bubble and nothing else, like btPhone. See ChargingSource.
+            id: "charging",
+            hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
+            tier: "live",
+            icon: "battery_charging_full",
+            label: "Battery charging",
+            preferredSide: "left",
+            canDetach: true,
+            settleMs: 0,
+            compact: { width: -1, height: -1 },
+            orb: { size: -1 },
+            expanded: { width: 400, height: 200 },
+            content: {
+                expanded: "activities/battery/ChargingExpanded.qml"
+            }
+        },
+        {
+            // The next calendar event, while it is near: a bubble and nothing else. See
+            // EventSoonSource.
+            id: "event",
+            hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
+            tier: "live",
+            icon: "event",
+            label: "Next event",
+            preferredSide: "right",
+            canDetach: true,
+            settleMs: 0,
+            compact: { width: -1, height: -1 },
+            orb: { size: -1 },
+            expanded: { width: 400, height: 214 },
+            content: {
+                expanded: "activities/calendar/EventExpanded.qml"
+            }
+        },
+        {
             id: "weather",
             tier: "live",
             icon: "partly_cloudy_day",
@@ -387,8 +425,8 @@ Singleton {
             content: {}
         },
         {
-            // Ringing takes the centre ahead of every other interrupt; a call in progress
-            // sits beside the clock; a missed call is said once. See PhoneCallSource.
+            // Ringing takes the centre ahead of every other interrupt; a call in progress is
+            // a bubble; a missed call is said once. See PhoneCallSource.
             id: "phoneCall",
             legacyContent: "FloatingNotchPhoneCall.qml",
             tier: "interrupt",
@@ -397,28 +435,33 @@ Singleton {
             icon: "call",
             label: "Phone calls",
             preferredSide: "left",
-            canDetach: false,
+            canDetach: true,           // in progress, or silenced: a bubble; beside the clock without them
             settleMs: 0,
-            compact: { width: 420, height: 76 },
+            compact: { width: 420, height: 84 },
             orb: { size: -1 },
-            expanded: { width: 0, height: 0 },
-            content: {}
+            expanded: { width: 400, height: 272 },
+            content: {
+                expanded: "activities/phone/PhoneCallExpanded.qml"
+            }
         },
         {
             // A followed team's game in play, beside the clock; a score change takes the
             // centre for a moment (see SportsSource).
             id: "sports",
+            hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
             legacyContent: "FloatingNotchSports.qml",
             tier: "live",
             icon: "sports_soccer",
             label: "Live sports",
             preferredSide: "right",
-            canDetach: false,          // a side glance; bubbles never take it
+            canDetach: true,           // a bubble while they are on; beside the clock otherwise
             settleMs: 0,
             compact: { width: 380, height: -1 },
             orb: { size: -1 },
-            expanded: { width: 0, height: 0 },
-            content: {}
+            expanded: { width: 400, height: 214 },
+            content: {
+                expanded: "activities/sports/SportsExpanded.qml"
+            }
         },
         {
             // A live notification on the phone (an order, a ride), relayed by the optional
@@ -431,12 +474,14 @@ Singleton {
             icon: "electric_moped",
             label: "Phone live updates",
             preferredSide: "right",
-            canDetach: false,
+            canDetach: true,           // a bubble while it lasts; beside the clock without them
             settleMs: 0,
             compact: { width: 420, height: 84 },
             orb: { size: -1 },
-            expanded: { width: 0, height: 0 },
-            content: {}
+            expanded: { width: 400, height: 280 },
+            content: {
+                expanded: "activities/phone/PhoneLiveExpanded.qml"
+            }
         },
         {
             // Listening for a song, then what it was (see SongRecSource). Holds the centre
@@ -547,6 +592,7 @@ Singleton {
             // then folds into an auxiliary bubble for as long as it is held (beside the
             // clock when bubbles are off). See PrivacySource.
             id: "privacy",
+            hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
             legacyContent: "FloatingNotchPrivacy.qml",
             tier: "live",
             icon: "privacy_tip",
@@ -556,8 +602,10 @@ Singleton {
             settleMs: 0,
             compact: { width: 300, height: -1 },
             orb: { size: -1 },
-            expanded: { width: 300, height: 120 },   // the bubble's card: every sensor and who holds it
-            content: {}
+            expanded: { width: 400, height: 400 },   // grows with the apps (preferredExpandedHeight)
+            content: {
+                expanded: "activities/privacy/PrivacyExpanded.qml"
+            }
         },
         {
             // In a Discord voice channel: the channel is named once in the centre on
@@ -591,8 +639,10 @@ Singleton {
             settleMs: 0,
             compact: { width: 300, height: -1 },
             orb: { size: -1 },
-            expanded: { width: 340, height: 164 },   // the bubble's card: Material 3 Expressive phone controls
-            content: {}
+            expanded: { width: 400, height: 252 },
+            content: {
+                expanded: "activities/phone/PhoneMirrorExpanded.qml"
+            }
         },
         {
             // The phone's camera or microphone streaming into this computer, which
@@ -609,8 +659,10 @@ Singleton {
             settleMs: 0,
             compact: { width: 300, height: -1 },
             orb: { size: -1 },
-            expanded: { width: 280, height: 120 },   // the bubble's card: each stream, with Stop
-            content: {}
+            expanded: { width: 400, height: 200 },
+            content: {
+                expanded: "activities/phone/PhoneLinkExpanded.qml"
+            }
         },
         {
             id: "wifi",
@@ -761,6 +813,7 @@ Singleton {
         },
         {
             id: "progress",
+            hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
             legacyContent: "FloatingNotchProgress.qml",
             tier: "live",
             icon: "downloading",
@@ -770,8 +823,10 @@ Singleton {
             settleMs: 2000,
             compact: { width: 240, height: 48 },
             orb: { size: -1 },
-            expanded: { width: 0, height: 0 },   // no expanded face: expanding opens the dashboard
-            content: {}
+            expanded: { width: 400, height: 300 },
+            content: {
+                expanded: "activities/progress/ProgressExpanded.qml"
+            }
         },
         {
             id: "dictation",
@@ -800,8 +855,10 @@ Singleton {
             settleMs: 1500,
             compact: { width: 290, height: -1 },
             orb: { size: -1 },
-            expanded: { width: 330, height: 160 },
-            content: {}
+            expanded: { width: 400, height: 340 },
+            content: {
+                expanded: "activities/mode/ModeExpanded.qml"
+            }
         },
         {
             // Days-long, so ambient: it announces itself once (see UpdateSource) and
@@ -817,8 +874,10 @@ Singleton {
             settleMs: 1500,
             compact: { width: 250, height: -1 },
             orb: { size: -1 },
-            expanded: { width: 300, height: 108 },
-            content: {}
+            expanded: { width: 400, height: 320 },
+            content: {
+                expanded: "activities/update/UpdateExpanded.qml"
+            }
         },
         {
             // The tray's programs as a bubble of their own: the first icon contracted,

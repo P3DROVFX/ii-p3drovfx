@@ -115,8 +115,96 @@ Singleton {
         };
     }
 
+    // ── The next event, while it is near ─────────────────────────────────────
+    // The island's event bubble. It ticks only while somebody watches: every minute with an
+    // event near, else at the next one's moment or in five minutes (a sleep stops the timer).
+    property int soonWatchers: 0
+    readonly property int soonLeadMinutes: 15
+    readonly property int soonLingerMinutes: 10
+    /** The event about to start or just started, or null. */
+    property var soon: null
+    /** Whole minutes until it starts, rounded up; 0 and below once it has. */
+    property int soonMinutes: 0
+    readonly property string soonMeetingUrl: root._meetingUrl(root.soon)
+    /** What else today holds after it. */
+    property var soonNext: []
+    signal soonStarted(var event)
+    /** Occurrence -> when it may show again: Infinity once dismissed. */
+    property var _soonHidden: ({})
+
+    function _soonEvents(now) {
+        const days = [now, new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)];
+        return days.reduce((all, day) => all.concat(CalendarService.eventsForDay(day)), [])
+            .filter(event => event?.startDate && !CalendarService.isAllDayEvent(event))
+            .sort((a, b) => a.startDate - b.startDate);
+    }
+
+    function updateSoon() {
+        soonTimer.stop();
+        if (root.soonWatchers <= 0) {
+            root.soon = null;
+            return;
+        }
+        const now = new Date();
+        const minute = 60000;
+        const events = root._soonEvents(now);
+        const near = events.filter(event => {
+            const until = root._soonHidden[root._occurrenceKey(event)] ?? 0;
+            const start = event.startDate.getTime();
+            const linger = Math.max(start + root.soonLingerMinutes * minute, until + 5 * minute);
+            const end = event.endDate && event.endDate > event.startDate ? event.endDate.getTime() : linger;
+            return now >= until && now >= start - root.soonLeadMinutes * minute && now < Math.min(linger, end);
+        });
+        // The next to start; one that has only while nothing else is near.
+        const next = near.find(event => event.startDate > now) ?? near[near.length - 1] ?? null;
+        const before = root.soon;
+        const wasAhead = before !== null && root.soonMinutes > 0;
+        root.soonMinutes = next ? Math.ceil((next.startDate - now) / minute) : 0;
+        root.soonNext = next ? events.filter(event => event.startDate > now && event !== next
+            && Qt.formatDate(event.startDate, "yyyyMMdd") === Qt.formatDate(now, "yyyyMMdd")).slice(0, 3) : [];
+        root.soon = next;
+        if (next && wasAhead && root.soonMinutes <= 0 && root._occurrenceKey(before) === root._occurrenceKey(next))
+            root.soonStarted(next);
+
+        let wait = 5 * minute;
+        if (next) {
+            // On the event's own minutes, so that the count turns when it should.
+            const left = next.startDate - now;
+            wait = left > 0 ? left % minute || minute : minute;
+        }
+        for (const event of events) {
+            const due = Math.max(event.startDate - root.soonLeadMinutes * minute, root._soonHidden[root._occurrenceKey(event)] ?? 0) - now;
+            if (due > 0)
+                wait = Math.min(wait, due);
+        }
+        soonTimer.interval = Math.max(250, wait + 50);
+        soonTimer.start();
+    }
+
+    /** Out of the way for good, or for a few minutes. */
+    function hideSoon(minutes = 0) {
+        if (!root.soon)
+            return;
+        const hidden = Object.assign({}, root._soonHidden);
+        hidden[root._occurrenceKey(root.soon)] = minutes > 0 ? Date.now() + minutes * 60000 : Infinity;
+        root._soonHidden = hidden;
+        root.updateSoon();
+    }
+
+    onSoonWatchersChanged: Qt.callLater(root.updateSoon)
+    Connections {
+        target: root.soonWatchers > 0 ? CalendarService : null
+        function onEventsByDayChanged() {
+            Qt.callLater(root.updateSoon);
+        }
+    }
+    Timer {
+        id: soonTimer
+        onTriggered: root.updateSoon()
+    }
+
     function _meetingUrl(event) {
-        const details = [String(event?.url ?? ""), String(event?.description ?? "")].filter(value => value.length > 0).join("\n");
+        const details = [String(event?.url ?? ""), String(event?.location ?? ""), String(event?.description ?? "")].filter(value => value.length > 0).join("\n");
         return String(EmailDetections.detectAll(details).meetings[0]?.url ?? "");
     }
 

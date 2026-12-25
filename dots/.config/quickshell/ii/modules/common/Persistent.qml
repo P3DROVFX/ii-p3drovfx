@@ -618,12 +618,17 @@ Singleton {
 
             // Runtime state of services/Modes.qml: what is running and what
             // to put back when it ends. Definitions are in Config.
+            property JsonObject shellUpdate: JsonObject {
+                property string putAwayCommit: "" // the update whose island bubble was put away; the next commit brings it back
+            }
+
             property JsonObject modes: JsonObject {
                 property string activeId: ""
                 property list<string> calendarModeIds: []
                 property string activeSource: "" // manual | schedule | app | game | …
                 property real activeSince: 0 // Epoch ms; must be real
                 property real activeEndsAt: 0 // Epoch ms, 0 = open-ended
+                property bool endsByHand: false // activeEndsAt was picked on the island, not by the mode
                 property list<var> snapshot: [] // [{type, was, set, extra, action}] in apply order
                 property list<string> failed: []
                 property string lastUsedModeId: ""

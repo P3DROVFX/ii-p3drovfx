@@ -55,6 +55,11 @@ Singleton {
     property real _recentAt: 0
 
     readonly property bool hasUpdate: activeCommit !== "" && remoteCommit !== "" && activeCommit !== remoteCommit
+    /** The update somebody put away: the island keeps quiet about it until there is a newer one. */
+    readonly property string putAwayCommit: Persistent.states.shellUpdate.putAwayCommit
+    function putAway() {
+        Persistent.states.shellUpdate.putAwayCommit = root.remoteCommit;
+    }
     readonly property string compareUrl: {
         const slug = root.githubSlug(root.activeRemote);
         if (slug === "" || !root.hasUpdate) return "";
