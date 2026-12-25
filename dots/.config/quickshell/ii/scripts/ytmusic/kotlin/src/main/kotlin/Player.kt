@@ -56,6 +56,20 @@ private class AudioSession(private val silent: Boolean) : AutoCloseable {
         while (bytes.hasRemaining()) channel.write(bytes)
     }
 
+    /** Loads a file replacing the current one, with optional per-file options (e.g. CUE start/end). */
+    @Synchronized fun load(url: String, options: Map<String,String> = emptyMap()) {
+        val line = buildJsonObject {
+            putJsonObject("command") {
+                put("name","loadfile"); put("url",url); put("flags","replace")
+                if (options.isNotEmpty()) {
+                    putJsonObject("options") { options.forEach { (k,v) -> put(k,v) } }
+                }
+            }
+        }.toString()
+        val bytes = ByteBuffer.wrap((line+"\n").toByteArray())
+        while (bytes.hasRemaining()) channel.write(bytes)
+    }
+
     /** Queues a file after the current one. Its headers stay its own: options per file, over IPC. */
     @Synchronized fun append(url: String, options: Map<String,String>) {
         val line = buildJsonObject {
@@ -92,9 +106,14 @@ private class Prepared(
     val id: String, val url: String, val userAgent: String, val referrer: String, val headerFields: String,
     val gainDb: Double, val info: TrackInfo, val source: Boolean = false, val liked: Boolean? = null,
     val format: String? = null, val report: Boolean = false,
+    val startSeconds: Double? = null, val endSeconds: Double? = null,
 ) {
     val access get() = Triple(userAgent,referrer,headerFields)
     val gain get() = "%.2f".format(java.util.Locale.ROOT,gainDb)
+    fun segmentOptions(): Map<String, String> = buildMap {
+        startSeconds?.takeIf { it.isFinite() && it >= 0.0 }?.let { put("start", "%.3f".format(java.util.Locale.ROOT, it)) }
+        endSeconds?.takeIf { it.isFinite() && it > 0.0 }?.let { put("end", "%.3f".format(java.util.Locale.ROOT, it)) }
+    }
 }
 
 /** The track mpv already holds after the current one. */
@@ -170,8 +189,14 @@ internal class Player(private val silent: Boolean, private val worker: String = 
                 // that when both use the same headers: a server token must not reach another host.
                 session.set("prefetch-playlist",JsonPrimitive(track.access==globalAccess))
                 session.command(JsonPrimitive("playlist-clear"))
-                session.append(track.url,mapOf("user-agent" to track.userAgent,"referrer" to track.referrer,
-                    "http-header-fields" to track.headerFields,"vid" to "no","replaygain-fallback" to track.gain))
+                session.append(track.url, buildMap {
+                    put("user-agent", track.userAgent)
+                    put("referrer", track.referrer)
+                    put("http-header-fields", track.headerFields)
+                    put("vid", "no")
+                    put("replaygain-fallback", track.gain)
+                    putAll(track.segmentOptions())
+                })
                 armed = Armed(now.first,now.second,track)
             }
         }
@@ -223,7 +248,8 @@ internal class Player(private val silent: Boolean, private val worker: String = 
                 stream.headers.entries.joinToString(",") { "${it.key}: ${it.value}" },stream.gainDb,
                 TrackInfo(id,stream.title,stream.artist,stream.album,stream.cover,stream.durationSeconds,
                     kind = if (stream.isLocal) "local" else "jellyfin"),
-                source=true,liked=stream.liked,format=stream.format.ifBlank { null },report=stream.report && !stream.isLocal)
+                source=true,liked=stream.liked,format=stream.format.ifBlank { null },report=stream.report && !stream.isLocal,
+                startSeconds=stream.startSeconds,endSeconds=stream.endSeconds)
         }
         val upload = uploadId==id
         val stream = if (upload) {
@@ -247,6 +273,11 @@ internal class Player(private val silent: Boolean, private val worker: String = 
         if (track.source) liked = track.liked
         sourceFormat = track.format
         reportSource = track.report
+        segmentStart = track.startSeconds
+        segmentEnd = track.endSeconds
+        if (segmentEnd != null) {
+            duration = JsonPrimitive((segmentEnd!! - (segmentStart ?: 0.0)).coerceAtLeast(0.0))
+        }
         lastReportPos = if (track.source) 0.0 else -1.0
         integrations?.begin(track.info,selected)
         if (reportSource) sourceReporter(track.id,"start",0.0,paused)
@@ -483,6 +514,8 @@ internal class Player(private val silent: Boolean, private val worker: String = 
     private var paused = false
     private var position: JsonElement = JsonNull
     private var duration: JsonElement = JsonNull
+    private var segmentStart: Double? = null
+    private var segmentEnd: Double? = null
     private var title: String? = null
     private var loaded = false
 
@@ -519,6 +552,8 @@ internal class Player(private val silent: Boolean, private val worker: String = 
         settling = false
         position = JsonNull
         duration = JsonNull
+        segmentStart = null
+        segmentEnd = null
         title = null
         paused = false
     }
@@ -592,11 +627,14 @@ internal class Player(private val silent: Boolean, private val worker: String = 
                 val seekTo = pendingSeek
                 pendingSeek = null
                 if (seekTo != null && seekTo > 0.0) {
+                    val segStart = segmentStart ?: 0.0
+                    val segEnd = segmentEnd
+                    val target = (segStart + seekTo).let { if (segEnd != null) it.coerceAtMost(segEnd) else it }
                     position = JsonPrimitive(seekTo)
                     history.interrupt()
                     integrations?.interrupt(paused, seekTo)
                     runCatching {
-                        session.command(JsonPrimitive("seek"), JsonPrimitive(seekTo), JsonPrimitive("absolute"))
+                        session.command(JsonPrimitive("seek"), JsonPrimitive(target), JsonPrimitive("absolute"))
                     }
                 }
                 adopted = false
@@ -608,12 +646,30 @@ internal class Player(private val silent: Boolean, private val worker: String = 
                     println("""{"event":"video_loaded"}""")
                 }
                 "time-pos" -> {
-                    position = msg["data"] ?: JsonNull
+                    val rawPos = msg["data"]?.str()?.toDoubleOrNull()
+                    val segStart = segmentStart
+                    val segEnd = segmentEnd
+                    position = if (rawPos != null && (segStart != null || segEnd != null)) {
+                        val rel = (rawPos - (segStart ?: 0.0)).coerceAtLeast(0.0)
+                        val clamped = if (segEnd != null) rel.coerceAtMost((segEnd - (segStart ?: 0.0)).coerceAtLeast(0.0)) else rel
+                        JsonPrimitive(clamped)
+                    } else {
+                        msg["data"] ?: JsonNull
+                    }
                     if (loaded) integrations?.observe(position.str()?.toDoubleOrNull(),duration.str()?.toDoubleOrNull(),paused)
                     observeHistory()
                     maybeArm()
                 }
-                "duration" -> duration = msg["data"] ?: JsonNull
+                "duration" -> {
+                    val rawDur = msg["data"]?.str()?.toDoubleOrNull()
+                    val segStart = segmentStart
+                    val segEnd = segmentEnd
+                    duration = when {
+                        segEnd != null -> JsonPrimitive((segEnd - (segStart ?: 0.0)).coerceAtLeast(0.0))
+                        rawDur != null && segStart != null -> JsonPrimitive((rawDur - segStart).coerceAtLeast(0.0))
+                        else -> msg["data"] ?: JsonNull
+                    }
+                }
             }
             "end-file" -> if (msg["reason"].str() != "redirect") {
                 if (msg["reason"].str()=="stop") return
@@ -690,7 +746,7 @@ internal class Player(private val silent: Boolean, private val worker: String = 
                     session.set("http-header-fields",JsonPrimitive(track.headerFields))
                     session.set("user-agent",JsonPrimitive(track.userAgent))
                     session.set("referrer",JsonPrimitive(track.referrer))
-                    session.command(JsonPrimitive("loadfile"),JsonPrimitive(track.url))
+                    session.load(track.url, track.segmentOptions())
                 }
             } catch (e: Exception) {
                 if (isActive) scope.launch {
@@ -904,9 +960,12 @@ internal class Player(private val silent: Boolean, private val worker: String = 
                             active?.set("volume",JsonPrimitive(volume))
                         } else {
                             require(value in 0.0..86400.0 && loaded)
+                            val segStart = segmentStart ?: 0.0
+                            val segEnd = segmentEnd
+                            val target = (segStart + value).let { if (segEnd != null) it.coerceAtMost(segEnd) else it }
                             history.interrupt()
                             integrations?.interrupt(paused,value)
-                            active?.command(JsonPrimitive("seek"),JsonPrimitive(value),JsonPrimitive("absolute"))
+                            active?.command(JsonPrimitive("seek"),JsonPrimitive(target),JsonPrimitive("absolute"))
                         }
                     }
                 }

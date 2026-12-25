@@ -29,6 +29,8 @@ internal data class SourceStream(
     val headers: Map<String, String>,
     val report: Boolean,
     val gainDb: Double = 0.0,
+    val startSeconds: Double? = null,
+    val endSeconds: Double? = null,
 )
 
 /** Persistent JSONL bridge to sources.py for local indexing and Jellyfin. */
@@ -122,6 +124,8 @@ internal class Sources(private val workerPath: String) : AutoCloseable {
             v.str()?.let { k to it }
         }?.toMap().orEmpty()
         val dur = res["durationSeconds"]?.jsonPrimitive?.doubleOrNull?.takeIf { it > 0 }
+        val startSec = res["startSeconds"]?.jsonPrimitive?.doubleOrNull?.takeIf { it.isFinite() && it >= 0.0 }
+        val endSec = res["endSeconds"]?.jsonPrimitive?.doubleOrNull?.takeIf { it.isFinite() && it > 0.0 }
         return SourceStream(
             url = url,
             isLocal = res["isLocal"] == JsonPrimitive(true),
@@ -136,6 +140,8 @@ internal class Sources(private val workerPath: String) : AutoCloseable {
             headers = headers,
             report = res["report"] == JsonPrimitive(true),
             gainDb = res["gainDb"]?.jsonPrimitive?.doubleOrNull?.coerceIn(-20.0, 12.0) ?: 0.0,
+            startSeconds = startSec,
+            endSeconds = endSec,
         )
     }
 

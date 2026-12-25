@@ -73,6 +73,26 @@ def main() -> None:
     _make_audio(flac, 6, "Test Song", "Test Artist", "Test Album", "Jazz", "flac")
     flac.with_suffix(".lrc").write_text("[00:00.00]Primeira linha\n[00:02.00]Segunda linha\n", encoding="utf-8")
 
+    # Single-file CUE album (6 seconds split into 3 tracks of 2s each)
+    cue_dir = music_dir / "CueArtist" / "CueAlbum"
+    cue_flac = cue_dir / "SingleFile.flac"
+    _make_audio(cue_flac, 6, "Whole", "CueArtist", "CueAlbum", "Electronic", "flac")
+    (cue_dir / "SingleFile.cue").write_text(
+        'PERFORMER "CueArtist"\n'
+        'TITLE "CueAlbum"\n'
+        'FILE "SingleFile.flac" WAVE\n'
+        "  TRACK 01 AUDIO\n"
+        '    TITLE "Cue Track 1"\n'
+        "    INDEX 01 00:00:00\n"
+        "  TRACK 02 AUDIO\n"
+        '    TITLE "Cue Track 2"\n'
+        "    INDEX 01 00:02:00\n"
+        "  TRACK 03 AUDIO\n"
+        '    TITLE "Cue Track 3"\n'
+        "    INDEX 01 00:04:00\n",
+        encoding="utf-8",
+    )
+
     jf_state = MockJellyfinState()
     jf_state.audio_bytes = flac.read_bytes()
     server, url = _start_mock_jellyfin(jf_state)
@@ -103,9 +123,12 @@ def main() -> None:
         r, _ = send(proc, {"id": next_id, "op": "sourceCatalog", "source": "local"})
         next_id += 1
         tracks = r["result"]["tracks"]
-        assert len(tracks) == 1, r
-        local_id = tracks[0]["videoId"]
+        assert len(tracks) == 4, r
+        local_track = next(t for t in tracks if t["title"] == "Test Song")
+        local_id = local_track["videoId"]
         assert local_id.startswith("local:"), local_id
+        cue_tracks = sorted([t for t in tracks if t["album"] == "CueAlbum"], key=lambda t: t["trackNumber"])
+        assert [t["title"] for t in cue_tracks] == ["Cue Track 1", "Cue Track 2", "Cue Track 3"], cue_tracks
 
         # Play local track silently with real mpv
         r, _ = send(proc, {"id": next_id, "op": "play", "videoId": local_id})
@@ -144,7 +167,57 @@ def main() -> None:
         next_id += 1
         assert "result" in r, r
 
-        # Mock Jellyfin probe + QuickConnect + password login + catalog + real silent mpv stream playback
+        # Play CUE Track 2 (segment 2.0s..4.0s of a 6.0s FLAC) and verify track-relative duration/position/seek
+        cue_t2 = cue_tracks[1]["videoId"]
+        r, _ = send(proc, {"id": next_id, "op": "play", "videoId": cue_t2})
+        next_id += 1
+        assert r["result"]["loading"] is True, r
+        cue_loaded = False
+        for _ in range(24):
+            time.sleep(0.15)
+            st, _ = send(proc, {"id": next_id, "op": "status"})
+            next_id += 1
+            res = st.get("result") or {}
+            if not res.get("idle") and not res.get("loading") and res.get("position") is not None:
+                cue_loaded = True
+                assert res.get("videoId") == cue_t2, res
+                assert 1.8 <= float(res.get("duration") or 0) <= 2.2, f"expected ~2s segment duration, got {res}"
+                assert 0.0 <= float(res.get("position") or 0) <= 1.8, f"expected track-relative position, got {res}"
+                break
+        assert cue_loaded, "CUE track 2 did not finish loading in mpv"
+
+        r, _ = send(proc, {"id": next_id, "op": "pause"})
+        next_id += 1
+        r, _ = send(proc, {"id": next_id, "op": "seek", "value": 1.0})
+        next_id += 1
+        time.sleep(0.2)
+        st, _ = send(proc, {"id": next_id, "op": "status"})
+        next_id += 1
+        seek_pos = float((st.get("result") or {}).get("position") or -1)
+        assert 0.7 <= seek_pos <= 1.3, f"expected track-relative seek near 1.0s, got {st}"
+        r, _ = send(proc, {"id": next_id, "op": "stop"})
+        next_id += 1
+        assert "result" in r, r
+
+        # Queue CUE Track 1 + Track 2 and verify gapless advance at track 1's endSeconds (2.0s)
+        cue_t1 = cue_tracks[0]["videoId"]
+        r, _ = send(proc, {"id": next_id, "op": "queueSet", "ids": [cue_t1, cue_t2], "index": 0})
+        next_id += 1
+        assert "result" in r, r
+        advanced_to_t2 = False
+        for _ in range(30):
+            time.sleep(0.2)
+            st, _ = send(proc, {"id": next_id, "op": "status"})
+            next_id += 1
+            res = st.get("result") or {}
+            if not res.get("idle") and not res.get("loading") and res.get("videoId") == cue_t2:
+                advanced_to_t2 = True
+                assert 1.8 <= float(res.get("duration") or 0) <= 2.2, f"expected ~2s duration on advanced track 2, got {res}"
+                break
+        assert advanced_to_t2, "CUE track 1 did not advance gaplessly to CUE track 2"
+        r, _ = send(proc, {"id": next_id, "op": "stop"})
+        next_id += 1
+        assert "result" in r, r
         r, _ = send(proc, {"id": next_id, "op": "sourceProbe", "url": url})
         next_id += 1
         assert r["result"]["name"] == "Casa JF", r
@@ -192,6 +265,38 @@ def main() -> None:
         r, _ = send(proc, {"id": next_id, "op": "sourceRelated", "videoId": jf_id})
         next_id += 1
         assert len(r["result"]["tracks"]) == 1, r
+        r, _ = send(proc, {"id": next_id, "op": "stop"})
+        next_id += 1
+        assert "result" in r, r
+
+        # Play CUE Track 2 (segment 2.0s..4.0s of a 6.0s FLAC) and verify track-relative duration/position/seek
+        cue_t2 = cue_tracks[1]["videoId"]
+        r, _ = send(proc, {"id": next_id, "op": "play", "videoId": cue_t2})
+        next_id += 1
+        assert r["result"]["loading"] is True, r
+        cue_loaded = False
+        for _ in range(24):
+            time.sleep(0.15)
+            st, _ = send(proc, {"id": next_id, "op": "status"})
+            next_id += 1
+            res = st.get("result") or {}
+            if not res.get("idle") and not res.get("loading") and res.get("position") is not None:
+                cue_loaded = True
+                assert res.get("videoId") == cue_t2, res
+                assert 1.8 <= float(res.get("duration") or 0) <= 2.2, f"expected ~2s segment duration, got {res}"
+                assert 0.0 <= float(res.get("position") or 0) <= 1.8, f"expected track-relative position, got {res}"
+                break
+        assert cue_loaded, "CUE track 2 did not finish loading in mpv"
+
+        r, _ = send(proc, {"id": next_id, "op": "pause"})
+        next_id += 1
+        r, _ = send(proc, {"id": next_id, "op": "seek", "value": 1.0})
+        next_id += 1
+        time.sleep(0.2)
+        st, _ = send(proc, {"id": next_id, "op": "status"})
+        next_id += 1
+        seek_pos = float((st.get("result") or {}).get("position") or -1)
+        assert 0.7 <= seek_pos <= 1.3, f"expected track-relative seek near 1.0s, got {st}"
         r, _ = send(proc, {"id": next_id, "op": "stop"})
         next_id += 1
         assert "result" in r, r

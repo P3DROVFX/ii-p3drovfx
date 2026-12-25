@@ -54,6 +54,11 @@ AUDIO_EXTENSIONS = {
     ".mka",
 }
 PLAYLIST_EXTENSIONS = {".m3u", ".m3u8"}
+CUE_EXTENSIONS = {".cue"}
+_CUE_FILE_RE = re.compile(r'^FILE\s+(?:"([^"]+)"|(\S+))\s+\S+', re.IGNORECASE)
+_CUE_TRACK_RE = re.compile(r"^TRACK\s+(\d+)\s+(\S+)", re.IGNORECASE)
+_CUE_INDEX_RE = re.compile(r"^INDEX\s+(\d+)\s+(\d+):(\d{2}):(\d{2})", re.IGNORECASE)
+_CUE_REM_RE = re.compile(r"^REM\s+(\S+)\s+(.*)$", re.IGNORECASE)
 COVER_NAMES = (
     "cover.jpg",
     "cover.jpeg",
@@ -196,6 +201,12 @@ def _read_json(path: Path, default: Any) -> Any:
 
 def _local_id(real_path: str) -> str:
     digest = hashlib.sha1(real_path.encode("utf-8", "surrogateescape")).hexdigest()[:16]
+    return f"local:{digest}"
+
+
+def _local_cue_id(cue_key: str, track_number: int, audio_real: str) -> str:
+    raw = f"cue:{cue_key}\0{track_number}\0{audio_real}"
+    digest = hashlib.sha1(raw.encode("utf-8", "surrogateescape")).hexdigest()[:16]
     return f"local:{digest}"
 
 
@@ -740,10 +751,13 @@ def _probe_ffprobe(path: Path) -> dict[str, Any]:
             if stream_tags.get(k):
                 return stream_tags[k]
         return ""
+    duration_exact = 0.0
     duration = 0
     try:
-        duration = int(round(float(fmt.get("duration") or audio_stream.get("duration") or 0)))
+        duration_exact = float(fmt.get("duration") or audio_stream.get("duration") or 0)
+        duration = int(round(duration_exact))
     except (TypeError, ValueError):
+        duration_exact = 0.0
         duration = 0
     bitrate = None
     try:
@@ -771,6 +785,7 @@ def _probe_ffprobe(path: Path) -> dict[str, Any]:
         "genre": _ff_tag("genre"),
         "year": _parse_year(_ff_tag("date", "year", "originaldate", "tdrc", "tyer")),
         "durationSeconds": duration,
+        "durationExact": max(0.0, duration_exact),
         "format": _format_badge(path.suffix, bits, sample_rate, bitrate, str(audio_stream.get("codec_name", ""))),
     }
 
@@ -788,8 +803,10 @@ def _extract_local_metadata(path: Path, cache_dir: Path, extract_embedded_cover:
     genre = ""
     year = 0
     duration = 0
+    duration_exact = 0.0
     fmt_badge = _format_badge(path.suffix)
     embedded_cover = ""
+    embedded_cue = ""
     has_title = False
     has_artist = False
     has_album = False
@@ -802,13 +819,19 @@ def _extract_local_metadata(path: Path, cache_dir: Path, extract_embedded_cover:
                 parsed = True
                 info = getattr(audio, "info", None)
                 if info is not None:
-                    length = getattr(info, "length", 0) or 0
-                    duration = int(round(float(length)))
+                    length = float(getattr(info, "length", 0) or 0)
+                    duration_exact = max(0.0, length)
+                    duration = int(round(duration_exact))
                     bits = getattr(info, "bits_per_sample", None)
                     sr = getattr(info, "sample_rate", None)
                     br = getattr(info, "bitrate", None)
                     fmt_badge = _format_badge(path.suffix, bits, sr, br)
                 tags = getattr(audio, "tags", None)
+                if tags:
+                    embedded_cue = _first_tag(
+                        tags,
+                        ("cuesheet", "CUESHEET", "TXXX:CUESHEET", "TXXX:cuesheet"),
+                    )
                 # Easy view for consistent tag names
                 easy_tags = None
                 try:
@@ -897,6 +920,8 @@ def _extract_local_metadata(path: Path, cache_dir: Path, extract_embedded_cover:
                 has_title = True
             if duration == 0 and fp.get("durationSeconds"):
                 duration = fp["durationSeconds"]
+            if duration_exact <= 0.0 and fp.get("durationExact"):
+                duration_exact = float(fp["durationExact"])
             if fp.get("format"):
                 fmt_badge = fp["format"]
 
@@ -914,17 +939,189 @@ def _extract_local_metadata(path: Path, cache_dir: Path, extract_embedded_cover:
         "genre": genre,
         "year": year,
         "durationSeconds": max(0, duration),
+        "durationExact": max(0.0, duration_exact if duration_exact > 0.0 else float(duration)),
         "format": fmt_badge,
         "embeddedCover": embedded_cover,
+        "embeddedCue": embedded_cue,
         "folder": str(parent),
         "filename": path.name,
         "untagged": not (has_title or has_artist or has_album),
     }
 
 
-def _measure_gain(path: str) -> float | None:
+def _unquote_cue(raw: str) -> str:
+    text = (raw or "").strip()
+    if len(text) >= 2 and text[0] == '"' and text[-1] == '"':
+        text = text[1:-1].replace('\\"', '"')
+    return text.strip()
+
+
+def _read_cue_text(path: Path) -> str:
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return ""
+    for enc in ("utf-8-sig", "cp1252", "latin-1"):
+        try:
+            return data.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return data.decode("utf-8", errors="replace")
+
+
+def parse_cue_text(raw: str) -> dict[str, Any]:
+    """Parse a CUE sheet into album metadata and ordered AUDIO tracks with start/end seconds."""
+    album_meta: dict[str, Any] = {
+        "title": "",
+        "performer": "",
+        "genre": "",
+        "year": 0,
+        "discNumber": 0,
+        "releaseId": "",
+    }
+    raw_tracks: list[dict[str, Any]] = []
+    current_file = ""
+    current_track: dict[str, Any] | None = None
+
+    for raw_line in (raw or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        m_file = _CUE_FILE_RE.match(line)
+        if m_file:
+            current_file = (m_file.group(1) or m_file.group(2) or "").strip()
+            current_track = None
+            continue
+        m_track = _CUE_TRACK_RE.match(line)
+        if m_track:
+            current_track = {
+                "file": current_file,
+                "number": int(m_track.group(1)),
+                "mode": m_track.group(2).upper(),
+                "title": "",
+                "performer": "",
+                "genre": "",
+                "year": 0,
+                "indices": {},
+            }
+            raw_tracks.append(current_track)
+            continue
+        m_index = _CUE_INDEX_RE.match(line)
+        if m_index and current_track is not None:
+            idx_num = int(m_index.group(1))
+            mins = int(m_index.group(2))
+            secs = int(m_index.group(3))
+            frames = int(m_index.group(4))
+            current_track["indices"][idx_num] = mins * 60.0 + secs + (frames / 75.0)
+            continue
+        m_rem = _CUE_REM_RE.match(line)
+        if m_rem:
+            key = m_rem.group(1).upper()
+            val = _unquote_cue(m_rem.group(2))
+            if not val:
+                continue
+            if key == "GENRE":
+                if current_track is None:
+                    album_meta["genre"] = val
+                else:
+                    current_track["genre"] = val
+            elif key in ("DATE", "YEAR"):
+                y = _parse_year(val)
+                if y:
+                    if current_track is None:
+                        album_meta["year"] = y
+                    else:
+                        current_track["year"] = y
+            elif key in ("DISCNUMBER", "DISC") and current_track is None:
+                d = _parse_index_number(val)
+                if d:
+                    album_meta["discNumber"] = d
+            elif key == "MUSICBRAINZ_ALBUMID" and current_track is None:
+                album_meta["releaseId"] = val
+            continue
+        upper = line.upper()
+        if upper.startswith("TITLE ") or upper.startswith("TITLE\t"):
+            val = _unquote_cue(line[5:])
+            if current_track is None:
+                album_meta["title"] = val
+            else:
+                current_track["title"] = val
+        elif upper.startswith("PERFORMER ") or upper.startswith("PERFORMER\t"):
+            val = _unquote_cue(line[9:])
+            if current_track is None:
+                album_meta["performer"] = val
+            else:
+                current_track["performer"] = val
+
+    audio_tracks: list[dict[str, Any]] = []
+    for tr in raw_tracks:
+        if tr["mode"] != "AUDIO":
+            continue
+        indices = tr["indices"]
+        if 1 in indices:
+            start = indices[1]
+        elif 0 in indices:
+            start = indices[0]
+        else:
+            continue
+        audio_tracks.append(
+            {
+                "file": tr["file"],
+                "number": tr["number"],
+                "title": tr["title"],
+                "performer": tr["performer"],
+                "genre": tr["genre"],
+                "year": tr["year"],
+                "start": start,
+                "end": None,
+            }
+        )
+
+    for i, tr in enumerate(audio_tracks):
+        if i + 1 < len(audio_tracks) and audio_tracks[i + 1]["file"] == tr["file"]:
+            nxt_start = audio_tracks[i + 1]["start"]
+            if nxt_start > tr["start"]:
+                tr["end"] = nxt_start
+
+    return {"album": album_meta, "tracks": audio_tracks}
+
+
+def _resolve_cue_audio_file(
+    cue_path: Path,
+    raw_filename: str,
+    dir_audio: dict[str, Path],
+    single_file_cue: bool,
+) -> Path | None:
+    """Resolve a CUE FILE directive safely within cue_path.parent."""
+    if not dir_audio:
+        return None
+    base_name = (raw_filename or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
+    if base_name:
+        exact = cue_path.parent / base_name
+        if exact.is_file() and exact.suffix.lower() in AUDIO_EXTENSIONS:
+            return exact
+        ci = dir_audio.get(base_name.lower())
+        if ci is not None and ci.is_file():
+            return ci
+        target_stem = Path(base_name).stem.lower()
+        for fname_lower, candidate in dir_audio.items():
+            if candidate.stem.lower() == target_stem and candidate.is_file():
+                return candidate
+    if single_file_cue:
+        cue_stem = cue_path.stem.lower()
+        for candidate in dir_audio.values():
+            if candidate.stem.lower() == cue_stem and candidate.is_file():
+                return candidate
+        if len(dir_audio) == 1:
+            only = next(iter(dir_audio.values()))
+            if only.is_file():
+                return only
+    return None
+
+
+def _measure_gain(path: str, start: float | None = None, end: float | None = None) -> float | None:
     """EBU R128 pass with ffmpeg. Tagged files answer 0: mpv reads their ReplayGain itself."""
-    if mutagen is not None:
+    if mutagen is not None and start is None and end is None:
         try:
             tags = getattr(mutagen.File(path), "tags", None)
             names = " ".join(str(k).lower() for k in (tags.keys() if tags else ()))
@@ -935,10 +1132,15 @@ def _measure_gain(path: str) -> float | None:
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         return None
+    cmd = ["nice", "-n", "19", ffmpeg, "-hide_banner", "-nostdin", "-threads", "1"]
+    if start is not None and start > 0:
+        cmd.extend(["-ss", f"{start:.3f}"])
+    if end is not None and end > (start or 0.0):
+        cmd.extend(["-to", f"{end:.3f}"])
+    cmd.extend(["-i", path, "-map", "0:a:0", "-af", "ebur128=peak=sample:framelog=quiet", "-f", "null", "-"])
     try:
         run = subprocess.run(
-            ["nice", "-n", "19", ffmpeg, "-hide_banner", "-nostdin", "-threads", "1", "-i", path,
-             "-map", "0:a:0", "-af", "ebur128=peak=sample:framelog=quiet", "-f", "null", "-"],
+            cmd,
             capture_output=True, text=True, errors="replace", timeout=180, check=False,
         )
     except (OSError, subprocess.SubprocessError):
@@ -2111,6 +2313,101 @@ class SourcesManager:
             self._emit_event(event="sourcesUpdated")
             return
 
+    def _build_cue_entries(
+        self,
+        parsed_cue: dict[str, Any],
+        track_audio_pairs: list[tuple[dict[str, Any], Path, str, os.stat_result]],
+        *,
+        cue_real: str,
+        cue_stem: str,
+        cue_mtime: float,
+        cue_size: int,
+        cue_embedded: bool,
+        folder_cover: str,
+        old_index: dict[str, dict[str, Any]],
+        now_ts: int,
+        audio_meta_cache: dict[str, dict[str, Any]],
+    ) -> dict[str, dict[str, Any]]:
+        entries: dict[str, dict[str, Any]] = {}
+        album_meta = parsed_cue.get("album") or {}
+        cue_key = cue_real if cue_real else f"embedded:{track_audio_pairs[0][2]}"
+        for tr, audio_path, audio_real, audio_st in track_audio_pairs:
+            meta = audio_meta_cache.get(audio_real)
+            if meta is None:
+                meta = _extract_local_metadata(audio_path, self.cache_dir, extract_embedded_cover=True)
+                audio_meta_cache[audio_real] = meta
+
+            album_title = (
+                (album_meta.get("title") or "").strip()
+                or (meta.get("album") or "").strip()
+                or cue_stem
+                or audio_path.stem
+            )
+            album_artist = (
+                (album_meta.get("performer") or "").strip()
+                or (meta.get("albumArtist") or "").strip()
+            )
+            track_artist = (
+                (tr.get("performer") or "").strip()
+                or album_artist
+                or (meta.get("artist") or "").strip()
+                or audio_path.parent.name
+                or "Desconhecido"
+            )
+            if not album_artist:
+                album_artist = track_artist
+            track_num = int(tr.get("number") or 0)
+            track_title = (tr.get("title") or "").strip() or f"Track {track_num:02d}"
+            genre = (tr.get("genre") or "").strip() or (album_meta.get("genre") or "").strip() or (meta.get("genre") or "")
+            year = int(tr.get("year") or 0) or int(album_meta.get("year") or 0) or int(meta.get("year") or 0)
+            disc_number = int(album_meta.get("discNumber") or 0) or int(meta.get("discNumber") or 0)
+            release_id = (album_meta.get("releaseId") or "").strip()
+            album_id = _local_album_id(album_title, album_artist, release_id, str(audio_path.parent))
+
+            start = max(0.0, float(tr.get("start") or 0.0))
+            raw_end = tr.get("end")
+            end: float | None = float(raw_end) if raw_end is not None else None
+            file_dur = float(meta.get("durationExact") or meta.get("durationSeconds") or 0.0)
+            if end is not None:
+                dur_sec = max(0, int(round(max(0.0, end - start))))
+            elif file_dur > start:
+                dur_sec = max(0, int(round(file_dur - start)))
+            else:
+                dur_sec = 0
+
+            vid = _local_cue_id(cue_key, track_num, audio_real)
+            cached = old_index.get(vid)
+            entries[vid] = {
+                "videoId": vid,
+                "path": audio_real,
+                "mtime": audio_st.st_mtime,
+                "size": audio_st.st_size,
+                "cuePath": cue_real,
+                "cueMtime": cue_mtime,
+                "cueSize": cue_size,
+                "cueEmbedded": cue_embedded,
+                "cueStart": round(start, 6),
+                "cueEnd": round(end, 6) if end is not None else None,
+                "title": track_title,
+                "artist": track_artist,
+                "albumArtist": album_artist,
+                "album": album_title,
+                "albumId": album_id,
+                "discNumber": disc_number,
+                "trackNumber": track_num,
+                "genre": genre,
+                "year": year,
+                "durationSeconds": dur_sec,
+                "format": meta.get("format", ""),
+                "embeddedCover": meta.get("embeddedCover", ""),
+                "folderCover": folder_cover,
+                "folder": str(audio_path.parent),
+                "filename": audio_path.name,
+                "untagged": False,
+                "added": cached.get("added", now_ts) if cached else now_ts,
+            }
+        return entries
+
     def scan_local(self, emit_progress: bool = False, _background: bool = False) -> dict[str, Any]:
         with self._lock:
             self.scanning = True
@@ -2122,8 +2419,10 @@ class SourcesManager:
         try:
             pre_snapshot = self._folder_snapshot_for(folders)
             now_ts = int(time.time())
-            candidates: list[tuple[Path, str]] = []
+            cue_candidates: list[tuple[Path, str, dict[str, Path]]] = []
+            audio_candidates: list[tuple[Path, str]] = []
             seen_real: set[str] = set()
+            seen_cues: set[str] = set()
             for folder in folders:
                 if not os.path.isdir(folder):
                     # Keep offline folder tracks cached so nothing is lost when unmounted
@@ -2134,12 +2433,27 @@ class SourcesManager:
                 for root, dirs, files in os.walk(folder):
                     dirs[:] = sorted(d for d in dirs if not d.startswith("."))
                     folder_cover = _find_folder_cover(Path(root)) if use_covers else ""
+                    dir_audio: dict[str, Path] = {}
+                    dir_cues: list[Path] = []
                     for fname in sorted(files):
                         if fname.startswith("."):
                             continue
                         p = Path(root) / fname
-                        if p.suffix.lower() not in AUDIO_EXTENSIONS:
+                        ext = p.suffix.lower()
+                        if ext in AUDIO_EXTENSIONS:
+                            dir_audio[fname.lower()] = p
+                        elif ext in CUE_EXTENSIONS:
+                            dir_cues.append(p)
+                    for cp in dir_cues:
+                        try:
+                            cue_real = os.path.realpath(str(cp))
+                        except OSError:
                             continue
+                        if cue_real in seen_cues:
+                            continue
+                        seen_cues.add(cue_real)
+                        cue_candidates.append((cp, folder_cover, dir_audio))
+                    for p in dir_audio.values():
                         try:
                             real = os.path.realpath(str(p))
                         except OSError:
@@ -2147,9 +2461,18 @@ class SourcesManager:
                         if real in seen_real:
                             continue
                         seen_real.add(real)
-                        candidates.append((p, folder_cover))
+                        audio_candidates.append((p, folder_cover))
 
-            total = len(candidates)
+            cached_by_cue: dict[str, list[dict[str, Any]]] = {}
+            cached_by_embedded: dict[str, list[dict[str, Any]]] = {}
+            for item in old_index.values():
+                cp = item.get("cuePath")
+                if cp:
+                    cached_by_cue.setdefault(str(cp), []).append(item)
+                elif item.get("cueEmbedded") is True and item.get("path"):
+                    cached_by_embedded.setdefault(str(item["path"]), []).append(item)
+
+            total = len(cue_candidates) + len(audio_candidates)
             with self._lock:
                 self._last_scan_total = total
             if emit_progress:
@@ -2162,13 +2485,154 @@ class SourcesManager:
             last_emit = time.monotonic()
             pending_partial: dict[str, dict[str, Any]] = {}
             current = 0
-            for p, folder_cover in candidates:
+            covered_audio_real: set[str] = set()
+            audio_meta_cache: dict[str, dict[str, Any]] = {}
+
+            for cp, folder_cover, dir_audio in cue_candidates:
+                current += 1
+                try:
+                    cue_st = cp.stat()
+                    cue_real = os.path.realpath(str(cp))
+                except OSError:
+                    continue
+
+                cached_tracks = cached_by_cue.get(cue_real)
+                if cached_tracks:
+                    cache_ok = True
+                    reused: dict[str, dict[str, Any]] = {}
+                    for ct in cached_tracks:
+                        if (
+                            ct.get("cueMtime") != cue_st.st_mtime
+                            or ct.get("cueSize") != cue_st.st_size
+                            or "cueStart" not in ct
+                            or "cueEnd" not in ct
+                            or "albumId" not in ct
+                        ):
+                            cache_ok = False
+                            break
+                        ap = ct.get("path") or ""
+                        try:
+                            ast = os.stat(ap)
+                        except OSError:
+                            cache_ok = False
+                            break
+                        if ct.get("mtime") != ast.st_mtime or ct.get("size") != ast.st_size:
+                            cache_ok = False
+                            break
+                        entry = dict(ct)
+                        entry["folderCover"] = folder_cover
+                        reused[entry["videoId"]] = entry
+                    if cache_ok and reused:
+                        for vid, entry in reused.items():
+                            new_index[vid] = entry
+                            pending_partial[vid] = entry
+                            covered_audio_real.add(entry["path"])
+                        if emit_progress:
+                            now_mono = time.monotonic()
+                            if now_mono - last_emit >= self._progress_interval:
+                                self._commit_partial(pending_partial)
+                                pending_partial.clear()
+                                last_emit = now_mono
+                                self._emit_event(
+                                    event="sourceScanProgress",
+                                    scanning=True,
+                                    current=current,
+                                    total=total,
+                                )
+                        continue
+
+                parsed_cue = parse_cue_text(_read_cue_text(cp))
+                cue_tracks = parsed_cue.get("tracks") or []
+                if not cue_tracks:
+                    continue
+                unique_files = {t.get("file") or "" for t in cue_tracks}
+                single_file_cue = len(unique_files) <= 1
+                resolved_pairs: list[tuple[dict[str, Any], Path, str, os.stat_result]] = []
+                file_cache: dict[str, tuple[Path, str, os.stat_result] | None] = {}
+                for tr in cue_tracks:
+                    raw_f = str(tr.get("file") or "")
+                    if raw_f not in file_cache:
+                        ap = _resolve_cue_audio_file(cp, raw_f, dir_audio, single_file_cue)
+                        if ap is not None:
+                            try:
+                                file_cache[raw_f] = (ap, os.path.realpath(str(ap)), ap.stat())
+                            except OSError:
+                                file_cache[raw_f] = None
+                        else:
+                            file_cache[raw_f] = None
+                    resolved = file_cache[raw_f]
+                    if resolved is not None:
+                        resolved_pairs.append((tr, resolved[0], resolved[1], resolved[2]))
+
+                if resolved_pairs:
+                    built = self._build_cue_entries(
+                        parsed_cue,
+                        resolved_pairs,
+                        cue_real=cue_real,
+                        cue_stem=cp.stem,
+                        cue_mtime=cue_st.st_mtime,
+                        cue_size=cue_st.st_size,
+                        cue_embedded=False,
+                        folder_cover=folder_cover,
+                        old_index=old_index,
+                        now_ts=now_ts,
+                        audio_meta_cache=audio_meta_cache,
+                    )
+                    for vid, entry in built.items():
+                        new_index[vid] = entry
+                        pending_partial[vid] = entry
+                        covered_audio_real.add(entry["path"])
+
+                if emit_progress:
+                    now_mono = time.monotonic()
+                    if now_mono - last_emit >= self._progress_interval:
+                        self._commit_partial(pending_partial)
+                        pending_partial.clear()
+                        last_emit = now_mono
+                        self._emit_event(
+                            event="sourceScanProgress",
+                            scanning=True,
+                            current=current,
+                            total=total,
+                        )
+
+            for p, folder_cover in audio_candidates:
                 current += 1
                 try:
                     st = p.stat()
                     real = os.path.realpath(str(p))
                 except OSError:
                     continue
+                if real in covered_audio_real:
+                    continue
+
+                emb_cached = cached_by_embedded.get(real)
+                if emb_cached and all(
+                    ct.get("mtime") == st.st_mtime
+                    and ct.get("size") == st.st_size
+                    and "cueStart" in ct
+                    and "cueEnd" in ct
+                    for ct in emb_cached
+                ):
+                    for ct in emb_cached:
+                        entry = dict(ct)
+                        entry["folderCover"] = folder_cover
+                        new_index[entry["videoId"]] = entry
+                        pending_partial[entry["videoId"]] = entry
+                    if emit_progress:
+                        now_mono = time.monotonic()
+                        if now_mono - last_emit >= self._progress_interval:
+                            self._commit_partial(pending_partial)
+                            pending_partial.clear()
+                            last_emit = now_mono
+                            self._emit_event(
+                                event="sourceScanProgress",
+                                scanning=True,
+                                current=current,
+                                total=total,
+                            )
+                    continue
+
                 vid = _local_id(real)
                 cached = old_index.get(vid)
                 if (
@@ -2182,36 +2646,62 @@ class SourcesManager:
                     and "albumArtist" in cached
                     and "discNumber" in cached
                     and "trackNumber" in cached
+                    and "cueEmbedded" in cached
                 ):
                     entry = dict(cached)
                     entry["folderCover"] = folder_cover
+                    new_index[vid] = entry
+                    pending_partial[vid] = entry
                 else:
                     meta = _extract_local_metadata(p, self.cache_dir, extract_embedded_cover=True)
-                    entry = {
-                        "videoId": vid,
-                        "path": real,
-                        "mtime": st.st_mtime,
-                        "size": st.st_size,
-                        "title": meta["title"],
-                        "artist": meta["artist"],
-                        "albumArtist": meta.get("albumArtist", ""),
-                        "album": meta["album"],
-                        "albumId": meta.get("albumId", ""),
-                        "discNumber": int(meta.get("discNumber") or 0),
-                        "trackNumber": int(meta.get("trackNumber") or 0),
-                        "genre": meta["genre"],
-                        "year": int(meta.get("year") or 0),
-                        "durationSeconds": meta["durationSeconds"],
-                        "format": meta["format"],
-                        "embeddedCover": meta["embeddedCover"],
-                        "folderCover": folder_cover,
-                        "folder": str(p.parent),
-                        "filename": p.name,
-                        "untagged": bool(meta.get("untagged", False)),
-                        "added": cached.get("added", now_ts) if cached else now_ts,
-                    }
-                new_index[vid] = entry
-                pending_partial[vid] = entry
+                    emb_cue_raw = meta.get("embeddedCue") or ""
+                    emb_parsed = parse_cue_text(emb_cue_raw) if emb_cue_raw else None
+                    emb_tracks = (emb_parsed.get("tracks") or []) if emb_parsed else []
+                    if emb_parsed and len(emb_tracks) >= 2:
+                        audio_meta_cache[real] = meta
+                        built = self._build_cue_entries(
+                            emb_parsed,
+                            [(tr, p, real, st) for tr in emb_tracks],
+                            cue_real="",
+                            cue_stem=p.stem,
+                            cue_mtime=0.0,
+                            cue_size=0,
+                            cue_embedded=True,
+                            folder_cover=folder_cover,
+                            old_index=old_index,
+                            now_ts=now_ts,
+                            audio_meta_cache=audio_meta_cache,
+                        )
+                        for cvid, centry in built.items():
+                            new_index[cvid] = centry
+                            pending_partial[cvid] = centry
+                    else:
+                        entry = {
+                            "videoId": vid,
+                            "path": real,
+                            "mtime": st.st_mtime,
+                            "size": st.st_size,
+                            "cueEmbedded": False,
+                            "title": meta["title"],
+                            "artist": meta["artist"],
+                            "albumArtist": meta.get("albumArtist", ""),
+                            "album": meta["album"],
+                            "albumId": meta.get("albumId", ""),
+                            "discNumber": int(meta.get("discNumber") or 0),
+                            "trackNumber": int(meta.get("trackNumber") or 0),
+                            "genre": meta["genre"],
+                            "year": int(meta.get("year") or 0),
+                            "durationSeconds": meta["durationSeconds"],
+                            "format": meta["format"],
+                            "embeddedCover": meta["embeddedCover"],
+                            "folderCover": folder_cover,
+                            "folder": str(p.parent),
+                            "filename": p.name,
+                            "untagged": bool(meta.get("untagged", False)),
+                            "added": cached.get("added", now_ts) if cached else now_ts,
+                        }
+                        new_index[vid] = entry
+                        pending_partial[vid] = entry
 
                 if emit_progress:
                     now_mono = time.monotonic()
@@ -2266,6 +2756,7 @@ class SourcesManager:
                         if (
                             ext not in AUDIO_EXTENSIONS
                             and ext not in PLAYLIST_EXTENSIONS
+                            and ext not in CUE_EXTENSIONS
                             and lname not in COVER_NAMES
                         ):
                             continue
@@ -2988,6 +3479,29 @@ class SourcesManager:
             if not item or not item.get("path"):
                 return {"kind": "unavailable", "lyrics": ""}
             p = Path(item["path"])
+            if item.get("cuePath") or item.get("cueEmbedded"):
+                # Do not load album-wide sidecar/embedded lyrics for individual CUE tracks;
+                # only look for track-specific sidecar files matching track number / title.
+                track_num = int(item.get("trackNumber") or 0)
+                title = (item.get("title") or "").strip()
+                stems: list[str] = []
+                if track_num > 0 and title:
+                    stems.append(f"{track_num:02d} - {title}")
+                    stems.append(f"{track_num:02d}. {title}")
+                if title:
+                    stems.append(title)
+                for stem in stems:
+                    for suffix in (".ttml", ".lrc"):
+                        sidecar = p.parent / f"{stem}{suffix}"
+                        if not sidecar.is_file():
+                            continue
+                        try:
+                            parsed = parse_lyrics_text(sidecar.read_text(encoding="utf-8", errors="ignore"))
+                        except OSError:
+                            continue
+                        if parsed.get("kind") != "unavailable":
+                            return parsed
+                return {"kind": "unavailable", "lyrics": ""}
             # By content, not by extension: tags and .lrc files can hold TTML too.
             for suffix in (".ttml", ".lrc"):
                 sidecar = p.with_suffix(suffix)
@@ -3050,7 +3564,14 @@ class SourcesManager:
             return {"tracks": self._client(server).related(sid, url, user_id, token, item_id, instant_mix=instant_mix)}
         return {"tracks": []}
 
-    def _measured_gain(self, vid: str, path: str, measure: bool) -> float:
+    def _measured_gain(
+        self,
+        vid: str,
+        path: str,
+        measure: bool,
+        start: float | None = None,
+        end: float | None = None,
+    ) -> float:
         """dB to reach -14 LUFS for a file without ReplayGain tags; 0 until it was measured."""
         try:
             stamp = os.stat(path).st_mtime_ns
@@ -3067,7 +3588,7 @@ class SourcesManager:
             self._measuring.add(vid)
 
         def work() -> None:
-            gain = _measure_gain(path)
+            gain = _measure_gain(path, start=start, end=end)
             with self._lock:
                 self._measuring.discard(vid)
                 if gain is None:
@@ -3086,8 +3607,10 @@ class SourcesManager:
                 if not item or not item.get("path") or not os.path.isfile(item["path"]):
                     raise SourceError("file_not_found")
                 dto = self._local_track_dto(item)
-                return {
-                    "gainDb": self._measured_gain(vid, item["path"], measure),
+                cue_start = item.get("cueStart")
+                cue_end = item.get("cueEnd")
+                res: dict[str, Any] = {
+                    "gainDb": self._measured_gain(vid, item["path"], measure, start=cue_start, end=cue_end),
                     "url": item["path"],
                     "isLocal": True,
                     "videoId": vid,
@@ -3102,6 +3625,11 @@ class SourcesManager:
                     "headers": {},
                     "report": False,
                 }
+                if cue_start is not None:
+                    res["startSeconds"] = float(cue_start)
+                if cue_end is not None:
+                    res["endSeconds"] = float(cue_end)
+                return res
         if vid.startswith("jf-") and ":" in vid:
             sid, item_id = vid.split(":", 1)
             if not SAFE_ITEM_ID_RE.match(item_id):
