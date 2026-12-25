@@ -375,6 +375,44 @@
         '';
       };
 
+    # Downloads or builds the native helpers as setup-ii-p3drovfx.sh's
+    # deployment does: every installed one whose sources changed, and when
+    # missing the ones on for everyone (all the C++ defaults; the two Rust ones
+    # in its HELPERS_OFFERED_WHEN_MISSING). The other Rust helpers belong to
+    # features, whose pages fetch them when turned on; app_stats_net is left to
+    # its page because its installer asks for root. The C++ downloads are
+    # generic Linux builds: the script's load check, run with Nix's ldd (an
+    # activation's PATH has no other), rejects them on any system and compiles
+    # them with this toolchain, so they link Nix's libraries.
+    mkHelpers = pkgs:
+      pkgs.writeShellApplication {
+        name = "ii-p3drovfx-helpers";
+        runtimeInputs =
+          buildTools pkgs
+          ++ (with pkgs; [cargo rustc curl file (lib.getBin glibc) coreutils findutils gawk gnugrep gnused git]);
+        # Qt keeps its .pc files in its main output, not in dev.
+        runtimeEnv.PKG_CONFIG_PATH =
+          lib.makeSearchPath "lib/pkgconfig" (map lib.getDev [pkgs.glib pkgs.libxkbcommon] ++ [pkgs.qt6.qtbase]);
+        text = ''
+          rust=$1/scripts/rust-helpers.sh
+          cpp=$1/scripts/cpp-helpers.sh
+          rc=0
+
+          mapfile -t names < <(bash "$rust" list | grep -vx app_stats_net)
+          bash "$rust" install-outdated "''${names[@]}" || rc=1
+          # Given no names, `install` takes every helper.
+          mapfile -t names < <(bash "$rust" status sni_watcher health_watch | awk '$2 == "missing" { print $1 }')
+          if ((''${#names[@]})); then bash "$rust" install "''${names[@]}" || rc=1; fi
+
+          bash "$cpp" install-outdated || rc=1
+          mapfile -t defaults < <(bash "$cpp" defaults)
+          mapfile -t names < <(bash "$cpp" status "''${defaults[@]}" | awk '$2 == "missing" { print $1 }')
+          if ((''${#names[@]})); then bash "$cpp" install "''${names[@]}" || rc=1; fi
+
+          exit "$rc"
+        '';
+      };
+
     # Interpreters the upstream scripts name by absolute path that NixOS does
     # not provide. Rewritten to the env form, which works everywhere.
     fixShebangs = ''
@@ -511,6 +549,15 @@
               "${configDir}" \
               "${cfg.package}/share/${configName}" \
               "${cfg.package}/share/${configName}-manifest.txt"
+          '';
+
+          # The helpers live beside their sources in the shell's directory, so
+          # after the install. A failure (offline, say) must not fail the
+          # switch: the next one tries again.
+          iiP3drovfxHelpers = lib.hm.dag.entryAfter ["iiP3drovfxInstall"] ''
+            if ! $DRY_RUN_CMD ${mkHelpers pkgs}/bin/ii-p3drovfx-helpers "${configDir}"; then
+              warnEcho "ii-p3drovfx: some native helpers were not installed; the next switch tries again"
+            fi
           '';
 
           # A gamma helper compiled under an earlier generation links that

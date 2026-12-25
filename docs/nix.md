@@ -151,8 +151,13 @@ setup script and the module both leave alone.
   has not been run on NixOS.
 - **Optional features** (calendar sync, phone integration, VPN clients, Docker, and
   the rest of the optional tier in `defaults/dependencies.json`) are not installed.
-- **Native helpers are not built.** The Rust and C++ helpers (`sni_watcher`,
-  `ii_link`, ...) are built by the shell's own scripts, which need a toolchain.
+- **Native helpers** are installed by each switch, as the setup script's updates
+  do: the C++ defaults and `sni_watcher` and `health_watch` when missing, and
+  every installed helper whose sources changed. The C++ ones are compiled (the
+  downloads are generic Linux builds), so the first switch takes about a minute
+  longer. A helper that cannot be installed prints a warning and the switch goes
+  on. `app_stats_net` (the Network tab of App usage) is not installed: its
+  installer needs root.
 - **Optional plugin.** The `SandTransition` wallpaper plugin is not built; the
   shell falls back without it.
 - **aarch64-linux.** Evaluation and the package's dry run resolve; no aarch64
