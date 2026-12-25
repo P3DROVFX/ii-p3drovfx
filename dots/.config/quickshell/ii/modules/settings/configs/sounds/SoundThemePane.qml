@@ -48,7 +48,7 @@ Rectangle {
             symbol: "library_music"
             title: Translation.tr("Sound theme")
             subtitle: root.installStatus !== "" ? root.installStatus
-                : Translation.tr("Choosing one plays a sample · missing sounds fall back to FreeDesktop")
+                : Translation.tr("Choosing one plays a sample — missing sounds fall back to FreeDesktop")
 
             SoundPaneAction {
                 symbol: "add"
@@ -150,7 +150,7 @@ Rectangle {
                                 StyledText {
                                     Layout.fillWidth: true
                                     text: card.modelData.comment
-                                        ? Translation.tr("%1 sounds · %2").arg(SoundService.soundCount(card.modelData.id)).arg(card.modelData.comment)
+                                        ? Translation.tr("%1 sounds, %2").arg(SoundService.soundCount(card.modelData.id)).arg(card.modelData.comment)
                                         : Translation.tr("%1 sounds").arg(SoundService.soundCount(card.modelData.id))
                                     elide: Text.ElideRight
                                     font.pixelSize: Appearance.font.pixelSize.smaller

@@ -201,7 +201,7 @@ FocusScope {
                     return EasyEffects.starting ? Translation.tr("Starting EasyEffects…") : Translation.tr("EasyEffects isn't running");
                 const device = deviceView.label;
                 const preset = editor.presetName.length > 0 ? editor.presetName : Translation.tr("no preset");
-                return `${device} · ${preset}${EasyEffects.bypassed && deviceView.isCurrent ? " · " + Translation.tr("bypassed") : ""}`;
+                return `${device}, ${preset}${EasyEffects.bypassed && deviceView.isCurrent ? ", " + Translation.tr("bypassed") : ""}`;
             }
             showBack: root.settingsOpen
             showRailToggle: !root.compact && root.canExpandRail

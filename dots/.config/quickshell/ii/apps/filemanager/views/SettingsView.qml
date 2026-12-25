@@ -518,7 +518,7 @@ Item {
                     position: "top"
                     icon: "photo_library"
                     title: Translation.tr("Thumbnail cache")
-                    subtitle: `${Fmt.fmtSize(root.thumbBytes)} · ${root.thumbCount} ${Translation.tr("files")}`
+                    subtitle: `${Fmt.fmtSize(root.thumbBytes)}, ${root.thumbCount} ${Translation.tr("files")}`
 
                     RippleButton {
                         Layout.alignment: Qt.AlignVCenter
@@ -558,7 +558,7 @@ Item {
                         : (FileManagerService.usingNativeHelper
                             ? Translation.tr("Active (fast C++17 backend)")
                             : (FileManagerService.helperError.length > 0
-                                ? `${Translation.tr("Python fallback active")} · ${FileManagerService.helperError}`
+                                ? `${Translation.tr("Python fallback active")}, ${FileManagerService.helperError}`
                                 : Translation.tr("Python fallback active")))
                     subtitleColor: FileManagerService.usingNativeHelper
                         ? FileManagerStyle.colPrimary
@@ -657,7 +657,7 @@ Item {
                         if (root.sysInt.isDefaultFileManager) {
                             const prev = String(root.sysInt.savedPreviousMime || "");
                             return prev.length > 0
-                                ? Translation.tr("Active (inode/directory + FileManager1 D-Bus · toggle off to restore %1)").arg(prev)
+                                ? Translation.tr("Active (inode/directory + FileManager1 D-Bus, toggle off to restore %1)").arg(prev)
                                 : Translation.tr("Active (inode/directory + FileManager1 D-Bus)");
                         }
                         const cur = String(root.sysInt.currentDefaultMime || "");
@@ -711,7 +711,7 @@ Item {
                     title: Translation.tr("XDG Desktop Portal (Open / Save dialogs)")
                     subtitle: {
                         if (root.sysInt.portalEnabled)
-                            return Translation.tr("Active (org.freedesktop.impl.portal.FileChooser · rootless user override)");
+                            return Translation.tr("Active (org.freedesktop.impl.portal.FileChooser, rootless user override)");
                         const cur = String(root.sysInt.portalCurrentBackend || "gnome");
                         return Translation.tr("Currently '%1' — toggle on to use Files for app Open/Save dialogs").arg(cur);
                     }

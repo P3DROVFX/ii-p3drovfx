@@ -354,7 +354,7 @@ Singleton {
         if (data.progressText) detailParts.push(String(data.progressText));
         if (data.speedText) detailParts.push(String(data.speedText));
         if (data.status === "paused") detailParts.push(Translation.tr("Paused"));
-        const detail = detailParts.join(" · ");
+        const detail = detailParts.join(", ");
         const liveData = {
             appName: "File Manager",
             iconName: opIcon,

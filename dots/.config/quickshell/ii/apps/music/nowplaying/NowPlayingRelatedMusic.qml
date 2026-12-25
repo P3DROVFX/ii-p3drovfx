@@ -56,13 +56,13 @@ Item {
             }
             if (!it.videoId) {
                 if (once("c:" + it.title)) albums.push({ kind: "album", title: it.title,
-                    sub: [it.type === "playlist" ? Translation.tr("Playlist") : Translation.tr("Album"), MusicStore.subtitle(it)].filter(Boolean).join(" · "),
+                    sub: [it.type === "playlist" ? Translation.tr("Playlist") : Translation.tr("Album"), MusicStore.subtitle(it)].filter(Boolean).join(", "),
                     cover: cover, run: () => MusicStore.activate(it, null, 0, it.title) });
                 continue;
             }
             if (!once("s:" + it.videoId)) continue;
             const by = MusicNav.artistsOf(it);
-            songs.push({ kind: "song", title: it.title, sub: Translation.tr("Song") + (by.length ? " · " + by.map(a => a.name).join(", ") : ""),
+            songs.push({ kind: "song", title: it.title, sub: Translation.tr("Song") + (by.length ? ", " + by.map(a => a.name).join(", ") : ""),
                 cover: cover, item: it, run: () => MusicPlayer.playRadio(it, Translation.tr("Related")) });
             const lead = by[0];
             if (lead?.id && !playing.includes(lead.name) && once("a:" + lead.name))
@@ -70,7 +70,7 @@ Item {
             const album = typeof it.album === "string" ? it.album : it.album?.name || it.albumName || "";
             const albumId = it.albumId || it.album?.id || "";
             if (album && albumId && album !== it.title && once("c:" + album))
-                albums.push({ kind: "album", title: album, sub: [Translation.tr("Album"), lead?.name].filter(Boolean).join(" · "),
+                albums.push({ kind: "album", title: album, sub: [Translation.tr("Album"), lead?.name].filter(Boolean).join(", "),
                     cover: cover, run: () => MusicNav.openAlbum(album, albumId) });
         }
         if (root.filter === "song") return songs;

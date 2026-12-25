@@ -47,9 +47,9 @@ UtilityTile {
     readonly property color barColor: tile.low ? ClockStyle.colError : ClockStyle.colPrimary
 
     tooltipText: tile.available
-        ? Translation.tr("Battery · %1%").arg(tile.percent) + " · " + tile.stateText + (tile.timeText ? " · " + tile.timeText : "")
+        ? Translation.tr("Battery: %1%").arg(tile.percent) + ", " + tile.stateText + (tile.timeText ? " (" + tile.timeText + ")" : "")
         : Translation.tr("No battery")
-    panelSubtitle: tile.stateText + (tile.timeText ? " · " + tile.timeText : "")
+    panelSubtitle: tile.stateText + (tile.timeText ? ", " + tile.timeText : "")
     panelWidth: 320
 
     // The level as a thick pill; the fill keeps rounded ends at every level.

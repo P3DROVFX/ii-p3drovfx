@@ -405,7 +405,7 @@ Item {
                     root.previewPath = encodeProc.target;
                     // Only when the wait was felt: slider steps would flood it.
                     if (elapsed >= 1500)
-                        snackbar.show(Translation.tr("Ready: %1 · %2 (%3)").arg(root.formatLabel(root.effectiveFormat)).arg(root.formatBytes(parsed.size)).arg(root.savingsLabel()), "", null, false);
+                        snackbar.show(Translation.tr("Ready: %1, %2 (%3)").arg(root.formatLabel(root.effectiveFormat)).arg(root.formatBytes(parsed.size)).arg(root.savingsLabel()), "", null, false);
                 } else {
                     root.setProgress(0, "");
                     root.result = null;
@@ -483,7 +483,7 @@ Item {
                 return;
             }
             root.lastSavedPath = saved;
-            const message = Translation.tr("Saved %1 · %2").arg(saved.substring(saved.lastIndexOf("/") + 1)).arg(root.formatBytes(root.estimatedSize));
+            const message = Translation.tr("Saved %1, %2").arg(saved.substring(saved.lastIndexOf("/") + 1)).arg(root.formatBytes(root.estimatedSize));
             snackbar.show(message, Translation.tr("Show"), () => Quickshell.execDetached(["xdg-open", saved.substring(0, saved.lastIndexOf("/"))]), false);
             root.notice(message);
         }
@@ -581,7 +581,7 @@ Item {
                     title: infoProc.running ? Translation.tr("Reading the photo…")
                         : drop.containsDrag ? Translation.tr("Drop to compress")
                         : Translation.tr("Drop a photo here or click to choose")
-                    subtitle: Translation.tr("JPEG, PNG, WebP, AVIF, HEIC, JPEG XL, GIF, TIFF… · Ctrl+O to browse, Ctrl+Shift+V for a copied path")
+                    subtitle: Translation.tr("JPEG, PNG, WebP, AVIF, HEIC, JPEG XL, GIF, TIFF… — Ctrl+O to browse, Ctrl+Shift+V for a copied path")
                     shape: "Cookie9Sided"
                 }
             }
@@ -722,7 +722,7 @@ Item {
                         StyledText {
                             id: leftCaption
                             anchors.centerIn: parent
-                            text: Translation.tr("Original · %1").arg(root.formatBytes(root.originalSize))
+                            text: Translation.tr("Original, %1").arg(root.formatBytes(root.originalSize))
                             font.pixelSize: ClockStyle.textSmall
                             font.weight: Font.DemiBold
                             color: ClockStyle.colOnSurface
@@ -744,7 +744,7 @@ Item {
                         id: rightCaption
                         anchors.centerIn: parent
                         text: root.busy ? root.progressText
-                            : Translation.tr("%1 · %2").arg((root.formats.find(f => f.id === root.effectiveFormat)?.label ?? "").toString()).arg(root.formatBytes(root.estimatedSize))
+                            : Translation.tr("%1, %2").arg((root.formats.find(f => f.id === root.effectiveFormat)?.label ?? "").toString()).arg(root.formatBytes(root.estimatedSize))
                         font.pixelSize: ClockStyle.textSmall
                         font.weight: Font.DemiBold
                         color: ClockStyle.colOnPrimary
@@ -906,12 +906,12 @@ Item {
                                         return Translation.tr("Choose a photo to see the real encoded size");
                                     if (root.errorText.length > 0)
                                         return root.errorText;
-                                    const from = Translation.tr("from %1 · %2×%3").arg(root.formatBytes(root.originalSize)).arg(String(root.info.width)).arg(String(root.info.height));
+                                    const from = Translation.tr("from %1, %2×%3").arg(root.formatBytes(root.originalSize)).arg(String(root.info.width)).arg(String(root.info.height));
                                     if (!root.result)
                                         return from;
                                     const dims = root.result.width !== root.info.width || root.result.height !== root.info.height
                                         ? ` → ${root.result.width}×${root.result.height}` : "";
-                                    const larger = root.savedFraction < 0 ? " · " + Translation.tr("larger than the original") : "";
+                                    const larger = root.savedFraction < 0 ? ", " + Translation.tr("larger than the original") : "";
                                     return from + dims + larger;
                                 }
                             }
@@ -942,7 +942,7 @@ Item {
                         Layout.topMargin: ClockStyle.gapSmall
                         SectionLabel {
                             Layout.fillWidth: true
-                            text: root.paletteFormat ? Translation.tr("Quality · colours") : Translation.tr("Quality")
+                            text: root.paletteFormat ? Translation.tr("Quality, colours") : Translation.tr("Quality")
                         }
                         StyledText {
                             text: root.losslessFormat ? "—" : `${Math.round(qualitySlider.value)}%`
@@ -1000,7 +1000,7 @@ Item {
                             delegate: ClockFormChip {
                                 required property int modelData
                                 label: root.info && modelData < 100
-                                    ? `${modelData}% · ${Math.round(root.info.width * modelData / 100)}px`
+                                    ? `${modelData}%, ${Math.round(root.info.width * modelData / 100)}px`
                                     : `${modelData}%`
                                 selected: root.scale === modelData
                                 onTriggered: root.setScale(modelData)

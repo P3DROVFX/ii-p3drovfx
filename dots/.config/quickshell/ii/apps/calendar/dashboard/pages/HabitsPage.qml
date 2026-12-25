@@ -44,7 +44,7 @@ Item {
             .filter(item => item.at >= now).sort((a, b) => a.at - b.at)[0];
         if (next)
             parts.push(Translation.tr("next: %1 %2").arg(next.habit.name).arg(next.habit.schedule.time));
-        return parts.join(" · ");
+        return parts.join(", ");
     }
 
     function handleKey(event): bool {

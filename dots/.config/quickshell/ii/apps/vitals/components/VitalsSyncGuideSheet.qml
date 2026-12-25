@@ -26,7 +26,7 @@ ClockSheet {
             id: "huawei",
             label: "Huawei",
             app: "Huawei Health",
-            badge: Translation.tr("Partial native · Health Sync recommended"),
+            badge: Translation.tr("Partial native — Health Sync recommended"),
             steps: [
                 Translation.tr("Open Huawei Health → Me → Privacy management → Data sharing and authorization → Health Connect and turn on syncing."),
                 Translation.tr("In Android Settings → Health Connect → App permissions → Huawei Health, allow write access for Steps, Sleep and Active calories."),
@@ -70,7 +70,7 @@ ClockSheet {
             id: "oneplus",
             label: "OnePlus / OPPO",
             app: "OHealth",
-            badge: Translation.tr("Native · basic metrics"),
+            badge: Translation.tr("Native, basic metrics"),
             steps: [
                 Translation.tr("Open OHealth and tap your profile icon."),
                 Translation.tr("Open Health Connect (or Data sharing) and allow OHealth to write steps, heart rate, workouts and sleep."),
@@ -81,7 +81,7 @@ ClockSheet {
             id: "garmin",
             label: "Garmin",
             app: "Garmin Connect",
-            badge: Translation.tr("Native · one-way push"),
+            badge: Translation.tr("Native, one-way push"),
             steps: [
                 Translation.tr("Open Garmin Connect → More → Settings → Health Connect."),
                 Translation.tr("Enable Health Connect and grant write permissions for steps, heart rate, sleep, calories and workouts."),
@@ -214,7 +214,7 @@ ClockSheet {
 
                 StyledText {
                     Layout.fillWidth: true
-                    text: `${sheet.currentBrand.label} · ${sheet.currentBrand.app}`
+                    text: `${sheet.currentBrand.label}, ${sheet.currentBrand.app}`
                     font.pixelSize: ClockStyle.textNormal + 1
                     font.weight: Font.Bold
                     color: ClockStyle.colOnSurface

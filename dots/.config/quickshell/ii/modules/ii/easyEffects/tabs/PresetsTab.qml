@@ -108,7 +108,7 @@ Item {
 
     function newPreset(): void {
         const family = EasyEffects.familyOf(root.current);
-        root.askName(Translation.tr("New preset"), family.length > 0 ? `${family} · ` : "", Translation.tr("Create"), name => {
+        root.askName(Translation.tr("New preset"), family.length > 0 ? `${family}, ` : "", Translation.tr("Create"), name => {
             if (name.length === 0 || root.presets.includes(name))
                 return root.say(Translation.tr("A preset needs a new name"));
             const preset = {};

@@ -38,7 +38,7 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: root.showArtists && (root.artistLinks.length > 0 || fallbackText.length > 0)
         artists: root.artistLinks
-        suffixText: root.showSource && root.artistLinks.length > 0 && root.sourceText.length > 0 ? " · " + root.sourceText : ""
+        suffixText: root.showSource && root.artistLinks.length > 0 && root.sourceText.length > 0 ? ", " + root.sourceText : ""
         fallbackText: root.showSource ? root.sourceText : ""
         color: root.tint
         hoverColor: root.tint

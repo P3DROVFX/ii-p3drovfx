@@ -160,7 +160,7 @@ Rectangle {
                             if (root.device?.blocked ?? false)
                                 parts.push(Translation.tr("Blocked"));
                             parts.push(root.address);
-                            return parts.filter(part => part.length > 0).join("  •  ");
+                            return parts.filter(part => part.length > 0).join(", ");
                         }
                         font.pixelSize: Appearance.font.pixelSize.smaller
                         color: Appearance.colors.colSubtext

@@ -21,9 +21,9 @@ DashboardCard {
     icon: "checklist"
     title: Translation.tr("Tasks")
     subtitle: card.rows.length === 0 ? Translation.tr("Nothing for today")
-        : card.dash.todayOpenCount === 0 && card.dash.overdueCount === 0 ? Translation.tr("Nothing for today · %1").arg(DashboardFormat.plural(card.dash.openCount, "%1 open", "%1 open"))
+        : card.dash.todayOpenCount === 0 && card.dash.overdueCount === 0 ? Translation.tr("Nothing for today, %1").arg(DashboardFormat.plural(card.dash.openCount, "%1 open", "%1 open"))
         : [DashboardFormat.plural(card.dash.todayOpenCount, "%1 for today", "%1 for today"),
-           card.dash.overdueCount > 0 ? DashboardFormat.plural(card.dash.overdueCount, "%1 overdue", "%1 overdue") : ""].filter(part => part).join(" · ")
+           card.dash.overdueCount > 0 ? DashboardFormat.plural(card.dash.overdueCount, "%1 overdue", "%1 overdue") : ""].filter(part => part).join(", ")
     openTooltip: Translation.tr("Open tasks")
     onOpenRequested: card.host.openPage("tasks", { view: "list" })
 

@@ -313,12 +313,12 @@ Item {
                         StyledText {
                             Layout.fillWidth: true
                             text: {
-                                const provider = modelRow.modelData.provider + " · " + modelRow.modelData.name;
+                                const provider = modelRow.modelData.provider + ", " + modelRow.modelData.name;
                                 if (!modelRow.running || !modelRow.runningEntry)
                                     return provider;
                                 const ctx = Number(modelRow.runningEntry.contextWindow ?? 0);
                                 return ctx > 0
-                                    ? provider + " · " + Translation.tr("%1K context").arg(Math.round(ctx / 1000))
+                                    ? provider + ", " + Translation.tr("%1K context").arg(Math.round(ctx / 1000))
                                     : provider;
                             }
                             font.pixelSize: Appearance.font.pixelSize.smaller

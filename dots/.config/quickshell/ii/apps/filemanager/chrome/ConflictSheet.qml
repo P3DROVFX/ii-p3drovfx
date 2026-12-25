@@ -101,7 +101,7 @@ M3ESideSheetSlot {
                 if (ago.length > 0) parts.push(ago);
                 const dateStr = Fmt.fmtDate(mtimeMs);
                 if (dateStr && dateStr !== "—") parts.push(dateStr);
-                return parts.join(" · ");
+                return parts.join(", ");
             }
 
             Keys.onEscapePressed: event => {

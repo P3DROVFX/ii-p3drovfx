@@ -286,7 +286,7 @@ Rectangle {
         StyledText {
             width: parent.width
             visible: eventBlock.sportEvent && eventBlock.height > 82
-            text: [eventData.status, eventData.lastPlay].filter(value => String(value ?? "").length > 0).join(" · ")
+            text: [eventData.status, eventData.lastPlay].filter(value => String(value ?? "").length > 0).join(", ")
             font.pixelSize: Appearance.font.pixelSize.smallest
             font.weight: Font.Medium
             color: ColorUtils.getContrastingTextColor(eventBlock.color)

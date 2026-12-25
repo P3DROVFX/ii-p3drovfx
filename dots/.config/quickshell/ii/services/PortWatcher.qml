@@ -245,7 +245,7 @@ Singleton {
                 "-i",
                 "security",
                 Translation.tr("New port open to the network"),
-                String(first.process) + " · :" + String(first.port) + extra
+                String(first.process) + ", :" + String(first.port) + extra
             ]);
         }
         root._hasExposedBaseline = true;

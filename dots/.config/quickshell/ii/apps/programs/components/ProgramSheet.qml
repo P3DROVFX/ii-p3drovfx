@@ -160,7 +160,7 @@ ClockSheet {
             const parts = [ProgramsStyle.kindOf(root.program).label];
             if (root.program?.package)
                 parts.push(root.program.package);
-            return parts.join(" · ");
+            return parts.join(", ");
         }
     }
 
@@ -185,7 +185,7 @@ ClockSheet {
         caption: Translation.tr("Size and install date")
         value: [ProgramsStyle.bytes(root.program?.size ?? 0),
             root.program?.installed > 0 ? new Date(root.program.installed * 1000).toLocaleDateString(Qt.locale(), Locale.ShortFormat) : ""]
-            .filter(Boolean).join(" · ")
+            .filter(Boolean).join(", ")
     }
 
     // ── What uninstalling does ──────────────────────────────────────────
@@ -343,7 +343,7 @@ ClockSheet {
                 label: ProgramsStyle.shortPath(modelData.path)
                 description: [modelData.kind === "config" ? Translation.tr("Settings")
                     : modelData.kind === "cache" ? Translation.tr("Cache") : Translation.tr("Data"),
-                    ProgramsStyle.bytes(modelData.size)].filter(Boolean).join(" · ")
+                    ProgramsStyle.bytes(modelData.size)].filter(Boolean).join(", ")
                 checked: !root.keep.includes(modelData.path)
                 onToggled: on => root.keep = on ? root.keep.filter(p => p !== modelData.path) : root.keep.concat([modelData.path])
             }

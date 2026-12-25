@@ -81,7 +81,7 @@ Singleton {
         const context = root.formatTokens(metrics.tokensIn), out = root.formatTokens(metrics.tokensOut);
         return [name, place !== name ? place : "", metrics.model,
             context !== "" ? Translation.tr("%1 ctx").arg(context) : "",
-            out !== "" ? Translation.tr("%1 out").arg(out) : ""].filter(part => part !== "").join("  ·  ");
+            out !== "" ? Translation.tr("%1 out").arg(out) : ""].filter(part => part !== "").join(", ");
     }
     function clockText(seconds): string {
         const pad = value => String(value).padStart(2, "0");

@@ -138,7 +138,7 @@ Item {
                     showSwitch: false
                     configurable: true
                     summary: IdleTimeouts.ready
-                        ? Translation.tr("Lock: %1 · Suspend: %2").arg(IdleTimeouts.duration(IdleTimeouts.current.lock)).arg(IdleTimeouts.duration(IdleTimeouts.current.suspend))
+                        ? Translation.tr("Lock: %1, Suspend: %2").arg(IdleTimeouts.duration(IdleTimeouts.current.lock)).arg(IdleTimeouts.duration(IdleTimeouts.current.suspend))
                         : IdleTimeouts.message || Translation.tr("Loading…")
                     onConfigureRequested: powerRoot.open("power/IdleTimeoutsConfig.qml")
                 }

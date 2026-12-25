@@ -189,19 +189,19 @@ Singleton {
                 if (repeat.weekdays[day])
                     names.push(Qt.locale().dayName(day, Locale.ShortFormat));
             }
-            text += " · " + names.join(", ");
+            text += ", " + names.join(", ");
         } else if (repeat.unit === "month" && repeat.monthDays.length > 0) {
-            text += " · " + repeat.monthDays.join(", ");
+            text += ", " + repeat.monthDays.join(", ");
         } else if (repeat.unit === "year" && repeat.yearDates.length > 0) {
-            text += " · " + repeat.yearDates.map(key => {
+            text += ", " + repeat.yearDates.map(key => {
                 const parts = key.split("-").map(Number);
                 return Qt.locale().toString(new Date(2000, parts[0] - 1, parts[1]), "d MMM");
             }).join(", ");
         }
         if (repeat.end.kind === "count")
-            text += " · " + Translation.tr("%1 times").arg(String(repeat.end.count));
+            text += ", " + Translation.tr("%1 times").arg(String(repeat.end.count));
         else if (repeat.end.kind === "until")
-            text += " · " + Translation.tr("until %1").arg(Qt.locale().toString(Logic.parseDay(repeat.end.until), "d MMM yyyy"));
+            text += ", " + Translation.tr("until %1").arg(Qt.locale().toString(Logic.parseDay(repeat.end.until), "d MMM yyyy"));
         return text;
     }
 
@@ -675,7 +675,7 @@ Singleton {
             appName: "Reminder",
             appIcon: "appointment-soon",
             category: "reminder",
-            summary: missed ? Translation.tr("Missed reminder · %1").arg(item.title || Translation.tr("Reminder"))
+            summary: missed ? Translation.tr("Missed reminder, %1").arg(item.title || Translation.tr("Reminder"))
                 : (item.title || Translation.tr("Reminder")),
             body: root.notificationBody(item),
             urgency: missed ? "normal" : "critical",
@@ -699,7 +699,7 @@ Singleton {
             appName: "Reminder",
             appIcon: "appointment-soon",
             category: "reminder",
-            summary: Translation.tr("Coming up · %1").arg(item.title || Translation.tr("Reminder")),
+            summary: Translation.tr("Coming up, %1").arg(item.title || Translation.tr("Reminder")),
             body: root.whenText(item, new Date()),
             actions: [
                 { identifier: "__qs_reminder_complete", text: Translation.tr("Complete") },

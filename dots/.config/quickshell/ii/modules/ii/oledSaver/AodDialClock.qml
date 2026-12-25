@@ -122,7 +122,7 @@ Item {
         }
         Text {
             anchors.right: parent.right
-            text: DateTime.dayOfMonth + " " + DateTime.monthNameLong + (root.twelveHour ? "  ·  " + DateTime.meridiem.toUpperCase() : "")
+            text: DateTime.dayOfMonth + " " + DateTime.monthNameLong + (root.twelveHour ? ", " + DateTime.meridiem.toUpperCase() : "")
             color: root.dimColor
             font.family: Appearance.font.family.main
             font.variableAxes: ({ "wght": 500, "wdth": 100, "ROND": 100 })

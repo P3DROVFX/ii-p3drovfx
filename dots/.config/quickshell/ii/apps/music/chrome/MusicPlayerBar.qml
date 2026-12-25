@@ -247,7 +247,7 @@ Rectangle {
 
         MusicToolTip {
             requireOverlay: false
-            text: (root.cur?.title ?? "") + (MusicStore.subtitle(root.cur) ? " · " + MusicStore.subtitle(root.cur) : "")
+            text: (root.cur?.title ?? "") + (MusicStore.subtitle(root.cur) ? ", " + MusicStore.subtitle(root.cur) : "")
             extraVisibleCondition: infoClickArea.containsMouse && titleText.truncated
         }
     }
@@ -270,7 +270,7 @@ Rectangle {
                 readonly property bool on: !!MusicPlayer.shuffled
                 visible: root.modesShown
                 symbol: "shuffle"
-                label: on ? Translation.tr("Shuffle on · restore original order") : Translation.tr("Shuffle queue")
+                label: on ? Translation.tr("Shuffle on, restore original order") : Translation.tr("Shuffle queue")
                 kind: "text-surface"
                 pressedState: on
                 size: MusicStyle.playerTransport

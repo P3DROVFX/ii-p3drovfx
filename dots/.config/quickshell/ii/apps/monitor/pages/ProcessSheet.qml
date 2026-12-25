@@ -126,7 +126,7 @@ Rectangle {
                 MText {
                     Layout.fillWidth: true
                     text: root.info?.user
-                        ? Translation.tr("PID %1 · %2").arg(root.pid).arg(root.info.user)
+                        ? Translation.tr("PID %1, %2").arg(root.pid).arg(root.info.user)
                         : Translation.tr("PID %1").arg(root.pid)
                     size: 14
                     leading: 18

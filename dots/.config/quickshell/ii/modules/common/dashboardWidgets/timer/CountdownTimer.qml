@@ -590,7 +590,7 @@ Item {
 
         StyledText {
             Layout.alignment: Qt.AlignHCenter
-            text: "↑ / ↓ · Home / End · Enter · Del"
+            text: "↑ / ↓, Home / End, Enter, Del"
             font.pixelSize: Appearance.font.pixelSize.smallest
             opacity: root.showShortcutHints && !root.dialFocused ? 1 : 0
             visible: opacity > 0 && !root.isCompact

@@ -81,7 +81,7 @@ Item {
         if (root.contextValue.trim()) pieces.push(root.contextValue.trim());
         if (root.iconValue.trim()) pieces.push(Translation.tr("custom icon"));
         if (notesField.text.trim()) pieces.push(Translation.tr("notes"));
-        return pieces.length ? pieces.join(" · ") : Translation.tr("Category, context, icon and notes");
+        return pieces.length ? pieces.join(", ") : Translation.tr("Category, context, icon and notes");
     }
 
     signal closeRequested
@@ -427,7 +427,7 @@ Item {
                         spacing: 12
                         StyledText {
                             Layout.fillWidth: true
-                            text: Translation.tr("Layer %1 · visual mapping").arg(String(root.keyboardLayer))
+                            text: Translation.tr("Layer %1, visual mapping").arg(String(root.keyboardLayer))
                             color: Appearance.colors.colPrimary
                             font.pixelSize: Appearance.font.pixelSize.small
                         }
@@ -1053,7 +1053,7 @@ Item {
                 StyledText {
                     Layout.fillWidth: true
                     text: fieldCard.requiredField
-                        ? fieldCard.label + " · " + Translation.tr("required")
+                        ? fieldCard.label + ", " + Translation.tr("required")
                         : fieldCard.label
                     font.pixelSize: Appearance.font.pixelSize.smallest
                     font.weight: Font.Bold

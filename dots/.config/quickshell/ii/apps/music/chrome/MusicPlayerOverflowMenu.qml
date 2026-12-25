@@ -100,7 +100,7 @@ QtObject {
             gTrack.push({
                 icon: "shuffle",
                 label: root.shuffled
-                    ? Translation.tr("Shuffle on · restore original order")
+                    ? Translation.tr("Shuffle on, restore original order")
                     : Translation.tr("Shuffle queue"),
                 disabled: MusicPlayer.queue.count <= 1,
                 checked: root.shuffled,

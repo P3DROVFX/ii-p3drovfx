@@ -323,7 +323,7 @@ Rectangle {
                                                         : (providerRow.info.nsfwSupported
                                                             ? ClockStyle.colOnTertiaryContainer
                                                             : ClockStyle.colOnSecondaryContainer)
-                                                    text: providerRow.info.nsfwSupported ? "SFW · NSFW" : "SFW"
+                                                    text: providerRow.info.nsfwSupported ? "SFW / NSFW" : "SFW"
                                                 }
                                             }
 

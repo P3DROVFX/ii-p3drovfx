@@ -57,7 +57,7 @@ ColumnLayout {
         }
 
         FormHint {
-            text: form.hours ? Translation.tr("Hours · leave one empty") : Translation.tr("0–100 · leave one empty")
+            text: form.hours ? Translation.tr("Hours, leave one empty") : Translation.tr("0–100, leave one empty")
         }
     }
 

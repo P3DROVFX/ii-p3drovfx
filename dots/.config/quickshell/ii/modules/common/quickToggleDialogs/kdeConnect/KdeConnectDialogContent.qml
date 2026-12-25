@@ -239,7 +239,7 @@ StyledFlickable {
                                 Layout.fillWidth: true
                                 text: root.hasBattery
                                     ? Math.round(root.device.charge) + "%"
-                                        + (root.device.charging ? " · " + Translation.tr("Charging") : "")
+                                        + (root.device.charging ? ", " + Translation.tr("Charging") : "")
                                     : Translation.tr("Connected")
                                 font.pixelSize: Appearance.font.pixelSize.smaller
                                 horizontalAlignment: Text.AlignLeft

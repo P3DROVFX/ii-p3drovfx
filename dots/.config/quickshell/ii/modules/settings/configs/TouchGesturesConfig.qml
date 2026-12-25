@@ -539,8 +539,8 @@ Item {
                         contentHeight: testColumn.implicitHeight
                         onWheelScrolled: (step, notch) => {
                             scrollTestPad.readout = notch
-                                ? Translation.tr("Detected: mouse wheel · %1 px per notch").arg(Math.round(Math.abs(step)))
-                                : Translation.tr("Detected: touchpad · %1 px per event").arg(Math.abs(step).toFixed(1));
+                                ? Translation.tr("Detected: mouse wheel, %1 px per notch").arg(Math.round(Math.abs(step)))
+                                : Translation.tr("Detected: touchpad, %1 px per event").arg(Math.abs(step).toFixed(1));
                         }
 
                         ColumnLayout {

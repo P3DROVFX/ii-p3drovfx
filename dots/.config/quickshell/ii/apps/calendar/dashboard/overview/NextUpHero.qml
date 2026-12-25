@@ -83,7 +83,7 @@ Rectangle {
             DText {
                 Layout.fillWidth: true
                 text: root.empty ? Translation.tr("Nothing scheduled today")
-                    : (root.next.ongoing ? Translation.tr("Ends in") : Translation.tr("Starts in")) + " " + DashboardFormat.countdown(Math.ceil(root.minutesTo)) + " · " + root.dash.eventMeta(root.event)
+                    : (root.next.ongoing ? Translation.tr("Ends in") : Translation.tr("Starts in")) + " " + DashboardFormat.countdown(Math.ceil(root.minutesTo)) + ", " + root.dash.eventMeta(root.event)
                 size: 14
                 weight: DashboardStyle.weightMedium
                 color: root.fg

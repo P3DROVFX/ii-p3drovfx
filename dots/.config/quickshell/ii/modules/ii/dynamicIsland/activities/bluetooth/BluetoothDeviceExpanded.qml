@@ -127,7 +127,7 @@ Item {
                 id: numberHover
             }
             StyledToolTip {
-                text: root.parts.map(part => root.partLabel(part)).join("  ·  ")
+                text: root.parts.map(part => root.partLabel(part)).join(", ")
                 extraVisibleCondition: root.parts.length > 1
             }
         }

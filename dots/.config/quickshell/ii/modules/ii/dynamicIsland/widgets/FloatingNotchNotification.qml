@@ -183,7 +183,7 @@ Item {
     Row {
         x: root.cardTextX
         y: root.cardMetaY
-        spacing: 6
+        spacing: 8
         opacity: root.fade
 
         StyledText {
@@ -195,11 +195,12 @@ Item {
             text: root.latestNotif ? (root.latestNotif.appName || "") : ""
             elide: Text.ElideRight
         }
-        StyledText {
+        Rectangle {
             anchors.verticalCenter: parent.verticalCenter
-            font.pixelSize: Appearance.font.pixelSize.smaller
-            color: Appearance.colors.colSubtext
-            text: "·"
+            width: 1
+            height: 10
+            radius: 0.5
+            color: Appearance.colors.colOutlineVariant
         }
         StyledText {
             anchors.verticalCenter: parent.verticalCenter

@@ -103,7 +103,7 @@ Item {
                 logo: root.info?.logo || root.baseTeam?.logo || ""
                 overline: FootballService.leagueBySlug(root.leagueSlug)?.name ?? ""
                 title: root.info?.name || root.baseTeam?.name || ""
-                subtitle: [root.info?.standing ?? "", (root.info?.record ?? "") !== "" ? Translation.tr("Record %1").arg(root.info.record) : ""].filter(part => part !== "").join(" · ")
+                subtitle: [root.info?.standing ?? "", (root.info?.record ?? "") !== "" ? Translation.tr("Record %1").arg(root.info.record) : ""].filter(part => part !== "").join(", ")
                 crestShape: MaterialShape.Shape.Cookie12Sided
                 ornamentShape: MaterialShape.Shape.SoftBurst
 

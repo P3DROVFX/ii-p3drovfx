@@ -44,7 +44,7 @@ DashboardCard {
     icon: "description"
     title: Translation.tr("Notes")
     subtitle: card.notes.length === 0 ? Translation.tr("None yet")
-        : DashboardFormat.plural(card.notes.length, "%1 in Notes", "%1 in Notes") + (card.citing > 0 ? " · " + DashboardFormat.plural(card.citing, "%1 cites an event", "%1 cite events") : "")
+        : DashboardFormat.plural(card.notes.length, "%1 in Notes", "%1 in Notes") + (card.citing > 0 ? ", " + DashboardFormat.plural(card.citing, "%1 cites an event", "%1 cite events") : "")
     showOpen: false
     contentGap: 10
 
@@ -130,17 +130,17 @@ DashboardCard {
                             color: DashboardStyle.sub
                             readonly property var note: article.modelData
                             text: [note.pinned ? Translation.tr("Pinned") : "", note.favorite ? "★" : "",
-                                note.modified ? Qt.formatDateTime(new Date(note.modified), "dd MMM · hh:mm") : "",
+                                note.modified ? Qt.formatDateTime(new Date(note.modified), "dd MMM, hh:mm") : "",
                                 !note.locked && note.hasInk ? Translation.tr("Drawing") : "",
                                 !note.locked && note.hasImages ? Translation.tr("Images") : "",
-                                note.locked ? "" : (note.tags ?? []).map(t => "#" + t).join(" ")].filter(Boolean).join(" · ")
+                                note.locked ? "" : (note.tags ?? []).map(t => "#" + t).join(" ")].filter(Boolean).join(", ")
                         }
 
                         Pill {
                             Layout.topMargin: 2
                             visible: article.citeInfo !== null && article.citeInfo.exists !== false
                             symbol: "event"
-                            label: article.citeInfo ? article.citeInfo.title + (article.citeInfo.event ? " · " + DashboardFormat.relativeDayTime(article.citeInfo.event.startDate, card.dash.now).toLowerCase() : "") : ""
+                            label: article.citeInfo ? article.citeInfo.title + (article.citeInfo.event ? ", " + DashboardFormat.relativeDayTime(article.citeInfo.event.startDate, card.dash.now).toLowerCase() : "") : ""
                             bg: DashboardStyle.sc
                             fg: DashboardStyle.onsc
                             pillHeight: 24

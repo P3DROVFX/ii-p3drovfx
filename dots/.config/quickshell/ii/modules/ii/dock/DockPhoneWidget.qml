@@ -53,7 +53,7 @@ Item {
         if (!PhoneScrcpyService.available && !KdeConnectService.scrcpyAvailable)
             return Translation.tr("scrcpy unavailable");
         if (isRunning)
-            return Translation.tr("Mirror running · click to focus");
+            return Translation.tr("Mirror running — click to focus");
         if (isLaunching)
             return Translation.tr("Launching scrcpy…");
         if (!KdeConnectService.adbReachable)
@@ -61,8 +61,8 @@ Item {
         return Translation.tr("Click to launch mirror / DeX");
     }
     readonly property string tooltipText: {
-        const battery = root.deviceCharge >= 0 ? " · " + String(root.deviceCharge) + "%" : "";
-        return root.deviceName + battery + " · KDE Connect\n" + root.mirrorStatus;
+        const battery = root.deviceCharge >= 0 ? ", " + String(root.deviceCharge) + "%" : "";
+        return root.deviceName + battery + " (KDE Connect)\n" + root.mirrorStatus;
     }
 
     readonly property real pressProgress: interactionArea.pressed && !interactionArea.dragActive ? 1 : 0

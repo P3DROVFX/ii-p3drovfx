@@ -163,8 +163,8 @@ Item {
 
     DockTooltip {
         parentItem: pill
-        text: root.trashCount === 0 ? Translation.tr("Trash · empty")
-            : root.trashCount === 1 ? Translation.tr("Trash · 1 item") : Translation.tr("Trash · %1 items").arg(root.trashCount)
+        text: root.trashCount === 0 ? Translation.tr("Trash (empty)")
+            : root.trashCount === 1 ? Translation.tr("Trash (1 item)") : Translation.tr("Trash (%1 items)").arg(root.trashCount)
         showTooltip: ((Config.options?.dock?.enableAppTooltip ?? false) || GlobalStates.editMode
             || (Config.options?.dock?.enablePreview ?? true)) && root.hovered && !menu.active
         tooltipOffset: -root.dotMargin

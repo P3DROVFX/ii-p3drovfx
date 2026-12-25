@@ -132,7 +132,7 @@ Item {
                             parts.push(root.dock.monochromeIcons ? Translation.tr("Tinted") : root.dock.dimInactiveIcons ? Translation.tr("Idle ones dimmed") : Translation.tr("Full colour"));
                             if (root.dock.enableShapeMask)
                                 parts.push(Translation.tr("Adaptive"));
-                            return parts.join(" · ");
+                            return parts.join(", ");
                         }
                         font.pixelSize: Appearance.font.pixelSize.smaller
                         color: Appearance.colors.colSubtext

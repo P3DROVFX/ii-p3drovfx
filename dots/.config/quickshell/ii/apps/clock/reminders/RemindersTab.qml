@@ -169,8 +169,8 @@ Item {
         if (today > 0)
             parts.push(today === 1 ? Translation.tr("1 for today") : Translation.tr("%1 for today").arg(String(today)));
         if (nextItem)
-            parts.push(Translation.tr("Next: %1").arg(nextItem.title || Translation.tr("Reminder")) + " · " + RemindersService.whenText(nextItem, root.now));
-        return parts.length > 0 ? parts.join(" · ") : Translation.tr("Nothing coming up");
+            parts.push(Translation.tr("Next: %1").arg(nextItem.title || Translation.tr("Reminder")) + ", " + RemindersService.whenText(nextItem, root.now));
+        return parts.length > 0 ? parts.join(", ") : Translation.tr("Nothing coming up");
     }
     readonly property bool actionAvailable: !root.inTrash && !root.selecting
     readonly property string editingId: root.panels?.isShowing(editorSheet) ? (root.panels.current?.reminderId ?? "") : ""

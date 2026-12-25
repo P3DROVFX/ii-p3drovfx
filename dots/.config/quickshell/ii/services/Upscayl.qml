@@ -228,7 +228,7 @@ Singleton {
             }
             if (exitCode !== 0) {
                 root.phase = "error";
-                root.errorText = runProc.lastLines.length > 0 ? runProc.lastLines.join(" · ")
+                root.errorText = runProc.lastLines.length > 0 ? runProc.lastLines.join(", ")
                     : Translation.tr("Upscayl stopped with code %1").arg(exitCode);
                 if (root.backgrounded)
                     Quickshell.execDetached(["notify-send", "-a", "Wallpaper switcher", "-u", "critical",

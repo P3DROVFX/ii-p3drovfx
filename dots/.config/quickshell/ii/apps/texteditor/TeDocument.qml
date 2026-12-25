@@ -66,5 +66,5 @@ QtObject {
 
     readonly property string formatLabel: TeText.formatLabelForPath(path)
     readonly property bool isMarkdown: TeText.isMarkdownPath(path)
-    readonly property string encodingLabel: (bom ? "UTF-8 BOM" : "UTF-8") + " · " + (eol === "crlf" ? "CRLF" : "LF")
+    readonly property string encodingLabel: (bom ? "UTF-8 BOM" : "UTF-8") + ", " + (eol === "crlf" ? "CRLF" : "LF")
 }

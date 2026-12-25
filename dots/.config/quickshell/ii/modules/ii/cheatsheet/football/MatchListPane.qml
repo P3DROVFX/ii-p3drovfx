@@ -230,7 +230,7 @@ Rectangle {
             }
             ClockChip {
                 symbol: "radio_button_checked"
-                label: root.liveCount > 0 ? `${Translation.tr("Live")} · ${root.liveCount}` : Translation.tr("Live")
+                label: root.liveCount > 0 ? `${Translation.tr("Live")}, ${root.liveCount}` : Translation.tr("Live")
                 selected: root.filter === "live"
                 onClicked: root.filterChosen("live")
             }

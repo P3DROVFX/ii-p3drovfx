@@ -330,7 +330,7 @@ MusicPage {
             id: hero
             width: parent.width
             spec: MusicStyle.heroSpec.preferences
-            caption: Translation.tr("App settings · Sources")
+            caption: Translation.tr("App settings — Sources")
             title: Translation.tr("Sources")
             meta: Translation.tr("Where your music comes from. The interface is the same in all three: Home, Library, search and player just switch content.")
             side: startupOptionsComponent
@@ -640,7 +640,7 @@ MusicPage {
                                                 const parts = [MusicSources.serverTypeName(srvRow.modelData)];
                                                 if (srvRow.srvUser) parts.push(srvRow.srvUser);
                                                 parts.push(srvRow.offline ? Translation.tr("offline") : Translation.tr("connected"));
-                                                return parts.join(" · ");
+                                                return parts.join(", ");
                                             }
                                             wrapMode: Text.Wrap
                                             color: !srvRow.offline && srvRow.isActive
@@ -753,7 +753,7 @@ MusicPage {
                                 return Translation.tr("Sign in to use the online service");
                             const handle = String(MusicStore.profile?.channelHandle || "").trim();
                             return handle
-                                ? Translation.tr("%1 · connected").arg(handle)
+                                ? Translation.tr("%1, connected").arg(handle)
                                 : Translation.tr("Connected");
                         }
                         MusicButton {

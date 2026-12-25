@@ -41,7 +41,7 @@ Rectangle {
             return Translation.tr("Google Calendar token expired or was revoked. Reconnect to resume synchronization.");
         if (CalendarService.calendars.length === 0)
             return Translation.tr("khal is configured but reports no calendars. Open the setup guide below or run khal configure.");
-        return Translation.tr("%1 writable calendar(s) · %2 read-only").arg(String(root.writableCalendarCount)).arg(String(root.readOnlyCalendarCount));
+        return Translation.tr("%1 writable calendar(s), %2 read-only").arg(String(root.writableCalendarCount)).arg(String(root.readOnlyCalendarCount));
     }
 
     signal openSetupGuide()

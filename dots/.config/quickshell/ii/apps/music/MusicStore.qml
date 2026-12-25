@@ -121,7 +121,7 @@ Singleton {
             title: Translation.tr("Sign out?"),
             body: webOnly ? Translation.tr("Ends this app's web session.")
                 : Translation.tr("Ends every local session on this computer."),
-            extraText: name ? Translation.tr("%1 · library, likes, history and avatar disappear from the screen.").arg(name) : "",
+            extraText: name ? Translation.tr("%1, library, likes, history and avatar disappear from the screen.").arg(name) : "",
             action: Translation.tr("Sign out"), actionIcon: "logout",
             run: () => signOut(webOnly)
         });
@@ -1015,8 +1015,8 @@ Singleton {
         if (!item) return "";
         const who = subtitle(item);
         switch (item.type) {
-        case "album": return [Translation.tr("Album"), who].filter(x => x).join(" · ");
-        case "playlist": return [Translation.tr("Playlist"), who].filter(x => x).join(" · ");
+        case "album": return [Translation.tr("Album"), who].filter(x => x).join(", ");
+        case "playlist": return [Translation.tr("Playlist"), who].filter(x => x).join(", ");
         case "artist": return Translation.tr("Artist");
         default: return who;
         }
@@ -1173,7 +1173,7 @@ Singleton {
                     list.push(MusicSources.trackById(tid) || MusicSources.normalizeTrack(t, kind) || t);
                 }
                 const mixTitle = item?.title
-                    ? Translation.tr("Instant Mix · %1").arg(item.title)
+                    ? Translation.tr("Instant Mix, %1").arg(item.title)
                     : Translation.tr("Instant Mix");
                 MusicPlayer.playCollection(list, 0, mixTitle, "", "");
                 if (!res?.ok || raw.length === 0)
@@ -1301,7 +1301,7 @@ Singleton {
     readonly property bool sleepActive: root.sleepAtTrackEnd || root.sleepMinutesLeft > 0
     readonly property string sleepShort: root.sleepAtTrackEnd ? Translation.tr("End of track") : Translation.tr("%1m").arg(root.sleepMinutesLeft)
     readonly property string sleepText: root.sleepAtTrackEnd ? Translation.tr("Stops at the end of this track")
-        : root.sleepMinutesLeft > 0 ? Translation.tr("Sleep timer · %1 min left").arg(root.sleepMinutesLeft)
+        : root.sleepMinutesLeft > 0 ? Translation.tr("Sleep timer, %1 min left").arg(root.sleepMinutesLeft)
         : Translation.tr("Sleep timer")
     property real _sleepDeadlineMs: 0
     property bool _sleepPausePending: false

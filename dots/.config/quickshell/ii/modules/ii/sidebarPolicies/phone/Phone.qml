@@ -484,7 +484,7 @@ Item {
                                                 Layout.fillWidth: true
                                                 text: modelData?.reachable
                                                     ? Translation.tr("Tap to use")
-                                                    : Translation.tr("Offline · paired")
+                                                    : Translation.tr("Offline (paired)")
                                                 font.pixelSize: Appearance.font.pixelSize.smaller
                                                 color: Appearance.colors.colSubtext
                                                 opacity: 0.85
@@ -585,7 +585,7 @@ Item {
                                             Layout.fillWidth: true
                                             text: modelData?.reachable
                                                 ? Translation.tr("Tap to use")
-                                                : Translation.tr("Offline · paired")
+                                                : Translation.tr("Offline (paired)")
                                             font.pixelSize: Appearance.font.pixelSize.smaller
                                             color: modelData?.id === KdeConnectService.activeDeviceId
                                                 ? Appearance.colors.colOnPrimaryContainer

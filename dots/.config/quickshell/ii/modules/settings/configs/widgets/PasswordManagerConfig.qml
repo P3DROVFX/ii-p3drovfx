@@ -108,7 +108,7 @@ ContentPage {
                     text: PasswordManager.state === "missing"
                         ? Translation.tr("Install bitwarden-cli (bw), rbw or pass, then come back here")
                         : PasswordManager.unlocked
-                            ? Translation.tr("%1 logins · %2").arg(PasswordManager.items.length).arg(PasswordManager.account)
+                            ? Translation.tr("%1 logins, %2").arg(PasswordManager.items.length).arg(PasswordManager.account)
                             : PasswordManager.account
                     elide: Text.ElideRight
                     font.pixelSize: Appearance.font.pixelSize.small

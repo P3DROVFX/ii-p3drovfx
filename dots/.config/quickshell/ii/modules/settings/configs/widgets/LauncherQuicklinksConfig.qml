@@ -124,7 +124,7 @@ Item {
                     required property int index
                     required property var modelData
                     buttonIcon: "link"
-                    text: String(modelData.alias ?? modelData.name ?? "") + " · " + String(modelData.url ?? "")
+                    text: String(modelData.alias ?? modelData.name ?? "") + ", " + String(modelData.url ?? "")
                     description: String(modelData.iconPath ?? "").length > 0
                         ? Translation.tr("Custom image: ") + String(modelData.iconPath)
                         : Translation.tr("Uses the default link icon")

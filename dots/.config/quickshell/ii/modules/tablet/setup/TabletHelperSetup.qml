@@ -171,7 +171,7 @@ Scope {
         id: setupWindow
 
         visible: root.shouldShow
-        title: qsTr("Set up touch and pen · illogical-impulse")
+        title: qsTr("Set up touch and pen, illogical-impulse")
         implicitWidth: 620
         implicitHeight: 500
         minimumSize: Qt.size(520, 440)

@@ -319,8 +319,8 @@ Item {
                     : root.activityBucketTooltip(bucket.start, "day") + " – "
                         + root.activityBucketTooltip(bucket.end, "day");
                 bucket.tooltip = root.activityMetricIndex === 0
-                    ? rangeLabel + " · " + root.formatMegabytes(bucket.dataMb)
-                    : rangeLabel + " · " + String(Math.round(bucket.runs)) + " " + Translation.tr("backups");
+                    ? rangeLabel + ", " + root.formatMegabytes(bucket.dataMb)
+                    : rangeLabel + ", " + String(Math.round(bucket.runs)) + " " + Translation.tr("backups");
                 return bucket;
             });
         }
@@ -426,8 +426,8 @@ Item {
                     inRange: inRange,
                     value: value,
                     tooltip: root.activityMetricIndex === 0
-                        ? root.activityBucketTooltip(date, "day") + " · " + root.formatMegabytes(value)
-                        : root.activityBucketTooltip(date, "day") + " · " + String(Math.round(value)) + " " + Translation.tr("backups")
+                        ? root.activityBucketTooltip(date, "day") + ", " + root.formatMegabytes(value)
+                        : root.activityBucketTooltip(date, "day") + ", " + String(Math.round(value)) + " " + Translation.tr("backups")
                 });
             }
         }
@@ -512,7 +512,7 @@ Item {
         const next = root.nextRunDate();
         if (!next)
             return driveOptions.enabled ? Translation.tr("Waiting for first sync") : Translation.tr("Backup is disabled");
-        return next.toLocaleDateString(Qt.locale(), "dd MMM") + " · " + next.toLocaleTimeString(Qt.locale(), "HH:mm");
+        return next.toLocaleDateString(Qt.locale(), "dd MMM") + ", " + next.toLocaleTimeString(Qt.locale(), "HH:mm");
     }
 
     function syncStatusLabel(entry) {
@@ -540,7 +540,7 @@ Item {
         const date = new Date(String((entry && entry.time) || ""));
         if (!isFinite(date.getTime()))
             return Translation.tr("Unknown time");
-        return date.toLocaleDateString(Qt.locale(), "dd MMM") + " · " + date.toLocaleTimeString(Qt.locale(), "HH:mm");
+        return date.toLocaleDateString(Qt.locale(), "dd MMM") + ", " + date.toLocaleTimeString(Qt.locale(), "HH:mm");
     }
 
     function formatMegabytes(value) {
@@ -591,19 +591,19 @@ Item {
             details.push(root.formatTransferSize(GoogleDriveService.currentFolderBytes) + " / " + root.formatTransferSize(GoogleDriveService.currentFolderTotalBytes));
         if (details.length === 0)
             return Translation.tr("Preparing transfer…");
-        return details.join(" · ");
+        return details.join(", ");
     }
 
     function lastSyncSummary() {
         if (GoogleDriveService.syncing)
             return Translation.tr("Sync in progress…");
         if (driveOptions.lastSyncStatus === "running")
-            return Translation.tr("Previous sync interrupted · run again");
+            return Translation.tr("Previous sync interrupted — run again");
         if (driveOptions.lastSyncStatus === "success"
                 && Number(driveOptions.lastSyncFileCount || 0) === 0
                 && Number(driveOptions.lastSyncSizeMb || 0) === 0)
-            return Translation.tr("Last sync: Up to date · no new files");
-        return Translation.tr("Last sync: %1 · %2 files · %3")
+            return Translation.tr("Last sync: Up to date — no new files");
+        return Translation.tr("Last sync: %1, %2 files, %3")
             .arg(root.relativeTime(driveOptions.lastSyncTime))
             .arg(String(driveOptions.lastSyncFileCount || 0))
             .arg(root.formatMegabytes(driveOptions.lastSyncSizeMb));
@@ -1049,7 +1049,7 @@ Item {
         bottomLeftRadius: Appearance.rounding.large
         bottomRightRadius: Appearance.rounding.large
         icon: "terminal"
-        title: Translation.tr("Install rclone · %1").arg(root.rcloneInstallFamily)
+        title: Translation.tr("Install rclone, %1").arg(root.rcloneInstallFamily)
         text: Translation.tr("rclone is required for Google Drive backups. Copy the command for your system, run it in a terminal, then return here to authorize Google Drive.")
         codeSnippet: root.rcloneInstallCommand
         snippetWrapMode: Text.Wrap
@@ -1581,7 +1581,7 @@ Item {
                     StyledText {
                         Layout.fillWidth: true
                         text: healthCard.latestSync
-                            ? Translation.tr("Last sync · ") + root.entryTimeText(healthCard.latestSync)
+                            ? Translation.tr("Last sync, ") + root.entryTimeText(healthCard.latestSync)
                             : Translation.tr("No completed backup recorded yet")
                         color: ColorUtils.transparentize(Appearance.colors.colOnSecondaryContainer, 0.26)
                         wrapMode: Text.WordWrap
@@ -1629,7 +1629,7 @@ Item {
                             spacing: 1
 
                             StyledText {
-                                text: Translation.tr("Next run") + " · "
+                                text: Translation.tr("Next run") + ", "
                                     + root.scheduleIntervalLabel(String(Config.options.googleDrive.syncInterval || "3d"))
                                 color: ColorUtils.transparentize(Appearance.colors.colOnSecondaryContainer, 0.26)
                             }
@@ -1838,7 +1838,7 @@ Item {
                             }
 
                             StyledText {
-                                text: root.heatmapMonthLabel + " · " + root.heatmapActiveDaysLabel
+                                text: root.heatmapMonthLabel + ", " + root.heatmapActiveDaysLabel
                                 color: Appearance.colors.colSubtext
                             }
                         }
@@ -2007,7 +2007,7 @@ Item {
                                         StyledText {
                                             Layout.fillWidth: true
                                             text: String(modelData.fileCount || 0) + " " + Translation.tr("files")
-                                                + " · " + root.formatMegabytes(modelData.sizeMb || 0)
+                                                + ", " + root.formatMegabytes(modelData.sizeMb || 0)
                                             color: Appearance.colors.colSubtext
                                             elide: Text.ElideRight
                                         }
@@ -2208,7 +2208,7 @@ Item {
 
                                         StyledText {
                                             Layout.fillWidth: true
-                                            text: Translation.tr("Recent volume") + " · " + root.formatMegabytes(root.recentTransferTotalMb)
+                                            text: Translation.tr("Recent volume") + ": " + root.formatMegabytes(root.recentTransferTotalMb)
                                             color: Appearance.colors.colSubtext
                                             elide: Text.ElideRight
                                         }

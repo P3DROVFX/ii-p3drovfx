@@ -119,7 +119,7 @@ EasyEffectsSheet {
         if (/Bell|shelf/i.test(String(type)))
             parts.push(Logic.formatValue(find("gain"), root.bandValue(find("gain"), band)));
         parts.push("Q " + Number(root.bandValue(find("q"), band)).toFixed(2));
-        return parts.join(" · ");
+        return parts.join(", ");
     }
 
     // The label under a bar: 31, 125, 1k, 16k.
@@ -447,7 +447,7 @@ EasyEffectsSheet {
             Layout.leftMargin: EasyEffectsStyle.gapTiny
             Layout.topMargin: EasyEffectsStyle.gapTiny
             visible: root.openBand >= 0
-            text: root.openBand >= 0 ? Translation.tr("BAND %1").arg(root.openBand + 1) + " · " + root.bandSummary(root.openBand) : ""
+            text: root.openBand >= 0 ? Translation.tr("BAND %1").arg(root.openBand + 1) + ", " + root.bandSummary(root.openBand) : ""
             elide: Text.ElideRight
             font.pixelSize: EasyEffectsStyle.textCaption
             font.variableAxes: EasyEffectsStyle.axesCaption

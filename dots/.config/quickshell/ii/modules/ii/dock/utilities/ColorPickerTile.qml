@@ -80,7 +80,7 @@ UtilityTile {
     contentColor: ClockStyle.colOnSurface
 
     tooltipText: tile.copied !== "" ? Translation.tr("Copied %1").arg(tile.copied)
-        : tile.latest !== "" ? Translation.tr("Pick a color · last: %1").arg(tile.latest)
+        : tile.latest !== "" ? Translation.tr("Pick a color (last: %1)").arg(tile.latest)
         : Translation.tr("Pick a color from the screen")
     panelSubtitle: tile.colors.length === 0 ? Translation.tr("No colors yet")
         : tile.colors.length === 1 ? Translation.tr("1 color") : Translation.tr("%1 colors").arg(tile.colors.length)

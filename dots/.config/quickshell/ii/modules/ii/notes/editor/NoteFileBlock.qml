@@ -232,7 +232,7 @@ Item {
                     }
 
                     StyledText {
-                        text: "· " + Translation.tr("Saved in note")
+                        text: ", " + Translation.tr("Saved in note")
                         font.pixelSize: Appearance.font.pixelSize.smallest
                         color: Appearance.colors.colPrimary
                         visible: root.block && root.block.copied === true

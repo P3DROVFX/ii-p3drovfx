@@ -17,7 +17,7 @@ Item {
     property string albumId: ""
     property string fallbackText: ""
     property string separator: ", "
-    property string partSeparator: " · "
+    property string partSeparator: ", "
     property color color: MusicStyle.colSubtext
     property color hoverColor: MusicStyle.colPrimary
     property color pressedColor: root.hoverColor

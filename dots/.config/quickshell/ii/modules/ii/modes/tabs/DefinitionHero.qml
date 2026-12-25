@@ -50,7 +50,7 @@ Rectangle {
     readonly property string label: {
         if (root.isOn)
             return root.routine
-                ? (root.runs.length > 1 ? Translation.tr("Running now · %1 more").arg(root.runs.length - 1) : Translation.tr("Running now"))
+                ? (root.runs.length > 1 ? Translation.tr("Running now, %1 more").arg(root.runs.length - 1) : Translation.tr("Running now"))
                 : Translation.tr("On now");
         return root.routine ? Translation.tr("Nothing running") : Translation.tr("No mode on");
     }
@@ -69,7 +69,7 @@ Rectangle {
             const parts = [Translation.tr("Started %1").arg(Modes.sourceText(root.source))];
             if (!root.routine && Modes.activeEndsAt > 0)
                 parts.push(Translation.tr("ends %1").arg(ModeUi.clock(Modes.activeEndsAt)));
-            return parts.join(" · ");
+            return parts.join(", ");
         }
         if (root.routine) {
             // A tracked command is the closest thing a `once` routine has to "running".
@@ -77,7 +77,7 @@ Rectangle {
             if (task?.state === "running")
                 return Translation.tr("%1 is running since %2").arg(task.label).arg(ModeUi.clock(task.startedAt));
             if (task)
-                return Translation.tr("Last result: %1 · %2").arg(Modes.tasks.titleOf(task)).arg(ModeUi.dayLabel(task.endedAt) + " " + ModeUi.clock(task.endedAt));
+                return Translation.tr("Last result: %1, %2").arg(Modes.tasks.titleOf(task)).arg(ModeUi.dayLabel(task.endedAt) + " " + ModeUi.clock(task.endedAt));
             return Translation.tr("Armed routines run on their own when their conditions hold");
         }
         return root.lastUsed ? Translation.tr("Start it again, or let a mode start on its own")

@@ -170,7 +170,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     readonly property string since: root.sinceText(root.app)
                     // The badges say which; with only one there is room to say it in words.
-                    text: root.app.name === "" ? Translation.tr("Unknown app") : root.app.kinds.length === 1 ? root.kindsText(root.app.kinds) + (since !== "" ? " · " + since : "") : since
+                    text: root.app.name === "" ? Translation.tr("Unknown app") : root.app.kinds.length === 1 ? root.kindsText(root.app.kinds) + (since !== "" ? ", " + since : "") : since
                     font.pixelSize: Appearance.font.pixelSize.normal
                 }
             }

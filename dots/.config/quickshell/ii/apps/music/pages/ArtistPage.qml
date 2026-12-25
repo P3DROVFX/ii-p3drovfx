@@ -23,7 +23,7 @@ MusicPage {
     // Every song of the artist is a playlist on the service ("VL" + id).
     readonly property string songsPlaylistId: String(sections.find(s => s.type === "songs")?.browseId || "").replace(/^VL/, "")
     function openAllSongs() {
-        MusicNav.go("playlist", { id: root.songsPlaylistId, title: Translation.tr("%1 · Songs").arg(root.name) });
+        MusicNav.go("playlist", { id: root.songsPlaylistId, title: Translation.tr("%1 — Songs").arg(root.name) });
     }
     property bool allSongs: false
     readonly property string subscription: MusicStore.subscribed[args.id] || "unknown"
@@ -155,7 +155,7 @@ MusicPage {
                 symbol: root.subscription === "yes" ? "check" : "person_add"
                 busy: root.subscription === "pending"
                 label: (root.subscription === "yes" ? Translation.tr("Subscribed") : Translation.tr("Subscribe"))
-                    + (root.subscribers ? " · " + root.subscribers : "")
+                    + (root.subscribers ? ", " + root.subscribers : "")
                 onClicked: MusicStore.toggleSubscribed(root.args.id)
             }
             MusicIconButton {

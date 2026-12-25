@@ -108,7 +108,7 @@ ColumnLayout {
                     StyledText {
                         Layout.fillWidth: true
                         elide: Text.ElideRight
-                        text: `${prRow.st} · ${prRow.modelData.from} → ${root.repo?.defaultBranch || "main"} · ${prRow.modelData.author} · ${root.fmtAgoMin(prRow.modelData.when)}`
+                        text: `${prRow.st}, ${prRow.modelData.from} → ${root.repo?.defaultBranch || "main"}, ${prRow.modelData.author}, ${root.fmtAgoMin(prRow.modelData.when)}`
                         font.pixelSize: 12
                         color: FileManagerStyle.colSubtext
                     }

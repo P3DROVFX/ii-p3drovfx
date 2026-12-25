@@ -325,7 +325,7 @@ StyledPopup {
 
                 RowLayout {
                     id: batteryHeroStatsRow
-                    spacing: 8
+                    spacing: 12
                     opacity: 0.0
                     scale: 0.9
 
@@ -346,30 +346,33 @@ StyledPopup {
                         color: Appearance.colors.colOnSurface
                     }
 
-                    StyledText {
-                        text: "•"
-                        font.pixelSize: Appearance.font.pixelSize.huge
-                        color: Appearance.colors.colOnSurface
-                        visible: root.hasTimeData
-                    }
+                    Rectangle {
+                        visible: root.hasTimeData && batteryTimePillText.text !== ""
+                        Layout.alignment: Qt.AlignVCenter
+                        color: Appearance.colors.colSecondaryContainer
+                        radius: Appearance.rounding.full
+                        implicitWidth: batteryTimePillText.implicitWidth + 18
+                        implicitHeight: batteryTimePillText.implicitHeight + 8
 
-                    StyledText {
-                        text: {
-                            if (!root.hasTimeData && !Battery.isFullyCharged && !Battery.chargeLimitReached)
-                                return Translation.tr("Calculating...");
-                            if (Battery.isFullyCharged || Battery.chargeLimitReached)
-                                return "";
-                            const time = root.formatTime(
-                                Battery.isCharging ? Battery.timeToFullEffective : Battery.timeToEmpty
-                            );
-                            if (Battery.isCharging && Battery.chargeLimitActive)
-                                return Translation.tr("%1 until %2%").arg(time).arg(Battery.chargeLimit);
-                            return Translation.tr("%1 left").arg(time);
+                        StyledText {
+                            id: batteryTimePillText
+                            anchors.centerIn: parent
+                            text: {
+                                if (!root.hasTimeData && !Battery.isFullyCharged && !Battery.chargeLimitReached)
+                                    return Translation.tr("Calculating...");
+                                if (Battery.isFullyCharged || Battery.chargeLimitReached)
+                                    return "";
+                                const time = root.formatTime(
+                                    Battery.isCharging ? Battery.timeToFullEffective : Battery.timeToEmpty
+                                );
+                                if (Battery.isCharging && Battery.chargeLimitActive)
+                                    return Translation.tr("%1 until %2%").arg(time).arg(Battery.chargeLimit);
+                                return Translation.tr("%1 left").arg(time);
+                            }
+                            font.pixelSize: Appearance.font.pixelSize.small
+                            font.weight: Font.Medium
+                            color: Appearance.colors.colOnSecondaryContainer
                         }
-                        font.pixelSize: Appearance.font.pixelSize.large
-                        font.weight: Font.Medium
-                        color: Appearance.colors.colOnSurface
-                        visible: root.hasTimeData
                     }
                 }
 

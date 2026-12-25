@@ -2390,28 +2390,28 @@ Singleton {
         case "settings_apply_changes":
             return String(args.previewId ?? "");
         case "reminder_create":
-            return String(args.label ?? "") + " · " + (args.whenAbsolute ?? `${args.whenRelative ?? ""} min`);
+            return String(args.label ?? "") + ", " + (args.whenAbsolute ?? `${args.whenRelative ?? ""} min`);
         case "alarm_create":
-            return String(args.label ?? "") + " · " + String(args.time ?? "");
+            return String(args.label ?? "") + ", " + String(args.time ?? "");
         case "timer_start":
             return String(args.kind ?? "");
         case "tasks_list":
-            return String(args.provider ?? "default") + " · " + String(args.listId ?? "default list");
+            return String(args.provider ?? "default") + ", " + String(args.listId ?? "default list");
         case "tasks_search":
             return String(args.query ?? "");
         case "tasks_create":
-            return String(args.title ?? "") + " · " + String(args.listId ?? "default list");
+            return String(args.title ?? "") + ", " + String(args.listId ?? "default list");
         case "tasks_update":
         case "tasks_complete":
         case "tasks_delete":
-            return String(args.provider ?? "") + " · " + String(args.taskId ?? "");
+            return String(args.provider ?? "") + ", " + String(args.taskId ?? "");
         case "calendar_list_events":
             return [args.from ?? "", args.to ?? ""].filter(value => String(value).length > 0).join(" → ");
         case "calendar_create_event":
-            return String(args.title ?? "") + " · " + String(args.start ?? "");
+            return String(args.title ?? "") + ", " + String(args.start ?? "");
         case "calendar_move_event":
         case "calendar_delete_event":
-            return String(args.uid ?? "") + " · " + String(args.scope ?? "all");
+            return String(args.uid ?? "") + ", " + String(args.scope ?? "all");
         case "keybinds_search":
             return String(args.query ?? "");
         case "wallpaper_search":

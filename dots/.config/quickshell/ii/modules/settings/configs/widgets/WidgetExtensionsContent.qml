@@ -156,7 +156,7 @@ ColumnLayout {
                                         parts.push("v" + modelData.version);
                                     if (modelData.isLocal)
                                         parts.push(Translation.tr("local"));
-                                    return parts.join(" · ");
+                                    return parts.join(", ");
                                 }
                                 font.pixelSize: Appearance.font.pixelSize.smaller
                                 color: Appearance.colors.colOnSurfaceVariant

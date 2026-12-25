@@ -173,7 +173,7 @@ QtObject {
         return [
             {
                 id: "smart:recent-downloads",
-                name: Translation.tr("Recent downloads · 7d"),
+                name: Translation.tr("Recent downloads, 7d"),
                 icon: "download",
                 hue: "blue",
                 scope: dl,
@@ -185,7 +185,7 @@ QtObject {
             },
             {
                 id: "smart:large-files",
-                name: Translation.tr("Large files · >100 MB"),
+                name: Translation.tr("Large files, >100 MB"),
                 icon: "weight",
                 hue: "amber",
                 scope: "everywhere",
@@ -197,7 +197,7 @@ QtObject {
             },
             {
                 id: "smart:recent-docs",
-                name: Translation.tr("Documents & PDFs · 30d"),
+                name: Translation.tr("Documents & PDFs, 30d"),
                 icon: "description",
                 hue: "rose",
                 scope: "everywhere",
@@ -521,7 +521,7 @@ QtObject {
     function locationLabel(loc: string): string {
         const key = String(loc ?? "");
         if (key.startsWith("tag:"))
-            return `${key.slice(4)} · tagged`;
+            return `${key.slice(4)}, tagged`;
         if (key.startsWith("smart:")) {
             const sf = store.findSmartFolder(key);
             return sf ? String(sf.name || "Smart folder") : "Smart folder";

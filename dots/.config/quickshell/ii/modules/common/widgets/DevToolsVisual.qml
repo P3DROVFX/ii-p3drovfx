@@ -111,7 +111,7 @@ Item {
                 }
                 StyledText {
                     Layout.maximumWidth: 220
-                    text: Translation.tr("Version %1 · %2 modules").arg(String(root.visual?.version ?? "")).arg(String(root.visual?.size ?? ""))
+                    text: Translation.tr("Version %1 (%2 modules)").arg(String(root.visual?.version ?? "")).arg(String(root.visual?.size ?? ""))
                     visible: root.visual?.version !== undefined
                     wrapMode: Text.Wrap
                     font.pixelSize: Appearance.font.pixelSize.smaller

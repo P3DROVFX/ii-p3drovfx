@@ -120,7 +120,7 @@ Item {
                         model: [
                             { on: apisRoot.apiOn, label: !apisRoot.apiOn ? Translation.tr("Sports data off") : apisRoot.sportsOn ? Translation.tr("Scores on") : Translation.tr("Scores off"), icon: "scoreboard" },
                             { on: apisRoot.liveCount > 0, label: apisRoot.liveCount > 0 ? Translation.tr("%1 live now").arg(apisRoot.liveCount) : Translation.tr("Nothing live"), icon: "radio_button_checked" },
-                            { on: apisRoot.weatherReady, label: apisRoot.weatherReady ? `${apisRoot.weather.city} · ${apisRoot.weather.temp}` : Translation.tr("No weather yet"), icon: "partly_cloudy_day" }
+                            { on: apisRoot.weatherReady, label: apisRoot.weatherReady ? `${apisRoot.weather.city}, ${apisRoot.weather.temp}` : Translation.tr("No weather yet"), icon: "partly_cloudy_day" }
                         ]
                         delegate: Rectangle {
                             required property var modelData

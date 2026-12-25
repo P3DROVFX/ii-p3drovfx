@@ -9,7 +9,7 @@
 
 // What splits a preset family from the preset itself: "A50 · Music", "Speakers - Movies",
 // "HD600: Harman". The first match wins; a name without one has no family.
-var familySeparators = [" · ", " • ", " — ", " – ", " - ", ": ", " | ", " / "];
+var familySeparators = [", ", ", ", " — ", " – ", " - ", ": ", " | ", " / "];
 
 function splitName(name) {
     var text = String(name || "");

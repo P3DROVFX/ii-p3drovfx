@@ -457,7 +457,7 @@ Item {
                 symbol: backgroundRoot.sandPluginLoaded ? "grain" : "build"
                 title: Translation.tr("Particle transitions plugin (Sand)")
                 summary: backgroundRoot.sandPluginLoaded
-                    ? Translation.tr("Loaded · Quality: %1 · %2 ms · Rebuild or tune performance")
+                    ? Translation.tr("Loaded — quality: %1, %2 ms")
                         .arg(backgroundRoot.background.sandTransitionQuality ?? "auto")
                         .arg(backgroundRoot.background.sandTransitionDuration ?? 3600)
                     : Translation.tr("Build the native SandTransition plugin to enable GPU particle transitions")
@@ -474,7 +474,7 @@ Item {
             shapeEngaged: MaterialShape.Shape.Flower
             title: Translation.tr("Overview background")
             subtitle: backgroundRoot.overviewAlways
-                ? Translation.tr("Always active · %1").arg(backgroundRoot.overviewName)
+                ? Translation.tr("Always active, %1").arg(backgroundRoot.overviewName)
                 : Translation.tr("Only while the overview is open")
             switchable: true
             checked: backgroundRoot.overviewAlways
@@ -589,7 +589,7 @@ Item {
                     shapeOn: MaterialShape.Shape.Flower
                     title: Translation.tr("Subject in front of widgets")
                     summary: backgroundRoot.depthOn
-                        ? Translation.tr("Subject in front of widgets · %1 model(s) installed").arg(backgroundRoot.depthModels)
+                        ? Translation.tr("Subject in front of widgets, %1 model(s) installed").arg(backgroundRoot.depthModels)
                         : backgroundRoot.depthModels > 0
                             ? Translation.tr("%1 model(s) installed").arg(backgroundRoot.depthModels)
                             : Translation.tr("Cut the subject out so a clock can sit behind a person")
@@ -648,8 +648,8 @@ Item {
                 symbol: "menu_open"
                 title: Translation.tr("Right-click menus")
                 summary: (ContextMenus.compact ? Translation.tr("Compact") : Translation.tr("Comfortable"))
-                    + " · " + (ContextMenus.cascade ? Translation.tr("Submenus beside the menu") : Translation.tr("Submenus inside the menu"))
-                    + " · " + Translation.tr("Entries, icon bar and your own commands")
+                    + " — " + (ContextMenus.cascade ? Translation.tr("Submenus beside the menu") : Translation.tr("Submenus inside the menu"))
+                    + " — " + Translation.tr("Entries, icon bar and your own commands")
                 onClicked: backgroundRoot.openSubPage("ContextMenusConfig.qml")
             }
         }

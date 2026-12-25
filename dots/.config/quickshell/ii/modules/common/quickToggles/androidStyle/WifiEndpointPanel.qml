@@ -47,7 +47,7 @@ Item {
             return Translation.tr("Disconnected");
         if (root.wifiStatus === "limited")
             return Translation.tr("Limited");
-        return Translation.tr("Wi-Fi") + (root.frequency ? " · " + root.frequency : "");
+        return Translation.tr("Wi-Fi") + (root.frequency ? " (" + root.frequency + ")" : "");
     }
 
     // Accent family of the tile

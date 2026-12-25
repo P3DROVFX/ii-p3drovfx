@@ -56,7 +56,7 @@ UtilityTile {
     surfaceColor: ClockStyle.colSurfaceHigh
     contentColor: ClockStyle.colOnSurface
 
-    tooltipText: Translation.tr("Converter · %1 %2 = %3 %4").arg(Units.format(tile.input)).arg(tile.fromLabel)
+    tooltipText: Translation.tr("Converter: %1 %2 = %3 %4").arg(Units.format(tile.input)).arg(tile.fromLabel)
         .arg(Units.format(tile.output)).arg(tile.toLabel)
     panelSubtitle: Translation.tr(tile.category.title)
     menuActions: Units.categories.filter(c => c.id !== tile.categoryId).map(c => ({

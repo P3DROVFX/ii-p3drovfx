@@ -87,7 +87,7 @@ Item {
             ? Translation.tr("Reading %1…").arg(root.displayPath(backend.pendingListPath))
             : backend.errorText.length > 0
                 ? backend.errorText
-                : Translation.tr("%1 items · %2").arg(String(root.filteredEntries.length)).arg(root.displayPath(backend.currentPath))
+                : Translation.tr("%1 items — %2").arg(String(root.filteredEntries.length)).arg(root.displayPath(backend.currentPath))
 
     readonly property var metadataRows: {
         const entry = root.selectedMetadata;
@@ -100,7 +100,7 @@ Item {
             { label: Translation.tr("Modified"), value: root.formatDate(entry.modifiedMs), icon: "edit_calendar" },
             { label: entry.createdIsChangeTime ? Translation.tr("Changed") : Translation.tr("Created"), value: root.formatDate(entry.createdMs), icon: "calendar_add_on" },
             { label: Translation.tr("Permissions"), value: String(entry.permissions ?? "—") + "  " + String(entry.mode ?? ""), icon: "encrypted" },
-            { label: Translation.tr("Owner"), value: String(entry.owner ?? "—") + " · " + String(entry.group ?? "—"), icon: "person" }
+            { label: Translation.tr("Owner"), value: String(entry.owner ?? "—") + ":" + String(entry.group ?? "—"), icon: "person" }
         ];
     }
 
@@ -177,7 +177,7 @@ Item {
 
     function formatDate(value): string {
         const timestamp = Number(value ?? 0);
-        return timestamp > 0 ? Qt.formatDateTime(new Date(timestamp), "dd MMM yyyy · HH:mm") : "—";
+        return timestamp > 0 ? Qt.formatDateTime(new Date(timestamp), "dd MMM yyyy, HH:mm") : "—";
     }
 
     function filterEntries(): var {
@@ -979,7 +979,7 @@ Item {
                     colRipple: Appearance.colors.colSecondaryContainerActive
                     onClicked: root.navigateBack()
                     MaterialSymbol { anchors.centerIn: parent; text: "arrow_back"; iconSize: Appearance.font.pixelSize.large; color: Appearance.colors.colOnSecondaryContainer }
-                    StyledToolTip { text: Translation.tr("Back to the previous folder · Backspace") }
+                    StyledToolTip { text: Translation.tr("Back to the previous folder (Backspace)") }
                 }
 
                 RippleButton {
@@ -992,7 +992,7 @@ Item {
                     colRipple: Appearance.colors.colSurfaceContainerHighestActive
                     onClicked: root.goHome()
                     MaterialSymbol { anchors.centerIn: parent; text: "home"; iconSize: Appearance.font.pixelSize.large; color: Appearance.colors.colOnSurface }
-                    StyledToolTip { text: Translation.tr("Go to Home · Ctrl+Home") }
+                    StyledToolTip { text: Translation.tr("Go to Home (Ctrl+Home)") }
                 }
 
                 Rectangle {
@@ -1050,8 +1050,8 @@ Item {
                     }
                     StyledToolTip {
                         text: root.sortDescending
-                            ? Translation.tr("Sorted by %1, descending · Ctrl+Shift+S").arg(Translation.tr(root.sortMode))
-                            : Translation.tr("Sorted by %1, ascending · Ctrl+Shift+S").arg(Translation.tr(root.sortMode))
+                            ? Translation.tr("Sorted by %1, descending (Ctrl+Shift+S)").arg(Translation.tr(root.sortMode))
+                            : Translation.tr("Sorted by %1, ascending (Ctrl+Shift+S)").arg(Translation.tr(root.sortMode))
                     }
                 }
 
@@ -1071,8 +1071,8 @@ Item {
                     MaterialSymbol { anchors.centerIn: parent; text: root.showHidden ? "visibility" : "visibility_off"; iconSize: Appearance.font.pixelSize.normal; color: root.showHidden ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnSurface }
                     StyledToolTip {
                         text: root.showHidden
-                            ? Translation.tr("Hide dotfiles · Ctrl+H")
-                            : Translation.tr("Show dotfiles · Ctrl+H")
+                            ? Translation.tr("Hide dotfiles (Ctrl+H)")
+                            : Translation.tr("Show dotfiles (Ctrl+H)")
                     }
                 }
 
@@ -1247,7 +1247,7 @@ Item {
                                                 Layout.fillWidth: true
                                                 text: fileRow.modelData.isDir
                                                     ? Translation.tr("Directory")
-                                                    : root.formatBytes(fileRow.modelData.size) + " · " + String(fileRow.modelData.extension || fileRow.modelData.mime)
+                                                    : root.formatBytes(fileRow.modelData.size) + ", " + String(fileRow.modelData.extension || fileRow.modelData.mime)
                                                 elide: Text.ElideRight
                                                 font.pixelSize: Appearance.font.pixelSize.smallest
                                                 color: fileRow.selected ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colSubtext

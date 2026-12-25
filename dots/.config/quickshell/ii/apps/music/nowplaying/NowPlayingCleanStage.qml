@@ -22,7 +22,7 @@ Item {
         const album = String(cur?.album || "").trim();
         if (album && album !== cur?.title) parts.push(album);
         if (np.isSourceTrack && np.techBadgeText) parts.push(np.techBadgeText);
-        return parts.join(" · ");
+        return parts.join(", ");
     }
 
     // ── Top bar: Music/Video (when online) · Lyrics / Queue / Related chips · More ──
@@ -316,7 +316,7 @@ Item {
                     }
                     MusicText {
                         Layout.fillWidth: true
-                        text: [Translation.tr("Could not play %1").arg(root.cur?.title || ""), MusicPlayer.errorReason].filter(Boolean).join(" · ")
+                        text: [Translation.tr("Could not play %1").arg(root.cur?.title || ""), MusicPlayer.errorReason].filter(Boolean).join(", ")
                         wrapMode: Text.Wrap
                         color: MusicStyle.colOnErrorContainer
                         font.pixelSize: MusicStyle.textBodySize

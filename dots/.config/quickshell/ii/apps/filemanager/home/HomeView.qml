@@ -330,7 +330,7 @@ Item {
                         StyledText {
                             Layout.fillWidth: true
                             elide: Text.ElideRight
-                            text: Translation.tr("Drag cards to reorder · pick S, M or L · hide what you don't use")
+                            text: Translation.tr("Drag cards to reorder — pick S, M or L, hide what you don't use")
                             font.pixelSize: 12
                             opacity: 0.82
                             color: FileManagerStyle.colOnSecondaryContainer

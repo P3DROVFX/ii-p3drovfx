@@ -58,7 +58,7 @@ UtilityTile {
     contentColor: tile.fresh ? ClockStyle.colOnPrimaryContainer : ClockStyle.colOnSurface
 
     tooltipText: tile.latest
-        ? Translation.tr("%1 · newest: %2").arg(tile.folderName).arg(tile.latest.name)
+        ? Translation.tr("%1 — newest: %2").arg(tile.folderName).arg(tile.latest.name)
         : tile.folderName
     panelSubtitle: tile.folder
     panelWidth: 380
@@ -144,7 +144,7 @@ UtilityTile {
             TileCaption {
                 Layout.fillWidth: true
                 text: !tile.latest ? tile.folderName
-                    : (tile.fresh ? Translation.tr("%1 new").arg(tile.newCount) + " · " : "")
+                    : (tile.fresh ? Translation.tr("%1 new").arg(tile.newCount) + ", " : "")
                         + UtilityFiles.age(tile.latest.modified, tile.now.getTime(), s => Translation.tr(s))
                 color: tile.captionColor
                 font.pixelSize: tile.captionSize

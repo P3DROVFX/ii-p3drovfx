@@ -76,7 +76,7 @@ Item {
             MusicIconButton {
                 readonly property bool on: !!MusicPlayer.shuffled
                 symbol: "shuffle"
-                label: on ? Translation.tr("Shuffle on · restore original order") : Translation.tr("Shuffle queue")
+                label: on ? Translation.tr("Shuffle on, restore original order") : Translation.tr("Shuffle queue")
                 kind: "pc-glass"
                 pressedState: on
                 size: MusicStyle.dockWidgetExpand

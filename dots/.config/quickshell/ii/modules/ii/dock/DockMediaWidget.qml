@@ -1032,7 +1032,7 @@ Item {
     DockTooltip {
         id: mediaTooltip
         parentItem: root
-        text: root.hasTrack ? (root.displayTitle + " · " + root.displayArtist) : Translation.tr("No media")
+        text: root.hasTrack ? (root.displayTitle + " — " + root.displayArtist) : Translation.tr("No media")
         showTooltip: root.mediaHovered
         tooltipOffset: -root.dotMargin * 0.5
     }

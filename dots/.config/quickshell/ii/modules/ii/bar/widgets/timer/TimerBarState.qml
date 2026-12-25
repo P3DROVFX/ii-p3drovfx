@@ -73,7 +73,7 @@ QtObject {
         return root.upcomingAlarm ? Math.max(1, Math.ceil((root.upcomingAlarm.at.getTime() - Date.now()) / 60000)) : 0;
     }
     readonly property string upcomingAlarmTooltip: root.upcomingAlarm
-        ? root.upcomingAlarm.label + " · " + Translation.tr("in %1 min").arg(root.upcomingAlarmMinutes) : ""
+        ? root.upcomingAlarm.label + " — " + Translation.tr("in %1 min").arg(root.upcomingAlarmMinutes) : ""
 
     function openUpcomingAlarm() {
         GlobalStates.openClockApp("alarms");
@@ -106,8 +106,8 @@ QtObject {
         root.primaryCountdown?.label ?? Translation.tr("Timer")
     )
     readonly property string countdownTooltip: root.extraCountdownCount > 0
-        ? root.countdownLabel + " · "
-            + Translation.tr("%1 more").arg(String(root.extraCountdownCount))
+        ? root.countdownLabel + " ("
+            + Translation.tr("%1 more").arg(String(root.extraCountdownCount)) + ")"
         : root.countdownLabel
 
     function formatClock(seconds) {

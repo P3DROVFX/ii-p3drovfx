@@ -42,7 +42,7 @@ UtilityTile {
     contentColor: tile.out ? ClockStyle.colOnPrimaryContainer : ClockStyle.colOnSurface
 
     readonly property string stateText: tile.drawing ? Translation.tr("Drawing")
-        : tile.out ? Translation.tr("Pen up · clicks go through")
+        : tile.out ? Translation.tr("Pen up — clicks go through")
         : tile.sheets === 1 ? Translation.tr("A drawing is on screen")
         : tile.sheets > 1 ? Translation.tr("Drawings on %1 workspaces").arg(tile.sheets)
         : Translation.tr("Over every app")

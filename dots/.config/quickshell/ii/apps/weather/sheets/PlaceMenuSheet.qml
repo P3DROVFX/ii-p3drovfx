@@ -26,7 +26,7 @@ ClockSheet {
 
     title: root.place?.name || Translation.tr("Place")
     subtitle: root.place
-        ? ((root.place.region ? root.place.region + " · " : "") + Number(root.place.lat).toFixed(2) + ", " + Number(root.place.lon).toFixed(2))
+        ? ((root.place.region ? root.place.region + ", " : "") + Number(root.place.lat).toFixed(2) + ", " + Number(root.place.lon).toFixed(2))
         : ""
 
     ClockFormField {

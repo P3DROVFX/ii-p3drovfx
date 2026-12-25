@@ -30,7 +30,7 @@ QuickToggleButton {
             if (!root.serviceEnabled)
                 return Translation.tr("Phone integration is disabled | Right-click for options");
             if (root.connected && root.hasBattery)
-                return Translation.tr("%1 · %2% battery | Right-click for options")
+                return Translation.tr("%1 (%2% battery) | Right-click for options")
                     .arg(KdeConnectService.activeDeviceDisplayName).arg(String(Math.round(root.device.charge)));
             return Translation.tr("%1: %2 | Right-click for options").arg(KdeConnectService.backendName).arg(KdeConnectService.statusText);
         }

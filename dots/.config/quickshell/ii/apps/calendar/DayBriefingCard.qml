@@ -51,7 +51,7 @@ Rectangle {
             parts.push(Translation.tr("%1 overdue task(s)").arg(String(root.overdueCount)));
         if (root.nextEvent)
             parts.push(Translation.tr("Next") + ": " + String(root.nextEvent.content ?? "") + " " + root.timeLabel(root.nextEvent));
-        return parts.join(" · ");
+        return parts.join(", ");
     }
 
     RowLayout {
@@ -73,7 +73,7 @@ Rectangle {
             StyledText {
                 Layout.fillWidth: true
                 text: root.nextEvent !== null
-                    ? root.timeLabel(root.nextEvent) + " · " + String(root.nextEvent.content ?? "")
+                    ? root.timeLabel(root.nextEvent) + ", " + String(root.nextEvent.content ?? "")
                     : (root.todayEventCount > 0
                         ? Translation.tr("%1 event(s)").arg(String(root.todayEventCount))
                         : Translation.tr("No events left"))

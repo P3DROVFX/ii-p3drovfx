@@ -26,7 +26,7 @@ WeatherTile {
     readonly property string detailLine: {
         if (root.aqi <= 0) return "—";
         const base = Translation.tr("%1 of 5").arg(root.aqi);
-        if (root.dominant.length > 0) return base + " · " + root.dominant.slice(0, 2).join(", ");
+        if (root.dominant.length > 0) return base + ", " + root.dominant.slice(0, 2).join(", ");
         return base;
     }
 

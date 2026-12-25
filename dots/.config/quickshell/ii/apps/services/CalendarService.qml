@@ -1130,9 +1130,9 @@ Singleton {
             let name = label(calendar);
             // Two accounts with a "Calendar" each, or a khal calendar of the same name.
             if (counts[name] > 1 && calendar.account)
-                name += " · " + String(calendar.account);
+                name += ", " + String(calendar.account);
             if (taken.has(name))
-                name += " · " + Translation.tr("phone");
+                name += ", " + Translation.tr("phone");
             return {
                 name: name,
                 displayName: label(calendar),

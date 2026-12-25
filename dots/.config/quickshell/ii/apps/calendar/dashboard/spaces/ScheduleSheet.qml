@@ -37,7 +37,7 @@ SheetFrame {
 
     symbol: sheet.pomodoro ? "timer" : "event"
     title: sheet.existing ? Translation.tr("Edit Pomodoro") : sheet.pomodoro ? Translation.tr("Schedule Pomodoro") : Translation.tr("Create event")
-    subtitle: [sheet.space?.name, CalendarService.defaultCalendar].filter(Boolean).join(" · ")
+    subtitle: [sheet.space?.name, CalendarService.defaultCalendar].filter(Boolean).join(", ")
     onCloseRequested: sheet.host.closeSheet()
 
     SheetTextField {

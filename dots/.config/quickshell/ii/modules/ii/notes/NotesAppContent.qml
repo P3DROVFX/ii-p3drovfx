@@ -100,7 +100,7 @@ Item {
                 return notebook.title;
             for (const section of notebook.sections) {
                 if (section.id === scope)
-                    return `${notebook.title} · ${section.title}`;
+                    return `${notebook.title}, ${section.title}`;
             }
         }
         return Translation.tr("All notes");

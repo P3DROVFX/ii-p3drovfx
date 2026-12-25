@@ -76,7 +76,7 @@ Item {
                             text: {
                                 const home = modelData?.home ?? ({ name: "TBD", score: "" });
                                 const away = modelData?.away ?? ({ name: "TBD", score: "" });
-                                return `${home.name} ${home.score} · ${away.name} ${away.score}`;
+                                return `${home.name} ${home.score}, ${away.name} ${away.score}`;
                             }
                             wrapMode: Text.Wrap
                             font.pixelSize: Appearance.font.pixelSize.small
@@ -85,7 +85,7 @@ Item {
 
                         StyledText {
                             Layout.fillWidth: true
-                            text: [String(modelData?.status ?? ""), String(modelData?.venue ?? "")].filter(value => value.length > 0).join(" · ")
+                            text: [String(modelData?.status ?? ""), String(modelData?.venue ?? "")].filter(value => value.length > 0).join(", ")
                             visible: text.length > 0
                             font.pixelSize: Appearance.font.pixelSize.smaller
                             color: Appearance.colors.colSubtext

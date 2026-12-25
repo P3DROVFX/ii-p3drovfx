@@ -101,7 +101,7 @@ Item {
         // permanently on screen — drive it from the MouseArea instead.
         StyledToolTip {
             extraVisibleCondition: digitMouse.containsMouse
-            text: Fingerprint.labelFor(digit.finger) + (digit.enrolled ? " · " + Translation.tr("Enrolled") : "")
+            text: Fingerprint.labelFor(digit.finger) + (digit.enrolled ? ", " + Translation.tr("Enrolled") : "")
         }
     }
 

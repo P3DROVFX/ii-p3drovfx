@@ -128,7 +128,7 @@ ContentPage {
                             Layout.fillWidth: true
                             elide: Text.ElideRight
                             text: GithubContributions.available
-                                ? Translation.tr("%1 contributions · %2d longest streak")
+                                ? Translation.tr("%1 contributions, %2d longest streak")
                                     .arg(GithubContributions.total.toLocaleString())
                                     .arg(GithubContributions.longestStreak)
                                 : Translation.tr("Follow the connection guide below to sync your calendar")

@@ -1140,14 +1140,14 @@ FocusScope {
                                 const parts = [];
                                 if (ts > 0) {
                                     const d = new Date(ts);
-                                    parts.push(`${d.getDate()} ${store.monthShortName(d.getMonth())} ${d.getFullYear()} · ${store.pad2(d.getHours())}:${store.pad2(d.getMinutes())}`);
+                                    parts.push(`${d.getDate()} ${store.monthShortName(d.getMonth())} ${d.getFullYear()}, ${store.pad2(d.getHours())}:${store.pad2(d.getMinutes())}`);
                                 }
                                 if (root.isPhone) {
                                     parts.push(phoneBridge.deviceName || Translation.tr("Phone"));
                                 } else if (root.currentItem.folder) {
                                     parts.push(String(root.currentItem.folder).split("/").join(" › "));
                                 }
-                                return parts.join(" · ");
+                                return parts.join(", ");
                             }
                             font.family: Appearance.font.family.main
                             font.pixelSize: 13
@@ -1856,7 +1856,7 @@ FocusScope {
                                         rows.push({
                                             icon: "aspect_ratio",
                                             cap: Translation.tr("RESOLUTION"),
-                                            val: root.isVideo ? `${w} × ${h}` : `${w} × ${h} · ${mp} MP`
+                                            val: root.isVideo ? `${w} × ${h}` : `${w} × ${h}, ${mp} MP`
                                         });
                                     }
                                     const sz = store.formatBytes(it.size);

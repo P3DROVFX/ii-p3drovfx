@@ -708,7 +708,7 @@ Item {
                 StyledText {
                     width: parent.width
                     visible: text !== ""
-                    text: root.hasHero ? root.heroValue + root.heroUnit + " · " + root.tile.statusText : root.tile.statusText
+                    text: root.hasHero ? root.heroValue + root.heroUnit + ", " + root.tile.statusText : root.tile.statusText
                     elide: Text.ElideRight
                     font.pixelSize: root.s(Appearance.font.pixelSize.smaller)
                     color: ornament.ink

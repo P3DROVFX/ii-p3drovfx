@@ -63,12 +63,12 @@ ContentPage {
             if (!Network.wifiEnabled)
                 return Translation.tr("Off");
             if (Network.wifiStatus === "connecting")
-                return Translation.tr("On · connecting…");
+                return Translation.tr("On, connecting…");
             if (Network.wifiStatus === "limited")
-                return Translation.tr("On · %1 has no internet access").arg(root.activeSsid);
+                return Translation.tr("On, %1 has no internet access").arg(root.activeSsid);
             if (root.connected)
-                return Translation.tr("On · connected to %1").arg(root.activeSsid);
-            return Translation.tr("On · not connected");
+                return Translation.tr("On — connected to %1").arg(root.activeSsid);
+            return Translation.tr("On, not connected");
         }
         checked: Network.wifiEnabled
         switchEnabled: NetworkState.hasWifiDevice && NetworkState.wifiHardwareEnabled
@@ -130,7 +130,7 @@ ContentPage {
                     elide: Text.ElideRight
                     text: [root.activeNetwork?.security ?? "", root.activeNetwork?.bandLabel ?? "",
                         root.activeSaved ? Translation.tr("Saved") : ""]
-                        .filter(part => part.length > 0).join("  •  ")
+                        .filter(part => part.length > 0).join(", ")
                     font.pixelSize: Appearance.font.pixelSize.smaller
                     color: Appearance.colors.colSubtext
                 }

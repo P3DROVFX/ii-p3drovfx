@@ -218,7 +218,7 @@ MouseArea {
 
                         StyledText {
                             Layout.fillWidth: true
-                            text: `${ShellUpdates.activeFork} @ ${ShellUpdates.activeBranch}  ·  ${ShellUpdates.activeCommit.substring(0, 7)} → ${ShellUpdates.remoteCommit.substring(0, 7)}`
+                            text: `${ShellUpdates.activeFork}@${ShellUpdates.activeBranch} (${ShellUpdates.activeCommit.substring(0, 7)} → ${ShellUpdates.remoteCommit.substring(0, 7)})`
                             font.pixelSize: Appearance.font.pixelSize.smaller
                             color: Appearance.colors.colSubtext
                             elide: Text.ElideRight

@@ -187,7 +187,7 @@ Singleton {
         const plain = root.plainTriggerText(t);
         const text = t.not ? Translation.tr("Not: %1").arg(plain) : plain;
         const dwell = ModeSchema.durationSec(t.forSec);
-        return dwell > 0 ? Translation.tr("%1 · for %2").arg(text).arg(root.durationText(dwell)) : text;
+        return dwell > 0 ? Translation.tr("%1, for %2").arg(text).arg(root.durationText(dwell)) : text;
     }
 
     // "30 s", "5 min", "1 h 30 min".
@@ -221,7 +221,7 @@ Singleton {
         switch (t.type) {
         case "schedule": {
             const days = root.daysText(t.days);
-            return `${t.from} – ${t.to}` + (days.length ? ` · ${days}` : "");
+            return `${t.from} – ${t.to}` + (days.length ? `, ${days}` : "");
         }
         case "app": {
             const apps = root.listText(t.classes);
@@ -251,16 +251,16 @@ Singleton {
                 parts.push(Translation.tr("Plugged in"));
             else if (t.pluggedIn === false)
                 parts.push(Translation.tr("On battery"));
-            return parts.length ? parts.join(" · ") : Translation.tr("Battery (any)");
+            return parts.length ? parts.join(", ") : Translation.tr("Battery (any)");
         }
         case "wifi": {
             const ssids = root.listText(t.ssids);
             let text = t.connected === false ? Translation.tr("Wi-Fi disconnected") : (ssids.length
                 ? Translation.tr("On Wi-Fi %1").arg(ssids) : Translation.tr("Wi-Fi connected"));
             if (t.ethernet === true)
-                text += " · " + Translation.tr("Ethernet");
+                text += ", " + Translation.tr("Ethernet");
             else if (t.ethernet === false)
-                text += " · " + Translation.tr("No ethernet");
+                text += ", " + Translation.tr("No ethernet");
             return text;
         }
         case "bluetooth": {
@@ -356,7 +356,7 @@ Singleton {
                 parts.push(Translation.tr("colder than %1°").arg(t.tempBelow));
             if (t.tempAbove !== null && t.tempAbove !== undefined)
                 parts.push(Translation.tr("warmer than %1°").arg(t.tempAbove));
-            return parts.length ? parts.join(" · ") : Translation.tr("Any weather");
+            return parts.length ? parts.join(", ") : Translation.tr("Any weather");
         }
         case "keyboardLayout":
             return t.code ? Translation.tr("Keyboard layout %1").arg(String(t.code).toUpperCase())
@@ -368,7 +368,7 @@ Singleton {
             const text = String(t.text ?? "").trim();
             let out = app.length ? Translation.tr("Notification from %1").arg(app) : Translation.tr("Any notification");
             if (text.length)
-                out += " · " + Translation.tr("containing \"%1\"").arg(text);
+                out += ", " + Translation.tr("containing \"%1\"").arg(text);
             return out;
         }
         case "alarm":
@@ -405,7 +405,7 @@ Singleton {
             if (t.above !== null && t.above !== undefined)
                 parts.push(Translation.tr("above %1").arg(value(t.above)));
             const what = score ? Translation.tr("Last night's sleep score") : Translation.tr("Last night's sleep");
-            return parts.length ? `${what} ${parts.join(" · ")}` : what;
+            return parts.length ? `${what} ${parts.join(", ")}` : what;
         }
         case "vitalsEnergy": {
             const parts = [];
@@ -413,7 +413,7 @@ Singleton {
                 parts.push(Translation.tr("below %1").arg(t.below));
             if (t.above !== null && t.above !== undefined)
                 parts.push(Translation.tr("above %1").arg(t.above));
-            return parts.length ? `${Translation.tr("Energy score")} ${parts.join(" · ")}` : Translation.tr("Energy score");
+            return parts.length ? `${Translation.tr("Energy score")} ${parts.join(", ")}` : Translation.tr("Energy score");
         }
         case "vitalsStepGoal":
             return Translation.tr("Today's step goal reached");
@@ -478,8 +478,8 @@ Singleton {
             return "";
         if (Modes.activeIds.includes(m.id)) {
             if (Modes.activeEndsAt > 0)
-                return Translation.tr("On · ends %1").arg(root.clock(Modes.activeEndsAt));
-            return Translation.tr("On · since %1").arg(root.clock(Modes.activeSince));
+                return Translation.tr("On, ends %1").arg(root.clock(Modes.activeEndsAt));
+            return Translation.tr("On, since %1").arg(root.clock(Modes.activeSince));
         }
         if (!m.triggers.length)
             return Translation.tr("Manual");
@@ -496,15 +496,15 @@ Singleton {
         if (Modes.activeIds.includes(m.id)) {
             const since = root.clock(Modes.activeSince);
             const by = Modes.sourceText(Modes.activeSource);
-            const base = Translation.tr("Started %1 · %2").arg(by).arg(since);
+            const base = Translation.tr("Started %1, %2").arg(by).arg(since);
             if (Modes.activeEndsAt > 0)
-                return base + " · " + Translation.tr("ends %1").arg(root.clock(Modes.activeEndsAt));
+                return base + ", " + Translation.tr("ends %1").arg(root.clock(Modes.activeEndsAt));
             return base;
         }
         if (Modes.isSuppressed(m.id))
-            return Translation.tr("Off · waiting for its conditions to reset");
+            return Translation.tr("Off — waiting for its conditions to reset");
         if (m.auto && m.triggers.length)
-            return Translation.tr("Off · starts automatically");
+            return Translation.tr("Off, starts automatically");
         return Translation.tr("Off");
     }
 
@@ -523,10 +523,10 @@ Singleton {
             return "";
         const run = Modes.routineRun(r.id);
         if (run)
-            return Translation.tr("Running · since %1").arg(root.clock(run.since));
+            return Translation.tr("Running, since %1").arg(root.clock(run.since));
         const last = root.lastRoutineEvent(r.id);
         if (last)
-            return Translation.tr("Last %1 · %2").arg(root.historyEventText(last).toLowerCase()).arg(root.whenText(last.t));
+            return Translation.tr("Last %1, %2").arg(root.historyEventText(last).toLowerCase()).arg(root.whenText(last.t));
         if (!r.triggers.length)
             return Translation.tr("Manual");
         const first = root.triggerText(r.triggers[0]);
@@ -538,15 +538,15 @@ Singleton {
             return "";
         const run = Modes.routineRun(r.id);
         if (run)
-            return Translation.tr("Running · started %1 · %2").arg(Modes.sourceText(run.source)).arg(root.clock(run.since));
+            return Translation.tr("Running, started %1, %2").arg(Modes.sourceText(run.source)).arg(root.clock(run.since));
         if (!r.enabled)
-            return r.triggers.length ? Translation.tr("Off · runs by hand only") : Translation.tr("Manual");
+            return r.triggers.length ? Translation.tr("Off — runs by hand only") : Translation.tr("Manual");
         if (Modes.isRoutineSuppressed(r.id))
-            return Translation.tr("Stopped · waits for its conditions to reset");
+            return Translation.tr("Stopped, waits for its conditions to reset");
         if (!r.triggers.length)
-            return Translation.tr("Manual · no conditions");
-        return r.kind === "once" ? Translation.tr("Armed · fires when its conditions become true")
-            : Translation.tr("Armed · runs while its conditions hold");
+            return Translation.tr("Manual, no conditions");
+        return r.kind === "once" ? Translation.tr("Armed — fires when its conditions become true")
+            : Translation.tr("Armed — runs while its conditions hold");
     }
 
     function templateDescription(key) {
@@ -920,7 +920,7 @@ Singleton {
         case "brightness": {
             const level = obj ? obj.level : v;
             const scope = obj?.scope === "all" ? Translation.tr("all monitors") : Translation.tr("focused");
-            return level === null || level === undefined ? "" : `${level} % · ${scope}`;
+            return level === null || level === undefined ? "" : `${level} %, ${scope}`;
         }
         case "volume": {
             const parts = [];
@@ -932,7 +932,7 @@ Singleton {
                 parts.push(Translation.tr("muted"));
             else if (obj?.muted === false)
                 parts.push(Translation.tr("unmuted"));
-            return parts.join(" · ");
+            return parts.join(", ");
         }
         case "stepper":
             return String(v ?? 0);
@@ -962,17 +962,17 @@ Singleton {
                 parts.push(Translation.tr("Dock hidden"));
             else if (dock === "show")
                 parts.push(Translation.tr("Dock shown"));
-            return parts.length ? parts.join(" · ") : Translation.tr("No change");
+            return parts.length ? parts.join(", ") : Translation.tr("No change");
         }
         case "launch": {
             const target = obj?.app ? (DesktopEntries.byId(obj.app)?.name ?? obj.app) : (obj?.command ?? "");
-            return target + (obj?.onEnd === "close" ? " · " + Translation.tr("close on end") : "");
+            return target + (obj?.onEnd === "close" ? ", " + Translation.tr("close on end") : "");
         }
         case "shell":
             return String(obj?.start ?? v ?? "");
         case "notify": {
             const title = String(obj?.title ?? v ?? "");
-            return obj?.body ? `${title} · ${obj.body}` : title;
+            return obj?.body ? `${title}, ${obj.body}` : title;
         }
         case "blockApps": {
             if (obj?.allowOnly)
@@ -987,7 +987,7 @@ Singleton {
         }
         case "ambientSound": {
             const name = String(obj?.label || obj?.title || obj?.url || "");
-            return obj?.player === "audio" ? Translation.tr("%1 · audio only").arg(name) : name;
+            return obj?.player === "audio" ? Translation.tr("%1, audio only").arg(name) : name;
         }
         case "browserExtension":
             return String(obj?.name ?? "");
@@ -1011,7 +1011,7 @@ Singleton {
                 parts.push(Translation.tr("muted"));
             else if (obj?.muted === false)
                 parts.push(Translation.tr("unmuted"));
-            return parts.filter(p => p.length).join(" · ");
+            return parts.filter(p => p.length).join(", ");
         }
         case "level":
             return v === null || v === undefined ? "" : `${v} %`;

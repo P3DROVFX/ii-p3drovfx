@@ -87,7 +87,7 @@ RippleButton {
 
             DText {
                 Layout.fillWidth: true
-                text: row.info.exists === false ? Translation.tr("Item not found") : [row.info.detail ?? row.info.subtitle, row.appName, row.extra].filter(part => part).join(" · ")
+                text: row.info.exists === false ? Translation.tr("Item not found") : [row.info.detail ?? row.info.subtitle, row.appName, row.extra].filter(part => part).join(", ")
                 size: DashboardStyle.smallSize
                 lineHeightPx: 16
                 weight: DashboardStyle.weightMedium

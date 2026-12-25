@@ -181,7 +181,7 @@ StyledPopup {
 
             RowLayout {
                 id: bottomRow
-                spacing: 6
+                spacing: 8
 
                 opacity: 0.0
                 transform: Translate {
@@ -198,34 +198,56 @@ StyledPopup {
                     }
                 }
 
-                MaterialSymbol {
-                    text: "computer"
-                    iconSize: 14
-                    color: Appearance.colors.colSubtext
+                Rectangle {
+                    color: Appearance.colors.colSurfaceContainerHighest
+                    radius: Appearance.rounding.full
+                    implicitWidth: monitorPillRow.implicitWidth + 14
+                    implicitHeight: monitorPillRow.implicitHeight + 6
+
+                    RowLayout {
+                        id: monitorPillRow
+                        anchors.centerIn: parent
+                        spacing: 5
+
+                        MaterialSymbol {
+                            text: "computer"
+                            iconSize: 14
+                            color: Appearance.colors.colSubtext
+                        }
+
+                        StyledText {
+                            text: popupRoot.monitor?.name ?? "Unknown"
+                            font.pixelSize: Appearance.font.pixelSize.smaller
+                            font.weight: Font.Medium
+                            color: Appearance.colors.colSubtext
+                        }
+                    }
                 }
 
-                StyledText {
-                    text: popupRoot.monitor?.name ?? "Unknown"
-                    font.pixelSize: Appearance.font.pixelSize.smaller
-                    color: Appearance.colors.colSubtext
-                }
+                Rectangle {
+                    color: Appearance.colors.colSurfaceContainerHighest
+                    radius: Appearance.rounding.full
+                    implicitWidth: workspacePillRow.implicitWidth + 14
+                    implicitHeight: workspacePillRow.implicitHeight + 6
 
-                StyledText {
-                    text: "•"
-                    font.pixelSize: Appearance.font.pixelSize.smaller
-                    color: Appearance.colors.colSubtext
-                }
+                    RowLayout {
+                        id: workspacePillRow
+                        anchors.centerIn: parent
+                        spacing: 5
 
-                MaterialSymbol {
-                    text: "grid_view"
-                    iconSize: 14
-                    color: Appearance.colors.colSubtext
-                }
+                        MaterialSymbol {
+                            text: "grid_view"
+                            iconSize: 14
+                            color: Appearance.colors.colSubtext
+                        }
 
-                StyledText {
-                    text: `${Translation.tr("Workspace")} ${popupRoot.monitor?.activeWorkspace?.id ?? 1}`
-                    font.pixelSize: Appearance.font.pixelSize.smaller
-                    color: Appearance.colors.colSubtext
+                        StyledText {
+                            text: `${Translation.tr("Workspace")} ${popupRoot.monitor?.activeWorkspace?.id ?? 1}`
+                            font.pixelSize: Appearance.font.pixelSize.smaller
+                            font.weight: Font.Medium
+                            color: Appearance.colors.colSubtext
+                        }
+                    }
                 }
             }
         }

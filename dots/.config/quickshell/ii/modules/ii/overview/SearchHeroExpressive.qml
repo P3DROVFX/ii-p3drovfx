@@ -283,20 +283,40 @@ RippleButton {
             Layout.alignment: Qt.AlignVCenter
             spacing: 2
 
-            // Overline: small, bold, spaced — the quiet label the big name
-            // stands on.
-            StyledText {
+            // Overline: small, bold, spaced — paired with a tonal category pill.
+            RowLayout {
                 id: overline
                 Layout.fillWidth: true
-                text: {
-                    const label = Translation.tr("Top result");
-                    return (root.itemType.length > 0 ? label + "  ·  " + root.itemType : label).toUpperCase();
+                spacing: 8
+
+                StyledText {
+                    text: Translation.tr("Top result").toUpperCase()
+                    color: root.isSelected ? root.colContent : Appearance.colors.colPrimary
+                    font.pixelSize: Appearance.font.pixelSize.smallest
+                    font.weight: Font.Bold
+                    font.letterSpacing: 1.2
                 }
-                color: root.isSelected ? root.colContent : Appearance.colors.colPrimary
-                font.pixelSize: Appearance.font.pixelSize.smallest
-                font.weight: Font.Bold
-                font.letterSpacing: 1.2
-                elide: Text.ElideRight
+
+                Rectangle {
+                    visible: root.itemType.length > 0
+                    Layout.alignment: Qt.AlignVCenter
+                    radius: Appearance.rounding.full
+                    color: ColorUtils.transparentize(root.isSelected ? root.colContent : Appearance.colors.colPrimary, 0.86)
+                    implicitWidth: heroTypePillText.implicitWidth + 12
+                    implicitHeight: heroTypePillText.implicitHeight + 4
+
+                    StyledText {
+                        id: heroTypePillText
+                        anchors.centerIn: parent
+                        text: root.itemType.toUpperCase()
+                        color: root.isSelected ? root.colContent : Appearance.colors.colPrimary
+                        font.pixelSize: Appearance.font.pixelSize.smallest
+                        font.weight: Font.Bold
+                        font.letterSpacing: 0.8
+                    }
+                }
+
+                Item { Layout.fillWidth: true }
             }
 
             StyledText {
@@ -524,7 +544,7 @@ RippleButton {
         TextMetrics {
             id: hintReserve
             font: moreHint.font
-            text: Translation.tr("+%1 · Ctrl K").arg(String(root.hiddenActionCount + root.secondaryActions.length))
+            text: `+${root.hiddenActionCount + root.secondaryActions.length}  Ctrl K`
         }
 
         StyledText {
@@ -532,7 +552,7 @@ RippleButton {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             visible: chipsBar.overflows && chipsBar.moreCount > 0
-            text: Translation.tr("+%1 · Ctrl K").arg(String(chipsBar.moreCount))
+            text: `+${chipsBar.moreCount}  Ctrl K`
             color: root.colContent
             opacity: 0.6
             font.pixelSize: Appearance.font.pixelSize.smaller

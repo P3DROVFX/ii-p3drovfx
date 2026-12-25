@@ -260,7 +260,7 @@ ContentPage {
                             Layout.fillWidth: true
                             visible: !collectionRow.isIndexing && collectionRow.stats !== null
                             text: collectionRow.stats
-                                ? Translation.tr("%1 files · %2 chunks · %3").arg(collectionRow.stats.fileCount ?? 0).arg(collectionRow.stats.chunkCount ?? 0).arg(page.humanSize(collectionRow.stats.sizeBytes ?? 0))
+                                ? Translation.tr("%1 files, %2 chunks, %3").arg(collectionRow.stats.fileCount ?? 0).arg(collectionRow.stats.chunkCount ?? 0).arg(page.humanSize(collectionRow.stats.sizeBytes ?? 0))
                                 : ""
                             font.pixelSize: Appearance.font.pixelSize.smaller
                             color: Appearance.colors.colSubtext

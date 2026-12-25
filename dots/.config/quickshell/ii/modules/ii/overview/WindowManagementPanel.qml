@@ -45,12 +45,12 @@ Item {
         ? String(root.targetWindow.title ?? root.targetWindow.class ?? root.targetAddress)
         : Translation.tr("No target window")
     readonly property string targetSubtitle: root.targetWindow
-        ? Translation.tr("%1 · workspace %2").arg(String(root.targetWindow.class ?? Translation.tr("Application"))).arg(String(root.targetWindow.workspace?.id ?? "?"))
+        ? Translation.tr("%1 (workspace %2)").arg(String(root.targetWindow.class ?? Translation.tr("Application"))).arg(String(root.targetWindow.workspace?.id ?? "?"))
         : Translation.tr("Open an application in the current workspace")
     readonly property string statusText: root.noticeText.length > 0
         ? root.noticeText
         : (root.targetWindow
-            ? Translation.tr("Target: %1 · %2 open windows").arg(root.targetLabel).arg(String(root.openWindows.length))
+            ? Translation.tr("Target: %1 (%2 open windows)").arg(root.targetLabel).arg(String(root.openWindows.length))
             : Translation.tr("No window is available for management"))
 
     implicitWidth: Config.options.search.appearance.panelWidth

@@ -30,8 +30,8 @@ function rosterText(roster, starters) {
         const position = text(item.position?.abbreviation || item.position?.displayName);
         if (name.length === 0)
             continue;
-        const prefix = jersey.length > 0 ? jersey + " · " : "";
-        const suffix = position.length > 0 ? " · " + position : "";
+        const prefix = jersey.length > 0 ? jersey + ", " : "";
+        const suffix = position.length > 0 ? ", " + position : "";
         lines.push(prefix + name + suffix);
     }
     return lines.join("\n");
@@ -92,7 +92,7 @@ function leadersText(group) {
         const value = text(leader.displayValue || leader.mainStat?.value || leader.summary);
         const parts = [label, athlete, value].filter(part => part.length > 0);
         if (parts.length > 0)
-            lines.push(parts.join(" · "));
+            lines.push(parts.join(", "));
     }
     return lines.join("\n");
 }
@@ -121,7 +121,7 @@ function keyEventRows(events) {
             .map(participant => text(participant?.athlete?.displayName))
             .filter(value => value.length > 0)
             .join(", ");
-        const body = description || (participants.length > 0 ? [kind, participants].filter(value => value.length > 0).join(" · ") : kind);
+        const body = description || (participants.length > 0 ? [kind, participants].filter(value => value.length > 0).join(", ") : kind);
         if (body.length > 0)
             rows.push({ time: time, kind: kind, text: body });
     }

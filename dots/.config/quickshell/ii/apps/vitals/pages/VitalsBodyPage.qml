@@ -127,7 +127,7 @@ VitalsPage {
             parts.push(Translation.tr("Last measured %1").arg(VitalsFormat.dayLabel(root.lastEntry.date, root.now)));
         if (root.lastNight)
             parts.push(Translation.tr("skin temperature as of %1").arg(VitalsFormat.dayLabel(root.lastNight.date, root.now)));
-        return parts.join(" · ");
+        return parts.join(", ");
     }
 
     function handleKey(key: int, modifiers: int): bool {
@@ -286,7 +286,7 @@ VitalsPage {
                                     const prev = root.points[n - 2];
                                     const d = Math.round((last.value - prev.value) * 10) / 10 + 0;
                                     const change = (d > 0 ? "+" : d < 0 ? "−" : "±") + VitalsTypes.formatField(root.field, Math.abs(d));
-                                    return Translation.tr("%1 · %2 since %3").arg(head).arg(change).arg(VitalsFormat.dayLabel(prev.date, root.now));
+                                    return Translation.tr("%1, %2 since %3").arg(head).arg(change).arg(VitalsFormat.dayLabel(prev.date, root.now));
                                 }
                                 elide: Text.ElideRight
                                 font.pixelSize: ClockStyle.textNormal
@@ -369,7 +369,7 @@ VitalsPage {
                                         Layout.leftMargin: ClockStyle.gap
                                         Layout.rightMargin: ClockStyle.gap
                                         text: VitalsFormat.dayLabel(row.modelData.date, root.now)
-                                            + (row.entry.time ? " · " + VitalsFormat.clock(row.entry.time) : "")
+                                            + (row.entry.time ? ", " + VitalsFormat.clock(row.entry.time) : "")
                                         elide: Text.ElideRight
                                         font.pixelSize: Appearance.font.pixelSize.smallest
                                         font.weight: Font.Bold
@@ -381,7 +381,7 @@ VitalsPage {
                                         Layout.leftMargin: ClockStyle.gap
                                         Layout.rightMargin: ClockStyle.gap
                                         text: root.bodyFields.filter(f => typeof row.entry[f] === "number").slice(0, 3)
-                                            .map(f => VitalsTypes.formatField(f, row.entry[f])).join(" · ")
+                                            .map(f => VitalsTypes.formatField(f, row.entry[f])).join(", ")
                                         elide: Text.ElideRight
                                         font.pixelSize: Appearance.font.pixelSize.small
                                         font.weight: Font.Bold
@@ -470,8 +470,8 @@ VitalsPage {
                                 if (root.skinKey === "skinTempDeltaC")
                                     return Translation.tr("last night, as the phone reports the change");
                                 if (n.delta === null)
-                                    return Translation.tr("%1 last night · a baseline needs three nights before it").arg(VitalsTypes.format("skinTempC", n.value));
-                                return Translation.tr("%1 last night · vs the %2 nights before it").arg(VitalsTypes.format("skinTempC", n.value)).arg(n.nights);
+                                    return Translation.tr("%1 last night, a baseline needs three nights before it").arg(VitalsTypes.format("skinTempC", n.value));
+                                return Translation.tr("%1 last night, vs the %2 nights before it").arg(VitalsTypes.format("skinTempC", n.value)).arg(n.nights);
                             }
                             wrapMode: Text.WordWrap
                             maximumLineCount: 2
@@ -487,9 +487,9 @@ VitalsPage {
                         items: root.nights.map(n => ({
                             label: String(Number(n.date.slice(8, 10))),
                             delta: n.delta,
-                            tip: n.value === null ? Translation.tr("%1 · no reading").arg(VitalsFormat.dayLabel(n.date, root.now))
-                                : n.delta === null ? Translation.tr("%1 · %2 · no baseline yet").arg(VitalsFormat.dayLabel(n.date, root.now)).arg(VitalsTypes.format(root.skinKey, n.value))
-                                : Translation.tr("%1 · %2 · %3").arg(VitalsFormat.dayLabel(n.date, root.now))
+                            tip: n.value === null ? Translation.tr("%1, no reading").arg(VitalsFormat.dayLabel(n.date, root.now))
+                                : n.delta === null ? Translation.tr("%1, %2, no baseline yet").arg(VitalsFormat.dayLabel(n.date, root.now)).arg(VitalsTypes.format(root.skinKey, n.value))
+                                : Translation.tr("%1, %2, %3").arg(VitalsFormat.dayLabel(n.date, root.now))
                                     .arg(VitalsTypes.format(root.skinKey === "skinTempC" ? "skinTempC" : "skinTempDeltaC", n.value))
                                     .arg(VitalsTypes.format("skinTempDeltaC", root.rounded(n.delta)))
                         }))
@@ -562,7 +562,7 @@ VitalsPage {
                 MaterialShape.Shape.SoftBurst, MaterialShape.Shape.Flower, MaterialShape.Shape.Cookie6Sided]
 
             title: VitalsTypes.label(sheet.key)
-            subtitle: VitalsFormat.dayLabel(sheet.date, root.now) + (sheet.entry?.time ? " · " + VitalsFormat.clock(sheet.entry.time) : "")
+            subtitle: VitalsFormat.dayLabel(sheet.date, root.now) + (sheet.entry?.time ? ", " + VitalsFormat.clock(sheet.entry.time) : "")
 
             Repeater {
                 model: ScriptModel {

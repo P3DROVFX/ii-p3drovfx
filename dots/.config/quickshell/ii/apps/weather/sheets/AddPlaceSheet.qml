@@ -48,7 +48,7 @@ ClockSheet {
             if (root.busy) return Translation.tr("Searching…");
             if (root.st?.error && root.st.error.length > 0) return root.st.error;
             if (root.results.length === 0) return Translation.tr("No place called “%1”").arg(root.query);
-            return Translation.tr("%1 of up to 5 matches · Open-Meteo Geocoding").arg(root.results.length);
+            return Translation.tr("%1 of up to 5 matches — Open-Meteo Geocoding").arg(root.results.length);
         }
         font.family: WeatherStyle.fontMain
         font.pixelSize: 12
@@ -114,7 +114,7 @@ ClockSheet {
 
                             StyledText {
                                 Layout.fillWidth: true
-                                text: (resRow.modelData.region ? (resRow.modelData.region + " · ") : "")
+                                text: (resRow.modelData.region ? (resRow.modelData.region + ", ") : "")
                                     + Number(resRow.modelData.lat).toFixed(2) + ", " + Number(resRow.modelData.lon).toFixed(2)
                                 font.family: WeatherStyle.fontMain
                                 font.pixelSize: 12

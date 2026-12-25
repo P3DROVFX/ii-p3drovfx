@@ -18,7 +18,7 @@ AndroidQuickToggleButton {
         : root.connected ? (KdeConnectService.activeDeviceDisplayName || root.device?.name || Translation.tr("Device"))
         : Translation.tr("No devices")
     expandedStatus: root.hasBattery
-        ? Math.round(root.device.charge) + Translation.tr("% battery") + (root.device.charging ? " · " + Translation.tr("Charging") : "")
+        ? Math.round(root.device.charge) + Translation.tr("% battery") + (root.device.charging ? ", " + Translation.tr("Charging") : "")
         : ""
     expandedSurfaceColor: root.connected
         ? (root.toggled ? Appearance.colors.colPrimary : root.expandedSurfaceInactive)

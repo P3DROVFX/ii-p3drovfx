@@ -90,8 +90,8 @@ Rectangle {
                     text: !root.enabledAod
                         ? Translation.tr("Disabled")
                         : (root.lockTimeout > 0
-                            ? Translation.tr("Active · Idle timeout %1m · %2").arg(root.lockTimeout).arg(root.clockStyleLabel)
-                            : Translation.tr("Active · Shortcut only · %1").arg(root.clockStyleLabel))
+                            ? Translation.tr("Active, Idle timeout %1m, %2").arg(root.lockTimeout).arg(root.clockStyleLabel)
+                            : Translation.tr("Active, Shortcut only, %1").arg(root.clockStyleLabel))
                     font.pixelSize: Appearance.font.pixelSize.small
                     color: Appearance.colors.colSubtext
                     elide: Text.ElideRight

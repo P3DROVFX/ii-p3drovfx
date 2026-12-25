@@ -178,7 +178,7 @@ Item {
                 }
 
                 StyledText {
-                    text: Translation.tr("%1 · busiest").arg(String(root.busiest.label ?? ""))
+                    text: Translation.tr("%1 (busiest)").arg(String(root.busiest.label ?? ""))
                     color: root.busiest.warn ? Appearance.colors.colOnErrorContainer : root.ink
                     opacity: 0.72
                     font.family: Appearance.font.family.main

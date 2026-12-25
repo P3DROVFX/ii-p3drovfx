@@ -995,7 +995,7 @@ Item {
                         }
 
                         StyledText {
-                            text: "Queue · " + MediaDownloaderService.downloadQueue.length
+                            text: "Queue (" + MediaDownloaderService.downloadQueue.length + ")"
                             font.pixelSize: Appearance.font.pixelSize.small
                             font.weight: Font.Medium
                             color: Appearance.colors.colOnSurface
@@ -1339,7 +1339,7 @@ Item {
                                 text: {
                                     const stats = MediaDownloaderService.parsedStats;
                                     if (stats.size && stats.speed && stats.eta) {
-                                        return stats.size + " · " + stats.speed + " · ETA " + stats.eta;
+                                        return stats.size + ", " + stats.speed + ", ETA " + stats.eta;
                                     }
                                     return "";
                                 }

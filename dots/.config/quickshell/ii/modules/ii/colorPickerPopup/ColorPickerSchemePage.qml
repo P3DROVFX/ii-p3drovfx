@@ -151,7 +151,7 @@ ColumnLayout {
             }
             StyledText {
                 Layout.fillWidth: true
-                text: `${ColorNames.getColorName(root.seedHex)} · ${root.seedHex.toUpperCase()}`
+                text: `${ColorNames.getColorName(root.seedHex)}, ${root.seedHex.toUpperCase()}`
                 font.pixelSize: Appearance.font.pixelSize.smaller
                 color: Appearance.colors.colSubtext
                 elide: Text.ElideRight

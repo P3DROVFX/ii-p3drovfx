@@ -25,7 +25,7 @@ Item {
         const album = String(cur?.album || "").trim();
         if (album && album !== cur?.title) parts.push(album);
         if (np.isSourceTrack && np.techBadgeText) parts.push(np.techBadgeText);
-        return parts.join(" · ");
+        return parts.join(", ");
     }
 
 
@@ -78,7 +78,7 @@ Item {
             pal: root.pal
             readonly property bool on: !!MusicPlayer.shuffled
             symbol: "shuffle"
-            label: on ? Translation.tr("Shuffle on · restore original order") : Translation.tr("Shuffle queue")
+            label: on ? Translation.tr("Shuffle on, restore original order") : Translation.tr("Shuffle queue")
             lit: on
             isEnabled: MusicPlayer.queue.count > 1
             Accessible.checkable: true
@@ -222,7 +222,7 @@ Item {
                 }
                 MusicText {
                     Layout.fillWidth: true
-                    text: [Translation.tr("Could not play %1").arg(root.cur?.title || ""), MusicPlayer.errorReason].filter(Boolean).join(" · ")
+                    text: [Translation.tr("Could not play %1").arg(root.cur?.title || ""), MusicPlayer.errorReason].filter(Boolean).join(", ")
                     wrapMode: Text.Wrap
                     color: MusicStyle.colOnErrorContainer
                     font.pixelSize: MusicStyle.textBodySize

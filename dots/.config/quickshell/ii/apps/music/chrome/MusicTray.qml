@@ -12,7 +12,7 @@ SystemTrayIcon {
     readonly property var cur: MusicPlayer.current
     visible: true
     icon.source: "file://" + Quickshell.shellPath("assets/icons/ii-music.svg")
-    tooltip: cur ? [cur.title, cur.artistsText].filter(Boolean).join(" · ") : Translation.tr("Music")
+    tooltip: cur ? [cur.title, cur.artistsText].filter(Boolean).join(", ") : Translation.tr("Music")
     onActivated: reason => {
         if (reason === SystemTrayIcon.MiddleClick) MusicPlayer.togglePlay();
         else if (reason !== SystemTrayIcon.Context) root.openWanted();

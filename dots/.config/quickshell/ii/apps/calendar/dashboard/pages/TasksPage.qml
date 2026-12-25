@@ -34,10 +34,10 @@ Item {
         if (page.view === "board") {
             const board = page.dash.board;
             return [board?.name ?? Translation.tr("No board"), DashboardFormat.plural(page.dash.boardCount, "%1 card", "%1 cards"),
-                DashboardFormat.plural(page.dash.columns.doing.length, "%1 in progress", "%1 in progress"), overdue].filter(part => part).join(" · ");
+                DashboardFormat.plural(page.dash.columns.doing.length, "%1 in progress", "%1 in progress"), overdue].filter(part => part).join(", ");
         }
         return [DashboardFormat.plural(page.dash.openCount, "%1 open", "%1 open"),
-            DashboardFormat.plural(page.dash.todayOpenCount, "%1 for today", "%1 for today"), overdue].filter(part => part).join(" · ");
+            DashboardFormat.plural(page.dash.todayOpenCount, "%1 for today", "%1 for today"), overdue].filter(part => part).join(", ");
     }
 
     function handleKey(event): bool {

@@ -227,7 +227,7 @@ Singleton {
             ? Translation.tr("All-day event")
             : Translation.tr("Starts %1").arg(when);
         if (event.location)
-            body += " · " + event.location;
+            body += ", " + event.location;
         if (event.url)
             body += "\n" + event.url;
         const snapshot = root._snapshotEvent(event);
@@ -341,7 +341,7 @@ Singleton {
                 category: "reminder",
                 summary: SpecialDates.label(item.entry, item.years),
                 body: (item.days === 0 ? Translation.tr("Today") : item.days === 1 ? Translation.tr("Tomorrow")
-                    : Translation.tr("In %1 days").arg(String(item.days))) + (item.entry.notes ? " · " + item.entry.notes : ""),
+                    : Translation.tr("In %1 days").arg(String(item.days))) + (item.entry.notes ? ", " + item.entry.notes : ""),
                 actions: [{ identifier: "__qs_calendar_open", text: Translation.tr("Open") }],
                 actionPayload: { date: Qt.formatDate(item.date, "yyyy-MM-dd") },
                 sound: root.options.sound ?? false
@@ -361,7 +361,7 @@ Singleton {
             ? Translation.tr("No events scheduled today.")
             : events.map(event => {
                 const time = event.allDay ? Translation.tr("All day") : Qt.formatTime(event.startDate, "hh:mm");
-                return time + " · " + String(event.content ?? "");
+                return time + ", " + String(event.content ?? "");
             }).join("\n");
         root._remember(key);
         Notifications.publishInternalNotification({

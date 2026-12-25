@@ -91,7 +91,7 @@ Item {
     }
     readonly property string statusText: root.noticeText.length > 0
         ? root.noticeText
-        : Translation.tr("%1 tools · offline, processed locally").arg(String(DevToolsRegistry.tools.length))
+        : Translation.tr("%1 tools, offline, processed locally").arg(String(DevToolsRegistry.tools.length))
 
     // ── The hero's hue is the tool type: one accent family per element ───
     readonly property color heroColor: root.selectedTool === null ? ClockStyle.colPane
@@ -144,7 +144,7 @@ Item {
         const value = String(text ?? "");
         if (value.length === 0)
             return "";
-        return Translation.tr("%1 chars · %2 lines").arg(String(value.length)).arg(String(value.split("\n").length));
+        return Translation.tr("%1 chars, %2 lines").arg(String(value.length)).arg(String(value.split("\n").length));
     }
 
     function selectTool(targetIndex) {

@@ -39,7 +39,7 @@ Item {
         if (reader.paused)
             return Translation.tr("Paused");
         const s = Math.max(0, Math.round(reader.remainingSeconds));
-        return Translation.tr("Reading · %1 left").arg(Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"));
+        return Translation.tr("Reading, %1 left").arg(Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"));
     }
 
     TeleprompterRemote {

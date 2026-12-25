@@ -39,7 +39,7 @@ Item {
 
     readonly property int total: root.groups.filter(g => !g.muted).reduce((n, g) => n + Number(g.count ?? 0), 0)
     readonly property string pageSubtitle: root.groups.length === 0 ? Translation.tr("Last 7 days")
-        : Translation.tr("%1 · %2 · last 7 days")
+        : Translation.tr("%1, %2, last 7 days")
             .arg(HealthText.plural(root.total, Translation.tr("%1 crash"), Translation.tr("%1 crashes")))
             .arg(HealthText.plural(root.groups.length, Translation.tr("%1 program"), Translation.tr("%1 programs")))
 
@@ -491,7 +491,7 @@ Item {
                     // reads as always hovered.
                     StyledToolTip {
                         extraVisibleCondition: markHover.hovered
-                        text: `${HealthText.dayName(mark.modelData.time, root.now)} ${Qt.formatTime(new Date(Number(mark.modelData.time)), "hh:mm")} · ${HealthText.signalName(mark.modelData.signal)}`
+                        text: `${HealthText.dayName(mark.modelData.time, root.now)} ${Qt.formatTime(new Date(Number(mark.modelData.time)), "hh:mm")}, ${HealthText.signalName(mark.modelData.signal)}`
                     }
                 }
             }
@@ -531,7 +531,7 @@ Item {
                     StyledText {
                         Layout.fillWidth: true
                         text: [HealthText.plural(stage.g?.count ?? 0, Translation.tr("%1 crash"), Translation.tr("%1 crashes")),
-                            stage.g?.root ? Translation.tr("system program") : Translation.tr("your program")].join(" · ")
+                            stage.g?.root ? Translation.tr("system program") : Translation.tr("your program")].join(", ")
                         elide: Text.ElideRight
                         font.pixelSize: ClockStyle.textSmall
                         font.weight: Font.Black
@@ -611,7 +611,7 @@ Item {
                         }
                         StyledText {
                             text: stage.g?.afterUpdate
-                                ? Translation.tr("Began after %1 %2 · %3").arg(stage.g.afterUpdate.name).arg(stage.g.afterUpdate.to ?? "").arg(HealthText.dayName(stage.g.afterUpdate.time, root.now))
+                                ? Translation.tr("Began after %1 %2, %3").arg(stage.g.afterUpdate.name).arg(stage.g.afterUpdate.to ?? "").arg(HealthText.dayName(stage.g.afterUpdate.time, root.now))
                                 : `${stage.g?.package ?? ""} ${stage.g?.version ?? ""}`
                             font.pixelSize: ClockStyle.textSmall
                             font.weight: Font.Bold
@@ -665,7 +665,7 @@ Item {
                                     rightMargin: 12
                                 }
                                 textFormat: Text.StyledText
-                                text: (frame.own ? `<b>${Translation.tr("where it broke")}</b> · ` : "")
+                                text: (frame.own ? `<b>${Translation.tr("where it broke")}</b>, ` : "")
                                     + (frame.modelData.blank
                                         ? (frame.modelData.count > 1 ? Translation.tr("%1 unnamed steps").arg(frame.modelData.count) : Translation.tr("an unnamed step"))
                                         : String(frame.modelData.fn ?? "??").replace(/</g, "&lt;"))

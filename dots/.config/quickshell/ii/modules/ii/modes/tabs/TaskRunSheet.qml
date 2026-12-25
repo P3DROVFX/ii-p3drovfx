@@ -49,8 +49,8 @@ ClockSheet {
             return Translation.tr("This run is no longer kept");
         const started = new Date(root.run.startedAt).toLocaleString(Qt.locale(), "dd/MM hh:mm");
         const span = (root.running ? root.now : root.run.endedAt) - root.run.startedAt;
-        return root.running ? Translation.tr("Started %1 · running for %2").arg(started).arg(ModeUi.durationText(span / 1000))
-            : Translation.tr("Started %1 · took %2").arg(started).arg(ModeUi.durationText(span / 1000));
+        return root.running ? Translation.tr("Started %1 — running for %2").arg(started).arg(ModeUi.durationText(span / 1000))
+            : Translation.tr("Started %1, took %2").arg(started).arg(ModeUi.durationText(span / 1000));
     }
 
     FileView {

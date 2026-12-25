@@ -419,7 +419,7 @@ Item {
                         Layout.leftMargin: 4
                         Layout.rightMargin: 4
                         visible: text.length > 0
-                        text: (hero.entry?.keywords ?? "").split(" ").filter(word => word.length > 0).slice(0, 6).join(" · ")
+                        text: (hero.entry?.keywords ?? "").split(" ").filter(word => word.length > 0).slice(0, 6).join(", ")
                         elide: Text.ElideRight
                         font.pixelSize: Appearance.font.pixelSize.smaller
                         color: hero.colContent

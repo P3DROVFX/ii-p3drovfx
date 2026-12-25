@@ -27,7 +27,7 @@ Item {
             RowLayout {
                 id: rowLayout
                 anchors.centerIn: parent
-                spacing: 4
+                spacing: 6
 
                 StyledText {
                     font.pixelSize: Appearance.font.pixelSize.large
@@ -35,11 +35,13 @@ Item {
                     text: DateTime.time
                 }
 
-                StyledText {
+                Rectangle {
                     visible: root.showDate
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    color: root.colText
-                    text: "•"
+                    Layout.alignment: Qt.AlignVCenter
+                    width: 1
+                    height: 11
+                    radius: 0.5
+                    color: Appearance.colors.colOutlineVariant
                 }
 
                 StyledText {

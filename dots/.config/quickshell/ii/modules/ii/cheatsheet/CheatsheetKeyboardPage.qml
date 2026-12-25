@@ -164,7 +164,7 @@ Item {
                     }
                     StyledText {
                         Layout.fillWidth: true
-                        text: Translation.tr("%1 keys · %2 layers").arg(String(root.board?.keys?.length ?? 0)).arg(String(root.board?.layers?.length ?? 0))
+                        text: Translation.tr("%1 keys, %2 layers").arg(String(root.board?.keys?.length ?? 0)).arg(String(root.board?.layers?.length ?? 0))
                         color: Appearance.colors.colOnSurfaceVariant
                         font.pixelSize: Appearance.font.pixelSize.small
                     }
@@ -186,7 +186,7 @@ Item {
 
             StyledText {
                 Layout.fillWidth: true
-                text: root.message || ((root.board?.source === "system" ? Translation.tr("System layout") + " · " : "")
+                text: root.message || ((root.board?.source === "system" ? Translation.tr("System layout") + ", " : "")
                     + Translation.tr("Choose a layer, then click a key to edit its label or icon."))
                 wrapMode: Text.Wrap
                 color: root.message ? Appearance.colors.colPrimary : Appearance.colors.colOnSurfaceVariant
@@ -254,7 +254,7 @@ Item {
                             delegate: Action {
                                 required property int index
                                 mainText: Translation.tr("Layer %1").arg(String(index))
-                                    + (root.board?.layerNames?.[index] ? " · " + root.board.layerNames[index] : "")
+                                    + (root.board?.layerNames?.[index] ? ", " + root.board.layerNames[index] : "")
                                 materialIcon: ""
                                 colBackground: root.activeLayer === index ? Appearance.colors.colPrimary : Appearance.colors.colLayer2
                                 colText: root.activeLayer === index ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurface
@@ -274,7 +274,7 @@ Item {
                 StyledText {
                     id: layerHintText
                     visible: (root.board?.layers?.length ?? 0) > 1
-                    text: Translation.tr("← / →  Previous / next layer     ·     0–9  Go to layer")
+                    text: Translation.tr("← / →  Previous / next layer, 0–9  Go to layer")
                     color: Appearance.colors.colOnSurfaceVariant
                     font.pixelSize: Appearance.font.pixelSize.small
                     Layout.alignment: Qt.AlignVCenter
@@ -294,7 +294,7 @@ Item {
                         id: presetPicker
                         objectName: "presetPicker"
                         width: 210
-                        model: [Translation.tr("Add another layout…"), "QWERTY", "QWERTZ", "AZERTY", "Dvorak", "Colemak", "Português (Brasil · ABNT2)"]
+                        model: [Translation.tr("Add another layout…"), "QWERTY", "QWERTZ", "AZERTY", "Dvorak", "Colemak", "Português (Brasil, ABNT2)"]
                         enabled: KeybindsService.writable && !KeybindsService.detectingSystemKeyboard
                         onActivated: index => {
                             if (index === 6) {

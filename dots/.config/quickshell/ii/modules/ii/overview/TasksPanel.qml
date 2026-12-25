@@ -116,7 +116,7 @@ Item {
             ? Translation.tr("Syncing %1…").arg(Todo.providerName)
             : !Todo.connected
                 ? Translation.tr("%1 is not connected").arg(Todo.providerName)
-                : Translation.tr("%1 tasks · %2").arg(String(root.rows.length)).arg(Todo.providerName)
+                : Translation.tr("%1 tasks (%2)").arg(String(root.rows.length)).arg(Todo.providerName)
 
     implicitWidth: Config.options.search.appearance.panelWidth
     implicitHeight: scaffold.implicitHeight
@@ -529,7 +529,7 @@ Item {
                             }
 
                             StyledToolTip {
-                                text: Todo.providerName + " · " + Translation.tr("Not connected. Click to setup.")
+                                text: Todo.providerName + " — " + Translation.tr("Not connected. Click to setup.")
                             }
                         }
 
@@ -557,8 +557,8 @@ Item {
 
                             StyledToolTip {
                                 text: Todo.syncing
-                                    ? Todo.providerName + " · " + Translation.tr("Syncing...")
-                                    : Todo.providerName + " · " + Translation.tr("Synced")
+                                    ? Todo.providerName + " — " + Translation.tr("Syncing...")
+                                    : Todo.providerName + " — " + Translation.tr("Synced")
                             }
                         }
                     }
@@ -775,7 +775,7 @@ Item {
                                                 HoverHandler { id: dateHover }
                                                 StyledToolTip {
                                                     extraVisibleCondition: dateHover.hovered
-                                                    text: (dateChip.overdue ? Translation.tr("Overdue") + " · " : "")
+                                                    text: (dateChip.overdue ? Translation.tr("Overdue") + ", " : "")
                                                         + (dateChip.visible ? Qt.formatDateTime(new Date(todoItem.modelData.date), "dddd, dd MMMM yyyy") : "")
                                                 }
                                             }
@@ -1167,7 +1167,7 @@ Item {
                                     StyledText {
                                         Layout.fillWidth: true
                                         visible: root.overdueCount === 0
-                                        text: Todo.providerName + " · " + Translation.tr("Done") + " " + String(root.doneTasks.length)
+                                        text: Todo.providerName + " — " + Translation.tr("Done") + " " + String(root.doneTasks.length)
                                         font.pixelSize: Appearance.font.pixelSize.smaller
                                         color: summarySlab.contentCol
                                         opacity: 0.8

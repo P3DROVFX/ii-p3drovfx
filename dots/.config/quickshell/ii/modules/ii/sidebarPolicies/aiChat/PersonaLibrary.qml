@@ -430,7 +430,7 @@ Item {
 
             StyledText {
                 Layout.fillWidth: true
-                text: Translation.tr("Sent as: %1").arg(Ai.substituted(promptInput.text).split("\n").filter(line => line.trim().length > 0).slice(0, 2).join(" · "))
+                text: Translation.tr("Sent as: %1").arg(Ai.substituted(promptInput.text).split("\n").filter(line => line.trim().length > 0).slice(0, 2).join(" / "))
                 wrapMode: Text.Wrap
                 maximumLineCount: 3
                 elide: Text.ElideRight

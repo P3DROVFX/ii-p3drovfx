@@ -116,7 +116,7 @@ FocusScope {
                     root.notify("warning", Translation.tr("%1 uninstalled, but %2 could not be removed").arg(program.name).arg(ProgramsStyle.shortPath(result.kept[0])));
                 } else {
                     const freed = ProgramsStyle.bytes(result.freed ?? 0);
-                    root.notify("check_circle", freed ? Translation.tr("%1 uninstalled · %2").arg(program.name).arg(freed)
+                    root.notify("check_circle", freed ? Translation.tr("%1 uninstalled, %2").arg(program.name).arg(freed)
                         : Translation.tr("%1 uninstalled").arg(program.name));
                 }
             } else if (result.blocked === "cancelled") {
@@ -174,7 +174,7 @@ FocusScope {
             Layout.fillWidth: true
             title: Translation.tr("Programs")
             subtitle: ProgramsService.loading && root.programs.length === 0 ? Translation.tr("Looking for installed programs…")
-                : root.compact ? Translation.tr("%1 installed · %2").arg(root.programs.length).arg(ProgramsStyle.bytes(root.totalSize))
+                : root.compact ? Translation.tr("%1 installed, %2").arg(root.programs.length).arg(ProgramsStyle.bytes(root.totalSize))
                 : Translation.tr("Everything you installed, and a clean way to remove it")
             onCloseRequested: root.closeRequested()
 

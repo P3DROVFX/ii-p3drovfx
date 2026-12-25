@@ -494,7 +494,7 @@ MouseArea {
             }
 
             StyledToolTipContent {
-                text: sportsIsland.displayGame ? `${sportsIsland.displayGame.league || "Sports"} • ${sportsIsland.displayGame.name || ""}` : Translation.tr("Sports")
+                text: sportsIsland.displayGame ? `${sportsIsland.displayGame.league || "Sports"}, ${sportsIsland.displayGame.name || ""}` : Translation.tr("Sports")
                 shown: sportsIsland.containsMouse
                 anchors.top: parent.bottom
                 anchors.topMargin: 8

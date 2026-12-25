@@ -57,13 +57,13 @@ MusicPage {
         MusicHero {
             width: parent.width
             spec: MusicStyle.heroSpec.charts
-            caption: Translation.tr("Explore · Charts")
+            caption: Translation.tr("Explore — Charts")
             title: Translation.tr("Charts")
             meta: Translation.tr("In the order received from the service. The position only appears when the item has a ranking.")
             side: MusicBanner {
                 visible: !!root.featured
                 implicitHeight: MusicStyle.heroSpec.charts.min
-                caption: Translation.tr("Playlist · %1").arg(root.regionName)
+                caption: Translation.tr("Playlist, %1").arg(root.regionName)
                 title: root.featured?.title || ""
                 body: Translation.tr("The full list in the service's order.")
                 titleSize: MusicStyle.chartBannerTitle

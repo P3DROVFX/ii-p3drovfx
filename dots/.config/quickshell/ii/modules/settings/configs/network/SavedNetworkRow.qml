@@ -128,7 +128,7 @@ Rectangle {
                                 parts.push(Translation.tr("Last used %1").arg(root.profile.lastUsed));
                             if (!root.autoconnect)
                                 parts.push(Translation.tr("Manual only"));
-                            return parts.join("  •  ");
+                            return parts.join(", ");
                         }
                         font.pixelSize: Appearance.font.pixelSize.smaller
                         color: Appearance.colors.colSubtext

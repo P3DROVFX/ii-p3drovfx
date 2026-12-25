@@ -92,6 +92,6 @@ RippleButton {
     StyledToolTip {
         requireOverlay: false
         extraVisibleCondition: root.tooltipText.length > 0
-        text: root.shortcut.length > 0 ? `${root.tooltipText}  ·  ${root.shortcut}` : root.tooltipText
+        text: root.shortcut.length > 0 ? `${root.tooltipText} (${root.shortcut})` : root.tooltipText
     }
 }

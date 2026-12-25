@@ -303,7 +303,7 @@ ContentPage {
             parts.push(root.autoconnectValue ? Translation.tr("Connects automatically") : Translation.tr("Manual only"));
             if (root.hiddenValue)
                 parts.push(Translation.tr("Hidden"));
-            return parts.filter(part => part.length > 0).join(" · ");
+            return parts.filter(part => part.length > 0).join(", ");
         }
         checked: root.inUse
         switchVisible: false

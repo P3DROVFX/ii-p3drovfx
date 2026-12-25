@@ -32,7 +32,7 @@ Item {
         const parts = [root.live.appName];
         if (root.live.title && root.live.title !== root.headline)
             parts.push(root.live.title);
-        return parts.join(" · ");
+        return parts.join(", ");
     }
     readonly property string detail: root.live ? ((root.live.lines ?? [])[0] ?? root.live.sub ?? "") : ""
 

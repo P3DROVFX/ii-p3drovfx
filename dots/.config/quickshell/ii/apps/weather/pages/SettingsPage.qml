@@ -119,7 +119,7 @@ WeatherPage {
 
                             StyledText {
                                 Layout.fillWidth: true
-                                text: Translation.tr("Free plan · optional for weather map layers")
+                                text: Translation.tr("Free plan, optional for weather map layers")
                                 font.family: WeatherStyle.fontMain
                                 font.pixelSize: WeatherStyle.textCaption
                                 color: WeatherStyle.colSubtext
@@ -319,7 +319,7 @@ WeatherPage {
 
                                     StyledText {
                                         Layout.fillWidth: true
-                                        text: Translation.tr("Open-Meteo keyless · weather, 5-day forecast and air quality")
+                                        text: Translation.tr("Open-Meteo keyless, weather, 5-day forecast and air quality")
                                         font.family: WeatherStyle.fontMain
                                         font.pixelSize: 12
                                         color: WeatherStyle.colSubtext
@@ -362,7 +362,7 @@ WeatherPage {
 
                                     StyledText {
                                         Layout.fillWidth: true
-                                        text: Translation.tr("Max 2 concurrent · 12 s timeout · unit changes use 0 requests")
+                                        text: Translation.tr("Max 2 concurrent, 12 s timeout, unit changes use 0 requests")
                                         font.family: WeatherStyle.fontMain
                                         font.pixelSize: 12
                                         color: WeatherStyle.colSubtext
@@ -399,7 +399,7 @@ WeatherPage {
                                     spacing: 1
 
                                     StyledText {
-                                        text: Translation.tr("Cache · %1 places · %2 KB")
+                                        text: Translation.tr("Cache, %1 places, %2 KB")
                                             .arg(WeatherAppService.places.length)
                                             .arg(root.cacheKb)
                                         font.family: WeatherStyle.fontMain

@@ -199,7 +199,7 @@ WeatherPage {
 
                     WeatherCaption {
                         text: root.aqi > 0
-                            ? Translation.tr("Air quality index · %1 of 5").arg(root.aqi)
+                            ? Translation.tr("Air quality index, %1 of 5").arg(root.aqi)
                             : Translation.tr("Air quality index")
                         colText: WeatherStyle.colOnTertiaryContainer
                     }
@@ -433,7 +433,7 @@ WeatherPage {
                             }
 
                             StyledText {
-                                text: Translation.tr("Hourly index forecast · taller is worse")
+                                text: Translation.tr("Hourly index forecast, taller is worse")
                                 font.family: WeatherStyle.fontMain
                                 font.pixelSize: WeatherStyle.textCaption
                                 color: WeatherStyle.colSubtext

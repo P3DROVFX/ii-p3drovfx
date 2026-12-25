@@ -156,7 +156,7 @@ ColumnLayout {
                             extraVisibleCondition: drvSegHover.hovered
                             text: modelData.mounted !== false
                                 ? `${modelData.label}: ${Fmt.fmtSize(modelData.used, 0)} / ${Fmt.fmtSize(modelData.total, 0)}`
-                                : `${modelData.label}: ${Translation.tr("Unmounted · %1").arg(Fmt.fmtSize(modelData.total, 0))}`
+                                : `${modelData.label}: ${Translation.tr("Unmounted, %1").arg(Fmt.fmtSize(modelData.total, 0))}`
                         }
                     }
                 }
@@ -167,12 +167,12 @@ ColumnLayout {
                 wrapMode: Text.WordWrap
                 text: root.mountedRoots.length === 0
                     ? (root.unmountedCount > 0
-                        ? Translation.tr("Nothing mounted · %1 unmounted (%2)")
+                        ? Translation.tr("Nothing mounted, %1 unmounted (%2)")
                             .arg(root.unmountedCount)
                             .arg(Fmt.fmtSize(root.unmountedBytes, 0))
                         : Translation.tr("No storage found"))
                     : root.unmountedCount > 0
-                    ? Translation.tr("%1 of %2 across %3 mounted · %4 unmounted (%5)")
+                    ? Translation.tr("%1 of %2 across %3 mounted, %4 unmounted (%5)")
                         .arg(Fmt.fmtSize(root.usedBytes, 1))
                         .arg(Fmt.fmtSize(root.totalBytes, 0))
                         .arg(root.mountedRoots.length)
@@ -295,8 +295,8 @@ ColumnLayout {
 
                                     StyledText {
                                         text: ovPart.pMounted
-                                            ? `${ovPart.pPct}% · ${Fmt.fmtSize(Math.max(0, ovPart.pTotal - ovPart.pUsed), 0)} free`
-                                            : Translation.tr("Unmounted · %1").arg(Fmt.fmtSize(ovPart.pTotal, 0))
+                                            ? `${ovPart.pPct}%, ${Fmt.fmtSize(Math.max(0, ovPart.pTotal - ovPart.pUsed), 0)} free`
+                                            : Translation.tr("Unmounted, %1").arg(Fmt.fmtSize(ovPart.pTotal, 0))
                                         font.family: FileManagerStyle.fontDigits
                                         font.pixelSize: 11
                                         color: FileManagerStyle.colSubtext
@@ -390,7 +390,7 @@ ColumnLayout {
                                     color: FileManagerStyle.colOnSurface
                                 }
                                 StyledText {
-                                    text: `${Fmt.fmtClock(actBtn.modelData?.mtime ?? 0)} · ${Fmt.fmtAgo(actBtn.modelData?.mtime ?? 0)}`
+                                    text: `${Fmt.fmtClock(actBtn.modelData?.mtime ?? 0)}, ${Fmt.fmtAgo(actBtn.modelData?.mtime ?? 0)}`
                                     font.pixelSize: 11
                                     font.weight: Font.DemiBold
                                     font.variableAxes: FileManagerStyle.axesCondensed

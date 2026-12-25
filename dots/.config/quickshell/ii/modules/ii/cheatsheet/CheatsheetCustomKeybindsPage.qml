@@ -306,7 +306,7 @@ Item {
             String(keybindRow.entry.description ?? ""),
             String(keybindRow.entry.context ?? ""),
             String(keybindRow.entry.notes ?? "")
-        ].filter(value => value.trim().length > 0).join(" · ")
+        ].filter(value => value.trim().length > 0).join(", ")
 
         Layout.fillWidth: true
         implicitHeight: Math.max(34, rowContent.implicitHeight + 6)

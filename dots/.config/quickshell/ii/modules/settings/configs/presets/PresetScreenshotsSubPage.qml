@@ -122,7 +122,7 @@ Item {
 
                 StyledText {
                     text: root.link
-                        ? Translation.tr("%1 · %2 (v%3)").arg(root.presetName).arg(root.link.repo).arg(root.link.version)
+                        ? Translation.tr("%1, %2 (v%3)").arg(root.presetName).arg(root.link.repo).arg(root.link.version)
                         : root.presetName
                     font.pixelSize: Appearance.font.pixelSize.small
                     color: Appearance.colors.colOnSurfaceVariant

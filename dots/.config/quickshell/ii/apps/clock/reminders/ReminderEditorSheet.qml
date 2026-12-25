@@ -347,7 +347,7 @@ ClockSheet {
         shapeKind: MaterialShape.Shape.Cookie12Sided
         label: Translation.tr("Date and time")
         description: root.hasSchedule
-            ? (Qt.locale().toString(root.draftDay, "dddd, d MMMM") + (root.allDay ? " · " + Translation.tr("All day") : " · " + ClockFormat.alarmTime(root.draftTime)))
+            ? (Qt.locale().toString(root.draftDay, "dddd, d MMMM") + (root.allDay ? ", " + Translation.tr("All day") : ", " + ClockFormat.alarmTime(root.draftTime)))
             : Translation.tr("No alert: it waits in No alert until you're ready")
         checked: root.hasSchedule
         onToggled: checked => root.setSchedule(checked)
@@ -408,7 +408,7 @@ ClockSheet {
                         : Qt.locale().toString(root.draftDay, "ddd");
                     const month = Qt.locale().toString(root.draftDay,
                         root.draftDay.getFullYear() === today.getFullYear() ? "MMMM" : "MMM yyyy");
-                    return name + " · " + month;
+                    return name + ", " + month;
                 }
                 onTriggered: root.pickDate()
             }

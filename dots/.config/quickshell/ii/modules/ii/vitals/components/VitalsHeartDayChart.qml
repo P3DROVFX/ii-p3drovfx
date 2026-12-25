@@ -230,8 +230,8 @@ Item {
             const h = root.hoveredHour;
             const span = String(h).padStart(2, "0") + ":00–" + String((h + 1) % 24).padStart(2, "0") + ":00";
             return range
-                ? Translation.tr("%1 · %2–%3 · avg %4").arg(span).arg(root.formatValue(range.min)).arg(root.formatValue(range.max)).arg(root.formatValue(range.avg))
-                : Translation.tr("%1 · no readings").arg(span);
+                ? Translation.tr("%1, %2–%3, avg %4").arg(span).arg(root.formatValue(range.min)).arg(root.formatValue(range.max)).arg(root.formatValue(range.avg))
+                : Translation.tr("%1, no readings").arg(span);
         }
     }
 

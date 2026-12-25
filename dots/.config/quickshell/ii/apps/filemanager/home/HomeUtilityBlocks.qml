@@ -243,14 +243,14 @@ Item {
                 if (!card.available)
                     return Translation.tr("Manage in Settings");
                 if (card.syncing)
-                    return Translation.tr("%1% · %2").arg(Math.round(card.progress * 100))
+                    return Translation.tr("%1%, %2").arg(Math.round(card.progress * 100))
                         .arg(card.folder.length > 0 ? card.folder : "rclone");
                 if (!card.enabled)
                     return Translation.tr("changes stay on this PC only");
                 if (isFinite(card.lastSyncMs) && card.lastSyncMs > 0)
-                    return Translation.tr("synced %1 · %2 backed up").arg(Fmt.fmtAgo(card.lastSyncMs))
+                    return Translation.tr("synced %1, %2 backed up").arg(Fmt.fmtAgo(card.lastSyncMs))
                         .arg(Fmt.fmtSize(card.backupMb * 1048576, 1));
-                return Translation.tr("synced · %1 of %2")
+                return Translation.tr("synced, %1 of %2")
                     .arg(Fmt.fmtSize(card.usedMb * 1048576, 1))
                     .arg(Fmt.fmtSize(card.quotaMb * 1048576, 0));
             }
@@ -584,8 +584,8 @@ Item {
                         text: paths.length === 0
                             ? Translation.tr("Press Ctrl+C on any file")
                             : (card.clipState?.op === "cut"
-                                ? Translation.tr("Cut · paste to move")
-                                : Translation.tr("Copied · ready to paste"))
+                                ? Translation.tr("Cut, paste to move")
+                                : Translation.tr("Copied, ready to paste"))
                         elide: Text.ElideRight
                         font.pixelSize: 12
                         color: FileManagerStyle.colOnAmberContainer
@@ -729,7 +729,7 @@ Item {
                                     Layout.fillWidth: true
                                     Layout.minimumWidth: 0
                                     elide: Text.ElideRight
-                                    text: Translation.tr("%1 · clears in 30 days").arg(Fmt.fmtSize(card.sizeBytes))
+                                    text: Translation.tr("%1, clears in 30 days").arg(Fmt.fmtSize(card.sizeBytes))
                                     font.pixelSize: 12
                                     color: FileManagerStyle.colSubtext
                                 }

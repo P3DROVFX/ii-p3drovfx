@@ -210,7 +210,7 @@ Item {
                             Layout.fillWidth: true
                             // Symbol and icon fonts cannot draw their own name
                             // above; this line always stays in the UI face.
-                            text: Translation.tr("%1 · %2 styles").arg(fontRow.modelData.family).arg(String(fontRow.modelData.styles.length))
+                            text: Translation.tr("%1 (%2 styles)").arg(fontRow.modelData.family).arg(String(fontRow.modelData.styles.length))
                             elide: Text.ElideRight
                             font.pixelSize: Appearance.font.pixelSize.smaller
                             color: fontRow.selected ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colSubtext
@@ -274,7 +274,7 @@ Item {
 
                     StyledText {
                         Layout.fillWidth: true
-                        text: (root.selectedFamily?.styles ?? []).join(" · ")
+                        text: (root.selectedFamily?.styles ?? []).join(", ")
                         wrapMode: Text.Wrap
                         maximumLineCount: 3
                         elide: Text.ElideRight

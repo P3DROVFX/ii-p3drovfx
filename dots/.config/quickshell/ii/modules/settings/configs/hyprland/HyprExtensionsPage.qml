@@ -185,7 +185,7 @@ HyprSubPage {
         StyledText {
             Layout.fillWidth: true
             text: [offer.modelData.repo.split("/")[0], offer.modelData.stars > 0 ? `★ ${offer.modelData.stars}` : ""]
-                .filter(part => part).join(" · ")
+                .filter(part => part).join(", ")
             elide: Text.ElideRight
             font.pixelSize: Appearance.font.pixelSize.smaller
             font.weight: Font.DemiBold
@@ -237,7 +237,7 @@ HyprSubPage {
         StyledText {
             Layout.fillWidth: true
             text: [tile.manifest.author, tile.manifest.version, tile.entry.isLocal ? Translation.tr("Local folder") : (tile.entry.commit ?? "").slice(0, 7)]
-                .filter(part => part).join(" · ")
+                .filter(part => part).join(", ")
             elide: Text.ElideRight
             font.pixelSize: Appearance.font.pixelSize.smaller
             font.weight: Font.DemiBold

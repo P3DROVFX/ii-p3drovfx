@@ -40,7 +40,7 @@ Item {
                 { "value": "hug", "title": Translation.tr("Hug") },
                 { "value": "dynamic_island", "title": Translation.tr("Dynamic Island") },
                 { "value": "full_width", "title": Translation.tr("Full width") },
-                { "value": "full_width_concave", "title": Translation.tr("Full width · rounded") }
+                { "value": "full_width_concave", "title": Translation.tr("Full width, rounded") }
             ]
         }
     ]

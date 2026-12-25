@@ -42,7 +42,7 @@ ExpressiveCardWidget {
         if (root.phase === "bedtime")
             return Translation.tr("Time to sleep");
         if (root.phase === "windDown")
-            return Translation.tr("Wind down · %1").arg(ScreenTimeLimits.formatMinutes(Math.max(0, root.minutesToGo)));
+            return Translation.tr("Wind down (%1)").arg(ScreenTimeLimits.formatMinutes(Math.max(0, root.minutesToGo)));
         if (root.minutesToGo < 0 || root.minutesToGo > 16 * 60)
             return Translation.tr("Tonight");
         return Translation.tr("In %1").arg(ScreenTimeLimits.formatMinutes(root.minutesToGo));

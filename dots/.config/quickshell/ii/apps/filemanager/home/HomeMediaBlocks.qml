@@ -585,7 +585,7 @@ Item {
                                             StyledText {
                                                 Layout.fillWidth: true
                                                 elide: Text.ElideRight
-                                                text: `${Fmt.fmtAgo(pfRow.modelData?.mtime ?? 0)} · ${Fmt.fmtSize(pfRow.modelData?.size ?? 0, 0)}`
+                                                text: `${Fmt.fmtAgo(pfRow.modelData?.mtime ?? 0)}, ${Fmt.fmtSize(pfRow.modelData?.size ?? 0, 0)}`
                                                 font.pixelSize: 11
                                                 color: FileManagerStyle.colSubtext
                                             }
@@ -887,7 +887,7 @@ Item {
                             const ph = Number(memWrap.mem?.photoCount ?? 0);
                             const vid = Number(memWrap.mem?.videoCount ?? 0);
                             return vid > 0
-                                ? Translation.tr("%1 photos · %2 videos").arg(ph).arg(vid)
+                                ? Translation.tr("%1 photos, %2 videos").arg(ph).arg(vid)
                                 : Translation.tr("%1 photos").arg(ph);
                         }
                         font.pixelSize: 12

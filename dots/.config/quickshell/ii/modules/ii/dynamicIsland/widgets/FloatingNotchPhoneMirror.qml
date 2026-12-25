@@ -71,7 +71,7 @@ Item {
         StyledText {
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignVCenter
-            text: root.deviceName + " · " + (root.recording ? Translation.tr("Recording %1").arg(root.recordingTime)
+            text: root.deviceName + " — " + (root.recording ? Translation.tr("Recording %1").arg(root.recordingTime)
                 : root.isFlexDisplay ? Translation.tr("Flex Display") : Translation.tr("Mirroring"))
             elide: Text.ElideRight
             maximumLineCount: 1
@@ -144,7 +144,7 @@ Item {
 
                 StyledText {
                     Layout.fillWidth: true
-                    text: root.recording ? Translation.tr("Recording the screen · %1").arg(root.recordingTime)
+                    text: root.recording ? Translation.tr("Recording the screen (%1)").arg(root.recordingTime)
                         : root.isFlexDisplay ? Translation.tr("Flex Display (PC)") : Translation.tr("Screen Mirror active")
                     font.pixelSize: Appearance.font.pixelSize.smallest
                     color: Appearance.colors.colSubtext

@@ -51,7 +51,7 @@ ExpressiveCardWidget {
             width: parent.width
             elide: Text.ElideRight
             text: tasks.openCount === 0 ? Translation.tr("All done for now")
-                : Translation.tr("%1 left · %2 done today").arg(tasks.openCount).arg(root.finished)
+                : Translation.tr("%1 left, %2 done today").arg(tasks.openCount).arg(root.finished)
             color: WidgetColorScheme.subtextColorOnBg
             font.pixelSize: Appearance.font.pixelSize.small
         }

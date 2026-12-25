@@ -46,7 +46,7 @@ UtilityTile {
     contentColor: ClockStyle.colOnSurface
 
     tooltipText: tile.ready
-        ? Translation.tr("%1 · %2 used of %3 · %4 free").arg(tile.mount).arg(tile.bytes(ResourceUsage.diskUsed))
+        ? Translation.tr("%1: %2 used of %3 (%4 free)").arg(tile.mount).arg(tile.bytes(ResourceUsage.diskUsed))
             .arg(tile.bytes(ResourceUsage.diskTotal)).arg(tile.bytes(ResourceUsage.diskFree))
         : Translation.tr("Disk usage")
 
@@ -166,7 +166,7 @@ UtilityTile {
                 }
                 TileCaption {
                     Layout.fillWidth: true
-                    text: tile.ready ? Translation.tr("%1 free · %2").arg(tile.bytes(ResourceUsage.diskFree)).arg(tile.mount)
+                    text: tile.ready ? Translation.tr("%1 free (%2)").arg(tile.bytes(ResourceUsage.diskFree)).arg(tile.mount)
                         : tile.mount
                     color: tile.captionColor
                     font.pixelSize: tile.captionSize

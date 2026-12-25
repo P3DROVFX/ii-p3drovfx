@@ -179,7 +179,7 @@ function albumsFromTracks(tracks, sourceId) {
             return naturalCompare(x.filename || x.title, y.filename || y.title);
         });
         a.trackCount = a.tracks.length;
-        a.subtitle = (a.artist ? a.artist + " · " : "") + (a.trackCount === 1 ? tr("1 track") : tr("%1 tracks").replace("%1", String(a.trackCount)));
+        a.subtitle = (a.artist ? a.artist + ", " : "") + (a.trackCount === 1 ? tr("1 track") : tr("%1 tracks").replace("%1", String(a.trackCount)));
         return a;
     });
     list.sort((a, b) => (b.added - a.added) || a.title.localeCompare(b.title) || a.artist.localeCompare(b.artist));
@@ -300,7 +300,7 @@ function playlistsFromSource(rawPlaylists, tracksById) {
         const readOnly = p.readOnly === true || p.editable === false;
         const baseSub = totalCount === 1 ? tr("1 song") : tr("%1 songs").replace("%1", String(totalCount));
         const subtitle = unavailableCount > 0
-            ? baseSub + " · " + (unavailableCount === 1 ? tr("1 unavailable") : tr("%1 unavailable").replace("%1", String(unavailableCount)))
+            ? baseSub + ", " + (unavailableCount === 1 ? tr("1 unavailable") : tr("%1 unavailable").replace("%1", String(unavailableCount)))
             : baseSub;
         const pl = {
             type: "playlist",

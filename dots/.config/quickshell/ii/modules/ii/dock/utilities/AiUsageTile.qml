@@ -97,10 +97,10 @@ UtilityTile {
     readonly property color accent: tile.low ? ClockStyle.colError : ClockStyle.colTertiary
 
     tooltipText: !tile.ready ? Translation.tr("%1 usage unavailable").arg(tile.providerName)
-        : tile.isCredits ? tile.providerName + " · " + tile.resetText(tile.primary)
-        : tile.providerName + " · " + Translation.tr("%1% of the %2").arg(Math.round(tile.used(tile.primary))).arg(tile.windowName(tile.primary).toLowerCase())
-            + " · " + tile.resetText(tile.primary)
-    panelSubtitle: tile.providerName + (tile.ready ? " · " + tile.resetText(tile.primary) : "")
+        : tile.isCredits ? tile.providerName + " — " + tile.resetText(tile.primary)
+        : tile.providerName + ": " + Translation.tr("%1% of the %2").arg(Math.round(tile.used(tile.primary))).arg(tile.windowName(tile.primary).toLowerCase())
+            + " (" + tile.resetText(tile.primary) + ")"
+    panelSubtitle: tile.providerName + (tile.ready ? " — " + tile.resetText(tile.primary) : "")
     menuActions: [
         { id: "refresh", icon: "refresh", text: Translation.tr("Refresh") }
     ]

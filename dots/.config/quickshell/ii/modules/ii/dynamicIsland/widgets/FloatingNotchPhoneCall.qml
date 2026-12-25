@@ -73,7 +73,7 @@ Item {
             text: PhoneCallService.pcAudioBusy ? Translation.tr("Connecting…")
                 : PhoneCallService.pcAudioError !== "" ? PhoneCallService.pcAudioError
                 : !root.ringing ? Translation.tr("On a call")
-                : root.canAct ? Translation.tr("Incoming call") : Translation.tr("Incoming call · answer on the phone")
+                : root.canAct ? Translation.tr("Incoming call") : Translation.tr("Incoming call — answer on the phone")
             elide: Text.ElideRight
             font.pixelSize: Appearance.font.pixelSize.small
             font.variableAxes: Object.assign({}, Appearance.font.variableAxes.main, { wght: 560 })
@@ -147,7 +147,7 @@ Item {
         StyledText {
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignVCenter
-            text: Translation.tr("Missed call · %1").arg(root.source ? root.source.missedName : "")
+            text: Translation.tr("Missed call: %1").arg(root.source ? root.source.missedName : "")
             elide: Text.ElideRight
             font.family: Appearance.font.family.title
             font.pixelSize: Appearance.font.pixelSize.smaller

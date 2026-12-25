@@ -401,7 +401,7 @@ Item {
                     shapeIdle: MaterialShape.Shape.Cookie9Sided
                     shapeHover: MaterialShape.Shape.Flower
                     title: Translation.tr("Appearance & style")
-                    summary: (barConfigRoot.backgroundNames[barConfigRoot.bar.barBackgroundStyle] ?? "") + " · "
+                    summary: (barConfigRoot.backgroundNames[barConfigRoot.bar.barBackgroundStyle] ?? "") + ", "
                         + (barConfigRoot.groupNames[barConfigRoot.bar.barGroupStyle] ?? "")
                     onClicked: barConfigRoot.openSubPage("BarAppearanceConfig.qml")
 

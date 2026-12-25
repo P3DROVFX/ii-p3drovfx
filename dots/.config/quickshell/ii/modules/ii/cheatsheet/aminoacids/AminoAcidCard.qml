@@ -102,7 +102,7 @@ RippleButton {
             StyledText {
                 width: parent.width
                 elide: Text.ElideRight
-                text: `${root.aa.three} · ${root.aa.mw.toFixed(2)} g·mol⁻¹`
+                text: `${root.aa.three}, ${root.aa.mw.toFixed(2)} g·mol⁻¹`
                 color: Appearance.colors.colSubtext
                 font.pixelSize: Appearance.font.pixelSize.small
             }

@@ -529,7 +529,7 @@ Item {
         const match = String(entry ?? "").match(/binary data\s+([\d.,]+\s*\S+)\s+(\S+)\s+(\d+)x(\d+)/);
         if (!match)
             return Translation.tr("Image");
-        return `${match[2].toUpperCase()} · ${match[3]}×${match[4]} · ${match[1]}`;
+        return `${match[2].toUpperCase()}, ${match[3]}×${match[4]}, ${match[1]}`;
     }
 
     function fileName(path) {

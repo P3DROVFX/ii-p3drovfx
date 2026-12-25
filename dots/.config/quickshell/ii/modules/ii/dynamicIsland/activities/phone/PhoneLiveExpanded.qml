@@ -169,7 +169,7 @@ Item {
                     required property int index
                     readonly property var other: root.others[chip.index] ?? null
                     readonly property var otherView: chip.other ? KdeConnectService.liveView(chip.other) : null
-                    label: [chip.otherView?.appName, chip.otherView?.chipValue].filter(part => part).join(" · ")
+                    label: [chip.otherView?.appName, chip.otherView?.chipValue].filter(part => part).join(": ")
                     counting: true
                     onClicked: root.chosen = chip.other.id
                     StyledToolTip {

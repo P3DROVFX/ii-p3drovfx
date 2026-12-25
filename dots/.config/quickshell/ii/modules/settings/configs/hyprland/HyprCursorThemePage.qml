@@ -152,7 +152,7 @@ HyprSubPage {
                     // Two themes can share a title; the folder tells them apart.
                     if (Config.options.hyprland.advancedSettings)
                         parts.push(page.shortDir(tile.theme.dir));
-                    return parts.join(" · ");
+                    return parts.join(", ");
                 }
                 elide: Text.ElideRight
                 font.pixelSize: Appearance.font.pixelSize.smaller

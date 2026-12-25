@@ -55,7 +55,7 @@ ColumnLayout {
                     : f ? HealthText.detail(f, Date.now()) : "",
                 facts: [
                     [Translation.tr("Charge cycles"), b.cycles ? String(Math.round(b.cycles)) : "—"],
-                    [Translation.tr("Now"), b.capacity !== null && b.capacity !== undefined ? `${Math.round(b.capacity)} % · ${b.status ?? ""}` : "—"],
+                    [Translation.tr("Now"), b.capacity !== null && b.capacity !== undefined ? `${Math.round(b.capacity)} %, ${b.status ?? ""}` : "—"],
                     [Translation.tr("Model"), [b.manufacturer, b.model].filter(s => s).join(" ") || "—"]
                 ],
                 trend: HealthService.historySeries("batteryHealthPct", true), trendBars: false

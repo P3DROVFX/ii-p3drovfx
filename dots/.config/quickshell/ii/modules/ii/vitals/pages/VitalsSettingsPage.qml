@@ -339,7 +339,7 @@ VitalsPage {
                         visible: root.sources !== null && (root.meta?.devices ?? []).length > 0
                         symbol: "devices_wearables"
                         title: Translation.tr("Devices")
-                        description: (root.meta?.devices ?? []).map(d => String(d.name ?? "")).filter(n => n.length > 0).join(" · ")
+                        description: (root.meta?.devices ?? []).map(d => String(d.name ?? "")).filter(n => n.length > 0).join(", ")
                     }
                     ClockSettingsRow {
                         last: true

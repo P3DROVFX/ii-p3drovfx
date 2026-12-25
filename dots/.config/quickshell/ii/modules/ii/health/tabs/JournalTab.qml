@@ -38,7 +38,7 @@ Item {
     readonly property int newCount: root.groups.filter(g => g.state === "new").length
     readonly property string openFp: root.panels?.open ? String(root.panels.current?.fp ?? "") : ""
 
-    readonly property string pageSubtitle: Translation.tr("%1 new · %2 known")
+    readonly property string pageSubtitle: Translation.tr("%1 new, %2 known")
         .arg(root.newCount).arg(root.noise.knownGroups ?? 0)
 
     function showFinding(id): void {

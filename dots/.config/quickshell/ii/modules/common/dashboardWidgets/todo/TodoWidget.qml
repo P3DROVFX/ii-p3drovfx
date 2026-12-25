@@ -290,12 +290,12 @@ Item {
                 StyledToolTip {
                     text: {
                         if (!Todo.connected) {
-                            return Todo.providerName + " · " + Translation.tr("Not connected. Click to setup.");
+                            return Todo.providerName + " — " + Translation.tr("Not connected. Click to setup.");
                         }
                         if (Todo.syncing) {
-                            return Todo.providerName + " · " + Translation.tr("Syncing...");
+                            return Todo.providerName + " — " + Translation.tr("Syncing...");
                         }
-                        return Todo.providerName + " · " + Translation.tr("Synced");
+                        return Todo.providerName + " — " + Translation.tr("Synced");
                     }
                 }
             }

@@ -40,9 +40,9 @@ Grid {
                 return Translation.tr("Connecting…");
             const ssid = Network.active?.ssid ?? "";
             if (Network.wifiStatus === "limited")
-                return Translation.tr("%1 · no internet").arg(ssid);
+                return Translation.tr("%1, no internet").arg(ssid);
             if (Network.wifiStatus === "connected")
-                return `${ssid} · ${Network.networkStrength}%`;
+                return `${ssid}, ${Network.networkStrength}%`;
             return Translation.tr("Not connected");
         }
         case "bluetooth": {

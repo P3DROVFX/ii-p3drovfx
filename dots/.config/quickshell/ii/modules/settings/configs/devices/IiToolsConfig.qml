@@ -196,7 +196,7 @@ Item {
                         if (IiLinkService.phoneConnected)
                             return Translation.tr("Connected to %1").arg(IiLinkService.connectedList.map(c => c.name || c.model).join(", "));
                         if (IiLinkService.hasPeers)
-                            return Translation.tr("Paired · listening for your phone on LAN, USB or Tailscale.");
+                            return Translation.tr("Paired, listening for your phone on LAN, USB or Tailscale.");
                         return Translation.tr("Encrypted local TLS bridge for live updates, remote control, clipboard, media, and calls.");
                     }
                 }
@@ -209,7 +209,7 @@ Item {
                         symbol: IiLinkService.phoneConnected ? "check_circle" : (root.isSelected ? "sensors" : "sync_disabled")
                         label: IiLinkService.phoneConnected
                             ? Translation.tr("Connected")
-                            : (root.isSelected ? Translation.tr("Active · Standby") : Translation.tr("Standby"))
+                            : (root.isSelected ? Translation.tr("Active — Standby") : Translation.tr("Standby"))
                         primaryStyle: IiLinkService.phoneConnected
                         secondaryStyle: !IiLinkService.phoneConnected && root.isSelected
                     }
@@ -231,7 +231,7 @@ Item {
                         delegate: HeroPill {
                             required property var modelData
                             symbol: IiLinkService.peripheralIcon(modelData.kind)
-                            label: modelData.level >= 0 ? `${modelData.name} · ${modelData.level}%` : modelData.name
+                            label: modelData.level >= 0 ? `${modelData.name}, ${modelData.level}%` : modelData.name
                             secondaryStyle: true
                         }
                     }
@@ -1428,7 +1428,7 @@ fi`]
                             required property var modelData
                             Layout.fillWidth: true
                             materialIcon: root.pcCodeTarget?.fp === modelData.fp ? "radio_button_checked" : "computer"
-                            mainText: `${modelData.name || modelData.addr} · ${modelData.check}`
+                            mainText: `${modelData.name || modelData.addr}, ${modelData.check}`
                             buttonRadius: Appearance.rounding.normal
                             colBackground: root.pcCodeTarget?.fp === modelData.fp ? Appearance.colors.colSecondaryContainer : Appearance.colors.colLayer2
                             colBackgroundHover: Appearance.colors.colLayer2Hover
@@ -1595,14 +1595,14 @@ fi`]
                     font.family: Appearance.font.family.monospace
                     font.pixelSize: Appearance.font.pixelSize.small
                     color: Appearance.colors.colOnLayer1
-                    text: IiLinkService.running ? Translation.tr("running · pid %1").arg(IiLinkService.helperPid)
+                    text: IiLinkService.running ? Translation.tr("running, pid %1").arg(IiLinkService.helperPid)
                         : (IiLinkService.binaryPresent ? Translation.tr("standby") : Translation.tr("not installed"))
                 }
             }
 
             AppSettingRow {
                 symbol: "speed"
-                title: Translation.tr("Memory · CPU")
+                title: Translation.tr("Memory, CPU")
                 StyledText {
                     font.family: Appearance.font.family.monospace
                     font.pixelSize: Appearance.font.pixelSize.small
@@ -1660,7 +1660,7 @@ fi`]
         stdout: StdioCollector {
             onStreamFinished: {
                 const parts = this.text.trim().split(/\s+/);
-                stats.text = parts.length === 2 ? `${(Number(parts[0]) / 1024).toFixed(1)} MB · ${parts[1]}%` : "—";
+                stats.text = parts.length === 2 ? `${(Number(parts[0]) / 1024).toFixed(1)} MB, ${parts[1]}%` : "—";
             }
         }
     }
@@ -1973,8 +1973,8 @@ fi`]
                         ? [IiLinkService.isLoopback(devRow.conn.addr)
                             ? Translation.tr("Connected over USB")
                             : IiLinkService.isTailnet(devRow.conn.addr)
-                            ? Translation.tr("Connected via Tailscale · %1").arg(devRow.conn.addr)
-                            : Translation.tr("Connected · %1").arg(devRow.conn.addr)].concat(devRow.statusParts).join(" · ")
+                            ? Translation.tr("Connected via Tailscale, %1").arg(devRow.conn.addr)
+                            : Translation.tr("Connected, %1").arg(devRow.conn.addr)].concat(devRow.statusParts).join(", ")
                         : Translation.tr("Last seen %1").arg(devRow.device?.lastSeen ? new Date(devRow.device.lastSeen).toLocaleString(Qt.locale(), Locale.ShortFormat) : "—")
                 }
             }
@@ -2003,7 +2003,7 @@ fi`]
             if (helperCard.hb.fetching)
                 return Translation.tr("Downloading the prebuilt helper…");
             if (helperCard.hb.building)
-                return Translation.tr("Compiling · %1 · %2 s").arg(helperCard.hb.progressText).arg(helperCard.hb.elapsedSeconds);
+                return Translation.tr("Compiling, %1, %2 s").arg(helperCard.hb.progressText).arg(helperCard.hb.elapsedSeconds);
             if (helperCard.hb.fetchResult === "failed" && helperCard.hb.buildResult !== "ok")
                 return Translation.tr("Download failed: %1").arg(helperCard.hb.fetchOutput || Translation.tr("no connection"));
             if (helperCard.hb.buildResult === "failed")

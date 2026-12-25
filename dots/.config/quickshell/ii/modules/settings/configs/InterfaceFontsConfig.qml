@@ -171,7 +171,7 @@ Item {
                     width: sliderGrid.cellWidth
                     symbol: "speed"
                     title: Translation.tr("Animation timing")
-                    hint: interfaceFontsRoot.timingWord + " · " + Translation.tr("Multiplies how long every animation takes")
+                    hint: interfaceFontsRoot.timingWord + " — " + Translation.tr("Multiplies how long every animation takes")
                     valueText: interfaceFontsRoot.timing.toFixed(2) + "x"
                     markers: [Translation.tr("Faster"), Translation.tr("Slower")]
                     from: 0.25

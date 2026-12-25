@@ -174,7 +174,7 @@ Rectangle {
         DText {
             Layout.fillWidth: true
             Layout.topMargin: 14
-            text: Translation.tr("%1 · current streak").arg(root.habit?.name ?? "")
+            text: Translation.tr("%1, current streak").arg(root.habit?.name ?? "")
             size: 14
             weight: DashboardStyle.weightMedium
             color: root.fg

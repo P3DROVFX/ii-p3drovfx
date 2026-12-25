@@ -148,7 +148,7 @@ AbstractButton {
                 width: parent.width
                 visible: hasLinks || fallbackText.length > 0
                 artists: root.item?.type !== "artist" ? root.artistLinks : []
-                prefixText: root.typePrefix.length > 0 ? root.typePrefix + " · " : ""
+                prefixText: root.typePrefix.length > 0 ? root.typePrefix + ", " : ""
                 fallbackText: root.subtitleOverride || MusicStore.cardSubtitle(root.item)
                 color: MusicStyle.colSubtext
                 hoverColor: MusicStyle.colPrimary

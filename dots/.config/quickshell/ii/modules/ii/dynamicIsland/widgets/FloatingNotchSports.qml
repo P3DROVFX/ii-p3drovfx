@@ -40,7 +40,7 @@ Item {
             const score = entry.score ? ` (${entry.score})` : "";
             parts.push(`${pos}. ${name}${score}`);
         }
-        return parts.join("  ·  ");
+        return parts.join(", ");
     }
 
     RowLayout {
@@ -79,8 +79,8 @@ Item {
             StyledText {
                 Layout.fillWidth: true
                 text: root.isLeaderboard
-                    ? [root.game?.name || root.game?.league || "", root.game?.status || ""].filter(s => s.length > 0).join(" · ")
-                    : ((root.game?.home?.name ?? "") + " · " + (root.game?.away?.name ?? ""))
+                    ? [root.game?.name || root.game?.league || "", root.game?.status || ""].filter(s => s.length > 0).join(" — ")
+                    : ((root.game?.home?.name ?? "") + " vs " + (root.game?.away?.name ?? ""))
                 elide: Text.ElideRight
                 font.pixelSize: Appearance.font.pixelSize.smaller
                 font.weight: Font.DemiBold

@@ -37,7 +37,7 @@ Item {
 
     readonly property int cityCount: WorldClockService.clocks.length
     readonly property string pageSubtitle: WorldClockService.localZone.length > 0
-        ? WorldClockService.localZone.replace(/_/g, " ") + " · " + WorldClockService.utcOffsetLabel(-root.now.getTimezoneOffset())
+        ? WorldClockService.localZone.replace(/_/g, " ") + ", " + WorldClockService.utcOffsetLabel(-root.now.getTimezoneOffset())
         : WorldClockService.utcOffsetLabel(-root.now.getTimezoneOffset())
 
     function primaryAction(): void {

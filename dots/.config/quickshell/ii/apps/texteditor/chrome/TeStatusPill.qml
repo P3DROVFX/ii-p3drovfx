@@ -62,10 +62,13 @@ Rectangle {
             color: TeStyle.colOnSurface
         }
 
-        StyledText {
-            text: "·"
-            font.pixelSize: TeStyle.sizeCaption
+        Rectangle {
+            Layout.alignment: Qt.AlignVCenter
+            width: 1
+            height: 11
+            radius: 0.5
             color: TeStyle.colSubtext
+            opacity: 0.35
         }
 
         StyledText {
@@ -77,22 +80,25 @@ Rectangle {
 
         StyledText {
             visible: Boolean(root.doc && root.doc.largeFile)
-            text: "· " + Translation.tr("Large file")
+            text: Translation.tr("Large file")
             font.family: TeStyle.fontMain
             font.pixelSize: TeStyle.sizeCaption
             font.weight: Font.DemiBold
             color: TeStyle.colTertiary
         }
 
-        StyledText {
-            text: "·"
-            font.pixelSize: TeStyle.sizeCaption
+        Rectangle {
+            Layout.alignment: Qt.AlignVCenter
+            width: 1
+            height: 11
+            radius: 0.5
             color: TeStyle.colSubtext
+            opacity: 0.35
         }
 
-        // UTF-8 · LF / CRLF toggle button
+        // UTF-8, LF / CRLF toggle button
         TeButton {
-            label: root.doc ? root.doc.encodingLabel : "UTF-8 · LF"
+            label: root.doc ? root.doc.encodingLabel : "UTF-8, LF"
             variant: "ghost"
             implicitHeight: 28
             sidePadding: 8

@@ -67,7 +67,7 @@ Rectangle {
 
                 StyledText {
                     Layout.fillWidth: true
-                    text: root.soundsOn ? Translation.tr("On · %1 of %2 events · %3").arg(root.eventsOn).arg(root.eventKeys.length).arg(root.themeName)
+                    text: root.soundsOn ? Translation.tr("On, %1 of %2 events, %3").arg(root.eventsOn).arg(root.eventKeys.length).arg(root.themeName)
                         : Translation.tr("Off. The shell stays silent; alarms still ring.")
                     elide: Text.ElideRight
                     font.pixelSize: Appearance.font.pixelSize.smaller

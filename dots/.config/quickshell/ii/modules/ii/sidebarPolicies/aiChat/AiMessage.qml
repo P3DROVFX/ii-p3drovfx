@@ -177,7 +177,7 @@ Item {
         const hasActivity = hasThought || searchCount > 0 || toolCount > 0;
         return {
             hasActivity: hasActivity,
-            label: parts.length > 0 ? parts.join(" · ") : Translation.tr("Completed activity")
+            label: parts.length > 0 ? parts.join(", ") : Translation.tr("Completed activity")
         };
     }
 
@@ -708,7 +708,7 @@ Item {
                             parts.push(Translation.tr("Thought"));
                         if (stepThinkingRow.thoughtTokens > 0)
                             parts.push(Translation.tr("%1 tokens").arg(stepThinkingRow.thoughtTokens));
-                        return parts.join(" · ");
+                        return parts.join(", ");
                     }
 
                     onToggled: {
@@ -846,7 +846,7 @@ Item {
                         // and "Search the web · nothing came back" are different
                         // things to have read in a transcript.
                         label: stepToolRow.outcome.length > 0 && !stepToolRow.waiting
-                            ? `${Ai.toolbox.titleFor(stepToolRow.toolId)} · ${stepToolRow.outcome}`
+                            ? `${Ai.toolbox.titleFor(stepToolRow.toolId)} — ${stepToolRow.outcome}`
                             : Ai.toolbox.titleFor(stepToolRow.toolId)
                         running: stepToolRow.waiting
                         expandable: stepToolRow.detail.length > 0

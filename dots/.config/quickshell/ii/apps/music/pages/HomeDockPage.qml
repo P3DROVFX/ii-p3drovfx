@@ -283,8 +283,8 @@ MusicHomeList {
                             Layout.fillWidth: true
                             visible: hasLinks || fallbackText.length > 0
                             artists: row2.release?.type !== "artist" ? MusicNav.artistsOf(row2.release) : []
-                            prefixText: row2.release?.type === "album" ? Translation.tr("Album") + " · "
-                                : row2.release?.type === "playlist" ? Translation.tr("Playlist") + " · " : ""
+                            prefixText: row2.release?.type === "album" ? Translation.tr("Album") + ", "
+                                : row2.release?.type === "playlist" ? Translation.tr("Playlist") + ", " : ""
                             fallbackText: MusicStore.cardSubtitle(row2.release)
                             color: MusicStyle.colOnTertiaryContainer
                             hoverColor: MusicStyle.colOnTertiaryContainer

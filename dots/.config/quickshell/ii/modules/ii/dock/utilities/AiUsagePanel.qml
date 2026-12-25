@@ -87,7 +87,7 @@ ColumnLayout {
                         StyledText {
                             Layout.fillWidth: true
                             text: String(row.modelData.groupName ?? "").length > 0
-                                ? row.modelData.groupName + " · " + String(row.modelData.windowLabel ?? "")
+                                ? row.modelData.groupName + " — " + String(row.modelData.windowLabel ?? "")
                                 : String(row.modelData.windowLabel ?? "")
                             color: ClockStyle.colOnSurface
                             font.pixelSize: ClockStyle.textNormal

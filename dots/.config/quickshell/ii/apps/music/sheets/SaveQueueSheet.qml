@@ -126,7 +126,7 @@ MusicSideSheet {
         pickDefaultSource();
         const defaultName = typeof args.title === "string" && args.title.trim()
             ? args.title.trim()
-            : Translation.tr("Queue · %1").arg(Qt.formatDate(new Date(), "yyyy-MM-dd"));
+            : Translation.tr("Queue, %1").arg(Qt.formatDate(new Date(), "yyyy-MM-dd"));
         titleField.text = defaultName;
         titleField.focusField();
     }

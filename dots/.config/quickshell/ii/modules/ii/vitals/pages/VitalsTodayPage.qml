@@ -156,7 +156,7 @@ VitalsPage {
             parts.push(Translation.tr("Synced %1").arg(VitalsFormat.ago(VitalsService.lastSync, root.now)));
         if (root.heart?.time)
             parts.push(Translation.tr("heart rate as of %1").arg(VitalsFormat.asOf(root.heart.time, root.heart.date, root.now)));
-        return parts.join(" · ");
+        return parts.join(", ");
     }
 
     // Nothing to sync with the phone away; while a sync runs, the subtitle and the rail say so.
@@ -265,7 +265,7 @@ VitalsPage {
                                     root.summary?.t?.distanceM !== undefined ? VitalsTypes.format("distanceM", root.summary.t.distanceM) : "",
                                     root.summary?.t?.floors !== undefined ? Translation.tr("%1 floors").arg(root.digits(root.summary.t.floors)) : "",
                                     root.summary?.t?.activeKcal !== undefined ? VitalsTypes.format("activeKcal", root.summary.t.activeKcal) : ""
-                                ].filter(s => s.length > 0).join(" · ")
+                                ].filter(s => s.length > 0).join(", ")
                                 elide: Text.ElideRight
                                 font.pixelSize: ClockStyle.textNormal
                                 color: hero.colContent
@@ -293,7 +293,7 @@ VitalsPage {
                         text: [
                             root.stepGoal > 0 ? (root.stepProgress >= 1 ? Translation.tr("Goal reached") : Translation.tr("Goal at %1 %").arg(Math.round(root.stepProgress * 100))) : "",
                             root.summary?.t?.activeMin !== undefined ? Translation.tr("%1 active").arg(VitalsTypes.duration(root.summary.t.activeMin)) : ""
-                        ].filter(s => s.length > 0).join(" · ")
+                        ].filter(s => s.length > 0).join(", ")
                         elide: Text.ElideRight
                         font.pixelSize: ClockStyle.textSmall
                         color: hero.colContent
@@ -374,7 +374,7 @@ VitalsPage {
                         text: root.sleep
                             ? (VitalsFormat.clock(root.sleep.start) + " → " + VitalsFormat.clock(root.sleep.end)
                                 + (sleepTile.sleepGoal?.bed && sleepTile.sleepGoal?.wake
-                                    ? " · " + Translation.tr("goal %1 → %2").arg(sleepTile.sleepGoal.bed).arg(sleepTile.sleepGoal.wake) : ""))
+                                    ? ", " + Translation.tr("goal %1 → %2").arg(sleepTile.sleepGoal.bed).arg(sleepTile.sleepGoal.wake) : ""))
                             : ""
                         elide: Text.ElideRight
                         font.pixelSize: ClockStyle.textSmall
@@ -543,7 +543,7 @@ VitalsPage {
                     StyledText {
                         id: workoutStats
                         Layout.fillWidth: true
-                        text: workoutTile.stats.join(" · ")
+                        text: workoutTile.stats.join(", ")
                         elide: Text.ElideRight
                         font.pixelSize: ClockStyle.textNormal
                         color: workoutTile.colContentVariant

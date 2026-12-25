@@ -111,7 +111,7 @@ Rectangle {
 
         DText {
             Layout.fillWidth: true
-            text: root.empty ? "" : DashboardFormat.longDay(root.item.date) + " · " + root.dash.dateKindName(root.item.entry.kind)
+            text: root.empty ? "" : DashboardFormat.longDay(root.item.date) + ", " + root.dash.dateKindName(root.item.entry.kind)
             size: 14
             weight: DashboardStyle.weightMedium
             color: root.fg

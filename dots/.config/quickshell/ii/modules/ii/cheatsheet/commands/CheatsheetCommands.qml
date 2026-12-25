@@ -609,8 +609,8 @@ Item {
                         StyledText {
                             Layout.rightMargin: 20
                             text: root.selectedModelIdx >= 0
-                                ? "↑ / ↓  ·  Ctrl + ↵  ·  Ctrl + E  ·  Ctrl + D"
-                                : "↑ / ↓  ·  Ctrl + N  ·  Ctrl + I  ·  Ctrl + F"
+                                ? "↑ / ↓ — Ctrl + ↵ — Ctrl + E — Ctrl + D"
+                                : "↑ / ↓ — Ctrl + N — Ctrl + I — Ctrl + F"
                             font.pixelSize: Appearance.font.pixelSize.smallest
                             color: root.colSubtitle
                             opacity: root.hintsVisible ? 1 : 0

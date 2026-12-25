@@ -52,7 +52,7 @@ Item {
             EntityHero {
                 Layout.fillWidth: true
                 logo: root.league?.logo ?? ""
-                overline: [root.league?.country ?? "", root.table?.season ?? ""].filter(part => part !== "").join(" · ")
+                overline: [root.league?.country ?? "", root.table?.season ?? ""].filter(part => part !== "").join(", ")
                 title: root.league?.name || root.table?.name || ""
                 subtitle: (root.round?.round ?? "") !== "" ? Translation.tr("Round %1").arg(root.round.round) : ""
                 crestShape: MaterialShape.Shape.Sunny

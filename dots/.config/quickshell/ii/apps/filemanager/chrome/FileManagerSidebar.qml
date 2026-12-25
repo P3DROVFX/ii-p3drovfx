@@ -889,7 +889,7 @@ Item {
                     Layout.fillWidth: true
                     elide: Text.ElideRight
                     text: pinIconPopup.targetLabel.length > 0
-                        ? Translation.tr("Icon · %1").arg(pinIconPopup.targetLabel)
+                        ? Translation.tr("Icon, %1").arg(pinIconPopup.targetLabel)
                         : Translation.tr("Folder icon")
                     font.pixelSize: 13
                     font.weight: Font.Bold
@@ -990,7 +990,7 @@ Item {
             groups.push([
                 {
                     icon: "my_location",
-                    label: `${Translation.tr("Current folder")} · ${root.store.locationLabel(curLoc)}`,
+                    label: `${Translation.tr("Current folder")}, ${root.store.locationLabel(curLoc)}`,
                     onClick: () => root.store.pinFolderToGroup(curLoc, groupId)
                 }
             ]);
@@ -1130,8 +1130,8 @@ Item {
                     StyledText {
                         Layout.fillWidth: true
                         text: root.editing
-                            ? Translation.tr("drag · hide · pin folders")
-                            : `${root.userName}@${root.hostName} · ${root.locationCount} ${Translation.tr("locations")}`
+                            ? Translation.tr("drag, hide, pin folders")
+                            : `${root.userName}@${root.hostName}, ${root.locationCount} ${Translation.tr("locations")}`
                         elide: Text.ElideRight
                         font.pixelSize: 11
                         font.variableAxes: FileManagerStyle.axesCondensed

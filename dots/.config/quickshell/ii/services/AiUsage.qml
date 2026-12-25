@@ -168,8 +168,8 @@ Singleton {
                 label: Qt.formatDate(day, "d"),
                 value: value,
                 requests: requests,
-                tooltip: Qt.formatDate(day, "dd/MM") + " · " + root.formatTokens(value)
-                    + " " + Translation.tr("tokens") + " · " + String(requests)
+                tooltip: Qt.formatDate(day, "dd/MM") + ", " + root.formatTokens(value)
+                    + " " + Translation.tr("tokens") + ", " + String(requests)
                     + " " + Translation.tr("requests")
             });
         }
@@ -191,8 +191,8 @@ Singleton {
                 label: label,
                 value: value,
                 requests: requests,
-                tooltip: label + ":00 · " + root.formatTokens(value)
-                    + " " + Translation.tr("tokens") + " · " + String(requests)
+                tooltip: label + ":00, " + root.formatTokens(value)
+                    + " " + Translation.tr("tokens") + ", " + String(requests)
                     + " " + Translation.tr("requests")
             });
         }

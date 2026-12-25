@@ -38,7 +38,7 @@ Rectangle {
     readonly property real pageHidden: onWindowBackground ? Math.max(0, Math.min(1, (progress - 0.35) / 0.4)) : 0
     readonly property bool canLike: !!root.playingId && root.sameSource && (root.isSourceTrack || MusicStore.caps.like)
     readonly property string albumName: String(cur?.albumName || (typeof cur?.album === "string" ? cur.album : "") || "").trim()
-    readonly property string caption: [root.albumName !== cur?.title ? root.albumName : "", root.techBadgeText].filter(Boolean).join(" · ")
+    readonly property string caption: [root.albumName !== cur?.title ? root.albumName : "", root.techBadgeText].filter(Boolean).join(", ")
     readonly property bool originAway: MusicNav.playingFromOtherSource && MusicNav.playingSourceLabel.length > 0
     readonly property string originLabel: (originAway ? "" : cur?.source) || MusicNav.playingSourceLabel || Translation.tr("Queue")
     readonly property bool canOpenOrigin: originAway || MusicNav.sourceTargetOf(cur) !== null
@@ -69,7 +69,7 @@ Rectangle {
             const q = String(MusicSources.settings?.quality || "").trim();
             const rawBr = String(root.cur?.transcodedBitrate || (q !== "original" ? q : "")).trim();
             const br = rawBr.replace(/\s*kbps$/i, "");
-            return br && Number(br) > 0 ? Translation.tr("Converted · %1 kbps").arg(br) : Translation.tr("Converted");
+            return br && Number(br) > 0 ? Translation.tr("Converted, %1 kbps").arg(br) : Translation.tr("Converted");
         }
         const fmt = String(root.cur?.format || "").trim();
         const parts = [];
@@ -80,7 +80,7 @@ Rectangle {
                 if (!trimmed) continue;
                 parts.push(trimmed === trimmed.toLowerCase() && /^[a-z0-9]+$/i.test(trimmed) ? trimmed.toUpperCase() : trimmed);
             }
-            existingLower = parts.join(" · ").toLowerCase();
+            existingLower = parts.join(", ").toLowerCase();
         }
         const bits = Number(root.cur?.bitDepth || 0);
         if (bits > 0 && !new RegExp(`\\b${bits}\\s*-?\\s*bit`, "i").test(existingLower)) {
@@ -94,7 +94,7 @@ Rectangle {
         } else if (br > 0 && !/\b\d+\s*kbps\b/i.test(existingLower)) {
             parts.push(`${br} kbps`);
         }
-        return parts.join(" · ");
+        return parts.join(", ");
     }
     // Latched in handlers, as a plain object (see refreshNext).
     property var nextTrack: null
@@ -507,7 +507,7 @@ Rectangle {
                         MusicArtistLinks {
                             Layout.fillWidth: true
                             artists: MusicNav.artistsOf(root.nextTrack)
-                            prefixText: root.nextTrack?.title ? root.nextTrack.title + " · " : ""
+                            prefixText: root.nextTrack?.title ? root.nextTrack.title + ", " : ""
                             fallbackText: root.nextTrack?.title || ""
                             color: MusicStyle.colOnSurface
                             hoverColor: MusicStyle.colPrimary
@@ -829,7 +829,7 @@ Rectangle {
                     MusicIconButton {
                         readonly property bool on: !!MusicPlayer.shuffled
                         symbol: "shuffle"
-                        label: on ? Translation.tr("Shuffle on · restore original order") : Translation.tr("Shuffle queue")
+                        label: on ? Translation.tr("Shuffle on, restore original order") : Translation.tr("Shuffle queue")
                         kind: "text-neutral"
                         pressedState: on
                         customIconColor: on ? "transparent" : MusicStyle.colPrimary

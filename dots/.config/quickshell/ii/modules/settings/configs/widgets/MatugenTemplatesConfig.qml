@@ -626,7 +626,7 @@ Item {
         readonly property var test: tRow.host.testResults[name] ?? null
 
         symbol: modelData.locked ? "lock" : !modelData.inputExists ? "warning" : modelData.theme.length > 0 ? "palette" : "description"
-        title: modelData.name + (modelData.core ? "  ·  ii" : "") + (!modelData.enabled ? "  ·  " + Translation.tr("off") : "")
+        title: modelData.name + (modelData.core ? ", ii" : "") + (!modelData.enabled ? ", " + Translation.tr("off") : "")
         description: !modelData.inputExists ? Translation.tr("Template file missing: %1").arg(modelData.input)
             : "→ " + modelData.output
         help: modelData.locked ? Translation.tr("The shell paints itself from this template, so it can't be changed here")

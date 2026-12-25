@@ -99,7 +99,7 @@ StyledFlickable {
         // ── The picture ──────────────────────────────────────────────────────
         EditPanelSectionLabel {
             text: WallpaperLayout.multiScreen && !root.lockTarget
-                ? root.targetLabel + " · " + root.screenName
+                ? root.targetLabel + " (" + root.screenName + ")"
                 : root.targetLabel
         }
 

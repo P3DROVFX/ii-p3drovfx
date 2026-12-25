@@ -36,7 +36,7 @@ Item {
         : repeatMode === "all" ? Translation.tr("Repeat queue")
         : Translation.tr("Repeat off")
     readonly property string shuffleLabel: shuffled
-        ? Translation.tr("Shuffle on · restore original order")
+        ? Translation.tr("Shuffle on, restore original order")
         : Translation.tr("Shuffle queue")
     readonly property string sleepLabel: MusicStore.sleepText
     readonly property var sleepOptions: [0, -1, 15, 30, 45, 60]
@@ -274,8 +274,8 @@ Item {
                             : root.repeatActive
                                 ? root.repeatLabel
                                 : MusicPlayer.autoplay
-                                    ? Translation.tr("On · related songs continue after the queue")
-                                    : Translation.tr("Off · the queue stops at the end")
+                                    ? Translation.tr("On, related songs continue after the queue")
+                                    : Translation.tr("Off, the queue stops at the end")
                         elide: Text.ElideRight
                         color: MusicStyle.sc(root.scheme, "colSubtext")
                         font.pixelSize: MusicStyle.textSmallSize
@@ -397,7 +397,7 @@ Item {
                 text: root.queueMeta.currentIsRecommendation
                     ? Translation.tr("Recommendations")
                     : root.queueMeta.chosenNextCount > 0
-                        ? Translation.tr("Up next · %1").arg(
+                        ? Translation.tr("Up next, %1").arg(
                             (MusicPlayer.queueHasMore || root.windowTailCount > 0)
                                 ? ((root.queueMeta.chosenNextCount + root.windowTailCount) + "+")
                                 : String(root.queueMeta.chosenNextCount + root.windowTailCount))
@@ -827,7 +827,7 @@ Item {
                         visible: queueFooter.showEnd
                         symbol: "playlist_play"
                         text: root.autoplayAvailable && !root.repeatActive
-                            ? Translation.tr("End of the queue · turn on autoplay to continue")
+                            ? Translation.tr("End of the queue, turn on autoplay to continue")
                             : Translation.tr("End of the queue")
                     }
                 }

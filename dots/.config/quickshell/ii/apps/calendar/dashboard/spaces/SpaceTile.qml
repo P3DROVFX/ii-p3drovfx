@@ -72,7 +72,7 @@ RippleButton {
                     Layout.fillWidth: true
                     visible: text.length > 0
                     text: tile.milestoneAt ? [tile.space.milestone?.title || DashboardFormat.milestoneKind(tile.space.milestone?.kind),
-                        DashboardFormat.weekdayShort(tile.milestoneAt) + ", " + DashboardFormat.dayMonth(tile.milestoneAt)].filter(part => part).join(" · ") : ""
+                        DashboardFormat.weekdayShort(tile.milestoneAt) + ", " + DashboardFormat.dayMonth(tile.milestoneAt)].filter(part => part).join(", ") : ""
                     size: DashboardStyle.smallSize
                     weight: DashboardStyle.weightMedium
                     color: tile.fg

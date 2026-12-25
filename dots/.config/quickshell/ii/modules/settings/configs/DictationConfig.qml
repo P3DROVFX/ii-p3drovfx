@@ -106,7 +106,7 @@ ContentPage {
             bottomLeftRadius: Appearance.rounding.large
             bottomRightRadius: Appearance.rounding.large
             icon: "terminal"
-            title: Translation.tr("Install voxtype · %1").arg(page.linuxFamily)
+            title: Translation.tr("Install voxtype, %1").arg(page.linuxFamily)
             text: Translation.tr("Run this in a terminal, then press Check again below.")
             codeSnippet: page.installCommand
             snippetWrapMode: Text.Wrap
@@ -218,12 +218,12 @@ ContentPage {
                 }
                 options: [
                     {
-                        displayName: Translation.tr("Fast · 142 MB"),
+                        displayName: Translation.tr("Fast, 142 MB"),
                         icon: "bolt",
                         value: "fast"
                     },
                     {
-                        displayName: Translation.tr("Accurate · 1.6 GB"),
+                        displayName: Translation.tr("Accurate, 1.6 GB"),
                         icon: "target",
                         value: "accurate"
                     }
@@ -280,7 +280,7 @@ ContentPage {
                                 return Translation.tr("A download of %1 is still running.").arg(DictationService.requiredModel);
                             if (DictationService.modelReady)
                                 return Translation.tr("Downloaded and in use.");
-                            return Translation.tr("Not downloaded yet · %1 · one-time download")
+                            return Translation.tr("Not downloaded yet, %1 — one-time download")
                                 .arg(DictationService.requiredModelSize);
                         }
                         wrapMode: Text.Wrap
@@ -340,7 +340,7 @@ ContentPage {
 
                     StyledText {
                         Layout.fillWidth: true
-                        text: Translation.tr("%1 · downloaded, not in use").arg(modelData)
+                        text: Translation.tr("%1, downloaded, not in use").arg(modelData)
                         font.pixelSize: Appearance.font.pixelSize.smaller
                         color: Appearance.colors.colSubtext
                     }

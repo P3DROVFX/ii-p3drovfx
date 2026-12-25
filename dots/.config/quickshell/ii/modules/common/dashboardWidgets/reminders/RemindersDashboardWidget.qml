@@ -73,7 +73,7 @@ Item {
 
             StyledText {
                 Layout.fillWidth: true
-                text: root.todayCount > 0 ? Translation.tr("Reminders · %1 today").arg(String(root.todayCount))
+                text: root.todayCount > 0 ? Translation.tr("Reminders (%1 today)").arg(String(root.todayCount))
                     : Translation.tr("Reminders")
                 elide: Text.ElideRight
                 font.pixelSize: Appearance.font.pixelSize.normal

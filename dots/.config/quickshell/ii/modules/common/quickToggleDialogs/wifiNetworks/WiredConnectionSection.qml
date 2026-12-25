@@ -33,7 +33,7 @@ ColumnLayout {
         // The profile name already says it when it is the interface itself.
         if (root.interfaceName.length > 0 && root.interfaceName !== root.connectionName)
             parts.push(root.interfaceName);
-        return parts.join(" · ");
+        return parts.join(", ");
     }
 
     Layout.fillWidth: true

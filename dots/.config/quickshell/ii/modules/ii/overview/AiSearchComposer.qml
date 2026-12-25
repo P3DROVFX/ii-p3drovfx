@@ -463,7 +463,7 @@ ColumnLayout {
                     }
                     height: root.longDraft ? root.expandedEditorHeight : root.controlExtent
                     color: Appearance.colors.colOnLayer1
-                    placeholderText: Translation.tr("Ask something · @window or @clipboard")
+                    placeholderText: Translation.tr("Ask something (@window or @clipboard)")
                     wrapMode: TextEdit.Wrap
                     textFormat: TextEdit.PlainText
                     verticalAlignment: root.longDraft ? TextEdit.AlignTop : TextEdit.AlignVCenter

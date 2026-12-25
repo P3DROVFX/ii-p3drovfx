@@ -186,7 +186,7 @@ QtObject {
         case "record":
             return Persistent.states.screenRecord.active
                 ? Translation.tr("Stop recording")
-                : Translation.tr("Record the screen · right-click for a region");
+                : Translation.tr("Record the screen (right-click for a region)");
         case "recordPause":
             return Persistent.states.screenRecord.paused
                 ? Translation.tr("Resume recording")

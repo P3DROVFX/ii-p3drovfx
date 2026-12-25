@@ -177,7 +177,7 @@ Rectangle {
                                 parts.push(Translation.tr("Cable connected, not in use"));
                             if (root.hasLink && root.linkSpeed > 0)
                                 parts.push(Translation.tr("%1 Mb/s").arg(root.linkSpeed));
-                            return parts.join("  •  ");
+                            return parts.join(", ");
                         }
                         font.pixelSize: Appearance.font.pixelSize.smaller
                         color: Appearance.colors.colSubtext

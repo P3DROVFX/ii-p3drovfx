@@ -198,7 +198,7 @@ Item {
                     hoverEnabled: true
 
                     StyledToolTip {
-                        text: `${peripheralPill.modelData.name} · ${peripheralPill.modelData.level}%`
+                        text: `${peripheralPill.modelData.name} ${peripheralPill.modelData.level}%`
                     }
                 }
             }

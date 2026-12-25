@@ -447,7 +447,7 @@ Item {
                         color: Appearance.colors.colOnPrimary
                     }
                     StyledText {
-                        text: root.animEnabled ? Translation.tr("Play · %1 ms").arg(root.openDuration) : Translation.tr("Play · instant")
+                        text: root.animEnabled ? Translation.tr("Play, %1 ms").arg(root.openDuration) : Translation.tr("Play, instant")
                         font.pixelSize: Appearance.font.pixelSize.small
                         font.weight: Font.DemiBold
                         font.features: { "tnum": 1 }

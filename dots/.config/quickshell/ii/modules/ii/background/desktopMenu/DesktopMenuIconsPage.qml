@@ -259,7 +259,7 @@ ColumnLayout {
                     title: Translation.tr("Bring icons from %1").arg(modelData)
                     subtitle: DesktopShortcuts.isConnected(modelData)
                         ? Translation.tr("%1 icons").arg(String(count))
-                        : Translation.tr("%1 icons · disconnected").arg(String(count))
+                        : Translation.tr("%1 icons (disconnected)").arg(String(count))
                     trailingKind: "add"
                     onActivated: DesktopShortcuts.moveToScreen(modelData, root.screenName, null)
                 }

@@ -54,7 +54,7 @@ ClippingRectangle {
             Pill {
                 visible: root.at !== null
                 symbol: "event"
-                label: root.at ? DashboardFormat.capitalize(DashboardFormat.weekdayShort(root.at)) + ", " + DashboardFormat.dayMonth(root.at) + " · " + DashboardFormat.time(root.at) : ""
+                label: root.at ? DashboardFormat.capitalize(DashboardFormat.weekdayShort(root.at)) + ", " + DashboardFormat.dayMonth(root.at) + ", " + DashboardFormat.time(root.at) : ""
             }
         }
 
@@ -130,7 +130,7 @@ ClippingRectangle {
                     Layout.fillWidth: true
                     Layout.topMargin: 2
                     visible: text.length > 0
-                    text: [root.milestone.location, root.hasMilestone && root.milestone.eventKey ? Translation.tr("%1 of %2").arg(DashboardFormat.hours(root.milestone.durationMin)).arg(DashboardFormat.milestoneKind(root.milestone.kind).toLowerCase()) : ""].filter(part => part).join(" · ")
+                    text: [root.milestone.location, root.hasMilestone && root.milestone.eventKey ? Translation.tr("%1 of %2").arg(DashboardFormat.hours(root.milestone.durationMin)).arg(DashboardFormat.milestoneKind(root.milestone.kind).toLowerCase()) : ""].filter(part => part).join(", ")
                     size: 13
                     color: DashboardStyle.onpc
                     opacity: 0.8
@@ -141,7 +141,7 @@ ClippingRectangle {
         DText {
             Layout.fillWidth: true
             Layout.topMargin: 14
-            text: root.hasMilestone ? root.space.name + " · " + DashboardFormat.milestoneKind(root.milestone.kind).toLowerCase() : Translation.tr("Space")
+            text: root.hasMilestone ? root.space.name + ", " + DashboardFormat.milestoneKind(root.milestone.kind).toLowerCase() : Translation.tr("Space")
             size: 14
             weight: DashboardStyle.weightMedium
             color: DashboardStyle.onpc

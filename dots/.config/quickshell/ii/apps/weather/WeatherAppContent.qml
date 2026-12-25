@@ -87,20 +87,20 @@ FocusScope {
         if (!root.hasPlaces) return "";
         const b = WeatherAppService.selected;
         if (WeatherAppService.refreshing || WeatherAppService.loading) {
-            return Translation.tr("%1 · Updating…").arg(root.placeLabel);
+            return Translation.tr("%1 — Updating…").arg(root.placeLabel);
         }
         if (WeatherAppService.offline && b && b.fetchedAt) {
             const d = new Date(b.fetchedAt);
             const hhmm = WL.pad2(d.getHours()) + ":" + WL.pad2(d.getMinutes());
-            return Translation.tr("%1 · Offline, data from %2").arg(root.placeLabel).arg(hhmm);
+            return Translation.tr("%1 — Offline, data from %2").arg(root.placeLabel).arg(hhmm);
         }
         if (root.currentPage === "forecast") {
-            return Translation.tr("%1 · Next 5 days, 3-hour steps").arg(root.placeLabel);
+            return Translation.tr("%1 — Next 5 days, 3-hour steps").arg(root.placeLabel);
         }
         if (root.currentPage === "air") {
             const aqi = Number(b?.air?.aqi ?? 0);
             if (aqi > 0) {
-                return Translation.tr("%1 · Index %2 of 5, %3")
+                return Translation.tr("%1 — Index %2 of 5, %3")
                     .arg(root.placeLabel).arg(aqi).arg(Translation.tr(WL.aqiLabel(aqi)));
             }
             return root.placeLabel;
@@ -114,12 +114,12 @@ FocusScope {
                 "temp_new": Translation.tr("Temperature"),
                 "pressure_new": Translation.tr("Pressure")
             };
-            return Translation.tr("%1 · %2 layer").arg(root.placeLabel).arg(names[layer] ?? Translation.tr("Precipitation"));
+            return Translation.tr("%1, %2 layer").arg(root.placeLabel).arg(names[layer] ?? Translation.tr("Precipitation"));
         }
         if (b && b.current) {
             const d = new Date(b.fetchedAt || Date.now());
             const hhmm = WL.pad2(d.getHours()) + ":" + WL.pad2(d.getMinutes());
-            return Translation.tr("%1 · %2 · Updated %3")
+            return Translation.tr("%1, %2 — Updated %3")
                 .arg(root.placeLabel)
                 .arg(b.current.desc || "")
                 .arg(hhmm);

@@ -429,11 +429,11 @@ WindowDialog {
                         color: Appearance.colors.colOnSurfaceVariant
                         text: {
                             if (!root.isLighting) {
-                                return root.isSocket ? Translation.tr("Smart Socket · 220V") : Translation.tr("Smart Switch · Local Network");
+                                return root.isSocket ? Translation.tr("Smart Socket (220V)") : Translation.tr("Smart Switch (Local Network)");
                             }
                             return root.isWhiteMode
-                                ? `${Translation.tr("Whites")} · ${(root.currentDevice?.temperature ?? 4000)}K`
-                                : `${Translation.tr("Colour")} · ${(root.currentDevice?.hue ?? 256)}° · ${root.currentDevice?.saturation ?? 100}%`;
+                                ? `${Translation.tr("Whites")}, ${(root.currentDevice?.temperature ?? 4000)}K`
+                                : `${Translation.tr("Colour")}, ${(root.currentDevice?.hue ?? 256)}°, ${root.currentDevice?.saturation ?? 100}%`;
                         }
                     }
                 }

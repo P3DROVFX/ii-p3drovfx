@@ -427,7 +427,7 @@ Item {
                         Layout.fillWidth: !row.inUse
                         Layout.minimumWidth: 0
                         text: [row.inUse ? Translation.tr("In use") : (row.away ? Translation.tr("Not connected") : ""), row.route]
-                            .filter(part => part.length > 0).join(" · ")
+                            .filter(part => part.length > 0).join(", ")
                         visible: text.length > 0
                         elide: Text.ElideRight
                         font.pixelSize: EasyEffectsStyle.textNormal - 1

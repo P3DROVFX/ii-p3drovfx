@@ -60,8 +60,8 @@ ColumnLayout {
             StyledText {
                 Layout.fillWidth: true
                 text: panel.pending.length === 1
-                    ? Translation.tr("1 file waiting · pick a device")
-                    : Translation.tr("%1 files waiting · pick a device").arg(panel.pending.length)
+                    ? Translation.tr("1 file waiting — pick a device")
+                    : Translation.tr("%1 files waiting — pick a device").arg(panel.pending.length)
                 color: ClockStyle.colOnTertiaryContainer
                 font.pixelSize: ClockStyle.textNormal
                 font.weight: Font.DemiBold
@@ -177,7 +177,7 @@ ColumnLayout {
                 first: index === 0
                 name: modelData.name
                 detail: modelData.reachable
-                    ? (modelData.charge >= 0 ? Translation.tr("Online · %1%").arg(modelData.charge) : Translation.tr("Online"))
+                    ? (modelData.charge >= 0 ? Translation.tr("Online, %1%").arg(modelData.charge) : Translation.tr("Online"))
                     : Translation.tr("Offline")
                 symbol: modelData.type === "tablet" ? "tablet_android" : modelData.type === "desktop" ? "computer" : "smartphone"
                 online: modelData.reachable

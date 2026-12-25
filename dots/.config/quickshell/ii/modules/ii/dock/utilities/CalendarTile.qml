@@ -36,12 +36,12 @@ UtilityTile {
         const relative = CalendarAgenda.relative(item, tile.now, s => Translation.tr(s));
         const clock = Qt.formatDateTime(item.start, tile.timeFormat);
         if (relative === Translation.tr("Now"))
-            return relative + " · " + Translation.tr("until %1").arg(Qt.formatDateTime(item.end, tile.timeFormat));
-        return relative.length > 0 ? relative + " · " + clock : Qt.formatDateTime(item.start, "ddd ") + clock;
+            return relative + ", " + Translation.tr("until %1").arg(Qt.formatDateTime(item.end, tile.timeFormat));
+        return relative.length > 0 ? relative + ", " + clock : Qt.formatDateTime(item.start, "ddd ") + clock;
     }
 
     tooltipText: tile.nextItem
-        ? tile.nextItem.event.content + " · " + tile.whenText(tile.nextItem)
+        ? tile.nextItem.event.content + " — " + tile.whenText(tile.nextItem)
         : Qt.formatDate(tile.now, "dddd, d MMMM")
     panelWidth: 360
     panelSubtitle: Qt.formatDate(tile.now, "dddd, d MMMM")

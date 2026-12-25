@@ -506,7 +506,7 @@ MouseArea { // Notification group area
                                 if (topRow.showAppName) {
                                     const base = notificationGroup?.appName ?? "";
                                     const site = notificationGroup?.isSite ? (notificationGroup?.origin ?? "") : "";
-                                    return site ? `${base} · ${site}` : base;
+                                    return site ? `${base} (${site})` : base;
                                 }
                                 return notificationGroup?.notifications[0]?.summary || "";
                             }
@@ -562,7 +562,7 @@ MouseArea { // Notification group area
                                         // The card also lives in the bar popup and the floating one,
                                         // where no overlay is open.
                                         requireOverlay: false
-                                        text: `${Translation.tr("Automatic")} · ${importancePicker.targetLabel}\n${Translation.tr("Forget this choice and let the shell decide")}`
+                                        text: `${Translation.tr("Automatic")} — ${importancePicker.targetLabel}\n${Translation.tr("Forget this choice and let the shell decide")}`
                                     }
                                 }
 
@@ -592,7 +592,7 @@ MouseArea { // Notification group area
 
                                         StyledToolTip {
                                             requireOverlay: false
-                                            text: `${impBtn.modelData.label} · ${importancePicker.targetLabel}\n${impBtn.modelData.hint}`
+                                            text: `${impBtn.modelData.label} — ${importancePicker.targetLabel}\n${impBtn.modelData.hint}`
                                         }
                                     }
                                 }

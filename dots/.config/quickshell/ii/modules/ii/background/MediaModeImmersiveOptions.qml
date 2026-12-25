@@ -351,7 +351,7 @@ Item {
                     readonly property int offsetMs: Config.options.background.mediaMode.lyricsOffsetMs ?? 0
                     StyledText {
                         Layout.fillWidth: true
-                        text: Translation.tr("Lyrics offset") + " · " + (parent.offsetMs > 0 ? "+" : "")
+                        text: Translation.tr("Lyrics offset") + ": " + (parent.offsetMs > 0 ? "+" : "")
                               + parent.offsetMs + " ms"
                         color: root.foreground
                     }

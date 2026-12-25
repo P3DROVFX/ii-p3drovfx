@@ -84,7 +84,7 @@ RippleButton {
 
             DText {
                 Layout.fillWidth: true
-                text: DashboardFormat.capitalize(DashboardFormat.shortDay(row.item.date)) + " · " + row.dash.dateKindName(row.item.entry.kind)
+                text: DashboardFormat.capitalize(DashboardFormat.shortDay(row.item.date)) + ", " + row.dash.dateKindName(row.item.entry.kind)
                 size: row.compact ? DashboardStyle.smallSize : DashboardStyle.metaSize
                 lineHeightPx: 17
                 color: row.selected ? DashboardStyle.onpc : DashboardStyle.sub

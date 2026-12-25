@@ -97,7 +97,7 @@ DashboardCard {
 
                     StyledToolTip {
                         extraVisibleCondition: hover.hovered && hour.modelData >= 60
-                        text: DashboardFormat.time(new Date(2000, 0, 1, hour.index)) + " · " + DashboardFormat.hours(hour.modelData / 60)
+                        text: DashboardFormat.time(new Date(2000, 0, 1, hour.index)) + ", " + DashboardFormat.hours(hour.modelData / 60)
                     }
                 }
             }
@@ -140,7 +140,7 @@ DashboardCard {
 
                         DText {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: app.modelData.name + " · " + DashboardFormat.hours(app.modelData.seconds / 60)
+                            text: app.modelData.name + ", " + DashboardFormat.hours(app.modelData.seconds / 60)
                             size: DashboardStyle.metaSize
                             weight: DashboardStyle.weightSemi
                             width: Math.min(implicitWidth, 220)

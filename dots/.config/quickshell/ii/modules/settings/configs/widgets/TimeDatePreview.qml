@@ -215,7 +215,7 @@ GridLayout {
 
             StyledText {
                 Layout.fillWidth: true
-                text: Translation.tr("Live preview · %1").arg(String(Config.options.time.dateFormat))
+                text: Translation.tr("Live preview, %1").arg(String(Config.options.time.dateFormat))
                 font.pixelSize: Appearance.font.pixelSize.smaller
                 font.variableAxes: Appearance.font.variableAxes.main
                 color: Appearance.colors.colOnTertiaryContainer

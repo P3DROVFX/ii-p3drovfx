@@ -293,7 +293,7 @@ FocusScope {
             root.copyReport();
             event.accepted = true;
         } else if (event.key === Qt.Key_Question) {
-            snackbar.show(Translation.tr("↑ ↓ or j k move · Enter opens · a asks the assistant · s snoozes · Ctrl+1–6 pages · Ctrl+R checks · Ctrl+Shift+C copies a report · Esc closes"), "", null, false);
+            snackbar.show(Translation.tr("↑ ↓ or j k move — Enter opens, a asks the assistant, s snoozes — Ctrl+1–6 pages — Ctrl+R checks — Ctrl+Shift+C copies a report — Esc closes"), "", null, false);
             event.accepted = true;
         } else if (!root.settingsOpen && typeof pageLoader.item?.handleNavKey === "function" && pageLoader.item.handleNavKey(event)) {
             // The page's list moved, opened or acted on its focused row.

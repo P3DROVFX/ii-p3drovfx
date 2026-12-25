@@ -721,7 +721,7 @@ Singleton {
             verb: Translation.tr("Open"),
             iconName: "sports_soccer",
             iconType: LauncherSearchResult.IconType.Material,
-            comment: String(game?.league ?? "") + " · " + String(game?.status ?? ""),
+            comment: String(game?.league ?? "") + ", " + String(game?.status ?? ""),
             panelId: "sports",
             keepOverviewOpen: true,
             execute: () => GlobalStates.openSearchPanel("sports")
@@ -1166,7 +1166,7 @@ Singleton {
             verb: confirming ? Translation.tr("Confirm") : Translation.tr("Force quit"),
             iconName: AppSearch.guessIcon(app.className),
             iconType: LauncherSearchResult.IconType.System,
-            comment: Translation.tr("PID %1 · %2 window(s) · %3").arg(String(app.pid)).arg(String(app.windows.length)).arg(String(app.windows[0]?.title ?? "")),
+            comment: Translation.tr("PID %1, %2 window(s), %3").arg(String(app.pid)).arg(String(app.windows.length)).arg(String(app.windows[0]?.title ?? "")),
             keepOverviewOpen: !confirming,
             execute: () => {
                 if (root.processConfirmKey !== key) {
@@ -1252,7 +1252,7 @@ Singleton {
             verb: awaitingConfirmation ? Translation.tr("Confirm") : Translation.tr("Quit"),
             iconName: "cancel",
             iconType: LauncherSearchResult.IconType.Material,
-            comment: Translation.tr("PID %1 · CPU %2% · RAM %3%").arg(String(process?.pid ?? "")).arg(String(process?.cpuPercent ?? 0)).arg(String(process?.memoryPercent ?? 0)),
+            comment: Translation.tr("PID %1, CPU %2%, RAM %3%").arg(String(process?.pid ?? "")).arg(String(process?.cpuPercent ?? 0)).arg(String(process?.memoryPercent ?? 0)),
             execute: () => {
                 if (root.processConfirmKey === key) {
                     root.processConfirmKey = "";
@@ -1353,11 +1353,11 @@ Singleton {
         const description = String(mode?.description ?? "");
         return resultComp.createObject(null, {
             key: "mode:" + id, name: String(mode?.name ?? ""),
-            type: active ? Translation.tr("Mode · active") : Translation.tr("Mode"),
+            type: active ? Translation.tr("Mode, active") : Translation.tr("Mode"),
             verb: active ? Translation.tr("Turn off") : Translation.tr("Activate"),
             iconName: String(mode?.icon ?? "routine"), iconType: LauncherSearchResult.IconType.Material,
             comment: active
-                ? (description.length > 0 ? Translation.tr("Active · %1").arg(description) : Translation.tr("Active now"))
+                ? (description.length > 0 ? Translation.tr("Active, %1").arg(description) : Translation.tr("Active now"))
                 : description,
             keepOverviewOpen: true, controlKind: "switch", controlValue: active,
             execute: () => Modes.toggle(id)
@@ -1384,7 +1384,7 @@ Singleton {
         const running = holds && Modes.isRoutineRunning(id);
         return resultComp.createObject(null, {
             key: "routine:" + id, name: String(routine?.name ?? id),
-            type: running ? Translation.tr("Routine · running") : Translation.tr("Routine"),
+            type: running ? Translation.tr("Routine — running") : Translation.tr("Routine"),
             verb: running ? Translation.tr("Stop") : Translation.tr("Run"),
             iconName: String(routine?.icon ?? "bolt"), iconType: LauncherSearchResult.IconType.Material,
             comment: running ? Translation.tr("Running now")
@@ -1641,7 +1641,7 @@ Singleton {
         const rows = history.map((entry, index) => resultComp.createObject(null, {
             key: "math:history:" + String(entry?.time ?? index),
             name: String(entry?.result ?? ""),
-            comment: String(entry?.expression ?? "") + " · " + Qt.formatDateTime(new Date(Number(entry?.time ?? 0)), Qt.locale().dateTimeFormat(Locale.ShortFormat)),
+            comment: String(entry?.expression ?? "") + ", " + Qt.formatDateTime(new Date(Number(entry?.time ?? 0)), Qt.locale().dateTimeFormat(Locale.ShortFormat)),
             type: Translation.tr("Calculator history"),
             verb: Translation.tr("Copy"),
             iconName: "history",
@@ -2358,7 +2358,7 @@ Singleton {
             key: "fcontent:" + path + ":" + match.line,
             type: Translation.tr("File"),
             name: displayName,
-            comment: Translation.tr("%1 · line %2: %3").arg(root.shortenHomePath(parent)).arg(String(match.line)).arg(lineText),
+            comment: Translation.tr("%1, line %2: %3").arg(root.shortenHomePath(parent)).arg(String(match.line)).arg(lineText),
             category: "filepath",
             filePath: path,
             verb: Translation.tr("Open"),
@@ -2545,7 +2545,7 @@ Singleton {
             : BrowserSites.faviconFor(site);
         const tabCount = Math.max(1, Number(site?.tabCount ?? 1));
         const detail = siteSource === "open" && tabCount > 1
-            ? String(tabCount) + " " + Translation.tr("open tabs") + " • " + url
+            ? String(tabCount) + " " + Translation.tr("open tabs") + ", " + url
             : url;
         const actions = [
             resultComp.createObject(null, {

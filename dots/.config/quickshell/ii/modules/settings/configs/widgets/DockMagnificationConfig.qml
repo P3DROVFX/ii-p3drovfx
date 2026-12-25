@@ -87,7 +87,7 @@ Item {
                     Column {
                         anchors.verticalCenter: parent.verticalCenter
                         StyledText {
-                            text: (Config.options.dock.enableMagnification ?? false) ? Translation.tr("Magnification") : Translation.tr("Magnification · off")
+                            text: (Config.options.dock.enableMagnification ?? false) ? Translation.tr("Magnification") : Translation.tr("Magnification — off")
                             font.family: Appearance.font.family.title
                             font.variableAxes: Appearance.font.variableAxes.titleRounded
                             font.pixelSize: Appearance.font.pixelSize.larger

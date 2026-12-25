@@ -104,7 +104,7 @@ Item {
                     out.push({
                         kind: "heading",
                         title: hd.title,
-                        subtitle: "H" + hd.level + " · " + Translation.tr("Ln ") + (hd.line + 1),
+                        subtitle: "H" + hd.level + ", " + Translation.tr("Ln ") + (hd.line + 1),
                         icon: "tag",
                         indent: hd.level >= 3 ? 40 : (hd.level === 2 ? 16 : 0),
                         isHere: isHere,
@@ -434,7 +434,7 @@ Item {
                 spacing: 14
 
                 StyledText {
-                    text: Translation.tr("# headings  ·  > commands  ·  : line  ·  ↑↓ navigate  ·  Esc close")
+                    text: Translation.tr("# headings, > commands, : line, ↑↓ navigate — Esc close")
                     font.family: TeStyle.fontMain
                     font.pixelSize: TeStyle.sizeCaptionBold
                     color: TeStyle.colSubtext

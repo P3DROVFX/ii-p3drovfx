@@ -63,10 +63,10 @@ ContentPage {
             if (NetworkState.wiredConnected) {
                 const name = NetworkState.wiredNetworkName;
                 return NetworkState.wiredLinkSpeed > 0
-                    ? Translation.tr("Connected · %1 · %2 Mb/s").arg(name).arg(NetworkState.wiredLinkSpeed)
-                    : Translation.tr("Connected · %1").arg(name);
+                    ? Translation.tr("Connected, %1, %2 Mb/s").arg(name).arg(NetworkState.wiredLinkSpeed)
+                    : Translation.tr("Connected, %1").arg(name);
             }
-            return root.anyLink ? Translation.tr("Cable plugged in · not connected") : Translation.tr("No cable plugged in");
+            return root.anyLink ? Translation.tr("Cable plugged in, not connected") : Translation.tr("No cable plugged in");
         }
         checked: NetworkState.wiredConnected
         switchVisible: false

@@ -330,7 +330,7 @@ Singleton {
         for (const s of (root.servers || [])) {
             g1.push({
                 icon: s.offline ? "cloud_off" : "dns",
-                label: Translation.tr("Server · %1").arg(String(s.name || Translation.tr("Server"))),
+                label: Translation.tr("Server, %1").arg(String(s.name || Translation.tr("Server"))),
                 badge: s.id === root.current
                     ? Translation.tr("Current")
                     : (s.offline ? Translation.tr("Offline") : ""),

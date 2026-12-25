@@ -351,7 +351,7 @@ Singleton {
         }
         const match = spec?.match ?? {};
         const parts = Object.keys(match).map(key => `${key} ${match[key]}`);
-        return parts.length === 0 ? Translation.tr("Everything") : parts.join("  ·  ");
+        return parts.length === 0 ? Translation.tr("Everything") : parts.join(", ");
     }
 
     /// What it does, for the row you tap to open it.

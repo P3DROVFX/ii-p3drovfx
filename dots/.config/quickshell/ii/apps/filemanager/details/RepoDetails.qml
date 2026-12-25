@@ -119,7 +119,7 @@ ColumnLayout {
                 }
 
                 StyledText {
-                    text: `${root.myWeekCommits} ${Translation.tr("by you")} · ${Math.max(0, root.weekCommitsCount - root.myWeekCommits)} ${Translation.tr("by collaborators")}`
+                    text: `${root.myWeekCommits} ${Translation.tr("by you")}, ${Math.max(0, root.weekCommitsCount - root.myWeekCommits)} ${Translation.tr("by collaborators")}`
                     font.pixelSize: 12
                     opacity: 0.8
                     color: FileManagerStyle.colOnPrimaryContainer

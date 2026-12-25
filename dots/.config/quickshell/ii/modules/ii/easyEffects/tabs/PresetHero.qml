@@ -102,7 +102,7 @@ Rectangle {
             parts.push(root.family);
         if (!root.showDefault && root.loaded && root.preset === root.deviceDefault)
             parts.push(Translation.tr("device default"));
-        return parts.join(" · ");
+        return parts.join(", ");
     }
 
     readonly property var chips: root.loaded ? root.editor.chain.map(id => ({ icon: Logic.effectIcon(id), name: root.editor.nameOf(id) })) : []
@@ -468,7 +468,7 @@ Rectangle {
 
             StyledText {
                 Layout.fillWidth: true
-                text: `${Audio.friendlyDeviceName(root.device)} · ${root.stateLabel}`
+                text: `${Audio.friendlyDeviceName(root.device)}, ${root.stateLabel}`
                 elide: Text.ElideRight
                 font.pixelSize: EasyEffectsStyle.textSmall
                 color: root.colSubContent

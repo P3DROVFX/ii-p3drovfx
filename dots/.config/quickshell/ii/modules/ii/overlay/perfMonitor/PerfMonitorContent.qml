@@ -310,7 +310,7 @@ Rectangle {
         const d = root.netData;
         if (!root.netOnline || !d?.target)
             return "";
-        return d.toGateway ? Translation.tr("Gateway · %1").arg(d.target) : d.target;
+        return d.toGateway ? Translation.tr("Gateway (%1)").arg(d.target) : d.target;
     }
 
     readonly property string powerProfileName: {
@@ -382,7 +382,7 @@ Rectangle {
     readonly property var footerItems: {
         const out = [];
         if (root.noFpsLate)
-            out.push({ "icon": "info", "text": Translation.tr("No FPS · MangoHud is not in this game") });
+            out.push({ "icon": "info", "text": Translation.tr("No FPS — MangoHud is not in this game") });
         if (!(root.cfg.showDetails ?? true))
             return out;
         if (root.cfg.showProcess && root.gameName.length > 0)
@@ -679,7 +679,7 @@ Rectangle {
         StyledText {
             visible: root.textStyle && root.footerItems.length > 0
             Layout.topMargin: root.px(2)
-            text: root.footerItems.map(item => item.text).join("  ·  ")
+            text: root.footerItems.map(item => item.text).join(", ")
             color: root.colDim
             font {
                 family: root.numberFamily

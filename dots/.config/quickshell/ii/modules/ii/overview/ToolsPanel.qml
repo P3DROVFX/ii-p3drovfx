@@ -35,7 +35,7 @@ Item {
         ? root.noticeText
         : (root.errorText.length > 0
             ? root.errorText
-            : Translation.tr("Offline & private · processed locally without network"))
+            : Translation.tr("Offline & private — processed locally without network"))
 
     implicitWidth: Config.options.search.appearance.panelWidth
     implicitHeight: scaffold.implicitHeight

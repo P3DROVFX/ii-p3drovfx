@@ -76,13 +76,13 @@ Item {
             const running = Modes.routineRuns.length;
             text = n === 0 ? Translation.tr("No routines")
                 : (n === 1 ? Translation.tr("1 routine") : Translation.tr("%1 routines").arg(n))
-                    + " · " + (running === 0 ? Translation.tr("none running") : Translation.tr("%1 running").arg(running));
+                    + ", " + (running === 0 ? Translation.tr("none running") : Translation.tr("%1 running").arg(running));
         } else {
             text = n === 0 ? Translation.tr("No modes")
                 : (n === 1 ? Translation.tr("1 mode") : Translation.tr("%1 modes").arg(n))
-                    + " · " + (Modes.active ? Translation.tr("%1 is on").arg(Modes.activeMode.name) : Translation.tr("none on"));
+                    + ", " + (Modes.active ? Translation.tr("%1 is on").arg(Modes.activeMode.name) : Translation.tr("none on"));
         }
-        return Modes.enabled ? text : text + " · " + Translation.tr("automatic starts off");
+        return Modes.enabled ? text : text + ", " + Translation.tr("automatic starts off");
     }
 
     function closeDetail(): void {
@@ -730,7 +730,7 @@ Item {
                         title: root.routines ? Translation.tr("Your routines") : Translation.tr("Your modes")
                         subtitle: root.routines
                             ? Translation.tr("Run on their own next to any mode, as many at once as hold")
-                            : Translation.tr("One at a time · among automatic starts, the first whose conditions hold wins")
+                            : Translation.tr("One at a time, among automatic starts, the first whose conditions hold wins")
 
                         // The assistant's seat. Open, it turns into the button that folds
                         // the prompt away again.

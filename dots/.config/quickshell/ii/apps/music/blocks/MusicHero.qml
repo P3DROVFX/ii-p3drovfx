@@ -39,7 +39,7 @@ Item {
         let tail = rawMeta;
         if (joined && tail.startsWith(joined))
             tail = tail.slice(joined.length).replace(/^\s*·\s*/, "").trim();
-        return tail ? " · " + tail : "";
+        return tail ? ", " + tail : "";
     }
 
     implicitHeight: Math.max(narrow ? 0 : minHeight, row.implicitHeight) + MusicStyle.heroBottom

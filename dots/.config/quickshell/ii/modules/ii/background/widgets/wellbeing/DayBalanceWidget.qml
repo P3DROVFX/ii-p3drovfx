@@ -159,7 +159,7 @@ ExpressiveCardWidget {
             spacing: 6
 
             Caption {
-                text: Translation.tr("WATER · %1 OF %2").arg(WaterReminderService.glassesDrunk).arg(WaterReminderService.dailyGoal)
+                text: Translation.tr("WATER: %1 OF %2").arg(WaterReminderService.glassesDrunk).arg(WaterReminderService.dailyGoal)
             }
 
             Item {

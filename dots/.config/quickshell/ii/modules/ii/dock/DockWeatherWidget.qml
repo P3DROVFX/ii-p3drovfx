@@ -96,7 +96,7 @@ Item {
     DockTooltip {
         id: weatherTooltip
         parentItem: root
-        text: root.weatherDesc + " · " + root.cityName
+        text: root.weatherDesc + " — " + root.cityName
         showTooltip: dragOverlay.containsMouse
         tooltipOffset: -root.dotMargin
     }

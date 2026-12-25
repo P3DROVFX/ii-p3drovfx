@@ -348,7 +348,7 @@ Item {
                             HoverHandler { id: dateHover }
                             StyledToolTip {
                                 extraVisibleCondition: dateHover.hovered
-                                text: (dateChip.overdue ? Translation.tr("Overdue") + " · " : "")
+                                text: (dateChip.overdue ? Translation.tr("Overdue") + ", " : "")
                                     + (dateChip.visible ? Qt.formatDateTime(todoItem.modelData.date, "dddd, dd MMMM yyyy") : "")
                             }
                         }
@@ -533,7 +533,7 @@ Item {
         anchors.bottom: parent.bottom
         anchors.right: parent.right
         anchors.rightMargin: taskListRoot.listBottomPadding
-        text: "↑ ↓ · Home · End\nSpace / Enter · Ctrl + 1–9"
+        text: "↑ ↓, Home, End\nSpace / Enter, Ctrl + 1–9"
         font.pixelSize: Appearance.font.pixelSize.smallest
         color: Appearance.colors.colOnSurfaceVariant
         opacity: taskListRoot.showShortcutHints ? 1 : 0

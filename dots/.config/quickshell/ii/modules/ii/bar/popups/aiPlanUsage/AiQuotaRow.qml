@@ -108,7 +108,7 @@ Rectangle {
                 text: {
                     const group = String(root.quota.groupName ?? "");
                     return root.showGroupName && group.length > 0
-                        ? group + " · " + String(root.quota.windowLabel ?? "")
+                        ? group + " — " + String(root.quota.windowLabel ?? "")
                         : String(root.quota.windowLabel ?? Translation.tr("Quota"));
                 }
                 font.pixelSize: Appearance.font.pixelSize.small

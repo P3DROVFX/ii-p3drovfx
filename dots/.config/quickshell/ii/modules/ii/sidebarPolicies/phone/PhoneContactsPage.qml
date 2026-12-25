@@ -94,7 +94,7 @@ Rectangle {
                         if (!PhoneContactsService.ready) return Translation.tr("Connecting…")
                         const shown = String(PhoneContactsService.filteredContacts.length)
                         if (PhoneContactsService.hiddenCount <= 0) return Translation.tr("%1 found").arg(shown)
-                        return Translation.tr("%1 found · %2 hidden")
+                        return Translation.tr("%1 found, %2 hidden")
                             .arg(shown).arg(String(PhoneContactsService.hiddenCount))
                     }
                     font.pixelSize: Appearance.font.pixelSize.smaller

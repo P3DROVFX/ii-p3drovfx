@@ -220,7 +220,7 @@ Item {
 
                             StyledText {
                                 Layout.fillWidth: true
-                                text: modelData.description.length > 0 ? modelData.description : modelData.tags.join(" · ")
+                                text: modelData.description.length > 0 ? modelData.description : modelData.tags.join(", ")
                                 elide: Text.ElideRight
                                 font.pixelSize: Appearance.font.pixelSize.smaller
                                 color: root.selectedIndex === index ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colSubtext

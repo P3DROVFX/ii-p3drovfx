@@ -53,24 +53,25 @@ Item {
             font.weight: Font.Medium
             color: Appearance.colors.colOnLayer0
         }
-        StyledText {
-            id: dot
+        Rectangle {
+            id: divider
             anchors.verticalCenter: parent.verticalCenter
             visible: line.showTitle
-            text: "·"
-            font.pixelSize: Appearance.font.pixelSize.normal
-            color: Appearance.colors.colSubtext
+            width: 1
+            height: 12
+            radius: 0.5
+            color: Appearance.colors.colOutlineVariant
         }
         StyledText {
             anchors.verticalCenter: parent.verticalCenter
             visible: line.showTitle
             width: Math.max(0, Math.min(implicitWidth,
-                line.maxWidth - icon.width - appText.width - dot.width - row.spacing * 3))
+                line.maxWidth - icon.width - appText.width - divider.width - row.spacing * 3))
             elide: Text.ElideRight
             textFormat: Text.StyledText
             text: Logic.highlighted(line.title, WindowSwitcher.query, Appearance.colors.colPrimary)
             font.pixelSize: Appearance.font.pixelSize.normal
-            color: Appearance.colors.colOnLayer0
+            color: Appearance.colors.colSubtext
         }
     }
 }

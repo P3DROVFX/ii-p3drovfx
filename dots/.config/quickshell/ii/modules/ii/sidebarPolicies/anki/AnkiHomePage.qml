@@ -164,7 +164,7 @@ Item {
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap
                             text: root.dueTotal > 0
-                                ? Translation.tr("%1 new · %2 learning · %3 review").arg(Anki.totals.new).arg(Anki.totals.learn).arg(Anki.totals.review)
+                                ? Translation.tr("%1 new, %2 learning, %3 review").arg(Anki.totals.new).arg(Anki.totals.learn).arg(Anki.totals.review)
                                 : Translation.tr("Nothing due. Nice work.")
                             font.pixelSize: Appearance.font.pixelSize.normal
                             font.weight: Font.DemiBold

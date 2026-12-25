@@ -23,7 +23,7 @@ Rectangle {
         if (!FanControl.ready)
             return { "symbol": "hourglass_top", "text": Translation.tr("Reading sensors…"), "tone": "neutral" };
         if (FanControl.status?.safety)
-            return { "symbol": "local_fire_department", "text": Translation.tr("Safety zone · full speed"), "tone": "tertiary" };
+            return { "symbol": "local_fire_department", "text": Translation.tr("Safety zone, full speed"), "tone": "tertiary" };
         if (!FanControl.controllable)
             return { "symbol": "visibility", "text": Translation.tr("Monitoring only"), "tone": "neutral" };
         if (!FanControl.daemonRunning)
@@ -31,8 +31,8 @@ Rectangle {
         if (!FanControl.config.enabled)
             return { "symbol": "memory", "text": Translation.tr("Firmware curve"), "tone": "neutral" };
         return { "symbol": "mode_fan", "text": FanControl.additive
-                    ? Translation.tr("Custom curve · %1% boost").arg(Math.round(FanControl.appliedPct))
-                    : Translation.tr("Custom curve · %1%").arg(Math.round(FanControl.appliedPct)), "tone": "primary" };
+                    ? Translation.tr("Custom curve, %1% boost").arg(Math.round(FanControl.appliedPct))
+                    : Translation.tr("Custom curve, %1%").arg(Math.round(FanControl.appliedPct)), "tone": "primary" };
     }
 
     GridLayout {
@@ -55,7 +55,7 @@ Rectangle {
             spacing: 0
 
             StyledText {
-                text: root.hottestSensor ? Translation.tr("Hottest · %1").arg(root.hottestSensor.label) : Translation.tr("Temperature")
+                text: root.hottestSensor ? Translation.tr("Hottest, %1").arg(root.hottestSensor.label) : Translation.tr("Temperature")
                 font.pixelSize: Appearance.font.pixelSize.smallest
                 font.weight: Font.Bold
                 color: Appearance.colors.colOnSurfaceVariant

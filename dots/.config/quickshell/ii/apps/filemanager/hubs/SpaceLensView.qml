@@ -620,7 +620,7 @@ Item {
                                                     text: {
                                                         const fs = modelData.files ?? [];
                                                         const dirs = fs.map(x => x.parentName).slice(0, 3).join(", ");
-                                                        return `${fs.length} ${Translation.tr("copies")} · ${Fmt.fmtSize(modelData.wasted)} ${Translation.tr("wasted")} · ${dirs}`;
+                                                        return `${fs.length} ${Translation.tr("copies")}, ${Fmt.fmtSize(modelData.wasted)} ${Translation.tr("wasted")}, ${dirs}`;
                                                     }
                                                     font.pixelSize: 11
                                                     color: FileManagerStyle.colSubtext
@@ -739,7 +739,7 @@ Item {
                                                 StyledText {
                                                     Layout.fillWidth: true
                                                     elide: Text.ElideRight
-                                                    text: `${Fmt.fmtSize(modelData.size)} · ${modelData.parentName}`
+                                                    text: `${Fmt.fmtSize(modelData.size)}, ${modelData.parentName}`
                                                     font.pixelSize: 11
                                                     color: FileManagerStyle.colSubtext
                                                 }
@@ -850,7 +850,7 @@ Item {
                                                 StyledText {
                                                     Layout.fillWidth: true
                                                     elide: Text.ElideRight
-                                                    text: `${Fmt.fmtSize(modelData.size)} · ${Translation.tr("last changed")} ${Fmt.fmtAgo(modelData.mtimeMs)}`
+                                                    text: `${Fmt.fmtSize(modelData.size)}, ${Translation.tr("last changed")} ${Fmt.fmtAgo(modelData.mtimeMs)}`
                                                     font.pixelSize: 11
                                                     color: FileManagerStyle.colSubtext
                                                 }

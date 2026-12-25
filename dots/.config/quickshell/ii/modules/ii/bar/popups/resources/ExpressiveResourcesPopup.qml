@@ -1998,13 +1998,10 @@ StyledPopup {
                 }
 
                 ColumnLayout {
-                    spacing: -2
-                    StyledText {
+                    spacing: 2
+                    RowLayout {
                         id: diskLabel
-                        text: "DISK · " + (Config.options?.resources?.diskMount ?? "/")
-                        font.pixelSize: Appearance.font.pixelSize.smaller
-                        font.weight: Font.Bold
-                        color: Appearance.colors.colOnSecondaryContainer
+                        spacing: 6
                         opacity: 1.0
 
                         SequentialAnimation {
@@ -2018,6 +2015,30 @@ StyledPopup {
                                 from: 0.0
                                 to: 1.0
                                 duration: 250
+                            }
+                        }
+
+                        StyledText {
+                            text: "DISK"
+                            font.pixelSize: Appearance.font.pixelSize.smaller
+                            font.weight: Font.Bold
+                            color: Appearance.colors.colOnSecondaryContainer
+                        }
+
+                        Rectangle {
+                            Layout.alignment: Qt.AlignVCenter
+                            radius: Appearance.rounding.full
+                            color: ColorUtils.transparentize(Appearance.colors.colOnSecondaryContainer, 0.86)
+                            implicitWidth: diskMountText.implicitWidth + 10
+                            implicitHeight: diskMountText.implicitHeight + 2
+
+                            StyledText {
+                                id: diskMountText
+                                anchors.centerIn: parent
+                                text: Config.options?.resources?.diskMount ?? "/"
+                                font.pixelSize: Appearance.font.pixelSize.smallest
+                                font.weight: Font.Medium
+                                color: Appearance.colors.colOnSecondaryContainer
                             }
                         }
                     }

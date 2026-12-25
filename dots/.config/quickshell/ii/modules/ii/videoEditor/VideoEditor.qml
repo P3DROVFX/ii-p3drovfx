@@ -373,7 +373,7 @@ FloatingWindow {
             status: root.renderLiveStatus,
             chipLabel: etaText ? "" : Translation.tr("Progress"),
             chipValue: etaText || `${percent}%`,
-            detail: [name, position, etaText ? `${percent}%` : ""].filter(part => part !== "").join(" · "),
+            detail: [name, position, etaText ? `${percent}%` : ""].filter(part => part !== "").join(", "),
             progress: fraction,
             indeterminate: false,
             actionLabel: Translation.tr("Cancel"),
@@ -869,7 +869,7 @@ FloatingWindow {
                         StyledText {
                             text: {
                                 if (root.isCompressMode && root.compressFormat === "gif") {
-                                    return `GIF • ${root.gifFps} FPS • ${Math.round(root.gifScale * 100)}% • ${root.gifDitherLabel(root.gifDither)}`
+                                    return `GIF, ${root.gifFps} FPS, ${Math.round(root.gifScale * 100)}%, ${root.gifDitherLabel(root.gifDither)}`
                                 }
                                 return `${Math.round(100 - root.compressionPercent)}% Compression`
                             }
@@ -1703,7 +1703,7 @@ FloatingWindow {
                                 StyledText {
                                     id: crfText
                                     anchors.centerIn: parent
-                                    text: `CRF ${root.crfForCompressionPercent()} • ${Math.round(root.compressionPercent)}%`
+                                    text: `CRF ${root.crfForCompressionPercent()}, ${Math.round(root.compressionPercent)}%`
                                     font.pixelSize: 12
                                     font.weight: Font.Medium
                                     color: Appearance.colors.colOnSurfaceVariant

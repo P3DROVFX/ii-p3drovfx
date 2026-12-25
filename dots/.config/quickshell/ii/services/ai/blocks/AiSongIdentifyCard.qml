@@ -51,8 +51,8 @@ Rectangle {
                 StyledText {
                     Layout.fillWidth: true
                     text: root.listening
-                        ? Translation.tr("Source: %1 · temporary audio is removed by SongRec").arg(String(root.preview.monitorSource ?? "monitor"))
-                        : Translation.tr("Source: %1 · this listens to audio").arg(String(root.preview.monitorSource ?? "monitor"))
+                        ? Translation.tr("Source: %1, temporary audio is removed by SongRec").arg(String(root.preview.monitorSource ?? "monitor"))
+                        : Translation.tr("Source: %1, this listens to audio").arg(String(root.preview.monitorSource ?? "monitor"))
                     wrapMode: Text.Wrap
                     font.pixelSize: Appearance.font.pixelSize.smaller
                     color: Appearance.m3colors.m3onSecondaryContainer
@@ -61,7 +61,7 @@ Rectangle {
                 StyledText {
                     Layout.fillWidth: true
                     visible: !root.listening && String(SongRec.recognizedTrack?.title ?? "").length > 0
-                    text: String(SongRec.recognizedTrack?.title ?? "") + " · " + String(SongRec.recognizedTrack?.subtitle ?? "")
+                    text: String(SongRec.recognizedTrack?.title ?? "") + ", " + String(SongRec.recognizedTrack?.subtitle ?? "")
                     wrapMode: Text.Wrap
                     font.pixelSize: Appearance.font.pixelSize.smaller
                     color: Appearance.m3colors.m3onSecondaryContainer

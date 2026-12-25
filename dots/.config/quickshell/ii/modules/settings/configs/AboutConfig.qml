@@ -621,13 +621,13 @@ Item {
                     }
                     options: [
                         {
-                            "displayName": Translation.tr("main") + " · " + Translation.tr("stable"),
+                            "displayName": Translation.tr("main") + " (" + Translation.tr("stable") + ")",
                             "icon": "verified",
                             "value": "main",
                             "enabled": root.onP3drovfx
                         },
                         {
-                            "displayName": Translation.tr("dev") + " · " + Translation.tr("new features"),
+                            "displayName": Translation.tr("dev") + " (" + Translation.tr("new features") + ")",
                             "icon": "science",
                             "value": "dev",
                             "enabled": root.onP3drovfx

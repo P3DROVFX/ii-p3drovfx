@@ -46,7 +46,7 @@ ExpressiveCardWidget {
         width: root.designWidth - x - root.padding
         wrapMode: Text.Wrap
         lineHeight: 0.9
-        text: root.due ? Translation.tr("min · time for a break") : Translation.tr("min on screen")
+        text: root.due ? Translation.tr("min — time for a break") : Translation.tr("min on screen")
         color: WidgetColorScheme.subtextColorOnBg
         font.family: Appearance.font.family.main
         font.pixelSize: 13

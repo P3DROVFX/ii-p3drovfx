@@ -63,9 +63,9 @@ WorkspacesPane {
     symbol: "style"
     title: Translation.tr("Style")
     engaged: root.tried.length > 0 || root.hoveredColor.length > 0
-    subtitle: root.triedEntry ? root.triedEntry.label + " · " + root.triedEntry.line
+    subtitle: root.triedEntry ? root.triedEntry.label + " — " + root.triedEntry.line
         : root.hoveredColorEntry ? root.hoveredColorEntry.label
-        : root.currentStyleEntry.label + " · " + root.currentColorEntry.label
+        : root.currentStyleEntry.label + " (" + root.currentColorEntry.label + ")"
 
     BarWidgetPalette {
         id: currentPalette

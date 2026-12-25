@@ -23,7 +23,7 @@ ColumnLayout {
         Layout.preferredWidth: 1
         symbol: "tune"
         variant: "tonal"
-        label: Translation.tr("Modes") + " · " + (SpacesService.modes.filter(m => root.selectedIds.includes(m.id) || root.inheritedIds.includes(m.id)).map(m => m.name).join(", ") || Translation.tr("Choose modes"))
+        label: Translation.tr("Modes") + ", " + (SpacesService.modes.filter(m => root.selectedIds.includes(m.id) || root.inheritedIds.includes(m.id)).map(m => m.name).join(", ") || Translation.tr("Choose modes"))
         onClicked: root.expanded = !root.expanded
     }
     DText {
@@ -46,7 +46,7 @@ ColumnLayout {
                 required property var modelData
                 selected: root.selectedIds.includes(modelData.id)
                 symbol: modelData.icon
-                label: modelData.name + (root.inheritedIds.includes(modelData.id) ? " · " + Translation.tr("Space") : "")
+                label: modelData.name + (root.inheritedIds.includes(modelData.id) ? ", " + Translation.tr("Space") : "")
                 chipHeight: 34
                 fontSize: 13
                 onClicked: root.edited(selected ? root.selectedIds.filter(id => id !== modelData.id) : root.selectedIds.concat([modelData.id]))

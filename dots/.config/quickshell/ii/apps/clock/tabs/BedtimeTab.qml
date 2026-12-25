@@ -46,7 +46,7 @@ Item {
         const pcTime = hasPc ? Qt.formatTime(new Date(night.lastActive), "HH:mm") : "";
         const phoneTime = hasPhone ? Qt.formatTime(new Date(night.phoneLastActive), "HH:mm") : "";
         if (hasPc && hasPhone)
-            return Translation.tr("PC %1 · Phone %2").arg(pcTime).arg(phoneTime);
+            return Translation.tr("PC %1 — Phone %2").arg(pcTime).arg(phoneTime);
         if (hasPhone)
             return Translation.tr("Phone %1").arg(phoneTime);
         if (hasPc)
@@ -523,10 +523,10 @@ Item {
 
                         StyledToolTip {
                             extraVisibleCondition: nightHover.hovered && (nightColumn.known || nightColumn.hasPhone)
-                            text: Qt.locale().toString(BedtimeService.parseKey(nightColumn.modelData.night), "dddd, d MMM") + " · "
+                            text: Qt.locale().toString(BedtimeService.parseKey(nightColumn.modelData.night), "dddd, d MMM") + ", "
                                 + root.stopSummary(nightColumn.modelData)
-                                + (nightColumn.known ? " · " + root.lateLabel(nightColumn.modelData.lateMinutes) : "")
-                                + (nightColumn.modelData.estimated ? " · " + Translation.tr("estimated") : "")
+                                + (nightColumn.known ? ", " + root.lateLabel(nightColumn.modelData.lateMinutes) : "")
+                                + (nightColumn.modelData.estimated ? ", " + Translation.tr("estimated") : "")
                         }
                     }
                 }

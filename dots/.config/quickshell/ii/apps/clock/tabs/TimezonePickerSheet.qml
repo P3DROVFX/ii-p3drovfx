@@ -138,8 +138,8 @@ ClockSheet {
 
                         StyledText {
                             Layout.fillWidth: true
-                            text: row.zone.region + " · " + WorldClockService.utcOffsetLabel(row.zone.offsetMins)
-                                + (row.zone.abbreviation && !/^[+-]/.test(row.zone.abbreviation) ? " · " + row.zone.abbreviation : "")
+                            text: row.zone.region + ", " + WorldClockService.utcOffsetLabel(row.zone.offsetMins)
+                                + (row.zone.abbreviation && !/^[+-]/.test(row.zone.abbreviation) ? ", " + row.zone.abbreviation : "")
                             elide: Text.ElideRight
                             font.pixelSize: ClockStyle.textSmall
                             color: ClockStyle.colSubtext

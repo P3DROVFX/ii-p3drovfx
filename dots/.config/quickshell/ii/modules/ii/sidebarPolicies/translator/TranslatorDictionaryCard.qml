@@ -60,7 +60,7 @@ Rectangle {
 
                 StyledText {
                     Layout.fillWidth: true
-                    text: root.languageName.length > 0 ? Translation.tr("Dictionary · %1").arg(root.languageName) : Translation.tr("Dictionary")
+                    text: root.languageName.length > 0 ? Translation.tr("Dictionary (%1)").arg(root.languageName) : Translation.tr("Dictionary")
                     font.pixelSize: Appearance.font.pixelSize.smallest
                     font.weight: Font.Bold
                     color: ClockStyle.colOnSurfaceVariant
@@ -190,7 +190,7 @@ Rectangle {
                     spacing: ClockStyle.gapSmall
 
                     PosLabel {
-                        text: Translation.tr("Synonyms · %1").arg(synonymGroup.modelData.pos)
+                        text: Translation.tr("Synonyms (%1)").arg(synonymGroup.modelData.pos)
                     }
 
                     Flow {

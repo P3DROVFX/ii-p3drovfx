@@ -63,7 +63,7 @@ Item {
 
             Label {
                 width: parent.width
-                text: DateTime.dayNameLong + "  ·  " + DateTime.dayOfMonth
+                text: DateTime.dayNameLong + ", " + DateTime.dayOfMonth
                     + (DateTime.use12HourClock ? "  " + DateTime.meridiem.toUpperCase() : "")
                 color: root.muted
                 font.pixelSize: Math.round(root.unit * 0.52)

@@ -58,7 +58,7 @@ AbstractBackgroundWidget {
             const next = cal.nextEvent;
             list.push({
                 label: Translation.tr("Next"),
-                value: next ? `${next.content} · ${cal.eventTime(next)}` : Translation.tr("Free week")
+                value: next ? `${next.content} (${cal.eventTime(next)})` : Translation.tr("Free week")
             });
         } else {
             const yearDone = Math.round(cal.dayOfYear(today) / cal.daysInYear(today) * 100);

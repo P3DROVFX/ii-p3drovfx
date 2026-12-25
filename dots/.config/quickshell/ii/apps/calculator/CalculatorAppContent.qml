@@ -32,12 +32,12 @@ FocusScope {
         })
     readonly property string subtitle: {
         if (page === "history")
-            return CalculatorService.countText + " · " + CalculatorService.pinText;
+            return CalculatorService.countText + ", " + CalculatorService.pinText;
         if (page === "settings")
             return Translation.tr("Applies to every calculator window");
         if (page === "convert")
-            return Translation.tr(CalculatorService.category.name) + " · " + Translation.tr("%1 to %2").arg(CalculatorStyle.unitName(CalculatorService.conversion.from[0])).arg(CalculatorStyle.unitName(CalculatorService.conversion.to[0]));
-        return Translation.tr("Scientific") + " · " + (CalculatorService.settings.angle === "deg" ? Translation.tr("Degrees") : Translation.tr("Radians")) + " · " + Translation.tr("%1 in history").arg(CalculatorService.history.length);
+            return Translation.tr(CalculatorService.category.name) + ", " + Translation.tr("%1 to %2").arg(CalculatorStyle.unitName(CalculatorService.conversion.from[0])).arg(CalculatorStyle.unitName(CalculatorService.conversion.to[0]));
+        return Translation.tr("Scientific") + ", " + (CalculatorService.settings.angle === "deg" ? Translation.tr("Degrees") : Translation.tr("Radians")) + ", " + Translation.tr("%1 in history").arg(CalculatorService.history.length);
     }
     function escapePressed() {
         if (CalculatorService.overlay)

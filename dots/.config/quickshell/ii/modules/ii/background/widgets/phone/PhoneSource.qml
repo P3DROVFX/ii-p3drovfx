@@ -40,7 +40,7 @@ QtObject {
         if (root.mirrorLaunching)
             return Translation.tr("Starting mirror…");
         if (!KdeConnectService.adbReachable)
-            return Translation.tr("Connected · no ADB");
+            return Translation.tr("Connected (no ADB)");
         return Translation.tr("Connected");
     }
 

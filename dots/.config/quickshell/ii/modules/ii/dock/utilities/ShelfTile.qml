@@ -46,9 +46,9 @@ UtilityTile {
     surfaceColor: tile.dropHovering ? ClockStyle.colPrimaryContainer : ClockStyle.colSurfaceHigh
     contentColor: tile.dropHovering ? ClockStyle.colOnPrimaryContainer : ClockStyle.colOnSurface
 
-    tooltipText: tile.entryCount === 0 ? Translation.tr("Shelf · drop files here")
-        : tile.entryCount === 1 ? Translation.tr("Shelf · 1 item")
-        : Translation.tr("Shelf · %1 items").arg(tile.entryCount)
+    tooltipText: tile.entryCount === 0 ? Translation.tr("Shelf — drop files here")
+        : tile.entryCount === 1 ? Translation.tr("Shelf (1 item)")
+        : Translation.tr("Shelf (%1 items)").arg(tile.entryCount)
     panelSubtitle: tile.entryCount === 1 ? Translation.tr("1 item") : Translation.tr("%1 items").arg(tile.entryCount)
     panelWidth: 380
     menuActions: [

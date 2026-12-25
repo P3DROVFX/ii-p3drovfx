@@ -38,7 +38,7 @@ WorkspacesPane {
         const modes = (home.modes ?? []).map(id => Modes.modeById(id)?.name ?? id);
         if (modes.length > 0 && (Config.options.modes?.enable ?? false))
             parts.push(Translation.tr("Only in %1").arg(modes.join(", ")));
-        return parts.join(" · ");
+        return parts.join(", ");
     }
 
     symbol: "home_pin"
@@ -47,7 +47,7 @@ WorkspacesPane {
     subtitle: root.homes.length === 0 ? Translation.tr("Apps that always open on a workspace of their own")
         : root.enabledHomes.length === 0 ? Translation.tr("Every home is off")
         : root.enabledHomes.map(home => Translation.tr("%1 on %2").arg(WorkspaceHomes.homeLabel(home))
-            .arg(home.slot)).join(" · ")
+            .arg(home.slot)).join(", ")
 
     headerExtra: RippleButton {
         implicitHeight: 40

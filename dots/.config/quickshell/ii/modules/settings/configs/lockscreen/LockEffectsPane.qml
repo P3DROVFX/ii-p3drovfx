@@ -65,7 +65,7 @@ Rectangle {
                     Layout.fillWidth: true
                     text: root.tryingName !== "" ? root.tryingName
                         : root.activeCount === 0 ? Translation.tr("Clear")
-                        : `${root.presetName !== "" ? root.presetName : Translation.tr("Custom")} · ${root.activeCount === 1 ? Translation.tr("1 effect") : Translation.tr("%1 effects").arg(root.activeCount)}`
+                        : `${root.presetName !== "" ? root.presetName : Translation.tr("Custom")}, ${root.activeCount === 1 ? Translation.tr("1 effect") : Translation.tr("%1 effects").arg(root.activeCount)}`
                     font.pixelSize: Appearance.font.pixelSize.small
                     color: Appearance.colors.colSubtext
                     elide: Text.ElideRight

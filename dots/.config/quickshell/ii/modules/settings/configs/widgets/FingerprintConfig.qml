@@ -122,7 +122,7 @@ Item {
                                 if (!Fingerprint.deviceAvailable)
                                     return Translation.tr("Make sure fprintd is installed and the reader is supported by libfprint.");
                                 const kind = Fingerprint.pressType ? Translation.tr("Press reader") : Translation.tr("Swipe reader");
-                                return `${kind} · ${Translation.tr("%1 scans per fingerprint").arg(Fingerprint.numEnrollStages)}`;
+                                return `${kind}, ${Translation.tr("%1 scans per fingerprint").arg(Fingerprint.numEnrollStages)}`;
                             }
                             font.pixelSize: Appearance.font.pixelSize.smaller
                             color: Appearance.colors.colSubtext

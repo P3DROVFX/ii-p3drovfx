@@ -29,7 +29,7 @@ Item {
         Config.options.screenRecord.resolution)
     readonly property real estimatedMbps: RecordingQuality.estimateMbps(subPageRoot.outputSize[0], subPageRoot.outputSize[1],
         Config.options.screenRecord.framerate, Config.options.screenRecord.quality)
-    readonly property string estimateSummary: Translation.tr("≈ %1 Mbps · %2×%3 · %4 fps on this screen")
+    readonly property string estimateSummary: Translation.tr("≈ %1 Mbps, %2×%3, %4 fps on this screen")
         .arg(subPageRoot.estimatedMbps)
         .arg(subPageRoot.outputSize[0])
         .arg(subPageRoot.outputSize[1])

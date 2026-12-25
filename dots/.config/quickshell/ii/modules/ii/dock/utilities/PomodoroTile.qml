@@ -39,9 +39,9 @@ UtilityTile {
     readonly property color onAccent: tile.isBreak ? ClockStyle.colOnTertiary : ClockStyle.colOnPrimary
 
     tooltipText: tile.started
-        ? Translation.tr("%1 · %2 left").arg(tile.phaseName).arg(tile.timeText)
+        ? Translation.tr("%1 — %2 left").arg(tile.phaseName).arg(tile.timeText)
         : Translation.tr("Pomodoro")
-    panelSubtitle: Translation.tr("%1 · %2 today").arg(tile.phaseName).arg(tile.today)
+    panelSubtitle: Translation.tr("%1 (%2 today)").arg(tile.phaseName).arg(tile.today)
     menuActions: [
         { id: "toggle", icon: tile.running ? "pause" : "play_arrow", text: tile.running ? Translation.tr("Pause") : Translation.tr("Start") },
         { id: "skip", icon: "skip_next", text: Translation.tr("Skip phase") },

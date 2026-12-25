@@ -56,7 +56,7 @@ MusicPage {
         MusicHero {
             width: parent.width
             spec: MusicStyle.heroSpec.releases
-            caption: Translation.tr("Explore · New releases")
+            caption: Translation.tr("Explore — New releases")
             title: Translation.tr("New releases")
             side: MusicFeatureCard {
                 visible: !!root.featured

@@ -172,9 +172,9 @@ UtilityTile {
     surfaceColor: ClockStyle.colSurfaceHigh
     contentColor: ClockStyle.colOnSurface
 
-    tooltipText: tile.recording ? Translation.tr("Recording · click to stop")
+    tooltipText: tile.recording ? Translation.tr("Recording — click to stop")
         : tile.tools.length === 0 ? Translation.tr("No tools chosen")
-        : tile.tools.map(tool => tool.title).join(" · ")
+        : tile.tools.map(tool => tool.title).join(", ")
     panelSubtitle: tile.tools.length === 1 ? Translation.tr("1 tool") : Translation.tr("%1 tools").arg(tile.tools.length)
 
     // ── Square ──────────────────────────────────────────────────────────

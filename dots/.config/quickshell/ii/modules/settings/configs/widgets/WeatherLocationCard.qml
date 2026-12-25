@@ -69,8 +69,8 @@ Rectangle {
                 StyledText {
                     Layout.fillWidth: true
                     text: root.automaticLocation
-                        ? Translation.tr("Automatic location · %1").arg(root.activeCity)
-                        : Translation.tr("Manual city · %1").arg(root.activeCity)
+                        ? Translation.tr("Automatic location, %1").arg(root.activeCity)
+                        : Translation.tr("Manual city, %1").arg(root.activeCity)
                     font.pixelSize: Appearance.font.pixelSize.smaller
                     color: Appearance.colors.colSubtext
                     elide: Text.ElideRight
@@ -177,7 +177,7 @@ Rectangle {
                             }
 
                             StyledText {
-                                text: Translation.tr("Celsius · °C")
+                                text: Translation.tr("Celsius, °C")
                                 font.pixelSize: Appearance.font.pixelSize.small
                                 font.weight: Font.DemiBold
                                 color: celsiusButton.selected ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnLayer2
@@ -219,7 +219,7 @@ Rectangle {
                             }
 
                             StyledText {
-                                text: Translation.tr("Fahrenheit · °F")
+                                text: Translation.tr("Fahrenheit, °F")
                                 font.pixelSize: Appearance.font.pixelSize.small
                                 font.weight: Font.DemiBold
                                 color: fahrenheitButton.selected ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnLayer2

@@ -120,7 +120,7 @@ ColumnLayout {
             anchors.verticalCenter: parent.verticalCenter
             width: 220
             horizontalAlignment: Text.AlignHCenter
-            text: `${Translation.tr("Behind · Ahead of")} ${root.repo?.defaultBranch || "main"}`
+            text: `${Translation.tr("Behind — Ahead of")} ${root.repo?.defaultBranch || "main"}`
             font.pixelSize: 11
             font.weight: Font.Bold
             color: FileManagerStyle.colSubtext

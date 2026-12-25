@@ -55,7 +55,7 @@ Item {
         "hug": Translation.tr("Hug"),
         "dynamic_island": Translation.tr("Dynamic Island"),
         "full_width": Translation.tr("Full width"),
-        "full_width_concave": Translation.tr("Full width · rounded")
+        "full_width_concave": Translation.tr("Full width, rounded")
     })
     readonly property var styleLines: ({
         "floating": Translation.tr("A rounded tray floating just off the edge"),
@@ -153,7 +153,7 @@ Item {
                         StyledText {
                             Layout.fillWidth: true
                             text: !dockConfigRoot.dockOn ? Translation.tr("Off")
-                                : (dockConfigRoot.styleNames[hero.dockStyle] ?? "") + " · "
+                                : (dockConfigRoot.styleNames[hero.dockStyle] ?? "") + " — "
                                     + (dockConfigRoot.positionNames[hero.pos] ?? "")
                             font.pixelSize: Appearance.font.pixelSize.smaller
                             color: Appearance.colors.colSubtext
@@ -330,7 +330,7 @@ Item {
                             Layout.fillWidth: true
                             text: stylePicker.tried.length > 0
                                 ? dockConfigRoot.styleLines[stylePicker.tried] ?? ""
-                                : (dockConfigRoot.styleLines[hero.savedStyle] ?? "") + " · " + Translation.tr("%1 px").arg(dockConfigRoot.dock.height)
+                                : (dockConfigRoot.styleLines[hero.savedStyle] ?? "") + " (" + Translation.tr("%1 px").arg(dockConfigRoot.dock.height) + ")"
                             font.pixelSize: Appearance.font.pixelSize.smaller
                             color: Appearance.colors.colSubtext
                             elide: Text.ElideRight
@@ -464,7 +464,7 @@ Item {
                         shapeOn: MaterialShape.Shape.Cookie12Sided
                         title: Translation.tr("Magnification")
                         summary: checked
-                            ? Translation.tr("%1× under the pointer · %2 motion")
+                            ? Translation.tr("%1× under the pointer, %2 motion")
                                 .arg(Number(dockConfigRoot.dock.magnificationScale ?? 1.5).toFixed(2).replace(/\.?0+$/, ""))
                                 .arg(({ "fast": Translation.tr("Fast"), "balanced": Translation.tr("Balanced"), "smooth": Translation.tr("Smooth") })[dockConfigRoot.dock.magnificationMotion ?? "balanced"] ?? "")
                             : Translation.tr("Icons swell as the pointer passes over them")
@@ -540,8 +540,8 @@ Item {
                             const n = (dockConfigRoot.dock.widgetStackItems ?? []).length;
                             if (!checked)
                                 return Translation.tr("Several widgets in one slot, turned with the mouse wheel");
-                            return n === 1 ? Translation.tr("1 widget in the stack · scroll over it to turn")
-                                : Translation.tr("%1 widgets share one slot · scroll over it to turn").arg(n);
+                            return n === 1 ? Translation.tr("1 widget in the stack — scroll over it to turn")
+                                : Translation.tr("%1 widgets share one slot — scroll over it to turn").arg(n);
                         }
                         checked: dockConfigRoot.dock.enableWidgetStack ?? false
                         configurable: true
@@ -598,7 +598,7 @@ Item {
                         if (d.enableShapeMask)
                             parts.push(Translation.tr("Adaptive icons"));
                         parts.push(Translation.tr("%1 on launch").arg(dockConfigRoot.animationName(d.launchAnimation)));
-                        return parts.join(" · ");
+                        return parts.join(", ");
                     }
                     glyphs: []
                     onClicked: dockConfigRoot.openSubPage("DockAppearanceConfig.qml")
@@ -857,7 +857,7 @@ Item {
                             "icon": "select_all",
                             "value": ""
                         }].concat(Quickshell.screens.map(screen => ({
-                            "displayName": screen.model ? (screen.name + " · " + screen.model) : screen.name,
+                            "displayName": screen.model ? (screen.name + " (" + screen.model + ")") : screen.name,
                             "icon": "monitor",
                             "value": screen.name
                         })))

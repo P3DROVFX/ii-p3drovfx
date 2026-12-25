@@ -536,7 +536,7 @@ Item {
         StyledText {
             Layout.fillWidth: true
             visible: !root.isCompact
-            text: quickInput.activeFocus ? "Ctrl + ↵  ·  Esc" : "↑ / ↓  ·  Home / End  ·  ↵"
+            text: quickInput.activeFocus ? "Ctrl + ↵, Esc" : "↑ / ↓, Home / End, ↵"
             font.pixelSize: Appearance.font.pixelSize.smallest
             color: Appearance.colors.colSubtext
             opacity: root.hintVisible ? 1 : 0

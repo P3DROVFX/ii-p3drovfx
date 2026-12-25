@@ -38,7 +38,7 @@ Item {
         const team = String(card?.teamName ?? "");
         const label = isRed ? Translation.tr("Red card") : Translation.tr("Yellow card");
         const parts = [minute, String(card?.player ?? "") !== "" ? team : label].filter(part => part !== "");
-        return parts.join(" · ");
+        return parts.join(", ");
     }
 
     property real edgeOffset: edgeStart

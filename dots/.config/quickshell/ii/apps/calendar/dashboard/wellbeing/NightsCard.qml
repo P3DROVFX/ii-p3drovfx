@@ -82,8 +82,8 @@ DashboardCard {
 
                 StyledToolTip {
                     extraVisibleCondition: hover.hovered && night.shown
-                    text: DashboardFormat.shortDay(night.date) + " · " + DashboardFormat.time(new Date(night.modelData.lastActive))
-                        + (night.modelData.estimated ? " · " + Translation.tr("estimated") : "")
+                    text: DashboardFormat.shortDay(night.date) + ", " + DashboardFormat.time(new Date(night.modelData.lastActive))
+                        + (night.modelData.estimated ? ", " + Translation.tr("estimated") : "")
                 }
             }
         }

@@ -212,7 +212,7 @@ Rectangle {
             Item { Layout.fillWidth: true }
 
             StyledText {
-                text: `${root.rightToLeft ? Translation.tr("Right to left") : Translation.tr("Left to right")} · ${root.bottomUp ? Translation.tr("Bottom-up") : Translation.tr("Top-down")}`
+                text: `${root.rightToLeft ? Translation.tr("Right to left") : Translation.tr("Left to right")}, ${root.bottomUp ? Translation.tr("Bottom-up") : Translation.tr("Top-down")}`
                 font.pixelSize: Appearance.font.pixelSize.smaller
                 color: Appearance.colors.colSubtext
             }

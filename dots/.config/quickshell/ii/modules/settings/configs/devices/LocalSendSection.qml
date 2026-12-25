@@ -112,7 +112,7 @@ AppSettingsSection {
                             if (!LocalSend.available)
                                 return Translation.tr("Prebuilt official Rust binary from GitHub releases (no Cargo required on x86_64/aarch64).");
                             if (LocalSend.serverRunning)
-                                return Translation.tr("Listening on LAN · saving to %1").arg(LocalSend.getEffectiveDownloadPath());
+                                return Translation.tr("Listening on LAN, saving to %1").arg(LocalSend.getEffectiveDownloadPath());
                             return Translation.tr("Ready to receive files from phones and nearby devices.");
                         }
                     }

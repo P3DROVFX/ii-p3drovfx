@@ -201,7 +201,7 @@ Item {
                     color: ClockStyle.colOnSurface
                 }
                 StyledText {
-                    text: `${pane.fs?.fstype ?? ""} · ${String(pane.fs?.device ?? "").replace("/dev/", "")}`
+                    text: `${pane.fs?.fstype ?? ""}, ${String(pane.fs?.device ?? "").replace("/dev/", "")}`
                     font.pixelSize: ClockStyle.textSmall
                     color: ClockStyle.colSubtext
                 }
@@ -435,7 +435,7 @@ Item {
                     color: ClockStyle.colOnSurface
                 }
                 StyledText {
-                    text: [String(dp.drive?.kind ?? "").toUpperCase(), HealthText.bytes(dp.drive?.size), Translation.tr("read from UDisks, no root")].join(" · ")
+                    text: [String(dp.drive?.kind ?? "").toUpperCase(), HealthText.bytes(dp.drive?.size), Translation.tr("read from UDisks, no root")].join(", ")
                     font.pixelSize: ClockStyle.textSmall
                     color: ClockStyle.colSubtext
                 }
@@ -548,7 +548,7 @@ Item {
                 StyledText {
                     Layout.fillWidth: true
                     text: Number(dp.drive?.selftestPct ?? -1) >= 0
-                        ? Translation.tr("Self-test running · %1 % left").arg(dp.drive.selftestPct)
+                        ? Translation.tr("Self-test running, %1 % left").arg(dp.drive.selftestPct)
                         : dp.selftestError.length > 0 ? dp.selftestError
                         : Translation.tr("Last self-test: %1").arg(dp.drive?.selftest ?? "—")
                     wrapMode: Text.Wrap

@@ -826,7 +826,7 @@ ItemContextDialog {
                 const isLink = i.link !== undefined;
 
                 section(Translation.tr("General"), [
-                    row(Translation.tr("Kind"), isLink ? Translation.tr("Link") + " · " + details.kindName(i.kind) : details.kindName(i.kind)),
+                    row(Translation.tr("Kind"), isLink ? Translation.tr("Link") + " (" + details.kindName(i.kind) + ")" : details.kindName(i.kind)),
                     row(Translation.tr("Content type"), i.mime),
                     row(details.isDir ? Translation.tr("Size on disk") : Translation.tr("Size"),
                         details.isDir ? (isFinite(total) ? details.bytes(total) : (i.kind ? Translation.tr("Not measured") : ""))

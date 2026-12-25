@@ -187,7 +187,7 @@ ClockSheet {
                 : Translation.tr("Runs for as long as a condition below holds");
             if (root.triggers.length < 2)
                 return how;
-            return how + " · " + (root.template?.match === "all"
+            return how + ", " + (root.template?.match === "all"
                 ? Translation.tr("all of them") : Translation.tr("any of them"));
         }
 
@@ -239,7 +239,7 @@ ClockSheet {
                 hint: {
                     const delay = ModeUi.actionDelayText(actionRow.modelData);
                     const value = ModeUi.actionValueText(actionRow.modelData);
-                    return delay.length ? `${delay} · ${value}` : value;
+                    return delay.length ? `${delay}, ${value}` : value;
                 }
             }
         }

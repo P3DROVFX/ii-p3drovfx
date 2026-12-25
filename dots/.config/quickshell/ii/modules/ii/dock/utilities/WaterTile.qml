@@ -37,7 +37,7 @@ UtilityTile {
     surfaceColor: ClockStyle.colSurfaceHigh
     contentColor: ClockStyle.colOnSurface
 
-    tooltipText: Translation.tr("Water · %1 of %2 glasses · click to add one").arg(tile.glasses).arg(tile.goal)
+    tooltipText: Translation.tr("Water: %1 of %2 glasses (click to add one)").arg(tile.glasses).arg(tile.goal)
     panelSubtitle: Translation.tr("%1 of %2 glasses · %3 ml").arg(tile.glasses).arg(tile.goal).arg(tile.glasses * tile.glassMl)
     menuActions: [
         { id: "undo", icon: "undo", text: Translation.tr("Take one back"), visible: tile.glasses > 0 }

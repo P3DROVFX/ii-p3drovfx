@@ -483,7 +483,7 @@ Item {
                 items.push({
                     type: t,
                     text: textProp,
-                    extra: extra.join(" · "),
+                    extra: extra.join(", "),
                     sourceKey: sourceKey,
                     sourceStart: b.start + baseOffset,
                     sourceEnd: b.end + baseOffset

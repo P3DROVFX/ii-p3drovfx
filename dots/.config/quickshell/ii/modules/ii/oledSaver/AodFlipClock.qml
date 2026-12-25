@@ -50,7 +50,7 @@ Item {
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             text: DateTime.use12HourClock
-                ? DateTime.meridiem.toUpperCase() + "  ·  " + DateTime.longDate
+                ? DateTime.meridiem.toUpperCase() + ", " + DateTime.longDate
                 : DateTime.longDate
             color: root.captionColor
             font.family: Appearance.font.family.main

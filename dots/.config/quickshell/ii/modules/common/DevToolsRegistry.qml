@@ -78,8 +78,8 @@ Singleton {
                     label: Translation.tr("Version"),
                     default: "4",
                     choices: [
-                        { value: "4", label: Translation.tr("v4 · random") },
-                        { value: "7", label: Translation.tr("v7 · time-ordered") }
+                        { value: "4", label: Translation.tr("v4 (random)") },
+                        { value: "7", label: Translation.tr("v7 (time-ordered)") }
                     ]
                 },
                 { id: "uppercase", type: "toggle", label: Translation.tr("Uppercase"), default: false },

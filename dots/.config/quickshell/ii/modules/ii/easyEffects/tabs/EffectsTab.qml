@@ -84,11 +84,11 @@ Item {
         const head = Translation.tr("%1 bands").arg(count);
         const strongest = Logic.strongestBand(block, spec.channels?.[0] ?? "left");
         if (!strongest)
-            return `${head} · ${Translation.tr("flat")}`;
+            return `${head}, ${Translation.tr("flat")}`;
         const gain = `${strongest.gain > 0 ? "+" : ""}${Number(strongest.gain.toFixed(1))} dB`;
         if (strongest.type === "Bell")
-            return `${head} · ${gain} ${Translation.tr("at %1").arg(Logic.formatValue({ key: "frequency", type: "double" }, strongest.frequency))}`;
-        return `${head} · ${gain} ${root.bandKinds[strongest.type] ?? String(strongest.type).toLowerCase()}`;
+            return `${head}, ${gain} ${Translation.tr("at %1").arg(Logic.formatValue({ key: "frequency", type: "double" }, strongest.frequency))}`;
+        return `${head}, ${gain} ${root.bandKinds[strongest.type] ?? String(strongest.type).toLowerCase()}`;
     }
 
     function summaryOf(instance: string): string {
@@ -105,7 +105,7 @@ Item {
                 const value = root.editor.value(instance, "", control.key);
                 const label = control.key === "num-bands" ? Translation.tr("bands") : Logic.labelFor(control.key).toLowerCase();
                 return control.key === "num-bands" ? `${value} ${label}` : `${label} ${Logic.formatValue(control, value ?? control.default)}`;
-            }).join(" · ");
+            }).join(", ");
     }
 
     function openEffect(instance: string): void {
@@ -180,7 +180,7 @@ Item {
                     visible: root.editor.dirty && !root.compact
                     dot: true
                     pillHeight: EasyEffectsStyle.pillHeightLarge
-                    label: root.editor.liveApply ? Translation.tr("Unsaved · playing now") : Translation.tr("Unsaved")
+                    label: root.editor.liveApply ? Translation.tr("Unsaved, playing now") : Translation.tr("Unsaved")
                     colContent: EasyEffectsStyle.colOnTertiaryContainer
                     colFill: EasyEffectsStyle.colTertiaryContainer
                 }

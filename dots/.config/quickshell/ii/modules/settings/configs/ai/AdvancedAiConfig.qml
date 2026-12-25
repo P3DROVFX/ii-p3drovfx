@@ -520,7 +520,7 @@ ContentPage {
             bottomLeftRadius: Appearance.rounding.large
             bottomRightRadius: Appearance.rounding.large
             icon: "terminal"
-            title: Translation.tr("Install tesseract · %1").arg(page.linuxFamily)
+            title: Translation.tr("Install tesseract, %1").arg(page.linuxFamily)
             text: Translation.tr("Runs entirely on this machine — nothing in an image is ever sent anywhere for OCR. Copy the command for your system, run it in a terminal, then reopen this page; the switch above turns green on its own once tesseract is found.")
             codeSnippet: page.tesseractInstallCommand
             snippetWrapMode: Text.Wrap
@@ -595,7 +595,7 @@ ContentPage {
             bottomLeftRadius: Appearance.rounding.large
             bottomRightRadius: Appearance.rounding.large
             icon: "terminal"
-            title: Translation.tr("Build whisper.cpp · %1").arg(page.linuxFamily)
+            title: Translation.tr("Build whisper.cpp, %1").arg(page.linuxFamily)
             text: Translation.tr("Compiles a small local speech-to-text engine, links it as `whisper-cli`, and downloads its base model (about 150 MB, once). Runs entirely on this machine — nothing spoken is ever sent anywhere. Copy the command for your system, run it in a terminal, then press Check again above.")
             codeSnippet: page.voiceDepsInstallCommand
             snippetWrapMode: Text.Wrap

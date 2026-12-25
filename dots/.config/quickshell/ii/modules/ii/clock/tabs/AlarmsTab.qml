@@ -42,7 +42,7 @@ Item {
     readonly property var next: AlarmService.nextAlarm(root.now)
     readonly property int editingIndex: root.panels?.isShowing(editorSheet) ? (root.panels.current?.alarmIndex ?? -2) : -2
     readonly property string pageSubtitle: root.next
-        ? Translation.tr("Next alarm %1").arg(ClockFormat.relativeDay(root.next.at, root.now) + " · " + ClockFormat.dateTime(root.next.at))
+        ? Translation.tr("Next alarm %1").arg(ClockFormat.relativeDay(root.next.at, root.now) + ", " + ClockFormat.dateTime(root.next.at))
         : Translation.tr("No alarms on")
 
     function openEditor(index: int): void {
@@ -109,8 +109,8 @@ Item {
                         StyledText {
                             Layout.fillWidth: true
                             text: Translation.tr("Missed alarm at %1").arg(Qt.formatTime(new Date(missedRow.modelData.at), "HH:mm"))
-                                + " · " + (String(missedRow.modelData.label ?? "") || Translation.tr("Alarm"))
-                                + " · " + ClockFormat.relativeDay(new Date(missedRow.modelData.at), root.now)
+                                + ", " + (String(missedRow.modelData.label ?? "") || Translation.tr("Alarm"))
+                                + ", " + ClockFormat.relativeDay(new Date(missedRow.modelData.at), root.now)
                             elide: Text.ElideRight
                             font.pixelSize: ClockStyle.textNormal
                             font.weight: Font.DemiBold
@@ -271,7 +271,7 @@ Item {
                             Layout.fillWidth: true
                             visible: root.next !== null
                             text: root.next
-                                ? (String(root.next.alarm.label ?? "") || Translation.tr("Alarm")) + " · "
+                                ? (String(root.next.alarm.label ?? "") || Translation.tr("Alarm")) + ", "
                                     + ClockFormat.relativeDay(root.next.at, root.now) + " " + ClockFormat.dateTime(root.next.at)
                                 : ""
                             elide: Text.ElideRight
@@ -306,7 +306,7 @@ Item {
                                 StyledText {
                                     text: PhoneAlarmService.nextAt
                                         ? Translation.tr("Phone %1").arg(ClockFormat.relativeDay(PhoneAlarmService.nextAt, root.now) + " " + ClockFormat.dateTime(PhoneAlarmService.nextAt))
-                                            + (PhoneAlarmService.mismatch ? " · " + Translation.tr("differs from this PC") : "")
+                                            + (PhoneAlarmService.mismatch ? ", " + Translation.tr("differs from this PC") : "")
                                         : ""
                                     font.pixelSize: ClockStyle.textSmall + 1
                                     font.weight: Font.DemiBold

@@ -156,7 +156,7 @@ ColumnLayout {
             case "unauthenticated": return Translation.tr("Sign in once from a terminal — US, EU or self-hosted");
             default: {
                 const who = PasswordManager.account.length > 0 ? PasswordManager.account : PasswordManager.providerName;
-                return PasswordManager.server.length > 0 ? `${who} · ${PasswordManager.server}` : who;
+                return PasswordManager.server.length > 0 ? `${who} (${PasswordManager.server})` : who;
             }
             }
         }

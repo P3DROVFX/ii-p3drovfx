@@ -43,7 +43,7 @@ ColumnLayout {
                 StyledText {
                     id: phaseText
                     anchors.centerIn: parent
-                    text: [row.event.label, row.event.minute].filter(part => part !== "").join(" · ")
+                    text: [row.event.label, row.event.minute].filter(part => part !== "").join(", ")
                     font.pixelSize: FootballStyle.textSmaller
                     font.weight: Font.Bold
                     color: FootballStyle.colOnSecondaryContainer

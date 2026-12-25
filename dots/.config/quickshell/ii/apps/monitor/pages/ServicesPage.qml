@@ -90,11 +90,11 @@ RowLayout {
         const hasCpu = u.cpu !== null && u.cpu !== undefined && !isNaN(u.cpu);
         const hasMem = u.mem !== null && u.mem !== undefined && !isNaN(u.mem);
         if (hasCpu && u.cpu > 0.05 && hasMem)
-            return Translation.tr("%1 CPU · %2").arg(MonitorFormat.percent(u.cpu)).arg(MonitorFormat.text("mem", u.mem));
+            return Translation.tr("%1 CPU, %2").arg(MonitorFormat.percent(u.cpu)).arg(MonitorFormat.text("mem", u.mem));
         if (hasMem && u.mem >= 1048576)
             return MonitorFormat.text("mem", u.mem);
         if (hasCpu && hasMem)
-            return Translation.tr("%1 CPU · %2").arg(MonitorFormat.percent(u.cpu)).arg(MonitorFormat.text("mem", u.mem));
+            return Translation.tr("%1 CPU, %2").arg(MonitorFormat.percent(u.cpu)).arg(MonitorFormat.text("mem", u.mem));
         return "";
     }
 

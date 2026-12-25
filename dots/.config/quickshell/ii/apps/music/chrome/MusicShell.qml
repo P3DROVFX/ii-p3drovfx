@@ -69,24 +69,24 @@ Rectangle {
             if (MusicNav.playingFromOtherSource && MusicNav.playingSourceLabel)
                 return Translation.tr("Open in %1").arg(MusicNav.playingSourceLabel);
             const from = MusicPlayer.current?.source || MusicNav.playingSourceLabel || "";
-            return from ? Translation.tr("Now playing · %1").arg(from) : Translation.tr("Now playing");
+            return from ? Translation.tr("Now playing, %1").arg(from) : Translation.tr("Now playing");
         }
         switch (MusicNav.currentPage) {
         case "home":
             if (!MusicSources.online) {
                 return MusicSources.local
-                    ? Translation.tr("Home · Local")
+                    ? Translation.tr("Home — Local")
                     : (MusicSources.serverEmpty
                         ? Translation.tr("Server")
-                        : Translation.tr("Home · %1").arg(MusicSources.name));
+                        : Translation.tr("Home, %1").arg(MusicSources.name));
             }
             if (root.dockStyle || root.immersiveStyle) {
                 const h = new Date().getHours();
-                return Translation.tr("Home") + " · " + (h < 5 || h >= 18 ? Translation.tr("good evening")
+                return Translation.tr("Home") + ", " + (h < 5 || h >= 18 ? Translation.tr("good evening")
                     : h < 12 ? Translation.tr("good morning") : Translation.tr("good afternoon"));
             }
             return MusicStore.signedIn
-                ? Translation.tr("Home · account connected")
+                ? Translation.tr("Home, account connected")
                 : Translation.tr("Home");
         case "explore": return Translation.tr("Explore");
         case "charts": return Translation.tr("Charts");
@@ -102,7 +102,7 @@ Rectangle {
         case "library": return Translation.tr("Library");
         case "liked": return Translation.tr("Liked songs");
         case "listenagain": return Translation.tr("Listen again");
-        case "search": return MusicNav.currentArgs.q ? Translation.tr("Search · “%1”").arg(MusicNav.currentArgs.q) : Translation.tr("Search");
+        case "search": return MusicNav.currentArgs.q ? Translation.tr("Search, “%1”").arg(MusicNav.currentArgs.q) : Translation.tr("Search");
         case "queue": return Translation.tr("Queue");
         case "album": return Translation.tr("Album");
         case "artist": return Translation.tr("Artist");
@@ -539,7 +539,7 @@ Rectangle {
                             MusicText {
                                 Layout.fillWidth: true
                                 horizontalAlignment: Text.AlignHCenter
-                                text: Translation.tr("SOURCE · SERVER")
+                                text: Translation.tr("SOURCE, SERVER")
                                 font.family: MusicStyle.fontMain
                                 font.pixelSize: MusicStyle.textCaptionSize
                                 font.weight: MusicStyle.textCaptionWeight

@@ -33,10 +33,10 @@ ApplicationWindow {
         // Estado conectado simulado apenas para inspeção visual do rail com playlists
         MusicStore.account = { signedIn: true };
         MusicStore.playlists = [
-            { id: "pl1", title: "Para codar", subtitle: "Playlist · sua" },
-            { id: "pl2", title: "Domingo lento", subtitle: "Playlist · sua" },
-            { id: "pl3", title: "Treino pesado", subtitle: "Playlist · sua" },
-            { id: "pl4", title: "Viagem de carro", subtitle: "Playlist · sua" }
+            { id: "pl1", title: "Para codar", subtitle: "Playlist, sua" },
+            { id: "pl2", title: "Domingo lento", subtitle: "Playlist, sua" },
+            { id: "pl3", title: "Treino pesado", subtitle: "Playlist, sua" },
+            { id: "pl4", title: "Viagem de carro", subtitle: "Playlist, sua" }
         ];
         MusicStore.railCollapsed = false;
 

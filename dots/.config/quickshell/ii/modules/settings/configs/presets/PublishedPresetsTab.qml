@@ -94,7 +94,7 @@ ColumnLayout {
 
                         StyledText {
                             Layout.fillWidth: true
-                            text: Translation.tr("%1 · version %2")
+                            text: Translation.tr("%1, version %2")
                                 .arg(publishedRow.modelData.repo)
                                 .arg(publishedRow.modelData.version)
                             elide: Text.ElideRight

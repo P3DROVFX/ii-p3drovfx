@@ -97,7 +97,7 @@ Rectangle {
                 wrapMode: Text.WordWrap
                 color: Appearance.colors.colSubtext
                 font.pixelSize: Appearance.font.pixelSize.smaller
-                text: Translation.tr("%1 · %2 of RAM for ~%3 s per wallpaper · %4 · %5")
+                text: Translation.tr("%1, %2 of RAM for ~%3 s per wallpaper, %4, %5")
                     .arg(root.sizeText(root.modelData.bytes))
                     .arg(root.memoryText(root.modelData.peakMemoryMB))
                     .arg(root.modelData.seconds)

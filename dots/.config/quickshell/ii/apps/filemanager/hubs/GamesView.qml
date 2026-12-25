@@ -492,7 +492,7 @@ Item {
                     ColumnLayout {
                         spacing: 2
                         StyledText {
-                            text: `${Translation.tr("LIBRARY")} · ${root.games.length} ${Translation.tr("GAMES")} · ${Fmt.fmtSize(root.totalBytes, 0)}`
+                            text: `${Translation.tr("LIBRARY")}, ${root.games.length} ${Translation.tr("GAMES")}, ${Fmt.fmtSize(root.totalBytes, 0)}`
                             font.pixelSize: 11
                             font.weight: Font.Bold
                             font.variableAxes: FileManagerStyle.axesCaption
@@ -524,7 +524,7 @@ Item {
                             anchors.centerIn: parent
                             spacing: 6
                             MaterialSymbol { anchors.verticalCenter: parent.verticalCenter; text: "cloud"; iconSize: 16; color: FileManagerStyle.colPrimary }
-                            StyledText { anchors.verticalCenter: parent.verticalCenter; text: `${root.steamUser} · Steam`; font.pixelSize: 12; font.weight: Font.DemiBold; color: FileManagerStyle.colOnSurfaceVariant }
+                            StyledText { anchors.verticalCenter: parent.verticalCenter; text: `${root.steamUser} — Steam`; font.pixelSize: 12; font.weight: Font.DemiBold; color: FileManagerStyle.colOnSurfaceVariant }
                         }
                     }
 
@@ -627,7 +627,7 @@ Item {
                                         const pt = Number(g.playtime || 0) > 0
                                             ? `${root.fmtPlaytime(g.playtime)} ${Translation.tr("total")}`
                                             : Fmt.fmtSize(g.size || 0, 0);
-                                        return `${g.genre || g.platform} · ${Translation.tr("last played")} ${Fmt.fmtAgo(g.last || 0)} · ${pt}`;
+                                        return `${g.genre || g.platform}, ${Translation.tr("last played")} ${Fmt.fmtAgo(g.last || 0)}, ${pt}`;
                                     }
                                     font.pixelSize: 13
                                     color: FileManagerStyle.colSubtext
@@ -722,7 +722,7 @@ Item {
                                                 Layout.fillWidth: true
                                                 spacing: 0
                                                 StyledText { Layout.fillWidth: true; elide: Text.ElideRight; text: String(recBtn.modelData.title || ""); font.pixelSize: 13; font.weight: Font.DemiBold; color: FileManagerStyle.colOnSurface }
-                                                StyledText { Layout.fillWidth: true; elide: Text.ElideRight; text: `${recBtn.modelData.platform} · ${Fmt.fmtAgo(recBtn.modelData.last || 0)}`; font.pixelSize: 11; color: FileManagerStyle.colSubtext }
+                                                StyledText { Layout.fillWidth: true; elide: Text.ElideRight; text: `${recBtn.modelData.platform}, ${Fmt.fmtAgo(recBtn.modelData.last || 0)}`; font.pixelSize: 11; color: FileManagerStyle.colSubtext }
                                             }
 
                                             StyledText {

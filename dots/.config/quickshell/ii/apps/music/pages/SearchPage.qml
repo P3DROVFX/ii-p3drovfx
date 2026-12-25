@@ -121,7 +121,7 @@ MusicPage {
                         MusicStore.toast(Translation.tr("Unavailable while offline"), "cloud_off", "info", "", null);
                         return;
                     }
-                    MusicStore.activate(found.item, found.list, found.itemIndex, Translation.tr("Search · “%1”").arg(root.term));
+                    MusicStore.activate(found.item, found.list, found.itemIndex, Translation.tr("Search, “%1”").arg(root.term));
                 }
             }
         }
@@ -144,7 +144,7 @@ MusicPage {
         MusicHero {
             width: parent.width
             spec: MusicStyle.heroSpec.search
-            caption: Translation.tr("Search · Enter to search")
+            caption: Translation.tr("Search — Enter to search")
             title: "“" + root.term + "”"
             meta: root.all ? Translation.tr("The best of each kind. Pick a filter to see more of one.")
                 : Translation.tr("Showing %1. Change the filter to see other kinds; the term stays the same.").arg(root.filterLabel(root.filter).toLowerCase())

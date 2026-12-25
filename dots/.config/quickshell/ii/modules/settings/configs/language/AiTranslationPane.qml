@@ -69,7 +69,7 @@ Rectangle {
                     Layout.fillWidth: true
                     text: root.running
                         ? Translation.tr("Translating to %1 with %2").arg(AiTranslation.locale).arg(AiTranslation.modelInfo(AiTranslation.model).title)
-                        : Translation.tr("Creates or completes a locale file · %1").arg(root.modelInfo.title)
+                        : Translation.tr("Creates or completes a locale file, %1").arg(root.modelInfo.title)
                     font.pixelSize: Appearance.font.pixelSize.smaller
                     color: Appearance.colors.colSubtext
                     elide: Text.ElideRight

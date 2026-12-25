@@ -601,7 +601,7 @@ Rectangle {
                     onClicked: {
                         const p = root.displayFullPath();
                         Quickshell.execDetached(["wl-copy", p]);
-                        root.store.showToast(Translation.tr("Path copied · %1").arg(p), "link", "", null);
+                        root.store.showToast(Translation.tr("Path copied, %1").arg(p), "link", "", null);
                     }
 
                     Behavior on opacity {

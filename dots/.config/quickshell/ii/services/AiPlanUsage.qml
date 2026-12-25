@@ -91,7 +91,7 @@ Singleton {
                     providerId: "antigravity",
                     targetId: "antigravity:" + groupId,
                     groupId: groupId,
-                    name: "Antigravity · " + root.antigravityGroupName(groupId, groupItems),
+                    name: "Antigravity, " + root.antigravityGroupName(groupId, groupItems),
                     available: groupItems.length > 0,
                     items: groupItems
                 }));
@@ -291,14 +291,14 @@ Singleton {
             return Translation.tr("AI quota");
         const group = String(item.groupName ?? "");
         return group.length > 0
-            ? String(item.providerName) + " · " + group
+            ? String(item.providerName) + ", " + group
             : String(item.providerName);
     }
 
     function itemSubtitle(item): string {
         if (!item)
             return "";
-        return String(item.windowLabel ?? "") + " · " + root.metricLabel(item);
+        return String(item.windowLabel ?? "") + ", " + root.metricLabel(item);
     }
 
     function formatReset(resetsAt): string {
@@ -386,7 +386,7 @@ Singleton {
                 .map(provider => String(provider.error ?? ""))
                 .filter(message => message.length > 0);
             root.errorMessage = errors.length > 0
-                ? errors.join(" · ")
+                ? errors.join(", ")
                 : Translation.tr("No plan quota is available yet.");
         }
     }

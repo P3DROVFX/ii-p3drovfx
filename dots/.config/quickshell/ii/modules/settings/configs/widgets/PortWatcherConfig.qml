@@ -305,7 +305,7 @@ ContentPage {
 
                 StyledText {
                     anchors.centerIn: parent
-                    text: Translation.tr("%1 shown · %2 exposed").arg(PortWatcher.count).arg(PortWatcher.exposedCount)
+                    text: Translation.tr("%1 shown, %2 exposed").arg(PortWatcher.count).arg(PortWatcher.exposedCount)
                     font.pixelSize: Appearance.font.pixelSize.small
                     font.weight: Font.DemiBold
                     color: PortWatcher.exposedCount > 0

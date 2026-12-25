@@ -93,7 +93,7 @@ VitalsPage {
                 heading: true,
                 date: first,
                 label: root.periodLabel(first),
-                summary: (count === 1 ? Translation.tr("1 workout") : Translation.tr("%1 workouts").arg(count)) + " · " + VitalsTypes.duration(minutes)
+                summary: (count === 1 ? Translation.tr("1 workout") : Translation.tr("%1 workouts").arg(count)) + ", " + VitalsTypes.duration(minutes)
             });
             for (const d of members)
                 out.push({ key: d.date, heading: false, date: d.date, n: d.n });
@@ -155,7 +155,7 @@ VitalsPage {
             parts.push(Translation.tr("Synced %1").arg(VitalsFormat.ago(VitalsService.lastSync, root.now)));
         if (root.days.length > 0)
             parts.push(Translation.tr("latest workout %1").arg(VitalsFormat.asOf(root.newest?.start ?? 0, root.days[0].date, root.now)));
-        return parts.join(" · ");
+        return parts.join(", ");
     }
 
     // Workouts are recorded on the watch or phone; there is nothing to start here.
@@ -198,7 +198,7 @@ VitalsPage {
     function statsOf(s: var): var {
         const has = v => typeof v === "number";
         const hr = !has(s.hrAvg) ? "" : has(s.hrMax)
-            ? Translation.tr("%1 avg · %2 max").arg(Math.round(s.hrAvg)).arg(Math.round(s.hrMax))
+            ? Translation.tr("%1 avg, %2 max").arg(Math.round(s.hrAvg)).arg(Math.round(s.hrMax))
             : VitalsTypes.format("heartRate", s.hrAvg);
         const time = VitalsTypes.duration((s.end - s.start) / 60000);
         const dist = has(s.distanceM) ? VitalsTypes.format("distanceM", s.distanceM) : "";
@@ -391,7 +391,7 @@ VitalsPage {
 
                                 StyledText {
                                     Layout.fillWidth: true
-                                    text: VitalsFormat.dayLabel(row.modelData.date, root.now) + " · "
+                                    text: VitalsFormat.dayLabel(row.modelData.date, root.now) + ", "
                                         + VitalsFormat.clock(card.modelData.start) + "–" + VitalsFormat.clock(card.modelData.end)
                                     elide: Text.ElideRight
                                     font.pixelSize: ClockStyle.textSmall
@@ -402,7 +402,7 @@ VitalsPage {
                                     Layout.fillWidth: true
                                     Layout.topMargin: 4
                                     visible: !root.wideRows
-                                    text: card.stats.map(s => s.short).filter(v => v.length > 0).join(" · ")
+                                    text: card.stats.map(s => s.short).filter(v => v.length > 0).join(", ")
                                     elide: Text.ElideRight
                                     font.pixelSize: ClockStyle.textNormal
                                     font.weight: Font.DemiBold
@@ -471,7 +471,7 @@ VitalsPage {
 
             title: sheet.session ? root.titleOf(sheet.session) : Translation.tr("Workout")
             subtitle: sheet.session
-                ? VitalsFormat.dayLabel(sheet.date, root.now) + " · " + VitalsFormat.clock(sheet.session.start) + "–" + VitalsFormat.clock(sheet.session.end)
+                ? VitalsFormat.dayLabel(sheet.date, root.now) + ", " + VitalsFormat.clock(sheet.session.start) + "–" + VitalsFormat.clock(sheet.session.end)
                 : ""
 
             /// One value per bin inside the session (null where the bin is empty).

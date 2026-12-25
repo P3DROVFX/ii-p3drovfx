@@ -681,7 +681,7 @@ ListView {
             narrow: root.narrow
             featureCaption: root.likedTracks.length > 0 ? Translation.tr("Favorite on server") : Translation.tr("Start here")
             feature: root.featuredLiked
-            featureSubtitle: [root.featuredLiked?.artist, root.featuredLiked?.album].filter(Boolean).join(" · ")
+            featureSubtitle: [root.featuredLiked?.artist, root.featuredLiked?.album].filter(Boolean).join(", ")
             secondaryLabel: Translation.tr("Start radio")
             secondarySymbol: "radio"
             listTitle: Translation.tr("Quick picks")
@@ -716,7 +716,7 @@ ListView {
             leftTitle: Translation.tr("New on server")
             leftActionLabel: Translation.tr("See all")
             leftItems: root.albums.slice(0, root.narrow ? 2 : MusicStyle.dockReleasesCount)
-            rightCaption: Translation.tr("Most played") + " · " + MusicSources.name
+            rightCaption: Translation.tr("Most played") + ", " + MusicSources.name
             rightTitle: Translation.tr("Your most played")
             rightItems: root.mostPlayed
             showPlayCount: true

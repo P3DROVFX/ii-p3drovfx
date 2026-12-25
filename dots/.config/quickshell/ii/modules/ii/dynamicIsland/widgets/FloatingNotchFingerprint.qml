@@ -86,7 +86,7 @@ Item {
                 Layout.fillWidth: true
                 text: root.matched ? Translation.tr("Authenticated")
                     : (root.retrying ? (root.source && root.source.hint !== "" ? root.source.hint
-                        : Translation.tr("Not recognised · try again"))
+                        : Translation.tr("Not recognised, try again"))
                     : Translation.tr("Touch the fingerprint sensor"))
                 elide: Text.ElideRight
                 font.family: Appearance.font.family.title

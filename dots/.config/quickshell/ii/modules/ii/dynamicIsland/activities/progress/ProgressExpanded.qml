@@ -106,7 +106,7 @@ Item {
             width: parent.width
             visible: text !== ""
             text: root.jobState !== "running" ? "" : [root.job?.progressText, root.job?.speedText, root.job?.etaText]
-                .map(part => String(part ?? "").trim()).filter(part => part !== "").slice(-2).join(" · ")
+                .map(part => String(part ?? "").trim()).filter(part => part !== "").slice(-2).join(", ")
             elide: Text.ElideRight
             textFormat: Text.PlainText
             font.pixelSize: Appearance.font.pixelSize.normal

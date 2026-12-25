@@ -667,7 +667,7 @@ Singleton {
         const skipped = failed.length ? `, skipped: ${failed.join("; ")}` : "";
         console.log(`[Modes] started "${id}" (${source})${skipped}`);
         const ends = root.state.activeEndsAt > 0
-            ? Translation.tr("Ends %1").arg(root.clockText(root.state.activeEndsAt, "hh:mm")) + " · "
+            ? Translation.tr("Ends %1").arg(root.clockText(root.state.activeEndsAt, "hh:mm")) + ", "
             : "";
         if (def.notify)
             root.flash("mode", def, Translation.tr("%1 mode on").arg(def.name), ends + root.sourceText(source));

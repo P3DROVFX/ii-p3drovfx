@@ -144,7 +144,7 @@ Singleton {
         const providerName = Ai.providers[model.providerId]?.name ?? model.providerId;
         return {
             "state": "ok",
-            "detail": Translation.tr("%1 · %2 is ready to answer.").arg(String(model.title)).arg(String(providerName))
+            "detail": Translation.tr("%1, %2 is ready to answer.").arg(String(model.title)).arg(String(providerName))
         };
     }
 
@@ -271,7 +271,7 @@ Singleton {
             };
         return {
             "state": "ok",
-            "detail": Translation.tr("%1 of %2 collections indexed · %3 chunks.").arg(String(indexedCount)).arg(String(collections.length)).arg(String(indexedChunks))
+            "detail": Translation.tr("%1 of %2 collections indexed, %3 chunks.").arg(String(indexedCount)).arg(String(collections.length)).arg(String(indexedChunks))
         };
     }
 
@@ -477,7 +477,7 @@ Singleton {
                 root.setProbeResult("ollama", "warn", Translation.tr("Reachable in %1 s, but no model is installed yet.").arg(seconds));
                 return;
             }
-            root.setProbeResult("ollama", "ok", Translation.tr("Reachable in %1 s · %2 models installed.").arg(seconds).arg(String(count)));
+            root.setProbeResult("ollama", "ok", Translation.tr("Reachable in %1 s, %2 models installed.").arg(seconds).arg(String(count)));
         }
     }
 
@@ -527,7 +527,7 @@ Singleton {
                 root.setProbeResult("llamacpp", "warn", Translation.tr("Reachable in %1 s, but no model is loaded."));
                 return;
             }
-            root.setProbeResult("llamacpp", "ok", Translation.tr("Reachable in %1 s · %2 model(s) loaded.").arg(seconds).arg(String(count)));
+            root.setProbeResult("llamacpp", "ok", Translation.tr("Reachable in %1 s, %2 model(s) loaded.").arg(seconds).arg(String(count)));
         }
     }
 
@@ -619,7 +619,7 @@ Singleton {
                 return;
             }
             const results = Array.from(parsed.results ?? []).length;
-            root.setProbeResult("search", "ok", Translation.tr("%1 answered in %2 ms · %3 results.").arg(String(parsed.engine ?? "web")).arg(String(elapsed)).arg(String(results)));
+            root.setProbeResult("search", "ok", Translation.tr("%1 answered in %2 ms, %3 results.").arg(String(parsed.engine ?? "web")).arg(String(elapsed)).arg(String(results)));
         }
     }
 

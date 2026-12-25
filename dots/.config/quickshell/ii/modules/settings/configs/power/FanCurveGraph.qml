@@ -172,7 +172,7 @@ Item {
             StyledText {
                 id: liveText
                 anchors.centerIn: parent
-                text: `${Math.round(root.liveTemp)}° · ${Math.round(live.pct)}%`
+                text: `${Math.round(root.liveTemp)}°, ${Math.round(live.pct)}%`
                 font.pixelSize: Appearance.font.pixelSize.smallest
                 font.weight: Font.Bold
                 color: Appearance.colors.colOnTertiary
@@ -264,7 +264,7 @@ Item {
             StyledText {
                 id: pillText
                 anchors.centerIn: parent
-                text: `${Math.round(handle.temp)}° · ${Math.round(handle.pct)}${root.yCaption}`
+                text: `${Math.round(handle.temp)}°, ${Math.round(handle.pct)}${root.yCaption}`
                 font.pixelSize: Appearance.font.pixelSize.smaller
                 font.weight: Font.Bold
                 color: Appearance.colors.colOnPrimary

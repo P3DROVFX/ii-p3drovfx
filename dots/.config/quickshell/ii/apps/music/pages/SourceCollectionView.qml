@@ -218,7 +218,7 @@ MusicPage {
                         : Translation.tr("%1 unavailable").arg(root.unavailableCount));
                 }
                 if (root.totalSeconds > 0) parts.push(MusicStyle.longDuration(Math.round(root.totalSeconds)));
-                return parts.join(" · ");
+                return parts.join(", ");
             }
             side: Item {
                 implicitHeight: 200
@@ -333,7 +333,7 @@ MusicPage {
                             }
                             MusicText {
                                 Layout.fillWidth: true
-                                text: [candRow.modelData.artist, candRow.modelData.album].filter(Boolean).join(" · ")
+                                text: [candRow.modelData.artist, candRow.modelData.album].filter(Boolean).join(", ")
                                 textFormat: Text.PlainText
                                 elide: Text.ElideRight
                                 color: MusicStyle.colSubtext

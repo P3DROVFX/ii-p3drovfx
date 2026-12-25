@@ -168,7 +168,7 @@ Item {
             return program;
         if (sourceKind === "template") return Translation.tr("Starter collection");
         if (sourceKind === "json") return Translation.tr("Imported collection");
-        if (sourceKind === "neovim-static") return Translation.tr("Local config · partial");
+        if (sourceKind === "neovim-static") return Translation.tr("Local config, partial");
         if (sourceKind === "vscode" || sourceKind === "jetbrains") return Translation.tr("Local config");
         return Translation.tr("Personal collection");
     }
@@ -545,7 +545,7 @@ Item {
 
                         StyledText {
                             Layout.fillWidth: true
-                            text: Translation.tr("%1 pages · %2 shortcuts")
+                            text: Translation.tr("%1 pages, %2 shortcuts")
                                 .arg(String(KeybindsService.pages.length + 1))
                                 .arg(String(root.totalShortcutCount))
                             elide: Text.ElideRight
@@ -576,7 +576,7 @@ Item {
 
                 StyledText {
                     Layout.fillWidth: true
-                    text: Translation.tr("↑ / ↓  Pages · Ctrl + ↑ / ↓  Groups")
+                    text: Translation.tr("↑ / ↓  Pages — Ctrl + ↑ / ↓  Groups")
                     font.pixelSize: Appearance.font.pixelSize.smallest
                     color: Appearance.colors.colOnSurfaceVariant
                     wrapMode: Text.Wrap
@@ -628,7 +628,7 @@ Item {
                             pageId: ""
                             pageName: Translation.tr("Hyprland")
                             pageIcon: "desktop_windows"
-                            pageSubtitle: Translation.tr("Generated keymap · read only")
+                            pageSubtitle: Translation.tr("Generated keymap, read only")
                             shortcutCount: root.hyprlandShortcutCount
                         }
 

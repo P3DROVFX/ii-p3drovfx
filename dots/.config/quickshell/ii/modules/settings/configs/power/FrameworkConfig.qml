@@ -106,7 +106,7 @@ ContentPage {
                 StyledText {
                     Layout.fillWidth: true
                     text: root.versions
-                        ? Translation.tr("BIOS %1 · EC %2").arg(root.versions.bios ?? "?").arg(root.versions.ec ?? "?")
+                        ? Translation.tr("BIOS %1, EC %2").arg(root.versions.bios ?? "?").arg(root.versions.ec ?? "?")
                         : (FanControl.daemonRunning ? Translation.tr("Reading the EC…")
                                                     : Translation.tr("Firmware details appear once the thermal service runs."))
                     font.pixelSize: Appearance.font.pixelSize.smaller
@@ -274,7 +274,7 @@ ContentPage {
         AppSettingRow {
             symbol: "view_module"
             title: Translation.tr("Module")
-            description: [root.bay?.board, root.bay?.vendor].filter(v => !!v).join(" · ") || root.unknown
+            description: [root.bay?.board, root.bay?.vendor].filter(v => !!v).join(", ") || root.unknown
         }
         AppSettingRow {
             symbol: "cable"
@@ -303,7 +303,7 @@ ContentPage {
         AppSettingRow {
             symbol: "settings_applications"
             title: Translation.tr("BIOS")
-            description: [root.versions?.bios, root.versions?.biosDate].filter(v => !!v).join(" · ") || root.unknown
+            description: [root.versions?.bios, root.versions?.biosDate].filter(v => !!v).join(", ") || root.unknown
         }
         AppSettingRow {
             symbol: "developer_board"

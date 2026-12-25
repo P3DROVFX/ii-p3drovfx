@@ -778,7 +778,7 @@ Item {
                             spacing: 0
 
                             FormCaption {
-                                text: root.showShortcutHints ? "Ctrl + G · Enter" : Translation.tr("Tags")
+                                text: root.showShortcutHints ? "Ctrl + G, Enter" : Translation.tr("Tags")
                             }
 
                             StyledTextInput {
@@ -1014,7 +1014,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         visible: root.datePickerOpen && opacity > 0.001
-        text: "← ↑ ↓ → · PgUp / PgDn · Home\nEnter · Esc"
+        text: "← ↑ ↓ →, PgUp / PgDn, Home\nEnter, Esc"
         horizontalAlignment: Text.AlignHCenter
         font.pixelSize: Appearance.font.pixelSize.smallest
         color: Appearance.colors.colOnSurface

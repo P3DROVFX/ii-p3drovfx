@@ -18,7 +18,7 @@ DashboardCard {
     shape: MaterialShape.Shape.Cookie7Sided
     icon: "water_drop"
     title: Translation.tr("Water")
-    subtitle: card.glasses >= card.goal ? Translation.tr("%1 glasses · goal reached").arg(card.glasses)
+    subtitle: card.glasses >= card.goal ? Translation.tr("%1 glasses, goal reached").arg(card.glasses)
         : Translation.tr("%1 of %2 glasses").arg(card.glasses).arg(card.goal)
     showOpen: false
 

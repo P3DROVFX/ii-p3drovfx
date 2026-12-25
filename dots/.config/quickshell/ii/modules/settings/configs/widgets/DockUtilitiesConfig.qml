@@ -168,9 +168,9 @@ Item {
                     StyledText {
                         Layout.fillWidth: true
                         text: !stage.dockOn ? Translation.tr("The dock is off")
-                            : subPageRoot.itemCount === 0 ? Translation.tr("Only apps so far · turn something on below")
-                            : subPageRoot.itemCount === 1 ? Translation.tr("1 item besides the apps · drag on the dock to move it")
-                            : Translation.tr("%1 items besides the apps · drag on the dock to move them").arg(subPageRoot.itemCount)
+                            : subPageRoot.itemCount === 0 ? Translation.tr("Only apps so far, turn something on below")
+                            : subPageRoot.itemCount === 1 ? Translation.tr("1 item besides the apps — drag on the dock to move it")
+                            : Translation.tr("%1 items besides the apps — drag on the dock to move them").arg(subPageRoot.itemCount)
                         font.pixelSize: Appearance.font.pixelSize.smaller
                         color: Appearance.colors.colSubtext
                         elide: Text.ElideRight

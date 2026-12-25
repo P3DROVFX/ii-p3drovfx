@@ -148,7 +148,7 @@ VitalsPage {
     pageSubtitle: [
         AppStats.periodLabel(root.granularity, root.periodOffset),
         VitalsService.lastSync > 0 ? Translation.tr("data as of %1").arg(VitalsFormat.asOf(VitalsService.lastSync, null, root.now)) : ""
-    ].filter(s => s.length > 0).join(" · ")
+    ].filter(s => s.length > 0).join(", ")
 
     function handleKey(key: int, modifiers: int): bool {
         // Ctrl/Alt/Super combinations are the window's (page switching, close, settings).
@@ -380,13 +380,13 @@ VitalsPage {
                             parts.push(Translation.tr("average over %1 days").arg(card.known.length));
                         if (goal > 0)
                             parts.push(Translation.tr("goal %1 a day").arg(VitalsTypes.format(card.key, goal)));
-                        return parts.join(" · ");
+                        return parts.join(", ");
                     }
                     if (card.kind === "samples")
                         return Translation.tr("lowest to highest over %1 days").arg(card.rangeDays);
                     if (card.kind === "sessions")
                         return root.periodWord;
-                    return Translation.tr("latest of %1 · %2").arg(card.measurements.length).arg(VitalsFormat.dayLabel(card.measurements[0].date, root.now));
+                    return Translation.tr("latest of %1, %2").arg(card.measurements.length).arg(VitalsFormat.dayLabel(card.measurements[0].date, root.now));
                 }
                 elide: Text.ElideRight
                 font.pixelSize: ClockStyle.textSmall
@@ -439,11 +439,11 @@ VitalsPage {
                 readonly property int rowHeight: 40
                 readonly property var items: card.kind === "sessions"
                     ? (root.sessionLists[card.key] ?? []).map(s => ({
-                        head: VitalsFormat.dayLabel(s.date, root.now) + " · " + VitalsFormat.clock(s.start) + "–" + VitalsFormat.clock(s.end),
+                        head: VitalsFormat.dayLabel(s.date, root.now) + ", " + VitalsFormat.clock(s.start) + "–" + VitalsFormat.clock(s.end),
                         value: VitalsTypes.duration((s.end - s.start) / 60000)
                     }))
                     : card.measurements.map(m => ({
-                        head: VitalsFormat.dayLabel(m.date, root.now) + (m.entry.time ? " · " + VitalsFormat.clock(m.entry.time) : ""),
+                        head: VitalsFormat.dayLabel(m.date, root.now) + (m.entry.time ? ", " + VitalsFormat.clock(m.entry.time) : ""),
                         value: VitalsTypes.format(card.key, m.entry)
                     }))
                 readonly property int fits: Math.max(1, Math.floor((list.height + ClockStyle.gapTiny) / (list.rowHeight + ClockStyle.gapTiny)))

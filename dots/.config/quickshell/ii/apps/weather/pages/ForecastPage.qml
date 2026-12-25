@@ -169,7 +169,7 @@ WeatherPage {
 
                             StyledText {
                                 Layout.fillWidth: true
-                                text: Translation.tr("%1 steps of 3 hours · low %2 · high %3")
+                                text: Translation.tr("%1 steps of 3 hours, low %2, high %3")
                                     .arg(root.steps.length)
                                     .arg(root.chartModel.loStr)
                                     .arg(root.chartModel.hiStr)

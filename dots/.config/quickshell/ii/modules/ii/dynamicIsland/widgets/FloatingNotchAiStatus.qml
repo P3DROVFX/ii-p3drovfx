@@ -92,7 +92,7 @@ Item {
             }
             StyledText {
                 width: parent.width
-                text: AiStatusService.placeOf(root.agent) + "  ·  " + root.time
+                text: AiStatusService.placeOf(root.agent) + " — " + root.time
                 font.pixelSize: Appearance.font.pixelSize.small
                 font.features: ({ "tnum": 1 })
                 color: Appearance.colors.colOnSurfaceVariant

@@ -123,7 +123,7 @@ Rectangle {
                 Layout.fillWidth: true
                 visible: hasLinks || fallbackText.length > 0
                 artists: root.artistLinks
-                prefixText: root.typePrefix.length > 0 ? root.typePrefix + " · " : ""
+                prefixText: root.typePrefix.length > 0 ? root.typePrefix + ", " : ""
                 fallbackText: root.subtitle
                 color: root.foreground
                 hoverColor: root.foreground

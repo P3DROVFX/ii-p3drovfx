@@ -103,7 +103,7 @@ ContentPage {
                         }
                         StyledText {
                             Layout.fillWidth: true
-                            text: Translation.tr("%1 chosen · the tiles step through them in this order").arg(root.chosen.length)
+                            text: Translation.tr("%1 chosen, the tiles step through them in this order").arg(root.chosen.length)
                             color: Appearance.colors.colSubtext
                             font.pixelSize: Appearance.font.pixelSize.small
                             wrapMode: Text.Wrap

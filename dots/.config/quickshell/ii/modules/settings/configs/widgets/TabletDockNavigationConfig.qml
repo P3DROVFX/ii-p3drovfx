@@ -97,12 +97,12 @@ Item {
                             Config.options.tablet.dock.navigationOrder = String(newValue).split(",");
                     }
                     options: [
-                        { displayName: Translation.tr("Back · Home · Recents"), icon: "arrow_back", value: "back,home,recents" },
-                        { displayName: Translation.tr("Back · Recents · Home"), icon: "arrow_back", value: "back,recents,home" },
-                        { displayName: Translation.tr("Home · Back · Recents"), icon: "home", value: "home,back,recents" },
-                        { displayName: Translation.tr("Home · Recents · Back"), icon: "home", value: "home,recents,back" },
-                        { displayName: Translation.tr("Recents · Back · Home"), icon: "overview", value: "recents,back,home" },
-                        { displayName: Translation.tr("Recents · Home · Back"), icon: "overview", value: "recents,home,back" }
+                        { displayName: Translation.tr("Back, Home, Recents"), icon: "arrow_back", value: "back,home,recents" },
+                        { displayName: Translation.tr("Back, Recents, Home"), icon: "arrow_back", value: "back,recents,home" },
+                        { displayName: Translation.tr("Home, Back, Recents"), icon: "home", value: "home,back,recents" },
+                        { displayName: Translation.tr("Home, Recents, Back"), icon: "home", value: "home,recents,back" },
+                        { displayName: Translation.tr("Recents, Back, Home"), icon: "overview", value: "recents,back,home" },
+                        { displayName: Translation.tr("Recents, Home, Back"), icon: "overview", value: "recents,home,back" }
                     ]
                 }
             }

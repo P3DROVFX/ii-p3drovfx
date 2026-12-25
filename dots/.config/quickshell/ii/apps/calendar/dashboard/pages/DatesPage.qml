@@ -61,7 +61,7 @@ Item {
 
     readonly property string pageTitle: Translation.tr("People & dates")
     readonly property string pageSubtitle: page.dash.dates.length === 0 ? Translation.tr("No dates yet")
-        : Translation.tr("Next: %1 · %2").arg(page.dash.dateLabel(page.dash.dates[0])).arg(page.dash.daysAway(page.dash.dates[0].days))
+        : Translation.tr("Next: %1, %2").arg(page.dash.dateLabel(page.dash.dates[0])).arg(page.dash.daysAway(page.dash.dates[0].days))
 
     function handleKey(event): bool {
         return false;
@@ -173,7 +173,7 @@ Item {
                         Pill {
                             required property var modelData
                             symbol: page.dash.dateIcon(modelData.kind)
-                            label: modelData.title + " · " + modelData.date
+                            label: modelData.title + ", " + modelData.date
                             bg: DashboardStyle.l1
                             fg: DashboardStyle.sub
                             interactive: true

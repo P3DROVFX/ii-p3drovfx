@@ -16,7 +16,7 @@ RowLayout {
 
     CamButton {
         symbol: "high_quality"
-        label: root.store ? root.store.resolutionShort : "720p · MJPG"
+        label: root.store ? root.store.resolutionShort : "720p, MJPG"
         variant: "onHi"
         padLeft: 14
         padRight: 18

@@ -80,7 +80,7 @@ Rectangle {
                             return Translation.tr("Save the apps, folders and widgets on the dock to come back to them");
                         const now = root.activeIndex >= 0 ? root.presets[root.activeIndex]?.name ?? "" : "";
                         const count = root.presets.length === 1 ? Translation.tr("1 saved") : Translation.tr("%1 saved").arg(root.presets.length);
-                        return now.length > 0 ? Translation.tr("%1 · the dock matches “%2”").arg(count).arg(now) : count;
+                        return now.length > 0 ? Translation.tr("%1, the dock matches “%2”").arg(count).arg(now) : count;
                     }
                     font.pixelSize: Appearance.font.pixelSize.smaller
                     color: Appearance.colors.colSubtext
@@ -252,7 +252,7 @@ Rectangle {
                         const files = (card.preset.pinnedFiles ?? []).length;
                         const a = apps === 1 ? Translation.tr("1 app") : Translation.tr("%1 apps").arg(apps);
                         const f = files === 1 ? Translation.tr("1 folder") : Translation.tr("%1 folders").arg(files);
-                        return card.active ? a + " · " + f + " · " + Translation.tr("On the dock now") : a + " · " + f;
+                        return card.active ? a + ", " + f + ", " + Translation.tr("On the dock now") : a + ", " + f;
                     }
                     font.pixelSize: Appearance.font.pixelSize.smaller
                     color: card.colContent

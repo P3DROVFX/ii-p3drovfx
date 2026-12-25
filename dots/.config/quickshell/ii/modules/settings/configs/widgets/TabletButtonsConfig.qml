@@ -160,9 +160,9 @@ Item {
                     text: !TabletButtons.status ? Translation.tr("Looking for OpenTabletDriver…")
                         : (TabletButtons.tablet ? Translation.tr("Tablet: %1").arg(TabletButtons.tablet.name)
                             : Translation.tr("No tablet profile in OpenTabletDriver yet"))
-                          + " · " + (TabletButtons.otdRunning ? Translation.tr("driver running")
+                          + ", " + (TabletButtons.otdRunning ? Translation.tr("driver running")
                             : Translation.tr("driver not running — changes apply when it starts"))
-                          + (TabletButtons.lastPressSlot >= 0 ? " · " + Translation.tr("last press: %1 %2")
+                          + (TabletButtons.lastPressSlot >= 0 ? ", " + Translation.tr("last press: %1 %2")
                               .arg(TabletButtons.lastPressKind).arg(TabletButtons.lastPressSlot + 1) : "")
                 }
 

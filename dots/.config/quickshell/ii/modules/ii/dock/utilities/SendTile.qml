@@ -87,10 +87,10 @@ UtilityTile {
         : !tile.ready ? (tile.localSend ? Translation.tr("Choose a device") : Translation.tr("Phone offline"))
         : (tile.localSend ? "LocalSend" : "KDE Connect")
 
-    tooltipText: (tile.localSend ? "LocalSend" : "KDE Connect") + " · " + tile.targetName + " · " + tile.stateText
+    tooltipText: (tile.localSend ? "LocalSend" : "KDE Connect") + " — " + tile.targetName + " (" + tile.stateText + ")"
     // Building the panel scans the network.
     warmsPanel: false
-    panelSubtitle: (tile.localSend ? "LocalSend" : "KDE Connect") + " · " + tile.targetName
+    panelSubtitle: (tile.localSend ? "LocalSend" : "KDE Connect") + " — " + tile.targetName
     panelWidth: 360
 
     readonly property int phoneCharge: !tile.localSend && tile.ready ? (tile.kdeDevice?.charge ?? -1) : -1
@@ -151,7 +151,7 @@ UtilityTile {
             Layout.fillWidth: true
             text: tile.dropHovering ? tile.targetName
                 : tile.stateText + (!tile.localSend && tile.ready && (tile.kdeDevice?.charge ?? -1) >= 0
-                    ? " · " + tile.kdeDevice.charge + "%" : "")
+                    ? ", " + tile.kdeDevice.charge + "%" : "")
             color: tile.captionColor
             font.pixelSize: tile.captionSize
         }

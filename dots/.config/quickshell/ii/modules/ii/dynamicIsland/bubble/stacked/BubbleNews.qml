@@ -220,7 +220,7 @@ Item {
             const talking = PhoneCallService.callState === "talking";
             if (!talking && news._talkingSince > 0) {
                 const s = Math.max(0, Math.round((Date.now() - news._talkingSince) / 1000));
-                news.say("phoneCall", Translation.tr("Call ended · %1").arg(Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0")), { icon: "call_end" });
+                news.say("phoneCall", Translation.tr("Call ended (%1)").arg(Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0")), { icon: "call_end" });
                 news.ended("phoneCall");
             }
             news._talkingSince = talking ? Date.now() : 0;

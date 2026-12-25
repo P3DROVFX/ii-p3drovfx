@@ -243,9 +243,9 @@ AbstractBackgroundWidget {
                     StyledText {
                         anchors.verticalCenter: parent.verticalCenter
                         text: root.showSeconds
-                            ? (root.partOfDay + " · :" + root.secondsText)
+                            ? (root.partOfDay + " :" + root.secondsText)
                             : DateTime.use12HourClock
-                                ? (root.partOfDay + " · " + DateTime.meridiem.toUpperCase())
+                                ? (root.partOfDay + " " + DateTime.meridiem.toUpperCase())
                                 : root.partOfDay
                         textFormat: Text.PlainText
                         font.family: Appearance.font.family.title

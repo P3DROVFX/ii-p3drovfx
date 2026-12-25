@@ -65,7 +65,7 @@ Rectangle {
         const label = source === "custom" ? Translation.tr("Custom theme")
             : source === "themes" ? Translation.tr("Built-in theme")
             : Translation.tr("From your wallpaper");
-        return root.overrideCount > 0 ? Translation.tr("%1 · customized").arg(label) : label;
+        return root.overrideCount > 0 ? Translation.tr("%1, customized").arg(label) : label;
     }
 
     color: Appearance.colors.colLayer1
@@ -121,7 +121,7 @@ Rectangle {
                         Layout.fillWidth: true
                         text: root.currentGrid.hoveredName.length > 0
                             ? root.currentName
-                            : Translation.tr("%1 · %2").arg(root.currentName).arg(root.currentSourceLabel)
+                            : Translation.tr("%1, %2").arg(root.currentName).arg(root.currentSourceLabel)
                         font.pixelSize: Appearance.font.pixelSize.small
                         color: Appearance.colors.colSubtext
                         elide: Text.ElideRight

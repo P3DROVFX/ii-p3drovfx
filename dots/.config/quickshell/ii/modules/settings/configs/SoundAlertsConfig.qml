@@ -118,8 +118,8 @@ Item {
                     checked: page.conf.notificationDefaultPolicy === "play"
                     configurable: true
                     summary: !enabled ? Translation.tr("Notification sounds are off")
-                        : checked ? Translation.tr("Apps play sounds · %1 muted").arg(page.conf.neverPlayApps.length)
-                        : Translation.tr("Apps are silent · %1 allowed").arg(page.conf.alwaysPlayApps.length)
+                        : checked ? Translation.tr("Apps play sounds, %1 muted").arg(page.conf.neverPlayApps.length)
+                        : Translation.tr("Apps are silent, %1 allowed").arg(page.conf.alwaysPlayApps.length)
                     onToggled: value => Config.options.sounds.notificationDefaultPolicy = value ? "play" : "mute"
                     onConfigureRequested: soundAlertsRoot.open("widgets/AppSoundRulesConfig.qml")
                 }

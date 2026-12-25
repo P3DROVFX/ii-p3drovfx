@@ -29,7 +29,7 @@ import qs.modules.common.quickToggles.androidStyle
 AndroidWidgetTileBase {
     id: root
 
-    tooltipText: `${Translation.tr("Battery")}: ${root.percent}% · ${root.statusText}`
+    tooltipText: `${Translation.tr("Battery")}: ${root.percent}% (${root.statusText})`
 
     readonly property int percent: Math.round(Math.max(0, Math.min(1, Battery.percentage)) * 100)
     readonly property real level: Math.max(0, Math.min(1, Battery.percentage))
@@ -231,7 +231,7 @@ AndroidWidgetTileBase {
             StyledText {
                 Layout.fillWidth: true
                 visible: root.showRemaining
-                text: `· ${root.remainingText}`
+                text: root.remainingText
                 font.pixelSize: Math.round(root.valueSize * 0.62)
                 font.weight: Font.DemiBold
                 color: root.mutedColor

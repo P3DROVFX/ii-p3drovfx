@@ -114,7 +114,7 @@ ColumnLayout {
 
                 StyledText {
                     Layout.fillWidth: true
-                    text: ClockFormat.relativeDay(eventCard.event.startDate, root.now) + " · " + ClockFormat.dateTime(eventCard.event.startDate)
+                    text: ClockFormat.relativeDay(eventCard.event.startDate, root.now) + ", " + ClockFormat.dateTime(eventCard.event.startDate)
                     elide: Text.ElideRight
                     font.pixelSize: ClockStyle.textSmall
                     color: ClockStyle.colSubtext

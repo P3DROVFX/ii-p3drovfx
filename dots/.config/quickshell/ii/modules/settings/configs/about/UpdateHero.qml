@@ -165,8 +165,8 @@ NeuralCard {
             readonly property date checked: new Date(ShellUpdates.lastCheck)
             readonly property var locale: Qt.locale(Translation.languageCode)
             readonly property string time: checked.toLocaleTimeString(locale, Config.options.time.format)
-            label: checked.toLocaleDateString(locale, "d MMM") + " · " + time
-            tip: Translation.tr("Last checked %1").arg(checked.toLocaleDateString(locale, Config.options.time.dateWithYearFormat) + " · " + time)
+            label: checked.toLocaleDateString(locale, "d MMM") + ", " + time
+            tip: Translation.tr("Last checked %1").arg(checked.toLocaleDateString(locale, Config.options.time.dateWithYearFormat) + ", " + time)
         }
     }
 

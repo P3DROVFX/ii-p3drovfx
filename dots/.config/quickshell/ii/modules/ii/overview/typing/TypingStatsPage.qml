@@ -270,7 +270,7 @@ Item {
                     StyledText {
                         Layout.fillWidth: true
                         text: activityMap.hoveredIndex >= 0
-                            ? Translation.tr("%1 · %2 tests")
+                            ? Translation.tr("%1 (%2 tests)")
                                 .arg(Qt.formatDate(activityMap.dateAt(activityMap.hoveredIndex), "dd MMM yyyy"))
                                 .arg(String(activityMap.countAt(activityMap.hoveredIndex)))
                             : (activityMap.total > 0

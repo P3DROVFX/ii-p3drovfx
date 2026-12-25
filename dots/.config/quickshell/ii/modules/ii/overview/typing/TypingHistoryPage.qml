@@ -167,7 +167,7 @@ Item {
                                 historyRow.modelData.language,
                                 historyRow.modelData.punctuation ? Translation.tr("punctuation") : "",
                                 historyRow.modelData.numbers ? Translation.tr("numbers") : ""]
-                                .filter(part => String(part).length > 0).join(" · ")
+                                .filter(part => String(part).length > 0).join(", ")
                             font.pixelSize: Appearance.font.pixelSize.smaller
                             color: Appearance.colors.colSubtext
                             elide: Text.ElideRight

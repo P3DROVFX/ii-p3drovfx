@@ -30,8 +30,8 @@ UtilityTile {
     surfaceColor: ClockStyle.colSurfaceHigh
     contentColor: ClockStyle.colOnSurface
 
-    tooltipText: tile.sites.length === 0 ? Translation.tr("Favorites · add your sites in Settings")
-        : Translation.tr("Favorites · %1 sites").arg(tile.sites.length)
+    tooltipText: tile.sites.length === 0 ? Translation.tr("Favorites — add your sites in Settings")
+        : Translation.tr("Favorites (%1 sites)").arg(tile.sites.length)
     panelSubtitle: tile.sites.length === 1 ? Translation.tr("1 site") : Translation.tr("%1 sites").arg(tile.sites.length)
 
     // The dock host opens the panel as a folder growing out of this tile.

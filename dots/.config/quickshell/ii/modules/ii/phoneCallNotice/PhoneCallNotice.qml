@@ -36,7 +36,7 @@ Scope {
             appName: Translation.tr("Phone"),
             summary: PhoneCallService.displayName,
             body: !root.ringing ? Translation.tr("On a call")
-                : root.canAct ? Translation.tr("Incoming call") : Translation.tr("Incoming call · answer on the phone"),
+                : root.canAct ? Translation.tr("Incoming call") : Translation.tr("Incoming call, answer on the phone"),
             category: "call",
             urgency: "critical",
             expireTimeout: root.ringing ? 90000 : 8000,

@@ -37,7 +37,7 @@ AnkiSheet {
                 color: ClockStyle.colOnSurfaceVariant
             }
             StyledText {
-                text: Translation.tr("%1 cards · Anki %2").arg(Anki.cardCount).arg(Anki.version)
+                text: Translation.tr("%1 cards — Anki %2").arg(Anki.cardCount).arg(Anki.version)
                 font.pixelSize: Appearance.font.pixelSize.normal
                 font.weight: Font.Bold
                 color: ClockStyle.colOnSurface

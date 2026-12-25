@@ -45,7 +45,7 @@ Item {
     readonly property string pageSubtitle: {
         const failed = root.all.filter(f => f.kind === "unit").length;
         const loops = root.all.filter(f => f.kind === "restartLoop").length;
-        return Translation.tr("%1 failed · %2 restarting in a loop").arg(failed).arg(loops);
+        return Translation.tr("%1 failed, %2 restarting in a loop").arg(failed).arg(loops);
     }
 
     // Land on whichever list has something in it, the first time the page opens.
@@ -288,7 +288,7 @@ Item {
                     Layout.fillWidth: true
                     visible: !rowStatus.visible
                     text: [row.d.unit, row.d.scope === "user" ? Translation.tr("user") : Translation.tr("system"),
-                        row.finding?.kind === "restartLoop" ? Translation.tr("%1 restarts in 10 minutes").arg(row.d.nRestarts ?? 0) : HealthText.unitWhy(row.d)].join(" · ")
+                        row.finding?.kind === "restartLoop" ? Translation.tr("%1 restarts in 10 minutes").arg(row.d.nRestarts ?? 0) : HealthText.unitWhy(row.d)].join(", ")
                     elide: Text.ElideRight
                     font.pixelSize: ClockStyle.textSmall
                     color: row.colContent

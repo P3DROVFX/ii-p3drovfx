@@ -41,7 +41,7 @@ Rectangle {
             return Translation.tr("khal is configured but reports no calendars. Open the setup guide below or run khal configure.");
         if (CalendarService.googleAuthRequired)
             return Translation.tr("%1 writable calendar(s) working locally. Cloud sync token expired (reconnect anytime if you want Google sync).").arg(String(root.writableCalendarCount));
-        return Translation.tr("%1 writable calendar(s) · %2 read-only").arg(String(root.writableCalendarCount)).arg(String(root.readOnlyCalendarCount));
+        return Translation.tr("%1 writable calendar(s), %2 read-only").arg(String(root.writableCalendarCount)).arg(String(root.readOnlyCalendarCount));
     }
 
     signal openSetupGuide()

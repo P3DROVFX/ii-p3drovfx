@@ -54,7 +54,7 @@ ColumnLayout {
         }
 
         FormHint {
-            text: Translation.tr("In the weather widget's unit · leave empty to ignore")
+            text: Translation.tr("In the weather widget's unit, leave empty to ignore")
         }
     }
 

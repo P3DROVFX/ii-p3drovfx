@@ -151,7 +151,7 @@ SheetFrame {
             if (step.taskId)
                 made.tasks.push(step.taskId);
             if (sheet.reviews && CalendarService.canCreate) {
-                const key = sheet.dash.scheduleReview(space, Translation.tr("Review · %1").arg(step.title), step.taskId, Logic.parseDateKey(step.due), null);
+                const key = sheet.dash.scheduleReview(space, Translation.tr("Review, %1").arg(step.title), step.taskId, Logic.parseDateKey(step.due), null);
                 if (key) {
                     step.eventKey = key;
                     made.events.push(StudyService.parseEventId(key).uid);
@@ -181,7 +181,7 @@ SheetFrame {
             return;
         }
         if (sheet.calendarGoal && sheet.kind !== "none" && (sheet.goalMinutes < 1 || sheet.goalMinutes > 1440)) {
-            sheet.error = Translation.tr("Duration (minutes)") + " · 1–1440";
+            sheet.error = Translation.tr("Duration (minutes)") + ", 1–1440";
             return;
         }
         sheet.error = "";
@@ -210,7 +210,7 @@ SheetFrame {
         let milestoneKey = null;
         if (sheet.calendarGoal && sheet.kind !== "none" && sheet.at && CalendarService.canCreate) {
             const uid = CalendarService.newEventUid();
-            const title = sheet.milestone(null).title + " · " + common.name;
+            const title = sheet.milestone(null).title + ", " + common.name;
             if (CalendarService.createEventFields(CalendarService.defaultCalendar, sheet.eventFields(uid, title, sheet.at, sheet.goalMinutes, [{ type: "space", id: id }]), reply => {
                 if (!reply?.ok)
                     sheet.host.toast(reply?.error || Translation.tr("Could not create the event"), null, "error");
@@ -228,7 +228,7 @@ SheetFrame {
         CalendarService.notifyShellReload();
         sheet.host.closeSheet();
         sheet.host.nav.open("space", { spaceId: id });
-        const text = made.events.length > 0 ? Translation.tr("Space created · %1").arg(DashboardFormat.plural(made.events.length, "%1 event in the calendar", "%1 events in the calendar"))
+        const text = made.events.length > 0 ? Translation.tr("Space created, %1").arg(DashboardFormat.plural(made.events.length, "%1 event in the calendar", "%1 events in the calendar"))
             : Translation.tr("Space created");
         sheet.host.toast(text, () => {
             made.events.forEach(uid => CalendarService.removeEventByUid(uid));
@@ -244,7 +244,7 @@ SheetFrame {
         const parsed = key ? StudyService.parseEventId(key) : null;
         const event = parsed ? LinkResolver.eventFor(key) : null;
         if (sheet.calendarGoal && sheet.kind !== "none" && sheet.at) {
-            const fields = sheet.eventFields(parsed?.uid ?? CalendarService.newEventUid(), sheet.milestone(null).title + " · " + common.name, sheet.at, sheet.goalMinutes, [{ type: "space", id: space.id }]);
+            const fields = sheet.eventFields(parsed?.uid ?? CalendarService.newEventUid(), sheet.milestone(null).title + ", " + common.name, sheet.at, sheet.goalMinutes, [{ type: "space", id: space.id }]);
             if (event) {
                 delete fields.uid;
                 CalendarService.saveEventFields(event, fields, "all", () => CalendarService.notifyShellReload());
@@ -475,7 +475,7 @@ SheetFrame {
             Layout.fillWidth: true
             Layout.preferredWidth: 1.4
             caption: sheet.dateCaption
-            value: sheet.at ? DashboardFormat.capitalize(DashboardFormat.weekdayShort(sheet.at)) + ", " + DashboardFormat.dayMonth(sheet.at) + " · " + DashboardFormat.time(sheet.at) : Translation.tr("Pick a date")
+            value: sheet.at ? DashboardFormat.capitalize(DashboardFormat.weekdayShort(sheet.at)) + ", " + DashboardFormat.dayMonth(sheet.at) + ", " + DashboardFormat.time(sheet.at) : Translation.tr("Pick a date")
             valueColor: sheet.at ? DashboardStyle.tx : DashboardStyle.sub
             onClicked: sheet.pickDate()
         }
@@ -623,7 +623,7 @@ SheetFrame {
                         implicitHeight: 34
                         fontSize: 13
                         symbol: "add_link"
-                        label: Translation.tr("Links") + " · " + ((stepRow.modelData.pendingLinks?.length ?? 0)
+                        label: Translation.tr("Links") + ", " + ((stepRow.modelData.pendingLinks?.length ?? 0)
                             + (stepRow.modelData.taskId ? StudyService.linksOf({ type: "task", id: stepRow.modelData.taskId }).filter(ref => ref.type !== "space").length : 0))
                         onClicked: sheet.linkStep(stepRow.modelData)
                     }

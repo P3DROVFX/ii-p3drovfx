@@ -164,7 +164,7 @@ Item {
                         return Translation.tr("Not installed. Download it from GitHub and draw every app icon in the shape you pick.");
                     if (!IiIconPack.managed)
                         return Translation.tr("Installed by hand. Install it from here to reshape it and receive updates.");
-                    const parts = [Translation.tr("Installed · %1").arg(IiIconPack.shapeName(String(IiIconPack.installedOptions.shape ?? "circle")))];
+                    const parts = [Translation.tr("Installed, %1").arg(IiIconPack.shapeName(String(IiIconPack.installedOptions.shape ?? "circle")))];
                     if (IiIconPack.installedCommit !== "")
                         parts.push(Translation.tr("version %1").arg(IiIconPack.installedCommit.slice(0, 7)));
                     if (IiIconPack.checkingRemote)
@@ -173,7 +173,7 @@ Item {
                         parts.push(Translation.tr("an update is available"));
                     else if (IiIconPack.remoteCommit !== "")
                         parts.push(Translation.tr("up to date"));
-                    return parts.join(" · ");
+                    return parts.join(", ");
                 }
 
                 RippleButtonWithIcon {

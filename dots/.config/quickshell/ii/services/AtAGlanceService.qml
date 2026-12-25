@@ -739,7 +739,7 @@ Singleton {
         }
         return [root.page(item, {
             template: columns.length > 0 ? "carousel" : "basic",
-            title: String(Weather.data.temp) + (Weather.data.wDesc ? " · " + Weather.data.wDesc : ""),
+            title: String(Weather.data.temp) + (Weather.data.wDesc ? ", " + Weather.data.wDesc : ""),
             subtitle: String(Weather.data.city ?? ""),
             iconImage: root.weatherIconUrl(Weather.data.wCode),
             columns: columns,
@@ -900,7 +900,7 @@ Singleton {
                 add("sports", {
                     template: "headToHead",
                     title: `${game.home?.name ?? ""} vs ${game.away?.name ?? ""}`,
-                    subtitle: (game.state === "in" ? Translation.tr("Live") + " · " : "") + String(game.league ?? ""),
+                    subtitle: (game.state === "in" ? Translation.tr("Live") + ", " : "") + String(game.league ?? ""),
                     header: String(game.status ?? ""),
                     icon: "sports_soccer",
                     home: { name: String(game.home?.abbreviation || game.home?.name || ""), score: String(game.home?.score ?? ""), logo: String(game.home?.logo ?? "") },
@@ -983,7 +983,7 @@ Singleton {
         if (on("battery") && Battery.available && Battery.isLowAndUnplugged) {
             add("battery", {
                 title: Translation.tr("Battery low"),
-                subtitle: Translation.tr("%1% · Plug in your charger").arg(Battery.percent),
+                subtitle: Translation.tr("%1% — Plug in your charger").arg(Battery.percent),
                 icon: "battery_alert"
             });
         }

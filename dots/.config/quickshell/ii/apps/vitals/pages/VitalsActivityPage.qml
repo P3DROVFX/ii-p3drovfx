@@ -112,7 +112,7 @@ VitalsPage {
     pageSubtitle: [
         AppStats.periodLabel(root.granularity, root.periodOffset),
         VitalsService.lastSync > 0 ? Translation.tr("data as of %1").arg(VitalsFormat.asOf(VitalsService.lastSync, null, root.now)) : ""
-    ].filter(s => s.length > 0).join(" · ")
+    ].filter(s => s.length > 0).join(", ")
 
     function handleKey(key: int, modifiers: int): bool {
         // Ctrl/Alt/Super combinations are the window's (page switching, close, settings).
@@ -261,7 +261,7 @@ VitalsPage {
                                         return root.heroGoal > 0 ? Translation.tr("of %1").arg(VitalsTypes.format(root.heroKey, root.heroGoal)) : "";
                                     if (!root.heroSums)
                                         return Translation.tr("a day on average");
-                                    return Translation.tr("in all · %1 a day on average").arg(VitalsTypes.format(root.heroKey, root.heroTotal / Math.max(1, root.heroDays.length)));
+                                    return Translation.tr("in all, %1 a day on average").arg(VitalsTypes.format(root.heroKey, root.heroTotal / Math.max(1, root.heroDays.length)));
                                 }
                                 elide: Text.ElideRight
                                 font.pixelSize: ClockStyle.textLarge
@@ -531,7 +531,7 @@ VitalsPage {
                         const v = root.valueOf(sheet.summary, String(modelData));
                         const goal = Number(root.goals[String(modelData)]) || 0;
                         return VitalsTypes.format(String(modelData), v)
-                            + (goal > 0 ? "  ·  " + Translation.tr("%1 % of goal").arg(Math.round(v / goal * 100)) : "");
+                            + (goal > 0 ? ", " + Translation.tr("%1 % of goal").arg(Math.round(v / goal * 100)) : "");
                     }
                 }
             }

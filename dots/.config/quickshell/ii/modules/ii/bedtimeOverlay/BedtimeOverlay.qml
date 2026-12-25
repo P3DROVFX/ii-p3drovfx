@@ -285,8 +285,8 @@ Scope {
                             colContent: Appearance.colors.colOnSurface
                             symbol: "snooze"
                             label: BedtimeService.snoozesLeft === 1
-                                ? Translation.tr("Snooze %1 min · last one").arg(BedtimeService.snoozeMinutes)
-                                : Translation.tr("Snooze %1 min · %2 left").arg(BedtimeService.snoozeMinutes).arg(BedtimeService.snoozesLeft)
+                                ? Translation.tr("Snooze %1 min, last one").arg(BedtimeService.snoozeMinutes)
+                                : Translation.tr("Snooze %1 min, %2 left").arg(BedtimeService.snoozeMinutes).arg(BedtimeService.snoozesLeft)
                             onClicked: BedtimeService.snooze()
                         }
                     }
@@ -295,7 +295,7 @@ Scope {
                         Layout.fillWidth: true
                         Layout.bottomMargin: 4
                         horizontalAlignment: Text.AlignHCenter
-                        text: Translation.tr("Intrusive bedtime · change it in Clock › Bedtime")
+                        text: Translation.tr("Intrusive bedtime, change it in Clock › Bedtime")
                         font.pixelSize: Appearance.font.pixelSize.smallest
                         color: Appearance.colors.colSubtext
                     }

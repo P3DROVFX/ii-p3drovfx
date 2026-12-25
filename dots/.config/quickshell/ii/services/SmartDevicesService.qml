@@ -39,9 +39,9 @@ Singleton {
         }
         if (!anyDeviceOn) {
             if (deviceCount === 1) {
-                return Translation.tr("Off • 1 device");
+                return Translation.tr("Off, 1 device");
             }
-            return Translation.tr("Off • %1 devices").arg(deviceCount);
+            return Translation.tr("Off, %1 devices").arg(deviceCount);
         }
 
         const dev = primaryDevice;
@@ -51,9 +51,9 @@ Singleton {
 
         let info = "";
         if (dev.mode === "white") {
-            info = `${dev.name} • ${dev.brightness}% • ${dev.temperature ?? 4000}K`;
+            info = `${dev.name}, ${dev.brightness}%, ${dev.temperature ?? 4000}K`;
         } else {
-            info = `${dev.name} • ${dev.brightness}% • ${dev.hue ?? 275}°`;
+            info = `${dev.name}, ${dev.brightness}%, ${dev.hue ?? 275}°`;
         }
 
         if (onCount > 1) {

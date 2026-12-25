@@ -67,8 +67,8 @@ UtilityTile {
     surfaceColor: ClockStyle.colSurfaceHigh
     contentColor: ClockStyle.colOnSurface
 
-    tooltipText: tile.latest !== "" ? Translation.tr("Clipboard · %1").arg(tile.labelOf(tile.latest).substring(0, 60)) : Translation.tr("Clipboard")
-    panelSubtitle: tile.pinned.length > 0 ? Translation.tr("%1 pinned · %2 in history").arg(tile.pinned.length).arg(tile.entries.length)
+    tooltipText: tile.latest !== "" ? Translation.tr("Clipboard: %1").arg(tile.labelOf(tile.latest).substring(0, 60)) : Translation.tr("Clipboard")
+    panelSubtitle: tile.pinned.length > 0 ? Translation.tr("%1 pinned, %2 in history").arg(tile.pinned.length).arg(tile.entries.length)
         : Translation.tr("%1 in history").arg(tile.entries.length)
     panelWidth: 380
 
@@ -120,7 +120,7 @@ UtilityTile {
             TileCaption {
                 Layout.fillWidth: true
                 text: (tile.latest !== "" ? tile.kindName(tile.latest) : Translation.tr("Clipboard"))
-                    + (tile.pinned.length > 0 ? " · " + Translation.tr("%1 pinned").arg(tile.pinned.length) : "")
+                    + (tile.pinned.length > 0 ? " (" + Translation.tr("%1 pinned").arg(tile.pinned.length) + ")" : "")
                 color: tile.captionColor
                 font.pixelSize: tile.captionSize
             }

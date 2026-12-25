@@ -131,7 +131,7 @@ Item {
         HoverHandler { id: collapsedHover }
         StyledToolTip {
             extraVisibleCondition: collapsedHover.hovered
-            text: root.mainJob ? `${root.mainJob.label} · ${root.mainPct}%` : ""
+            text: root.mainJob ? `${root.mainJob.label}, ${root.mainPct}%` : ""
         }
     }
 
@@ -316,7 +316,7 @@ Item {
                     Layout.fillWidth: true
                     elide: Text.ElideRight
                     text: root.mainJob
-                        ? `${root.mainJob.count} ${root.mainJob.count === 1 ? Translation.tr("item") : Translation.tr("items")} · ${root.mainJob.fromName} → ${root.mainJob.toName}`
+                        ? `${root.mainJob.count} ${root.mainJob.count === 1 ? Translation.tr("item") : Translation.tr("items")}, ${root.mainJob.fromName} → ${root.mainJob.toName}`
                         : ""
                     font.pixelSize: 12
                     color: mainCard.fgSub
@@ -537,7 +537,7 @@ Item {
                                                 : (st === "done" ? Translation.tr("Finished")
                                                 : (st === "queued" ? Translation.tr("Queued")
                                                 : `${Fmt.fmtSize(qItem.modelData.speed, 0)}/s`));
-                                            return `${prefix} · ${qItem.modelData.toName}`;
+                                            return `${prefix}, ${qItem.modelData.toName}`;
                                         }
                                         font.pixelSize: 11
                                         color: FileManagerStyle.colSubtext

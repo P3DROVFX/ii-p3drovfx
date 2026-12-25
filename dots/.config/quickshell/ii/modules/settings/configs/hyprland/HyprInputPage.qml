@@ -41,7 +41,7 @@ HyprSubPage {
     HyprPane {
         symbol: "keyboard"
         title: XkbCatalog.layoutLabel(page.layoutCode)
-        subtitle: `${Translation.tr("Keyboard layout")} · ${[page.layoutCode, page.layoutVariant].filter(part => part !== "").join(" ")}`
+        subtitle: `${Translation.tr("Keyboard layout")}, ${[page.layoutCode, page.layoutVariant].filter(part => part !== "").join(" ")}`
         actions: HyprPill {
             materialIcon: "language"
             mainText: Translation.tr("Change layout")

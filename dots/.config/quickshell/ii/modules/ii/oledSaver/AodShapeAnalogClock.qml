@@ -93,7 +93,7 @@ Item {
 
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: DateTime.dayNameLong + "  ·  " + DateTime.dayOfMonth + " " + DateTime.monthNameShort
+            text: DateTime.dayNameLong + ", " + DateTime.dayOfMonth + " " + DateTime.monthNameShort
             color: root.captionColor
             font.family: Appearance.font.family.main
             font.variableAxes: ({ "wght": 500, "wdth": 100, "ROND": 100 })

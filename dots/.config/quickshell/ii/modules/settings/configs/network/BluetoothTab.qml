@@ -96,9 +96,9 @@ ContentPage {
                 return Translation.tr("Off");
             const count = connectedRepeater.count;
             if (count === 0)
-                return Translation.tr("On · nothing connected");
-            return count === 1 ? Translation.tr("On · 1 device connected")
-                : Translation.tr("On · %1 devices connected").arg(count);
+                return Translation.tr("On, nothing connected");
+            return count === 1 ? Translation.tr("On, 1 device connected")
+                : Translation.tr("On, %1 devices connected").arg(count);
         }
         checked: BluetoothStatus.enabled
         switchEnabled: BluetoothStatus.available && !BluetoothStatus.hardBlocked
@@ -199,7 +199,7 @@ ContentPage {
             title: Translation.tr("BudsLink earbud integration")
             checked: Config.options.bluetooth.budsLink.enabled
             summary: checked ? Translation.tr("Galaxy Buds battery and controls through BudsLink")
-                : Translation.tr("Off · generic Bluetooth controls")
+                : Translation.tr("Off, generic Bluetooth controls")
             onToggled: value => Config.options.bluetooth.budsLink.enabled = value
         }
     }

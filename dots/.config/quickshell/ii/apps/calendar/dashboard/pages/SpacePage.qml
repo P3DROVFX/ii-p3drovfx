@@ -50,7 +50,7 @@ Item {
             parts.push(Translation.tr("%1 in %2").arg(space.milestone.title || DashboardFormat.milestoneKind(space.milestone.kind)).arg(days === 0 ? Translation.tr("today") : DashboardFormat.daysText(days)));
         if ((space.steps ?? []).length > 0)
             parts.push(Translation.tr("%1% of the plan").arg(Math.round(page.dash.spaceProgress(space) * 100)));
-        return parts.join(" · ");
+        return parts.join(", ");
     }
 
     function handleKey(event): bool {

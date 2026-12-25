@@ -67,7 +67,7 @@ AppSettingsSection {
             const access = CalendarService.phoneCalendars.some(calendar => !calendar.readOnly)
                 ? Translation.tr("editable from this PC")
                 : Translation.tr("read-only");
-            return Translation.tr("%1 events from %2 calendar(s), %3 · updated %4")
+            return Translation.tr("%1 events from %2 calendar(s), %3 (updated %4)")
                 .arg(String(root.eventCount)).arg(String(root.calendarCount)).arg(access).arg(when);
         }
         if (IiLinkService.calendarDev !== "")
@@ -167,7 +167,7 @@ AppSettingsSection {
             symbol: modelData.readOnly ? "calendar_month" : "edit_calendar"
             title: modelData.displayName
             description: [modelData.account, root.providerLabel(modelData.provider), modelData.readOnly ? Translation.tr("read-only") : ""]
-                .filter(part => String(part).length > 0).join(" · ")
+                .filter(part => String(part).length > 0).join(", ")
             checked: modelData.shown
             onToggled: value => CalendarService.setPhoneCalendarShown(modelData.phoneId, value)
         }

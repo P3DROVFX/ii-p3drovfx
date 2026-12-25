@@ -171,11 +171,11 @@ StyledFlickable {
                         text: item.event.content || item.event.summary || Translation.tr("Focus")
                     }
                     Hint {
-                        text: Qt.formatDateTime(item.event.startDate, "ddd dd MMM · hh:mm") + " – " + Qt.formatTime(item.event.endDate, "hh:mm")
-                            + " · " + item.plan.cycles + " × " + item.plan.focusMin + " min"
+                        text: Qt.formatDateTime(item.event.startDate, "ddd dd MMM, hh:mm") + " – " + Qt.formatTime(item.event.endDate, "hh:mm")
+                            + ", " + item.plan.cycles + " × " + item.plan.focusMin + " min"
                     }
                     Hint {
-                        text: SpacesService.describe(item.plan.owner).title + " · " + (item.plan.notifyOnly ? Translation.tr("Notify only") : Translation.tr("Auto start"))
+                        text: SpacesService.describe(item.plan.owner).title + ", " + (item.plan.notifyOnly ? Translation.tr("Notify only") : Translation.tr("Auto start"))
                     }
                     RowLayout {
                         Action {
@@ -217,12 +217,12 @@ StyledFlickable {
                     Layout.fillWidth: true
                     Dash.DText {
                         Layout.fillWidth: true
-                        text: parent.modelData.label + " · " + (parent.modelData.minutes ? parent.modelData.minutes + " min" :
+                        text: parent.modelData.label + ", " + (parent.modelData.minutes ? parent.modelData.minutes + " min" :
                             parent.modelData.status === "skipped" ? Translation.tr("Skipped") : Translation.tr("Interrupted"))
                     }
                     Hint {
                         text: Qt.formatDateTime(new Date(parent.modelData.at), "dd MMM hh:mm")
-                            + (parent.modelData.link ? " · " + SpacesService.describe(parent.modelData.link).title : "")
+                            + (parent.modelData.link ? ", " + SpacesService.describe(parent.modelData.link).title : "")
                     }
                 }
             }
@@ -239,7 +239,7 @@ StyledFlickable {
             }
             Dash.SheetTextField {
                 Layout.fillWidth: true
-                caption: Translation.tr("Start") + " · " + root.format
+                caption: Translation.tr("Start") + ", " + root.format
                 text: root.draft?.date ?? ""
                 onEdited: text => root.change("date", text)
             }

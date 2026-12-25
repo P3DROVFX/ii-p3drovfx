@@ -122,7 +122,7 @@ Item {
 
             SectionHeader {
                 title: Translation.tr("App limits")
-                subtitle: Translation.tr("Focused time only · resets at midnight")
+                subtitle: Translation.tr("Focused time only, resets at midnight")
 
                 MaterialSymbol {
                     visible: ScreenTimeLimits.editsLocked

@@ -18,7 +18,7 @@ FloatingWindow {
     // Hidden, not closed, while the guide is stepped aside: the flow, the page
     // that is loaded and everything Edit Mode is doing carry straight through.
     visible: GlobalStates.welcomeOpen && !GlobalStates.welcomeCollapsed
-    title: WelcomePageRegistry.titleFor(flow.currentPageId) + " · Welcome"
+    title: WelcomePageRegistry.titleFor(flow.currentPageId) + " — Welcome"
     // Clamped to the screen, so a small laptop gets the whole guide on it.
     readonly property real screenWidth: root.screen?.width ?? 1920
     readonly property real screenHeight: root.screen?.height ?? 1080

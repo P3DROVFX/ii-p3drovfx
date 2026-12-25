@@ -372,7 +372,7 @@ ContentPage {
                         StyledText {
                             Layout.fillWidth: true
                             text: backupItem.modelData.valid
-                                ? Translation.tr("%1 · %2 files")
+                                ? Translation.tr("%1, %2 files")
                                     .arg(ShellBackup.humanSize(backupItem.modelData.sizeBytes))
                                     .arg(String(backupItem.modelData.fileCount))
                                 : Translation.tr("Not a settings backup, or damaged")

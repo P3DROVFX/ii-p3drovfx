@@ -186,7 +186,7 @@ Item {
             StyledToolTip {
                 extraVisibleCondition: mouse.containsMouse && column.range !== null
                 text: column.range
-                    ? Translation.tr("%1 · %2–%3 · avg %4").arg(root.tooltipLabels[column.index] ?? "")
+                    ? Translation.tr("%1, %2–%3, avg %4").arg(root.tooltipLabels[column.index] ?? "")
                         .arg(root.formatValue(column.range.min)).arg(root.formatValue(column.range.max)).arg(root.formatValue(column.range.avg))
                     : ""
             }

@@ -40,8 +40,8 @@ DashboardCard {
     shape: DashboardStyle.shapePlan
     icon: "route"
     title: Translation.tr("Plan")
-    subtitle: card.steps.length ? Translation.tr("Progress · %1 of %2 steps complete").arg(card.doneSteps).arg(card.steps.length)
-        : Translation.tr("Progress · %1 of %2 tasks complete").arg(card.doneTasks).arg(card.tasks.length)
+    subtitle: card.steps.length ? Translation.tr("Progress, %1 of %2 steps complete").arg(card.doneSteps).arg(card.steps.length)
+        : Translation.tr("Progress, %1 of %2 tasks complete").arg(card.doneTasks).arg(card.tasks.length)
     showOpen: false
     headerExtra: [
         DButton {
@@ -200,7 +200,7 @@ DashboardCard {
                                 DText {
                                     Layout.maximumWidth: stepper.slot - 32
                                     text: [step.modelData.event ? DashboardFormat.relativeDayTime(step.modelData.event.startDate, card.dash.now) : Translation.tr("Pomodoro"),
-                                        step.minutes ? DashboardFormat.hours(step.minutes) : ""].filter(Boolean).join(" · ")
+                                        step.minutes ? DashboardFormat.hours(step.minutes) : ""].filter(Boolean).join(", ")
                                     size: 12
                                     color: DashboardStyle.sub
                                 }
@@ -235,7 +235,7 @@ DashboardCard {
             StatTile {
                 action: true
                 caption: Translation.tr("Pomodoros")
-                value: DashboardFormat.plural(card.pomodoros, "%1 session", "%1 sessions") + " · " + Translation.tr("Clock")
+                value: DashboardFormat.plural(card.pomodoros, "%1 session", "%1 sessions") + ", " + Translation.tr("Clock")
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: card.host.openSheet("schedule", { spaceId: card.space.id, pomodoro: true }) }
                 IconButton {

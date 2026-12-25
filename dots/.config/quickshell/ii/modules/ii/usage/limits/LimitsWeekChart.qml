@@ -148,9 +148,9 @@ Item {
 
                 StyledToolTip {
                     extraVisibleCondition: barHover.hovered
-                    text: Qt.locale().toString(new Date(root.dates[column.index] + "T12:00:00"), "dddd") + " · "
+                    text: Qt.locale().toString(new Date(root.dates[column.index] + "T12:00:00"), "dddd") + ", "
                         + (column.value > 0 ? ScreenTimeLimits.formatSeconds(column.value) : Translation.tr("No data"))
-                        + (column.met ? " · " + Translation.tr("within the limit") : "")
+                        + (column.met ? ", " + Translation.tr("within the limit") : "")
                 }
             }
         }

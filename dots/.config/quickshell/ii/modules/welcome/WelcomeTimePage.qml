@@ -14,11 +14,11 @@ Item {
 
     readonly property var clockOptions: [
         { label: Translation.tr("24-hour"), value: "hh:mm", icon: "schedule" },
-        { label: Translation.tr("12-hour · am/pm"), value: "h:mm ap", icon: "schedule" }
+        { label: Translation.tr("12-hour, am/pm"), value: "h:mm ap", icon: "schedule" }
     ]
     readonly property var dateOptions: [
-        { label: Translation.tr("Day first · 31/12"), value: "dd/MM, ddd", icon: "calendar_today" },
-        { label: Translation.tr("Month first · 12/31"), value: "MM/dd, ddd", icon: "calendar_today" }
+        { label: Translation.tr("Day first, 31/12"), value: "dd/MM, ddd", icon: "calendar_today" },
+        { label: Translation.tr("Month first, 12/31"), value: "MM/dd, ddd", icon: "calendar_today" }
     ]
 
     // A first-time reader has no idea what `dd/MM, ddd` renders as, and the

@@ -210,7 +210,7 @@ MusicHomeList {
     }
     readonly property var releaseData: release ? ({
         title: release.title || "",
-        subtitle: [MusicStore.subtitle(release), release.year || ""].filter(Boolean).join(" · "),
+        subtitle: [MusicStore.subtitle(release), release.year || ""].filter(Boolean).join(", "),
         coverUrl: release.thumbnail || "",
         item: release,
         tracks: releaseTracks.map(t => ({ title: t.title || "", duration: MusicStyle.formatDuration(t.duration || 0), item: t }))

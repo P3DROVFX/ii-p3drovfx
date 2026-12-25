@@ -38,7 +38,7 @@ DashboardCard {
     shape: MaterialShape.Shape.Clover4Leaf
     icon: "group"
     title: Translation.tr("People")
-    subtitle: Translation.tr("From your phone's contacts · choose someone to set a birthday")
+    subtitle: Translation.tr("From your phone's contacts, choose someone to set a birthday")
     showOpen: false
 
     ListView {

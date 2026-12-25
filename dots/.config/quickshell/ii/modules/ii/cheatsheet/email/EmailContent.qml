@@ -953,7 +953,7 @@ Item {
                             StyledText {
                                 id: icsInfoText
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: icsActionBtn.icsInfo ? (icsActionBtn.icsInfo.startTime + " • " + icsActionBtn.icsInfo.date.replace(/-/g, "/")) : (icsActionBtn.imported ? qsTr("Imported") : qsTr("Add to Calendar"))
+                                text: icsActionBtn.icsInfo ? (icsActionBtn.icsInfo.startTime + ", " + icsActionBtn.icsInfo.date.replace(/-/g, "/")) : (icsActionBtn.imported ? qsTr("Imported") : qsTr("Add to Calendar"))
                                 color: icsActionBtn.imported ? Appearance.m3colors.m3onSuccessContainer : (icsActionBtn.icsInfo ? Appearance.m3colors.m3onTertiaryContainer : Appearance.m3colors.m3onSurfaceVariant)
                                 font.weight: Font.Bold
                                 font.pixelSize: Appearance.font.pixelSize.smallie

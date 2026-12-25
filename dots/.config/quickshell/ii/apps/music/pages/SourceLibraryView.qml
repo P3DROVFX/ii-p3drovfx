@@ -550,7 +550,7 @@ MusicPage {
                     const attn = root.folderAttentionCount === 1
                         ? Translation.tr("1 needs attention")
                         : Translation.tr("%1 need attention").arg(root.folderAttentionCount);
-                    return base + " · " + attn;
+                    return base + ", " + attn;
                 }
             }
         }

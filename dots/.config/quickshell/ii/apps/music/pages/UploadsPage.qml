@@ -44,7 +44,7 @@ MusicPage {
         MusicHero {
             width: parent.width
             spec: MusicStyle.heroSpec.uploads
-            caption: Translation.tr("Library · Uploads")
+            caption: Translation.tr("Library — Uploads")
             title: Translation.tr("Uploads")
             side: MusicBanner {
                 caption: Translation.tr("Your files")

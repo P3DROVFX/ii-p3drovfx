@@ -716,7 +716,7 @@ ClippingRectangle {
                     anchors.bottom: parent.bottom
                     anchors.leftMargin: Math.round(parent.width * 0.18)
                     anchors.bottomMargin: Math.round(parent.height * 0.10)
-                    text: extTag + " · " + Fmt.fmtSize(root.item?.size ?? 0, 1)
+                    text: extTag + ", " + Fmt.fmtSize(root.item?.size ?? 0, 1)
                     font.pixelSize: root.fs(8, 12)
                     font.weight: Font.DemiBold
                     font.variableAxes: FileManagerStyle.axesCondensed

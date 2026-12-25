@@ -115,7 +115,7 @@ Item {
                 return notebook.title;
             for (const section of notebook.sections) {
                 if (section.id === scope)
-                    return `${notebook.title} · ${section.title}`;
+                    return `${notebook.title}, ${section.title}`;
             }
         }
         return Translation.tr("All notes");
@@ -164,7 +164,7 @@ Item {
         if (root.query.trim().length > 0)
             return Translation.tr("%1 of %2 notes").arg(root.visibleNotes.length).arg(root.scopedNotes.length);
         if (root.activeSpace)
-            return Translation.tr("%1 notes · %2 tasks").arg(root.visibleNotes.length).arg(SpacesService.tasksFor(root.activeSpace).filter(t => !t.done).length);
+            return Translation.tr("%1 notes, %2 tasks").arg(root.visibleNotes.length).arg(SpacesService.tasksFor(root.activeSpace).filter(t => !t.done).length);
         if (root.visibleNotes.length === 1)
             return Translation.tr("One note");
         return Translation.tr("%1 notes").arg(root.visibleNotes.length);

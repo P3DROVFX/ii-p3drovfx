@@ -128,6 +128,6 @@ Singleton {
         if (fixed)
             return fixed[0];
         const type = p.cmd.match(/--type=([a-z-]+)/)?.[1] ?? p.cmd.match(/-contentproc .*? (tab|gpu|rdd|socket|utility|web)$/)?.[1];
-        return type ? `${root.of(pid).name} · ${type}` : p.comm;
+        return type ? `${root.of(pid).name}, ${type}` : p.comm;
     }
 }

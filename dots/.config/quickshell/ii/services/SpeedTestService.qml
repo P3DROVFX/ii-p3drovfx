@@ -51,9 +51,9 @@ Singleton {
     function _islandJobMessage() {
         switch (root.phase) {
         case "download":
-            return Translation.tr("Download · %1").arg(root.formatSpeed(root.currentSpeed));
+            return Translation.tr("Download, %1").arg(root.formatSpeed(root.currentSpeed));
         case "upload":
-            return Translation.tr("Upload · %1").arg(root.formatSpeed(root.currentSpeed));
+            return Translation.tr("Upload, %1").arg(root.formatSpeed(root.currentSpeed));
         default:
             return Translation.tr("Measuring latency");
         }
@@ -78,7 +78,7 @@ Singleton {
         root._islandJobShown = false;
         if (root.phase === "complete") {
             const down = "↓ " + root.formatSpeed(root.downloadSpeed);
-            const up = root.uploadSpeed > 0 ? " · ↑ " + root.formatSpeed(root.uploadSpeed) : "";
+            const up = root.uploadSpeed > 0 ? ", ↑ " + root.formatSpeed(root.uploadSpeed) : "";
             ProgressService.finishShellJob("speedtest", "completed",
                 root.downloadSpeed > 0 ? down + up : up.slice(3));
         } else if (root.phase === "error") {

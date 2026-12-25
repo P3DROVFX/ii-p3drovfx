@@ -42,9 +42,9 @@ Item {
                 symbol: "blur_on"
                 description: (!windowsRoot.transparency.enable ? Translation.tr("Solid")
                     : windowsRoot.transparency.automatic ? Translation.tr("Automatic") : Translation.tr("Custom"))
-                    + " · " + (windowsRoot.appearance.blur.mode === "off" || !windowsRoot.appearance.blurSize
+                    + ", " + (windowsRoot.appearance.blur.mode === "off" || !windowsRoot.appearance.blurSize
                         ? Translation.tr("Off") : (windowsRoot.appearance.blur.mode === "xray"
-                            ? Translation.tr("Wallpaper only") : Translation.tr("Live")) + " · " + windowsRoot.appearance.blurSize + " px")
+                            ? Translation.tr("Wallpaper only") : Translation.tr("Live")) + ", " + windowsRoot.appearance.blurSize + " px")
                 navigation: true
                 onClicked: windowsRoot.activeSubPage = Qt.resolvedUrl("widgets/WindowsBlurConfig.qml")
             }
@@ -53,7 +53,7 @@ Item {
                 symbol: "animation"
                 description: !windowsRoot.anim.enable ? Translation.tr("Off")
                     : (windowsRoot.anim.style === "slide" ? Translation.tr("Slide") : Translation.tr("Scale"))
-                        + " · " + Math.round(windowsRoot.anim.speed * 100) + " ms"
+                        + ", " + Math.round(windowsRoot.anim.speed * 100) + " ms"
                 navigation: true
                 onClicked: windowsRoot.activeSubPage = Qt.resolvedUrl("widgets/WindowsMotionConfig.qml")
             }
@@ -73,7 +73,7 @@ Item {
                 symbol: "water_drop"
                 shapeOn: MaterialShape.Shape.Flower
                 title: Translation.tr("Liquid Glass")
-                summary: checked ? Translation.tr("Frost %1 · Refraction %2").arg(windowsRoot.glass.frost.toFixed(2)).arg(windowsRoot.glass.refraction.toFixed(2))
+                summary: checked ? Translation.tr("Frost %1, Refraction %2").arg(windowsRoot.glass.frost.toFixed(2)).arg(windowsRoot.glass.refraction.toFixed(2))
                     : Translation.tr("Set up the Hyprglass plugin and choose which apps use it")
                 checked: windowsRoot.glass.enable
                 onToggled: value => windowsRoot.glass.enable = value
@@ -86,9 +86,9 @@ Item {
                 symbol: "tab"
                 shapeOn: MaterialShape.Shape.Cookie12Sided
                 title: Translation.tr("Window switcher")
-                summary: !checked ? "Alt+Tab · " + Translation.tr("Off")
+                summary: !checked ? "Alt+Tab, " + Translation.tr("Off")
                     : WindowSwitcher.conflict ? Translation.tr("Alt+Tab is already bound in Hyprland")
-                    : "Alt+Tab · " + (windowsRoot.switcher.includeOtherWorkspaces ? Translation.tr("Every workspace") : Translation.tr("Current workspace"))
+                    : "Alt+Tab, " + (windowsRoot.switcher.includeOtherWorkspaces ? Translation.tr("Every workspace") : Translation.tr("Current workspace"))
                 checked: windowsRoot.switcher.enable
                 onToggled: value => windowsRoot.switcher.enable = value
                 configurable: true

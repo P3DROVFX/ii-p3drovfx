@@ -144,7 +144,7 @@ Item {
                 page: "layout"
                 symbol: "dashboard"
                 title: Translation.tr("Layout")
-                line: [diagram.engineName, diagram.engineSummary].filter(part => part !== "").join(" · ")
+                line: [diagram.engineName, diagram.engineSummary].filter(part => part !== "").join(", ")
                 span: hubRoot.wide ? 3 : 6
                 height: hubRoot.wide ? 2 * cards.row - 12 : cards.firstRow - 12
 
@@ -169,7 +169,7 @@ Item {
                     if (isOn("input:touchpad:tap_to_click")) parts.push(Translation.tr("Tap to click"));
                     if (isOn("input:touchpad:natural_scroll")) parts.push(Translation.tr("Natural scrolling"));
                     parts.push(Translation.tr("Repeat after %1 ms").arg(HyprlandGui.displayValue("input:repeat_delay", 600)));
-                    return parts.join(" · ");
+                    return parts.join(", ");
                 }
 
                 StyledText {
@@ -195,7 +195,7 @@ Item {
                 line: {
                     const changed = HyprlandBinds.listed.filter(row => row.managed === true).length;
                     const total = Translation.tr("%1 shortcuts").arg(HyprlandBinds.listed.length);
-                    return changed === 0 ? total : `${total} · ${Translation.tr("%1 changed").arg(changed)}`;
+                    return changed === 0 ? total : `${total}, ${Translation.tr("%1 changed").arg(changed)}`;
                 }
 
                 Row {
@@ -277,7 +277,7 @@ Item {
                 row: 3
                 symbol: "arrow_selector_tool"
                 title: Translation.tr("Cursor & icons")
-                line: `${HyprlandEnv.themeEntry(HyprlandEnv.cursorTheme)?.title ?? HyprlandEnv.cursorTheme} · ${HyprlandEnv.cursorSize} px`
+                line: `${HyprlandEnv.themeEntry(HyprlandEnv.cursorTheme)?.title ?? HyprlandEnv.cursorTheme}, ${HyprlandEnv.cursorSize} px`
 
                 HyprCursorShapes {
                     anchors.verticalCenter: parent.verticalCenter

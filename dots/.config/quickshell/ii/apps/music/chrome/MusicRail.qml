@@ -298,8 +298,8 @@ Rectangle {
                             : (MusicSources.serverEmpty
                                 ? Translation.tr("Add a server")
                                 : (MusicSources.currentOffline
-                                    ? Translation.tr("%1 · offline").arg(MusicSources.serverTypeName(MusicSources.currentServer))
-                                    : Translation.tr("%1 · connected").arg(MusicSources.serverTypeName(MusicSources.currentServer))))
+                                    ? Translation.tr("%1, offline").arg(MusicSources.serverTypeName(MusicSources.currentServer))
+                                    : Translation.tr("%1, connected").arg(MusicSources.serverTypeName(MusicSources.currentServer))))
                         font.family: MusicStyle.fontMain
                         font.pixelSize: MusicStyle.textCaptionSize
                         font.weight: Font.Medium

@@ -138,7 +138,7 @@ Item {
                     }
                     StyledText {
                         Layout.fillWidth: true
-                        text: Translation.tr("%1 px · %2 ms").arg(card.modelData.width).arg(card.modelData.delay)
+                        text: Translation.tr("%1 px, %2 ms").arg(card.modelData.width).arg(card.modelData.delay)
                         font.pixelSize: Appearance.font.pixelSize.smaller
                         font.family: Appearance.font.family.main
                         font.variableAxes: ({ "wght": 560, "wdth": 80 })

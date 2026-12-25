@@ -173,7 +173,7 @@ QtObject {
         parts.push(DashboardFormat.timeRange(event.startDate, event.endDate));
         if (String(event?.location ?? "").length > 0)
             parts.push(event.location);
-        return parts.join(" · ");
+        return parts.join(", ");
     }
 
     // The line under a later event: where, and what hangs on it.
@@ -181,7 +181,7 @@ QtObject {
         const habit = root.eventHabit(event);
         if (habit) {
             const week = root.habitWeek(habit);
-            return Translation.tr("Habit · %1 of %2 this week").arg(week.done).arg(week.total);
+            return Translation.tr("Habit, %1 of %2 this week").arg(week.done).arg(week.total);
         }
         const parts = [];
         if (String(event?.location ?? "").length > 0)
@@ -189,7 +189,7 @@ QtObject {
         const tasks = root.eventRefs(event).filter(ref => ref.type === "task").length;
         if (tasks > 0)
             parts.push(DashboardFormat.plural(tasks, "%1 linked task", "%1 linked tasks"));
-        return parts.join(" · ");
+        return parts.join(", ");
     }
 
     // ── Tasks ───────────────────────────────────────────────────────────
@@ -666,10 +666,10 @@ QtObject {
             what.push(Translation.tr("reminder"));
         if (!time && auto.pomodoro) {
             const plan = Logic.focusPlan(habit.schedule?.durationMin ?? 25, 1500, 300);
-            return plan.cycles + " × " + plan.focusMin + " min · " + Translation.tr("pomodoro");
+            return plan.cycles + " × " + plan.focusMin + " min, " + Translation.tr("pomodoro");
         }
         const head = time.length > 0 ? time : Translation.tr("Any time");
-        return what.length > 0 ? head + " · " + what.join(" + ") : head;
+        return what.length > 0 ? head + ", " + what.join(" + ") : head;
     }
 
     function habitAutomated(habit): bool {
@@ -715,7 +715,7 @@ QtObject {
             text = name(days[0]) + "–" + name(days[days.length - 1]);
         else
             text = days.map(name).join(", ");
-        return sched.time ? [text, sched.time].filter(part => part).join(" · ") : text;
+        return sched.time ? [text, sched.time].filter(part => part).join(", ") : text;
     }
 
     function habitCategory(habit): string {

@@ -38,7 +38,7 @@ UtilityTile {
         : ClockStyle.colOnSurface
 
     tooltipText: tile.started
-        ? Translation.tr("Stopwatch · %1").arg(tile.mainText) + (tile.laps.length > 0 ? " · " + Translation.tr("%1 laps").arg(tile.laps.length) : "")
+        ? Translation.tr("Stopwatch: %1").arg(tile.mainText) + (tile.laps.length > 0 ? " (" + Translation.tr("%1 laps").arg(tile.laps.length) + ")" : "")
         : Translation.tr("Stopwatch")
     panelSubtitle: tile.running ? Translation.tr("Running") : tile.started ? Translation.tr("Paused") : Translation.tr("Ready")
     menuActions: [
@@ -134,7 +134,7 @@ UtilityTile {
                 TileCaption {
                     Layout.fillWidth: true
                     text: tile.laps.length > 0
-                        ? Translation.tr("Lap %1 · %2").arg(tile.laps.length + 1).arg(ClockFormat.stopwatch(tile.currentLap).main)
+                        ? Translation.tr("Lap %1: %2").arg(tile.laps.length + 1).arg(ClockFormat.stopwatch(tile.currentLap).main)
                         : tile.running ? Translation.tr("Running") : tile.started ? Translation.tr("Paused") : Translation.tr("Stopwatch")
                     color: tile.captionColor
                     font.pixelSize: tile.captionSize

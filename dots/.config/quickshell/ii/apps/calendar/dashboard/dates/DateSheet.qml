@@ -165,7 +165,7 @@ SheetFrame {
     shape: DashboardStyle.shapeDate(sheet.kind)
     symbol: SpecialDates.iconFor(sheet.kind)
     title: sheet.existing ? Translation.tr("Edit date") : Translation.tr("New date")
-    subtitle: sheet.existing?.fromContact ? Translation.tr("From your phone · saving keeps your own copy")
+    subtitle: sheet.existing?.fromContact ? Translation.tr("From your phone, saving keeps your own copy")
         : sheet.repeats ? Translation.tr("Comes back every year") : Translation.tr("Happens once")
     onCloseRequested: sheet.host.closeSheet()
 

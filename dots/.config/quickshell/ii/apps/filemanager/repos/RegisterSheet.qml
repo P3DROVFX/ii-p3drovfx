@@ -161,7 +161,7 @@ Rectangle {
                 Layout.fillWidth: true
                 spacing: 2
                 StyledText {
-                    text: "GIT · GITHUB"
+                    text: "GIT, GITHUB"
                     font.pixelSize: 10
                     font.weight: Font.Bold
                     font.variableAxes: FileManagerStyle.axesCaption

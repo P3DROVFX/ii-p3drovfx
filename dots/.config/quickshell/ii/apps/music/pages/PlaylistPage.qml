@@ -31,13 +31,13 @@ MusicPage {
     readonly property bool anyExplicit: raw.some(t => t?.explicit === true)
     readonly property string description: String(query.data?.description || "").replace(/\s+/g, " ").trim()
     readonly property string kindLine: [root.album ? (root.raw.length === 1 ? Translation.tr("Single") : Translation.tr("Album"))
-        : root.own ? Translation.tr("Playlist · yours") : Translation.tr("Playlist"), root.yearText].filter(Boolean).join(" • ")
+        : root.own ? Translation.tr("Playlist, yours") : Translation.tr("Playlist"), root.yearText].filter(Boolean).join(", ")
     readonly property string countLine: {
         const n = query.data?.trackCount || (!query.hasMore ? raw.length : 0);
         const parts = [];
         if (n) parts.push(n === 1 ? Translation.tr("1 song") : Translation.tr("%1 songs").arg(n));
         if (!query.hasMore && totalMs > 0) parts.push(MusicStyle.longDuration(Math.round(totalMs / 1000)));
-        return parts.join(" • ");
+        return parts.join(", ");
     }
     property string sort: initialView.sort || "order"
     viewExtras: ({ sort: sort })
@@ -72,7 +72,7 @@ MusicPage {
         if (own) parts.push(Translation.tr("You"));
         if (!query.hasMore && raw.length) parts.push(raw.length === 1 ? Translation.tr("1 song") : Translation.tr("%1 songs").arg(raw.length));
         if (!query.hasMore && totalMs > 0) parts.push(MusicStyle.longDuration(Math.round(totalMs / 1000)));
-        return parts.join(" · ");
+        return parts.join(", ");
     }
 
     function hydrateAlbumSaved() {
@@ -394,7 +394,7 @@ MusicPage {
             width: parent.width
             spec: root.album ? MusicStyle.heroSpec.album : MusicStyle.heroSpec.playlist
             caption: root.album ? (root.raw.length === 1 ? Translation.tr("Single") : Translation.tr("Album"))
-                : root.own ? Translation.tr("Playlist · yours") : Translation.tr("Playlist")
+                : root.own ? Translation.tr("Playlist, yours") : Translation.tr("Playlist")
             title: root.title
             metaArtists: root.heroMetaArtists
             meta: root.metaLine

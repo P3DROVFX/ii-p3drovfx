@@ -163,7 +163,7 @@ ColumnLayout {
 
                 StyledText {
                     visible: root.hasDiffStats
-                    text: (root.payload.changedFiles || 0) + " " + Translation.tr("files") + " · " + (root.payload.commits || 0) + " " + Translation.tr("commits")
+                    text: (root.payload.changedFiles || 0) + " " + Translation.tr("files") + ", " + (root.payload.commits || 0) + " " + Translation.tr("commits")
                     font.pixelSize: Appearance.font.pixelSize.small
                     color: Appearance.colors.colOnSurfaceVariant
                 }

@@ -350,8 +350,8 @@ function humidityWord(rh) {
 
 function pressureWord(hpa) {
     var p = Number(hpa || 1013);
-    if (p < 1005) return "Low · unsettled";
-    if (p > 1020) return "High · settled";
+    if (p < 1005) return "Low, unsettled";
+    if (p > 1020) return "High, settled";
     return "Normal";
 }
 

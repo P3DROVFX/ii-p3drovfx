@@ -129,7 +129,7 @@ Rectangle {
                         symbol: root.isDefault || root.detached ? "star" : "check"
                         filledSymbol: root.isDefault || root.detached
                         label: root.detached ? Translation.tr("Starts with this")
-                            : root.isDefault ? Translation.tr("In use · device default") : Translation.tr("In use")
+                            : root.isDefault ? Translation.tr("In use, device default") : Translation.tr("In use")
                         maxWidth: root.cornerWidth
                         colContent: root.colContent
                     }
@@ -229,7 +229,7 @@ Rectangle {
 
             StyledText {
                 Layout.maximumWidth: root.width * 0.45
-                text: root.family.length > 0 ? `${root.family} · ${root.effects}` : root.effects
+                text: root.family.length > 0 ? `${root.family}, ${root.effects}` : root.effects
                 elide: Text.ElideRight
                 font.pixelSize: EasyEffectsStyle.textSmall
                 color: root.colSubContent

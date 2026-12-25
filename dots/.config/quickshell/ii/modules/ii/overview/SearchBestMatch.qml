@@ -236,7 +236,7 @@ RippleButton {
                             parts.push(root.itemType);
                         if (root.itemComment.length > 0)
                             parts.push(root.itemComment);
-                        return parts.join(" • ");
+                        return parts.join(" — ");
                     }
                     color: root.colForeground
                     opacity: 0.7

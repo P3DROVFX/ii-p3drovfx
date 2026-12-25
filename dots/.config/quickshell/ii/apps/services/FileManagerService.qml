@@ -827,7 +827,7 @@ Singleton {
         const ip = String(addr ?? "").trim();
         if (ip.length > 0)
             parts.push(ip);
-        return parts.join(" · ");
+        return parts.join(", ");
     }
 
     function _mergeRoots(): void {

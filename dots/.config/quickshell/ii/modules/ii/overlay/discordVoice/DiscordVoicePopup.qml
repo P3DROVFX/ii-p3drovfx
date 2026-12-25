@@ -56,7 +56,7 @@ StyledPopup {
                 }
                 StyledText {
                     readonly property string backendSuffix:
-                        DiscordVoice.backendLabel ? ` · ${DiscordVoice.backendLabel}` : ""
+                        DiscordVoice.backendLabel ? ` (${DiscordVoice.backendLabel})` : ""
                     text: DiscordVoice.inVoice
                         ? `${DiscordVoice.participantCount} connected${backendSuffix}`
                         : (DiscordVoice.errorMessage || `Not connected to voice${backendSuffix}`)

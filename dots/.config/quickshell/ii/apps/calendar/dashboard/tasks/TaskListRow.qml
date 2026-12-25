@@ -203,7 +203,7 @@ RippleButton {
             Layout.preferredWidth: 118
             horizontalAlignment: Text.AlignRight
             text: row.task.due ? (row.task.overdue ? DashboardFormat.relativeDay(row.task.due, row.dash.now)
-                : DashboardFormat.relativeDay(row.task.due, row.dash.now) + (row.task.hasTime ? " · " + DashboardFormat.time(row.task.due) : ""))
+                : DashboardFormat.relativeDay(row.task.due, row.dash.now) + (row.task.hasTime ? ", " + DashboardFormat.time(row.task.due) : ""))
                 : Translation.tr("No date")
             size: DashboardStyle.metaSize
             weight: DashboardStyle.weightBold

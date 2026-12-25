@@ -173,7 +173,7 @@ Item {
                 StyledText {
                     Layout.fillWidth: true
                     visible: root.content.prerequisites && root.content.prerequisites.length > 0
-                    text: Translation.tr("What you need: ") + root.content.prerequisites.join(Translation.tr(" · "))
+                    text: Translation.tr("What you need: ") + root.content.prerequisites.join(Translation.tr(", "))
                     color: Appearance.colors.colOnLayer2
                     font.pixelSize: Appearance.font.pixelSize.smaller
                     wrapMode: Text.WordWrap

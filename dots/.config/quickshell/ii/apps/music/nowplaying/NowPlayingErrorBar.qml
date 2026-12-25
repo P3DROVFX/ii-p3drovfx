@@ -24,7 +24,7 @@ Rectangle {
         }
         MusicText {
             Layout.fillWidth: true
-            text: [Translation.tr("Could not play %1").arg(MusicPlayer.current?.title || ""), MusicPlayer.errorReason].filter(Boolean).join(" · ")
+            text: [Translation.tr("Could not play %1").arg(MusicPlayer.current?.title || ""), MusicPlayer.errorReason].filter(Boolean).join(", ")
             wrapMode: Text.Wrap
             color: MusicStyle.colOnErrorContainer
             font.pixelSize: MusicStyle.textBodySize

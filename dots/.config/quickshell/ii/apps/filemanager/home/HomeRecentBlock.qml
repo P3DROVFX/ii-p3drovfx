@@ -209,7 +209,7 @@ ClippingRectangle {
                                             const p = String(recRow.modelData?.path ?? "");
                                             const sl = p.lastIndexOf("/");
                                             const par = sl > 0 ? p.slice(0, sl).split("/").pop() : "/";
-                                            return `${Fmt.fmtAgo(recRow.modelData?.mtime ?? 0)} · ${par}`;
+                                            return `${Fmt.fmtAgo(recRow.modelData?.mtime ?? 0)}, ${par}`;
                                         }
                                         font.pixelSize: 11
                                         color: FileManagerStyle.colSubtext

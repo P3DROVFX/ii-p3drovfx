@@ -239,7 +239,7 @@ Item {
                     text: {
                         const label = root.tooltipLabels[bucket.index] ?? "";
                         const note = typeof root.noteAt === "function" ? root.noteAt(bucket.index) : "";
-                        return `${label} · ${root.formatValue(bucket.value)}` + (note.length > 0 ? ` · ${note}` : "");
+                        return `${label}, ${root.formatValue(bucket.value)}` + (note.length > 0 ? `, ${note}` : "");
                     }
                 }
             }

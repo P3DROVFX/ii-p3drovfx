@@ -47,7 +47,7 @@ SectionCard {
         const planLabel = plan.length > 0 ? plan.charAt(0).toUpperCase() + plan.slice(1) : "";
         if (root.providerData.stale === true)
             return planLabel.length > 0
-                ? planLabel + " · " + Translation.tr("cached")
+                ? planLabel + " (" + Translation.tr("cached") + ")"
                 : Translation.tr("Cached");
         return planLabel;
     }

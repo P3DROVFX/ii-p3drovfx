@@ -27,7 +27,7 @@ Item {
         : (root.typedMinutes > 0
             ? Translation.tr("Press Enter to start a %1 minute timer").arg(root.prettyMinutes(root.typedMinutes))
             : (root.selectedRow
-                ? String(root.selectedRow.title) + " · " + root.valueFor(root.selectedRow)
+                ? String(root.selectedRow.title) + " — " + root.valueFor(root.selectedRow)
                 : Translation.tr("No timers match")))
 
     implicitWidth: Config.options.search.appearance.panelWidth

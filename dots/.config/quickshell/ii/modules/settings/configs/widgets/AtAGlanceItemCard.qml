@@ -89,7 +89,7 @@ Rectangle {
             parts.push(Translation.tr("%1 Any and %2 All Requirements configured").arg(any).arg(all));
         if (where !== "")
             parts.push(where);
-        return parts.join(" · ");
+        return parts.join(", ");
     }
 
     Layout.fillWidth: true
@@ -564,7 +564,7 @@ Rectangle {
                     spacing: 4
 
                     ContentSubsectionLabel {
-                        text: Translation.tr("Requirements · %1").arg(groupColumn.modelData.title)
+                        text: Translation.tr("Requirements, %1").arg(groupColumn.modelData.title)
                     }
                     StyledText {
                         Layout.fillWidth: true

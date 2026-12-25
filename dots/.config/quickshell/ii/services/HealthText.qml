@@ -158,7 +158,7 @@ Singleton {
         const result = String(d?.result ?? "");
         if (result.length > 0 && result !== "success" && result !== "exit-code")
             parts.push(result);
-        return parts.join(" · ");
+        return parts.join(", ");
     }
 
     // ── Findings ────────────────────────────────────────────────────────
@@ -289,19 +289,19 @@ Singleton {
         switch (String(f?.kind ?? "")) {
         case "unit":
         case "appLaunch":
-            return [root.unitWhy(d), since].filter(s => s.length > 0).join(" · ");
+            return [root.unitWhy(d), since].filter(s => s.length > 0).join(", ");
         case "restartLoop":
             return Translation.tr("%1 restarts in 10 minutes").arg(d.nRestarts ?? f.count);
         case "crash":
-            return [root.signalMeaning(d.signal), d.package ? `${d.package} ${d.version ?? ""}`.trim() : ""].filter(s => s.length > 0).join(" · ");
+            return [root.signalMeaning(d.signal), d.package ? `${d.package} ${d.version ?? ""}`.trim() : ""].filter(s => s.length > 0).join(", ");
         case "journal":
             return String(d.sample ?? d.template ?? "");
         case "disk":
             return d.etaDays !== null && d.etaDays !== undefined
-                ? Translation.tr("%1 free · full in about %2 days").arg(root.bytes(d.avail)).arg(Math.max(1, Math.round(d.etaDays)))
+                ? Translation.tr("%1 free, full in about %2 days").arg(root.bytes(d.avail)).arg(Math.max(1, Math.round(d.etaDays)))
                 : Translation.tr("%1 free").arg(root.bytes(d.avail));
         case "drive":
-            return root.driveProblems(d).join(" · ");
+            return root.driveProblems(d).join(", ");
         case "firmware":
             return d.newVersion ? Translation.tr("%1 → %2").arg(d.version ?? "?").arg(d.newVersion) : "";
         case "security":

@@ -166,7 +166,7 @@ Item {
                 Layout.fillWidth: true
                 text: root.tryingName.length > 0
                     ? Translation.tr("Trying %1").arg(root.tryingName)
-                    : [root.cornerNames[root.bar.cornerStyle], root.backgroundNames[root.bar.barBackgroundStyle], root.groupNames[root.bar.barGroupStyle]].join(" · ")
+                    : [root.cornerNames[root.bar.cornerStyle], root.backgroundNames[root.bar.barBackgroundStyle], root.groupNames[root.bar.barGroupStyle]].join(", ")
                 font.pixelSize: Appearance.font.pixelSize.smaller
                 font.weight: Font.DemiBold
                 color: root.tryingName.length > 0 ? Appearance.colors.colPrimary : Appearance.colors.colSubtext

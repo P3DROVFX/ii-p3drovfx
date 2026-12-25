@@ -99,7 +99,7 @@ Item {
                 Text {
                     width: parent.width
                     elide: Text.ElideRight
-                    text: DateTime.dayOfMonth + " " + DateTime.monthNameLong + (DateTime.use12HourClock ? "  ·  " + DateTime.meridiem.toUpperCase() : "")
+                    text: DateTime.dayOfMonth + " " + DateTime.monthNameLong + (DateTime.use12HourClock ? ", " + DateTime.meridiem.toUpperCase() : "")
                     color: root.midColor
                     font.family: Appearance.font.family.main
                     font.variableAxes: ({ "wght": 450, "wdth": 100, "ROND": 100 })

@@ -96,12 +96,12 @@ NeuralCardWidget {
 
     StyledText {
         anchors.left: condition.right
-        anchors.leftMargin: 6
+        anchors.leftMargin: 10
         anchors.baseline: condition.baseline
         width: art.x - x - 12
         visible: root.showCity && root.ready && !cityPill.fits && width > 48
         elide: Text.ElideRight
-        text: "· " + cityPill.label
+        text: cityPill.label
         textFormat: Text.PlainText
         color: root.colText
         opacity: 0.78

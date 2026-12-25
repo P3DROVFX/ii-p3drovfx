@@ -21,11 +21,11 @@ Rectangle {
     implicitHeight: content.implicitHeight + 40
 
     readonly property var presets: [
-        { "level": 60, "symbol": "power", "label": Translation.tr("Always plugged in · 60 %"),
+        { "level": 60, "symbol": "power", "label": Translation.tr("Always plugged in, 60 %"),
           "hint": Translation.tr("For a laptop that lives on the charger") },
-        { "level": 80, "symbol": "eco", "label": Translation.tr("Everyday · 80 %"),
+        { "level": 80, "symbol": "eco", "label": Translation.tr("Everyday, 80 %"),
           "hint": Translation.tr("Most of the runtime, a good deal less wear") },
-        { "level": 90, "symbol": "backpack", "label": Translation.tr("On the go · 90 %"),
+        { "level": 90, "symbol": "backpack", "label": Translation.tr("On the go, 90 %"),
           "hint": Translation.tr("Skips only the last, hardest stretch") }
     ].filter(p => ChargeLimit.snap(p.level) === p.level)
 
@@ -51,7 +51,7 @@ Rectangle {
         if (pack.shown >= 100 && ChargeLimit.biosMode)
             return Translation.tr("BIOS mode: %1").arg(ChargeLimit.modeLabel(ChargeLimit.biosMode));
         if (pack.shown >= 100)
-            return root.canEdit ? Translation.tr("Charges to 100 % · drag the bar to set a limit") : Translation.tr("Charges to 100 %");
+            return root.canEdit ? Translation.tr("Charges to 100 % — drag the bar to set a limit") : Translation.tr("Charges to 100 %");
         if (pack.dragging)
             return Translation.tr("Release to stop charging at %1 %").arg(pack.shown);
         if (ChargeLimit.fullOnce)
@@ -176,7 +176,7 @@ Rectangle {
             spacing: 8
             StyledText {
                 Layout.fillWidth: true
-                text: Translation.tr("BIOS charging mode · replaces the limit")
+                text: Translation.tr("BIOS charging mode, replaces the limit")
                 font.pixelSize: Appearance.font.pixelSize.smallest
                 font.weight: Font.Bold
                 color: Appearance.colors.colOnSurfaceVariant

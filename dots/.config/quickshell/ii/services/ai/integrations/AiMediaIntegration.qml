@@ -54,7 +54,7 @@ QtObject {
             action: action,
             player: current.player,
             current: current,
-            summary: Translation.tr("%1 · %2").arg(action).arg(current.title || Translation.tr("unknown track"))
+            summary: Translation.tr("%1, %2").arg(action).arg(current.title || Translation.tr("unknown track"))
         };
     }
 

@@ -57,7 +57,7 @@ WorkspacesPane {
     title: Translation.tr("Workspace Arranger")
     engaged: root.cfg.autoCloseGaps || bandHover.hovered
     subtitle: root.cfg.autoCloseGaps
-        ? Translation.tr("Closes gaps on its own · after %1 ms of quiet").arg(root.cfg.delay)
+        ? Translation.tr("Closes gaps on its own, after %1 ms of quiet").arg(root.cfg.delay)
         : Translation.tr("Closes gaps and opens new workspaces in between")
 
     headerExtra: StyledSwitch {
@@ -181,8 +181,8 @@ WorkspacesPane {
                 bottom: parent.bottom
                 bottomMargin: 12
             }
-            text: root.demo === "inserted" ? Translation.tr("Insert after 1 · Ctrl + Super + I")
-                : root.demo === "closed" ? Translation.tr("Close gaps · Ctrl + Super + C")
+            text: root.demo === "inserted" ? Translation.tr("Insert after 1 (Ctrl + Super + I)")
+                : root.demo === "closed" ? Translation.tr("Close gaps (Ctrl + Super + C)")
                 : Translation.tr("Gaps left by closed windows")
             font.pixelSize: Appearance.font.pixelSize.small
             color: Appearance.colors.colSubtext

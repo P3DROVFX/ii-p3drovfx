@@ -213,7 +213,7 @@ ColumnLayout {
                 StyledText { text: Translation.tr("TODAY"); font.pixelSize: 11; font.weight: Font.Bold; font.variableAxes: FileManagerStyle.axesCaption; color: rulesCol.hue.onContainer; opacity: 0.75 }
                 StyledText { text: String(rulesCol.selRule?.runsToday ?? 0); font.pixelSize: 68; font.weight: Font.Bold; font.variableAxes: FileManagerStyle.axesDigits; color: rulesCol.hue.onContainer }
                 StyledText {
-                    text: `${Translation.tr("runs")} · ${rulesCol.selRule?.total ?? 0} ${Translation.tr("files all-time")}`
+                    text: `${Translation.tr("runs")}, ${rulesCol.selRule?.total ?? 0} ${Translation.tr("files all-time")}`
                     font.pixelSize: 14
                     font.weight: Font.Bold
                     color: rulesCol.hue.onContainer
@@ -258,7 +258,7 @@ ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 1
                         StyledText { Layout.fillWidth: true; elide: Text.ElideRight; text: String(modelData.file || ""); font.pixelSize: 13; font.weight: Font.DemiBold; color: FileManagerStyle.colOnSurface }
-                        StyledText { Layout.fillWidth: true; elide: Text.ElideRight; text: `${modelData.note || ""} · ${Fmt.fmtAgo(modelData.when)}`; font.pixelSize: 11; color: FileManagerStyle.colSubtext }
+                        StyledText { Layout.fillWidth: true; elide: Text.ElideRight; text: `${modelData.note || ""}, ${Fmt.fmtAgo(modelData.when)}`; font.pixelSize: 11; color: FileManagerStyle.colSubtext }
                     }
                 }
             }
@@ -452,7 +452,7 @@ ColumnLayout {
 
                     StyledText { text: String(gamesCol.selGame?.platform || "PC"); font.pixelSize: 11; font.weight: Font.Bold; font.variableAxes: FileManagerStyle.axesCaption; color: gamesCol.hue.onContainer; opacity: 0.8 }
                     StyledText { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: String(gamesCol.selGame?.title || ""); font.family: FileManagerStyle.fontTitle; font.pixelSize: 24; font.weight: Font.Bold; color: gamesCol.hue.onContainer }
-                    StyledText { text: `${gamesCol.selGame?.runner || ""} · ${gamesCol.selGame?.genre || ""}`; font.pixelSize: 12; color: gamesCol.hue.onContainer; opacity: 0.8 }
+                    StyledText { text: `${gamesCol.selGame?.runner || ""}, ${gamesCol.selGame?.genre || ""}`; font.pixelSize: 12; color: gamesCol.hue.onContainer; opacity: 0.8 }
                 }
             }
 

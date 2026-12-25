@@ -43,7 +43,7 @@ Item {
     readonly property string statusText: root.noticeText.length > 0
         ? root.noticeText
         : (root.selectedEvent
-        ? String(root.selectedEvent.content ?? root.selectedEvent.title ?? "") + " · " + String(root.selectedEvent.calendar ?? "")
+        ? String(root.selectedEvent.content ?? root.selectedEvent.title ?? "") + " (" + String(root.selectedEvent.calendar ?? "") + ")"
         : (root.calendarSource === "khal" && !CalendarService.eventsAvailable
             ? Translation.tr("Calendar is not configured")
             : Translation.tr("%1 events").arg(String(root.rows.length))))

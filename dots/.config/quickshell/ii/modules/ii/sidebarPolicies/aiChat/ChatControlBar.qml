@@ -160,7 +160,7 @@ Item {
         } else if (String(model.promptPrice ?? "").length > 0 || String(model.completionPrice ?? "").length > 0) {
             const input = model.promptPriceIsFree ? Translation.tr("free") : String(model.promptPrice ?? "—");
             const output = model.completionPriceIsFree ? Translation.tr("free") : String(model.completionPrice ?? "—");
-            lines.push(Translation.tr("Price / 1M: in %1 · out %2").arg(input).arg(output));
+            lines.push(Translation.tr("Price / 1M: in %1, out %2").arg(input).arg(output));
         }
         const capabilities = [];
         if (model.thinking)

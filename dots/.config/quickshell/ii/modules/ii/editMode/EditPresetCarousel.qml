@@ -446,7 +446,7 @@ Item {
         }
 
         StyledToolTip {
-            text: card.active ? Translation.tr("%1 · applied").arg(card.presetName)
+            text: card.active ? Translation.tr("%1 (applied)").arg(card.presetName)
                 : nameText.truncated ? Translation.tr("Apply %1").arg(card.presetName)
                 : Translation.tr("Apply preset")
             extraVisibleCondition: card.hovered

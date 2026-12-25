@@ -22,7 +22,7 @@ DashboardCard {
     icon: "view_kanban"
     title: Translation.tr("Board")
     subtitle: card.board ? [card.board.name, DashboardFormat.plural(card.dash.boardCount, "%1 card", "%1 cards"),
-        DashboardFormat.plural(card.doing, "%1 in progress", "%1 in progress")].join(" · ") : Translation.tr("No boards")
+        DashboardFormat.plural(card.doing, "%1 in progress", "%1 in progress")].join(", ") : Translation.tr("No boards")
     openTooltip: Translation.tr("Open board")
     onOpenRequested: card.host.openPage("tasks", { view: "board" })
 

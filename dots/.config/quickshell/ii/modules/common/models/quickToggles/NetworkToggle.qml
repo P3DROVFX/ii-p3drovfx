@@ -14,7 +14,7 @@ QuickToggleModel {
         if (Network.ethernet)
             return Network.networkName || Translation.tr("Ethernet");
         if (NetworkState.wiredConnecting)
-            return Translation.tr("Ethernet · Connecting");
+            return Translation.tr("Ethernet (Connecting)");
         switch (Network.wifiStatus) {
         case "disabled":
             return Translation.tr("Wi-Fi off");

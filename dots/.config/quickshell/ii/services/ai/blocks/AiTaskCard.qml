@@ -61,7 +61,7 @@ Rectangle {
                     text: [String(root.preview.provider?.name ?? root.preview.providerId ?? ""),
                         String(root.preview.accountId ?? ""),
                         String(root.preview.listName ?? root.preview.listId ?? "")]
-                        .filter(value => value.length > 0).join(" · ")
+                        .filter(value => value.length > 0).join(", ")
                     wrapMode: Text.Wrap
                     font.pixelSize: Appearance.font.pixelSize.smaller
                     color: Appearance.m3colors.m3onSecondaryContainer

@@ -150,15 +150,15 @@ Item {
                         label: {
                             if (root.iiActive) {
                                 return IiLinkService.phoneConnected
-                                    ? Translation.tr("ii tools · Connected")
-                                    : Translation.tr("ii tools · Standby");
+                                    ? Translation.tr("ii tools — Connected")
+                                    : Translation.tr("ii tools — Standby");
                             }
                             if (root.kdeActive) {
                                 return KdeConnectService.activeReachable
-                                    ? Translation.tr("KDE Connect · Connected")
-                                    : Translation.tr("KDE Connect · Standby");
+                                    ? Translation.tr("KDE Connect — Connected")
+                                    : Translation.tr("KDE Connect — Standby");
                             }
-                            return Translation.tr("Phone bridge · Off");
+                            return Translation.tr("Phone bridge — Off");
                         }
                     }
 
@@ -167,8 +167,8 @@ Item {
                         primaryStyle: LocalSend.serverRunning
                         secondaryStyle: false
                         label: !LocalSend.available
-                            ? Translation.tr("LocalSend · Missing CLI")
-                            : (LocalSend.serverRunning ? Translation.tr("LocalSend · Receiving") : Translation.tr("LocalSend · Ready"))
+                            ? Translation.tr("LocalSend — Missing CLI")
+                            : (LocalSend.serverRunning ? Translation.tr("LocalSend — Receiving") : Translation.tr("LocalSend — Ready"))
                     }
 
                     HeroStatusPill {
@@ -177,7 +177,7 @@ Item {
                         primaryStyle: false
                         secondaryStyle: KdeConnectService.activeReachable
                         label: KdeConnectService.activeReachable && (KdeConnectService.activeDevice?.charge ?? -1) >= 0
-                            ? `${KdeConnectService.activeDeviceDisplayName} · ${Math.round(KdeConnectService.activeDevice.charge)}%`
+                            ? `${KdeConnectService.activeDeviceDisplayName}, ${Math.round(KdeConnectService.activeDevice.charge)}%`
                             : KdeConnectService.activeDeviceDisplayName
                     }
 
@@ -188,7 +188,7 @@ Item {
                             symbol: IiLinkService.peripheralIcon(modelData.kind)
                             primaryStyle: false
                             secondaryStyle: true
-                            label: modelData.level >= 0 ? `${modelData.name} · ${Math.round(modelData.level)}%` : modelData.name
+                            label: modelData.level >= 0 ? `${modelData.name}, ${Math.round(modelData.level)}%` : modelData.name
                         }
                     }
                 }
@@ -224,12 +224,12 @@ Item {
                         const c = IiLinkService.connectedList[0];
                         const lvl = IiLinkService.phoneStatus?.battery?.level ?? -1;
                         const name = c.name || c.model || Translation.tr("Phone");
-                        return lvl >= 0 ? `${name} · ${lvl}%` : name;
+                        return lvl >= 0 ? `${name}, ${lvl}%` : name;
                     }
                     if (IiLinkService.pairingRequested || IiLinkService.pairing !== null)
                         return Translation.tr("Pairing…");
                     if (IiLinkService.hasPeers)
-                        return Translation.tr("Paired · waiting for phone");
+                        return Translation.tr("Paired — waiting for phone");
                     return Translation.tr("No phone paired");
                 }
                 onToggled: wantActive => KdeConnectService.selectPhoneService(wantActive ? "iiTools" : "off")
@@ -254,7 +254,7 @@ Item {
                     if (root.kdeActive && KdeConnectService.activeReachable && !KdeConnectService.activeIsIi) {
                         const name = KdeConnectService.activeDeviceDisplayName || Translation.tr("Phone");
                         const ch = KdeConnectService.activeDevice?.charge ?? -1;
-                        return ch >= 0 ? `${name} · ${Math.round(ch)}%` : name;
+                        return ch >= 0 ? `${name}, ${Math.round(ch)}%` : name;
                     }
                     return root.kdePairedCount > 0
                         ? Translation.tr("%1 paired").arg(root.kdePairedCount)

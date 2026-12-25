@@ -172,15 +172,15 @@ MusicPane {
         if (status === "authRequired")
             return Translation.tr("Reauthorization required");
         if (isSilent)
-            return Translation.tr("Silent mode · paused");
+            return Translation.tr("Silent mode, paused");
         if (privateMode)
-            return Translation.tr("Private mode · paused");
+            return Translation.tr("Private mode, paused");
         if (status === "offline")
             return pendingCount > 0
-                ? Translation.tr("Offline · %1 pending").arg(pendingCount)
-                : Translation.tr("Offline · retrying");
+                ? Translation.tr("Offline, %1 pending").arg(pendingCount)
+                : Translation.tr("Offline, retrying");
         if (pendingCount > 0)
-            return Translation.tr("Connected · %1 pending").arg(pendingCount);
+            return Translation.tr("Connected, %1 pending").arg(pendingCount);
         return Translation.tr("Connected");
     }
 

@@ -225,10 +225,10 @@ Item {
                                     ? ""
                                     : (row.modelData.item?.available === false ? Translation.tr("Unavailable") : Translation.tr("Offline"))
                                 prefixText: statusLabel.length > 0
-                                    ? statusLabel + " · " + Translation.tr("Song") + " · "
-                                    : Translation.tr("Song") + " · "
+                                    ? statusLabel + ", " + Translation.tr("Song") + ", "
+                                    : Translation.tr("Song") + ", "
                                 fallbackText: row.isItem
-                                    ? (statusLabel.length > 0 ? statusLabel + " · " + Translation.tr("Song") : Translation.tr("Song"))
+                                    ? (statusLabel.length > 0 ? statusLabel + ", " + Translation.tr("Song") : Translation.tr("Song"))
                                     : ""
                                 color: MusicStyle.colSubtext
                                 hoverColor: MusicStyle.colPrimary

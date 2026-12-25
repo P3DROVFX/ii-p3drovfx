@@ -930,7 +930,7 @@ magick "$f" -rotate "$deg" "$tmp" && mv -f "$tmp" "$f" || { rm -f "$tmp"; exit 4
         if (base === name)
             return name;
         const twin = root.screenNames.some(other => other !== name && root.baseDisplayName(other) === base);
-        return twin ? base + " · " + name : base;
+        return twin ? base + ", " + name : base;
     }
 
     // The screens where they stand (logical pixels), and the box around them.

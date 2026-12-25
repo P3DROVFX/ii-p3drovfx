@@ -33,7 +33,7 @@ Item {
         if (n === 0)
             return Translation.tr("Nothing has happened yet");
         const count = n === 1 ? Translation.tr("1 entry") : Translation.tr("%1 entries").arg(n);
-        return root.failureCount > 0 ? count + " · " + Translation.tr("%1 with skipped actions").arg(root.failureCount) : count;
+        return root.failureCount > 0 ? count + ", " + Translation.tr("%1 with skipped actions").arg(root.failureCount) : count;
     }
     readonly property bool detailOpen: false
     readonly property string detailTitle: ""
@@ -245,7 +245,7 @@ Item {
                             ClockChip {
                                 required property var modelData
                                 symbol: modelData.symbol
-                                label: modelData.count > 0 ? `${modelData.label} · ${modelData.count}` : modelData.label
+                                label: modelData.count > 0 ? `${modelData.label}, ${modelData.count}` : modelData.label
                                 selected: root.filter === modelData.id
                                 colIdle: modelData.id === "failures" && modelData.count > 0 ? ClockStyle.colErrorContainer : ClockStyle.colSurfaceHigh
                                 colIdleHover: modelData.id === "failures" && modelData.count > 0 ? ClockStyle.colErrorContainerHover : ClockStyle.colSurfaceHover

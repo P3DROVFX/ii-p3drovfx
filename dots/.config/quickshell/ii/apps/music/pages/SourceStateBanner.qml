@@ -132,11 +132,11 @@ Column {
                     Layout.fillWidth: true
                     text: root.isAuthError
                         ? (root.hasCache
-                            ? Translation.tr("Session expired · showing saved library")
+                            ? Translation.tr("Session expired, showing saved library")
                             : Translation.tr("Session expired"))
                         : (root.hasCache
-                            ? Translation.tr("Server offline · showing saved library")
-                            : Translation.tr("Server unavailable · no saved library"))
+                            ? Translation.tr("Server offline, showing saved library")
+                            : Translation.tr("Server unavailable, no saved library"))
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
                     color: offlineBanner.fg
@@ -159,7 +159,7 @@ Column {
                         else
                             parts.push(MusicSources.formatError(MusicSources.offlineReason || MusicSources.lastErrorCode)
                                 || Translation.tr("Check your connection and try again."));
-                        return parts.join(" · ");
+                        return parts.join(", ");
                     }
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap

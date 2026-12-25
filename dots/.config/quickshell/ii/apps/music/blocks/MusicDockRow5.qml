@@ -150,8 +150,8 @@ GridLayout {
                                 visible: root.linkArtists && (hasLinks || fallbackText.length > 0)
                                 Layout.fillWidth: true
                                 artists: root.linkArtists && rel.modelData?.type !== "artist" ? MusicNav.artistsOf(rel.modelData) : []
-                                prefixText: rel.modelData?.type === "album" ? Translation.tr("Album") + " · "
-                                    : rel.modelData?.type === "playlist" ? Translation.tr("Playlist") + " · " : ""
+                                prefixText: rel.modelData?.type === "album" ? Translation.tr("Album") + ", "
+                                    : rel.modelData?.type === "playlist" ? Translation.tr("Playlist") + ", " : ""
                                 fallbackText: root.linkArtists ? MusicStore.cardSubtitle(rel.modelData) : ""
                                 color: MusicStyle.colOnSecondaryContainer
                                 hoverColor: MusicStyle.colOnSecondaryContainer

@@ -40,7 +40,7 @@ Item {
     /// "Set a daily limit" from the app sheet; the shell opens the Limits tab on it.
     signal limitRequested(string appKey)
 
-    readonly property string pageSubtitle: AppStats.periodLabel(root.granularity, root.periodOffset) + " · "
+    readonly property string pageSubtitle: AppStats.periodLabel(root.granularity, root.periodOffset) + ", "
         + (root.ranked.length > 0 ? Translation.tr("%1 apps").arg(root.ranked.length) : Translation.tr("No activity"))
     readonly property bool detailOpen: false
     readonly property string detailTitle: ""
@@ -470,12 +470,12 @@ Item {
         if (root.metric.key === "fg")
             return Translation.tr("Device screen time");
         if (root.metric.key === "energy")
-            return Translation.tr("Energy · device");
-        return Translation.tr("%1 · all apps").arg(root.metric.name);
+            return Translation.tr("Energy, device");
+        return Translation.tr("%1, all apps").arg(root.metric.name);
     }
 
     readonly property string periodText: AppStats.periodLabel(root.granularity, root.periodOffset)
-        + (root.focusedBucket >= 0 ? " · " + (root.bucketNames[root.focusedBucket] ?? "") : "")
+        + (root.focusedBucket >= 0 ? ", " + (root.bucketNames[root.focusedBucket] ?? "") : "")
 
     /// Context under the headline: the figures it does not already say.
     readonly property var heroStats: {
@@ -651,7 +651,7 @@ Item {
 
                     StyledText {
                         Layout.fillWidth: true
-                        text: root.selectedKey.length > 0 ? `${root.metric.name} · ${root.periodText}` : root.periodText
+                        text: root.selectedKey.length > 0 ? `${root.metric.name}, ${root.periodText}` : root.periodText
                         font.pixelSize: ClockStyle.textSmall
                         color: hero.colContent
                         opacity: 0.8

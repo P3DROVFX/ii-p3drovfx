@@ -74,7 +74,7 @@ ContentPage {
             const mem = memory(root.p.MemoryCurrent);
             if (mem)
                 parts.push(mem);
-            return parts.join(" · ");
+            return parts.join(", ");
         }
         const since = stamp(root.p.InactiveEnterTimestamp);
         return since ? Translation.tr("Stopped since %1").arg(since) : Translation.tr("Stopped");

@@ -91,7 +91,7 @@ AbstractBackgroundWidget {
                 StyledText {
                     anchors.left: parent.left
                     anchors.top: monthTitle.bottom
-                    text: Translation.tr("Week %1 · %2").arg(cal.weekNumber(cal.today)).arg(cal.today.getFullYear())
+                    text: Translation.tr("Week %1, %2").arg(cal.weekNumber(cal.today)).arg(cal.today.getFullYear())
                     color: WidgetColorScheme.subtextColorOnBg
                     font.family: Appearance.font.family.monospace
                     font.pixelSize: Appearance.font.pixelSize.smaller

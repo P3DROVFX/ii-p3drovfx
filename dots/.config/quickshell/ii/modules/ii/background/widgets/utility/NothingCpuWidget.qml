@@ -61,7 +61,7 @@ AbstractBackgroundWidget {
 
     readonly property string detailText: {
         if (root.cpuTemp > 0)
-            return Math.round(root.cpuTemp) + "°C · PROCESSOR";
+            return Math.round(root.cpuTemp) + "°C  PROCESSOR";
         return Translation.tr("PROCESSOR");
     }
 

@@ -190,15 +190,10 @@ Item {
                 Row {
                     id: subComplication
                     Layout.fillWidth: true
+                    Layout.leftMargin: 6
                     visible: root.template !== "date" && (root.page?.subComplication ?? null) !== null
-                    spacing: 6
+                    spacing: 5
                     clip: true
-                    StyledText {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "·"
-                        color: root.colSubtitle
-                        font.pixelSize: root.subtitleSize
-                    }
                     MaterialSymbol {
                         anchors.verticalCenter: parent.verticalCenter
                         text: root.page?.subComplication?.icon ?? ""

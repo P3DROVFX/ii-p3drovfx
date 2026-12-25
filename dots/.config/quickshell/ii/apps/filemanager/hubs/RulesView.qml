@@ -252,8 +252,8 @@ Item {
                 const n = Number(parsed.handled || 0);
                 root.store.showToast(
                     n > 0
-                        ? Translation.tr("Rule ran · %1 %2 handled").arg(n).arg(n === 1 ? Translation.tr("file") : Translation.tr("files"))
-                        : Translation.tr("Rule ran · no matching files right now"),
+                        ? Translation.tr("Rule ran, %1 %2 handled").arg(n).arg(n === 1 ? Translation.tr("file") : Translation.tr("files"))
+                        : Translation.tr("Rule ran, no matching files right now"),
                     "automation", "", null
                 );
                 root.refreshPreview();
@@ -329,7 +329,7 @@ Item {
                     }
 
                     StyledText {
-                        text: `${root.activeCount} ${Translation.tr("active")} · ${root.todayTotal} ${Translation.tr("runs today")}`
+                        text: `${root.activeCount} ${Translation.tr("active")}, ${root.todayTotal} ${Translation.tr("runs today")}`
                         font.pixelSize: 13
                         color: FileManagerStyle.colSubtext
                     }
@@ -361,7 +361,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: FileManagerService.iiShellRunning
                                         ? Translation.tr("Synced with Modes & Routines")
-                                        : Translation.tr("Standalone mode · local runner")
+                                        : Translation.tr("Standalone mode, local runner")
                                     font.pixelSize: 11
                                     font.weight: Font.DemiBold
                                     color: FileManagerStyle.colOnSurfaceVariant
@@ -614,7 +614,7 @@ Item {
 
                 StyledText {
                     Layout.topMargin: 4
-                    text: `${editorCol.r?.total ?? 0} ${Translation.tr("files handled")} · ${editorCol.r?.enabled ? Translation.tr("watching · Modes & Routines") : Translation.tr("paused")}`
+                    text: `${editorCol.r?.total ?? 0} ${Translation.tr("files handled")}, ${editorCol.r?.enabled ? Translation.tr("watching — Modes & Routines") : Translation.tr("paused")}`
                     font.pixelSize: 12
                     color: FileManagerStyle.colSubtext
                 }

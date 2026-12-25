@@ -91,7 +91,7 @@ Item {
         StyledText {
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignVCenter
-            text: Translation.tr("%1 · %2").arg(root.labelFor(root.announcedKind))
+            text: Translation.tr("%1 — %2").arg(root.labelFor(root.announcedKind))
                 .arg(root.detailFor(root.announcedKind))
             elide: Text.ElideRight
             maximumLineCount: 1

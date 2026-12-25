@@ -82,14 +82,14 @@ ColumnLayout {
         rows.push({
             icon: "memory",
             label: Translation.tr("Model"),
-            value: androidVer.length > 0 ? `${modelBase} · Android ${androidVer}` : modelBase,
+            value: androidVer.length > 0 ? `${modelBase} — Android ${androidVer}` : modelBase,
             condensed: true
         });
         const fsStr = String(r.fs ?? "—");
         rows.push({
             icon: "dataset",
             label: Translation.tr("File system"),
-            value: root.hasStorage ? `${fsStr} · ${Fmt.fmtSize(root.totalBytes, 0)}` : fsStr
+            value: root.hasStorage ? `${fsStr}, ${Fmt.fmtSize(root.totalBytes, 0)}` : fsStr
         });
         rows.push({
             icon: "link",
@@ -101,9 +101,9 @@ ColumnLayout {
         if (bat >= 0) {
             let batVal = `${Math.round(bat)}%`;
             if (r.charging)
-                batVal += ` · ${Translation.tr("charging")}`;
+                batVal += `, ${Translation.tr("charging")}`;
             if (r.batteryTemp !== undefined && r.batteryTemp !== null && Number(r.batteryTemp) > 0)
-                batVal += ` · ${Math.round(Number(r.batteryTemp))} °C`;
+                batVal += `, ${Math.round(Number(r.batteryTemp))} °C`;
             rows.push({
                 icon: r.charging ? "battery_charging_full" : "battery_5_bar",
                 label: Translation.tr("Battery"),

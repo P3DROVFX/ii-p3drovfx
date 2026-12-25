@@ -38,7 +38,7 @@ Item {
         StyledText {
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignVCenter
-            text: Translation.tr("Phone keyboard ready · type from the PC")
+            text: Translation.tr("Phone keyboard ready — type from the PC")
             elide: Text.ElideRight
             maximumLineCount: 1
             font.family: Appearance.font.family.title

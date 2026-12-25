@@ -285,7 +285,7 @@ Item {
         const cycles = TimerService.focusSessionActive ? TimerService.focusSession.cycles : TimerService.cyclesBeforeLongBreak;
         return (TimerService.pomodoroLongBreak ? Translation.tr("Long break")
             : TimerService.pomodoroBreak ? Translation.tr("Break") : Translation.tr("Focus"))
-            + " · " + (TimerService.pomodoroCycle + 1) + "/" + cycles;
+            + " (" + (TimerService.pomodoroCycle + 1) + "/" + cycles + ")";
     }
 
     Item {

@@ -1002,7 +1002,7 @@ StyledFlickable {
                                     return "";
                                 const app = Audio.appNodeDisplayName(progEntry.node);
                                 const media = progEntry.node.properties["media.name"];
-                                return media !== undefined ? `${app} • ${media}` : app;
+                                return media !== undefined ? `${app} — ${media}` : app;
                             }
                             opacity: progMouseArea.pressed ? 0.0 : 1.0
                             Behavior on opacity {

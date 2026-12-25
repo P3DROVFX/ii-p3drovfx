@@ -272,7 +272,7 @@ ColumnLayout {
 
                             StyledText {
                                 Layout.fillWidth: true
-                                text: TeStyle.editorFontFamily(root.s.fontFamily) + " · " + root.s.fontSize + " px · " + Translation.tr("line") + " " + root.s.lineHeight.toFixed(1) + " · " + root.s.columnWidthCh + " ch"
+                                text: TeStyle.editorFontFamily(root.s.fontFamily) + ", " + root.s.fontSize + " px, " + Translation.tr("line") + " " + root.s.lineHeight.toFixed(1) + ", " + root.s.columnWidthCh + " ch"
                                 elide: Text.ElideRight
                                 font.family: TeStyle.fontMain
                                 font.pixelSize: TeStyle.sizeBody
@@ -647,9 +647,9 @@ ColumnLayout {
                                     spacing: 8
                                     Repeater {
                                         model: [
-                                            { id: "narrow", label: Translation.tr("Narrow · 60 ch") },
-                                            { id: "comfortable", label: Translation.tr("Comfortable · 72 ch") },
-                                            { id: "wide", label: Translation.tr("Wide · Full") }
+                                            { id: "narrow", label: Translation.tr("Narrow, 60 ch") },
+                                            { id: "comfortable", label: Translation.tr("Comfortable, 72 ch") },
+                                            { id: "wide", label: Translation.tr("Wide — Full") }
                                         ]
                                         delegate: TeChip {
                                             required property var modelData

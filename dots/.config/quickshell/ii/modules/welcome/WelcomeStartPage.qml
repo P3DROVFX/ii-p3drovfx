@@ -405,7 +405,7 @@ Item {
                         StyledText {
                             Layout.fillWidth: true
                             text: Audio.sink
-                                ? Translation.tr("%1 · %2%").arg(root.audioName).arg(String(Math.round(Audio.value * 100)))
+                                ? Translation.tr("%1, %2%").arg(root.audioName).arg(String(Math.round(Audio.value * 100)))
                                 : root.audioName
                             color: Appearance.colors.colOnLayer2
                             font.family: Appearance.font.family.main

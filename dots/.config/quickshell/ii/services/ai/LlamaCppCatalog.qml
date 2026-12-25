@@ -30,7 +30,7 @@ Singleton {
     readonly property var models: [
         {
             name: "qwen4",
-            title: "Qwen 4 · 35B",
+            title: "Qwen 4, 35B",
             description: Translation.tr("Flagship local assistant served by llama-server"),
             category: Translation.tr("Assistant"),
             provider: Translation.tr("llama.cpp")

@@ -111,7 +111,7 @@ Rectangle {
                         : root.fileState === "static" ? Translation.tr("started by others")
                         : "";
                     const desc = root.unit.description ?? "";
-                    return [state + (boot ? " · " + boot : ""), desc].filter(s => s).join("  —  ");
+                    return [state + (boot ? ", " + boot : ""), desc].filter(s => s).join("  —  ");
                 }
                 font.pixelSize: Appearance.font.pixelSize.smaller
                 color: root.failed ? Appearance.colors.colError : Appearance.colors.colSubtext

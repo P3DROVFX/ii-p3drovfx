@@ -103,7 +103,7 @@ ColumnLayout {
             readonly property string domain: modelData
             readonly property var tools: root.toolsForDomain(domain)
 
-            title: root.domainTitle(domain) + " · " + String(tools.length) + " · " + root.permissionSummary(domain)
+            title: root.domainTitle(domain) + ", " + String(tools.length) + ", " + root.permissionSummary(domain)
             tooltip: Translation.tr("Choose a default for every available tool in this domain, or open it to set them one by one.")
             collapsible: true
             expanded: root.expandedFor(domain)

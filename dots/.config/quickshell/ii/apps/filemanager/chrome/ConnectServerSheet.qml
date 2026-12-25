@@ -600,7 +600,7 @@ M3ESideSheetSlot {
                                     Layout.fillWidth: true
                                     wrapMode: Text.WordWrap
                                     text: FileManagerService.rcloneInstalled
-                                        ? `${FileManagerService.rcloneVersion || "rclone"} · ${(FileManagerService.rcloneRemotes ?? []).length} ${Translation.tr("remote(s)")}`
+                                        ? `${FileManagerService.rcloneVersion || "rclone"}, ${(FileManagerService.rcloneRemotes ?? []).length} ${Translation.tr("remote(s)")}`
                                         : Translation.tr("rclone is not installed. Install rclone to mount cloud accounts.")
                                     font.pixelSize: 12
                                     font.weight: Font.DemiBold
@@ -645,7 +645,7 @@ M3ESideSheetSlot {
                                             color: FileManagerStyle.colOnSurface
                                         }
                                         StyledText {
-                                            text: `${modelData.type || "cloud"} · ${modelData.mounted ? Translation.tr("Mounted") : Translation.tr("Ready to mount")}`
+                                            text: `${modelData.type || "cloud"}, ${modelData.mounted ? Translation.tr("Mounted") : Translation.tr("Ready to mount")}`
                                             font.pixelSize: 11
                                             color: FileManagerStyle.colSubtext
                                         }

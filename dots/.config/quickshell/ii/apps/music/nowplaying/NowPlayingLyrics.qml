@@ -226,7 +226,7 @@ Item {
         const add = [{
             icon: "upload_file",
             label: root.sourceCustom ? Translation.tr("Replace with a file…") : Translation.tr("Add lyrics from a file…"),
-            shortcut: "TTML · LRC",
+            shortcut: "TTML, LRC",
             run: () => root.pickLyricsFile()
         }, {
             icon: "content_paste",
@@ -702,7 +702,7 @@ Item {
                 size: root.cleanStyle ? MusicStyle.iconButtonTiny : MusicStyle.buttonHeightSmall
                 symbol: root.chosen.icon
                 label: MusicStore.lyricsProvider === "auto"
-                    ? (root.sourceName ? Translation.tr("Auto · %1").arg(root.sourceName) : Translation.tr("Automatic"))
+                    ? (root.sourceName ? Translation.tr("Auto, %1").arg(root.sourceName) : Translation.tr("Automatic"))
                     : root.chosen.label
                 tooltip: Translation.tr("Lyrics source")
                 onClicked: root.openSources(sourceButton)
@@ -713,9 +713,9 @@ Item {
                 kind: root.cleanStyle ? "text-neutral" : "tonal"
                 size: root.cleanStyle ? MusicStyle.iconButtonTiny : MusicStyle.buttonHeightSmall
                 symbol: root.sourceCustom ? "edit_note" : (root.isLocalTrack ? "folder" : "dns")
-                label: root.sourceCustom ? Translation.tr("Yours · %1").arg((root.sourceFormat || "text").toUpperCase())
-                    : root.isLocalTrack ? Translation.tr("Local · .ttml / .lrc / tags")
-                    : root.playingServerName ? Translation.tr("Server · %1").arg(root.playingServerName)
+                label: root.sourceCustom ? Translation.tr("Yours, %1").arg((root.sourceFormat || "text").toUpperCase())
+                    : root.isLocalTrack ? Translation.tr("Local, .ttml / .lrc / tags")
+                    : root.playingServerName ? Translation.tr("Server, %1").arg(root.playingServerName)
                     : Translation.tr("Server lyrics")
                 tooltip: Translation.tr("Add, replace or reload lyrics")
                 onClicked: root.openCustomMenu(sourceLyricsButton)

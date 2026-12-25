@@ -125,7 +125,7 @@ VitalsPage {
         const last = root.nights[0];
         if (last)
             parts.push(Translation.tr("sleep as of %1").arg(VitalsFormat.asOf(last.end, last.date, root.now)));
-        return parts.join(" · ");
+        return parts.join(", ");
     }
 
     // Nothing to create or start here: a night opens from the ladder or the chart.
@@ -664,7 +664,7 @@ VitalsPage {
                             Layout.fillWidth: true
                             text: pane.n
                                 ? VitalsFormat.clock(pane.n.start) + " → " + VitalsFormat.clock(pane.n.end)
-                                    + (root.goal?.bed && root.goal?.wake ? " · " + Translation.tr("goal %1 → %2").arg(root.goal.bed).arg(root.goal.wake) : "")
+                                    + (root.goal?.bed && root.goal?.wake ? ", " + Translation.tr("goal %1 → %2").arg(root.goal.bed).arg(root.goal.wake) : "")
                                 : ""
                             elide: Text.ElideRight
                             font.pixelSize: ClockStyle.textNormal
@@ -753,7 +753,7 @@ VitalsPage {
                             }
 
                             StyledText {
-                                text: Translation.tr("%1 · %2 %").arg(VitalsTypes.duration(legendItem.modelData.min)).arg(Math.round(legendItem.modelData.share * 100))
+                                text: Translation.tr("%1, %2 %").arg(VitalsTypes.duration(legendItem.modelData.min)).arg(Math.round(legendItem.modelData.share * 100))
                                 font.pixelSize: ClockStyle.textSmall
                                 color: ClockStyle.colOnSurfaceVariant
                             }

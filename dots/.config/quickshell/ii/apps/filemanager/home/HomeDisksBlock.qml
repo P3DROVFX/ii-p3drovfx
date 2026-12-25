@@ -200,7 +200,7 @@ ClippingRectangle {
                                             Layout.fillWidth: true
                                             elide: Text.ElideRight
                                             text: drvCard.devShort.length > 0 && drvCard.capB > 0
-                                                ? `${drvCard.devShort} · ${Fmt.fmtSize(drvCard.capB, 0)}`
+                                                ? `${drvCard.devShort}, ${Fmt.fmtSize(drvCard.capB, 0)}`
                                                 : (drvCard.capB > 0 ? Fmt.fmtSize(drvCard.capB, 0) : drvCard.devShort)
                                             font.pixelSize: 10
                                             font.variableAxes: FileManagerStyle.axesCondensed
@@ -212,7 +212,7 @@ ClippingRectangle {
                                             elide: Text.ElideRight
                                             text: drvCard.hasMounted
                                                 ? Translation.tr("%1 free").arg(Fmt.fmtSize(drvCard.modelData.mountedFree, 0))
-                                                : Translation.tr("Unmounted · %1").arg(Fmt.fmtSize(drvCard.modelData.unmountedTotal || drvCard.capB, 0))
+                                                : Translation.tr("Unmounted, %1").arg(Fmt.fmtSize(drvCard.modelData.unmountedTotal || drvCard.capB, 0))
                                             font.pixelSize: 11
                                             font.weight: Font.DemiBold
                                             font.variableAxes: FileManagerStyle.axesCondensed
@@ -298,8 +298,8 @@ ClippingRectangle {
                                                     text: drvCard.narrowCard
                                                         ? (partBtn.pMounted ? `${Math.round(partBtn.pRatio * 100)}%` : Translation.tr("Mount"))
                                                         : (partBtn.pMounted
-                                                            ? `${Math.round(partBtn.pRatio * 100)}% · ${Fmt.fmtSize(Math.max(0, partBtn.pTotal - partBtn.pUsed), 0)}`
-                                                            : `${Fmt.fmtSize(partBtn.pTotal, 0)} · ${Translation.tr("Mount")}`)
+                                                            ? `${Math.round(partBtn.pRatio * 100)}%, ${Fmt.fmtSize(Math.max(0, partBtn.pTotal - partBtn.pUsed), 0)}`
+                                                            : `${Fmt.fmtSize(partBtn.pTotal, 0)}, ${Translation.tr("Mount")}`)
                                                     font.family: FileManagerStyle.fontDigits
                                                     font.pixelSize: 11
                                                     font.weight: Font.Medium

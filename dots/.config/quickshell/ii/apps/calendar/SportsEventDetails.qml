@@ -129,7 +129,7 @@ Item {
             const detail = root.text(item.details || item.overUnder || item.spread);
             const home = root.text(item.homeTeamOdds?.moneyLine || item.homeTeamOdds?.odds);
             const away = root.text(item.awayTeamOdds?.moneyLine || item.awayTeamOdds?.odds);
-            lines.push([provider, detail, home.length > 0 ? `Home ${home}` : "", away.length > 0 ? `Away ${away}` : ""].filter(value => value.length > 0).join(" · "));
+            lines.push([provider, detail, home.length > 0 ? `Home ${home}` : "", away.length > 0 ? `Away ${away}` : ""].filter(value => value.length > 0).join(", "));
         }
         return lines.join("\n");
     }
@@ -147,7 +147,7 @@ Item {
             return "";
         const temperature = root.text(weather.temperature?.displayValue || weather.temperature);
         const condition = root.text(weather.displayValue || weather.conditionId || weather.type);
-        return [temperature, condition].filter(value => value.length > 0).join(" · ");
+        return [temperature, condition].filter(value => value.length > 0).join(", ");
     }
 
     function formatText(): string {
@@ -158,7 +158,7 @@ Item {
         const periodName = root.text(regulation.displayName || regulation.name);
         const clockSeconds = Number(regulation.clock ?? 0);
         const clock = clockSeconds > 0 ? `${Math.round(clockSeconds / 60)} min` : "";
-        return [periods > 0 ? `${periods} × ${periodName}` : periodName, clock].filter(value => value.length > 0).join(" · ");
+        return [periods > 0 ? `${periods} × ${periodName}` : periodName, clock].filter(value => value.length > 0).join(", ");
     }
 
     function commentaryText(): string {
@@ -166,7 +166,7 @@ Item {
         return values.slice(Math.max(0, values.length - 12)).reverse().map(item => {
             const clock = root.text(item?.time?.displayValue || item?.clock?.displayValue);
             const body = root.text(item?.text || item?.description);
-            return clock.length > 0 ? `${clock} · ${body}` : body;
+            return clock.length > 0 ? `${clock}, ${body}` : body;
         }).filter(value => value.length > 0).join("\n");
     }
 
@@ -183,7 +183,7 @@ Item {
                 return [opponent, score].filter(value => value.length > 0).join(" ");
             }).filter(value => value.length > 0);
             if (team.length > 0 && matches.length > 0)
-                lines.push(`${team}: ${matches.join(" · ")}`);
+                lines.push(`${team}: ${matches.join(", ")}`);
         }
         return lines.join("\n");
     }
@@ -203,7 +203,7 @@ Item {
                     return [name, score].filter(part => part.length > 0).join(" ");
                 }).filter(value => value.length > 0).join(" × ");
                 const label = root.text(item.name || item.shortName || item.summary) || matchup;
-                const line = [date, label].filter(value => value.length > 0).join(" · ");
+                const line = [date, label].filter(value => value.length > 0).join(", ");
                 if (line.length > 0)
                     lines.push(line);
             }
@@ -217,7 +217,7 @@ Item {
         return articles.slice(0, 6).map(item => {
             const headline = root.text(item?.headline || item?.title);
             const byline = root.text(item?.byline);
-            return byline.length > 0 ? `${headline} · ${byline}` : headline;
+            return byline.length > 0 ? `${headline}, ${byline}` : headline;
         }).filter(value => value.length > 0).join("\n");
     }
 
@@ -237,7 +237,7 @@ Item {
                 const item = injuries[j] ?? ({});
                 const athlete = root.text(item.athlete?.displayName || item.athlete?.fullName || item.displayName || item.name);
                 const status = root.text(item.status || item.type?.description || item.details?.detail || item.description);
-                const value = [team, athlete, status].filter(part => part.length > 0).join(" · ");
+                const value = [team, athlete, status].filter(part => part.length > 0).join(", ");
                 if (value.length > 0)
                     lines.push(value);
             }
@@ -284,7 +284,7 @@ Item {
                 if (label.length > 0 && value.length > 0)
                     values.push(`${label} ${value}`);
             }
-            return [name, values.join(" · ")].filter(value => value.length > 0).join(": ");
+            return [name, values.join(", ")].filter(value => value.length > 0).join(": ");
         }).filter(value => value.length > 0).join("\n");
     }
 
@@ -527,7 +527,7 @@ Item {
                 required property var modelData
                 Layout.fillWidth: true
                 symbol: modelData.group === "starters" ? "apparel" : "person_add"
-                caption: (modelData.team || Translation.tr("Team")) + " · " + (modelData.group === "starters" ? Translation.tr("Starters") : Translation.tr("Substitutes"))
+                caption: (modelData.team || Translation.tr("Team")) + ", " + (modelData.group === "starters" ? Translation.tr("Starters") : Translation.tr("Substitutes"))
                 value: modelData.value
                 multiline: true
             }

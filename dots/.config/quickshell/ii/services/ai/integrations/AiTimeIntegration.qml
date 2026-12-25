@@ -130,7 +130,7 @@ QtObject {
                 date: root.dateKey(target),
                 time: root.clockTime(target),
                 whenAbsolute: target.toISOString(),
-                displayTime: Qt.formatDateTime(target, "ddd dd MMM · HH:mm"),
+                displayTime: Qt.formatDateTime(target, "ddd dd MMM, HH:mm"),
                 // No selected weekday: AlarmService turns it off after this
                 // one local calendar date rings.
                 days: [false, false, false, false, false, false, false]
@@ -172,7 +172,7 @@ QtObject {
                 date: "",
                 days: days,
                 recurring: true,
-                displayTime: time + " · " + root.weekdayLabels(days)
+                displayTime: time + ", " + root.weekdayLabels(days)
             }
         };
     }
@@ -434,8 +434,8 @@ QtObject {
             start: start,
             end: end,
             allDay: allDay,
-            startDisplay: allDay ? start : Qt.formatDateTime(new Date(start), "ddd dd MMM · HH:mm"),
-            endDisplay: allDay ? end : Qt.formatDateTime(new Date(end), "ddd dd MMM · HH:mm")
+            startDisplay: allDay ? start : Qt.formatDateTime(new Date(start), "ddd dd MMM, HH:mm"),
+            endDisplay: allDay ? end : Qt.formatDateTime(new Date(end), "ddd dd MMM, HH:mm")
         };
     }
 
@@ -555,7 +555,7 @@ QtObject {
             scope: scope.scope,
             scopeLabel: scope.label,
             allDay: reference.allDay,
-            startDisplay: Qt.formatDateTime(reference.occurrence.startDate, reference.allDay ? "ddd dd MMM yyyy" : "ddd dd MMM · HH:mm"),
+            startDisplay: Qt.formatDateTime(reference.occurrence.startDate, reference.allDay ? "ddd dd MMM yyyy" : "ddd dd MMM, HH:mm"),
             endDisplay: ""
         };
     }

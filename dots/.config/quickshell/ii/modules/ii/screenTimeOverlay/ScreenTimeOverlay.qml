@@ -481,8 +481,8 @@ Scope {
                         Layout.fillWidth: true
                         Layout.bottomMargin: 4
                         horizontalAlignment: Text.AlignHCenter
-                        text: window.isModeBlock ? Translation.tr("%1 · change it in Modes & Routines").arg(window.rule?.name ?? "")
-                            : Translation.tr("Daily limits · change them in App usage")
+                        text: window.isModeBlock ? Translation.tr("%1, change it in Modes & Routines").arg(window.rule?.name ?? "")
+                            : Translation.tr("Daily limits, change them in App usage")
                         font.pixelSize: Appearance.font.pixelSize.smallest
                         color: Appearance.colors.colSubtext
                     }

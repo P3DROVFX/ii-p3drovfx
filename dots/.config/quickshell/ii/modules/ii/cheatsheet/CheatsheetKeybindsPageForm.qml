@@ -400,7 +400,7 @@ Item {
                                 MaterialTextField {
                                     id: nameField
                                     Layout.fillWidth: true
-                                    placeholderText: Translation.tr("Page name · required")
+                                    placeholderText: Translation.tr("Page name, required")
                                     selectByMouse: true
                                     onTextChanged: error = false
                                     onAccepted: programSelector.forceActiveFocus()
@@ -448,7 +448,7 @@ Item {
 
                                 StyledText {
                                     Layout.fillWidth: true
-                                    text: Translation.tr("Related program · optional")
+                                    text: Translation.tr("Related program, optional")
                                     font.pixelSize: Appearance.font.pixelSize.small
                                     font.weight: Font.Bold
                                     color: Appearance.colors.colOnSurface
@@ -828,7 +828,7 @@ Item {
                                                     id: detectedCount
                                                     anchors.centerIn: parent
                                                     text: detectedDelegate.modelData.confidence === "partial"
-                                                        ? Translation.tr("%1 found · partial").arg(String(detectedDelegate.modelData.count ?? 0))
+                                                        ? Translation.tr("%1 found, partial").arg(String(detectedDelegate.modelData.count ?? 0))
                                                         : Translation.tr("%1 found").arg(String(detectedDelegate.modelData.count ?? 0))
                                                     font.pixelSize: Appearance.font.pixelSize.smallest
                                                     font.weight: Font.Bold

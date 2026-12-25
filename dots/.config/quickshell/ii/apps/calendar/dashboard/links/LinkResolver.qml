@@ -69,7 +69,7 @@ Singleton {
                 title: event.content || event.summary || Translation.tr("Untitled event"),
                 subtitle: DashboardFormat.relativeDayTime(event.startDate, new Date()),
                 detail: DashboardFormat.capitalize(DashboardFormat.weekdayShort(event.startDate)) + ", " + DashboardFormat.dayMonth(event.startDate)
-                    + " · " + DashboardFormat.timeRange(event.startDate, event.endDate),
+                    + ", " + DashboardFormat.timeRange(event.startDate, event.endDate),
                 event: event
             });
         }
@@ -79,7 +79,7 @@ Singleton {
                 return Object.assign(base, { title: Translation.tr("Task"), exists: false });
             const meta = StudyService.taskMetaOf(id, item.done === true);
             const subtasks = meta.subtasks ?? [];
-            const progress = subtasks.length > 0 ? " · " + subtasks.filter(step => step.done).length + "/" + subtasks.length : "";
+            const progress = subtasks.length > 0 ? ", " + subtasks.filter(step => step.done).length + "/" + subtasks.length : "";
             return Object.assign(base, {
                 title: String(item.content ?? ""),
                 chipTitle: String(item.content ?? "") + progress,

@@ -128,7 +128,7 @@ Item {
                 StyledText {
                     Layout.fillWidth: true
                     text: root.doc
-                        ? (root.doc.displayName + " · " + root.doc.formatLabel + " · " + root.doc.wordCount + " " + Translation.tr(root.doc.wordCount === 1 ? "word" : "words"))
+                        ? (root.doc.displayName + ", " + root.doc.formatLabel + ", " + root.doc.wordCount + " " + Translation.tr(root.doc.wordCount === 1 ? "word" : "words"))
                         : ""
                     elide: Text.ElideRight
                     font.family: TeStyle.fontMain

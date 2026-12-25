@@ -20,7 +20,7 @@ DashboardCard {
     shape: MaterialShape.Shape.Puffy
     icon: "self_improvement"
     title: Translation.tr("Take a break")
-    subtitle: card.due ? Translation.tr("%1 min at the screen · time to pause").arg(card.minutes)
+    subtitle: card.due ? Translation.tr("%1 min at the screen, time to pause").arg(card.minutes)
         : Translation.tr("%1 min at the screen").arg(card.minutes)
     showOpen: false
 

@@ -47,7 +47,7 @@ WorkspacesPane {
     title: Translation.tr("Active indicator")
     engaged: root.hoveredShape.length > 0
     subtitle: root.hoveredShape.length > 0 ? Shapes.label(root.hoveredShape)
-        : root.shapePicking ? root.modeEntry.label + " · " + Shapes.label(root.cfg.activeIndicatorShape)
+        : root.shapePicking ? root.modeEntry.label + " — " + Shapes.label(root.cfg.activeIndicatorShape)
         : root.modeEntry.label
 
     IslandSegmentedToggle {

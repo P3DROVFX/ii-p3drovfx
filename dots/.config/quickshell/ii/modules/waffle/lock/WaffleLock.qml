@@ -233,7 +233,7 @@ LockScreen {
             topPadding: 10
             color: Looks.darkColors.inactiveIcon
             font.pixelSize: 18
-            text: Idle.timed ? Translation.tr("Staying awake · %1 left").arg(Idle.remainingText) : Translation.tr("Staying awake")
+            text: Idle.timed ? Translation.tr("Staying awake, %1 left").arg(Idle.remainingText) : Translation.tr("Staying awake")
         }
     }
 

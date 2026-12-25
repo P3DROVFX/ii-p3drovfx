@@ -117,7 +117,7 @@ Item {
 
         StyledText {
             visible: root.codes.length > 1
-            text: Translation.tr("next · %1").arg((root.codes[(root.currentIndex + 1) % root.count] ?? "").toUpperCase())
+            text: Translation.tr("next: %1").arg((root.codes[(root.currentIndex + 1) % root.count] ?? "").toUpperCase())
             color: root.tones.colBare
             opacity: 0.7
             font.family: Appearance.font.family.main

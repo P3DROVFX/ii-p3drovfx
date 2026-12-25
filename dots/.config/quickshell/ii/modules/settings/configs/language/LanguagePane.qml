@@ -32,8 +32,8 @@ Rectangle {
 
     function describe(code) {
         if (code === "auto")
-            return Translation.tr("Follows the system locale · %1").arg(root.nativeName(Qt.locale().name));
-        return "%1 · %2".arg(root.nativeName(code)).arg(code);
+            return Translation.tr("Follows the system locale, %1").arg(root.nativeName(Qt.locale().name));
+        return "%1, %2".arg(root.nativeName(code)).arg(code);
     }
 
     ColumnLayout {

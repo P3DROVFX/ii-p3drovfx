@@ -104,7 +104,7 @@ ContentPage {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 text: root.hasReading
-                    ? Translation.tr("%1 · feels like %2").arg(root.reading.wDesc).arg(root.reading.tempFeelsLike)
+                    ? Translation.tr("%1, feels like %2").arg(root.reading.wDesc).arg(root.reading.tempFeelsLike)
                     : Translation.tr("No reading yet. The forecast arrives once the location is known.")
                 font.pixelSize: Appearance.font.pixelSize.small
                 color: hero.colContent
@@ -147,7 +147,7 @@ ContentPage {
 
             StyledText {
                 visible: root.hasReading
-                text: Translation.tr("Sunrise %1 · Sunset %2 · Updated %3").arg(root.reading.sunrise).arg(root.reading.sunset).arg(root.reading.lastRefresh)
+                text: Translation.tr("Sunrise %1, Sunset %2, Updated %3").arg(root.reading.sunrise).arg(root.reading.sunset).arg(root.reading.lastRefresh)
                 font.pixelSize: Appearance.font.pixelSize.smaller
                 color: hero.colContent
                 opacity: 0.75

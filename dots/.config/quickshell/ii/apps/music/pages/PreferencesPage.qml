@@ -141,7 +141,7 @@ MusicPage {
                     Layout.fillHeight: true
                     Layout.preferredWidth: 1
                     styleId: "rail"
-                    name: Translation.tr("A · Classic")
+                    name: Translation.tr("A — Classic")
                     description: Translation.tr("Side rail and shelves")
                     selected: MusicStore.homeStyle === "rail"
                     onClicked: MusicStore.homeStyle = "rail"
@@ -151,7 +151,7 @@ MusicPage {
                     Layout.fillHeight: true
                     Layout.preferredWidth: 1
                     styleId: "dock"
-                    name: Translation.tr("B · Expressive")
+                    name: Translation.tr("B — Expressive")
                     description: Translation.tr("Banners and floating bar")
                     selected: MusicStore.homeStyle === "dock"
                     onClicked: MusicStore.homeStyle = "dock"
@@ -161,7 +161,7 @@ MusicPage {
                     Layout.fillHeight: true
                     Layout.preferredWidth: 1
                     styleId: "immersive"
-                    name: Translation.tr("C · Immersive")
+                    name: Translation.tr("C — Immersive")
                     description: Translation.tr("Top pill navigation and media showcase")
                     selected: MusicStore.homeStyle === "immersive"
                     onClicked: MusicStore.homeStyle = "immersive"
@@ -311,7 +311,7 @@ MusicPage {
                         const sText = sCount === 1
                             ? Translation.tr("1 server")
                             : Translation.tr("%1 servers").arg(sCount);
-                        return fText + " · " + sText;
+                        return fText + ", " + sText;
                     }
                     MusicButton {
                         kind: "tonal"
@@ -330,7 +330,7 @@ MusicPage {
                     Layout.fillWidth: true
                     symbol: "account_circle"
                     title: MusicStore.signedIn ? (MusicStore.profile?.accountName || Translation.tr("Connected")) : Translation.tr("Guest")
-                    description: MusicStore.signedIn ? Translation.tr("%1 · web session connected").arg(MusicStore.profile?.channelHandle || "") : Translation.tr("Sign in to see your library")
+                    description: MusicStore.signedIn ? Translation.tr("%1, web session connected").arg(MusicStore.profile?.channelHandle || "") : Translation.tr("Sign in to see your library")
                     last: !MusicStore.signedIn
                     MusicButton {
                         kind: "tonal"

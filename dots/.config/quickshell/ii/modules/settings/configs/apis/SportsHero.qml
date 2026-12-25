@@ -192,7 +192,7 @@ Item {
                 }
                 StyledText {
                     text: !root.sportsOn ? Translation.tr("Sports is off").toUpperCase()
-                        : root.liveGames.length > 0 ? Translation.tr("Live now · %1").arg(root.liveGames.length).toUpperCase()
+                        : root.liveGames.length > 0 ? Translation.tr("Live now, %1").arg(root.liveGames.length).toUpperCase()
                         : Translation.tr("Nothing live").toUpperCase()
                     font.pixelSize: Appearance.font.pixelSize.smaller
                     font.variableAxes: root.capsAxes
@@ -267,7 +267,7 @@ Item {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 text: !root.sportsOn ? Translation.tr("Turn on the bar, dock or lock screen widget below to start fetching scores.")
-                    : root.nextGame ? Translation.tr("Next: %1 · %2").arg(root.nextGame.name ?? "").arg(root.nextGame.status ?? "")
+                    : root.nextGame ? Translation.tr("Next: %1, %2").arg(root.nextGame.name ?? "").arg(root.nextGame.status ?? "")
                     : Translation.tr("No matches from your competitions in the next hours.")
                 font.pixelSize: Appearance.font.pixelSize.normal
                 color: Appearance.colors.colOnLayer1

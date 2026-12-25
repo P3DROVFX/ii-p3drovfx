@@ -544,7 +544,7 @@ Item {
                                 readonly property int subsCount: heroAlbumCard.album ? root.subfolderCount(heroAlbumCard.album.path) : 0
                                 text: heroAlbumCard.album
                                     ? (subsCount > 0
-                                        ? `${heroAlbumCard.album.displayPath} · ${subsCount} ${Translation.tr("subfolders")}`
+                                        ? `${heroAlbumCard.album.displayPath}, ${subsCount} ${Translation.tr("subfolders")}`
                                         : heroAlbumCard.album.displayPath)
                                     : ""
                                 font.family: Appearance.font.family.main
@@ -1240,7 +1240,7 @@ Item {
                                         color: Appearance.colors.colPrimary
                                     }
                                     StyledText {
-                                        text: `${modelData.name} · ${modelData.items.length}`
+                                        text: `${modelData.name}, ${modelData.items.length}`
                                         font.family: Appearance.font.family.main
                                         font.pixelSize: 13
                                         font.variableAxes: ({ "wght": 600, "wdth": 100, "ROND": 100 })

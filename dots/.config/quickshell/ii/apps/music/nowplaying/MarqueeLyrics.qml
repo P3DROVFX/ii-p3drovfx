@@ -241,7 +241,7 @@ Item {
             implicitHeight: 40
             corners: [20, 8, 8, 20]
             symbol: lyrics.isSourceTrack ? (lyrics.sourceCustom ? "edit_note" : lyrics.isLocalTrack ? "folder" : "dns") : lyrics.chosen.icon
-            label: Translation.tr("Lyrics source") + (lyrics.sourceName && !lyrics.isSourceTrack ? " · " + lyrics.sourceName : "")
+            label: Translation.tr("Lyrics source") + (lyrics.sourceName && !lyrics.isSourceTrack ? ", " + lyrics.sourceName : "")
             iconPx: 20
             bg: MusicStyle.marqueeWell
             bgHover: MusicStyle.marqueeWellHover

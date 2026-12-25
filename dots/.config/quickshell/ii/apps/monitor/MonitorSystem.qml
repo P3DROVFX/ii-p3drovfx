@@ -327,7 +327,7 @@ Singleton {
                 };
                 root._sessions = text.split("\n\n").map(fields).filter(s => s.Id && s.Class === "user").map(s => ({
                     name: s.Name, uid: Number(s.User), session: s.Id, me: Number(s.User) === me && s.Remote !== "yes",
-                    about: s.Remote === "yes" ? Translation.tr("SSH from %1").arg(s.RemoteHost) : s.Type === "tty" ? Translation.tr("Text session · %1").arg(s.TTY) : Translation.tr("Graphical session · %1").arg(s.TTY),
+                    about: s.Remote === "yes" ? Translation.tr("SSH from %1").arg(s.RemoteHost) : s.Type === "tty" ? Translation.tr("Text session, %1").arg(s.TTY) : Translation.tr("Graphical session, %1").arg(s.TTY),
                     icon: s.Remote === "yes" ? "lan" : "person"
                 })).sort((a, b) => (b.me ? 1 : 0) - (a.me ? 1 : 0));
             }

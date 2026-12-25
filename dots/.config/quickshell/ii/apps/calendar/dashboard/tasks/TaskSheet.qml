@@ -163,7 +163,7 @@ SheetFrame {
     title: sheet.creating ? (sheet.planStep ? Translation.tr("New step") : Translation.tr("New task")) : (sheet.task?.content ?? Translation.tr("Task not found"))
     subtitle: sheet.creating ? Translation.tr("In %1").arg(DashboardFormat.statusName(sheet.draftStatus))
         : [sheet.space?.name ?? "", DashboardFormat.statusName(sheet.currentStatus),
-           sheet.subtasks.length > 0 ? Translation.tr("%1 of %2 subtasks").arg(sheet.subtasks.filter(step => step.done).length).arg(sheet.subtasks.length) : ""].filter(part => part).join(" · ")
+           sheet.subtasks.length > 0 ? Translation.tr("%1 of %2 subtasks").arg(sheet.subtasks.filter(step => step.done).length).arg(sheet.subtasks.length) : ""].filter(part => part).join(", ")
     editableTitle: !sheet.creating && sheet.task !== null
     onTitleEdited: text => sheet.dash.updateTask(sheet.taskId, { content: text })
     onCloseRequested: sheet.host.closeSheet()

@@ -17,7 +17,7 @@ Item {
     readonly property var dash: page.host.dash
 
     readonly property string pageTitle: Translation.tr("Dashboard")
-    readonly property string pageSubtitle: DashboardFormat.capitalize(DashboardFormat.longDay(page.dash.today)) + " · "
+    readonly property string pageSubtitle: DashboardFormat.capitalize(DashboardFormat.longDay(page.dash.today)) + ", "
         + Translation.tr("%1 and %2 today").arg(DashboardFormat.plural(page.dash.todayEvents.length, "%1 event", "%1 events"))
             .arg(DashboardFormat.plural(page.dash.todayOpenCount, "%1 task", "%1 tasks"))
 

@@ -400,7 +400,7 @@ Rectangle {
                    Config.options.phone.scrcpy.useWireless
                        ? (KdeConnectService.pinnedAdbHost || KdeConnectService.resolvedWirelessHost || Translation.tr("Wireless"))
                        : "USB",
-                   Config.options.phone.scrcpy.noAudio ? Translation.tr("no audio") : Translation.tr("audio on")].join(" · ")
+                   Config.options.phone.scrcpy.noAudio ? Translation.tr("no audio") : Translation.tr("audio on")].join(", ")
                 : ""
             dropEnabled: (root.mirrorEmbedded || root.mirrorRunning) && root._deviceOnline
             onFilesDropped: urls => {
@@ -471,7 +471,7 @@ Rectangle {
                         : Translation.tr("Connecting to %1…").arg(PhoneCameraService.activeIp || "?");
                 if (PhoneCameraService.running)
                     return Translation.tr("Active for %1").arg(root._fmtElapsed(PhoneCameraService.elapsedMs))
-                        + " · " + (PhoneCameraService.videoDevice || "/dev/videoN");
+                        + " (" + (PhoneCameraService.videoDevice || "/dev/videoN") + ")";
                 return root._webcamIi
                     ? Translation.tr("ii tools")
                     : Translation.tr("DroidCam over %1").arg(Config.options.phone.webcam.connection === "usb" ? "USB" : "Wi-Fi");
@@ -492,11 +492,11 @@ Rectangle {
                     const st = IiCameraService.phoneStatus || ({});
                     const lens = String(st.lens || "front");
                     const q = String(st.quality || "720p");
-                    return (PhoneCameraService.videoDevice || "/dev/videoN") + " · " + lens + " · " + q;
+                    return (PhoneCameraService.videoDevice || "/dev/videoN") + ", " + lens + ", " + q;
                 }
                 return (PhoneCameraService.activeIp || "USB") + ":" + String(PhoneCameraService.activePort)
-                    + " · " + (PhoneCameraService.videoDevice || "/dev/videoN")
-                    + " · " + (Config.options.phone.webcam.cameraFacing === "back" ? Translation.tr("back camera") : Translation.tr("front camera"));
+                    + ", " + (PhoneCameraService.videoDevice || "/dev/videoN")
+                    + ", " + (Config.options.phone.webcam.cameraFacing === "back" ? Translation.tr("back camera") : Translation.tr("front camera"));
             }
             onMainClicked: root.webcamMain()
             onStopClicked: PhoneCameraService.stopCamera()
@@ -570,7 +570,7 @@ Rectangle {
                     return Translation.tr("Setting up audio routing…");
                 if (PhoneMicService.running)
                     return (PhoneMicService.muted ? Translation.tr("Muted") : Translation.tr("Active for %1").arg(root._fmtElapsed(PhoneMicService.elapsedMs)))
-                        + " · " + String(PhoneMicService.micGain) + "%";
+                        + " (" + String(PhoneMicService.micGain) + "%)";
                 return Translation.tr("Uses scrcpy or DroidCam");
             }
             mainLabel: !root._micPresent ? Translation.tr("How to install")
@@ -583,7 +583,7 @@ Rectangle {
             detail: PhoneMicService.running
                 ? [(PhoneMicService.activeIp || "USB") + ":" + String(PhoneMicService.activePort),
                    Translation.tr("gain %1%").arg(String(PhoneMicService.micGain)),
-                   PhoneMicService.defaultOverridden ? Translation.tr("default input") : ""].filter(x => x.length > 0).join(" · ")
+                   PhoneMicService.defaultOverridden ? Translation.tr("default input") : ""].filter(x => x.length > 0).join(", ")
                 : ""
             onMainClicked: root.micMain()
             onStopClicked: PhoneMicService.stopMic()

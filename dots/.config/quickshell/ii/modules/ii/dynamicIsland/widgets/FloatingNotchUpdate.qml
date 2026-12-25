@@ -15,7 +15,7 @@ Item {
     property bool isExpanded: false
     // 0 is "unknown" (offline, rate-limited, not a GitHub remote), not "level".
     readonly property int behind: ShellUpdates.commitsBehind
-    readonly property string target: "%1 · %2".arg(ShellUpdates.forkLabel(ShellUpdates.activeFork))
+    readonly property string target: "%1 (%2)".arg(ShellUpdates.forkLabel(ShellUpdates.activeFork))
         .arg(ShellUpdates.activeBranch)
     readonly property string headline: root.behind > 0
         ? (root.behind === 1 ? Translation.tr("1 new commit") : Translation.tr("%1 new commits").arg(root.behind))

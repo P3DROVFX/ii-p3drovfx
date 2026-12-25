@@ -666,7 +666,7 @@ Item {
                     }
 
                     StyledText {
-                        text: `${(wsDetailCol.ws?.items ?? []).length} ${Translation.tr("items")} · ${wsDetailCol.wsStats.folderCount} ${Translation.tr("folders")} · ${wsDetailCol.wsStats.doneCards}/${wsDetailCol.wsStats.totalCards} ${Translation.tr("done")}`
+                        text: `${(wsDetailCol.ws?.items ?? []).length} ${Translation.tr("items")}, ${wsDetailCol.wsStats.folderCount} ${Translation.tr("folders")}, ${wsDetailCol.wsStats.doneCards}/${wsDetailCol.wsStats.totalCards} ${Translation.tr("done")}`
                         font.pixelSize: 12
                         color: FileManagerStyle.colSubtext
                     }
@@ -1324,7 +1324,7 @@ Item {
                             Layout.fillWidth: true
                             StyledText { text: Translation.tr("Files"); font.pixelSize: 15; font.weight: Font.Bold; font.variableAxes: FileManagerStyle.axesRound; color: FileManagerStyle.colOnSurface }
                             Item { Layout.fillWidth: true }
-                            StyledText { text: Translation.tr("linked, not moved · drag files here"); font.pixelSize: 12; color: FileManagerStyle.colSubtext }
+                            StyledText { text: Translation.tr("linked, not moved — drag files here"); font.pixelSize: 12; color: FileManagerStyle.colSubtext }
                         }
 
                         // Filter chips by file type

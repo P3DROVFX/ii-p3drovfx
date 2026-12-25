@@ -99,7 +99,7 @@ Item {
             parts.push(Translation.tr("Thought"));
         if (root.tokens > 0)
             parts.push(Translation.tr("%1 tokens").arg(root.tokens));
-        return parts.join(" · ");
+        return parts.join(", ");
     }
 
     Layout.fillWidth: true

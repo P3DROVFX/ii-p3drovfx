@@ -23,7 +23,7 @@ Rectangle {
     readonly property string calendarDetails: [String(root.preview.calendar ?? ""),
         String(root.preview.scopeLabel ?? ""),
         String(root.preview.startDisplay ?? ""), String(root.preview.endDisplay ?? "")]
-        .filter(value => value.length > 0).join(" · ")
+        .filter(value => value.length > 0).join(", ")
 
     implicitHeight: content.implicitHeight + Appearance.rounding.normal
     radius: Appearance.rounding.normal
@@ -75,7 +75,7 @@ Rectangle {
                     text: root.calendarMutation ? root.calendarDetails
                         : [String(root.preview.provider?.name ?? root.preview.providerId ?? ""),
                             String(root.preview.accountId ?? ""), String(root.preview.listName ?? "")]
-                            .filter(value => value.length > 0).join(" · ")
+                            .filter(value => value.length > 0).join(", ")
                     wrapMode: Text.Wrap
                     font.pixelSize: Appearance.font.pixelSize.smaller
                     color: Appearance.m3colors.m3onSecondaryContainer
@@ -88,10 +88,10 @@ Rectangle {
                     text: {
                         if (root.calendarMutation) {
                             return [String(root.preview.location ?? ""), String(root.preview.url ?? ""), String(root.preview.notes ?? "")]
-                                .filter(value => value.length > 0).join(" · ");
+                                .filter(value => value.length > 0).join(", ");
                         }
                         const changes = root.preview.changes ?? ({});
-                        return Object.keys(changes).map(key => key + ": " + String(changes[key])).join(" · ");
+                        return Object.keys(changes).map(key => key + ": " + String(changes[key])).join(", ");
                     }
                     wrapMode: Text.Wrap
                     font.pixelSize: Appearance.font.pixelSize.smaller

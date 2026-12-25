@@ -182,7 +182,7 @@ ContentPage {
                             if (!player)
                                 return Translation.tr("Nothing playing. The previews follow your active player.");
                             const name = player.identity || Translation.tr("Player");
-                            return MprisController.isPlaying ? Translation.tr("%1 · Playing").arg(name) : Translation.tr("%1 · Paused").arg(name);
+                            return MprisController.isPlaying ? Translation.tr("%1, Playing").arg(name) : Translation.tr("%1, Paused").arg(name);
                         }
                         color: Appearance.colors.colSubtext
                         font.pixelSize: Appearance.font.pixelSize.small

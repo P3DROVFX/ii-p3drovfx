@@ -219,7 +219,7 @@ ColumnLayout {
                                 Layout.fillWidth: true
                                 maximumLineCount: 1
                                 elide: Text.ElideRight
-                                text: `${favTile.modelData.typeLabel} · ${favTile.modelData.parentLabel}`
+                                text: `${favTile.modelData.typeLabel}, ${favTile.modelData.parentLabel}`
                                 font.pixelSize: 12
                                 font.weight: Font.Medium
                                 opacity: 0.78

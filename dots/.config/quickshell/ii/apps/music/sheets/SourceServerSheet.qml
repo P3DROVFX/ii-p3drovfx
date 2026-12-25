@@ -358,8 +358,8 @@ Item {
                 ? Translation.tr("Edit server")
                 : Translation.tr("Add server")
         owner: root.editing
-            ? String(root.existingServer?.name || Translation.tr("Source · Server"))
-            : Translation.tr("Source · Server")
+            ? String(root.existingServer?.name || Translation.tr("Source — Server"))
+            : Translation.tr("Source — Server")
         symbol: "dns"
         bodySpacing: MusicStyle.sheetSectionGap
         focus: true
@@ -534,7 +534,7 @@ Item {
                         text: root.probeState === "ok"
                             ? (root.typeName
                                 + (root.probeVersion ? " " + root.probeVersion : "")
-                                + " · "
+                                + ", "
                                 + (root.isHttps ? Translation.tr("secure connection") : Translation.tr("http connection")))
                             : root.probeError
                         wrapMode: Text.Wrap

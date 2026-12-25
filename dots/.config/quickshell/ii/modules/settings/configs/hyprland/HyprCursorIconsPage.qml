@@ -130,7 +130,7 @@ HyprSubPage {
         symbol: "category"
         shape: MaterialShape.Shape.Flower
         title: IconThemes.packEntry(IconThemes.currentPack)?.title ?? IconThemes.currentPack
-        subtitle: IconThemes.themed ? Translation.tr("Icon pack · recoloured to match the wallpaper")
+        subtitle: IconThemes.themed ? Translation.tr("Icon pack, recoloured to match the wallpaper")
             : Translation.tr("Icon pack")
         actions: HyprPill {
             materialIcon: "apps"

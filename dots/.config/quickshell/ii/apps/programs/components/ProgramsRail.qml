@@ -61,7 +61,7 @@ Item {
 
                 StyledText {
                     Layout.fillWidth: true
-                    text: root.totalSize > 0 ? Translation.tr("programs · %1").arg(ProgramsStyle.bytes(root.totalSize)) : Translation.tr("programs")
+                    text: root.totalSize > 0 ? Translation.tr("programs, %1").arg(ProgramsStyle.bytes(root.totalSize)) : Translation.tr("programs")
                     elide: Text.ElideRight
                     font.pixelSize: ClockStyle.textNormal
                     font.variableAxes: ProgramsStyle.axesBold

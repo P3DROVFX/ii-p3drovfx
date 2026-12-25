@@ -250,7 +250,7 @@ Item {
             id: captionText
             visible: !nameBlock.single
             width: parent.width
-            text: root.muted ? root.kindLabel + " · " + Translation.tr("Muted") : root.kindLabel
+            text: root.muted ? root.kindLabel + " (" + Translation.tr("Muted") + ")" : root.kindLabel
             font.pixelSize: root.s(Appearance.font.pixelSize.smallest + 1)
             font.weight: Font.Bold
             color: Appearance.colors.colSubtext
@@ -260,7 +260,7 @@ Item {
             id: deviceText
             y: nameBlock.single ? (parent.height - height) / 2 : captionText.height
             width: nameBlock.single ? Math.max(0, parent.width - chevron.width - root.s(2)) : parent.width
-            text: nameBlock.single && root.muted ? Translation.tr("Muted") + " · " + root.deviceName : root.deviceName
+            text: nameBlock.single && root.muted ? Translation.tr("Muted") + " — " + root.deviceName : root.deviceName
             font.family: nameBlock.single ? Appearance.font.family.main : Appearance.font.family.title
             font.pixelSize: nameBlock.single ? root.s(Appearance.font.pixelSize.smaller)
                 : root.s(root.format === "wide" ? Appearance.font.pixelSize.larger : Appearance.font.pixelSize.small)

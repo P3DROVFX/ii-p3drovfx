@@ -33,7 +33,7 @@ Rectangle {
             }
             CalcText {
                 width: parent.width
-                text: CalculatorService.countText + " · " + CalculatorService.pinText + " · " + Translation.tr("tap one to reuse it")
+                text: CalculatorService.countText + ", " + CalculatorService.pinText + ", " + Translation.tr("tap one to reuse it")
                 size: 13
                 color: CalculatorStyle.colSubtext
                 wrapMode: Text.Wrap

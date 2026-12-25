@@ -45,7 +45,7 @@ Item {
                     return "";
                 const state = root.connected ? Translation.tr("%1 connected").arg(root.event.provider)
                     : Translation.tr("%1 disconnected").arg(root.event.provider);
-                return root.connected && root.event.detail ? state + " · " + root.event.detail : state;
+                return root.connected && root.event.detail ? state + " — " + root.event.detail : state;
             }
             elide: Text.ElideRight
             maximumLineCount: 1

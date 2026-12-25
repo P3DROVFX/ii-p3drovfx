@@ -124,7 +124,7 @@ Item {
                     required property int index
                     required property var modelData
                     buttonIcon: String(modelData.icon ?? "") || "travel_explore"
-                    text: String(modelData.trigger ?? "") + " · " + String(modelData.name ?? "")
+                    text: String(modelData.trigger ?? "") + ", " + String(modelData.name ?? "")
                     description: String(modelData.url ?? "")
                     checked: true
                     onCheckedChanged: if (!checked) {

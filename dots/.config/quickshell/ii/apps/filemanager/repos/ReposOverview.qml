@@ -113,8 +113,8 @@ StyledFlickable {
                     }
                     StyledText {
                         text: root.identity.ghLoggedIn
-                            ? `github.com/${root.identity.ghUser} · ${Translation.tr("signed in with")} ${root.identity.ghProtocol || "gh"}`
-                            : (root.identity.ghStatus || Translation.tr("Local Git · gh CLI not signed in"))
+                            ? `github.com/${root.identity.ghUser}, ${Translation.tr("signed in with")} ${root.identity.ghProtocol || "gh"}`
+                            : (root.identity.ghStatus || Translation.tr("Local Git, gh CLI not signed in"))
                         font.pixelSize: 12
                         font.weight: Font.DemiBold
                         font.variableAxes: FileManagerStyle.axesCondensed
@@ -132,7 +132,7 @@ StyledFlickable {
                 }
 
                 StyledText {
-                    text: `${root.repos.length} ${Translation.tr("tracked")} · ${root.totalUnpushed} ${root.totalUnpushed === 1 ? Translation.tr("unpushed commit") : Translation.tr("unpushed commits")} · ${root.totalDirty} ${root.totalDirty === 1 ? Translation.tr("uncommitted change") : Translation.tr("uncommitted changes")}`
+                    text: `${root.repos.length} ${Translation.tr("tracked")}, ${root.totalUnpushed} ${root.totalUnpushed === 1 ? Translation.tr("unpushed commit") : Translation.tr("unpushed commits")}, ${root.totalDirty} ${root.totalDirty === 1 ? Translation.tr("uncommitted change") : Translation.tr("uncommitted changes")}`
                     font.pixelSize: 13
                     font.weight: Font.Medium
                     color: FileManagerStyle.colSubtext
@@ -251,7 +251,7 @@ StyledFlickable {
                                         if (attRow.beh > 0) parts.push(`${attRow.beh} ${Translation.tr("to pull")}`);
                                         if (attRow.chg > 0) parts.push(`${attRow.chg} ${Translation.tr("uncommitted")}`);
                                         if (attRow.modelData.ci === "failing") parts.push(Translation.tr("checks failing"));
-                                        return parts.join(" · ");
+                                        return parts.join(", ");
                                     }
                                     font.pixelSize: 12
                                     color: attMouse.containsMouse ? FileManagerStyle.colOnSurfaceVariant : FileManagerStyle.colSubtext
@@ -483,14 +483,9 @@ StyledFlickable {
                                         font.weight: Font.DemiBold
                                         color: FileManagerStyle.colSubtext
                                     }
-                                    StyledText {
-                                        visible: Number(card.r.stars || 0) > 0
-                                        text: "·"
-                                        font.pixelSize: 12
-                                        color: FileManagerStyle.colSubtext
-                                    }
                                     MaterialSymbol {
                                         visible: Number(card.r.stars || 0) > 0
+                                        Layout.leftMargin: 6
                                         text: "star"
                                         iconSize: 12
                                         color: FileManagerStyle.colSubtext
@@ -634,7 +629,7 @@ StyledFlickable {
                                         text: {
                                             const weeksAgo = (card.weekly.length - 1) - wkSlot.index;
                                             const when = weeksAgo === 0 ? Translation.tr("This week") : Translation.tr("%1w ago").arg(weeksAgo);
-                                            return `${wkSlot.modelData} ${wkSlot.modelData === 1 ? Translation.tr("commit") : Translation.tr("commits")} · ${when}`;
+                                            return `${wkSlot.modelData} ${wkSlot.modelData === 1 ? Translation.tr("commit") : Translation.tr("commits")}, ${when}`;
                                         }
                                     }
                                 }
@@ -666,7 +661,7 @@ StyledFlickable {
                                     StyledToolTip {
                                         requireOverlay: false
                                         extraVisibleCondition: langHover.hovered
-                                        text: `${langSeg.modelData.name} · ${langSeg.modelData.pct}%`
+                                        text: `${langSeg.modelData.name}, ${langSeg.modelData.pct}%`
                                     }
                                 }
                             }
@@ -838,7 +833,7 @@ StyledFlickable {
                             StyledText {
                                 Layout.fillWidth: true
                                 elide: Text.ElideRight
-                                text: `${feedRow.modelData.c.author} · ${root.fmtAgoMin(feedRow.modelData.c.when)} · ${feedRow.modelData.c.branch}`
+                                text: `${feedRow.modelData.c.author}, ${root.fmtAgoMin(feedRow.modelData.c.when)}, ${feedRow.modelData.c.branch}`
                                 font.pixelSize: 12
                                 color: FileManagerStyle.colSubtext
                             }

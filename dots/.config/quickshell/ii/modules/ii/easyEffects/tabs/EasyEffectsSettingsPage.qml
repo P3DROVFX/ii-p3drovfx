@@ -270,7 +270,7 @@ Rectangle {
                         title: Translation.tr("Presets to switch between")
                         description: root.options.cycleScope === "all"
                             ? Translation.tr("Every output preset")
-                            : Translation.tr("The family of the device's default preset: \"A50 · Music\" offers every \"A50 · …\" preset")
+                            : Translation.tr("The family of the device's default preset: \"A50 — Music\" offers every \"A50, …\" preset")
 
                         EasyEffectsFilterChip {
                             label: Translation.tr("Device")
@@ -380,7 +380,7 @@ Rectangle {
                         shapeKind: MaterialShape.Shape.Flower
                         title: EasyEffects.running ? Translation.tr("Running") : Translation.tr("Not running")
                         description: EasyEffects.available
-                            ? `${EasyEffects.isFlatpak ? "Flatpak" : Translation.tr("Native")} · EasyEffects ${EasyEffects.majorVersion} · ${EasyEffects.presetsDir}`
+                            ? `${EasyEffects.isFlatpak ? "Flatpak" : Translation.tr("Native")} — EasyEffects ${EasyEffects.majorVersion}, ${EasyEffects.presetsDir}`
                             : Translation.tr("Not installed")
 
                         EasyEffectsButton {

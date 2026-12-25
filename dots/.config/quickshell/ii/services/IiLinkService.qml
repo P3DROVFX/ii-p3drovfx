@@ -1404,7 +1404,7 @@ Singleton {
             appName: n.app,
             appIcon: root.iconFor(n.pkg),
             summary: Translation.tr("Code %1").arg(code.replace(/^(\d{3})(\d{3})$/, "$1 $2")),
-            body: auto ? Translation.tr("Copied · %1").arg(n.title || n.app) : (n.title || n.app),
+            body: auto ? Translation.tr("Copied, %1").arg(n.title || n.app) : (n.title || n.app),
             phone: true,
             sound: true,
             actions: [{ identifier: "__qs_otp_copy", text: auto ? Translation.tr("Copy again") : Translation.tr("Copy") }],
@@ -2590,7 +2590,7 @@ Singleton {
         }
         const alarm = AlarmService.ringingAlarm;
         if (alarm)
-            items.push({ id: "alarm", kind: "alarm", title: Translation.tr("Alarm"), text: [alarm.time, alarm.label].filter(Boolean).join(" · "),
+            items.push({ id: "alarm", kind: "alarm", title: Translation.tr("Alarm"), text: [alarm.time, alarm.label].filter(Boolean).join(", "),
                 actions: [{ id: "snooze", label: Translation.tr("Snooze") }, { id: "stop", label: Translation.tr("Stop") }] });
         for (const j of Array.from(ProgressService.jobs ?? [])) {
             if (j.state !== "running")

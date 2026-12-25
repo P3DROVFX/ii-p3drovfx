@@ -785,7 +785,7 @@ Item {
                 iconSource: "spark-symbolic.svg"
                 symbol: ""
                 tooltipText: Translation.tr("Ask AI")
-                    + (root.currentAiModelName.length > 0 ? " · " + root.currentAiModelName : "")
+                    + (root.currentAiModelName.length > 0 ? ", " + root.currentAiModelName : "")
                 colIcon: Appearance.colors.colTertiary
                 onTriggered: root.openAiPrompt()
             }

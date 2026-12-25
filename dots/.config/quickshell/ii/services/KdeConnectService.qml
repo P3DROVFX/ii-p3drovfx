@@ -2610,9 +2610,9 @@ Singleton {
             if (!wirelessHostPreflight || mode === "usb" || !root.manageAdbConnection) {
                 root.scrcpyLaunchError = Translation.tr("Phone not connected via ADB.\n\n"
                     + "To mirror your screen you need ADB access:\n"
-                    + "  • USB: plug your phone AND enable USB debugging\n"
+                    + ", USB: plug your phone AND enable USB debugging\n"
                     + "    (Settings → Developer options → USB debugging)\n"
-                    + "  • Wireless: enable Wireless debugging in\n"
+                    + " — Wireless: enable Wireless debugging in\n"
                     + "    Developer options, pair via ADB, then set\n"
                     + "    the IP in Phone → scrcpy settings.\n\n"
                     + "Scrcpy launches once ADB detects your phone.")

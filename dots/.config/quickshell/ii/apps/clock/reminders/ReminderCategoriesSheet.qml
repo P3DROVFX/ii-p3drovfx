@@ -151,8 +151,8 @@ ClockSheet {
                         StyledText {
                             Layout.fillWidth: true
                             text: RemindersStyle.countText(root.counts[row.modelData.id] ?? 0)
-                                + (row.modelData.pinned ? " · " + Translation.tr("Pinned") : "")
-                                + (row.modelData.remote?.todo?.listId ? " · " + Translation.tr("Synced") : "")
+                                + (row.modelData.pinned ? ", " + Translation.tr("Pinned") : "")
+                                + (row.modelData.remote?.todo?.listId ? ", " + Translation.tr("Synced") : "")
                             elide: Text.ElideRight
                             font.pixelSize: ClockStyle.textSmall
                             color: ClockStyle.colSubtext

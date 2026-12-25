@@ -245,7 +245,7 @@ ListView {
         readonly property string status: MusicPlayer.queueLoadingMore ? Translation.tr("Loading more")
             : MusicPlayer.queueHasMore || moreFailed || root.count === 0 || (MusicPlayer.repeatMode || "off") !== "off" ? ""
             : !MusicPlayer.autoplayAvailable ? Translation.tr("End of the queue")
-            : !MusicPlayer.autoplay ? Translation.tr("End of the queue · turn on autoplay to continue") : ""
+            : !MusicPlayer.autoplay ? Translation.tr("End of the queue, turn on autoplay to continue") : ""
         width: root.width
         Note {
             visible: text.length > 0

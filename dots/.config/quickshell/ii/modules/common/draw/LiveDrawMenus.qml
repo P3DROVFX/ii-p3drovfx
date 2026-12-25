@@ -139,7 +139,7 @@ Rectangle {
                 groupHorizontal: true
                 symbol: modelData.symbol
                 active: root.currentTool === modelData.tool
-                tooltipText: modelData.text + " · " + Translation.tr("Shift snaps")
+                tooltipText: modelData.text + " (" + Translation.tr("Shift snaps") + ")"
                 shortcut: modelData.key
                 onTriggered: root.toolPicked(modelData.tool)
             }
@@ -193,7 +193,7 @@ Rectangle {
                 StyledToolTip {
                     requireOverlay: false
                     extraVisibleCondition: inkHover.hovered
-                    text: Translation.tr("Ink %1").arg(swatch.modelData.toUpperCase()) + (swatch.index < 9 ? `  ·  Ctrl+${swatch.index + 1}` : "")
+                    text: Translation.tr("Ink %1").arg(swatch.modelData.toUpperCase()) + (swatch.index < 9 ? ` (Ctrl+${swatch.index + 1})` : "")
                 }
             }
         }

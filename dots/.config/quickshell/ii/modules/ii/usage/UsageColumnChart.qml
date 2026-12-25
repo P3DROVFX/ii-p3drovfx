@@ -190,7 +190,7 @@ Item {
                                 extraVisibleCondition: columnArea.containsMouse
                                 text: {
                                     const label = root.tooltipLabels[index] || root.labels[index] || "";
-                                    return label + " · " + root.formatValue(modelData);
+                                    return label + ", " + root.formatValue(modelData);
                                 }
                             }
                         }

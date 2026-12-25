@@ -351,7 +351,7 @@ ExpressiveCardWidget {
                 if (GithubContributions.loading && !GithubContributions.loaded)
                     return Translation.tr("Loading contributions…");
                 if (!GithubContributions.available)
-                    return Translation.tr("Not connected · configure in Settings");
+                    return Translation.tr("Not connected — configure in Settings");
                 return Translation.tr("Last 365 days");
             }
             font.pixelSize: 10

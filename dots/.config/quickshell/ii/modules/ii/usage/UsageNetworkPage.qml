@@ -36,7 +36,7 @@ Item {
     required property QtObject viewState
 
     readonly property string pageSubtitle: root.liveRate
-        ? Translation.tr("%1 down · %2 up").arg(root.rateText(root.liveRate.rx)).arg(root.rateText(root.liveRate.tx))
+        ? Translation.tr("%1 down, %2 up").arg(root.rateText(root.liveRate.rx)).arg(root.rateText(root.liveRate.tx))
         : ""
     readonly property bool detailOpen: false
     readonly property string detailTitle: ""
@@ -415,7 +415,7 @@ Item {
                             const mode = root.exact ? Translation.tr("Exact") : root.approximate ? Translation.tr("Approximate") : "";
                             const matched = isNaN(root.matchedShare) ? ""
                                 : Translation.tr("%1 % matched to an app").arg(Math.round(root.matchedShare * 100));
-                            return [mode, matched].filter(part => part.length > 0).join(" · ") || Translation.tr("Data per app");
+                            return [mode, matched].filter(part => part.length > 0).join(", ") || Translation.tr("Data per app");
                         }
                         font.pixelSize: ClockStyle.textNormal
                         font.weight: Font.DemiBold
@@ -577,7 +577,7 @@ Item {
                     const bucket = root.buckets[index];
                     if (!bucket || bucket.rx + bucket.tx <= 0)
                         return "";
-                    return Translation.tr("%1 received · %2 sent")
+                    return Translation.tr("%1 received, %2 sent")
                         .arg(Format.bytesFromKib(bucket.rx)).arg(Format.bytesFromKib(bucket.tx));
                 }
                 colContent: hero.colContent
@@ -896,7 +896,7 @@ Item {
 
                         StyledText {
                             Layout.alignment: Qt.AlignRight
-                            text: Translation.tr("↓ %1 · ↑ %2")
+                            text: Translation.tr("↓ %1, ↑ %2")
                                 .arg(Format.bytesFromKib(appRow.modelData.rx)).arg(Format.bytesFromKib(appRow.modelData.tx))
                             font.pixelSize: Appearance.font.pixelSize.smallest
                             font.weight: Font.Bold
@@ -994,7 +994,7 @@ Item {
                 Layout.leftMargin: ClockStyle.gap
                 Layout.bottomMargin: ClockStyle.gapSmall
                 title: root.isSingleDay ? Translation.tr("Hour by hour") : Translation.tr("Day by day")
-                subtitle: Translation.tr("Received · sent · share matched to an app")
+                subtitle: Translation.tr("Received, sent, share matched to an app")
             }
 
             Repeater {
@@ -1074,7 +1074,7 @@ Item {
                                         Translation.tr("↓ %1").arg(Format.bytesFromKib(bucket.rx)),
                                         Translation.tr("↑ %1").arg(Format.bytesFromKib(bucket.tx)),
                                         matched
-                                    ].filter(part => part.length > 0).join(" · ");
+                                    ].filter(part => part.length > 0).join(", ");
                                 }
                                 font.pixelSize: ClockStyle.textSmall
                                 color: bucketRow.focused ? ClockStyle.colOnSecondaryContainer : ClockStyle.colSubtext

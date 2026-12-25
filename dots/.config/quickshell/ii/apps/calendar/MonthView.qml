@@ -683,7 +683,7 @@ Item {
 
                     StyledText {
                         Layout.fillWidth: true
-                        text: root.viewingCurrentMonth ? Translation.tr("%1 · this month").arg(String(root.viewYear)) : String(root.viewYear)
+                        text: root.viewingCurrentMonth ? Translation.tr("%1, this month").arg(String(root.viewYear)) : String(root.viewYear)
                         font.pixelSize: Appearance.font.pixelSize.smallie
                         font.weight: Font.Bold
                         color: root.viewingCurrentMonth ? Appearance.colors.colPrimary : Appearance.colors.colOnSurfaceVariant
@@ -1155,7 +1155,7 @@ Item {
                             StyledText {
                                 Layout.fillWidth: true
                                 text: (recurringBand.modelData.event?.content ?? Translation.tr("Event"))
-                                    + " · ×" + String(recurringBand.modelData.occurrenceCount)
+                                    + ", ×" + String(recurringBand.modelData.occurrenceCount)
                                 font.pixelSize: Appearance.font.pixelSize.smallest
                                 font.weight: Font.Bold
                                 color: ColorUtils.getContrastingTextColor(recurringBand.accent)

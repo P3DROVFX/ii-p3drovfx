@@ -1252,7 +1252,7 @@ Item {
         id: navigationHint
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        text: root.selectedButton()?.popupPinned ? "Esc" : "← ↑ ↓ →  ·  ↵"
+        text: root.selectedButton()?.popupPinned ? "Esc" : "← ↑ ↓ →, ↵"
         font.pixelSize: Appearance.font.pixelSize.smallest
         color: Appearance.colors.colSubtext
         opacity: root.hintVisible ? 1 : 0

@@ -197,39 +197,47 @@ Item {
                         color: Appearance.colors.colOnSurfaceVariant
                     }
 
-                    StyledText {
-                        text: "•"
-                        color: Appearance.colors.colOutlineVariant
+                    Rectangle {
+                        radius: Appearance.rounding.full
+                        color: Appearance.colors.colSurfaceContainerHigh
+                        implicitWidth: starRow.implicitWidth + 14
+                        implicitHeight: starRow.implicitHeight + 4
+
+                        RowLayout {
+                            id: starRow
+                            anchors.centerIn: parent
+                            spacing: 3
+                            MaterialSymbol {
+                                text: "star"
+                                iconSize: 14
+                                color: Appearance.colors.colTertiary
+                            }
+                            StyledText {
+                                text: String(root.entry ? (root.entry.stars ?? 0) : 0)
+                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                font.weight: Font.DemiBold
+                                color: Appearance.colors.colOnSurface
+                            }
+                        }
                     }
 
-                    RowLayout {
-                        spacing: 3
-                        MaterialSymbol {
-                            text: "star"
-                            iconSize: 14
-                            color: Appearance.colors.colTertiary
-                        }
+                    Rectangle {
+                        visible: root.manifest !== null || root.hasUpdate
+                        radius: Appearance.rounding.full
+                        color: Appearance.colors.colSurfaceContainerHigh
+                        implicitWidth: versionPillText.implicitWidth + 14
+                        implicitHeight: versionPillText.implicitHeight + 4
+
                         StyledText {
-                            text: String(root.entry ? (root.entry.stars ?? 0) : 0)
-                            font.pixelSize: Appearance.font.pixelSize.small
-                            font.weight: Font.DemiBold
-                            color: Appearance.colors.colOnSurface
+                            id: versionPillText
+                            anchors.centerIn: parent
+                            text: root.hasUpdate
+                                ? Translation.tr("v%1").arg(root.pending.availableVersion ?? "")
+                                : (root.manifest ? Translation.tr("v%1").arg(root.manifest.version) : "")
+                            font.pixelSize: Appearance.font.pixelSize.smaller
+                            font.weight: Font.Medium
+                            color: Appearance.colors.colOnSurfaceVariant
                         }
-                    }
-
-                    StyledText {
-                        text: "•"
-                        color: Appearance.colors.colOutlineVariant
-                        visible: root.manifest !== null || root.hasUpdate
-                    }
-
-                    StyledText {
-                        visible: root.manifest !== null || root.hasUpdate
-                        text: root.hasUpdate
-                            ? Translation.tr("v%1").arg(root.pending.availableVersion ?? "")
-                            : (root.manifest ? Translation.tr("v%1").arg(root.manifest.version) : "")
-                        font.pixelSize: Appearance.font.pixelSize.small
-                        color: Appearance.colors.colOnSurfaceVariant
                     }
                 }
             }

@@ -25,15 +25,15 @@ Rectangle {
         const list = [
             { "profile": PowerProfile.PowerSaver, "symbol": "energy_savings_leaf", "shape": MaterialShape.Shape.Clover4Leaf,
               "label": Translation.tr("Saver"), "caption": Translation.tr("Longest battery"),
-              "about": Translation.tr("Power Saver · slower, cooler, the longest battery life") },
+              "about": Translation.tr("Power Saver, slower, cooler, the longest battery life") },
             { "profile": PowerProfile.Balanced, "symbol": "airwave", "shape": MaterialShape.Shape.Cookie9Sided,
               "label": Translation.tr("Balanced"), "caption": Translation.tr("Speed when needed"),
-              "about": Translation.tr("Balanced · full speed on demand, quiet when idle") }
+              "about": Translation.tr("Balanced, full speed on demand, quiet when idle") }
         ];
         if (PowerProfiles.hasPerformanceProfile)
             list.push({ "profile": PowerProfile.Performance, "symbol": "local_fire_department", "shape": MaterialShape.Shape.SoftBurst,
                         "label": Translation.tr("Performance"), "caption": Translation.tr("Maximum speed"),
-                        "about": Translation.tr("Performance · highest clocks and fans, more heat and drain") });
+                        "about": Translation.tr("Performance, highest clocks and fans, more heat and drain") });
         return list;
     }
     property int hoveredIndex: -1
@@ -183,7 +183,7 @@ Rectangle {
                 parts.push(FanControl.daemonRunning && FanControl.config.enabled ? Translation.tr("Custom curve") : Translation.tr("Firmware curve"));
                 if (FanControl.turboAvailable && !FanControl.turboEnabled)
                     parts.push(Translation.tr("Turbo off"));
-                return parts.join(" · ");
+                return parts.join(", ");
             }
 
             contentItem: Item {
@@ -247,7 +247,7 @@ Rectangle {
                     parts.push(fw.chargeLimit < 100 ? Translation.tr("Charges to %1 %").arg(fw.chargeLimit) : Translation.tr("Charges to 100 %"));
                 if (fw?.privacy && (!fw.privacy.microphone || !fw.privacy.camera))
                     parts.push(Translation.tr("Privacy slider on"));
-                return parts.length > 0 ? parts.join(" · ") : Translation.tr("Charge limit, fingerprint light and firmware");
+                return parts.length > 0 ? parts.join(", ") : Translation.tr("Charge limit, fingerprint light and firmware");
             }
 
             contentItem: Item {

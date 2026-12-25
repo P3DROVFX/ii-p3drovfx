@@ -409,7 +409,7 @@ Item {
                 Layout.fillWidth: true
                 visible: root.started
                 horizontalAlignment: Text.AlignHCenter
-                text: [root.match?.venue ?? "", Format.shortDate(root.match?.date, root.locale)].filter(part => part !== "").join(" · ")
+                text: [root.match?.venue ?? "", Format.shortDate(root.match?.date, root.locale)].filter(part => part !== "").join(", ")
                 elide: Text.ElideRight
                 font.pixelSize: FootballStyle.textSmaller
                 color: root.colOnHero

@@ -225,7 +225,7 @@ Item {
                 StyledText {
                     Layout.fillWidth: true
                     text: OllamaCatalog.pulling
-                        ? OllamaCatalog.pullingModel + " · " + OllamaCatalog.pullStatus
+                        ? OllamaCatalog.pullingModel + ", " + OllamaCatalog.pullStatus
                         : OllamaCatalog.pullState === "failed"
                             ? OllamaCatalog.pullError
                             : OllamaCatalog.pullStatus
@@ -343,7 +343,7 @@ Item {
 
                         StyledText {
                             Layout.fillWidth: true
-                            text: modelRow.modelData.provider + " · " + modelRow.modelData.name
+                            text: modelRow.modelData.provider + ", " + modelRow.modelData.name
                             font.pixelSize: Appearance.font.pixelSize.smaller
                             color: Appearance.colors.colPrimary
                             elide: Text.ElideRight

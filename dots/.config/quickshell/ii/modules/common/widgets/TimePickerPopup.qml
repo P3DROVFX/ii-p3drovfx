@@ -584,7 +584,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 10
-        text: "Ctrl + H / M · Ctrl + Enter · Esc" + (root.use12Hour ? " · Ctrl + P" : "")
+        text: "Ctrl + H / M, Ctrl + Enter, Esc" + (root.use12Hour ? ", Ctrl + P" : "")
         font.pixelSize: Appearance.font.pixelSize.smallest
         opacity: root.keyboardShortcutsEnabled && root.showShortcutHints ? 1 : 0
         Behavior on opacity {

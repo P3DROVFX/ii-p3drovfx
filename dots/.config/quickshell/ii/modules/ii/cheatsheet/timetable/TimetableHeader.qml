@@ -194,7 +194,7 @@ Row {
 
                         StyledToolTip {
                             extraVisibleCondition: forecastHover.hovered
-                            text: Translation.tr("Forecast · %1° / %2°")
+                            text: Translation.tr("Forecast, %1° / %2°")
                                 .arg(String(Weather.useUSCS ? dayDelegate.forecast?.minF ?? "" : dayDelegate.forecast?.minC ?? ""))
                                 .arg(String(Weather.useUSCS ? dayDelegate.forecast?.maxF ?? "" : dayDelegate.forecast?.maxC ?? ""))
                         }
@@ -242,7 +242,7 @@ Row {
                         buttonRadius: Appearance.rounding.verysmall
                         centerContent: true
                         materialIcon: "sports_score"
-                        mainText: Translation.tr("Sports") + " · " + String(dayDelegate.sportsCount)
+                        mainText: Translation.tr("Sports") + ", " + String(dayDelegate.sportsCount)
                         iconPixelSize: Appearance.font.pixelSize.smallie
                         textPixelSize: Appearance.font.pixelSize.smallest
                         colText: Appearance.colors.colOnTertiaryContainer
@@ -253,7 +253,7 @@ Row {
 
                         StyledToolTip {
                             extraVisibleCondition: sportsDayChip.hovered
-                            text: Translation.tr("Sports") + " · " + Qt.formatDate(dayDelegate.sportsDate, "dddd, d MMMM")
+                            text: Translation.tr("Sports") + ", " + Qt.formatDate(dayDelegate.sportsDate, "dddd, d MMMM")
                         }
                     }
 

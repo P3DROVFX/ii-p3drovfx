@@ -142,7 +142,7 @@ Item {
                     anchors.fill: parent
                     focusPolicy: root.preserveInputFocus ? Qt.NoFocus : Qt.StrongFocus
                     readonly property string keyDescription: (cap.entry.label || Translation.tr("Unassigned key"))
-                        + (cap.hint.name ? " · " + cap.hint.name : (cap.entry.description ? ": " + cap.entry.description : ""))
+                        + (cap.hint.name ? " — " + cap.hint.name : (cap.entry.description ? ": " + cap.entry.description : ""))
                     onHoveredChanged: {
                         if (hovered) root.hoveredKeyButton = keyButton;
                         else if (root.hoveredKeyButton === keyButton) root.hoveredKeyButton = null;

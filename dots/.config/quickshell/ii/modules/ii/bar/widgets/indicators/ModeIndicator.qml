@@ -92,10 +92,10 @@ MouseArea {
                 shapeColor: ModeUi.accent(indicator.colorKey)
                 title: indicator.mode?.name ?? ""
                 subtitle: {
-                    let line = Translation.tr("Started %1 · %2")
+                    let line = Translation.tr("Started %1, %2")
                         .arg(Modes.sourceText(Modes.activeSource)).arg(ModeUi.clock(Modes.activeSince));
                     if (Modes.activeEndsAt > 0)
-                        line += " · " + Translation.tr("ends %1").arg(ModeUi.clock(Modes.activeEndsAt));
+                        line += ", " + Translation.tr("ends %1").arg(ModeUi.clock(Modes.activeEndsAt));
                     return line;
                 }
                 pillText: Translation.tr("ON")

@@ -140,7 +140,7 @@ Item {
                         font.weight: Font.Medium
                     }
                     StyledText {
-                        text: `${root.aa?.three ?? ""} · ${root.klass?.name ?? ""} · ${root.essentialText}`
+                        text: `${root.aa?.three ?? ""}, ${root.klass?.name ?? ""}, ${root.essentialText}`
                         color: Appearance.colors.colSubtext
                         font.pixelSize: Appearance.font.pixelSize.small
                     }

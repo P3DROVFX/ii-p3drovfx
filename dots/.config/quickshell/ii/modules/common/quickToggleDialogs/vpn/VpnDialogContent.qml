@@ -86,7 +86,7 @@ NetworkBody {
         colBackgroundHover: current ? Appearance.colors.colPrimaryContainerHover : Appearance.colors.colSurfaceContainerHighestHover
         colBackgroundActive: current ? Appearance.colors.colPrimaryContainerActive : Appearance.colors.colSurfaceContainerHighestActive
         colRipple: colBackgroundActive
-        Accessible.name: title + " · " + actionLabel
+        Accessible.name: title + " — " + actionLabel
         contentItem: RowLayout {
             spacing: 12
             MaterialSymbol {
@@ -111,7 +111,7 @@ NetworkBody {
                 color: row.ink
             }
         }
-        StyledToolTip { text: row.title + " · " + row.actionLabel }
+        StyledToolTip { text: row.title + " — " + row.actionLabel }
     }
 
     // Background status polls also set loading. Keep the list stable during those.

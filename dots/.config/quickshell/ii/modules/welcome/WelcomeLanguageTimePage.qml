@@ -40,11 +40,11 @@ Item {
 
     readonly property var dateFormatOptions: [
         {
-            displayName: Translation.tr("Day first · dd/MM"),
+            displayName: Translation.tr("Day first, dd/MM"),
             value: "dd/MM, ddd"
         },
         {
-            displayName: Translation.tr("Month first · MM/dd"),
+            displayName: Translation.tr("Month first, MM/dd"),
             value: "MM/dd, ddd"
         }
     ]

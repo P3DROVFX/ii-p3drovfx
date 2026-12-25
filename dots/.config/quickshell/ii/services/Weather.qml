@@ -80,14 +80,14 @@ Singleton {
         const hour = DateTime.clock.date.getHours();
         const icon = WeatherIcons.getWeatherIcon(d.wCode ?? 113, hour >= 18 || hour < 6);
         const body = [
-            Translation.tr("%1 · feels like %2").arg(d.wDesc).arg(d.tempFeelsLike),
-            Translation.tr("Wind %1 %2 · Humidity %3 · UV %4")
+            Translation.tr("%1, feels like %2").arg(d.wDesc).arg(d.tempFeelsLike),
+            Translation.tr("Wind %1 %2 — Humidity %3, UV %4")
                 .arg(d.wind).arg(d.windDir).arg(d.humidity).arg(Math.round(d.uv)),
-            Translation.tr("Sunrise %1 · Sunset %2").arg(d.sunrise).arg(d.sunset),
+            Translation.tr("Sunrise %1 — Sunset %2").arg(d.sunrise).arg(d.sunset),
             Translation.tr("Updated %1").arg(DateTime.time)
         ].join("\n");
 
-        Quickshell.execDetached(["notify-send", `${d.city} · ${d.temp}`, body,
+        Quickshell.execDetached(["notify-send", `${d.city}, ${d.temp}`, body,
             "-a", "Shell", "-u", "low", "-h", `string:image-path:${icon}`]);
     }
 
@@ -266,7 +266,7 @@ Singleton {
             temp.tempFeelsLike = Math.round(current.apparent_temperature) + "°C";
         }
         
-        temp.lastRefresh = DateTime.time + " • " + DateTime.date;
+        temp.lastRefresh = DateTime.time + ", " + DateTime.date;
         root.data = temp;
         console.info(`[WeatherService] Successfully fetched weather for ${temp.city}: ${temp.temp}, ${temp.wDesc}`);
 

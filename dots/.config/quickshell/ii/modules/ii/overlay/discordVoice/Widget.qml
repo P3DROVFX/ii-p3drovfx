@@ -226,8 +226,8 @@ Rectangle {
                     }
                     StyledToolTip {
                         text: DiscordVoice.pushToTalk
-                            ? Translation.tr("Push to talk is on · switch to voice activity")
-                            : Translation.tr("Voice activity is on · switch to push to talk")
+                            ? Translation.tr("Push to talk is on — switch to voice activity")
+                            : Translation.tr("Voice activity is on — switch to push to talk")
                     }
                 }
             }
@@ -261,7 +261,7 @@ Rectangle {
                 }
                 StyledText {
                     Layout.fillWidth: true
-                    text: DiscordVoice.muted ? Translation.tr("Push to talk · muted")
+                    text: DiscordVoice.muted ? Translation.tr("Push to talk (muted)")
                         : (pttChip.transmitting ? Translation.tr("Transmitting")
                         : (DiscordVoice.pttShortcut !== ""
                             ? Translation.tr("Hold %1 to talk").arg(DiscordVoice.pttShortcut)

@@ -127,7 +127,7 @@ ExpressiveCardWidget {
         elide: Text.ElideRight
         text: root.next === null
             ? Translation.tr("Add birthdays to your phone's contacts")
-            : (root.next.age > 0 ? Translation.tr("Turns %1").arg(root.next.age) + " · " : "")
+            : (root.next.age > 0 ? Translation.tr("Turns %1").arg(root.next.age) + ", " : "")
               + Qt.locale().toString(root.next.date, "d MMMM")
         color: WidgetColorScheme.subtextColorOnBg
         font.family: Appearance.font.family.main

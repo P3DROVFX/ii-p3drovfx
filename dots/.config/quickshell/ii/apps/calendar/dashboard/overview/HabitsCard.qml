@@ -31,7 +31,7 @@ DashboardCard {
     title: Translation.tr("Habits")
     subtitle: card.habits.length === 0 ? Translation.tr("No habits")
         : [Translation.tr("%1 of %2 today").arg(card.dash.habitsDoneToday).arg(card.dash.habitsToday.length),
-           card.dash.bestCurrentStreak > 1 ? DashboardFormat.plural(card.dash.bestCurrentStreak, "%1-day streak", "%1-day streak") : ""].filter(part => part).join(" · ")
+           card.dash.bestCurrentStreak > 1 ? DashboardFormat.plural(card.dash.bestCurrentStreak, "%1-day streak", "%1-day streak") : ""].filter(part => part).join(", ")
     openTooltip: Translation.tr("Open habits")
     onOpenRequested: card.host.openPage("habits", {})
 

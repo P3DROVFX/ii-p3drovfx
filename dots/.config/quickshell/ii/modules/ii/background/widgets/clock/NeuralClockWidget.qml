@@ -293,9 +293,9 @@ AbstractBackgroundWidget {
                                         : DateTime.use12HourClock ? DateTime.meridiem.toUpperCase()
                                         : root.weekdayText;
                                 if (root.showSeconds)
-                                    return root.partOfDay + " · :" + root.secondsText;
+                                    return root.partOfDay + " :" + root.secondsText;
                                 if (DateTime.use12HourClock)
-                                    return root.partOfDay + " · " + DateTime.meridiem.toUpperCase();
+                                    return root.partOfDay + " " + DateTime.meridiem.toUpperCase();
                                 return root.partOfDay;
                             }
                             textFormat: Text.PlainText

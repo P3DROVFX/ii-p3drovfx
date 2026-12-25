@@ -1265,7 +1265,7 @@ Item {
                     text: {
                         const mode = Config.options.sidebar.dashboardSubHeader.greetingSubtextMode;
                         return mode === "uptime"
-                            ? Translation.tr("Up • ") + DateTime.uptime
+                            ? Translation.tr("Up ") + DateTime.uptime
                             : mode === "custom"
                                 ? Config.options.sidebar.dashboardSubHeader.customText
                                 : "";

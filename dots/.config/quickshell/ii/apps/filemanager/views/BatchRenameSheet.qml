@@ -182,7 +182,7 @@ M3ESideSheetSlot {
                         color: FileManagerStyle.colOnSurface
                     }
                     StyledText {
-                        text: `${sheet.items.length} ${Translation.tr("selected")} · ${Translation.tr("use {n:03} for numbering")}`
+                        text: `${sheet.items.length} ${Translation.tr("selected")}, ${Translation.tr("use {n:03} for numbering")}`
                         font.pixelSize: 11
                         color: FileManagerStyle.colOnSurfaceVariant
                     }

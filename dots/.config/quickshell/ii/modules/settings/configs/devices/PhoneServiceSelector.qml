@@ -70,7 +70,7 @@ Rectangle {
                     }
 
                     StyledText {
-                        text: seg.unavailable ? Translation.tr("%1 · Not found").arg(seg.modelData.label) : seg.modelData.label
+                        text: seg.unavailable ? Translation.tr("%1, Not found").arg(seg.modelData.label) : seg.modelData.label
                         font.pixelSize: Appearance.font.pixelSize.small
                         font.variableAxes: seg.chosen ? Appearance.font.variableAxes.title : Appearance.font.variableAxes.main
                         font.weight: seg.chosen ? Font.DemiBold : Font.Medium

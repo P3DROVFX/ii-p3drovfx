@@ -318,7 +318,7 @@ Item {
                             const where = dynamicIslandConfigRoot.centerInBarActive ? Translation.tr("In the bar") : Translation.tr("Floating");
                             const shape = IslandPolicy.shape === "island" ? Translation.tr("Island")
                                 : IslandPolicy.shape === "sculpted" ? Translation.tr("Sculpted") : Translation.tr("Notch");
-                            return where + " · " + shape;
+                            return where + ", " + shape;
                         }
                         font.pixelSize: Appearance.font.pixelSize.smaller
                         color: Appearance.colors.colSubtext

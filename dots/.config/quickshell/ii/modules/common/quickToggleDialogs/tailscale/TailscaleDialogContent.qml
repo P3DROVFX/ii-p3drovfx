@@ -202,7 +202,7 @@ NetworkBody {
                     Layout.leftMargin: 6
                     text: {
                         switch (TailscaleService.permissionState) {
-                        case "ok": return Translation.tr("Permissions") + " · " + Translation.tr("OK")
+                        case "ok": return Translation.tr("Permissions") + ": " + Translation.tr("OK")
                         case "needs-login": return Translation.tr("Needs Login")
                         case "permission-denied": return Translation.tr("Permission denied")
                         default: return Translation.tr("Unknown")
@@ -268,7 +268,7 @@ NetworkBody {
                         Layout.fillWidth: true
                         spacing: 2
                         Name { text: peer.modelData.hostname }
-                        Note { text: [peer.modelData.ip, peer.modelData.os, peer.modelData.online ? "" : Translation.tr("Offline")].filter(Boolean).join(" · ") }
+                        Note { text: [peer.modelData.ip, peer.modelData.os, peer.modelData.online ? "" : Translation.tr("Offline")].filter(Boolean).join(", ") }
                         Note {
                             visible: TailscaleService.lastPingPeer === peer.modelData.ip && !!text
                             text: TailscaleService.lastPingResult

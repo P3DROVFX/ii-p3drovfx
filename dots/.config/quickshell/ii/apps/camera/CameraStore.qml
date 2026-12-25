@@ -64,7 +64,7 @@ QtObject {
     readonly property bool zoomAtMax: store.zoom >= 3.999
     readonly property string resolutionShort: store.isIiToolsPhoneCamera
         ? (store.resolution === "1080p" ? "1080p" : "720p")
-        : (store.resolution === "1080p" ? "1080p · MJPG" : "720p · MJPG")
+        : (store.resolution === "1080p" ? "1080p, MJPG" : "720p, MJPG")
     readonly property string resolutionCompact: store.resolution === "1080p" ? "1080p" : "720p"
     readonly property string shutterBadge: {
         if (store.mode !== "photo")
@@ -74,26 +74,26 @@ QtObject {
             parts.push(store.countdown + "s");
         if (store.burst)
             parts.push("×" + store.burstCount);
-        return parts.join(" · ");
+        return parts.join(", ");
     }
     readonly property string displayCameraTitle: {
         if (!store.currentDevice)
             return "";
         if (store.currentDeviceIsLoopback && store.phoneConnected && store.phoneName.length > 0)
-            return store.phoneName + " · " + store.currentDeviceName;
+            return store.phoneName + ", " + store.currentDeviceName;
         return store.currentDeviceName;
     }
     readonly property string appSubtitle: {
         if (store.status === "noCamera" || !store.currentDevice)
             return Translation.tr("No camera connected");
-        return store.displayCameraTitle + " · " + store.resolutionShort + " · " + store.activeFilter.name;
+        return store.displayCameraTitle + ", " + store.resolutionShort + ", " + store.activeFilter.name;
     }
     readonly property string sheetSubtitle: {
         if (!store.currentDevice)
             return Translation.tr("No camera connected");
         const shortName = (store.currentDeviceIsLoopback && store.phoneConnected && store.phoneName.length > 0)
             ? store.phoneName : store.currentDeviceName;
-        return shortName + " · " + store.resolutionCompact + " · " + store.activeFilter.name;
+        return shortName + ", " + store.resolutionCompact + ", " + store.activeFilter.name;
     }
     readonly property var sourceRows: {
         const rows = [];
@@ -111,8 +111,8 @@ QtObject {
                 id: store.deviceKey(d),
                 name: (isPhone && store.phoneConnected && store.phoneName.length > 0) ? store.phoneName : desc,
                 detail: isPhone
-                    ? (desc + (path ? " · " + path : ""))
-                    : ((kind === "builtin" ? Translation.tr("Built-in") : Translation.tr("USB")) + (path ? " · " + path : "")),
+                    ? (desc + (path ? ", " + path : ""))
+                    : ((kind === "builtin" ? Translation.tr("Built-in") : Translation.tr("USB")) + (path ? ", " + path : "")),
                 kind: kind,
                 away: false,
                 selected: store.deviceKey(store.currentDevice) === store.deviceKey(d)
@@ -122,7 +122,7 @@ QtObject {
             rows.unshift({
                 id: "__phone_offline__",
                 name: store.phoneName.length > 0 ? store.phoneName : Translation.tr("Phone"),
-                detail: Translation.tr("Not connected · open Phone in the sidebar"),
+                detail: Translation.tr("Not connected — open Phone in the sidebar"),
                 kind: "phone",
                 away: true,
                 selected: false
@@ -234,7 +234,7 @@ QtObject {
     readonly property string virtualDeviceLabel: {
         const d = store.virtualDevice;
         if (d)
-            return String(d.name || "") + " · " + d.path;
+            return String(d.name || "") + ", " + d.path;
         return store.virtualDevicePath;
     }
     readonly property var previewDevice: {
@@ -1705,7 +1705,7 @@ QtObject {
                 if (!store.isLoopbackDevice(devs[i])) {
                     const nextName = String(devs[i].description ?? "").trim() || store.devicePath(devs[i]);
                     store.selectDevice(store.deviceKey(devs[i]));
-                    store.showSnack(Translation.tr("Phone disconnected · switched to %1").arg(nextName));
+                    store.showSnack(Translation.tr("Phone disconnected, switched to %1").arg(nextName));
                     return;
                 }
             }

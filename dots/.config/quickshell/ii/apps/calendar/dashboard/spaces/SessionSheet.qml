@@ -148,10 +148,10 @@ SheetFrame {
             Layout.fillWidth: true
             weight: 650
             size: 22
-            text: (sheet.summary?.minutes ?? 0) + " min · " + Translation.tr("%1 tasks completed").arg(sheet.summary?.completed.length ?? 0)
+            text: (sheet.summary?.minutes ?? 0) + " min, " + Translation.tr("%1 tasks completed").arg(sheet.summary?.completed.length ?? 0)
         }
         Hint {
-            text: sheet.summary ? Qt.formatDateTime(new Date(sheet.summary.start), "dd MMM · hh:mm")
+            text: sheet.summary ? Qt.formatDateTime(new Date(sheet.summary.start), "dd MMM, hh:mm")
                 + (sheet.ended ? " – " + Qt.formatTime(new Date(sheet.summary.end), "hh:mm") : "") : ""
         }
         Repeater {
@@ -187,7 +187,7 @@ SheetFrame {
         SheetTextField {
             visible: sheet.pomo
             Layout.fillWidth: true
-            caption: Translation.tr("Focus minutes") + " · 1–180"
+            caption: Translation.tr("Focus minutes") + ", 1–180"
             text: String(sheet.minutes || "")
             input.validator: IntValidator { bottom: 1; top: 180 }
             onEdited: text => sheet.minutes = Number(text)
@@ -212,7 +212,7 @@ SheetFrame {
         }
         SheetTextField {
             Layout.fillWidth: true
-            caption: Translation.tr("Hyprland workspace") + " · 1–100"
+            caption: Translation.tr("Hyprland workspace") + ", 1–100"
             placeholder: Translation.tr("Stay here")
             text: sheet.workspace ? String(sheet.workspace) : ""
             input.validator: IntValidator { bottom: 1; top: 100 }
@@ -275,7 +275,7 @@ SheetFrame {
             ColumnLayout {
                 required property var modelData
                 Layout.fillWidth: true
-                Hint { text: Qt.formatDateTime(new Date(parent.modelData.start), "dd MMM yyyy · hh:mm") + " · " + parent.modelData.minutes + " min" }
+                Hint { text: Qt.formatDateTime(new Date(parent.modelData.start), "dd MMM yyyy, hh:mm") + ", " + parent.modelData.minutes + " min" }
                 DText {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap

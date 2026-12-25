@@ -152,7 +152,7 @@ ColumnLayout {
                             visible: root.artistLinks.length > 0 || (!root.hasActionableSource && root.sourceText.length > 0)
                             artists: root.artistLinks
                             suffixText: !root.hasActionableSource && root.artistLinks.length > 0 && root.sourceText.length > 0
-                                ? " · " + root.sourceText : ""
+                                ? ", " + root.sourceText : ""
                             fallbackText: !root.hasActionableSource ? root.sourceText : ""
                             color: MusicStyle.colOnPrimaryContainer
                             hoverColor: MusicStyle.colOnPrimaryContainer

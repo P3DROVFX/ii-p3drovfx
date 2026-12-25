@@ -29,7 +29,7 @@ MusicPage {
         MusicHero {
             width: parent.width
             spec: MusicStyle.heroSpec.podcast
-            caption: root.show.author ? Translation.tr("Podcast · %1").arg(root.show.author) : Translation.tr("Podcast")
+            caption: root.show.author ? Translation.tr("Podcast, %1").arg(root.show.author) : Translation.tr("Podcast")
             title: root.show.title || root.args.title || ""
             meta: root.show.description || ""
             side: Item {

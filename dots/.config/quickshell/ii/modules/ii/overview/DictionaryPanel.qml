@@ -862,7 +862,7 @@ Item {
                         Layout.fillWidth: true
                         visible: hero.showsWord && text.length > 0
                         text: root.phase === "found" && (root.entry?.ipa ?? "").length > 0
-                            ? root.entry.ipa + ((root.entry.ipaTags ?? "").length > 0 ? "  ·  " + root.entry.ipaTags : "")
+                            ? root.entry.ipa + ((root.entry.ipaTags ?? "").length > 0 ? " (" + root.entry.ipaTags + ")" : "")
                             : (root.phase === "loading" ? Translation.tr("Looking up…") : "")
                         elide: Text.ElideRight
                         font.family: ClockStyle.fontMain
@@ -1037,7 +1037,7 @@ Item {
                                             id: tabLabel
                                             anchors.centerIn: parent
                                             text: root.searchedAllLanguages
-                                                ? tab.modelData.label + " · " + tab.modelData.language.name
+                                                ? tab.modelData.label + " (" + tab.modelData.language.name + ")"
                                                 : tab.modelData.label
                                             font.pixelSize: ClockStyle.textNormal
                                             font.weight: Font.Bold
@@ -1142,7 +1142,7 @@ Item {
                                             StyledText {
                                                 Layout.fillWidth: true
                                                 visible: senseItem.modelData.tags.length > 0
-                                                text: senseItem.modelData.tags.join(" · ")
+                                                text: senseItem.modelData.tags.join(", ")
                                                 elide: Text.ElideRight
                                                 font.pixelSize: Appearance.font.pixelSize.smallest
                                                 font.weight: Font.Bold
@@ -1317,7 +1317,7 @@ Item {
                         if (wordsPage.missFallsBack)
                             return wordsPage.recentRows.slice(0, 4);
                         if (page.view === "missing")
-                            return (root.elsewhere.length > 0 ? [{ word: root.resultWord, caption: root.elsewhere.join(" · "), lang: "", all: true }] : [])
+                            return (root.elsewhere.length > 0 ? [{ word: root.resultWord, caption: root.elsewhere.join(", "), lang: "", all: true }] : [])
                                 .concat(root.suggestions.map(w => ({ word: w, caption: "", lang: "" })));
                         if (page.view === "idle") {
                             const recent = wordsPage.recentRows;

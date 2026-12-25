@@ -190,7 +190,7 @@ Item {
                 const palette = { "accent": Translation.tr("Accent"), "container": Translation.tr("Tonal"), "mono": Translation.tr("Monochrome") }[subPageRoot.hud.palette] ?? "";
                 const corner = { "topLeft": Translation.tr("Top left"), "topRight": Translation.tr("Top right"),
                     "bottomLeft": Translation.tr("Bottom left"), "bottomRight": Translation.tr("Bottom right") }[subPageRoot.hud.anchor] ?? Translation.tr("Free");
-                return `${style} · ${palette} · ${corner}`;
+                return `${style}, ${palette}, ${corner}`;
             }
 
             GridLayout {
@@ -476,7 +476,7 @@ Item {
                     subtitle: stats.fpsActive ? Translation.tr("Receiving frames from %1").arg(String(stats.fps.process ?? ""))
                         : !subPageRoot.mango.installed ? Translation.tr("MangoHud is not installed")
                         : !subPageRoot.mango.configured ? Translation.tr("MangoHud is installed, logging is off")
-                        : Translation.tr("Ready · start a game below or with MangoHud")
+                        : Translation.tr("Ready, start a game below or with MangoHud")
 
                     StyledText {
                         Layout.fillWidth: true
@@ -921,7 +921,7 @@ Item {
                     names.push(chip.label);
             }
             return tile.hint.length > 0 && names.length === 0 ? tile.hint
-                : names.length > 0 ? names.join(" · ") : Translation.tr("Shown");
+                : names.length > 0 ? names.join(", ") : Translation.tr("Shown");
         }
 
         implicitHeight: tileColumn.implicitHeight + 28
@@ -1041,11 +1041,11 @@ Item {
             case "steam":
                 return Translation.tr("Every Vulkan and Proton game started from Steam");
             case "flatpak":
-                return row.game.needsLayer ? Translation.tr("Flatpak · needs MangoHud's Flatpak layer (step 1)")
-                    : Translation.tr("Flatpak · turned on with a Flatpak override");
+                return row.game.needsLayer ? Translation.tr("Flatpak, needs MangoHud's Flatpak layer (step 1)")
+                    : Translation.tr("Flatpak, turned on with a Flatpak override");
             case "prism":
             case "prism-flatpak":
-                return Translation.tr("Minecraft · Prism Launcher's wrapper command");
+                return Translation.tr("Minecraft, Prism Launcher's wrapper command");
             case "guide":
                 return Translation.tr("Turn on MangoHud in its own settings, per game");
             default:

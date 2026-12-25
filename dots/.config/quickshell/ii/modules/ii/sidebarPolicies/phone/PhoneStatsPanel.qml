@@ -126,7 +126,7 @@ StyledFlickable {
                         if (root.sample === null)
                             return Translation.tr("Asking the phone…");
                         if (!root.live)
-                            return Translation.tr("Offline · last sample at %1").arg(Qt.formatTime(new Date(root.sample.at), "hh:mm"));
+                            return Translation.tr("Offline (last sample at %1)").arg(Qt.formatTime(new Date(root.sample.at), "hh:mm"));
                         const parts = [];
                         if (root.sample.device?.android)
                             parts.push(Translation.tr("Android %1").arg(root.sample.device.android));
@@ -134,7 +134,7 @@ StyledFlickable {
                             parts.push(Translation.tr("%1 cores").arg(root.sample.cpu.cores));
                         if (root.sample.uptime)
                             parts.push(Translation.tr("up %1").arg(root.uptime(root.sample.uptime)));
-                        return parts.join(" · ");
+                        return parts.join(", ");
                     }
                     font.pixelSize: Appearance.font.pixelSize.smaller
                     color: Appearance.colors.colSubtext
@@ -266,7 +266,7 @@ StyledFlickable {
                 detail: [b?.level != null ? `${b.level}%` : "",
                          root.shell?.health != null ? Translation.tr("health %1%").arg(root.shell.health) : "",
                          watts >= 0 ? (b.charging ? Translation.tr("+%1 W").arg(watts.toFixed(1)) : Translation.tr("%1 W").arg(watts.toFixed(1))) : ""]
-                    .filter(x => x.length > 0).join(" · ")
+                    .filter(x => x.length > 0).join(", ")
                 lead: MaterialShapeWrappedMaterialSymbol {
                     text: root.sample?.battery?.charging ? "battery_charging_full" : "battery_full"
                     iconSize: 16
@@ -346,7 +346,7 @@ StyledFlickable {
                                    ? Translation.tr("%1 GHz").arg((root.cpuFreq.reduce((a, f) => a + f, 0) / root.cpuFreq.length / 1000).toFixed(1))
                                    : cpuCard.byUse ? "" : Translation.tr("average"),
                                cpuCard.hasGpu ? Translation.tr("GPU %1%").arg(Math.round(root.shell.gpu * 100)) : ""]
-                            .filter(x => x.length > 0).join(" · ")
+                            .filter(x => x.length > 0).join(", ")
                         font.pixelSize: Appearance.font.pixelSize.smallest
                         color: Appearance.colors.colSubtext
                     }

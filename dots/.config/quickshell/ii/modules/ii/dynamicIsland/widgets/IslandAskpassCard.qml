@@ -107,11 +107,11 @@ Item {
             return Translation.tr("Incorrect password, try again");
         if (root.fingerprintRetry)
             return root.fingerprint.hint !== "" ? root.fingerprint.hint
-                : Translation.tr("Not recognised · try again");
+                : Translation.tr("Not recognised, try again");
         if (root.fingerprintActive)
             return Translation.tr("Touch the sensor or type your password");
         if (root.fingerprintFailed)
-            return Translation.tr("Fingerprint not accepted · type your password");
+            return Translation.tr("Fingerprint not accepted — type your password");
         if (!root.focused)
             return Translation.tr("Click to type");
         return "";

@@ -116,7 +116,7 @@ VitalsPage {
     pageSubtitle: [
         root.hasHeartRate ? AppStats.periodLabel("day", root.dayOffset) : "",
         root.latestHeart?.time ? Translation.tr("heart rate as of %1").arg(VitalsFormat.asOf(root.latestHeart.time, root.latestHeart.date, root.now)) : ""
-    ].filter(s => s.length > 0).join(" · ")
+    ].filter(s => s.length > 0).join(", ")
 
     function handleKey(key: int, modifiers: int): bool {
         if (!root.hasHeartRate || (modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)))
@@ -284,7 +284,7 @@ VitalsPage {
 
                             StyledText {
                                 Layout.fillWidth: true
-                                text: root.dayRange ? Translation.tr("average · %1–%2 bpm").arg(root.digits(root.dayRange[0])).arg(root.digits(root.dayRange[2]))
+                                text: root.dayRange ? Translation.tr("average, %1–%2 bpm").arg(root.digits(root.dayRange[0])).arg(root.digits(root.dayRange[2]))
                                     : Translation.tr("No heart rate this day")
                                 elide: Text.ElideRight
                                 font.pixelSize: ClockStyle.textNormal
@@ -540,7 +540,7 @@ VitalsPage {
             }
 
             title: sheet.clock(sheet.hour * 60) + "–" + sheet.clock(((sheet.hour + 1) % 24) * 60)
-            subtitle: VitalsFormat.dayLabel(sheet.date, root.now) + " · "
+            subtitle: VitalsFormat.dayLabel(sheet.date, root.now) + ", "
                 + (sheet.binMin <= 1 ? Translation.tr("one reading a minute") : Translation.tr("one reading per %1 minutes").arg(sheet.binMin))
             Component.onCompleted: sheet.load()
 

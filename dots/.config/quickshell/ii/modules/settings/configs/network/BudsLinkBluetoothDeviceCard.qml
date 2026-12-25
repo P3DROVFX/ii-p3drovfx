@@ -161,7 +161,7 @@ Rectangle {
                                 parts.push(root.noiseData.currentModeLabel);
                             }
                             parts.push(root.address);
-                            return parts.join("  •  ");
+                            return parts.join(", ");
                         }
                         font.pixelSize: Appearance.font.pixelSize.smaller
                         color: Appearance.colors.colSubtext

@@ -55,7 +55,7 @@ UtilityTile {
     surfaceColor: ClockStyle.colSurfaceHigh
     contentColor: ClockStyle.colOnSurface
 
-    tooltipText: tile.latest ? Translation.tr("Screenshots · drag off the dock to use the latest") : Translation.tr("Screenshots")
+    tooltipText: tile.latest ? Translation.tr("Screenshots — drag off the dock to use the latest") : Translation.tr("Screenshots")
     panelSubtitle: tile.folder
     panelWidth: 400
     menuActions: [

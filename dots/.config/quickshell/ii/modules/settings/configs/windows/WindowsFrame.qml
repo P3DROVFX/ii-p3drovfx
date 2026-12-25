@@ -51,7 +51,7 @@ Rectangle {
                     color: Appearance.colors.colOnLayer1
                 }
                 StyledText {
-                    text: Translation.tr("%1 px between windows · %2 px around the screen")
+                    text: Translation.tr("%1 px between windows, %2 px around the screen")
                         .arg(root.preview?.inner ?? root.settings.gapsIn).arg(root.preview?.outer ?? root.settings.gapsOut)
                     font.pixelSize: Appearance.font.pixelSize.smaller
                     color: Appearance.colors.colSubtext

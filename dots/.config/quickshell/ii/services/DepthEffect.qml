@@ -341,7 +341,7 @@ Singleton {
         const parts = key.split("\n");
         const model = root.modelInfo(parts[0]);
         const path = parts[1] ?? "";
-        return "%1 · %2".arg(path.substring(path.lastIndexOf("/") + 1)).arg(model ? model.shortName : parts[0]);
+        return "%1, %2".arg(path.substring(path.lastIndexOf("/") + 1)).arg(model ? model.shortName : parts[0]);
     }
     // The card's icon is picked from the title (NotificationUtils keywords:
     // "subject" → layers, "cutout failed" → error); notify-send's -i would only

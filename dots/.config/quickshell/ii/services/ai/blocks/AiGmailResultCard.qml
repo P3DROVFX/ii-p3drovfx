@@ -65,7 +65,7 @@ Item {
                         Layout.fillWidth: true
                         text: {
                             const message = modelData?.message ?? modelData ?? ({ });
-                            return [String(message.subject ?? "(sem assunto)"), String(message.from ?? "")].filter(value => value.length > 0).join(" · ");
+                            return [String(message.subject ?? "(sem assunto)"), String(message.from ?? "")].filter(value => value.length > 0).join(", ");
                         }
                         wrapMode: Text.Wrap
                         font.pixelSize: Appearance.font.pixelSize.small

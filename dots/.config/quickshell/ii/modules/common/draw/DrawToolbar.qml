@@ -297,7 +297,7 @@ Rectangle {
                 symbol: root.shapeSymbols[picked ? root.tool : root.shapeTool] ?? "arrow_outward"
                 active: picked
                 tooltipText: picked
-                    ? Translation.tr("%1 — click again for other shapes · Shift snaps").arg(root.toolNames[root.tool])
+                    ? Translation.tr("%1 — click again for other shapes (Shift snaps)").arg(root.toolNames[root.tool])
                     : Translation.tr("Shapes: %1").arg(root.toolNames[root.shapeTool])
                 shortcut: "Ctrl+A / R / O / I"
                 onTriggered: {
@@ -389,7 +389,7 @@ Rectangle {
                         StyledToolTip {
                             requireOverlay: false
                             extraVisibleCondition: swatchHover.hovered
-                            text: Translation.tr("Ink %1").arg(swatch.modelData.toUpperCase()) + (swatch.index < 9 ? `  ·  Ctrl+${swatch.index + 1}` : "")
+                            text: Translation.tr("Ink %1").arg(swatch.modelData.toUpperCase()) + (swatch.index < 9 ? ` (Ctrl+${swatch.index + 1})` : "")
                         }
                     }
                 }
@@ -421,7 +421,7 @@ Rectangle {
 
             StyledToolTip {
                 requireOverlay: false
-                text: Translation.tr("Inks") + "  ·  Ctrl+1–9"
+                text: Translation.tr("Inks") + " (Ctrl+1–9)"
             }
         }
 
@@ -468,7 +468,7 @@ Rectangle {
                 StyledToolTip {
                     requireOverlay: false
                     extraVisibleCondition: widthSlider.hovered && !widthSlider.pressed
-                    text: Translation.tr("Thickness") + "  ·  Ctrl+[ ]"
+                    text: Translation.tr("Thickness") + " (Ctrl+[ ])"
                 }
             }
 

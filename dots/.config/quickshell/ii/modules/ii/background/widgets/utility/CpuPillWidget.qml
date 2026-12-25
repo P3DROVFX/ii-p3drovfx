@@ -62,7 +62,7 @@ AbstractBackgroundWidget {
 
     readonly property string titleText: {
         if (root.isWide && root.showDetails && root.cpuTemp > 0)
-            return Translation.tr("CPU Usage") + " · " + Math.round(root.cpuTemp) + "°C";
+            return Translation.tr("CPU Usage") + " (" + Math.round(root.cpuTemp) + "°C)";
         if (root.isWide)
             return Translation.tr("CPU Usage");
         return Translation.tr("CPU");

@@ -23,7 +23,7 @@ ContentPage {
         ? Math.round(root.estimateScreen.height * root.estimateScreen.devicePixelRatio) : 1080
     readonly property var outputSize: RecordingQuality.outputSize(root.sourceWidth, root.sourceHeight,
         Config.options.screenRecord.resolution)
-    readonly property string estimateSummary: Translation.tr("≈ %1 Mbps · %2×%3 · %4 fps on this screen")
+    readonly property string estimateSummary: Translation.tr("≈ %1 Mbps, %2×%3, %4 fps on this screen")
         .arg(RecordingQuality.estimateMbps(root.outputSize[0], root.outputSize[1],
             Config.options.screenRecord.framerate, Config.options.screenRecord.quality))
         .arg(root.outputSize[0])

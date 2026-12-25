@@ -74,7 +74,7 @@ Item {
             return Ai.humanSize(Number(file?.bytes ?? 0));
         const source = String(file?.source ?? file?.contextKind ?? Translation.tr("context"));
         const destination = String(Ai.currentModelEntry?.title ?? Translation.tr("selected model"));
-        return source + " · " + Ai.humanSize(Number(file?.bytes ?? 0)) + " · " + destination;
+        return source + ", " + Ai.humanSize(Number(file?.bytes ?? 0)) + ", " + destination;
     }
 
     ColumnLayout {

@@ -443,7 +443,7 @@ Rectangle {
             Layout.fillWidth: true
             visible: !root.canEditInline && !(root.compact && root.expressiveStyle)
             text: root.enumOptions.length > 0
-                ? Translation.tr("Composite control · open its page to choose safely")
+                ? Translation.tr("Composite control — open its page to choose safely")
                 : Translation.tr("Open this setting to change its value.")
             font.pixelSize: Appearance.font.pixelSize.smaller
             color: Appearance.colors.colSubtext

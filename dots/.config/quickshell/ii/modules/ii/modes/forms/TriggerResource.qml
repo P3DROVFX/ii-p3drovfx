@@ -76,7 +76,7 @@ ColumnLayout {
         }
 
         FormHint {
-            text: isTemp ? Translation.tr("°C · leave one empty") : Translation.tr("% · leave one empty")
+            text: isTemp ? Translation.tr("°C, leave one empty") : Translation.tr("%, leave one empty")
         }
     }
 

@@ -70,7 +70,7 @@ Item {
                                     parts.push(Translation.tr("Dark %1–%2").arg(light.darkMode.from).arg(light.darkMode.to));
                                 if (light.night.automatic)
                                     parts.push(Translation.tr("Night Light %1–%2").arg(light.night.from).arg(light.night.to));
-                                return parts.length > 0 ? parts.join(" · ")
+                                return parts.length > 0 ? parts.join(", ")
                                     : Translation.tr("Switch to dark mode and warm the screen on a schedule");
                             }
                             checked: Config.options.light.darkMode.automatic || Config.options.light.night.automatic

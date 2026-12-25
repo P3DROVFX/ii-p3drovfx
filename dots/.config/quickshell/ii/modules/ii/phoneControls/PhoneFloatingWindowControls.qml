@@ -756,7 +756,7 @@ Scope {
                                 StyledToolTip {
                                     requireOverlay: false
                                     text: PhoneScrcpyService.recordingRunning
-                                        ? Translation.tr("Stop recording · %1").arg(PhoneScrcpyService._fmtDuration(PhoneScrcpyService.recordingElapsedMs))
+                                        ? Translation.tr("Stop recording, %1").arg(PhoneScrcpyService._fmtDuration(PhoneScrcpyService.recordingElapsedMs))
                                         : PhoneScrcpyService.recordingLaunching
                                             ? Translation.tr("Starting recording…")
                                             : Translation.tr("Record the phone screen")

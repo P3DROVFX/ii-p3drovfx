@@ -317,7 +317,7 @@ Item {
                 symbol: "shuffle"
                 selected: Boolean(MusicPlayer.shuffled)
                 enabled: MusicPlayer.queue.count > 1
-                label: selected ? Translation.tr("Shuffle on · restore original order") : Translation.tr("Shuffle queue")
+                label: selected ? Translation.tr("Shuffle on, restore original order") : Translation.tr("Shuffle queue")
                 Accessible.checkable: true
                 Accessible.checked: selected
                 onClicked: MusicPlayer.toggleShuffle()

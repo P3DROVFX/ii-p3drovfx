@@ -177,7 +177,7 @@ Rectangle {
             parts.push("%1×%2".arg(String(item.w)).arg(String(item.h)));
         if (item.kind === "video" && Number(item.dur || 0) > 0)
             parts.push(PhoneGalleryService.formatDuration(item.dur));
-        return parts.join(" · ");
+        return parts.join(", ");
     }
 
     function activeAlbumName() {

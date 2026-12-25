@@ -40,7 +40,7 @@ DashboardCard {
         const task = StudyService.linksOfType({ type: "reminder", id: String(reminder.id) }, "task")[0];
         if (task)
             parts.push(Translation.tr("linked task"));
-        return parts.join(" · ");
+        return parts.join(", ");
     }
 
     shape: DashboardStyle.shapeInbox
@@ -48,7 +48,7 @@ DashboardCard {
     title: Translation.tr("Emails, reminders and modes")
     subtitle: card.rows === 0 ? Translation.tr("No emails or reminders")
         : [card.emails.length > 0 ? DashboardFormat.plural(card.emails.length, "%1 email", "%1 emails") : "",
-           card.reminders.length > 0 ? DashboardFormat.plural(card.reminders.length, "%1 reminder", "%1 reminders") : ""].filter(part => part).join(" · ")
+           card.reminders.length > 0 ? DashboardFormat.plural(card.reminders.length, "%1 reminder", "%1 reminders") : ""].filter(part => part).join(", ")
     showOpen: false
 
     StyledFlickable {

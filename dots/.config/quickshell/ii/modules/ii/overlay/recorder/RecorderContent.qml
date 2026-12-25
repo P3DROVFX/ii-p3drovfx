@@ -434,7 +434,7 @@ OverlayBackground {
                         text: [
                             root.lastRecording ? Qt.formatDateTime(new Date(root.lastRecording.mtime * 1000), "dd/MM HH:mm") : "",
                             root.humanSize(root.lastRecording?.size ?? 0)
-                        ].filter(part => part !== "").join(" · ")
+                        ].filter(part => part !== "").join(", ")
                         font.pixelSize: Appearance.font.pixelSize.smaller
                         color: Appearance.colors.colSubtext
                         elide: Text.ElideRight

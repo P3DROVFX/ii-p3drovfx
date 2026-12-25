@@ -17,7 +17,7 @@ RippleButton {
     property string phoneName: ""
 
     readonly property string labelText: root.connected
-        ? Translation.tr("%1 · Connected").arg(root.phoneName.length > 0 ? root.phoneName : Translation.tr("Phone"))
+        ? Translation.tr("%1 — Connected").arg(root.phoneName.length > 0 ? root.phoneName : Translation.tr("Phone"))
         : Translation.tr("Phone not connected")
 
     focusPolicy: Qt.NoFocus

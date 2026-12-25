@@ -47,7 +47,7 @@ Item {
     }
     // Why there are no songs to show, in words.
     readonly property string note: root.paused ? Translation.tr("Suggestions paused in private mode")
-        : root.offline ? Translation.tr("Server is offline · suggestions unavailable")
+        : root.offline ? Translation.tr("Server is offline, suggestions unavailable")
         : root.loading || (root.wanted && !root.loaded) ? Translation.tr("Loading suggestions")
         : root.failed ? MusicPlayer.queueRecError
         : !root.loaded || root.items.length > 0 ? ""

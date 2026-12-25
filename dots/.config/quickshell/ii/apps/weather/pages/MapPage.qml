@@ -539,8 +539,8 @@ WeatherPage {
                     id: attrTxt
                     anchors.centerIn: parent
                     text: root.overlayEnabled
-                        ? Translation.tr("OpenWeather · © Esri · zoom %1").arg(root.zoom)
-                        : Translation.tr("© Esri · zoom %1").arg(root.zoom)
+                        ? Translation.tr("OpenWeather, © Esri, zoom %1").arg(root.zoom)
+                        : Translation.tr("© Esri, zoom %1").arg(root.zoom)
                     font.family: WeatherStyle.fontMain
                     font.pixelSize: 11
                     font.weight: Font.Medium

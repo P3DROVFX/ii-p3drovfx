@@ -23,12 +23,12 @@ ClockSheet {
 
     readonly property var items: [
         { id: "journal", symbol: "receipt_long", shape: MaterialShape.Shape.Cookie7Sided, label: Translation.tr("Journal archives"),
-          description: Translation.tr("Keep the last 4 weeks · %1").arg(HealthText.bytes(root.sizes.journal)), available: true },
+          description: Translation.tr("Keep the last 4 weeks, %1").arg(HealthText.bytes(root.sizes.journal)), available: true },
         { id: "pacmanCache", symbol: "package_2", shape: MaterialShape.Shape.Cookie9Sided, label: Translation.tr("Package cache"),
-          description: Translation.tr("Keep 2 versions of each package · %1").arg(HealthText.bytes(root.sizes.pacmanCache)),
+          description: Translation.tr("Keep 2 versions of each package, %1").arg(HealthText.bytes(root.sizes.pacmanCache)),
           available: HealthService.packageManager === "pacman" },
         { id: "trash", symbol: "delete", shape: MaterialShape.Shape.Sunny, label: Translation.tr("Trash"),
-          description: Translation.tr("Empty it for good · %1").arg(HealthText.bytes(root.sizes.trash)), available: true }
+          description: Translation.tr("Empty it for good, %1").arg(HealthText.bytes(root.sizes.trash)), available: true }
     ]
     readonly property int pickedCount: root.items.filter(i => i.available && root.picked[i.id]).length
 

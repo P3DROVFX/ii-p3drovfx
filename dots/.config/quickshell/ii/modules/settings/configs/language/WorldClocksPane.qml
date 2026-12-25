@@ -94,7 +94,7 @@ Rectangle {
                     Layout.fillWidth: true
                     text: root.clocks.length === 0
                         ? Translation.tr("Add cities to see their time in the clock popup")
-                        : Translation.tr("%1 cities · shown in the clock popup and the Clock app").arg(root.clocks.length)
+                        : Translation.tr("%1 cities, shown in the clock popup and the Clock app").arg(root.clocks.length)
                     font.pixelSize: Appearance.font.pixelSize.smaller
                     color: Appearance.colors.colSubtext
                     elide: Text.ElideRight
@@ -197,7 +197,7 @@ Rectangle {
                                     WorldClockService.regionFromZone(row.tz),
                                     WorldClockService.dayRelationLabel(row.tz, root.now),
                                     row.relative.length > 0 ? row.relative : Translation.tr("Same time")
-                                ].filter(part => part.length > 0).join(" · ")
+                                ].filter(part => part.length > 0).join(", ")
                                 font.pixelSize: Appearance.font.pixelSize.smaller
                                 color: Appearance.colors.colSubtext
                                 elide: Text.ElideRight
@@ -257,7 +257,7 @@ Rectangle {
                 Layout.fillWidth: true
                 symbol: WorldClockService.catalogLoading ? "progress_activity" : "add_location_alt"
                 Accessible.name: Translation.tr("Search by city or timezone")
-                placeholder: Translation.tr("Add a city · search by city, region or UTC offset")
+                placeholder: Translation.tr("Add a city, search by city, region or UTC offset")
                 attachedBelow: root.results.length > 0
                 onAccepted: root.addResult(root.results[0])
                 onFocusedChanged: {

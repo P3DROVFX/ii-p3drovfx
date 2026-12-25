@@ -149,7 +149,7 @@ SheetFrame {
     symbol: sheet.creating ? "add" : sheet.icon
     title: sheet.creating ? Translation.tr("New habit") : Translation.tr("Edit habit")
     subtitle: [sheet.dash.categories.find(item => item.id === sheet.category)?.label ?? sheet.category,
-        sheet.makesEvents ? Translation.tr("becomes events and automatic focus") : Translation.tr("a check-in a day")].join(" · ")
+        sheet.makesEvents ? Translation.tr("becomes events and automatic focus") : Translation.tr("a check-in a day")].join(", ")
     onCloseRequested: sheet.host.closeSheet()
 
     SheetTextField {
@@ -362,7 +362,7 @@ SheetFrame {
                     Pill {
                         required property var modelData
                         symbol: "event"
-                        label: DashboardFormat.capitalize(DashboardFormat.weekdayShort(modelData)).replace(".", "") + " " + modelData.getDate() + " · " + DashboardFormat.time(modelData)
+                        label: DashboardFormat.capitalize(DashboardFormat.weekdayShort(modelData)).replace(".", "") + " " + modelData.getDate() + ", " + DashboardFormat.time(modelData)
                         bg: DashboardStyle.l1
                         fg: DashboardStyle.tx
                     }

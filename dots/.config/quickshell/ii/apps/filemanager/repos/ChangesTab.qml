@@ -77,7 +77,7 @@ ColumnLayout {
 
                 StyledText {
                     Layout.fillWidth: true
-                    text: `${grp.modelData.title.toUpperCase()} · ${grp.modelData.list.length}`
+                    text: `${grp.modelData.title.toUpperCase()}, ${grp.modelData.list.length}`
                     font.pixelSize: 11
                     font.weight: Font.Bold
                     font.variableAxes: FileManagerStyle.axesCaption

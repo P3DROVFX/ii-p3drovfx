@@ -96,7 +96,7 @@ WeatherTile {
                     model: [
                         {
                             caption: Translation.tr("From"),
-                            value: root.cur ? (WL.compassLabel(root.deg) + " · " + Math.round(root.deg) + "°") : "—",
+                            value: root.cur ? (WL.compassLabel(root.deg) + ", " + Math.round(root.deg) + "°") : "—",
                             isFirst: true,
                             isLast: false
                         },

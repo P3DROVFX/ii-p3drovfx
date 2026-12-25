@@ -291,8 +291,8 @@ ContentPage {
                 readonly property string titleText: modelData.title ?? modelData.name ?? modelData.value ?? modelData.model ?? ""
                 readonly property string subtitleText: {
                     if (modelRow.provider)
-                        return modelRow.provider.name + " · " + (modelData.value ?? modelData.model ?? "");
-                    return (modelData.endpoint ?? "") + " · " + (modelData.model ?? modelData.value ?? "");
+                        return modelRow.provider.name + " — " + (modelData.value ?? modelData.model ?? "");
+                    return (modelData.endpoint ?? "") + " — " + (modelData.model ?? modelData.value ?? "");
                 }
                 readonly property string assetIcon: {
                     if ((modelData.icon ?? "").length > 0)

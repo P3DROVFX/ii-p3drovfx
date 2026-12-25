@@ -660,7 +660,7 @@ Item {
             }
             StyledText {
                 Layout.fillWidth: true
-                text: `${fold.label} · ${fold.count}`
+                text: `${fold.label}, ${fold.count}`
                 font.pixelSize: ClockStyle.textSmall
                 font.weight: Font.Bold
                 color: ClockStyle.colSubtext
@@ -819,7 +819,7 @@ Item {
             Layout.fillHeight: true
             label: Translation.tr("Memory pressure")
             value: Number(vitals.v?.psi?.memory?.some10 ?? 0).toFixed(2)
-            unit: Translation.tr("% stalled · 10 s")
+            unit: Translation.tr("% stalled, 10 s")
             note: vitals.v?.memory ? Translation.tr("%1 available").arg(HealthText.bytes(vitals.v.memory.available)) : ""
 
             Sparkline {
@@ -843,8 +843,8 @@ Item {
             Layout.fillHeight: true
             label: Translation.tr("Root disk")
             value: vitals.rootFs ? String(Math.round(vitals.rootFs.usedPct)) : "—"
-            unit: vitals.rootFs ? Translation.tr("% used · %1 free").arg(HealthText.bytes(vitals.rootFs.avail)) : ""
-            note: vitals.nvme ? Translation.tr("Drive wear %1 % · %2 °C").arg(vitals.nvme.percentUsed ?? "—").arg(vitals.nvme.tempC ?? "—") : ""
+            unit: vitals.rootFs ? Translation.tr("% used, %1 free").arg(HealthText.bytes(vitals.rootFs.avail)) : ""
+            note: vitals.nvme ? Translation.tr("Drive wear %1 %, %2 °C").arg(vitals.nvme.percentUsed ?? "—").arg(vitals.nvme.tempC ?? "—") : ""
             clickable: true
             onClicked: root.tabRequested("storage")
         }

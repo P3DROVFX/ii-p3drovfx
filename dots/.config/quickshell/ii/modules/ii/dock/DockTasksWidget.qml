@@ -130,9 +130,9 @@ Item {
 
         DockTooltip {
             parentItem: root
-            text: root.openCount === 0 ? Translation.tr("No open tasks") + " · " + Todo.providerName
+            text: root.openCount === 0 ? Translation.tr("No open tasks") + " (" + Todo.providerName + ")"
                 : (root.openCount === 1 ? Translation.tr("1 open task") : Translation.tr("%1 open tasks").arg(root.openCount))
-                    + " · " + Todo.providerName
+                    + " (" + Todo.providerName + ")"
             showTooltip: dragOverlay.containsMouse && root.isVertical
             tooltipOffset: -root.dotMargin
         }

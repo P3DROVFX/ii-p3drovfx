@@ -73,7 +73,7 @@ StyledFlickable {
                 { "displayName": Translation.tr("Hug"), "icon": "line_curve", "value": "hug" },
                 { "displayName": Translation.tr("Island"), "icon": "dock_to_bottom", "value": "dynamic_island" },
                 { "displayName": Translation.tr("Full width"), "icon": "width_full", "value": "full_width" },
-                { "displayName": Translation.tr("Full width · rounded"), "icon": "rounded_corner", "value": "full_width_concave" },
+                { "displayName": Translation.tr("Full width (rounded)"), "icon": "rounded_corner", "value": "full_width_concave" },
                 { "displayName": Translation.tr("Transparent"), "icon": "opacity", "value": "transparent" }
             ]
             onSelected: value => {

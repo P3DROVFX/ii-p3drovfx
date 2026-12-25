@@ -284,11 +284,11 @@ RippleButton {
         if (root.captureNotice.length > 0)
             return root.captureNotice;
         if (root.capturedLetter.length === 0)
-            return Translation.tr("Press a letter · Esc cancels");
+            return Translation.tr("Press a letter (Esc cancels)");
         const conflict = LauncherSearch.keybindForLetter(root.capturedLetter);
         if (conflict && conflict.key !== root.itemKeybindKey)
-            return Translation.tr("Replaces %1 · Enter saves").arg(String(conflict.name ?? ""));
-        return Translation.tr("Enter saves · Esc cancels");
+            return Translation.tr("Replaces %1 — Enter saves").arg(String(conflict.name ?? ""));
+        return Translation.tr("Enter saves, Esc cancels");
     }
 
     function openKeybindCapture() {
@@ -327,7 +327,7 @@ RippleButton {
     property string aliasNotice: ""
     readonly property string aliasHint: root.aliasNotice.length > 0
         ? root.aliasNotice
-        : Translation.tr("Type the alias · Enter saves · Esc cancels")
+        : Translation.tr("Type the alias — Enter saves, Esc cancels")
     readonly property string activeCaptureNotice: root.aliasCaptureOpen ? root.aliasNotice : root.captureNotice
 
     function aliasField(): var {
@@ -936,34 +936,37 @@ RippleButton {
 
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 4
+                            spacing: 6
                             visible: (root.itemType && root.itemType != Translation.tr("App") && !root.entry?.isMath) || (!!root.entry?.comment && !root.entry?.isMath)
 
-                            StyledText {
-                                text: root.itemType
-                                // Expressive: a bold caption in the accent, the
-                                // row's second voice next to the plain comment.
-                                color: root.expressive && !root.isBuiltinItem
-                                    ? ColorUtils.mix(root.colOnSelected, Appearance.colors.colPrimary, root.selectionProgress)
-                                    : root.colSubtextForeground
-                                font.pixelSize: Appearance.font.pixelSize.smaller
-                                font.family: Appearance.font.family.main
-                                font.weight: root.expressive ? Font.Medium : Font.Normal
-                                opacity: root.expressive ? 1.0 : root.isSelected ? 0.7 : (root.isBuiltinItem ? 1.0 : 0.7)
+                            Rectangle {
                                 visible: root.itemType && root.itemType != Translation.tr("App") && !root.entry?.isMath
-                            }
+                                Layout.alignment: Qt.AlignVCenter
+                                radius: Appearance.rounding.verysmall
+                                color: root.expressive && !root.isBuiltinItem
+                                    ? ColorUtils.transparentize(ColorUtils.mix(root.colOnSelected, Appearance.colors.colPrimary, root.selectionProgress), 0.86)
+                                    : ColorUtils.transparentize(root.colSubtextForeground, 0.88)
+                                implicitWidth: itemTypeBadgeText.implicitWidth + 10
+                                implicitHeight: itemTypeBadgeText.implicitHeight + 2
 
-                            StyledText {
-                                text: "•"
-                                color: root.colSubtextForeground
-                                font.pixelSize: Appearance.font.pixelSize.smaller
-                                opacity: 0.5
-                                visible: (root.itemType && root.itemType != Translation.tr("App") && !root.entry?.isMath) && (!!root.entry?.comment && !root.entry?.isMath)
+                                StyledText {
+                                    id: itemTypeBadgeText
+                                    anchors.centerIn: parent
+                                    text: root.itemType
+                                    color: root.expressive && !root.isBuiltinItem
+                                        ? ColorUtils.mix(root.colOnSelected, Appearance.colors.colPrimary, root.selectionProgress)
+                                        : root.colSubtextForeground
+                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                    font.family: Appearance.font.family.main
+                                    font.weight: Font.Medium
+                                    opacity: root.expressive ? 1.0 : root.isSelected ? 0.85 : (root.isBuiltinItem ? 1.0 : 0.85)
+                                }
                             }
 
                             StyledText {
                                 text: root.entry?.comment ?? ""
                                 Layout.fillWidth: true
+                                Layout.alignment: Qt.AlignVCenter
                                 elide: Text.ElideRight
                                 color: root.colSubtextForeground
                                 font.pixelSize: Appearance.font.pixelSize.smaller

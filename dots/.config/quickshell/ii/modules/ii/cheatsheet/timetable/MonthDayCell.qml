@@ -310,7 +310,7 @@ Item {
                     const forecast = root.forecast;
                     if (!forecast)
                         return "";
-                    return Translation.tr("Forecast · %1° / %2°")
+                    return Translation.tr("Forecast, %1° / %2°")
                         .arg(String(forecast.minC ?? ""))
                         .arg(String(forecast.maxC ?? ""));
                 }
@@ -342,7 +342,7 @@ Item {
                     const info = root.moonInfo;
                     if (!info)
                         return "";
-                    return root.moonPhaseLabel + " · " + String(Math.round(info.illumination * 100)) + "% " + Translation.tr("illuminated");
+                    return root.moonPhaseLabel + ", " + String(Math.round(info.illumination * 100)) + "% " + Translation.tr("illuminated");
                 }
             }
         }

@@ -34,7 +34,7 @@ Item {
     /// read and written here; metricKey and selectedKey are left alone.
     required property QtObject viewState
 
-    readonly property string pageSubtitle: Battery.available ? `${Battery.percent} % · ${root.stateText}` : ""
+    readonly property string pageSubtitle: Battery.available ? `${Battery.percent} %, ${root.stateText}` : ""
     readonly property bool detailOpen: false
     readonly property string detailTitle: ""
 
@@ -431,14 +431,14 @@ Item {
             {
                 symbol: "health_metrics",
                 label: Battery.cycles >= 0
-                    ? Translation.tr("Health · %1 cycles").arg(Battery.cycles) : Translation.tr("Health"),
+                    ? Translation.tr("Health, %1 cycles").arg(Battery.cycles) : Translation.tr("Health"),
                 value: `${Math.round(Battery.health)} %`,
                 shown: Battery.health > 0
             },
             {
                 symbol: "battery_profile",
                 label: Battery.chargeLimitActive
-                    ? Translation.tr("Capacity · stops at %1 %").arg(Battery.chargeLimit)
+                    ? Translation.tr("Capacity, stops at %1 %").arg(Battery.chargeLimit)
                     : Translation.tr("Capacity"),
                 value: Format.energy(root.fullMwh / 1000),
                 shown: root.fullMwh > 0
@@ -498,7 +498,7 @@ Item {
                             root.estimateText,
                             Math.abs(Battery.energyRate) > 0.01
                                 ? Translation.tr("%1 W right now").arg(Math.abs(Battery.energyRate).toFixed(1)) : ""
-                        ].filter(part => part.length > 0).join(" · ") || Translation.tr("Battery")
+                        ].filter(part => part.length > 0).join(", ") || Translation.tr("Battery")
                         font.pixelSize: ClockStyle.textNormal
                         font.weight: Font.DemiBold
                         color: hero.colContent
@@ -697,7 +697,7 @@ Item {
             StyledText {
                 Layout.fillWidth: true
                 text: (root.isSingleDay ? Translation.tr("Charge level") : Translation.tr("Discharged per day"))
-                    + (root.focusedBucket >= 0 ? " · " + (root.bucketNames[root.focusedBucket] ?? "") : "")
+                    + (root.focusedBucket >= 0 ? ", " + (root.bucketNames[root.focusedBucket] ?? "") : "")
                 font.pixelSize: ClockStyle.textSmall
                 font.weight: Font.Bold
                 color: hero.colContent
@@ -1049,7 +1049,7 @@ Item {
                 Layout.leftMargin: ClockStyle.gap
                 Layout.bottomMargin: ClockStyle.gapSmall
                 title: root.isSingleDay ? Translation.tr("Hour by hour") : Translation.tr("Day by day")
-                subtitle: Translation.tr("Level at the close · mean draw · energy out of the pack")
+                subtitle: Translation.tr("Level at the close, mean draw, energy out of the pack")
             }
 
             Repeater {
@@ -1142,7 +1142,7 @@ Item {
                                     const draw = AppStats.drawWatts(bucketRow.bucket);
                                     const watts = isNaN(draw.watts) ? ""
                                         : `${draw.estimated ? "≈ " : ""}${draw.watts.toFixed(1)} W`;
-                                    return [level, note, watts].filter(part => part.length > 0).join(" · ");
+                                    return [level, note, watts].filter(part => part.length > 0).join(", ");
                                 }
                                 font.pixelSize: ClockStyle.textSmall
                                 color: bucketRow.focused ? ClockStyle.colOnSecondaryContainer : ClockStyle.colSubtext

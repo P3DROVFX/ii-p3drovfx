@@ -77,25 +77,45 @@ Rectangle {
     }
 
     RowLayout {
+        id: statusText
         anchors { left: parent.left; right: toggleBtn.left; verticalCenter: parent.verticalCenter; leftMargin: 64; rightMargin: 12 }
+        spacing: 8
+        opacity: 1.0
+
+        SequentialAnimation {
+            id: textAnim
+            PauseAnimation { duration: 120 }
+            NumberAnimation { target: statusText; property: "opacity"; from: 0.0; to: 1.0; duration: 250 }
+        }
+
+        Item { Layout.fillWidth: true }
 
         StyledText {
-            id: statusText
-            Layout.fillWidth: true
-            text: LocalSend.serverRunning ? Translation.tr("LocalSend • Running") : Translation.tr("LocalSend • Stopped")
+            text: "LocalSend"
             font.pixelSize: Appearance.font.pixelSize.large
             font.family: Appearance.font.family.title
             font.weight: Font.Bold
             color: LocalSend.serverRunning ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnSecondaryContainer
-            horizontalAlignment: Text.AlignHCenter
-            opacity: 1.0
-            
-            SequentialAnimation {
-                id: textAnim
-                PauseAnimation { duration: 120 }
-                NumberAnimation { target: statusText; property: "opacity"; from: 0.0; to: 1.0; duration: 250 }
+        }
+
+        Rectangle {
+            Layout.alignment: Qt.AlignVCenter
+            radius: Appearance.rounding.full
+            color: LocalSend.serverRunning ? Appearance.colors.colPrimary : Appearance.colors.colSurfaceContainerHighest
+            implicitWidth: localSendStateText.implicitWidth + 14
+            implicitHeight: localSendStateText.implicitHeight + 4
+
+            StyledText {
+                id: localSendStateText
+                anchors.centerIn: parent
+                text: LocalSend.serverRunning ? Translation.tr("Running") : Translation.tr("Stopped")
+                font.pixelSize: Appearance.font.pixelSize.smallest
+                font.weight: Font.DemiBold
+                color: LocalSend.serverRunning ? Appearance.colors.colOnPrimary : Appearance.colors.colSubtext
             }
         }
+
+        Item { Layout.fillWidth: true }
     }
 
     RippleButton {

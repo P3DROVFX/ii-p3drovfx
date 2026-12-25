@@ -91,7 +91,7 @@ Singleton {
             Notifications.publishInternalNotification({
                 appName: "Timetable",
                 appIcon: "x-office-calendar",
-                summary: (notify ? Translation.tr("Focus ready · %1") : Translation.tr("Focus started · %1")).arg(label),
+                summary: (notify ? Translation.tr("Focus ready, %1") : Translation.tr("Focus started, %1")).arg(label),
                 body: Translation.tr("%1 × %2 min").arg(plan.cycles).arg(plan.focusMin),
                 actions: [{ identifier: "__qs_study_open_clock", text: Translation.tr("Open Clock") }],
                 actionPayload: {}

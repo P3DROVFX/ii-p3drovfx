@@ -636,7 +636,7 @@ Item {
                 MusicText {
                     width: parent.width
                     visible: root.mode !== "lyrics" && text.length > 0
-                    text: [root.title.rest, root.np.caption].filter(Boolean).join(" · ")
+                    text: [root.title.rest, root.np.caption].filter(Boolean).join(", ")
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                     color: root.ink
@@ -659,7 +659,7 @@ Item {
                 selected: Boolean(MusicPlayer.shuffled)
                 corners: selected ? 26 : [26, 8, 8, 26]
                 enabled: MusicPlayer.queue.count > 1
-                label: selected ? Translation.tr("Shuffle on · restore original order") : Translation.tr("Shuffle queue")
+                label: selected ? Translation.tr("Shuffle on, restore original order") : Translation.tr("Shuffle queue")
                 Accessible.checkable: true
                 Accessible.checked: selected
                 onClicked: MusicPlayer.toggleShuffle()

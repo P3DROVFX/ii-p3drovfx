@@ -123,7 +123,7 @@ Row {
 
             StyledToolTip {
                 text: segment.chosen
-                    ? Translation.tr("%1 · click to reverse").arg(segment.modelData.hint)
+                    ? Translation.tr("%1 (click to reverse)").arg(segment.modelData.hint)
                     : segment.modelData.label
                 extraVisibleCondition: hover.hovered
             }

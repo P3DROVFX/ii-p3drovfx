@@ -387,9 +387,9 @@ Item {
                     title: Translation.tr("Match info")
                     symbol: "info"
                     shape: MaterialShape.Shape.Sunny
-                    InfoRow { symbol: "event"; caption: Translation.tr("Date"); value: Format.longDate(root.match?.date, root.locale) + (root.match?.date ? " · " + Format.kickoffTime(root.match.date) : ""); shape: MaterialShape.Shape.Cookie12Sided }
-                    InfoRow { symbol: "emoji_events"; caption: Translation.tr("Competition"); value: [root.match?.league?.name ?? "", root.detail?.season ?? ""].filter(part => part !== "" && part !== undefined).join(" · "); shape: MaterialShape.Shape.Sunny }
-                    InfoRow { symbol: "stadium"; caption: Translation.tr("Stadium"); value: [root.detail?.venue || root.baseMatch?.venue || "", root.detail?.city || root.baseMatch?.city || ""].filter(part => part !== "").join(" · "); shape: MaterialShape.Shape.Clover4Leaf }
+                    InfoRow { symbol: "event"; caption: Translation.tr("Date"); value: Format.longDate(root.match?.date, root.locale) + (root.match?.date ? ", " + Format.kickoffTime(root.match.date) : ""); shape: MaterialShape.Shape.Cookie12Sided }
+                    InfoRow { symbol: "emoji_events"; caption: Translation.tr("Competition"); value: [root.match?.league?.name ?? "", root.detail?.season ?? ""].filter(part => part !== "" && part !== undefined).join(", "); shape: MaterialShape.Shape.Sunny }
+                    InfoRow { symbol: "stadium"; caption: Translation.tr("Stadium"); value: [root.detail?.venue || root.baseMatch?.venue || "", root.detail?.city || root.baseMatch?.city || ""].filter(part => part !== "").join(", "); shape: MaterialShape.Shape.Clover4Leaf }
                     InfoRow { symbol: "groups"; caption: Translation.tr("Attendance"); value: (root.detail?.attendance ?? 0) > 0 ? root.detail.attendance.toLocaleString(root.locale, "f", 0) : ""; shape: MaterialShape.Shape.Cookie6Sided }
                     InfoRow { symbol: "sports"; caption: Translation.tr("Referee"); value: (root.detail?.officials ?? []).join(", "); shape: MaterialShape.Shape.SoftBurst }
                     InfoRow { symbol: "live_tv"; caption: Translation.tr("Broadcast"); value: root.baseMatch?.broadcasts ?? ""; shape: MaterialShape.Shape.Cookie7Sided }
@@ -453,12 +453,12 @@ Item {
                         }
                         Layout.fillWidth: true
                         Layout.alignment: Qt.AlignTop
-                        title: `${bench.team?.name ?? ""} · ${Translation.tr("Squad")}`
+                        title: `${bench.team?.name ?? ""}, ${Translation.tr("Squad")}`
                         symbol: "groups"
                         shape: MaterialShape.Shape.Puffy
 
                         StyledText {
-                            text: Translation.tr("Starting XI") + (bench.lineup?.formation ? ` · ${bench.lineup.formation}` : "")
+                            text: Translation.tr("Starting XI") + (bench.lineup?.formation ? `, ${bench.lineup.formation}` : "")
                             font.pixelSize: FootballStyle.textSmallest
                             font.weight: Font.Bold
                             color: FootballStyle.colOnSurfaceVariant

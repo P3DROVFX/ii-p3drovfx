@@ -66,7 +66,7 @@ Item {
         spacing: 0
         CardTitle {
             width: parent.width
-            text: ShellUpdates.forkLabel(ShellUpdates.activeFork) + " · " + ShellUpdates.activeBranch
+            text: ShellUpdates.forkLabel(ShellUpdates.activeFork) + " (" + ShellUpdates.activeBranch + ")"
         }
         StyledText {
             width: parent.width

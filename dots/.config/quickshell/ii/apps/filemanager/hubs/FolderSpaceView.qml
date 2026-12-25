@@ -178,7 +178,7 @@ Item {
         const n = root.hoveredNode;
         const f = root.current;
         if (n && f && f.size > 0)
-            return `${n.name} · ${Fmt.fmtSize(n.size, 1)} · ${Math.round(n.size / f.size * 100)}%`;
+            return `${n.name}, ${Fmt.fmtSize(n.size, 1)}, ${Math.round(n.size / f.size * 100)}%`;
         if (!f)
             return root.loading ? Translation.tr("Measuring…") : "";
         const parts = [Fmt.fmtSize(f.size, 1)];
@@ -186,7 +186,7 @@ Item {
             parts.push(Translation.tr("%1 free on this drive").arg(Fmt.fmtSize(root.freeBytes, 0)));
         if (root.loading)
             parts.push(Translation.tr("measuring deeper…"));
-        return parts.join(" · ");
+        return parts.join(", ");
     }
 
     ColumnLayout {
@@ -445,7 +445,7 @@ Item {
                                 StyledText {
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
-                                    text: `${Fmt.fmtSize(row.modelData.size, 1)} · ${row.share < 0.01 ? "<1" : Math.round(row.share * 100)}%`
+                                    text: `${Fmt.fmtSize(row.modelData.size, 1)}, ${row.share < 0.01 ? "<1" : Math.round(row.share * 100)}%`
                                     font.pixelSize: 12
                                     font.weight: Font.DemiBold
                                     font.variableAxes: FileManagerStyle.axesCondensed

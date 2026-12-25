@@ -303,7 +303,7 @@ Singleton {
                 root.appendFocusSession(session, skipped ? "skipped" : "completed");
                 if (session.done >= session.cycles) {
                     if (!skipped && (Config.options.time.pomodoro.notify ?? true))
-                        Quickshell.execDetached(["notify-send", "Pomodoro", Translation.tr("%1 · focus done").arg(session.label), "-a", "Shell", "--hint=boolean:suppress-sound:true"]);
+                        Quickshell.execDetached(["notify-send", "Pomodoro", Translation.tr("%1, focus done").arg(session.label), "-a", "Shell", "--hint=boolean:suppress-sound:true"]);
                     if (!skipped) {
                         SoundService.playEvent("pomodoro", "alarm-clock-elapsed");
                         root.recordPomodoroFocusDone();
@@ -318,8 +318,8 @@ Singleton {
             let notificationMessage;
             if (root.focusSessionActive) {
                 notificationMessage = Persistent.states.timer.pomodoro.isBreak
-                    ? Translation.tr("%1 · break %2 min").arg(root.focusSession.label).arg(Math.floor(root.focusSession.break / 60))
-                    : Translation.tr("%1 · focus %2/%3").arg(root.focusSession.label).arg((root.focusSession.done ?? 0) + 1).arg(root.focusSession.cycles);
+                    ? Translation.tr("%1, break %2 min").arg(root.focusSession.label).arg(Math.floor(root.focusSession.break / 60))
+                    : Translation.tr("%1, focus %2/%3").arg(root.focusSession.label).arg((root.focusSession.done ?? 0) + 1).arg(root.focusSession.cycles);
             } else if (Persistent.states.timer.pomodoro.isBreak && (pomodoroCycle + 1 == cyclesBeforeLongBreak)) {
                 notificationMessage = Translation.tr(`🌿 Long break: %1 minutes`).arg(Math.floor(longBreakTime / 60));
             } else if (Persistent.states.timer.pomodoro.isBreak) {
@@ -392,7 +392,7 @@ Singleton {
         Persistent.states.timer.pomodoro.running = true;
         pomodoroSecondsLeft = pomodoroLapDuration;
         if (Config.options.time.pomodoro.notify ?? true)
-            Quickshell.execDetached(["notify-send", "Pomodoro", Translation.tr("%1 · focus 1/%2").arg(root.focusSession.label).arg(root.focusSession.cycles), "-a", "Shell", "--hint=boolean:suppress-sound:true"]);
+            Quickshell.execDetached(["notify-send", "Pomodoro", Translation.tr("%1, focus 1/%2").arg(root.focusSession.label).arg(root.focusSession.cycles), "-a", "Shell", "--hint=boolean:suppress-sound:true"]);
     }
 
     // One finished focus phase → study.json › focusSessions. Read-modify-write

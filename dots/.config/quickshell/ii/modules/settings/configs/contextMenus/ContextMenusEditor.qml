@@ -128,7 +128,7 @@ WorkspacesPane {
 
     symbol: "format_list_bulleted"
     title: Translation.tr("Entries")
-    subtitle: Translation.tr("%1 · %2 shown, %3 in the icon bar")
+    subtitle: Translation.tr("%1, %2 shown, %3 in the icon bar")
         .arg(Translation.tr(root.definition?.name ?? ""))
         .arg(root.shown.filter(id => !ContextMenus.isSeparator(id)).length)
         .arg(root.layout.bar.filter(id => !root.hiddenSet.has(id)).length)

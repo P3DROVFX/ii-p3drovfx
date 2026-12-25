@@ -42,7 +42,7 @@ Rectangle {
                 weight: 650
             }
             CalcText {
-                text: Translation.tr(root.category.name) + " · " + Translation.tr("%1 units").arg(root.category.u.length)
+                text: Translation.tr(root.category.name) + ", " + Translation.tr("%1 units").arg(root.category.u.length)
                 size: 13
                 color: CalculatorStyle.colSubtext
             }
@@ -115,7 +115,7 @@ Rectangle {
                     }
                     CalcText {
                         visible: unit.index === root.other
-                        text: root.from ? Translation.tr("Target · swaps") : Translation.tr("Source · swaps")
+                        text: root.from ? Translation.tr("Target, swaps") : Translation.tr("Source, swaps")
                         size: 12
                         color: CalculatorStyle.colSubtext
                         weight: 600

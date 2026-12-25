@@ -39,7 +39,7 @@ MusicPage {
         MusicHero {
             width: parent.width
             spec: MusicStyle.heroSpec.episode
-            caption: [Translation.tr("Episode"), root.ep.date || "", root.ep.duration || ""].filter(x => x).join(" · ")
+            caption: [Translation.tr("Episode"), root.ep.date || "", root.ep.duration || ""].filter(x => x).join(", ")
             title: root.ep.title || root.args.title || ""
             side: ColumnLayout {
                 spacing: MusicStyle.gap
@@ -81,7 +81,7 @@ MusicPage {
                             MusicText {
                                 Layout.fillWidth: true
                                 text: root.current && MusicPlayer.isPlaying
-                                    ? Translation.tr("Playing · %1").arg(MusicStyle.formatTime(MusicPlayer.positionMs))
+                                    ? Translation.tr("Playing, %1").arg(MusicStyle.formatTime(MusicPlayer.positionMs))
                                     : root.current && MusicPlayer.isLoading
                                         ? Translation.tr("Loading…")
                                         : Translation.tr("You stopped at %1").arg(MusicStyle.formatTime(root.shownPos))

@@ -62,7 +62,7 @@ ColumnLayout {
                 key: pinned ? root.pinnedKey : key,
                 name: player.identity || key,
                 icon: root.iconFor(player),
-                detail: music ? Translation.tr("%1 · Music app").arg(state) : state
+                detail: music ? Translation.tr("%1 (Music app)").arg(state) : state
             });
         }
 

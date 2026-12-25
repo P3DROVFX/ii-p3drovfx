@@ -918,7 +918,7 @@ Item {
                             if (!root.kdeAvailable) return Translation.tr("Offline")
                             if (root.kdeDevice && root.kdeDevice.charge >= 0) {
                                 return root.kdeDevice.charging
-                                    ? Translation.tr("Charging · %1%").arg(root.kdeDevice.charge)
+                                    ? Translation.tr("Charging, %1%").arg(root.kdeDevice.charge)
                                     : Translation.tr("Battery %1%").arg(root.kdeDevice.charge)
                             }
                             return Translation.tr("Online")

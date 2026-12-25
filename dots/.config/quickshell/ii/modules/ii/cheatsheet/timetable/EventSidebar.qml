@@ -294,7 +294,7 @@ Item {
             return String(occurrence?.recurrenceId ?? "");
         return root.eventAllDay
             ? Qt.formatDate(date, "ddd, d MMM yyyy")
-            : Qt.formatDateTime(date, "ddd, d MMM yyyy · hh:mm");
+            : Qt.formatDateTime(date, "ddd, d MMM yyyy, hh:mm");
     }
 
     function restoreException(rawDate) {
@@ -374,7 +374,7 @@ Item {
         if (!event || event.sportEvent === true || root.eventNoteKey.length === 0)
             return;
         const title = String(event.content ?? Translation.tr("Event")).slice(0, 120);
-        let header = Qt.formatDateTime(event.startDate, "dddd, d MMM yyyy · hh:mm");
+        let header = Qt.formatDateTime(event.startDate, "dddd, d MMM yyyy, hh:mm");
         if (String(event.location ?? "").length > 0)
             header += "\n" + String(event.location);
         const created = NotesService.create(title, header, null);
@@ -398,7 +398,7 @@ Item {
             return;
         const remainingMs = event.endDate.getTime() - DateTime.clock.date.getTime();
         const minutes = Math.max(1, Math.ceil(remainingMs / 60000));
-        TimerService.addCountdown(minutes, Translation.tr("Focus") + " · " + String(event.content ?? "").slice(0, 40));
+        TimerService.addCountdown(minutes, Translation.tr("Focus") + ", " + String(event.content ?? "").slice(0, 40));
     }
 
     function exceptionLabel(value) {
@@ -965,7 +965,7 @@ Item {
                                 StyledText {
                                     Layout.fillWidth: true
                                     text: root.sportsListOnly
-                                        ? Translation.tr("Sports") + " · " + String(root.daySports.length)
+                                        ? Translation.tr("Sports") + ", " + String(root.daySports.length)
                                         : (root.dayEvents.length === 0 ? Translation.tr("Nothing scheduled") : Translation.tr("%1 event(s)").arg(String(root.dayEvents.length)))
                                     font.pixelSize: Appearance.font.pixelSize.normal
                                     font.weight: Font.Bold

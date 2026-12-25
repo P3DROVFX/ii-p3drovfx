@@ -157,7 +157,7 @@ Item {
                     StyledText {
                         Layout.fillWidth: true
                         text: !hero.on ? Translation.tr("Off")
-                            : (hero.appName.length > 0 ? hero.appName : Translation.tr("No app chosen")) + " · " + Translation.tr("%1 slots wide").arg(hero.slots)
+                            : (hero.appName.length > 0 ? hero.appName : Translation.tr("No app chosen")) + ", " + Translation.tr("%1 slots wide").arg(hero.slots)
                         font.pixelSize: Appearance.font.pixelSize.smaller
                         color: Appearance.colors.colSubtext
                         elide: Text.ElideRight

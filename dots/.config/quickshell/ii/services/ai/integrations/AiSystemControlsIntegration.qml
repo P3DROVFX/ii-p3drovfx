@@ -90,7 +90,7 @@ QtObject {
         case "audio_set": return `Volume ${Math.round(Number(value))}%`;
         case "brightness_set": return `Brightness ${Math.round(Number(value))}%`;
         case "dnd_set": return value ? "Do Not Disturb on" : "Do Not Disturb off";
-        case "nightlight_set": return value.enabled ? `Night light on · ${Math.round(Number(value.temperature))} K` : "Night light off";
+        case "nightlight_set": return value.enabled ? `Night light on, ${Math.round(Number(value.temperature))} K` : "Night light off";
         case "theme_set_mode": return `Theme ${String(value)}`;
         }
         return String(value ?? "");

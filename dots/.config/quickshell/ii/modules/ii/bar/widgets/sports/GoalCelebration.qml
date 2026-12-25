@@ -40,7 +40,7 @@ Item {
             return String(goal?.league ?? "");
         const minute = String(goal?.minute ?? "");
         const team = String(goal?.teamName ?? "");
-        return minute !== "" ? `${minute} · ${team}` : team;
+        return minute !== "" ? `${minute}, ${team}` : team;
     }
     readonly property string scoreText: `${goal?.homeScore ?? "0"} - ${goal?.awayScore ?? "0"}`
 

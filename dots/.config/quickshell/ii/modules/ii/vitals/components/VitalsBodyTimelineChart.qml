@@ -186,7 +186,7 @@ Item {
 
             StyledToolTip {
                 extraVisibleCondition: mouse.containsMouse
-                text: VitalsFormat.dayLabel(point.data_.date, root.now) + " · " + root.formatTip(point.data_, point.index)
+                text: VitalsFormat.dayLabel(point.data_.date, root.now) + ", " + root.formatTip(point.data_, point.index)
             }
         }
     }

@@ -45,7 +45,7 @@ function splitTitle(title) {
         main = m[1].trim();
         rest.unshift(String(m[2] || m[3] || "").trim());
     }
-    return { main: main, rest: rest.join(" · ") };
+    return { main: main, rest: rest.join(", ") };
 }
 
 function breaksFor(n, lines) {

@@ -327,7 +327,7 @@ Singleton {
             "appName": Translation.tr("Phone"),
             "appIcon": "smartphone",
             "summary": Translation.tr("Phone recording saved"),
-            "body": name + " · " + root._fmtDuration(root.recordingElapsedMs),
+            "body": name + ", " + root._fmtDuration(root.recordingElapsedMs),
             "urgency": "normal"
         })
     }

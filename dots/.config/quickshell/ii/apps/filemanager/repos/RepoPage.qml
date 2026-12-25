@@ -688,7 +688,7 @@ Item {
                     StyledText {
                         Layout.fillWidth: true
                         Layout.leftMargin: 8
-                        text: `${root.stagedCount} ${Translation.tr("of")} ${(root.r.changes ?? []).length} ${Translation.tr("files staged")} · ${GitService.identity?.userName || "git"}`
+                        text: `${root.stagedCount} ${Translation.tr("of")} ${(root.r.changes ?? []).length} ${Translation.tr("files staged")}, ${GitService.identity?.userName || "git"}`
                         font.pixelSize: 12
                         color: FileManagerStyle.colSubtext
                     }

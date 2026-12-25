@@ -214,7 +214,7 @@ Item {
 
     TextMetrics {
         id: textMetrics
-        text: `${cleanedTitle}${activePlayer?.trackArtist ? ' • ' + activePlayer.trackArtist : ''}`
+        text: `${cleanedTitle}${activePlayer?.trackArtist ? ' — ' + activePlayer.trackArtist : ''}`
     }
 
     StyledText {
@@ -229,7 +229,7 @@ Item {
         width: artworkEnabled ? parent.implicitWidth - (artworkItem.width + mediaCircProgSlot.width + artworkContentPadding + 16) : parent.implicitWidth - mediaCircProgSlot.width - root.textGap
         elide: Text.ElideRight
         color: Appearance.colors.colOnLayer1
-        text: `${cleanedTitle}${activePlayer?.trackArtist ? ' • ' + activePlayer.trackArtist : ''}`
+        text: `${cleanedTitle}${activePlayer?.trackArtist ? ' — ' + activePlayer.trackArtist : ''}`
     }
 
     Loader {

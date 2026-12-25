@@ -346,7 +346,7 @@ Item {
                             }
                             StyledText {
                                 text: albChip.modelData.count > 0
-                                    ? `${albChip.modelData.name} · ${albChip.modelData.count}`
+                                    ? `${albChip.modelData.name}, ${albChip.modelData.count}`
                                     : albChip.modelData.name
                                 font.pixelSize: 14
                                 font.weight: albChip.selected ? Font.DemiBold : Font.Medium

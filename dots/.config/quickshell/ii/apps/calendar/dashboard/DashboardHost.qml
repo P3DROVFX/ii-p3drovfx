@@ -448,14 +448,14 @@ FocusScope {
         if (TimerService.pomodoroRunning && host.pendingFocus !== label) {
             host.pendingFocus = label;
             pendingFocusTimer.restart();
-            host.toast(Translation.tr("A focus is running · press again to replace it"), null, "timer");
+            host.toast(Translation.tr("A focus is running — press again to replace it"), null, "timer");
             return;
         }
         host.pendingFocus = "";
         const plan = Logic.focusPlan(minutes, TimerService.focusTime, TimerService.breakTime);
         TimerService.startFocusSession(label, plan.focusMin * 60, plan.breakMin * 60, plan.cycles, link ?? null);
         LinkOpener.ipc("clock", "openTab", ["pomodoro"]);
-        host.toast(Translation.tr("Focus started · %1").arg(label), null, "timer");
+        host.toast(Translation.tr("Focus started, %1").arg(label), null, "timer");
     }
 
     // ── Toast ───────────────────────────────────────────────────────────

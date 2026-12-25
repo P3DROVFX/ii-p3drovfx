@@ -42,7 +42,7 @@ HyprPickPage {
         if (!pack.hasApps) parts.push(Translation.tr("no app icons"));
         if (pack.inherits !== "") parts.push(Translation.tr("based on %1").arg(pack.inherits));
         parts.push(page.shortDir(pack.dir));
-        return parts.join(" · ");
+        return parts.join(", ");
     }
 
     rows: Array.from(IconThemes.packs)

@@ -5,7 +5,7 @@ import qs.calendar.dashboard
 DText {
     property string count: ""
     property string caption: ""
-    text: caption.toUpperCase() + (count.length > 0 ? " · " + count : "")
+    text: caption.toUpperCase() + (count.length > 0 ? ", " + count : "")
     size: DashboardStyle.captionSize
     lineHeightPx: 16
     weight: DashboardStyle.weightBold

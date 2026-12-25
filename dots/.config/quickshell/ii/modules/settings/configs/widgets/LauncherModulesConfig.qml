@@ -110,7 +110,7 @@ Item {
                             if (BrowserSites.error.length > 0)
                                 return Translation.tr("Error: %1").arg(String(BrowserSites.error));
                             if (BrowserSites.ready)
-                                return Translation.tr("Ready · %1 sites indexed").arg(String(BrowserSites.sites.length));
+                                return Translation.tr("Ready, %1 sites indexed").arg(String(BrowserSites.sites.length));
                             return Translation.tr("Waiting to index browser sites");
                         }
                         color: BrowserSites.error.length > 0

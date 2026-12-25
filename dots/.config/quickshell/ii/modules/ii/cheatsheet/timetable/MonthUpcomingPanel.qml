@@ -296,7 +296,7 @@ Item {
 
                 StyledText {
                     Layout.fillWidth: true
-                    text: Translation.tr("%1 events · %2 tasks")
+                    text: Translation.tr("%1 events, %2 tasks")
                         .arg(String(root.todayEvents.length))
                         .arg(String(root.todayTasks.length + root.overdueTasks.length))
                     font.pixelSize: Appearance.font.pixelSize.smallie
@@ -409,7 +409,7 @@ Item {
 
                             StyledText {
                                 Layout.fillWidth: true
-                                text: (rowItem.modelData?.label ?? "") + " · " + String(rowItem.modelData?.count ?? 0)
+                                text: (rowItem.modelData?.label ?? "") + ", " + String(rowItem.modelData?.count ?? 0)
                                 font.pixelSize: Appearance.font.pixelSize.smaller
                                 font.weight: Font.Bold
                                 color: rowItem.modelData.groupKey === "today" ? Appearance.colors.colPrimary : Appearance.colors.colOnSurfaceVariant
@@ -508,7 +508,7 @@ Item {
                                             const time = eventButton.allDay ? Translation.tr("All day") : H.eventRangeText(rowItem.modelData.event, Config.options?.time.format);
                                             if (rowItem.modelData.groupKey === "today" || rowItem.modelData.groupKey === "tomorrow")
                                                 return time;
-                                            return Qt.formatDate(rowItem.modelData.date, "ddd, d MMM") + " · " + time;
+                                            return Qt.formatDate(rowItem.modelData.date, "ddd, d MMM") + ", " + time;
                                         }
                                         font.pixelSize: Appearance.font.pixelSize.smallest
                                         font.weight: Font.Medium

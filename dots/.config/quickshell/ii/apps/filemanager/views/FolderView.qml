@@ -1108,7 +1108,7 @@ FocusScope {
         ];
         if (isDir && root.store?.clip && root.store.clip.paths && root.store.clip.paths.length > 0)
             g2.push({ id: "pasteInside", icon: "content_paste", label: Translation.tr("Paste inside"), onClick: () => root.pasteHere(item.path) });
-        g2.push({ id: "rename", icon: "drive_file_rename_outline", label: Translation.tr("Rename"), shortcut: "F2 · Ctrl+R", disabled: many || !root.canWrite, onClick: () => root.store.setPane({ renaming: item.path }, root.paneIndex) });
+        g2.push({ id: "rename", icon: "drive_file_rename_outline", label: Translation.tr("Rename"), shortcut: "F2 — Ctrl+R", disabled: many || !root.canWrite, onClick: () => root.store.setPane({ renaming: item.path }, root.paneIndex) });
         if (!many && root.canWrite) {
             g2.push({ id: "symlink", icon: "link", label: Translation.tr("Create symlink"), onClick: () => {
                 FileManagerService.createSymlink(item.path, res => {
@@ -1439,8 +1439,8 @@ FocusScope {
                 StyledText {
                     text: {
                         const n = root.visibleItems.length;
-                        const base = `${n} ${n === 1 ? Translation.tr("item") : Translation.tr("items")} · ${Fmt.fmtSize(root.totalBytes)}`;
-                        return root.searchQuery.length > 0 ? (base + " · " + Translation.tr("in this folder and subfolders")) : base;
+                        const base = `${n} ${n === 1 ? Translation.tr("item") : Translation.tr("items")}, ${Fmt.fmtSize(root.totalBytes)}`;
+                        return root.searchQuery.length > 0 ? (base + ", " + Translation.tr("in this folder and subfolders")) : base;
                     }
                     font.pixelSize: 13
                     font.weight: Font.Medium
@@ -2279,8 +2279,8 @@ FocusScope {
                 text: {
                     const freeB = Number(root.dirInfo?.freeBytes ?? 0);
                     return `${root.visibleItems.length} ${Translation.tr("items")}` +
-                           (freeB > 0 ? ` · ${Fmt.fmtSize(freeB, 0)} ${Translation.tr("free")}` : "") +
-                           (root.showLoadingIndicator && root.visibleItems.length > 0 ? ` · ${Translation.tr("Loading…")}` : "");
+                           (freeB > 0 ? `, ${Fmt.fmtSize(freeB, 0)} ${Translation.tr("free")}` : "") +
+                           (root.showLoadingIndicator && root.visibleItems.length > 0 ? `, ${Translation.tr("Loading…")}` : "");
                 }
                 font.pixelSize: 12
                 font.weight: Font.DemiBold

@@ -144,7 +144,7 @@ Rectangle {
                 // does not say how many units it will build before it starts, and the
                 // count differs between a warm and a cold cache.
                 text: root.unitsCompiled > 0
-                    ? Translation.tr("%1 crates · %2s").arg(root.unitsCompiled).arg(root.elapsedSeconds)
+                    ? Translation.tr("%1 crates, %2s").arg(root.unitsCompiled).arg(root.elapsedSeconds)
                     : Translation.tr("%1s").arg(root.elapsedSeconds)
                 font.family: Appearance.font.family.monospace
                 font.pixelSize: Appearance.font.pixelSize.smaller

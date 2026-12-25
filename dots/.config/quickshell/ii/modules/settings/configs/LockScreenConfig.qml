@@ -265,7 +265,7 @@ Item {
                                 "countOnly": Translation.tr("Count only")
                             })
                             summary: checked
-                                ? `${positionNames[conf.position] ?? ""} · ${privacyNames[conf.privacy] ?? ""}`
+                                ? `${positionNames[conf.position] ?? ""}, ${privacyNames[conf.privacy] ?? ""}`
                                 : Translation.tr("Nothing shows while locked")
                             checked: conf.enable
                             configurable: true

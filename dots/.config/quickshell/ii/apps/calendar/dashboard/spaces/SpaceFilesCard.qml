@@ -154,7 +154,7 @@ DashboardCard {
         readonly property var tags: card.metadata.tags?.[file.path] ?? []
         readonly property string task: file.folder ? "" : card.linkedTask(file.path)
         title: Types.baseName(file.path)
-        subtitle: [file.tags.map(tag => "#" + tag).join(" "), file.task || Types.shortFolder(file.path.slice(0, file.path.lastIndexOf("/")))].filter(Boolean).join(" · ")
+        subtitle: [file.tags.map(tag => "#" + tag).join(" "), file.task || Types.shortFolder(file.path.slice(0, file.path.lastIndexOf("/")))].filter(Boolean).join(", ")
         trailing: file.folder ? "chevron_right" : file.pinned ? "push_pin" : ""
         onClicked: LinkOpener.open({ type: file.folder ? "folder" : "file", id: file.path })
         artwork: file.folder ? folderArt : fileArt

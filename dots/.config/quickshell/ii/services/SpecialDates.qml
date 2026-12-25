@@ -84,7 +84,7 @@ Singleton {
         if (entry.kind === "birthday")
             return years > 0 ? Translation.tr("%1 turns %2").arg(entry.title).arg(years) : Translation.tr("%1's birthday").arg(entry.title);
         if (years > 0)
-            return entry.title + " · " + (years === 1 ? Translation.tr("%1 year") : Translation.tr("%1 years")).arg(years);
+            return entry.title + ", " + (years === 1 ? Translation.tr("%1 year") : Translation.tr("%1 years")).arg(years);
         return entry.title;
     }
 

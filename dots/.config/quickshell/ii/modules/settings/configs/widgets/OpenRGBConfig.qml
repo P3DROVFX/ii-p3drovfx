@@ -284,9 +284,9 @@ Item {
                     if (openRgbSection.openRgbRefreshing)
                         return Translation.tr("Checking…");
                     if (isReady && hasDevices)
-                        return Translation.tr("Ready · %1 device(s)").arg(String(openRgbSection.openRgbDevices.length));
+                        return Translation.tr("Ready, %1 device(s)").arg(String(openRgbSection.openRgbDevices.length));
                     if (isReady)
-                        return Translation.tr("Ready · No devices");
+                        return Translation.tr("Ready, No devices");
                     if (!openRgbSection.binaryInstalled)
                         return Translation.tr("OpenRGB not installed");
                     if (!openRgbSection.pythonModuleInstalled)

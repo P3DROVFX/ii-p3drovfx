@@ -95,7 +95,7 @@ Rectangle {
                     const abbreviation = WorldClockService.abbreviation(root.tz);
                     if (abbreviation.length > 0 && !/^[+-]/.test(abbreviation))
                         parts.push(abbreviation);
-                    return parts.join(" · ");
+                    return parts.join(", ");
                 }
                 elide: Text.ElideRight
                 font.pixelSize: ClockStyle.textNormal

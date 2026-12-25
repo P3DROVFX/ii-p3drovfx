@@ -430,7 +430,7 @@ Flickable {
                                     onClicked: {
                                         store.setGridSize(szCard.modelData.id);
                                         store.showSnack(
-                                            Translation.tr("%1 grid · %2 per row")
+                                            Translation.tr("%1 grid, %2 per row")
                                                 .arg(szCard.modelData.label)
                                                 .arg(szCard.modelData.cols),
                                             "", null

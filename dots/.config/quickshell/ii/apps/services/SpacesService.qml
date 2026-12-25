@@ -143,13 +143,13 @@ Singleton {
             for (const step of space.steps)
                 if (step.taskId) steps[step.taskId] = space.name;
         const tasks = Todo.list.filter(t => !t.done).map(t => ({
-            ref: { type: "task", id: t.id }, title: steps[t.id] ? steps[t.id] + " · " + t.content : t.content,
+            ref: { type: "task", id: t.id }, title: steps[t.id] ? steps[t.id] + ", " + t.content : t.content,
             icon: steps[t.id] ? "route" : "task_alt"
         }));
         const items = forFocus ? NotesService.notes.filter(n => !n.locked).map(n => ({
             ref: { type: "note", id: n.id }, title: n.title || Translation.tr("Untitled note"), icon: "description"
         })) : CalendarService.visibleEvents.filter(e => e.uid && e.endDate >= new Date()).map(e => ({
-            ref: { type: "event", id: StudyService.eventIdOf(e) }, title: Qt.formatDateTime(e.startDate, "dd MMM hh:mm") + " · " + (e.content || e.summary), icon: "event"
+            ref: { type: "event", id: StudyService.eventIdOf(e) }, title: Qt.formatDateTime(e.startDate, "dd MMM hh:mm") + ", " + (e.content || e.summary), icon: "event"
         }));
         for (let i = 0; i < Math.max(tasks.length, items.length); ++i) {
             if (tasks[i]) result.push(tasks[i]);

@@ -191,13 +191,13 @@ ColumnLayout {
     readonly property var infoRowsModel: {
         const rows = [];
         const sz = root.isDir
-            ? `${root.folderSizeText} · ${Number(root.item?.childCount ?? -1) >= 0 ? Number(root.item.childCount) : root.folderChildren.length} ${Translation.tr("items")}`
+            ? `${root.folderSizeText}, ${Number(root.item?.childCount ?? -1) >= 0 ? Number(root.item.childCount) : root.folderChildren.length} ${Translation.tr("items")}`
             : Fmt.fmtSize(root.item?.size ?? 0);
         rows.push({ icon: "straighten", label: Translation.tr("Size"), value: sz });
         rows.push({
             icon: "edit_calendar",
             label: Translation.tr("Modified"),
-            value: `${Fmt.fmtDate(root.item?.mtime ?? 0)} · ${Fmt.fmtAgo(root.item?.mtime ?? 0)}`
+            value: `${Fmt.fmtDate(root.item?.mtime ?? 0)}, ${Fmt.fmtAgo(root.item?.mtime ?? 0)}`
         });
         const sl = root.itemPath.lastIndexOf("/");
         const par = sl <= 0 ? "/" : root.itemPath.slice(0, sl);
@@ -207,7 +207,7 @@ ColumnLayout {
             label: Translation.tr("Drive"),
             value: root.inTrash
                 ? Translation.tr("Trash")
-                : (root.driveRoot ? `${root.driveRoot.label} · ${root.driveRoot.fs}` : "/")
+                : (root.driveRoot ? `${root.driveRoot.label}, ${root.driveRoot.fs}` : "/")
         });
         const meta = root.asyncMeta?.meta ?? {};
         for (const k in meta) {
@@ -762,7 +762,7 @@ ColumnLayout {
     DetailsSectionTitle {
         visible: !root.inTrash && root.currentModeBits >= 0
         title: Translation.tr("Permissions")
-        trailing: String(root.asyncMeta?.modeStr ?? "") + (root.asyncMeta?.mode ? (" · " + root.asyncMeta.mode) : "")
+        trailing: String(root.asyncMeta?.modeStr ?? "") + (root.asyncMeta?.mode ? (", " + root.asyncMeta.mode) : "")
     }
     Rectangle {
         visible: !root.inTrash && root.currentModeBits >= 0

@@ -204,14 +204,14 @@ Rectangle {
 
                             CamChip {
                                 Layout.fillWidth: true
-                                label: root.store && root.store.isIiToolsPhoneCamera ? "720p" : "720p · MJPG"
+                                label: root.store && root.store.isIiToolsPhoneCamera ? "720p" : "720p, MJPG"
                                 selected: root.store && root.store.resolution === "720p"
                                 onClicked: if (root.store) root.store.setResolution("720p")
                             }
 
                             CamChip {
                                 Layout.fillWidth: true
-                                label: root.store && root.store.isIiToolsPhoneCamera ? "1080p" : "1080p · MJPG"
+                                label: root.store && root.store.isIiToolsPhoneCamera ? "1080p" : "1080p, MJPG"
                                 enabled: root.store && root.store.effectiveSupports1080p && !root.store.recording
                                 selected: root.store && root.store.resolution === "1080p"
                                 onClicked: if (root.store) root.store.setResolution("1080p")
@@ -244,7 +244,7 @@ Rectangle {
                             checked: root.store && root.store.virtualEnabled
                             enabled: root.store && (root.store.virtualEnabled || root.store.availableVirtualTargets.length > 0) && !root.store.recording
                             valueText: root.store && root.store.virtualEnabled
-                                ? (Translation.tr("On") + " · " + root.store.virtualDeviceLabel)
+                                ? (Translation.tr("On") + ", " + root.store.virtualDeviceLabel)
                                 : Translation.tr("Off")
                             onToggled: if (root.store) root.store.toggleVirtualWebcam()
                         }
@@ -258,7 +258,7 @@ Rectangle {
                                 delegate: CamChip {
                                     required property var modelData
                                     Layout.fillWidth: true
-                                    label: modelData.name + " · " + modelData.path.replace("/dev/", "")
+                                    label: modelData.name + ", " + modelData.path.replace("/dev/", "")
                                     selected: root.store && root.store.virtualDevicePath === modelData.path
                                     onClicked: if (root.store) root.store.setVirtualDevice(modelData.path)
                                 }
@@ -385,7 +385,7 @@ Rectangle {
                         shapeKind: MaterialShape.Shape.Cookie7Sided
                         caption: Translation.tr("Mirror")
                         checked: root.store && root.store.mirror
-                        valueText: checked ? Translation.tr("On · flipped like a mirror") : Translation.tr("Off")
+                        valueText: checked ? Translation.tr("On, flipped like a mirror") : Translation.tr("Off")
                         onToggled: if (root.store) root.store.toggleMirror()
                     }
                 }

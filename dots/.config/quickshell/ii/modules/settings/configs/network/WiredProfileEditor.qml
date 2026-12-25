@@ -299,7 +299,7 @@ ContentPage {
             parts.push(root.autoconnectValue ? Translation.tr("Connects automatically") : Translation.tr("Manual only"));
             if (root.enterprise)
                 parts.push("802.1X");
-            return parts.join(" · ");
+            return parts.join(", ");
         }
         checked: root.inUse
         switchVisible: false

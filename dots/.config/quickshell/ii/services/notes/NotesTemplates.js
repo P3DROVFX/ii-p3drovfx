@@ -32,7 +32,7 @@ var BUILTIN_TEMPLATES = [
         tags: ["meeting"],
         blocks: [
             { type: "heading", level: 1, text: "Meeting: " },
-            { type: "callout", tone: "info", text: DATE_TOKEN + " · chaired by " },
+            { type: "callout", tone: "info", text: DATE_TOKEN + ", chaired by " },
             { type: "heading", level: 2, text: "Who is here" },
             { type: "list", style: "bullet", text: "" },
             { type: "heading", level: 2, text: "What we are here for" },
@@ -43,7 +43,7 @@ var BUILTIN_TEMPLATES = [
             { type: "heading", level: 2, text: "Decided" },
             { type: "list", style: "checkbox", checked: false, text: "" },
             { type: "heading", level: 2, text: "Next" },
-            { type: "list", style: "checkbox", checked: false, text: "Who · what · by when" }
+            { type: "list", style: "checkbox", checked: false, text: "Who, what, by when" }
         ]
     },
     {
@@ -92,7 +92,7 @@ var BUILTIN_TEMPLATES = [
         tags: ["code"],
         blocks: [
             { type: "heading", level: 1, text: "Snippet: " },
-            { type: "callout", tone: "info", text: "Language · project · file" },
+            { type: "callout", tone: "info", text: "Language, project, file" },
             { type: "heading", level: 2, text: "The code" },
             { type: "code", language: "python", text: "" },
             { type: "heading", level: 2, text: "How it works" },
@@ -109,7 +109,7 @@ var BUILTIN_TEMPLATES = [
         tags: ["recipe"],
         blocks: [
             { type: "heading", level: 1, text: "Recipe: " },
-            { type: "callout", tone: "success", text: "Takes · serves · difficulty" },
+            { type: "callout", tone: "success", text: "Takes, serves, difficulty" },
             { type: "heading", level: 2, text: "Ingredients" },
             { type: "list", style: "checkbox", checked: false, text: "" },
             { type: "list", style: "checkbox", checked: false, text: "" },

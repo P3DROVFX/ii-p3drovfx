@@ -67,7 +67,7 @@ Item {
         StyledText {
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignVCenter
-            text: Translation.tr("%1 · %2").arg(root.channel?.name ?? Translation.tr("Voice channel"))
+            text: Translation.tr("%1 — %2").arg(root.channel?.name ?? Translation.tr("Voice channel"))
                 .arg(root.countText(root.participants.length))
             elide: Text.ElideRight
             maximumLineCount: 1

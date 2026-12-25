@@ -57,7 +57,7 @@ ApplicationWindow {
                     spacing: MusicStyle.gapLarge
 
                     StyledText {
-                        text: "Botões · conteúdo centralizado"
+                        text: "Botões, conteúdo centralizado"
                         font.family: MusicStyle.fontMain
                         font.pixelSize: MusicStyle.textSectionSize
                         font.weight: Font.DemiBold

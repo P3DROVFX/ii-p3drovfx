@@ -48,7 +48,7 @@ Item {
             Layout.preferredHeight: stage.preferredHeight
             styleOverride: stylePane.tried
             tagTitle: Translation.tr("Workspaces")
-            tagSubtitle: (stylePane.triedEntry ?? stylePane.currentStyleEntry).label + " · "
+            tagSubtitle: (stylePane.triedEntry ?? stylePane.currentStyleEntry).label + ", "
                 + (workspacesRoot.cfg.dynamicWorkspaces ? Translation.tr("Dynamic")
                     : Translation.tr("%1 shown").arg(workspacesRoot.cfg.shown))
             actionLabel: Translation.tr("Workspace map")

@@ -76,7 +76,7 @@ Singleton {
         if (!item) return "";
         var result = item.tooltipTitle && item.tooltipTitle.length > 0 ? item.tooltipTitle
                 : (item.title && item.title.length > 0 ? item.title : (item.id || ""));
-        if (item.tooltipDescription && item.tooltipDescription.length > 0) result += " • " + item.tooltipDescription;
+        if (item.tooltipDescription && item.tooltipDescription.length > 0) result += ", " + item.tooltipDescription;
         if (Config.options.tray.showItemId && item.id) result += "\n[" + item.id + "]";
         return result;
     }

@@ -59,7 +59,7 @@ Item {
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignVCenter
             text: root.apps !== ""
-                ? Translation.tr("%1 · %2").arg(root.apps).arg(Privacy.labelFor(root.kind))
+                ? Translation.tr("%1 — %2").arg(root.apps).arg(Privacy.labelFor(root.kind))
                 : Translation.tr("%1 in use").arg(Privacy.labelFor(root.kind))
             elide: Text.ElideRight
             maximumLineCount: 1

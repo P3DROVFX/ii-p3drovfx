@@ -30,7 +30,7 @@ DashboardCard {
     icon: "auto_stories"
     title: Translation.tr("Spaces")
     subtitle: card.spaces.length === 0 ? Translation.tr("No spaces")
-        : [DashboardFormat.plural(card.spaces.length, "%1 space", "%1 spaces"), card.monthText].filter(part => part).join(" · ")
+        : [DashboardFormat.plural(card.spaces.length, "%1 space", "%1 spaces"), card.monthText].filter(part => part).join(", ")
     openTooltip: Translation.tr("Open spaces")
     showOpen: card.spaces.length > 0
     onOpenRequested: card.host.openPage("space", { spaceId: card.spaces[0]?.id ?? "" })

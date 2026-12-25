@@ -691,7 +691,7 @@ Item {
         const lastDetail = details.length > 0 ? details[details.length - 1] : null;
         const lastAthlete = lastDetail?.athletesInvolved?.[0]?.displayName ?? "";
         const lastPlay = competition?.situation?.lastPlay?.text
-            || (lastDetail ? [lastDetail?.type?.text, lastAthlete, lastDetail?.clock?.displayValue].filter(value => String(value ?? "").length > 0).join(" · ") : "");
+            || (lastDetail ? [lastDetail?.type?.text, lastAthlete, lastDetail?.clock?.displayValue].filter(value => String(value ?? "").length > 0).join(", ") : "");
 
         return {
             id: String(event?.id ?? competition.id ?? ""),
@@ -704,8 +704,8 @@ Item {
             // WeekView lays out one day at a time. A late match keeps its real
             // endDate for details, but its block stops at this column's edge.
             end: root.dayKey(endDate) === root.dayKey(startDate) ? Qt.formatTime(endDate, "hh:mm") : "24:00",
-            description: [league, status, lastPlay].filter(value => String(value ?? "").length > 0).join(" · "),
-            calendar: `ESPN · ${league}`,
+            description: [league, status, lastPlay].filter(value => String(value ?? "").length > 0).join(", "),
+            calendar: `ESPN, ${league}`,
             readOnly: true,
             sportEvent: true,
             allDay: false,
@@ -726,7 +726,7 @@ Item {
                 name: String(venue.fullName || venue.name || ""),
                 address: addressParts.join(", ")
             },
-            location: [String(venue.fullName || venue.name || ""), addressParts.join(", ")].filter(value => value.length > 0).join(" · "),
+            location: [String(venue.fullName || venue.name || ""), addressParts.join(", ")].filter(value => value.length > 0).join(", "),
             broadcasts: root.normalizedBroadcasts(competition),
             attendance: Number(competition.attendance ?? 0),
             notes: Array.isArray(competition.notes) ? competition.notes : [],
@@ -989,7 +989,7 @@ Item {
 
     function failScheduleRequest(key, request, reason) {
         root.removeScheduleRequest(key);
-        root.timetableError = `ESPN ${reason} · ${request.entry.name}`;
+        root.timetableError = `ESPN ${reason}, ${request.entry.name}`;
         console.warn(`[SportsService] Timetable fetch failed for ${request.entry.sport}/${request.entry.league} (${reason})`);
         root.rebuildTimetableGames();
     }

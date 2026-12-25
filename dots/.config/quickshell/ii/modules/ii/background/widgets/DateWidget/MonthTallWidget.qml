@@ -108,7 +108,7 @@ AbstractBackgroundWidget {
                 id: subtitle
                 x: root.padding
                 anchors.top: dayLine.bottom
-                text: Translation.tr("%1 · week %2").arg(cal.today.getFullYear()).arg(cal.weekNumber(cal.today))
+                text: Translation.tr("%1, week %2").arg(cal.today.getFullYear()).arg(cal.weekNumber(cal.today))
                 color: WidgetColorScheme.subtextColorOnBg
                 font.family: Appearance.font.family.monospace
                 font.pixelSize: Appearance.font.pixelSize.smaller

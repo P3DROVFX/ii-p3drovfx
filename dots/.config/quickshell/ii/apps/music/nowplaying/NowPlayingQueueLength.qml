@@ -21,6 +21,6 @@ QtObject {
         if (songs === 0) return "";
         const more = MusicPlayer.queueHasMore;
         const label = songs === 1 && !more ? Translation.tr("1 song") : Translation.tr("%1 songs").arg(songs + (more ? "+" : ""));
-        return known && !more ? label + " · " + MusicStyle.longDuration(Math.round(ms / 1000)) : label;
+        return known && !more ? label + ", " + MusicStyle.longDuration(Math.round(ms / 1000)) : label;
     }
 }

@@ -529,7 +529,7 @@ Singleton {
 
             // Each live update is a group of its own, never folded into its app's.
             if (notif.live) {
-                groups[notif.appName + " · live " + notif.notificationId] = {
+                groups[notif.appName + ", live " + notif.notificationId] = {
                     appName: notif.appName,
                     appIcon: notif.appIcon,
                     notifications: [notif],
@@ -572,7 +572,7 @@ Singleton {
             }
 
             if (notif.live) {
-                const liveKey = "live::" + notif.appName + " · live " + notif.notificationId;
+                const liveKey = "live::" + notif.appName + ", live " + notif.notificationId;
                 groups[liveKey] = {
                     key: liveKey,
                     section: "live",

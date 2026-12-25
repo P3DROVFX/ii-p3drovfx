@@ -856,7 +856,7 @@ Item {
                             StyledText {
                                 readonly property string badgeTxt: root.currentCard ? root.currentCard.badge : (root.selectedListItem ? root.selectedListItem.badge : "")
                                 readonly property string relTxt: root.selectedListItem ? EmailService.formatRelativeDate(root.selectedListItem.timestamp) : ""
-                                text: Translation.tr(badgeTxt) + (relTxt ? (" · " + relTxt) : "")
+                                text: Translation.tr(badgeTxt) + (relTxt ? (", " + relTxt) : "")
                                 font.pixelSize: Appearance.font.pixelSize.small
                                 color: Appearance.colors.colOnSurfaceVariant
                             }

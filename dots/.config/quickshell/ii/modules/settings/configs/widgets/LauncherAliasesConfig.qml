@@ -755,7 +755,7 @@ Item {
 
                                         StyledText {
                                             text: modelData.name + (modelData.enabled === false
-                                                ? " · " + Translation.tr("Disabled")
+                                                ? ", " + Translation.tr("Disabled")
                                                 : "")
                                             font.pixelSize: Appearance.font.pixelSize.small
                                             color: builtinChip.selected ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnSurface

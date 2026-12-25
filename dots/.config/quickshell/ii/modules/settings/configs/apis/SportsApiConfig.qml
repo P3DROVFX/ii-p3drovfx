@@ -183,7 +183,7 @@ ContentPage {
                             }
                             StyledText {
                                 text: row.active ? catalog.sportById(row.modelData?.sport ?? "").label
-                                    : Translation.tr("%1 · paused").arg(catalog.sportById(row.modelData?.sport ?? "").label)
+                                    : Translation.tr("%1, paused").arg(catalog.sportById(row.modelData?.sport ?? "").label)
                                 font.pixelSize: Appearance.font.pixelSize.smaller
                                 color: Appearance.colors.colSubtext
                             }

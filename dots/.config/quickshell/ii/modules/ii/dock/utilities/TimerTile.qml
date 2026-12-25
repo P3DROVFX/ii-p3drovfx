@@ -53,7 +53,7 @@ UtilityTile {
         : tile.paused ? ClockStyle.colOnSecondaryContainer : ClockStyle.colPrimary
 
     tooltipText: tile.finished ? Translation.tr("%1 finished").arg(tile.current.label)
-        : tile.active ? Translation.tr("%1 · %2 left").arg(tile.current.label).arg(tile.timeText)
+        : tile.active ? Translation.tr("%1 — %2 left").arg(tile.current.label).arg(tile.timeText)
         : Translation.tr("Timer")
     panelSubtitle: tile.runningCount === 0 ? Translation.tr("Nothing running")
         : tile.runningCount === 1 ? Translation.tr("1 timer") : Translation.tr("%1 timers").arg(tile.runningCount)
@@ -183,7 +183,7 @@ UtilityTile {
             TileCaption {
                 Layout.fillWidth: true
                 text: tile.current ? Translation.tr("of %1").arg(tile.durationText(tile.current.durationSeconds ?? 0))
-                    + (tile.runningCount > 1 ? " · +" + (tile.runningCount - 1) : "") : ""
+                    + (tile.runningCount > 1 ? " (+" + (tile.runningCount - 1) + ")" : "") : ""
                 color: tile.captionColor
                 font.pixelSize: tile.captionSize
             }

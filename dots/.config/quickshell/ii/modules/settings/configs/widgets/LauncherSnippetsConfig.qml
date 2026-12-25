@@ -64,7 +64,7 @@ Item {
                     required property int index
                     required property var modelData
                     buttonIcon: "content_copy"
-                    text: String(modelData.alias ?? "") + " · " + String(modelData.text ?? "")
+                    text: String(modelData.alias ?? "") + ", " + String(modelData.text ?? "")
                     checked: true
                     onCheckedChanged: if (!checked) {
                         const items = Array.from(Config.options.search.modules.snippets.items ?? []);

@@ -221,7 +221,7 @@ Item {
 
                                         StyledText {
                                             Layout.fillWidth: true
-                                            text: Translation.tr("%1 blocks • %2").arg(revBtn.modelData.blockCount || 0).arg(revBtn.modelData.author || "local")
+                                            text: Translation.tr("%1 blocks, %2").arg(revBtn.modelData.blockCount || 0).arg(revBtn.modelData.author || "local")
                                             font.pixelSize: Appearance.font.pixelSize.smaller
                                             color: Appearance.colors.colSubtext
                                             elide: Text.ElideRight

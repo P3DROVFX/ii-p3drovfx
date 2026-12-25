@@ -326,7 +326,7 @@ Item {
             constrainLabel: true
             visible: !!SpacesService.session && !SpacesService.session.end
             symbol: "stop_circle"
-            label: Translation.tr("End session") + " · " + (SpacesService.session?.name ?? "")
+            label: Translation.tr("End session") + ", " + (SpacesService.session?.name ?? "")
             enabled: !SpacesService.sessionBusy
             onClicked: SpacesService.sessionCommand("finish", SpacesService.session.id)
         }

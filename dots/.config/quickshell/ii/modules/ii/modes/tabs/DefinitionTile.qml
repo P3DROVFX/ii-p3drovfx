@@ -98,7 +98,7 @@ Rectangle {
             const from = schedule.from === "sunrise" ? Translation.tr("sunrise")
                 : schedule.from === "sunset" ? Translation.tr("sunset") : schedule.from;
             const days = ModeUi.daysText(schedule.days);
-            return Translation.tr("Starts at %1").arg(from) + (days.length ? " · " + days : "");
+            return Translation.tr("Starts at %1").arg(from) + (days.length ? ", " + days : "");
         }
         return ModeUi.modeStatus(root.def);
     }
@@ -108,7 +108,7 @@ Rectangle {
             if (!root.active)
                 return root.startsText();
             const since = Translation.tr("On since %1").arg(ModeUi.clock(Modes.activeSince));
-            return Modes.activeEndsAt > 0 ? since + " · " + Translation.tr("until %1").arg(ModeUi.clock(Modes.activeEndsAt)) : since;
+            return Modes.activeEndsAt > 0 ? since + ", " + Translation.tr("until %1").arg(ModeUi.clock(Modes.activeEndsAt)) : since;
         }
         const then = root.actionsText();
         if (!root.hasTriggers)
@@ -126,7 +126,7 @@ Rectangle {
             return Translation.tr("Running since %1").arg(ModeUi.clock(run.since));
         const last = ModeUi.lastRoutineEvent(root.defId);
         if (last)
-            return Translation.tr("Last %1 · %2").arg(ModeUi.historyEventText(last).toLowerCase()).arg(ModeUi.whenText(last.t));
+            return Translation.tr("Last %1, %2").arg(ModeUi.historyEventText(last).toLowerCase()).arg(ModeUi.whenText(last.t));
         return Translation.tr("Never ran");
     }
 

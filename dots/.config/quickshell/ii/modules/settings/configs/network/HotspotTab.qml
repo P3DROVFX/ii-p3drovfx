@@ -163,12 +163,12 @@ ContentPage {
             if (Hotspot.active) {
                 const band = Hotspot.bandLabel(Hotspot.activeBand);
                 return Hotspot.uplinkName.length > 0
-                    ? Translation.tr("Sharing %1 as “%2” · %3").arg(Hotspot.uplinkName).arg(name).arg(band)
-                    : Translation.tr("On as “%1” · nothing to share").arg(name);
+                    ? Translation.tr("Sharing %1 as “%2”, %3").arg(Hotspot.uplinkName).arg(name).arg(band)
+                    : Translation.tr("On as “%1”, nothing to share").arg(name);
             }
             if (!root.hasProfile)
                 return Translation.tr("Not set up yet. Name it below, then save.");
-            return Translation.tr("Off · “%1” is ready").arg(name);
+            return Translation.tr("Off, “%1” is ready").arg(name);
         }
         checked: Hotspot.active
         busy: Hotspot.busy
@@ -337,7 +337,7 @@ ContentPage {
                                     parts.push(Translation.tr("%1 dBm").arg(station.modelData.signal));
                                 parts.push(Translation.tr("%1 down").arg(root.dataLabel(station.modelData.txBytes)));
                                 parts.push(Translation.tr("%1 up").arg(root.dataLabel(station.modelData.rxBytes)));
-                                return parts.join("  •  ");
+                                return parts.join(", ");
                             }
                             font.pixelSize: Appearance.font.pixelSize.smaller
                             color: Appearance.colors.colSubtext

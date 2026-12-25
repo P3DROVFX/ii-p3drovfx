@@ -311,7 +311,7 @@ ClockSheet {
         shapeKind: MaterialShape.Shape.Cookie12Sided
         caption: Translation.tr("Rings on")
         value: root.draftDay
-            ? ClockFormat.relativeDay(root.draftDay, new Date()) + " · " + Qt.locale().toString(root.draftDay, "dddd, d MMMM")
+            ? ClockFormat.relativeDay(root.draftDay, new Date()) + ", " + Qt.locale().toString(root.draftDay, "dddd, d MMMM")
             : Translation.tr("Next time it comes round")
         onTriggered: root.pickDate()
 
@@ -366,7 +366,7 @@ ClockSheet {
         label: Translation.tr("Skip next alarm")
         description: {
             const next = AlarmService.nextOccurrence(root.alarm, new Date());
-            return next ? ClockFormat.relativeDay(next, new Date()) + " · " + ClockFormat.dateTime(next) : "";
+            return next ? ClockFormat.relativeDay(next, new Date()) + ", " + ClockFormat.dateTime(next) : "";
         }
         checked: AlarmService.isSkipped(root.alarm)
         onToggled: checked => {

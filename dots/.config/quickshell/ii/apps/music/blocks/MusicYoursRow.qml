@@ -112,7 +112,7 @@ GridLayout {
                         // A sequence wrapper here, not an Array: test length, not isArray.
                         readonly property var firstArtist: modelData.artists?.length ? modelData.artists[0] : ""
                         readonly property string artistName: typeof firstArtist === "string" ? firstArtist : (firstArtist?.name || "")
-                        text: modelData.title + (artistName ? " · " + artistName : "")
+                        text: modelData.title + (artistName ? ", " + artistName : "")
                         elide: Text.ElideRight
                         color: MusicStyle.colOnTertiaryContainer
                         opacity: likedNameHover.hovered ? 1 : 0.8

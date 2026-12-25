@@ -326,7 +326,7 @@ Item {
 
                             StyledText {
                                 Layout.alignment: Qt.AlignHCenter
-                                text: "192 kbps • Stereo MP3"
+                                text: "192 kbps — Stereo MP3"
                                 font.pixelSize: 13
                                 color: Appearance.colors.colOnSurfaceVariant
                             }

@@ -223,7 +223,7 @@ Item {
                             const service = String(root.entry?.service ?? "");
                             if (service.length > 0)
                                 parts.push(service);
-                            return parts.join(" · ");
+                            return parts.join(", ");
                         }
                         font.pixelSize: Appearance.font.pixelSize.smaller
                         color: ColorUtils.transparentize(Appearance.colors.colOnSurface, 0.35)
@@ -267,7 +267,7 @@ Item {
                             ? Translation.tr("Reachable from the network")
                             : Translation.tr("Local only");
                         const identity = pid > 0
-                            ? Translation.tr("PID %1 · %2").arg(pid).arg(where)
+                            ? Translation.tr("PID %1 — %2").arg(pid).arg(where)
                             : where;
                         return command.length > 0 ? `${identity}\n${command}` : identity;
                     }

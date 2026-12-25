@@ -145,7 +145,7 @@ ColumnLayout {
                     const countTxt = root.itemCount === 1
                         ? Translation.tr("1 item")
                         : Translation.tr("%1 items").arg(root.itemCount);
-                    return root.merchant ? (countTxt + " · " + root.merchant) : countTxt;
+                    return root.merchant ? (countTxt + ", " + root.merchant) : countTxt;
                 }
                 font.pixelSize: Appearance.font.pixelSize.small
                 color: Appearance.colors.colOnSurfaceVariant
@@ -205,7 +205,7 @@ ColumnLayout {
                         StyledText {
                             Layout.fillWidth: true
                             text: root.merchant
-                                ? (root.statusText + " · " + Translation.tr("Estimated by %1").arg(root.merchant))
+                                ? (root.statusText + ", " + Translation.tr("Estimated by %1").arg(root.merchant))
                                 : root.statusText
                             font.pixelSize: Appearance.font.pixelSize.small
                             color: Appearance.colors.colOnSurfaceVariant

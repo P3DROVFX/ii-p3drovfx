@@ -144,25 +144,25 @@ Singleton {
         const n = root.parts.length, d = root.part, F = MonitorFormat, t = MonitorData.tick, m = MonitorData.machine;
         const now = d ? MonitorDevices.now(d) : null;
         switch (root.page) {
-        case "home": return m ? `${m.host} · ${Translation.tr("up for %1").arg(F.duration(t?.uptime))}` : "";
-        case "proc": return Translation.tr("%1 running").arg(t?.count ?? 0) + ` · ${Translation.tr("%1 of the CPU").arg(F.text("cpu", MonitorData.ready ? t.cpuAll : null))} · ${F.text("mem", t?.mem.used)}`;
-        case "gpu": return n > 1 ? `${d?.label} · ${Translation.tr("%1 graphics cards").arg(n)}` : d?.name ?? "";
+        case "home": return m ? `${m.host}, ${Translation.tr("up for %1").arg(F.duration(t?.uptime))}` : "";
+        case "proc": return Translation.tr("%1 running").arg(t?.count ?? 0) + `, ${Translation.tr("%1 of the CPU").arg(F.text("cpu", MonitorData.ready ? t.cpuAll : null))}, ${F.text("mem", t?.mem.used)}`;
+        case "gpu": return n > 1 ? `${d?.label}, ${Translation.tr("%1 graphics cards").arg(n)}` : d?.name ?? "";
         case "cpu": return n > 1 ? Translation.tr("%1 of %2").arg(d?.label).arg(n) : d?.name ?? "";
-        case "disk": return root.showAll ? Translation.tr("%1 disks, %2 volumes").arg(n).arg(MonitorDevices.volumes.length) : n > 1 ? `${d?.label} · ${Translation.tr("%1 disks").arg(n)}` : d ? `${d.label} · ${d.name}` : "";
+        case "disk": return root.showAll ? Translation.tr("%1 disks, %2 volumes").arg(n).arg(MonitorDevices.volumes.length) : n > 1 ? `${d?.label}, ${Translation.tr("%1 disks").arg(n)}` : d ? `${d.label}, ${d.name}` : "";
         case "net": {
             if (!MonitorDevices.connected)
                 return Translation.tr("No connection");
             if (d?.type === "wifi" && now?.ssid)
-                return now.ssid + (now.wifi ? ` · Wi-Fi ${now.wifi}` : "");
+                return now.ssid + (now.wifi ? ` — Wi-Fi ${now.wifi}` : "");
             return now?.state === "up" && d?.type === "cable" ? Translation.tr("Connected by cable") : d?.name ?? "";
         }
         case "bat": {
             if (!d || d.accessory)
                 return d?.link ?? "";
             const mode = ({ battery: Translation.tr("On battery"), charging: Translation.tr("Charging"), held: Translation.tr("Plugged in") })[MonitorDevices.batteryMode];
-            return MonitorDevices.batteries.length > 1 ? `${mode} · ${d.label}` : `${mode} · ${Translation.tr("%1 profile").arg(root.profiles.find(p => p.id === root.profile)?.name.toLowerCase() ?? "")}`;
+            return MonitorDevices.batteries.length > 1 ? `${mode}, ${d.label}` : `${mode}, ${Translation.tr("%1 profile").arg(root.profiles.find(p => p.id === root.profile)?.name.toLowerCase() ?? "")}`;
         }
-        case "hw": return m ? `${m.host} · ${root.machineKind}` : "";
+        case "hw": return m ? `${m.host}, ${root.machineKind}` : "";
         case "sys": return ({ services: "systemd", startup: Translation.tr("What opens together with the system"), users: Translation.tr("Who is connected") })[root.tab];
         }
         return d?.name ?? "";

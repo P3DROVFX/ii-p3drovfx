@@ -22,7 +22,7 @@ DashboardCard {
     icon: "insights"
     title: Translation.tr("This week")
     subtitle: card.week.total === 0 ? Translation.tr("Nothing scheduled yet")
-        : Translation.tr("%1 of %2 check-ins so far · %3%").arg(card.week.done).arg(card.week.total).arg(Math.round(card.week.done * 100 / card.week.total))
+        : Translation.tr("%1 of %2 check-ins so far, %3%").arg(card.week.done).arg(card.week.total).arg(Math.round(card.week.done * 100 / card.week.total))
     showOpen: false
     contentGap: 12
 

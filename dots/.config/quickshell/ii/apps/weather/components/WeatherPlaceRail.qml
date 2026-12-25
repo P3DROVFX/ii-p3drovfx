@@ -46,7 +46,7 @@ Rectangle {
             Layout.leftMargin: 10
             Layout.topMargin: 4
             Layout.bottomMargin: 8
-            text: Translation.tr("Places · %1").arg(root.places.length)
+            text: Translation.tr("Places, %1").arg(root.places.length)
             font.family: WeatherStyle.fontMain
             font.pixelSize: 12
             font.weight: Font.Bold
@@ -166,7 +166,7 @@ Rectangle {
                         }
 
                         StyledToolTip {
-                            text: placeRow.displayName + (placeRow.tempBadge.length > 0 ? (" · " + placeRow.tempBadge) : "")
+                            text: placeRow.displayName + (placeRow.tempBadge.length > 0 ? (", " + placeRow.tempBadge) : "")
                             extraVisibleCondition: !root.expanded
                         }
                     }

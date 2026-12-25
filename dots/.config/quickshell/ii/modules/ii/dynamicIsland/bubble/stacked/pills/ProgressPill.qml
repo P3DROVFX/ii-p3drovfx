@@ -23,7 +23,7 @@ MarkerPill {
         : work.job?.icon || (work.job?.source === "notification" ? "download" : work.job?.source === "dbus" ? "content_copy" : "sync")
     shape: work.jobState === "running" ? MaterialShape.Shape.Cookie7Sided
         : work.jobState === "completed" ? MaterialShape.Shape.Circle : MaterialShape.Shape.Cookie4Sided
-    text: work.others > 0 ? `${work.percent}% · +${work.others}` : `${work.percent}%`
+    text: work.others > 0 ? `${work.percent}% (+${work.others})` : `${work.percent}%`
     tabular: true
     progress: work.jobState === "running" ? work.percent / 100 : 1
     markerColor: work.jobState === "failed" ? Appearance.m3colors.m3error

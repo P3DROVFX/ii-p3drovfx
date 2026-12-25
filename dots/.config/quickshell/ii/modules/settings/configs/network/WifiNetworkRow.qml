@@ -190,7 +190,7 @@ Rectangle {
                             if (band.length > 0)
                                 parts.push(band);
                             parts.push(`${root.strength}%`);
-                            return parts.filter(part => part.length > 0).join("  •  ");
+                            return parts.filter(part => part.length > 0).join(", ");
                         }
                         font.pixelSize: Appearance.font.pixelSize.smaller
                         color: Appearance.colors.colSubtext

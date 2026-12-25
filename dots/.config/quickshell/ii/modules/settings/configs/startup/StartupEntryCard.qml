@@ -154,7 +154,7 @@ Rectangle {
                         color: root.colContent
                     }
                     StyledText {
-                        text: root.entry.editable ? Translation.tr("Lua") : Translation.tr("Lua code · edit in file")
+                        text: root.entry.editable ? Translation.tr("Lua") : Translation.tr("Lua code, edit in file")
                         font.pixelSize: Appearance.font.pixelSize.smallest
                         font.weight: Font.DemiBold
                         color: root.colContent

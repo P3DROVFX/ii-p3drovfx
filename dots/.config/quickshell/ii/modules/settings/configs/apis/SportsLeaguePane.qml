@@ -179,8 +179,8 @@ Rectangle {
                     Layout.fillWidth: true
                     elide: Text.ElideRight
                     text: root.hoveredName !== "" ? root.hoveredName
-                        : root.followedHere === 0 ? Translation.tr("%1 · nothing followed yet").arg(root.catalog?.sportById(root.sport)?.label ?? "")
-                        : Translation.tr("%1 · %2 followed").arg(root.catalog?.sportById(root.sport)?.label ?? "").arg(root.followedHere)
+                        : root.followedHere === 0 ? Translation.tr("%1, nothing followed yet").arg(root.catalog?.sportById(root.sport)?.label ?? "")
+                        : Translation.tr("%1, %2 followed").arg(root.catalog?.sportById(root.sport)?.label ?? "").arg(root.followedHere)
                     font.pixelSize: Appearance.font.pixelSize.small
                     color: Appearance.colors.colSubtext
                 }

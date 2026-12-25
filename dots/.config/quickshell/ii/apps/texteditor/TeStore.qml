@@ -1082,7 +1082,7 @@ Item {
             return;
         _persistSession();
         if (!root.session.finishWrite()) {
-            showToast(Translation.tr("Could not save file") + " · texteditor-session.json");
+            showToast(Translation.tr("Could not save file") + ", texteditor-session.json");
             return;
         }
         if (clearRecovery)

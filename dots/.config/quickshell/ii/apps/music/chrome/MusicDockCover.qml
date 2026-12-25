@@ -15,7 +15,7 @@ Item {
     readonly property string chipText: {
         const names = MusicNav.artistsOf(track).map(a => a.name).join(", ");
         const src = String(track?.source || "").trim();
-        return [names, src].filter(Boolean).join(" · ");
+        return [names, src].filter(Boolean).join(", ");
     }
     signal expandRequested()
     signal contextMenuRequested()

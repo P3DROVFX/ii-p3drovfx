@@ -53,11 +53,11 @@ Item {
 
     readonly property string kindLabel: {
         if (root.isConnected)
-            return Translation.tr("Bluetooth") + " · " + Translation.tr("Connected");
+            return Translation.tr("Bluetooth") + " — " + Translation.tr("Connected");
         if (BluetoothStatus.discovering)
-            return Translation.tr("Bluetooth") + " · " + Translation.tr("Searching...");
+            return Translation.tr("Bluetooth") + " — " + Translation.tr("Searching...");
         if (root.isEnabled)
-            return Translation.tr("Bluetooth") + " · " + Translation.tr("No devices");
+            return Translation.tr("Bluetooth") + " — " + Translation.tr("No devices");
         return Translation.tr("Bluetooth off");
     }
 

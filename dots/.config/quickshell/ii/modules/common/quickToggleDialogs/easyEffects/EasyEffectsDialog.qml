@@ -63,8 +63,8 @@ WindowDialog {
                 return Translation.tr("Not running. Pick a preset to start it with that preset.");
             const preset = EasyEffects.outputPreset.length > 0 ? EasyEffects.outputPreset : Translation.tr("no preset");
             return EasyEffects.bypassed
-                ? Translation.tr("%1 · %2, bypassed").arg(root.deviceName).arg(preset)
-                : Translation.tr("%1 · %2").arg(root.deviceName).arg(preset);
+                ? Translation.tr("%1 — %2 (bypassed)").arg(root.deviceName).arg(preset)
+                : Translation.tr("%1 — %2").arg(root.deviceName).arg(preset);
         }
     }
 

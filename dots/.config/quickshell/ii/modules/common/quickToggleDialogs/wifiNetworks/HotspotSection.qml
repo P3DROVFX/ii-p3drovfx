@@ -26,7 +26,7 @@ ColumnLayout {
         parts.push(root.stationCount === 0 ? Translation.tr("No devices")
             : root.stationCount === 1 ? Translation.tr("1 device")
             : Translation.tr("%1 devices").arg(root.stationCount));
-        return parts.join(" · ");
+        return parts.join(", ");
     }
 
     Layout.fillWidth: true

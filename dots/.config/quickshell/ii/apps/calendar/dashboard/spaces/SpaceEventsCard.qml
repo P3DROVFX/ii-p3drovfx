@@ -30,17 +30,17 @@ DashboardCard {
         const minutes = Math.round((event.endDate - event.startDate) / 60000);
         const place = String(event.location ?? "");
         if (card.dash.eventHasFocus(event))
-            return { text: [place, Translation.tr("Pomodoro · %1").arg(DashboardFormat.hours(minutes))].filter(part => part).join(" · "), icon: "timer" };
+            return { text: [place, Translation.tr("Pomodoro, %1").arg(DashboardFormat.hours(minutes))].filter(part => part).join(", "), icon: "timer" };
         if (step)
-            return { text: Translation.tr("Plan step · %1").arg(DashboardFormat.hours(minutes)), icon: "route" };
+            return { text: Translation.tr("Plan step, %1").arg(DashboardFormat.hours(minutes)), icon: "route" };
         const note = StudyService.linksOfType({ type: "event", id: key }, "note")[0];
         if (note)
             return { text: Translation.tr("Note “%1” linked").arg(LinkResolver.resolve(note).title), icon: "description" };
         const alarms = event.alarms ?? [];
         if (alarms.length > 0)
-            return { text: [place, Translation.tr("Reminder set")].filter(part => part).join(" · "), icon: "notifications" };
+            return { text: [place, Translation.tr("Reminder set")].filter(part => part).join(", "), icon: "notifications" };
         if (StudyService.parseEventId(String(card.space.milestone.eventKey ?? ""))?.uid === event.uid)
-            return { text: [place, DashboardFormat.milestoneKind(card.space.milestone.kind)].filter(part => part).join(" · "), icon: "flag" };
+            return { text: [place, DashboardFormat.milestoneKind(card.space.milestone.kind)].filter(part => part).join(", "), icon: "flag" };
         return { text: place || DashboardFormat.hours(minutes), icon: "" };
     }
 
@@ -78,9 +78,9 @@ DashboardCard {
                         count: card.events.length
                         date: modelData.startDate
                         highlight: eventRow.index === 0
-                        title: card.dash.eventTitle(modelData) + " · " + (modelData.allDay ? Translation.tr("All day") : DashboardFormat.time(modelData.startDate))
+                        title: card.dash.eventTitle(modelData) + ", " + (modelData.allDay ? Translation.tr("All day") : DashboardFormat.time(modelData.startDate))
                         readonly property var modeIds: SpacesService.eventModes(modelData.uid)
-                        subtitle: [eventRow.meta.text, SpacesService.modes.filter(m => eventRow.modeIds.includes(m.id)).map(m => m.name).join(", ")].filter(Boolean).join(" · ")
+                        subtitle: [eventRow.meta.text, SpacesService.modes.filter(m => eventRow.modeIds.includes(m.id)).map(m => m.name).join(", ")].filter(Boolean).join(", ")
                         trailing: eventRow.meta.icon
                         onClicked: {
                             const focus = card.dash.eventRefs(modelData).find(ref => ref.type === "focus" && /^(space|task):/.test(ref.id));

@@ -158,7 +158,7 @@ Item {
         const parts = [Translation.tr("%1 fingers").arg(binding.fingers), root.directionName(binding.direction)];
         if (binding.mods.length > 0)
             parts.push(Translation.tr("holding %1").arg(root.modsLabel(binding.mods)));
-        return parts.join(" · ");
+        return parts.join(", ");
     }
 
     function summary(binding: var): string {

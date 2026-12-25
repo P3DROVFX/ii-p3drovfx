@@ -248,7 +248,7 @@ Rectangle {
                                     color: Appearance.colors.colSubtext
                                 }
                                 StyledText {
-                                    text: [root.catalog?.sportById(result.modelData.sport)?.label ?? "", result.modelData.league].filter(part => part !== "").join(" · ")
+                                    text: [root.catalog?.sportById(result.modelData.sport)?.label ?? "", result.modelData.league].filter(part => part !== "").join(", ")
                                     font.pixelSize: Appearance.font.pixelSize.smaller
                                     color: result.followed ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colSubtext
                                 }

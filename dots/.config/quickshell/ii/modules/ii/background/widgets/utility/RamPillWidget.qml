@@ -46,7 +46,7 @@ AbstractBackgroundWidget {
 
     readonly property string titleText: {
         if (root.isWide && root.showDetails)
-            return Translation.tr("RAM") + " · " + root.ramUsedGb + "/" + root.ramTotalGb + " GB";
+            return Translation.tr("RAM") + " " + root.ramUsedGb + "/" + root.ramTotalGb + " GB";
         if (root.isWide)
             return Translation.tr("RAM Usage");
         return Translation.tr("RAM");

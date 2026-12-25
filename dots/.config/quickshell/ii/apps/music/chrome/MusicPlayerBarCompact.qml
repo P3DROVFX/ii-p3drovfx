@@ -29,7 +29,7 @@ Rectangle {
         if (title) parts.push(title);
         if (sub) parts.push(sub);
         if (root.sourceLabel) parts.push(root.sourceLabel);
-        return parts.join(" · ");
+        return parts.join(", ");
     }
 
     // Responsive layout thresholds (keeps 720x560 and narrow side-sheet widths legible).
@@ -162,10 +162,10 @@ Rectangle {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             artists: root.artistLinks
-                            suffixText: (root.showInlineTime && root.artistLinks.length > 0) ? " · " + root.timeStr : ""
+                            suffixText: (root.showInlineTime && root.artistLinks.length > 0) ? ", " + root.timeStr : ""
                             suffixTabular: true
                             fallbackText: root.showInlineTime
-                                ? (root.artistText.length > 0 ? root.artistText + " · " + root.timeStr : root.timeStr)
+                                ? (root.artistText.length > 0 ? root.artistText + ", " + root.timeStr : root.timeStr)
                                 : (root.artistText.length > 0 ? root.artistText : root.timeStr)
                             color: MusicStyle.colSubtext
                             hoverColor: MusicStyle.colPrimary

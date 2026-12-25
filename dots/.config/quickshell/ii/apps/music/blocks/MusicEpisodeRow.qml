@@ -12,7 +12,7 @@ AbstractButton {
     property int itemIndex: 0
     property int count: 1
     readonly property bool current: !!item?.videoId && item.videoId === MusicPlayer.current?.videoId
-    readonly property string meta: [item?.date || "", item?.duration || ""].filter(x => x).join(" · ")
+    readonly property string meta: [item?.date || "", item?.duration || ""].filter(x => x).join(", ")
     readonly property bool unavailable: item?.available === false
 
     implicitHeight: Math.max(MusicStyle.episodeRowMinHeight, content.implicitHeight + MusicStyle.gapLarge * 2)

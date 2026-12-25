@@ -133,7 +133,7 @@ Item {
                 shape: MaterialShape.Shape.Clover4Leaf
                 title: Translation.tr("Services")
                 count: StartupManager.userLoaded ? String(startupConfigRoot.mineCount) : "–"
-                caption: Translation.tr("Yours, %1 running · session and system").arg(startupConfigRoot.mineRunning)
+                caption: Translation.tr("Yours, %1 running, session and system").arg(startupConfigRoot.mineRunning)
                 alert: startupConfigRoot.failedCount > 0 ? Translation.tr("%1 failed").arg(startupConfigRoot.failedCount) : ""
                 chosen: startupConfigRoot.tab === "services"
                 onClicked: startupConfigRoot.tab = "services"

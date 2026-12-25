@@ -38,7 +38,7 @@ Item {
     // once there is a grid to add to.
     readonly property bool actionAvailable: root.count > 0
     readonly property string pageSubtitle: root.count === 0 ? ""
-        : Translation.tr("%1 running").arg(String(root.running)) + (root.finishedCount > 0 ? " · " + Translation.tr("%1 finished").arg(String(root.finishedCount)) : "")
+        : Translation.tr("%1 running").arg(String(root.running)) + (root.finishedCount > 0 ? ", " + Translation.tr("%1 finished").arg(String(root.finishedCount)) : "")
 
     function startTimer(seconds: int): void {
         TimerService.addCountdownSeconds(seconds);

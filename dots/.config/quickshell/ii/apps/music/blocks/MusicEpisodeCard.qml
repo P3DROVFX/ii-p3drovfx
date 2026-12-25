@@ -10,7 +10,7 @@ AbstractButton {
     property var item: ({})
     property string caption: ""
     readonly property bool current: !!item?.videoId && item.videoId === MusicPlayer.current?.videoId
-    readonly property string meta: [item?.date || "", typeof item?.duration === "number" ? MusicStyle.longDuration(item.duration) : item?.duration || ""].filter(x => x).join(" · ")
+    readonly property string meta: [item?.date || "", typeof item?.duration === "number" ? MusicStyle.longDuration(item.duration) : item?.duration || ""].filter(x => x).join(", ")
 
     implicitHeight: MusicStyle.episodeCardCover + MusicStyle.episodeCardPad * 2
     padding: MusicStyle.episodeCardPad

@@ -1590,7 +1590,7 @@ ApplicationWindow {
                                         .arg((root.saveFilesList ?? []).length)
                                         .arg(root.currentDir)
                                         + (root.saveConflicts.length > 0
-                                            ? " · " + Translation.tr("%1 already there, will be numbered").arg(root.saveConflicts.length)
+                                            ? ", " + Translation.tr("%1 already there, will be numbered").arg(root.saveConflicts.length)
                                             : "")
                                     font.pixelSize: 12
                                     font.weight: Font.DemiBold

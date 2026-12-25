@@ -42,7 +42,7 @@ Rectangle {
         const span = ScreenTimeLimits.formatMinutes(root.minutesAway);
         if (root.lifted)
             return Translation.tr("Lifted for now");
-        return root.running ? Translation.tr("On now · ends in %1").arg(span) : Translation.tr("Starts in %1").arg(span);
+        return root.running ? Translation.tr("On now, ends in %1").arg(span) : Translation.tr("Starts in %1").arg(span);
     }
 
     radius: ClockStyle.radiusCard

@@ -86,7 +86,7 @@ Item {
                     text: (subPageRoot.draft.apps ?? []).length === 0 ? Translation.tr("Pick the apps first")
                         : [Translation.tr("Workspace %1").arg(subPageRoot.place.workspace)]
                             .concat(subPageRoot.place.monitor !== "" ? [Translation.tr("On %1").arg(subPageRoot.place.monitor)] : [])
-                            .concat([WorkspaceHomes.homeLabel(subPageRoot.draft)]).join(" · ")
+                            .concat([WorkspaceHomes.homeLabel(subPageRoot.draft)]).join(", ")
                     font.pixelSize: Appearance.font.pixelSize.smaller
                     color: Appearance.colors.colSubtext
                     elide: Text.ElideRight

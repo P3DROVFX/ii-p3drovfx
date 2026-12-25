@@ -44,7 +44,7 @@ Item {
                     buttonIcon: "travel_explore"
                     title: Translation.tr("Search matching")
                     description: Translation.tr("Frequency-based ranking, typos, fuzzy matching and layout correction")
-                    summary: (Config.options.search.typoTolerance.enable ? Translation.tr("Typo correction on") : Translation.tr("Typo correction off")) + " · " + Translation.tr("Strictness %1%").arg(Math.round(Config.options.search.typoTolerance.threshold * 100))
+                    summary: (Config.options.search.typoTolerance.enable ? Translation.tr("Typo correction on") : Translation.tr("Typo correction off")) + ", " + Translation.tr("strictness %1%").arg(Math.round(Config.options.search.typoTolerance.threshold * 100))
                     onClicked: subPageOverlay.open(Qt.resolvedUrl("widgets/LauncherSearchMatchingConfig.qml"))
                 }
 

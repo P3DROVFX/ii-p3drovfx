@@ -63,10 +63,10 @@ Rectangle {
         if (!FanControl.config.enabled)
             return Translation.tr("Firmware controls the fans");
         if (graph.activeHandle === "start")
-            return Translation.tr("Start · the floor holds until %1°").arg(root.draft.tStart);
+            return Translation.tr("Start, the floor holds until %1°").arg(root.draft.tStart);
         if (graph.activeHandle === "end")
-            return Translation.tr("End · %1% from %2°").arg(root.draft.maxPct).arg(root.draft.tMax);
-        return root.describe(root.draft) + (root.dirty ? " · " + Translation.tr("not applied") : "");
+            return Translation.tr("End, %1% from %2°").arg(root.draft.maxPct).arg(root.draft.tMax);
+        return root.describe(root.draft) + (root.dirty ? ", " + Translation.tr("not applied") : "");
     }
 
     ColumnLayout {

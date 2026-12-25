@@ -934,7 +934,7 @@ Item {
                                         const parts = [];
                                         if (entryRow.isImage) {
                                             const dims = entryRow.rawEntry.match(/(\d+x\d+)/);
-                                            parts.push(Translation.tr("Image") + (dims ? " · " + dims[1] : ""));
+                                            parts.push(Translation.tr("Image") + (dims ? " (" + dims[1] + ")" : ""));
                                         } else if (entryRow.entryType === "url") {
                                             parts.push(StringUtils.getDomain(entryRow.cleanContent) || Translation.tr("Link"));
                                         } else {
@@ -942,7 +942,7 @@ Item {
                                         }
                                         if (entryRow.isPinned)
                                             parts.push(Translation.tr("Pinned"));
-                                        return parts.join(" · ");
+                                        return parts.join(", ");
                                     }
                                     font.pixelSize: Appearance.font.pixelSize.smallest
                                     color: entryRow.colContent
@@ -1195,7 +1195,7 @@ Item {
 
                         StyledText {
                             Layout.fillWidth: true
-                            text: [root.selectedCopiedAt, root.selectedSize].filter(part => part.length > 0).join(" · ")
+                            text: [root.selectedCopiedAt, root.selectedSize].filter(part => part.length > 0).join(", ")
                             font.pixelSize: Appearance.font.pixelSize.smallest
                             color: Appearance.colors.colSubtext
                             elide: Text.ElideRight

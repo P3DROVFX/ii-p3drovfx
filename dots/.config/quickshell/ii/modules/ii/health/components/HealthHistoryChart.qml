@@ -66,7 +66,7 @@ Rectangle {
             const d = root.days[root.hovered];
             const day = Qt.formatDate(d.date, "ddd d MMM");
             if (!d.row)
-                return Translation.tr("%1 · no data").arg(day);
+                return Translation.tr("%1, no data").arg(day);
             const parts = [day,
                 HealthText.plural(d.row.failed ?? 0, Translation.tr("%1 failed unit"), Translation.tr("%1 failed units")),
                 HealthText.plural(d.row.crashes ?? 0, Translation.tr("%1 crash"), Translation.tr("%1 crashes")),
@@ -74,12 +74,12 @@ Rectangle {
             parts.push(root.series === "disk" ? Translation.tr("disk %1 %").arg(Math.round(Number(d.row.diskPct ?? 0)))
                 : root.series === "boot" ? (Number(d.row.bootMs ?? 0) > 0 ? Translation.tr("booted in %1").arg(HealthText.seconds(d.row.bootMs)) : Translation.tr("no boot"))
                 : Translation.tr("memory stalled %1 %").arg(Number(d.row.psiMemPeak ?? 0).toFixed(1)));
-            return parts.join(" · ");
+            return parts.join(", ");
         }
         const n = root.dayCount;
         const now = ["crashes", "failed", "newErrors"].map(f => root.sum(n - 7, n, f));
         const before = ["crashes", "failed", "newErrors"].map(f => root.sum(n - 14, n - 7, f));
-        return Translation.tr("This week: %1 · %2 · %3. The week before: %4 crashes, %5 failed, %6 new errors.")
+        return Translation.tr("This week: %1, %2, %3. The week before: %4 crashes, %5 failed, %6 new errors.")
             .arg(HealthText.plural(now[0], Translation.tr("%1 crash"), Translation.tr("%1 crashes")))
             .arg(HealthText.plural(now[1], Translation.tr("%1 failed unit"), Translation.tr("%1 failed units")))
             .arg(HealthText.plural(now[2], Translation.tr("%1 new error"), Translation.tr("%1 new errors")))

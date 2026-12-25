@@ -309,7 +309,7 @@ Item {
                     StyledText {
                         Layout.fillWidth: true
                         text: root.mimeDesc.length > 0
-                            ? `${root.fileName} · ${root.mimeDesc}`
+                            ? `${root.fileName}, ${root.mimeDesc}`
                             : root.fileName
                         font.pixelSize: 12
                         color: FileManagerStyle.colSubtext

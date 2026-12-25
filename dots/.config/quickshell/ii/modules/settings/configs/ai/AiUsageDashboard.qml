@@ -140,14 +140,14 @@ GridLayout {
     readonly property var usageFootnotes: {
         if (grid.periodMode === "today")
             return [
-                { label: grid.peakEntry ? Translation.tr("Peak hour") + " · " + grid.peakTag() : Translation.tr("Peak hour"),
+                { label: grid.peakEntry ? Translation.tr("Peak hour") + " (" + grid.peakTag() + ")" : Translation.tr("Peak hour"),
                   value: grid.peakEntry ? AiUsage.formatTokens(grid.peakEntry.value) : "—" },
                 { label: Translation.tr("Requests"), value: String(grid.periodRequests) },
                 { label: Translation.tr("Failed"), value: String(grid.periodErr) },
                 { label: Translation.tr("Reported cost"), value: grid.periodCostLabel }
             ];
         return [
-            { label: grid.peakEntry ? Translation.tr("Busiest day") + " · " + grid.peakTag() : Translation.tr("Busiest day"),
+            { label: grid.peakEntry ? Translation.tr("Busiest day") + " (" + grid.peakTag() + ")" : Translation.tr("Busiest day"),
               value: grid.peakEntry ? AiUsage.formatTokens(grid.peakEntry.value) : "—" },
             { label: Translation.tr("Average / day"), value: AiUsage.formatTokens(grid.avgTokensPerDay) },
             { label: Translation.tr("vs previous"),
@@ -249,7 +249,7 @@ GridLayout {
             StyledText {
                 Layout.fillWidth: true
                 text: String(grid.periodRequests) + " " + Translation.tr("requests")
-                    + " · " + grid.tokensPerRequest + " / " + Translation.tr("request")
+                    + ", " + grid.tokensPerRequest + " / " + Translation.tr("request")
                 color: Appearance.colors.colOnPrimaryContainer
                 opacity: 0.82
                 font.pixelSize: Appearance.font.pixelSize.smaller

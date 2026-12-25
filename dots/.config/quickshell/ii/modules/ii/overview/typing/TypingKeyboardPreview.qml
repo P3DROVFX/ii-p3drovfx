@@ -95,7 +95,7 @@ Item {
     readonly property var fingerChoices: [0, -5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 6]
     readonly property string nextHint: {
         if (root.editingFingers) return Translation.tr("Select a key to assign its finger");
-        if (!root.highlightNext || !root.nextChar) return Translation.tr("Follow the colors · hover a key for its finger");
+        if (!root.highlightNext || !root.nextChar) return Translation.tr("Follow the colors — hover a key for its finger");
         if (root.nextFingers.length) return root.nextFingers.map(finger => TypingFingerPalette.name(finger)).join(" / ");
         return root.nextKeys.length ? Translation.tr("Assign a finger to this key")
             : Translation.tr("Next character is not mapped on this layer");
