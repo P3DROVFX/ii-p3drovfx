@@ -120,7 +120,7 @@
           for b in qs quickshell; do
             makeWrapper ${quickshell}/bin/$b "$out/bin/$b" \
               "''${qtWrapperArgs[@]}" \
-              --prefix PATH : ${lib.makeBinPath (buildTools pkgs ++ musicTools pkgs)} \
+              --prefix PATH : ${lib.makeBinPath ([(pythonEnv pkgs)] ++ buildTools pkgs ++ musicTools pkgs)} \
               --prefix PKG_CONFIG_PATH : ${buildPkgConfigPath pkgs} \
               --prefix CPATH : ${buildCPath pkgs} \
               --prefix XDG_DATA_DIRS : ${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}
@@ -157,7 +157,10 @@
       pkgs.zip
       pkgs.unzip
       pkgs.bluez # bluetoothctl
-      (pythonEnv pkgs)
+      # A python3 of the user's own in home.packages would otherwise fail the
+      # switch on two bin/python3; theirs wins the profile, and the shell gets
+      # this one first on its wrapper's PATH (mkQuickshell).
+      (lib.lowPrio (pythonEnv pkgs))
       pkgs.bc
       pkgs.cava
       pkgs.cliphist
