@@ -35,10 +35,15 @@ MouseArea {
 
     readonly property color contentColor: Appearance.colors.colOnLayer1
     // Blank sides at rest, for the bar to space the ink (BarComponent bearings).
-    readonly property real barBearingLeft: root.showBell ? bell.inkLeft * bell.unit : 0
-    readonly property real barBearingRight: root.showCount || root.showRecent ? 0 : (24 - bell.inkRight) * bell.unit
-    readonly property real barBearingTop: root.showBell ? 2 * bell.unit : 0
-    readonly property real barBearingBottom: root.showCount || root.showRecent ? 0 : 1 * bell.unit
+    // A glyph's ink keeps about 2 of its 24 units clear on each side.
+    readonly property real glyphBearing: Appearance.font.pixelSize.larger / 12
+    readonly property real recentBearingEnd: recentLoader.item?.overflowing ? 0 : root.glyphBearing
+    readonly property real barBearingLeft: root.showBell ? bell.inkLeft * bell.unit : root.glyphBearing
+    readonly property real barBearingRight: root.showRecent ? root.recentBearingEnd
+        : root.showCount ? 0 : (24 - bell.inkRight) * bell.unit
+    readonly property real barBearingTop: root.showBell ? 2 * bell.unit : root.glyphBearing
+    readonly property real barBearingBottom: root.showRecent ? root.recentBearingEnd
+        : root.showCount ? 0 : 1 * bell.unit
 
     // Tight: the side inset is the bar's (BarWidgetRegistry.widgetInset).
     implicitWidth: root.vertical ? Appearance.sizes.verticalBarWidth : content.implicitWidth
@@ -83,6 +88,7 @@ MouseArea {
         }
 
         Loader {
+            id: recentLoader
             visible: active
             active: root.showRecent
             Layout.alignment: Qt.AlignCenter

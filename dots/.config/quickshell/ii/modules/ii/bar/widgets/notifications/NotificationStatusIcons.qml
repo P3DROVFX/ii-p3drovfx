@@ -17,8 +17,12 @@ Grid {
     property color color: Appearance.colors.colOnLayer1
 
     readonly property int maximum: Config.options.bar.notificationButton.recentCount
+    readonly property bool overflowing: Notifications.appNameList.length > root.maximum
 
-    columns: root.vertical ? 1 : root.maximum + 1
+    // One line, by rows or by columns: a fixed column count makes Grid reserve the spacing of
+    // an empty column after the last glyph.
+    rows: root.vertical ? -1 : 1
+    columns: root.vertical ? 1 : -1
     spacing: Math.round(root.iconSize * 0.35)
     horizontalItemAlignment: Grid.AlignHCenter
     verticalItemAlignment: Grid.AlignVCenter
@@ -51,7 +55,7 @@ Grid {
     }
 
     Rectangle {
-        visible: Notifications.appNameList.length > root.maximum
+        visible: root.overflowing
         width: Math.max(3, Math.round(root.iconSize * 0.22))
         height: width
         radius: width / 2

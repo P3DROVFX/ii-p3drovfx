@@ -11,13 +11,15 @@ import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.services
 import "packGlyph.js" as PackGlyph
+import "stockSymbols.js" as StockSymbols
 
 /**
  * A notification's app as a flat, single-colour glyph, like Android's status bar.
  *
  * The logo comes from the installed ii-icon-pack, whatever the desktop's icon theme is.
- * Without one there: the theme's symbolic icon, then the app icon tinted, and a Material
- * symbol for senders that have no icon at all.
+ * Without one there: the theme's symbolic icon, then the app icon tinted. A sender that is no
+ * app - a script, the shell - gets a filled Material symbol, also when it names a stock icon
+ * of the theme: those are thin outlines next to the bar's own symbols.
  */
 Item {
     id: root
@@ -34,6 +36,18 @@ Item {
     readonly property string imageIcon: root.image.startsWith("image://icon/") ? root.image.slice(13).split("?")[0] : ""
     readonly property string iconName: root.appIcon || root.imageIcon
 
+    // Null for a sender that is no installed app, and until the first paint.
+    readonly property var entry: {
+        if (!PanelSchedule.afterFirstPaint)
+            return null;
+        DesktopEntries.applications.values.length; // entries can still be loading
+        return DesktopEntries.heuristicLookup(root.notif?.notification?.desktopEntry || root.appName);
+    }
+    readonly property string stockSymbol: StockSymbols.forIcon(root.iconName)
+    // Stands in for the logo without looking for one.
+    readonly property string forcedSymbol: StockSymbols.forApp([root.appName, root.entry?.icon, root.entry?.id])
+        || (root.entry ? "" : root.stockSymbol)
+
     readonly property string packDir: `${FileUtils.trimFileProtocol(Directories.home)}/.local/share/icons/ii-icon-pack/apps/scalable`
 
     // One name per line, best first. A string, so an unrelated change to the list is no change here.
@@ -46,17 +60,16 @@ Item {
                     names.push(variant);
             }
         };
-        let entry = null;
-        if (PanelSchedule.afterFirstPaint) {
-            DesktopEntries.applications.values.length; // entries can still be loading
-            entry = DesktopEntries.heuristicLookup(root.notif?.notification?.desktopEntry || root.appName);
-        }
-        add(root.iconName);
-        add(entry?.icon);
-        add(entry?.id);
+        if (root.forcedSymbol !== "")
+            return "";
+        // An app's stock icon says what happened, not who: its own logo comes first.
+        if (root.stockSymbol === "")
+            add(root.iconName);
+        add(root.entry?.icon);
+        add(root.entry?.id);
         // A bare name is only trusted from a sender that is an app: the pack has 33k names,
         // and one of them is bound to match "Shell" or "notify-send".
-        if (entry || root.appIcon !== "")
+        if (root.entry || root.appIcon !== "")
             add(root.appName);
         return names.join("\n");
     }
@@ -114,7 +127,9 @@ Item {
     Loader {
         anchors.fill: parent
         active: !root.searching
-        sourceComponent: root.packSvg !== "" ? packGlyph
+        sourceComponent: root.forcedSymbol !== "" ? symbolGlyph
+            : root.packSvg !== "" ? packGlyph
+            : root.stockSymbol !== "" ? symbolGlyph
             : root.symbolicSource !== "" ? symbolicIcon
             : root.themedSource !== "" ? tintedIcon
             : symbolGlyph
@@ -158,7 +173,8 @@ Item {
     Component {
         id: symbolGlyph
         MaterialSymbol {
-            text: root.imageIcon || NotificationUtils.findSuitableMaterialSymbol(String(root.notif?.summary ?? ""))
+            text: root.forcedSymbol || root.stockSymbol || root.imageIcon
+                || NotificationUtils.findSuitableMaterialSymbol(String(root.notif?.summary ?? ""))
             iconSize: root.iconSize
             fill: 1
             color: root.color
