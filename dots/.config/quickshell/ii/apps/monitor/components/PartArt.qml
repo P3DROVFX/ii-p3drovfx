@@ -47,6 +47,9 @@ Item {
         sourceSize: Qt.size(width * 2, height * 2)
         source: root.source.length ? "data:image/svg+xml;utf8," + encodeURIComponent(root.source) : ""
         cache: false
+        // The drawing is a new address at every reading (the cores light up in it) and Qt loads
+        // those asynchronously: without this the image is empty for the frames in between.
+        retainWhileLoading: true
         smooth: true
         mipmap: true
     }
