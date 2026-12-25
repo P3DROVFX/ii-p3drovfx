@@ -91,6 +91,12 @@
     buildPkgConfigPath = pkgs: lib.makeSearchPath "lib/pkgconfig" [(lib.getDev pkgs.wayland)];
     buildCPath = pkgs: lib.makeSearchPath "include" [(lib.getDev pkgs.wayland)];
 
+    # ii Music (scripts/ytmusic): its worker and sign-in window are
+    # `uv run --script` programs, and yt-dlp solves YouTube's signatures with
+    # node. On the wrapper's PATH rather than the profile: the app starts from
+    # `qs -p`, and a node of the user's own would collide with this one.
+    musicTools = pkgs: [pkgs.uv pkgs.nodejs];
+
     # The Quickshell binaries (`qs` and `quickshell`) wrapped with the modules
     # above. wrapQtAppsHook's arguments carry both what they bring: QML imports,
     # and Qt plugins (QtMultimedia's playback backend, qtimageformats' WebP and
@@ -114,7 +120,7 @@
           for b in qs quickshell; do
             makeWrapper ${quickshell}/bin/$b "$out/bin/$b" \
               "''${qtWrapperArgs[@]}" \
-              --prefix PATH : ${lib.makeBinPath (buildTools pkgs)} \
+              --prefix PATH : ${lib.makeBinPath (buildTools pkgs ++ musicTools pkgs)} \
               --prefix PKG_CONFIG_PATH : ${buildPkgConfigPath pkgs} \
               --prefix CPATH : ${buildCPath pkgs} \
               --prefix XDG_DATA_DIRS : ${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}

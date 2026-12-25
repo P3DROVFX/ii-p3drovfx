@@ -143,6 +143,12 @@ setup script and the module both leave alone.
   `ii-p3drovfx.quickshell`.
 - **`kde-material-you-colors` is not packaged** (not in nixpkgs). It is used only
   by the KDE theming step of the colour switch; that step is skipped here.
+- **ii Music needs nix-ld on NixOS.** Its backend runs a Java runtime it
+  downloads, a generic Linux build that NixOS runs only with
+  `programs.nix-ld.enable = true;` in the system configuration, which a Home
+  Manager module cannot set. Its worker and sign-in window install Python wheels
+  through `uv`, and yt-dlp needs Node.js; both are on the shell's PATH. ii Music
+  has not been run on NixOS.
 - **Optional features** (calendar sync, phone integration, VPN clients, Docker, and
   the rest of the optional tier in `defaults/dependencies.json`) are not installed.
 - **Native helpers are not built.** The Rust and C++ helpers (`sni_watcher`,
