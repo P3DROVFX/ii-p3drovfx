@@ -278,7 +278,7 @@ RippleButton {
     property bool keybindCaptureOpen: false
     property string capturedLetter: ""
     property string captureNotice: ""
-    readonly property string itemKeybindKey: LauncherSearch.keybindableKey(root.entry)
+    readonly property string itemKeybindKey: root.entry ? LauncherSearch.keybindableKey(root.entry) : ""
     readonly property var itemKeybind: root.itemKeybindKey.length > 0 ? LauncherSearch.keybindForKey(root.itemKeybindKey) : null
     readonly property string captureHint: {
         if (root.captureNotice.length > 0)

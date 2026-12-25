@@ -42,6 +42,7 @@ DEFAULT_OUTPUT = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/sta
 
 WIDGETS: dict[str, tuple[str, str]] = {
     "ConfigSwitch": ("bool", "checked"),
+    "ConfigModuleTile": ("bool", "checked"),
     "ConfigSpinBox": ("int", "value"),
     "ConfigSlider": ("real", "value"),
     "ConfigSelectionArray": ("enum", "currentValue"),

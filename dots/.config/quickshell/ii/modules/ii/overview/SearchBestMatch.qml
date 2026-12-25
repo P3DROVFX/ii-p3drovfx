@@ -56,7 +56,8 @@ RippleButton {
      * Index 0 is the primary action, which this row already presents as the
      * named verb next to Enter, so the chips start after it.
      */
-    readonly property var actionItems: SearchResultActions.build(root.entry, {
+    // The Settings preview supplies inert actions without starting LauncherSearch.
+    property var actionItems: SearchResultActions.build(root.entry, {
         onDone: () => root.closeActionMode(),
         onExecuted: feedbackText => root.resultExecuted(feedbackText),
         onCaptureAlias: root.actionMode ? () => {

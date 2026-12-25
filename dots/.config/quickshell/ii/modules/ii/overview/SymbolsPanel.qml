@@ -19,6 +19,10 @@ import "symbolData.js" as SymbolData
 Item {
     id: root
 
+    property alias bodyHeight: scaffold.minimumContentHeight
+    property alias hintScale: scaffold.hintScale
+    // Settings supplies an empty list for the non-interactive sample.
+    property var recentSymbols: Persistent.states.search.recentSymbols ?? []
     property string searchQuery: ""
     property int selectedIndex: 0
     property string selectedCategory: String(Config.options.search.modules.symbols.defaultCategory ?? "all")
@@ -54,7 +58,7 @@ Item {
     ]
     readonly property var categories: {
         const rows = root.baseCategories.slice();
-        if (Config.options.search.modules.symbols.showRecents && (Persistent.states.search.recentSymbols?.length ?? 0) > 0)
+        if (Config.options.search.modules.symbols.showRecents && root.recentSymbols.length > 0)
             rows.splice(1, 0, { id: "recent", label: Translation.tr("Recent"), icon: "history", hue: 0, shape: "Cookie12Sided" });
         return rows;
     }
@@ -97,8 +101,7 @@ Item {
         return map;
     }
 
-    readonly property var filteredEntries: root.filterEntries(root.searchQuery, root.selectedCategory,
-        Persistent.states.search.recentSymbols ?? [])
+    readonly property var filteredEntries: root.filterEntries(root.searchQuery, root.selectedCategory, root.recentSymbols)
     /// Rows of the list: runs of single symbols packed `gridColumns` wide and
     /// runs of wide entries packed `wideColumns` wide.
     readonly property var layout: {

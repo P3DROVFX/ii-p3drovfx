@@ -448,7 +448,7 @@ Item {
         // cards, etc.) either duplicate their descendants or depend on page-
         // local ids and produce empty/broken result cards.
         let types = [
-            "ConfigSwitch", "ConfigSpinBox", "ConfigSelectionArray", "ConfigTextField",
+            "ConfigSwitch", "ConfigModuleTile", "ConfigSpinBox", "ConfigSelectionArray", "ConfigTextField",
             "ConfigSlider", "ConfigComboBox", "ConfigLightDarkToggle", "ConfigSubpageRow"
         ];
         for (let t of types) {

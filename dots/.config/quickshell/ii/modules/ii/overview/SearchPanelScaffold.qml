@@ -32,6 +32,7 @@ Item {
     // Keep these opt-in for the rare panel that truly needs in-panel context.
     property bool showHeader: false
     property bool showStatus: false
+    property real hintScale: 1
     property real minimumContentHeight: Config.options.search.appearance.panelBodyHeight
     readonly property real contentMargin: Appearance.sizes.elevationMargin
     default property alias content: contentSlot.data
@@ -108,20 +109,27 @@ Item {
                 visible: !root.showStatus || root.statusText.length === 0
             }
 
-            KeyHintBar {
-                objectName: "panelKeyHints"
-                // Keeps its single-row width when there is room and shrinks to
-                // the footer otherwise, where its Flow wraps whole hints into
-                // rows. As a bare RowLayout child it kept its implicit width and
-                // ran past the panel's edge on narrow screens.
+            // Reserve the painted footprint, including the larger shortcut
+            // labels used in the scaled Settings preview. Wrap within that slot.
+            Item {
                 Layout.fillWidth: true
                 Layout.maximumWidth: implicitWidth
                 Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
                 visible: root.showKeyHintFooter
-                hints: root.primaryHint.label ? [root.primaryHint].concat(root.hints) : root.hints
-                showKeys: Config.options.search.appearance.showKeyHints
-                surface: root.accent ? Appearance.colors.colPrimaryContainer : Appearance.colors.colSurfaceContainerHigh
-                onSurface: root.accent ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnSurface
+                implicitWidth: Math.ceil(keyBar.implicitWidth * root.hintScale)
+                implicitHeight: Math.ceil(keyBar.implicitHeight * root.hintScale)
+
+                KeyHintBar {
+                    id: keyBar
+                    objectName: "panelKeyHints"
+                    width: parent.width / root.hintScale
+                    scale: root.hintScale
+                    transformOrigin: Item.TopLeft
+                    hints: root.primaryHint.label ? [root.primaryHint].concat(root.hints) : root.hints
+                    showKeys: Config.options.search.appearance.showKeyHints
+                    surface: root.accent ? Appearance.colors.colPrimaryContainer : Appearance.colors.colSurfaceContainerHigh
+                    onSurface: root.accent ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnSurface
+                }
             }
         }
     }

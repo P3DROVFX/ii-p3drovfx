@@ -1654,6 +1654,7 @@ Item {
         // older registry entries opted out individually, making the control
         // look broken for common prefixes such as Clipboard and Translator.
         color: root.hostOwnsSurface ? "transparent"
+             : root.isAnySpecialMode ? Appearance.colors.colBackgroundSurfaceContainerAccent
              : Appearance.colors.colBackgroundSurfaceContainer
 
         Behavior on color {

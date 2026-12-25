@@ -45,7 +45,8 @@ RippleButton {
     readonly property string verb: entry?.verb ?? Translation.tr("Open")
     readonly property var iconType: entry?.iconType
 
-    readonly property var actionItems: SearchResultActions.build(root.entry, {
+    // The Settings preview supplies inert actions without starting LauncherSearch.
+    property var actionItems: SearchResultActions.build(root.entry, {
         onDone: () => {
             if (root.actionMode) {
                 root.actionMode = false;
