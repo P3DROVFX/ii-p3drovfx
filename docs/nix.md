@@ -60,8 +60,8 @@ Options:
   packages the shell and its colour generator import (materialyoucolor, numpy,
   OpenCV, Pillow, pygobject, dbus-python, and others), and a `bin/activate` for
   the scripts that source one. The setup script's venv there is left alone.
-- Adds to `home.packages`: the Quickshell build with the QML modules it needs,
-  and the runtime tools listed in `flake.nix` (`runtimeDeps`).
+- Adds to `home.packages`: the Quickshell build wrapped with the QML modules and
+  Qt plugins it needs, and the runtime tools listed in `flake.nix` (`runtimeDeps`).
 
 Not installed: Hyprland and its companions, the portal, audio and network stacks,
 systemd, polkit, fonts, and the GTK/KDE theming stack. Install those through your

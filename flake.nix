@@ -81,21 +81,32 @@
         syntax-highlighting
       ];
 
-    # The Quickshell binaries (`qs` and `quickshell`) with the QML modules above
-    # on their import path. The shell starts `qs` by name, so it must be this one.
+    # The Quickshell binaries (`qs` and `quickshell`) wrapped with the modules
+    # above. wrapQtAppsHook's arguments carry both what they bring: QML imports,
+    # and Qt plugins (QtMultimedia's playback backend, qtimageformats' WebP and
+    # TIFF decoders), which an import path alone does not reach; nixpkgs'
+    # Quickshell is wrapped with qtbase, qtdeclarative, qtwayland and qtsvg
+    # only. gsettings, which the shell's scripts run, finds the desktop schemas
+    # through XDG_DATA_DIRS. The shell starts `qs` by name, so it must be this one.
     mkQuickshell = pkgs: quickshell:
-      pkgs.symlinkJoin {
-        name = "quickshell-ii";
-        paths = [quickshell];
-        nativeBuildInputs = [pkgs.makeWrapper];
-        postBuild = ''
+      pkgs.stdenv.mkDerivation {
+        pname = "quickshell-ii";
+        inherit (quickshell) version;
+        dontUnpack = true;
+        dontConfigure = true;
+        dontBuild = true;
+        dontWrapQtApps = true;
+        nativeBuildInputs = [pkgs.makeWrapper pkgs.qt6.wrapQtAppsHook];
+        buildInputs = qmlModules pkgs;
+        installPhase = ''
+          runHook preInstall
+          mkdir -p "$out/bin"
           for b in qs quickshell; do
-            if [ -e "$out/bin/$b" ]; then
-              rm -f -- "$out/bin/$b"
-              makeWrapper ${quickshell}/bin/$b "$out/bin/$b" \
-                --prefix QML2_IMPORT_PATH : ${lib.makeSearchPath "lib/qt-6/qml" (qmlModules pkgs)}
-            fi
+            makeWrapper ${quickshell}/bin/$b "$out/bin/$b" \
+              "''${qtWrapperArgs[@]}" \
+              --prefix XDG_DATA_DIRS : ${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}
           done
+          runHook postInstall
         '';
       };
 
