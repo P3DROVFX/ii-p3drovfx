@@ -28,9 +28,10 @@ AndroidWidgetTileBase {
     readonly property color textColor: Appearance.colors.colOnLayer2
 
     readonly property string tempString: (root.current?.temp ?? "").replace("°C", "°").replace("°F", "°")
-    readonly property string highLowString: root.today !== null
-        ? ("H " + (Weather.useUSCS ? root.today?.maxF : root.today?.maxC) + "°  L " + (Weather.useUSCS ? root.today?.minF : root.today?.minC) + "°")
-        : ""
+    readonly property string highString: root.today !== null
+        ? "H " + (Weather.useUSCS ? root.today?.maxF : root.today?.maxC) + "°" : ""
+    readonly property string lowString: root.today !== null
+        ? "L " + (Weather.useUSCS ? root.today?.minF : root.today?.minC) + "°" : ""
 
     readonly property bool is1Col: root.effectiveSizeW === 1 || root.surface.width < 110
     readonly property bool is1Row: root.effectiveSizeH === 1 || root.surface.height < 75
@@ -166,34 +167,47 @@ AndroidWidgetTileBase {
                 }
 
                 ColumnLayout {
+                    Layout.fillWidth: true
                     Layout.alignment: Qt.AlignVCenter
                     spacing: 1
 
-                    StyledText {
-                        text: root.tempString
-                        color: Appearance.colors.colOnSecondaryContainer
-                        font.pixelSize: Appearance.font.pixelSize.huge * 1.35
-                        font.weight: Font.Bold
+                    // High over low: on one line they do not fit beside the temperature in a
+                    // two-column tile.
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: root.tempString
+                            color: Appearance.colors.colOnSecondaryContainer
+                            font.pixelSize: Appearance.font.pixelSize.huge * 1.35
+                            font.weight: Font.Bold
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: Appearance.font.pixelSize.normal
+                        }
+
+                        StyledText {
+                            Layout.alignment: Qt.AlignVCenter
+                            visible: root.today !== null
+                            text: root.highString + "\n" + root.lowString
+                            horizontalAlignment: Text.AlignRight
+                            color: Appearance.colors.colOnSecondaryContainer
+                            font.pixelSize: Appearance.font.pixelSize.smallest
+                            font.weight: Font.Medium
+                        }
                     }
 
                     StyledText {
+                        Layout.fillWidth: true
+                        visible: text !== ""
                         text: root.current?.wDesc || ""
                         color: Appearance.colors.colOnSecondaryContainer
                         font.pixelSize: Appearance.font.pixelSize.smaller
                         font.weight: Font.Medium
                         opacity: 0.9
+                        elide: Text.ElideRight
                     }
-                }
-
-                Item { Layout.fillWidth: true }
-
-                StyledText {
-                    Layout.alignment: Qt.AlignVCenter | Qt.AlignRight
-                    visible: root.highLowString !== ""
-                    text: root.highLowString
-                    color: Appearance.colors.colOnSecondaryContainer
-                    font.pixelSize: Appearance.font.pixelSize.smallest
-                    font.weight: Font.Medium
                 }
             }
         }
@@ -217,7 +231,7 @@ AndroidWidgetTileBase {
                     anchors.fill: parent
                     anchors.leftMargin: 14
                     anchors.rightMargin: 14
-                    spacing: 10
+                    spacing: 4
 
                     StyledText {
                         text: forecastRow.day?.date ? new Date(forecastRow.day.date).toLocaleDateString(Qt.locale(), "ddd") : ""
@@ -287,11 +301,23 @@ AndroidWidgetTileBase {
                         Layout.preferredHeight: heroIconSize
                     }
 
+                    // One row tall, there is no room for the temperature under the icon.
+                    StyledText {
+                        visible: root.is1Row
+                        text: root.tempString
+                        color: Appearance.colors.colOnSecondaryContainer
+                        font.pixelSize: Appearance.font.pixelSize.huge
+                        font.weight: Font.Bold
+                    }
+
                     Item { Layout.fillWidth: true }
 
                     StyledText {
-                        visible: root.surface.height >= 70 && root.highLowString !== ""
-                        text: root.highLowString
+                        // One line needs a wide card; on a narrow one the pair stacks.
+                        readonly property bool stacked: leftHeroCard.width < 140
+                        visible: root.today !== null && !(root.is1Row && stacked)
+                        text: root.highString + (stacked ? "\n" : "  ") + root.lowString
+                        horizontalAlignment: Text.AlignRight
                         color: Appearance.colors.colOnSecondaryContainer
                         font.pixelSize: Appearance.font.pixelSize.smallest * 0.9
                         font.weight: Font.Medium
@@ -299,10 +325,13 @@ AndroidWidgetTileBase {
                     }
                 }
 
-                Item { Layout.fillHeight: true }
+                Item {
+                    visible: !root.is1Row
+                    Layout.fillHeight: true
+                }
 
                 StyledText {
-                    visible: root.surface.height >= 85 && (root.current?.wDesc ?? "") !== ""
+                    visible: !root.is1Row && root.surface.height >= 85 && (root.current?.wDesc ?? "") !== ""
                     text: root.current?.wDesc || ""
                     color: Appearance.colors.colOnSecondaryContainer
                     font.pixelSize: Appearance.font.pixelSize.smallest
@@ -312,6 +341,7 @@ AndroidWidgetTileBase {
                 }
 
                 StyledText {
+                    visible: !root.is1Row
                     text: root.tempString
                     color: Appearance.colors.colOnSecondaryContainer
                     font.pixelSize: Math.max(16, Math.min(28, root.surface.height * 0.35))
@@ -337,8 +367,8 @@ AndroidWidgetTileBase {
 
                 ColumnLayout {
                     anchors.fill: parent
-                    anchors.margins: 6
-                    spacing: 2
+                    anchors.margins: root.is1Row ? 2 : 6
+                    spacing: root.is1Row ? 0 : 2
 
                     StyledText {
                         Layout.alignment: Qt.AlignHCenter
