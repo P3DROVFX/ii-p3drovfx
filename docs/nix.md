@@ -80,7 +80,7 @@ in `ii/.ii-p3drovfx-manifest`.
 | File shipped by the previous version, not by this one | Deleted, with directories it leaves empty |
 | Runtime file (`.env`, settings state, build output, anything not shipped) | Kept |
 | Destination is a link into `/nix/store` (older module) | Replaced by a copy |
-| Destination is another link | Left alone; a dangling one is reported and the switch fails |
+| Destination is another link (a git checkout, a dangling link) | Refused: nothing is written through it and the switch fails |
 | Destination is a non-empty directory or file the module did not install | Refused; the switch fails and nothing is written |
 | Destination is missing or an empty directory | Created |
 | Manifest missing or empty | Refused before anything is written |

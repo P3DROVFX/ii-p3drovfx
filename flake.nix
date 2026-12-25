@@ -146,6 +146,8 @@
       pkgs.upower
       pkgs.translate-shell # trans, the translator sidebar
       pkgs.ffmpeg-headless # ffprobe, the recorder and file info
+      pkgs.mpv # ii Music playback
+      pkgs.libsecret # secret-tool, ii Music credentials
     ];
 
     # Copies the shell tree into a writable config directory. A store path is
@@ -176,17 +178,17 @@
             exit 1
           fi
 
-          # A link into the store is what an older version of this module left
-          # behind: replace it. Any other link is the user's, and a dangling one
-          # is reported rather than silently replaced.
+          # A link that ends up in the store is what an older version of this
+          # module left behind: replace it. Any other link is the user's (for
+          # example to a git checkout), so nothing is written through it. The
+          # whole chain is resolved: a store link can point back out of the store.
           if [ -L "$dest" ]; then
-            case "$(readlink -- "$dest")" in
+            case "$(readlink -m -- "$dest")" in
               /nix/store/*) rm -f -- "$dest" ;;
               *)
-                if [ ! -e "$dest" ]; then
-                  echo "ii-p3drovfx: $dest is a link to nothing. Remove it (or point it somewhere), then switch again." >&2
-                  exit 1
-                fi
+                echo "ii-p3drovfx: $dest is a link to a directory Nix does not manage." >&2
+                echo "ii-p3drovfx: Remove the link (or set ii-p3drovfx.enable = false), then switch again." >&2
+                exit 1
                 ;;
             esac
           fi
@@ -194,7 +196,7 @@
           # Refuse anything this module did not install. An empty directory has
           # nothing to lose and is accepted.
           if [ -e "$dest" ] && [ ! -f "$state" ]; then
-            if [ ! -d "$dest" ] || [ -n "$(find "$dest" -mindepth 1 -print -quit)" ]; then
+            if [ ! -d "$dest" ] || [ -n "$(find "$dest" -mindepth 1 ! -name .ii-p3drovfx-manifest.tmp -print -quit)" ]; then
               echo "ii-p3drovfx: $dest already exists and was not installed by Nix." >&2
               echo "ii-p3drovfx: Move it aside (or remove it), then switch again." >&2
               exit 1
@@ -206,6 +208,20 @@
           LC_ALL=C sort -u -- "$manifest" > "$work/new"
           mkdir -p -- "$dest"
 
+          # A run killed mid-copy can leave shipped directories with the store's
+          # read-only mode, which would block this one.
+          (cd -- "$src" && find . -type d -print0) | while IFS= read -r -d "" d; do
+            if [ -d "$dest/$d" ] && [ ! -L "$dest/$d" ]; then
+              chmod u+w -- "$dest/$d"
+            fi
+          done
+
+          record() {
+            cp -f -- "$1" "$state.tmp"
+            mv -f -- "$state.tmp" "$state"
+          }
+
+          : > "$work/old"
           if [ -f "$state" ]; then
             LC_ALL=C sort -u -- "$state" > "$work/old"
             # Shipped by the previous version and not by this one: delete them,
@@ -219,6 +235,12 @@
             done
           fi
 
+          # Claim the directory before writing into it, so that an interrupted
+          # run (the first one included) is finished by the next. Old and new
+          # are both listed, so dropped files are still known then.
+          sort -u -- "$work/old" "$work/new" > "$work/pending"
+          record "$work/pending"
+
           # Shipped files the copy is about to overwrite: changed upstream, or
           # edited locally. Named so that a local edit is never reverted silently.
           (cd -- "$src" && diff -rq -- . "$dest" 2>/dev/null) \
@@ -230,12 +252,10 @@
 
           cp -rfT --remove-destination --preserve=mode -- "$src/." "$dest/"
           # The store's files are read-only; the shell writes into its directory.
-          chmod -R u+w -- "$dest"
+          # Only shipped paths: the user's own files keep their permissions.
+          (cd -- "$src" && find . ! -type l -print0) | (cd -- "$dest" && xargs -0r chmod u+w --)
 
-          # Written last and atomically, so an interrupted run leaves the old
-          # record in place and the next run finishes the job.
-          cp -f -- "$work/new" "$state.tmp"
-          mv -f -- "$state.tmp" "$state"
+          record "$work/new"
         '';
       };
 
@@ -451,6 +471,7 @@
 
           # Runtime state written by the shell is not touched by a re-run.
           echo secret > "$dest/.env"
+          chmod 400 "$dest/.env"
           echo local > "$dest/scripts/user-local-file"
           # The shell edited a shipped file, and a newer version dropped another.
           echo edited > "$dest/shell.qml"
@@ -460,6 +481,7 @@
 
           ${sync} "$dest" ${shellDir} ${manifest}
           test "$(cat "$dest/.env")" = secret
+          test "$(stat -c %a "$dest/.env")" = 400
           test "$(cat "$dest/scripts/user-local-file")" = local
           test ! -e "$dest/obsolete.qml"
           cmp "$dest/shell.qml" ${shellDir}/shell.qml
@@ -475,6 +497,35 @@
           fi
           test "$(cat "$other/shell.qml")" = mine
           test ! -e "$other/.ii-p3drovfx-manifest"
+
+          # A link to a directory outside the store (a git checkout) is refused,
+          # and nothing is written through it.
+          mkdir "$home/checkout"
+          echo mine > "$home/checkout/shell.qml"
+          ln -s "$home/checkout" "$home/quickshell/linked"
+          if ${sync} "$home/quickshell/linked" ${shellDir} ${manifest} 2>/dev/null; then
+            echo "sync wrote through a link to a checkout" >&2
+            exit 1
+          fi
+          test -L "$home/quickshell/linked"
+          test "$(cat "$home/checkout/shell.qml")" = mine
+          test "$(ls -A "$home/checkout")" = shell.qml
+
+          # A first install that dies mid-copy is finished by the next run. An
+          # unreadable source file makes the copy fail partway.
+          mkdir -p "$home/broken/sub"
+          echo a > "$home/broken/a"
+          echo b > "$home/broken/sub/b"
+          chmod 000 "$home/broken/sub/b"
+          printf 'a\nsub/b\n' > "$home/broken.manifest"
+          if ${sync} "$home/quickshell/partial" "$home/broken" "$home/broken.manifest" 2>/dev/null; then
+            echo "the interrupted install did not fail" >&2
+            exit 1
+          fi
+          chmod 644 "$home/broken/sub/b"
+          ${sync} "$home/quickshell/partial" "$home/broken" "$home/broken.manifest"
+          test "$(cat "$home/quickshell/partial/sub/b")" = b
+          cmp "$home/broken.manifest" "$home/quickshell/partial/.ii-p3drovfx-manifest"
 
           # An empty manifest is refused before anything is written.
           : > "$home/empty.manifest"
