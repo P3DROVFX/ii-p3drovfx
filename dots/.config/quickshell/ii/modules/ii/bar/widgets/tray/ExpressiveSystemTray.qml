@@ -11,6 +11,8 @@ Item {
     id: root
     property bool vertical: false
     property bool isMaterial: true // Forced expressive
+    // Read by BarComponent, which cannot measure this while it keeps it hidden.
+    readonly property bool barHasContent: tray.hasItems
     visible: tray.hasItems
 
     BarWidgetPalette {

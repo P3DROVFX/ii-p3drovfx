@@ -343,10 +343,21 @@ Item {
     // Synced a turn later, and only while this component shows: hidden, the item
     // reads invisible whatever it would draw.
     property bool loadedItemVisible: false
+    // A widget that fills in late can say so itself (`barHasContent`), which needs neither
+    // its effective visibility nor its size. The tray is sized by a layout, and Qt does not
+    // lay out what is hidden: once the grace period had hidden this component its implicit
+    // width stayed 0, unlatchLayout() was never called, and the tray stayed off the bar for
+    // the whole session. undefined for every widget that declares nothing.
+    readonly property var declaredContent: itemLoader.item?.barHasContent
+    onDeclaredContentChanged: rootItem.syncLoadedItemVisible()
     function syncLoadedItemVisible() {
         const loadedItem = itemLoader.item;
         if (!loadedItem) {
             rootItem.loadedItemVisible = false;
+            return;
+        }
+        if (rootItem.declaredContent !== undefined) {
+            rootItem.loadedItemVisible = rootItem.declaredContent;
             return;
         }
         if (rootItem.visible)
@@ -531,7 +542,7 @@ Item {
     // hasLayoutContent and stayed visible at zero width, and the section's RowLayout
     // spaced around it: an extra gap wherever one sat. It takes part in the layout
     // only while its wrapper has a size (or the edit placeholder stands in).
-    readonly property bool occupiesSpace: rootItem.editPlaceholderShown
+    readonly property bool occupiesSpace: rootItem.editPlaceholderShown || rootItem.declaredContent === true
         || (rootItem.vertical ? wrapper.implicitHeight > 0 : wrapper.implicitWidth > 0)
     visible: !rootItem.layoutReady || (hasLayoutContent && rootItem.occupiesSpace && (!isNotchMode || opacity > 0.01))
 

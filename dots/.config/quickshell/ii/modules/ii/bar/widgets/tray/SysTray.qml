@@ -36,6 +36,8 @@ Item {
     property var pinnedItems: TrayService.pinnedItems
     property var unpinnedItems: TrayService.unpinnedItems
     readonly property bool hasItems: pinnedItems.length > 0 || unpinnedItems.length > 0
+    // Read by BarComponent, which cannot measure this while it keeps it hidden.
+    readonly property bool barHasContent: hasItems
     visible: hasItems
 
     onUnpinnedItemsChanged: {
