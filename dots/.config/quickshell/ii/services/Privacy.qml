@@ -80,11 +80,15 @@ Singleton {
     // because the probe happened to list a stream first this time.
     readonly property var kindOrder: ["camera", "microphone", "screen", "location"]
 
+    // Recorders the shell itself runs, for the voice prompt and for one app's spectrum.
+    readonly property var ownRecorders: ["pw-record", "pw-cat"]
+
     readonly property var activeItems: {
         const ignored = String(root._cfg?.ignoreApps ?? "")
             .split(",")
             .map(part => part.trim().toLowerCase())
-            .filter(part => part.length > 0);
+            .filter(part => part.length > 0)
+            .concat(root.ownRecorders);
         return root.items.filter(item => {
             if (root.watchedKinds.indexOf(String(item.kind)) < 0)
                 return false;
