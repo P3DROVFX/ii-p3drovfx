@@ -150,8 +150,10 @@ Scope {
                 thickness: dockVisualBackground.height
                 inset: dockVisualBackground.anchors.bottomMargin
             }
-            visible: dockMotion.available && (GlobalStates.screenLocked
-                ? dockMotion.alpha > 0 : !GlobalStates.lockLookFor(dockMotion.screenName))
+            // Stay mapped behind the lock (dockMotion.alpha hides the content): mapping again on
+            // unlock builds a new GL context, which froze every window for ~70 ms mid-animation.
+            visible: dockMotion.available
+                && (GlobalStates.screenLocked || !GlobalStates.lockLookFor(dockMotion.screenName))
             // using a flag for positionChanging is not really necessary, but it prevents some graphical issues caused by qml when the dock is moving
 
             // The main axis is anchored at both ends, so its length is the

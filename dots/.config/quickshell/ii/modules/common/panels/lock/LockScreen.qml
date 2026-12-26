@@ -25,7 +25,39 @@ Scope {
     property bool animateLockEdges: false
     // The loader is born active when Wayland creates the surface. There may
     // never be an activeChanged signal before the first unlock.
-    readonly property bool surfaceRequested: GlobalStates.screenLocked || exitGuard.running
+    readonly property bool contentRequested: GlobalStates.screenLocked || root.lockPending || exitGuard.running
+    readonly property bool surfaceRequested: root.contentRequested || surfaceDrain.running
+    // Before surfaceRequested can drop: the timer has to be running when its binding is read.
+    onContentRequestedChanged: {
+        if (root.contentRequested)
+            surfaceDrain.stop();
+        else
+            surfaceDrain.start();
+    }
+
+    // The lock surface is a new window with a new GL context, which blocks the GUI thread for
+    // ~100 ms (more under load). Raise it first and flip screenLocked, which starts every lock
+    // animation, once the compositor has it: the animations no longer run through the stall.
+    property bool lockPending: false
+    function commitLock() {
+        lockCommitGuard.stop();
+        if (!root.lockPending)
+            return;
+        GlobalStates.screenLocked = true;
+        root.lockPending = false;
+    }
+    Timer {
+        id: lockCommitGuard
+        interval: 400 // `secure` may never come; the lock must not depend on it
+        onTriggered: root.commitLock()
+    }
+
+    // Destroying the surface with a frame in flight makes its swap wait out a 100 ms timeout with
+    // the GUI thread behind it. Let the emptied surface settle for a few frames first.
+    Timer {
+        id: surfaceDrain
+        interval: 50
+    }
     property alias context: lockContext
     property Component sessionLockSurface: WlSessionLockSurface {
         id: sessionLockSurface
@@ -33,8 +65,8 @@ Scope {
 
         Loader {
             id: lockSurfaceLoader
-            active: root.surfaceRequested
-            enabled: GlobalStates.screenLocked
+            active: root.contentRequested
+            enabled: GlobalStates.screenLocked || root.lockPending
             visible: active || opacity > 0.01
             anchors.fill: parent
             opacity: active ? 1 : 0
@@ -234,7 +266,11 @@ Scope {
         // logind's LockedHint is how anything outside the shell tells the session is locked.
         // `secure` rather than `locked`: true only once the compositor confirms every screen is
         // covered, false on unlock and when the compositor ends the lock itself.
-        onSecureChanged: lockedHintProc.exec(["busctl", "--system", "call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto", "org.freedesktop.login1.Session", "SetLockedHint", "b", lock.secure ? "true" : "false"])
+        onSecureChanged: {
+            if (lock.secure)
+                Qt.callLater(root.commitLock);
+            lockedHintProc.exec(["busctl", "--system", "call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto", "org.freedesktop.login1.Session", "SetLockedHint", "b", lock.secure ? "true" : "false"]);
+        }
     }
 
     Process {
@@ -247,13 +283,22 @@ Scope {
         }
     }
 
-    function lock(source) {
+    // `immediate` skips the wait for the surface: a suspend must not race it.
+    function lock(source, immediate = false) {
         GlobalStates.noteLock(source ?? "lock screen");
         if (Config.options.lock.useHyprlock) {
             Quickshell.execDetached(["bash", "-c", "pidof hyprlock || hyprlock"]);
             return;
         }
-        GlobalStates.screenLocked = true;
+        if (immediate || GlobalStates.screenLocked || lock.secure || Appearance.reducedMotion) {
+            root.lockPending = true;
+            root.commitLock();
+            return;
+        }
+        if (root.lockPending)
+            return;
+        root.lockPending = true;
+        lockCommitGuard.start();
     }
 
     // Lock for suspend: no animations race the sleep, and the fingerprint prompt is
@@ -282,7 +327,7 @@ Scope {
     function completeSleepLock() {
         sleepLockFailsafeTimer.stop();
         root.sleepLockPending = false;
-        root.lock("before sleep (hypridle)");
+        root.lock("before sleep (hypridle)", true);
     }
     Timer {
         id: sleepLockFailsafeTimer
