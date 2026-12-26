@@ -288,6 +288,20 @@ def _reload_hyprland() -> None:
 def _restart_portal() -> tuple[bool, str]:
     if NO_RELOAD:
         return True, ""
+    # Tell dbus-broker / dbus-daemon to rescan ~/.local/share/dbus-1/services
+    # so newly written org.freedesktop.impl.portal.desktop.ii-filemanager.service is activatable.
+    if shutil.which("dbus-send"):
+        _run([
+            "dbus-send", "--session", "--dest=org.freedesktop.DBus",
+            "--type=method_call", "--print-reply",
+            "/org/freedesktop/DBus", "org.freedesktop.DBus.ReloadConfig",
+        ], timeout=3.0)
+    elif shutil.which("busctl"):
+        _run([
+            "busctl", "--user", "call",
+            "org.freedesktop.DBus", "/org/freedesktop/DBus",
+            "org.freedesktop.DBus", "ReloadConfig",
+        ], timeout=3.0)
     if not shutil.which("systemctl"):
         return False, "systemctl not found"
     _run(["systemctl", "--user", "daemon-reload"], timeout=5.0)
