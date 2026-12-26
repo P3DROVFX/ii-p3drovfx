@@ -1186,7 +1186,14 @@ def _parse_m3u(playlist_path: Path, path_to_id: dict[str, str]) -> list[str]:
 
 
 class SecretStore:
-    """Stores Jellyfin tokens in system keyring (secret-tool), falling back to 0600 file."""
+    """Server tokens (never the password), in one 0600 file per server.
+
+    The keyring alone lost them on reboot: a locked, slow or session-only keyring answers
+    "nothing here", which read as a refused sign-in. A sign-in made meanwhile went to the file
+    while the keyring kept, and later returned, the old token. So the file is what counts and
+    a token only the keyring has is copied to it on the first read.
+    II_MUSIC_NO_KEYRING_FALLBACK=1 keeps tokens in the keyring only.
+    """
 
     def __init__(self, state_dir: Path):
         self._dir = state_dir / "secrets"
@@ -1198,108 +1205,76 @@ class SecretStore:
             return False
         return bool(shutil.which("secret-tool"))
 
+    @staticmethod
+    def _keyring_only() -> bool:
+        return os.environ.get("II_MUSIC_NO_KEYRING_FALLBACK") == "1"
+
     def _file(self, server_id: str) -> Path:
         if not SAFE_SERVER_ID_RE.match(server_id):
             raise SourceError("invalid_server")
         return self._dir / f"{server_id}.json"
 
+    @staticmethod
+    def _secret_tool(action: str, server_id: str, *options: str, payload: str | None = None) -> str | None:
+        """The command's output, or None when it failed."""
+        try:
+            proc = subprocess.run(
+                ["secret-tool", action, *options,
+                 "application", "ii-music", "type", "jellyfin", "server", server_id],
+                input=payload, text=True, capture_output=True, timeout=3, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return proc.stdout if proc.returncode == 0 else None
+
+    @staticmethod
+    def _parse(data: Any) -> tuple[str, str] | None:
+        if not isinstance(data, dict):
+            return None
+        tok = str(data.get("token") or "")
+        uid = str(data.get("userId") or "")
+        return (tok, uid) if tok and uid else None
+
     def save(self, server_id: str, token: str, user_id: str) -> None:
-        if not SAFE_SERVER_ID_RE.match(server_id):
-            raise SourceError("invalid_server")
-        payload = json.dumps({"token": token, "userId": user_id})
-        if self._use_keyring():
-            try:
-                proc = subprocess.run(
-                    [
-                        "secret-tool",
-                        "store",
-                        f"--label=ii Music - server ({server_id})",
-                        "application",
-                        "ii-music",
-                        "type",
-                        "jellyfin",
-                        "server",
-                        server_id,
-                    ],
-                    input=payload,
-                    text=True,
-                    capture_output=True,
-                    timeout=3,
-                    check=False,
-                )
-                if proc.returncode == 0:
-                    return
-            except (OSError, subprocess.TimeoutExpired):
-                pass
-        if os.environ.get("II_MUSIC_NO_KEYRING_FALLBACK") == "1":
+        path = self._file(server_id)
+        data = {"token": token, "userId": user_id}
+        if not self._keyring_only():
+            _write_json_atomic(path, data, private=True)
+            return
+        if not self._use_keyring() or self._secret_tool(
+            "store", server_id, f"--label=ii Music - server ({server_id})", payload=json.dumps(data)
+        ) is None:
             raise SourceError("keyring_unavailable")
-        _write_json_atomic(self._file(server_id), {"token": token, "userId": user_id}, private=True)
 
     def read(self, server_id: str) -> tuple[str, str] | None:
         if not SAFE_SERVER_ID_RE.match(server_id):
             return None
-        if self._use_keyring():
+        if not self._keyring_only():
+            creds = self._parse(_read_json(self._file(server_id), None))
+            if creds:
+                return creds
+        if not self._use_keyring():
+            return None
+        try:
+            creds = self._parse(json.loads(self._secret_tool("lookup", server_id) or "null"))
+        except ValueError:
+            return None
+        if creds and not self._keyring_only():
             try:
-                proc = subprocess.run(
-                    [
-                        "secret-tool",
-                        "lookup",
-                        "application",
-                        "ii-music",
-                        "type",
-                        "jellyfin",
-                        "server",
-                        server_id,
-                    ],
-                    text=True,
-                    capture_output=True,
-                    timeout=3,
-                    check=False,
-                )
-                if proc.returncode == 0 and proc.stdout.strip():
-                    data = json.loads(proc.stdout.strip())
-                    tok = str(data.get("token") or "")
-                    uid = str(data.get("userId") or "")
-                    if tok and uid:
-                        return tok, uid
-            except (OSError, ValueError, subprocess.TimeoutExpired):
+                self.save(server_id, *creds)
+            except OSError:
                 pass
-        data = _read_json(self._file(server_id), None)
-        if isinstance(data, dict):
-            tok = str(data.get("token") or "")
-            uid = str(data.get("userId") or "")
-            if tok and uid:
-                return tok, uid
-        return None
+        return creds
 
     def delete(self, server_id: str) -> None:
         if not SAFE_SERVER_ID_RE.match(server_id):
             return
         if self._use_keyring():
-            try:
-                subprocess.run(
-                    [
-                        "secret-tool",
-                        "clear",
-                        "application",
-                        "ii-music",
-                        "type",
-                        "jellyfin",
-                        "server",
-                        server_id,
-                    ],
-                    capture_output=True,
-                    timeout=3,
-                    check=False,
-                )
-            except (OSError, subprocess.TimeoutExpired):
-                pass
-        f = self._file(server_id)
-        if f.exists():
-            try:
-                f.unlink()
-            except OSError:
-                pass
+            self._secret_tool("clear", server_id)
+        try:
+            self._file(server_id).unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 class JellyfinClient:

@@ -8,7 +8,7 @@ Backend support for local music folders and Jellyfin servers integrated with the
 - **Optional (recommended):**
   - `mutagen` — fast tag, duration, format, and embedded artwork extraction for FLAC/MP3/M4A/Opus/Ogg.
   - `ffprobe` / `ffmpeg` — metadata fallback when `mutagen` is unavailable or fails on a file (also used by offline tests).
-  - `secret-tool` (libsecret) — stores Jellyfin access tokens in the desktop keyring.
+  - `secret-tool` (libsecret) — reads server tokens saved in the desktop keyring by older versions.
 
 ## State, Cache & Token Storage
 
@@ -19,8 +19,9 @@ Backend support for local music folders and Jellyfin servers integrated with the
   - `cache_<serverId>.json` — offline catalog fallback scoped by account (`_account`) and enabled libraries (`_libs`).
 - Artwork cache: `$XDG_CACHE_HOME/ii-music/sources` (override: `II_MUSIC_SOURCES_CACHE_DIR`), permissions `0700`.
 - **Jellyfin credentials:**
-  - Primary: `secret-tool` (`application=ii-music`, `type=jellyfin`, `server=<serverId>`), 3s timeout, skipped automatically when `DBUS_SESSION_BUS_ADDRESS` is unset.
-  - Fallback: `$stateDir/secrets/<serverId>.json` with `0600` POSIX permissions (disable with `II_MUSIC_NO_KEYRING_FALLBACK=1`; force file backend in tests with `II_MUSIC_SOURCES_CRED_BACKEND=file`).
+  - `$stateDir/secrets/<serverId>.json`, `0600` in a `0700` directory. Never the password: a Jellyfin access token, or the salted hash OpenSubsonic sends.
+  - The keyring was the first choice until 2026-12-26: a locked, slow or session-only one returns nothing after a reboot, and the server looked signed out. A token still only there (`secret-tool`, `application=ii-music`, `type=jellyfin`, `server=<serverId>`) is copied to the file on first read.
+  - `II_MUSIC_NO_KEYRING_FALLBACK=1` keeps tokens in the keyring only; `II_MUSIC_SOURCES_CRED_BACKEND=file` never touches the keyring (tests).
   - Tokens are passed to `mpv` exclusively via the IPC socket (`http-header-fields: X-Emby-Token: ...`), never via argv, URLs, `config.json`, caches, or JSONL responses.
 
 ## Operations & Behavior Notes

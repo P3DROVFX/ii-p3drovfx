@@ -132,6 +132,9 @@ MusicPage {
             if (!res?.ok) {
                 const msg = MusicSources.formatError(res?.error) || Translation.tr("Could not reconnect to server");
                 MusicStore.toast(msg, "cloud_off", "error", "", null);
+                // Trying again cannot fix a refused sign-in: open it, with the server filled in.
+                if (MusicSources.isAuthErrorCode(res?.error))
+                    MusicSources.addServer(serverId);
                 return;
             }
             const srv = MusicSources.serverById(serverId);

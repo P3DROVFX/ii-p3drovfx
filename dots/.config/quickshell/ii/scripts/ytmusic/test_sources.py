@@ -12,11 +12,12 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
 import mutagen
 
-from sources import JellyfinClient, SourcesManager, parse_lrc, parse_lyrics_text
+from sources import JellyfinClient, SecretStore, SourcesManager, parse_lrc, parse_lyrics_text
 
 
 def _make_audio(path: Path, duration: int, title: str, artist: str, album: str, genre: str, fmt: str = "flac") -> None:
@@ -633,6 +634,32 @@ class SourcesTest(unittest.TestCase):
         again = SourcesManager(state_dir=self.mgr.state_dir, cache_dir=self.mgr.cache_dir)
         self.addCleanup(again.close)
         self.assertEqual(again.resolve_play(vid)["title"], "Opened")
+
+    def test_server_token_survives_a_keyring_that_forgets(self) -> None:
+        fake = self.tmp / "bin"
+        fake.mkdir()
+        tool, held = fake / "secret-tool", self.tmp / "held"
+        tool.write_text(f'#!/bin/sh\n[ -e {self.tmp}/locked ] && exit 1\n'
+                        f'case "$1" in lookup) cat {held};; store) cat > {held};; clear) rm -f {held};; esac\n')
+        tool.chmod(0o755)
+        env = {"PATH": f"{fake}:{os.environ['PATH']}", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nope",
+               "II_MUSIC_SOURCES_CRED_BACKEND": ""}
+        with patch.dict(os.environ, env):
+            held.write_text('{"token": "old", "userId": "u"}')
+            store = SecretStore(self.state_dir)
+            self.assertEqual(store.read("jf-abcd"), ("old", "u"))  # copied out of the keyring
+            (self.tmp / "locked").touch()
+            self.assertEqual(SecretStore(self.state_dir).read("jf-abcd"), ("old", "u"))
+            store.save("jf-abcd", "new", "u")
+            (self.tmp / "locked").unlink()
+            self.assertEqual(store.read("jf-abcd"), ("new", "u"))  # not the keyring's old one
+            self.assertEqual((self.state_dir / "secrets/jf-abcd.json").stat().st_mode & 0o777, 0o600)
+            store.delete("jf-abcd")
+            self.assertIsNone(store.read("jf-abcd"))
+            with patch.dict(os.environ, {"II_MUSIC_NO_KEYRING_FALLBACK": "1"}):
+                store.save("jf-abcd", "kr", "u")
+                self.assertFalse((self.state_dir / "secrets/jf-abcd.json").exists())
+                self.assertEqual(store.read("jf-abcd"), ("kr", "u"))
 
     def test_parse_lrc(self) -> None:
         parsed = parse_lrc("[00:01.50]Hello\n[00:04.00]World")
