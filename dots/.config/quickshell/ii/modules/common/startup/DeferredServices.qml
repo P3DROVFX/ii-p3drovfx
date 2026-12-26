@@ -24,6 +24,10 @@ Scope {
             console.info("II_BOOT deferred services started");
         if (!Config.options.overlay.perfMonitor.gamesAutoWired)
             perfAutoWire.running = true;
+        // Older versions quoted Exec in the Gallery and Video entries, which xdg-open
+        // cannot run on Hyprland: files opened in a browser. The grep keeps Python out of a normal boot.
+        if (Quickshell.env("II_SANDBOX") !== "1")
+            Quickshell.execDetached(["sh", "-c", 'd="${XDG_DATA_HOME:-$HOME/.local/share}/applications"; grep -qs \'^Exec="\' "$d/ii-gallery.desktop" "$d/ii-video.desktop" && exec python3 "$1" repair >/dev/null', "sh", Quickshell.shellPath("scripts/video/default_player.py")]);
         Hyprsunset.load();
         DisplayColorFilter.load();
         Cliphist.refresh();

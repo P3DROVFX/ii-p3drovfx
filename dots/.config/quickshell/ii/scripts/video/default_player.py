@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import stat
 import subprocess
@@ -378,16 +379,27 @@ def update_desktop_database() -> None:
         subprocess.run([tool, str(apps_dir())], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 
 
+def desktop_exec(script: Path, field: str) -> str:
+    """Build the Exec line. Outside GNOME/KDE, xdg-open splits Exec on spaces and
+    never strips quotes, so a quoted command is "not found" and the file goes to
+    a web browser. Quote only the paths that the spec requires to be quoted."""
+    path = str(script).replace("%", "%%")
+    if not re.fullmatch(r"[\w@%+:,./-]+", path):
+        # Two escaping levels: the quoted argument, then the desktop-file string.
+        path = re.sub(r'(["`$\\])', r"\\\1", path).replace("\\", "\\\\")
+        path = f'"{path}"'
+    return f"Exec={path} {field}"
+
+
 def write_video_desktop() -> None:
     icon = app_icon("video", "ii-video")
-    exec_path = str(OPEN_VIDEO_SCRIPT).replace("\\", "\\\\").replace('"', '\\"')
     content = (
         "[Desktop Entry]\n"
         "Type=Application\n"
         "Name=ii Video\n"
         "GenericName=Video Player\n"
         "Comment=Play videos in ii Video\n"
-        f'Exec="{exec_path}" %F\n'
+        f"{desktop_exec(OPEN_VIDEO_SCRIPT, '%F')}\n"
         f"Icon={icon}\n"
         "Terminal=false\n"
         "NoDisplay=true\n"
@@ -416,14 +428,13 @@ def write_gallery_desktop(include_images: bool, include_videos: bool) -> None:
         return
 
     icon = app_icon("gallery", "ii-gallery")
-    exec_path = str(OPEN_GALLERY_SCRIPT).replace("\\", "\\\\").replace('"', '\\"')
     content = (
         "[Desktop Entry]\n"
         "Type=Application\n"
         "Name=Gallery\n"
         "GenericName=Photo and Video Viewer\n"
         "Comment=View photos and videos in ii Gallery\n"
-        f'Exec="{exec_path}" %f\n'
+        f"{desktop_exec(OPEN_GALLERY_SCRIPT, '%f')}\n"
         f"Icon={icon}\n"
         "Terminal=false\n"
         "NoDisplay=true\n"
@@ -651,6 +662,28 @@ def cmd_refresh() -> dict:
     return build_status()
 
 
+def cmd_repair() -> dict:
+    """Fix the Exec line of entries written by older versions, which quoted it.
+    Touches nothing else: no defaults change and no entry is created or removed."""
+    repaired = []
+    for desktop_id, script, field in (
+        (VIDEO_DESKTOP_ID, OPEN_VIDEO_SCRIPT, "%F"),
+        (GALLERY_DESKTOP_ID, OPEN_GALLERY_SCRIPT, "%f"),
+    ):
+        path = apps_dir() / desktop_id
+        if not path.is_file():
+            continue
+        old = path.read_text(encoding="utf-8")
+        line = desktop_exec(script, field)
+        new = re.sub(r'^Exec=".*$', lambda _: line, old, flags=re.MULTILINE)
+        if new != old:
+            atomic_write(path, new, mode=0o644)
+            repaired.append(desktop_id)
+    if repaired:
+        update_desktop_database()
+    return {"ok": True, "repaired": repaired}
+
+
 def main(argv: list[str]) -> int:
     cmd = argv[1] if len(argv) > 1 else "status"
     try:
@@ -668,6 +701,8 @@ def main(argv: list[str]) -> int:
             result = cmd_remove_entry()
         elif cmd == "refresh":
             result = cmd_refresh()
+        elif cmd == "repair":
+            result = cmd_repair()
         else:
             print(json.dumps({"ok": False, "error": f"Unknown command: {cmd}"}))
             return 1

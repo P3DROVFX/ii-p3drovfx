@@ -1,4 +1,5 @@
 """Unit tests for scripts/video/default_player.py in isolated XDG dirs."""
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -283,6 +284,44 @@ class VideoDefaultsTest(unittest.TestCase):
         self.gallery_desktop.write_text("[Desktop Entry]\nName=Stale\n", encoding="utf-8")
         self.run_cmd("refresh")
         self.assertFalse(self.gallery_desktop.exists())
+
+    def exec_line(self, path):
+        return next(l for l in path.read_text(encoding="utf-8").splitlines() if l.startswith("Exec="))
+
+    def test_exec_is_found_by_generic_xdg_open(self):
+        self.run_cmd("enable", "video")
+        self.run_cmd("install-entry")
+        self.assertEqual(self.exec_line(self.video_desktop), f"Exec={SCRIPT.parent / 'open_in_video.sh'} %F")
+        self.run_cmd("enable", "gallery")
+        self.assertEqual(
+            self.exec_line(self.gallery_desktop), f"Exec={SCRIPT.parents[1] / 'gallery/open_in_gallery.sh'} %f"
+        )
+
+    def test_exec_quotes_only_special_paths(self):
+        spec = importlib.util.spec_from_file_location("default_player", SCRIPT)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertEqual(mod.desktop_exec(Path("/home/joão/a.sh"), "%f"), "Exec=/home/joão/a.sh %f")
+        self.assertEqual(mod.desktop_exec(Path("/home/a b/a.sh"), "%f"), 'Exec="/home/a b/a.sh" %f')
+        self.assertEqual(mod.desktop_exec(Path("/a $b/x"), "%f"), 'Exec="/a \\\\$b/x" %f')
+
+    def test_repair_only_rewrites_quoted_exec(self):
+        _, out = self.run_cmd("repair")
+        self.assertEqual(out["repaired"], [])
+        self.assertFalse(self.gallery_desktop.exists())
+
+        before = self.mimeapps.read_text(encoding="utf-8")
+        old = '[Desktop Entry]\nName=Gallery\nExec="/old/open_in_gallery.sh" %f\nIcon=custom\nMimeType=image/png;\n'
+        self.gallery_desktop.write_text(old, encoding="utf-8")
+        _, out = self.run_cmd("repair")
+        self.assertEqual(out["repaired"], ["ii-gallery.desktop"])
+        script = SCRIPT.parents[1] / "gallery/open_in_gallery.sh"
+        self.assertEqual(
+            self.gallery_desktop.read_text(encoding="utf-8"), old.replace('"/old/open_in_gallery.sh"', str(script))
+        )
+        self.assertEqual(self.mimeapps.read_text(encoding="utf-8"), before)
+        _, out = self.run_cmd("repair")
+        self.assertEqual(out["repaired"], [])
 
 
 if __name__ == "__main__":
