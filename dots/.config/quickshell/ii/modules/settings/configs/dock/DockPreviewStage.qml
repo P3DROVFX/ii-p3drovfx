@@ -94,7 +94,7 @@ Item {
 
     readonly property real slot: ctx.buttonSlotSize
     readonly property real cross: root.vertical ? ctx.buttonSlotSize : ctx.buttonSlotHeight
-    readonly property real spacing: Config.options.dock.iconSpacing ?? 0
+    readonly property real spacing: Appearance.sizes.dockIconSpacing
     readonly property real shadowPad: Math.round(Appearance.sizes.elevationMargin * 1.2)
     readonly property real edgeGap: root.isAttached ? 0 : root.shadowPad
     readonly property real sepThickness: Math.max(3, Math.round(Appearance.sizes.dockButtonSize * 0.06))

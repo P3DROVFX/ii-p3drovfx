@@ -58,6 +58,8 @@ Item {
     readonly property real detachedGap: Appearance.sizes.elevationMargin
     /** Never take the pointer: the tile underneath keeps the hover. */
     property bool passive: false
+    /** Windows opened from the card (an app's tray menu): a click there is not a click away. */
+    property var childWindows: []
     property color surfaceColor: Appearance.m3colors.m3surfaceContainer
     property real cardRadius: Appearance.rounding.windowRounding
     property real cardPadding: 14
@@ -466,7 +468,7 @@ Item {
             }
             HyprlandFocusGrab {
                 active: popupWindow.grabArmed && !GlobalStates.fileDragActive
-                windows: [popupWindow]
+                windows: [popupWindow].concat(root.childWindows)
                 onCleared: {
                     if (popupWindow.grabArmed && !GlobalStates.fileDragActive)
                         root.close();

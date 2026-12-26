@@ -17,6 +17,8 @@ import qs.modules.ii.clock.components
 UtilityTile {
     id: tile
 
+    plated: true
+
     readonly property bool running: TimerService.stopwatchRunning
     readonly property int centiseconds: TimerService.stopwatchTime
     readonly property int seconds: Math.floor(tile.centiseconds / 100)
@@ -74,12 +76,13 @@ UtilityTile {
             TileShape {
                 anchors.centerIn: parent
                 width: tile.plateSize(tile.started ? 0.9 : 0.74)
+                outlined: tile.outlined
                 height: width
                 renderScale: tile.renderScale
                 shapeName: tile.widgetShape
                 shape: MaterialShape.Shape.Cookie12Sided
-                color: tile.started ? tile.theme.tint(ColorUtils.applyAlpha(tile.contentColor, 0.12)) : tile.theme.plate(ClockStyle.colPrimaryContainer)
-                rotation: tile.widgetShape ? 0 : tile.seconds * 6
+                color: tile.started && !tile.theme.glass ? tile.theme.tint(ColorUtils.applyAlpha(tile.contentColor, 0.12)) : tile.theme.plate(ClockStyle.colPrimaryContainer)
+                rotation: tile.widgetShape || tile.outlined ? 0 : tile.seconds * 6
                 Behavior on rotation {
                     enabled: !Appearance.reducedMotion && tile.running && !tile.widgetShape
                     NumberAnimation { duration: 1000; easing.type: Easing.Linear }

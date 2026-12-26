@@ -20,6 +20,8 @@ import qs.modules.ii.clock.components
 UtilityTile {
     id: tile
 
+    plated: true
+
     readonly property bool out: LiveDraw.trayOpen
     readonly property bool drawing: LiveDraw.trayOpen && LiveDraw.drawing
     readonly property int sheets: LiveDraw.sheetCount
@@ -70,6 +72,7 @@ UtilityTile {
         anchors.centerIn: parent
         visible: !tile.wide
         width: tile.plateSize(0.8)
+        outlined: tile.outlined
         height: width
         renderScale: tile.renderScale
         shapeName: tile.widgetShape

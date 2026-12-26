@@ -172,7 +172,7 @@ Item {
         height: root.isVertical ? root.buttonSize : root.height - root.dotMarginV * 2
         // Lit while the phone's screen is open on this one.
         radius: Math.min(width, height) / 2
-        color: !root.widgetShape && (Config.options?.dock?.squareWidgetBackgrounds ?? true) ? pill.plateColor : "transparent"
+        color: !root.widgetShape ? pill.plateColor : "transparent"
         property color plateColor: root.theme.card(root.isRunning ? Appearance.colors.colPrimaryContainer
             : root.phoneHovered ? Appearance.colors.colSurfaceContainerHighest
             : Appearance.colors.colSurfaceContainerHigh)
@@ -182,11 +182,17 @@ Item {
         scale: root.magnification
         transformOrigin: root.magnificationTransformOrigin
 
+        Utility.DockGlass {
+            radius: pill.radius
+            shown: pill.color.a > 0
+        }
+
         Utility.WidgetPlate {
             anchors.centerIn: parent
             width: Math.min(pill.width, pill.height)
             height: width
             shapeName: root.widgetShape
+            outlined: true
             color: pill.plateColor
             renderScale: root.dockContent?.magnificationRenderScale ?? 1
         }

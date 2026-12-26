@@ -58,6 +58,7 @@ ContentSection {
                 readonly property DockWidgetColors sample: DockWidgetColors {
                     kind: ""
                     scheme: swatch.modelData
+                    glass: false
                 }
                 implicitWidth: 48
                 implicitHeight: 42

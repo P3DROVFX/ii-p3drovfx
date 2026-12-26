@@ -23,7 +23,7 @@ Item {
     id: root
     readonly property Utility.DockWidgetColors theme: Utility.DockWidgetColors {
         kind: "tasks"
-        hasCard: !root.isVertical || (Config.options?.dock?.squareWidgetBackgrounds ?? true)
+        hasCard: root.showCard
     }
     readonly property string widgetShape: Config.options?.dock?.widgetShapes?.tasks ?? ""
 
@@ -32,6 +32,9 @@ Item {
     property int delegateIndex: -1
 
     readonly property real buttonSize: Appearance.sizes.dockButtonSize
+    // As in UtilityTile: on Liquid Glass only a shape can stand in for the card.
+    readonly property bool showCard: !root.isVertical || (Config.options?.dock?.squareWidgetBackgrounds ?? true)
+        || (Appearance.dockGlassWidgets === true && !root.widgetShape)
     readonly property real dotMargin: root.dockContent?.dotMargin ?? Math.max(1, Math.round((Config.options?.dock.height ?? 60) * 0.2) - 2)
     readonly property real dotMarginV: root.dockContent?.dotMarginV ?? root.dotMargin
     readonly property real slotSize: root.dockContent?.buttonSlotSize ?? (buttonSize + dotMargin * 2)
@@ -65,8 +68,12 @@ Item {
         anchors.topMargin: root.dotMarginV
         anchors.bottomMargin: root.dotMarginV
         radius: root.widgetRadius
-        color: root.isVertical && !(Config.options?.dock?.squareWidgetBackgrounds ?? true)
-            ? "transparent" : root.theme.card(Appearance.colors.colSurfaceContainerHigh)
+        color: !root.showCard ? "transparent" : root.theme.card(Appearance.colors.colSurfaceContainerHigh)
+
+        Utility.DockGlass {
+            radius: card.radius
+            shown: card.color.a > 0
+        }
 
         readonly property real inset: Math.max(4, Math.round(height * 0.11))
         // Rows sit concentric with the card corner.
@@ -151,7 +158,8 @@ Item {
             sourceComponent: Item {
                 Utility.WidgetPlate {
                     anchors.centerIn: parent
-                    width: Math.min(parent.width, parent.height) * ((Config.options?.dock?.squareWidgetBackgrounds ?? true) ? 0.82 : 1)
+                    width: Math.min(parent.width, parent.height) * (root.showCard ? 0.82 : 1)
+                    outlined: !root.showCard
                     height: width
                     shapeName: root.widgetShape
                     renderScale: root.dockContent?.magnificationRenderScale ?? 1

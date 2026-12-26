@@ -21,6 +21,8 @@ import "UtilityTools.js" as UtilityTools
 UtilityTile {
     id: tile
 
+    plated: true
+
     readonly property var cfg: Config.options?.dock?.utilities?.tools ?? null
     readonly property var shownIds: UtilityTools.shown(tile.cfg?.shown ?? [])
     readonly property bool recording: Persistent.states?.screenRecord?.active ?? false
@@ -179,6 +181,7 @@ UtilityTile {
         anchors.centerIn: parent
         visible: !tile.wide
         width: tile.plateSize(0.8)
+        outlined: tile.outlined
         height: width
         renderScale: tile.renderScale
         shapeName: tile.widgetShape

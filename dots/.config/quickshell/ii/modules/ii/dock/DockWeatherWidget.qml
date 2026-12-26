@@ -1,8 +1,4 @@
 import QtQuick
-import QtQuick.Layouts
-import Qt5Compat.GraphicalEffects
-import Quickshell
-import Quickshell.Widgets
 import qs
 import qs.services
 import qs.modules.common
@@ -74,7 +70,7 @@ Item {
             }
         }
         onPositionChanged: (event) => {
-            if (!pressed) return
+            if (!pressed || !(event.buttons & Qt.LeftButton)) return
             var cur = root.isVertical ? event.y : event.x
             var dist = Math.abs(cur - pressCoord)
             if (!dragActive && dist > 5 && root.delegateIndex >= 0) {
@@ -91,7 +87,11 @@ Item {
             if (dragActive) {
                 dragActive = false
                 if (root.dockContent) root.dockContent.endItemDrag()
+                return
             }
+            // The widget has nothing else to do with a click, so either button opens the menu.
+            if (event.button === Qt.LeftButton || event.button === Qt.RightButton)
+                root.openMenu()
         }
         onCanceled: {
             if (dragActive) {
@@ -105,8 +105,39 @@ Item {
         id: weatherTooltip
         parentItem: root
         text: root.weatherDesc + " · " + root.cityName
-        showTooltip: dragOverlay.containsMouse
+        showTooltip: dragOverlay.containsMouse && !(menuLoader.item?.active ?? false)
         tooltipOffset: -root.dotMargin
+    }
+
+    // ── Menu: built on the first click ─────────────────────────────────────
+    function openMenu() {
+        if (root.dockContent) {
+            root.dockContent.buttonHovered = false;
+            root.dockContent.lastHoveredButton = null;
+        }
+        menuLoader.active = true;
+        menuLoader.item?.open();
+    }
+    Loader {
+        id: menuLoader
+        active: false
+        source: active ? Qt.resolvedUrl("DockWeatherContextMenu.qml") : ""
+        onLoaded: item.anchorItem = root
+    }
+    Connections {
+        target: menuLoader.item
+        ignoreUnknownSignals: true
+        function onActiveChanged() {
+            if (menuLoader.item?.active)
+                root.dockContent?.registerContextMenuOpen?.();
+            else
+                root.dockContent?.registerContextMenuClose?.();
+        }
+    }
+    // If this widget goes away with its menu open, release the dock.
+    Component.onDestruction: {
+        if (menuLoader.item?.active)
+            root.dockContent?.registerContextMenuClose?.();
     }
 
     property bool weatherHovered: false
@@ -165,7 +196,9 @@ Item {
         anchors.rightMargin: root.dotMargin
         anchors.topMargin: root.dotMarginV
         anchors.bottomMargin: root.dotMarginV
-        radius: (Config.options?.dock?.widgetRadius ?? -1) >= 0 ? Config.options.dock.widgetRadius : (Appearance.rounding.windowRounding + 12)
+        readonly property real wideRadius: (Config.options?.dock?.widgetRadius ?? -1) >= 0 ? Config.options.dock.widgetRadius : (Appearance.rounding.windowRounding + 12)
+        // Square, the corner of the utility tiles beside it.
+        radius: root.square ? Math.min(wideRadius, (Config.options?.dock?.widgetRadius ?? -1) >= 0 ? root.buttonSize / 2 : Math.round(root.buttonSize * 0.3)) : wideRadius
         clip: true
 
         gradient: Gradient {
@@ -174,119 +207,28 @@ Item {
             GradientStop { position: 1.0; color: getGradientColor(1) }
         }
 
-        Loader {
-            active: !root.square
-            anchors.fill: parent
-            sourceComponent: Item {
-                anchors.fill: parent
-
-                ColumnLayout {
-                    id: infoColumn
-                    anchors.left: parent.left
-                    anchors.leftMargin: root.dotMargin + 8
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 2
-                    // Constrain width to leave room for temperature + icon
-                    width: root.widgetShape ? Math.max(1, temperatureText.x - x - 4)
-                        : Math.max(1, root.fixedLength - root.buttonSize * 1.5 - root.dotMargin * 3 - 8)
-                    clip: true
-
-                    StyledText {
-                        Layout.fillWidth: true
-                        text: root.weatherDesc
-                        font.pixelSize: Math.round(root.buttonSize * 0.28)
-                        font.weight: Font.DemiBold
-                        color: root.theme.themed ? root.theme.text : "white"
-                        elide: Text.ElideRight
-                    }
-                    StyledText {
-                        Layout.fillWidth: true
-                        text: root.cityName
-                        font.pixelSize: Math.round(root.buttonSize * 0.24)
-                        font.weight: Font.Normal
-                        color: root.theme.themed ? root.theme.text : "white"
-                        opacity: 0.8
-                        elide: Text.ElideRight
-                    }
-                }
-                
-                StyledText {
-                    id: temperatureText
-                    anchors.right: parent.right
-                    anchors.rightMargin: root.widgetShape ? weatherPlate.width + 8 : iconImg.width * 0.6
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: root.temperature
-                    font.pixelSize: Math.round(root.buttonSize * 0.6)
-                    font.weight: Font.Light
-                    color: root.theme.themed ? root.theme.text : "white"
-                }
-
-                // Weather icon hover interaction: sits further right, slides left on hover
-                readonly property real _weatherIconWidth: root.buttonSize * 1.3
-                readonly property real _weatherIconBaseMargin: -(_weatherIconWidth * 0.25 + 6)
-                readonly property real _weatherIconHoverMargin: _weatherIconBaseMargin + 6
-
-                Utility.WidgetPlate {
-                    id: weatherPlate
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.right: parent.right
-                    anchors.rightMargin: 5
-                    width: parent.height * 0.82
-                    height: width
-                    shapeName: root.widgetShape
-                    color: root.theme.plate(Qt.rgba(1, 1, 1, 0.32))
-                    renderScale: root.dockContent?.magnificationRenderScale ?? 1
-                }
-
-                Image {
-                    id: iconImg
-                    source: "file://" + Directories.assetsPath + "/icons/weather/" + root.iconFileName
-                    width: root.widgetShape ? weatherPlate.width * 0.68 : parent._weatherIconWidth
-                    height: width
-                    anchors.right: parent.right
-                    anchors.rightMargin: root.widgetShape ? 5 + (weatherPlate.width - width) / 2 : root.weatherHovered ? parent._weatherIconHoverMargin : parent._weatherIconBaseMargin
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.verticalCenterOffset: root.widgetShape ? 0 : height * 0.25
-                    sourceSize: Qt.size(width * 2, height * 2)
-                    smooth: true
-                    antialiasing: true
-
-                    Behavior on anchors.rightMargin {
-                        NumberAnimation {
-                            duration: 700
-                            easing.type: Easing.InOutCubic
-                        }
-                    }
-                }
-            }
+        Utility.DockGlass {
+            radius: bgRect.radius
+            shown: !root.bareTemperature
         }
 
-        Loader {
-            active: root.square
+        DockWeatherFace {
             anchors.fill: parent
-            sourceComponent: Item {
-                anchors.fill: parent
-                Utility.WidgetPlate {
-                    anchors.centerIn: parent
-                    width: Math.min(parent.width, parent.height) * (root.bareTemperature ? 1 : 0.9)
-                    height: width
-                    shapeName: root.widgetShape
-                    renderScale: root.dockContent?.magnificationRenderScale ?? 1
-                    color: root.theme.plate(root.bareTemperature ? Appearance.colors.colSecondaryContainer : Qt.rgba(1, 1, 1, 0.24))
-                }
-                StyledText {
-                    anchors.centerIn: parent
-                    text: root.temperature
-                    width: parent.width * (root.widgetShape ? 0.76 : 0.94)
-                    horizontalAlignment: Text.AlignHCenter
-                    fontSizeMode: Text.HorizontalFit
-                    minimumPixelSize: 8
-                    font.pixelSize: Math.round(root.buttonSize * 0.45)
-                    font.weight: Font.Bold
-                    color: root.theme.themed ? (root.widgetShape ? root.theme.ink(root.theme.text) : root.theme.text)
-                        : !root.bareTemperature ? "white" : root.widgetShape ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurface
-                }
-            }
+            square: root.square
+            showCard: !root.bareTemperature
+            style: Config.options?.dock?.weatherStyle ?? "now"
+            hovered: root.weatherHovered
+            shapeName: root.widgetShape
+            iconFile: root.iconFileName
+            night: root.isNight
+            temperature: root.temperature
+            condition: root.weatherDesc
+            city: root.cityName
+            ink: root.theme.themed ? root.theme.text : root.bareTemperature ? Appearance.colors.colOnSurface : "white"
+            // Stronger than a badge: the shape is the forecast.
+            plate: root.theme.glass && !root.bareTemperature ? root.theme.tint(ColorUtils.applyAlpha(root.theme.text, 0.26)) : root.theme.plate(root.bareTemperature ? Appearance.colors.colSecondaryContainer : Qt.rgba(1, 1, 1, 0.22))
+            plateInk: root.theme.themed ? root.theme.ink(root.theme.text) : root.bareTemperature ? Appearance.colors.colOnSecondaryContainer : "white"
+            renderScale: root.dockContent?.magnificationRenderScale ?? 1
         }
     }
 }

@@ -20,6 +20,8 @@ import qs.modules.ii.clock.components
 UtilityTile {
     id: tile
 
+    plated: true
+
     readonly property var colors: Persistent.ready ? Array.from(Persistent.states.dockUtilities.colors ?? []) : []
     readonly property string latest: tile.colors.length > 0 ? tile.colors[0] : ""
     readonly property bool picking: picker.running
@@ -100,6 +102,7 @@ UtilityTile {
         anchors.centerIn: parent
         visible: !tile.wide
         width: tile.plateSize(0.8)
+        outlined: tile.outlined
         height: width
         renderScale: tile.renderScale
         // Picking morphs the swatch; the colour fills it when it lands.

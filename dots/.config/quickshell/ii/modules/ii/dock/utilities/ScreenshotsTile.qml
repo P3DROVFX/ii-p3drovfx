@@ -19,6 +19,8 @@ import "UtilityFiles.js" as UtilityFiles
 UtilityTile {
     id: tile
 
+    plated: tile.latest === null
+
     readonly property string folder: {
         const chosen = String(Config.options?.dock?.utilities?.screenshots?.folder ?? "").trim();
         if (chosen.length > 0)
@@ -90,16 +92,17 @@ UtilityTile {
             colSymbol: tile.theme.ink(ClockStyle.colOnSecondaryContainer)
             shapeName: tile.widgetShape
             anchors.fill: parent
-            anchors.margins: tile.widgetShape ? (tile.side - tile.plateSize(0.8)) / 2 : 0
+            anchors.margins: tile.widgetShape ? (tile.side - tile.plateSize(0.8)) / 2 : tile.theme.glass ? Math.round(tile.side * 0.08) : 0
             visible: tile.latest !== null
             path: tile.latest?.path ?? ""
-            radius: tile.radius
+            radius: Math.max(4, tile.radius - anchors.margins)
             renderScale: tile.renderScale
         }
         TileBadge {
             anchors.centerIn: parent
             visible: tile.latest === null
             width: tile.plateSize(0.74)
+            outlined: tile.outlined
             height: width
             renderScale: tile.renderScale
             shapeName: tile.widgetShape

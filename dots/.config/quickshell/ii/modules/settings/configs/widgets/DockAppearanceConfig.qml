@@ -198,8 +198,8 @@ Item {
                 Layout.fillWidth: true
                 buttonIcon: "space_bar"
                 text: Translation.tr("Icon spacing")
-                value: root.dock.iconSpacing
-                from: -4
+                value: Appearance.sizes.dockIconSpacing
+                from: Appearance.sizes.dockMinIconSpacing
                 to: 16
                 stepSize: 1
                 usePercentTooltip: false

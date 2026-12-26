@@ -18,6 +18,8 @@ import "UnitConverter.js" as Units
 UtilityTile {
     id: tile
 
+    plated: true
+
     readonly property var cfg: Config.options?.dock?.utilities?.converter ?? null
     readonly property string categoryId: String(Units.category(tile.cfg?.category ?? "length")?.id ?? "length")
     readonly property var category: Units.category(tile.categoryId)
@@ -69,6 +71,7 @@ UtilityTile {
         anchors.centerIn: parent
         visible: !tile.wide
         width: tile.plateSize(0.74)
+        outlined: tile.outlined
         height: width
         renderScale: tile.renderScale
         shapeName: tile.widgetShape

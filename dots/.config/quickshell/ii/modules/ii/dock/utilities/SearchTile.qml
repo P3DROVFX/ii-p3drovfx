@@ -16,6 +16,8 @@ import qs.modules.ii.clock.components
 UtilityTile {
     id: tile
 
+    plated: true
+
     readonly property var cfg: Config.options?.dock?.utilities?.search ?? null
     readonly property bool background: tile.showSurface && (tile.cfg?.background ?? true)
     theme.hasCard: tile.background
@@ -37,6 +39,7 @@ UtilityTile {
     TileBadge {
         anchors.centerIn: parent
         visible: !tile.wide
+        outlined: tile.outlined
         width: tile.background ? Math.round(tile.side * 0.78) : tile.side
         height: width
         renderScale: tile.renderScale
@@ -53,6 +56,7 @@ UtilityTile {
         visible: tile.wide && tile.background
         radius: height / 2
         color: tile.theme.card(tile.hovered ? ClockStyle.colSurfaceHover : ClockStyle.colSurfaceHigh)
+        DockGlass { radius: parent.radius }
         Behavior on color {
             animation: ClockStyle.motionFast.colorAnimation.createObject(this)
         }

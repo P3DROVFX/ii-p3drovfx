@@ -61,6 +61,7 @@ UtilityTile {
         WidgetPlate {
             anchors.centerIn: parent
             width: Math.min(pie.width, pie.height)
+            outlined: tile.outlined
             height: width
             shapeName: tile.widgetShape
             renderScale: tile.renderScale

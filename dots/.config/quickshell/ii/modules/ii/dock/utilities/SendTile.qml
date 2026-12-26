@@ -17,6 +17,8 @@ import "UtilityFiles.js" as UtilityFiles
 UtilityTile {
     id: tile
 
+    plated: tile.phoneCharge < 0 || tile.dropHovering
+
     readonly property var cfg: Config.options?.dock?.utilities?.send ?? null
     readonly property bool localSend: (tile.cfg?.backend ?? "kdeconnect") === "localsend"
 
@@ -116,6 +118,7 @@ UtilityTile {
         x: tile.wide ? tile.pad : (tile.width - badge.size) / 2
         y: (tile.height - badge.size) / 2
         width: badge.size
+        outlined: tile.outlined
         height: badge.size
         renderScale: tile.renderScale
         shapeName: tile.widgetShape

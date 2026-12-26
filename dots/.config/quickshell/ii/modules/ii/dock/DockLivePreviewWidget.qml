@@ -379,6 +379,12 @@ Item {
         antialiasing: true
         color: root.surfaceColor
 
+        // Over the window's picture, which reaches the edge.
+        Utility.DockGlass {
+            z: 1
+            radius: horizontalSurface.radius
+        }
+
         // With nothing to show: which app it waits for.
         Row {
             anchors.centerIn: parent

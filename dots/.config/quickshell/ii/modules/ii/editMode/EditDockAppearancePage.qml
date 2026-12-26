@@ -128,14 +128,14 @@ StyledFlickable {
             trailingKind: "stepper"
             valueText: Config.options.dock.widgetRadius < 0 ? Translation.tr("Auto") : String(Config.options.dock.widgetRadius)
             stepDownEnabled: Config.options.dock.widgetRadius > 0
-            stepUpEnabled: Config.options.dock.widgetRadius < 30
+            stepUpEnabled: Config.options.dock.widgetRadius < Appearance.sizes.dockMaxWidgetRadius
             onStepDown: {
                 const next = (Config.options.dock.widgetRadius < 0 ? 0 : Config.options.dock.widgetRadius) - 2;
                 Config.options.dock.widgetRadius = next <= 0 ? -1 : next;
             }
             onStepUp: {
                 const next = (Config.options.dock.widgetRadius < 0 ? 0 : Config.options.dock.widgetRadius) + 2;
-                Config.options.dock.widgetRadius = Math.min(30, next);
+                Config.options.dock.widgetRadius = Math.min(Appearance.sizes.dockMaxWidgetRadius, next);
             }
         }
 
@@ -148,6 +148,28 @@ StyledFlickable {
             trailingKind: "switch"
             switchChecked: Config.options.dock.squareWidgetBackgrounds
             onActivated: Config.options.dock.squareWidgetBackgrounds = !Config.options.dock.squareWidgetBackgrounds
+        }
+
+        EditPanelRow {
+            Layout.fillWidth: true
+            first: false
+            last: false
+            symbol: "water_drop"
+            title: Translation.tr("Glass widgets")
+            trailingKind: "switch"
+            switchChecked: Config.options.dock.glass.widgets
+            onActivated: Config.options.dock.glass.widgets = !Config.options.dock.glass.widgets
+        }
+
+        EditPanelRow {
+            Layout.fillWidth: true
+            first: false
+            last: false
+            symbol: "apps"
+            title: Translation.tr("Glass app icons")
+            trailingKind: "switch"
+            switchChecked: Config.options.dock.glass.icons
+            onActivated: Config.options.dock.glass.icons = !Config.options.dock.glass.icons
         }
 
         EditPanelRow {
@@ -231,21 +253,13 @@ StyledFlickable {
             symbol: "space_bar"
             title: Translation.tr("Icon spacing")
             trailingKind: "stepper"
-            // Negative is the dock's own "work it out from the style", which
-            // is what an untouched config holds - so it reads as Auto rather
-            // than as a nonsensical -1.
-            valueText: Config.options.dock.iconSpacing < 0
-                ? Translation.tr("Auto") : String(Math.round(Config.options.dock.iconSpacing))
-            stepDownEnabled: Config.options.dock.iconSpacing > 0
-            stepUpEnabled: Config.options.dock.iconSpacing < 24
-            onStepDown: {
-                const next = (Config.options.dock.iconSpacing < 0 ? 0 : Config.options.dock.iconSpacing) - 1;
-                Config.options.dock.iconSpacing = next < 0 ? -1 : next;
-            }
-            onStepUp: {
-                const next = (Config.options.dock.iconSpacing < 0 ? 0 : Config.options.dock.iconSpacing) + 1;
-                Config.options.dock.iconSpacing = Math.min(24, next);
-            }
+            // Below zero the slots overlap by the air each one carries.
+            readonly property int spacing: Math.round(Appearance.sizes.dockIconSpacing)
+            valueText: String(spacing)
+            stepDownEnabled: spacing > Appearance.sizes.dockMinIconSpacing
+            stepUpEnabled: spacing < 24
+            onStepDown: Config.options.dock.iconSpacing = Math.max(Appearance.sizes.dockMinIconSpacing, spacing - 1)
+            onStepUp: Config.options.dock.iconSpacing = Math.min(24, spacing + 1)
         }
 
         EditPanelSectionLabel {

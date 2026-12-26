@@ -9,6 +9,7 @@ Item {
     property alias shapeName: plate.shapeName
     property alias color: plate.color
     property alias renderScale: plate.renderScale
+    property alias outlined: plate.outlined
     property alias text: glyph.text
     property alias colSymbol: glyph.color
     property alias fill: glyph.fill

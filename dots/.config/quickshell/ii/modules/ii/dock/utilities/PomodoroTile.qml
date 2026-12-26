@@ -16,6 +16,8 @@ import qs.modules.ii.clock.components
 UtilityTile {
     id: tile
 
+    plated: tile.widgetShape !== "" || !tile.started
+
     readonly property bool running: TimerService.pomodoroRunning
     readonly property bool isBreak: TimerService.pomodoroBreak
     readonly property bool isLongBreak: TimerService.pomodoroLongBreak
@@ -73,6 +75,7 @@ UtilityTile {
         WidgetPlate {
             anchors.centerIn: parent
             width: tile.plateSize(0.78)
+            outlined: tile.outlined
             height: width
             shapeName: tile.started ? tile.widgetShape : ""
             renderScale: tile.renderScale
@@ -102,6 +105,7 @@ UtilityTile {
             anchors.centerIn: parent
             visible: !tile.started
             width: tile.plateSize(0.74)
+            outlined: tile.outlined
             height: width
             renderScale: tile.renderScale
             shapeName: tile.widgetShape

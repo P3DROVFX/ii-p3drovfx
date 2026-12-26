@@ -6854,6 +6854,16 @@ Singleton {
                 property real dockRadius: -1
                 property real widgetRadius: -1
                 property bool squareWidgetBackgrounds: true
+                // With Liquid Glass on (appearance.liquidGlass), the dock's widgets and
+                // ii-icon-pack icons are glass too: see-through, one ink, a lit rim.
+                property JsonObject glass: JsonObject {
+                    property bool widgets: true
+                    property bool icons: true
+                    // Off: only the logo, straight on the dock.
+                    property bool iconPlates: true
+                    // How much of the surface colour the glass carries.
+                    property real tint: 0.3
+                }
                 property bool enableMagnification: false
                 property real magnificationScale: 1.5
                 property real magnificationInfluenceRadius: 2.35
@@ -6893,6 +6903,7 @@ Singleton {
                 // The media widget as one square slot (cover + play/pause) instead of three.
                 property bool mediaSquare: false
                 property bool weatherSquare: false
+                property string weatherStyle: "now" // now, hours, range
                 property JsonObject widgetColors: JsonObject {
                     // Empty scheme preserves each widget's own dynamic colors.
                     property string scheme: ""
@@ -6946,6 +6957,23 @@ Singleton {
                     }
                     property JsonObject calendar: JsonObject {
                         property string squareShape: ""
+                    }
+                    property JsonObject notifications: JsonObject {
+                        property string squareShape: ""
+                        property bool appIcon: false
+                    }
+                    property JsonObject dashboard: JsonObject {
+                        property string squareShape: ""
+                        property bool showTray: true
+                        property bool showNetwork: true
+                        property bool showVolume: true
+                        property bool showBluetooth: true
+                        property bool showNotifications: true
+                        property bool showBattery: true
+                        // Icons the bar shows only while they are on: muted mic, alarm, VPN...
+                        property bool showStatus: true
+                        // The time over the date, at the end of the row.
+                        property bool showClock: false
                     }
                     property JsonObject battery: JsonObject {
                         property string squareShape: ""

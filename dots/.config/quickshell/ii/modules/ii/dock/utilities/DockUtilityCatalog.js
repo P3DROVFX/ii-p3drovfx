@@ -12,8 +12,9 @@
 var KEY_PREFIX = "util:";
 
 // The phone and the trash sit on a pill: a little longer than an icon's slot.
+// "Square widget backgrounds" is not theirs: the pill always stays.
 function buttonSlots(dock, kind, vertical) {
-    return vertical || dock?.widgetShapes?.[kind] || dock?.squareWidgetBackgrounds === false ? 1 : 1.4;
+    return vertical || dock?.widgetShapes?.[kind] ? 1 : 1.4;
 }
 var WIDE_SLOTS = 3;
 
@@ -30,6 +31,12 @@ var kinds = [
     { kind: "clock", file: "Clock", group: "time", symbol: "schedule",
       title: "Clock", description: "The time, hh:mm, in tall expressive digits.",
       panel: false, settings: true, drops: false, wideSlots: 2 },
+    { kind: "dashboard", file: "Dashboard", group: "system", symbol: "tune",
+      title: "Dashboard", description: "Network, sound and battery side by side. A click opens the dashboard; the arrow opens the system tray.",
+      panel: true, settings: true, drops: false },
+    { kind: "notifications", file: "Notifications", group: "system", symbol: "notifications",
+      title: "Notifications", description: "What arrived and is still unread. A click opens the notification center.",
+      panel: true, settings: true, drops: false },
     { kind: "calendar", file: "Calendar", group: "system", symbol: "calendar_month",
       title: "Calendar", description: "The date on the icon, what's next on the card, the whole day in the panel.",
       panel: true, settings: true, drops: false },

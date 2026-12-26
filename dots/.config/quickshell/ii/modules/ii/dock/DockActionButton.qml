@@ -23,7 +23,7 @@ DockButton {
     property string symbolName: ""
     property string toggledSymbolName: ""
     property color activeColor: root.theme.ink(Appearance.m3colors.m3onPrimary)
-    property color inactiveColor: root.theme.themed ? root.theme.accent : Appearance.colors.colOnLayer0
+    property color inactiveColor: root.theme.glass ? root.theme.text : root.theme.themed ? root.theme.accent : Appearance.colors.colOnLayer0
     property bool dragActive: false
     property string dragSymbol: ""
     property int normalShape: MaterialShape.Shape.Pill
@@ -207,7 +207,8 @@ DockButton {
         Item {
             id: shapeSymbol
             anchors.centerIn: parent
-            implicitWidth: root.dragOver ? root.buttonSize * 1.1 : root.buttonSize * 0.9
+            // As large as the widgets beside it.
+            implicitWidth: root.dragOver ? root.buttonSize * 1.1 : root.buttonSize
             implicitHeight: implicitWidth
 
             MaterialShape {
@@ -223,6 +224,7 @@ DockButton {
                     : (root.toggled || root.isDragging) ? root.activeShape : root.normalShape
                 rotation: root.dragOver ? 90 : (root.isDragging ? 45 : (root.toggled && root.shapeName.length === 0 ? 90 : 0))
                 color: root.isDragging ? Appearance.colors.colSecondaryContainer
+                    : root.theme.glass ? root.theme.tint(root.hovered || root._pressed ? ColorUtils.applyAlpha(root.theme.surface, Math.min(1, root.theme.surface.a + 0.15)) : root.theme.surface)
                     : root.theme.themed ? root.theme.tint(root.theme.highlight)
                     : root._pressed ? Appearance.colors.colPrimaryActive
                     : root.hovered ? Appearance.colors.colPrimaryHover : Appearance.colors.colPrimary
@@ -248,6 +250,19 @@ DockButton {
                         easing.type: Appearance.animation.elementMoveFast.type
                         easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
                     }
+                }
+            }
+
+            // The lit rim alone: the plate above is already drawn.
+            Loader {
+                anchors.fill: parent
+                active: Appearance.dockGlassWidgets === true && root.plateShown && !root.isDragging
+                sourceComponent: Utility.TileShape {
+                    shape: plateShape.shape
+                    rotation: plateShape.rotation
+                    color: "transparent"
+                    renderScale: root.renderScale
+                    outlined: true
                 }
             }
 

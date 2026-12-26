@@ -77,7 +77,7 @@ Item {
         width: root.width - root.dotMargin * 2
         height: root.isVertical ? root.buttonSize : root.height - root.dotMarginV * 2
         radius: Math.min(width, height) / 2
-        color: !root.widgetShape && (Config.options?.dock?.squareWidgetBackgrounds ?? true) ? pill.plateColor : "transparent"
+        color: !root.widgetShape ? pill.plateColor : "transparent"
         property color plateColor: root.theme.card(root.offered ? Appearance.colors.colPrimaryContainer
             : root.hovered ? Appearance.colors.colSurfaceContainerHighest
             : Appearance.colors.colSurfaceContainerHigh)
@@ -87,11 +87,17 @@ Item {
         scale: root.dockContent ? root.dockContent._getSlotMagScale(root) : 1
         transformOrigin: root.dockContent?.magnificationTransformOrigin ?? Item.Bottom
 
+        Utility.DockGlass {
+            radius: pill.radius
+            shown: pill.color.a > 0
+        }
+
         Utility.WidgetPlate {
             anchors.centerIn: parent
             width: Math.min(pill.width, pill.height)
             height: width
             shapeName: root.widgetShape
+            outlined: true
             color: pill.plateColor
             renderScale: root.dockContent?.magnificationRenderScale ?? 1
         }

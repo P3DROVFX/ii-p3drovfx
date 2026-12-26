@@ -365,6 +365,21 @@ Singleton {
             { panels: 1 - Math.max(root.backgroundTransparency, root.contentTransparency), widgets: root.widgetBackgroundAlpha });
     }
     onBlurConfigScriptChanged: root.scheduleBlurUpdate()
+    // The dock's widgets and icons follow Liquid Glass. The compositor draws the lens behind
+    // the whole dock; these are the see-through surfaces that let it show, and their rim.
+    readonly property bool dockGlassOn: (Config.options.appearance.liquidGlass?.enable ?? false)
+        && (Config.options.appearance.transparency?.enable ?? false)
+    readonly property bool dockGlassWidgets: root.dockGlassOn && (Config.options.dock.glass?.widgets ?? false)
+    readonly property bool dockGlassIcons: root.dockGlassOn && (Config.options.dock.glass?.icons ?? false)
+    readonly property real dockGlassTint: Math.max(0, Math.min(1, Config.options.dock.glass?.tint ?? 0.3))
+    // The panels' own light settings.
+    readonly property real dockGlassEdgeLight: Math.max(0, Math.min(1, Config.options.appearance.liquidGlass?.edgeLight ?? 0.5))
+    readonly property real dockGlassSplay: Math.max(0, Math.min(1, Config.options.appearance.liquidGlass?.splay ?? 0.5))
+    // Lifted off the dock's body towards its ink, so a tile reads as a second sheet of glass.
+    readonly property color dockGlassBase: ColorUtils.mix(root.colors.colLayer0Base, root.colors.colOnLayer0, 0.84)
+    readonly property color dockGlassFill: ColorUtils.applyAlpha(root.dockGlassBase, root.dockGlassTint)
+    readonly property color dockGlassInk: root.colors.colOnLayer0
+
     property bool _liquidGlassAutoloaded: false
     Process {
         id: liquidGlassAutoloadProcess
@@ -1260,6 +1275,11 @@ Singleton {
         property real wallpaperSelectorSortDialogWidth: 280
         property real wallpaperSelectorItemMargins: 8
         property real wallpaperSelectorItemPadding: 6
+        // Where the widget corner slider ends: a full circle for a square widget.
+        readonly property int dockMaxWidgetRadius: Math.max(30, Math.ceil(dockButtonSize / 2))
+        // The tightest icon spacing that still leaves 2 px between neighbours (DockContent).
+        readonly property int dockMinIconSpacing: 2 - 2 * Math.max(1, Math.round((Config.options?.dock.height ?? 60) * 0.2) - 2)
+        readonly property real dockIconSpacing: Math.max(dockMinIconSpacing, Config.options?.dock.iconSpacing ?? 0)
         property int dockButtonSize: Math.round((Config.options?.dock.height ?? 60) * 0.85)
     }
 

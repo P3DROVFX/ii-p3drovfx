@@ -34,7 +34,7 @@ Item {
         : (Appearance.rounding.windowRounding + 12)
     readonly property real bodyRadius: preview.wide
         ? preview.widgetRadius
-        : Math.min(preview.widgetRadius, Math.round(preview.buttonSize * 0.3))
+        : Math.min(preview.widgetRadius, (Config.options?.dock?.widgetRadius ?? -1) >= 0 ? preview.buttonSize / 2 : Math.round(preview.buttonSize * 0.3))
     readonly property Item tile: tileLoader.item
     function openPanel() {}
     function closePanel() {}

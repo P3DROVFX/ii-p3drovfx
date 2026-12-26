@@ -23,6 +23,8 @@ import qs.modules.ii.clock.components
 UtilityTile {
     id: tile
 
+    plated: tile.widgetShape !== "" || !tile.ready || tile.isCredits
+
     readonly property var cfg: Config.options?.dock?.utilities?.aiUsage ?? null
     readonly property string targetId: {
         const chosen = String(tile.cfg?.provider ?? "claude");
@@ -116,6 +118,7 @@ UtilityTile {
             anchors.centerIn: parent
             visible: !tile.ready || tile.isCredits || !!tile.widgetShape
             width: tile.plateSize(0.8)
+            outlined: tile.outlined
             height: width
             renderScale: tile.renderScale
             shapeName: tile.widgetShape

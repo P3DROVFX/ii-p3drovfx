@@ -7,11 +7,13 @@ Loader {
     property string shapeName: ""
     property color color: "white"
     property real renderScale: 1
+    property bool outlined: false
 
     active: shapeName.length > 0
     sourceComponent: TileShape {
         shapeName: plate.shapeName
         color: plate.color
         renderScale: plate.renderScale
+        outlined: plate.outlined
     }
 }

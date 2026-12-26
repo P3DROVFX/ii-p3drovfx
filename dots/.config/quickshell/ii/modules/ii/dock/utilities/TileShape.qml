@@ -1,4 +1,6 @@
 import QtQuick
+import QtQuick.Window
+import qs.modules.common
 import qs.modules.common.widgets
 
 /**
@@ -10,6 +12,9 @@ import qs.modules.common.widgets
  *
  * The scaled-down canvas is drawn through a mipmapped texture: a plain `scale`
  * samples a 2-3x larger texture bilinearly and leaves its edges jagged at rest.
+ *
+ * `outlined`: the shape is the widget's own outline, so on Liquid Glass it takes the lit rim.
+ * The rim reads the shape from an opaque texture; the colour's alpha goes to the item then.
  */
 Item {
     id: root
@@ -20,27 +25,46 @@ Item {
     property color color: "transparent"
     property real renderScale: 1
     property real implicitSize: 0
+    property bool outlined: false
 
     implicitWidth: root.implicitSize
     implicitHeight: root.implicitSize
 
     readonly property real _scale: Math.max(1, Math.min(3, root.renderScale))
-    readonly property bool _oversampled: root._scale > 1
+    readonly property bool _rimmed: root.outlined && Appearance.dockGlassWidgets === true
+    readonly property bool _textured: root._scale > 1 || root._rimmed
 
     MaterialShape {
         id: canvas
         width: root.width * root._scale
         height: root.height * root._scale
         shape: root.shapeName.length > 0 ? (canvas.shapeMap[root.shapeName] ?? root.shape) : root.shape
-        color: root.color
+        color: root._rimmed ? Qt.rgba(root.color.r, root.color.g, root.color.b, 1) : root.color
     }
 
     ShaderEffectSource {
         anchors.fill: parent
-        visible: root._oversampled
-        sourceItem: root._oversampled ? canvas : null
-        hideSource: root._oversampled
+        visible: root._textured
+        opacity: root._rimmed ? root.color.a : 1
+        sourceItem: root._textured ? canvas : null
+        hideSource: root._textured
         mipmap: true
         smooth: true
+    }
+
+    // The rim walks this one: one texel a pixel and no mipmaps, whose level would jump
+    // between neighbouring pixels and leave the line dashed.
+    ShaderEffectSource {
+        id: outline
+        width: root.width
+        height: root.height
+        visible: false
+        sourceItem: root._rimmed ? canvas : null
+        textureSize: Qt.size(Math.ceil(root.width * Screen.devicePixelRatio), Math.ceil(root.height * Screen.devicePixelRatio))
+        smooth: true
+    }
+    DockGlass {
+        shown: root._rimmed
+        plate: outline
     }
 }

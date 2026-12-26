@@ -220,6 +220,24 @@ Singleton {
             ]
         },
         {
+            "id": "dockWeather",
+            "groups": true,
+            "name": "Dock weather",
+            "icon": "partly_cloudy_day",
+            "description": "Click on the weather widget in the dock",
+            "entries": [
+                { "id": "refresh", "symbol": "refresh", "title": "Refresh" },
+                { "id": "separator", "separator": true },
+                { "id": "styles", "symbol": "wb_sunny", "title": "Weather style", "block": true },
+                { "id": "separator-2", "separator": true },
+                { "id": "square", "symbol": "crop_square", "title": "Make square" },
+                { "id": "wide", "symbol": "crop_16_9", "title": "Make wide" },
+                { "id": "separator-3", "separator": true },
+                { "id": "settings", "symbol": "settings", "title": "Widget settings" },
+                { "id": "remove", "symbol": "remove_circle", "title": "Remove from dock" }
+            ]
+        },
+        {
             "id": "dockTrash",
             "groups": true,
             "name": "Dock trash",

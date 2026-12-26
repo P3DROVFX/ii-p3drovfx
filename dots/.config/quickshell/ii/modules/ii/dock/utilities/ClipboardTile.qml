@@ -17,6 +17,8 @@ import "UtilityFiles.js" as UtilityFiles
 UtilityTile {
     id: tile
 
+    plated: true
+
     readonly property var entries: Cliphist.entries ?? []
     readonly property var pinned: Cliphist.pinnedEntries ?? []
     readonly property var latest: tile.entries.length > 0 ? tile.entries[0] : ""
@@ -74,6 +76,7 @@ UtilityTile {
         anchors.centerIn: parent
         visible: !tile.wide
         width: tile.plateSize(0.74)
+        outlined: tile.outlined
         height: width
         renderScale: tile.renderScale
         shapeName: tile.widgetShape

@@ -153,7 +153,7 @@ DockButton {
         height: root.buttonSize * 0.92
         anchors.centerIn: parent
         radius: Appearance.rounding.small
-        color: root.groupHovered
+        color: Appearance.dockGlassIcons === true ? Appearance.dockGlassFill : root.groupHovered
             ? Appearance.colors.colLayer2Base
             : Appearance.colors.colLayer1Base
 

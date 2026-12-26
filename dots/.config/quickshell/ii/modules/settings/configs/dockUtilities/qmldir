@@ -33,3 +33,5 @@ PinConfig 1.0 PinConfig.qml
 TrashConfig 1.0 TrashConfig.qml
 StackConfig 1.0 StackConfig.qml
 WidgetColorsSection 1.0 WidgetColorsSection.qml
+DashboardConfig 1.0 DashboardConfig.qml
+NotificationsConfig 1.0 NotificationsConfig.qml

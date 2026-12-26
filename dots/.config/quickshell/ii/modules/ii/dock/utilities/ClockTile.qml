@@ -44,6 +44,7 @@ UtilityTile {
             WidgetPlate {
                 anchors.centerIn: parent
                 width: tile.plateSize(0.9)
+                outlined: tile.outlined
                 height: width
                 shapeName: tile.widgetShape
                 renderScale: tile.renderScale

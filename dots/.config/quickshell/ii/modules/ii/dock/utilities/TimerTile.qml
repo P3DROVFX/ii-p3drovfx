@@ -18,6 +18,8 @@ import qs.modules.ii.clock.components
 UtilityTile {
     id: tile
 
+    plated: !tile.finished && (tile.widgetShape !== "" || !tile.active)
+
     readonly property int tick: TimerService.countdownTick
     readonly property var countdowns: TimerService.countdowns ?? []
     readonly property var current: {
@@ -104,6 +106,7 @@ UtilityTile {
         WidgetPlate {
             anchors.centerIn: parent
             width: tile.plateSize(0.78)
+            outlined: tile.outlined
             height: width
             shapeName: tile.active ? tile.widgetShape : ""
             renderScale: tile.renderScale
@@ -133,6 +136,7 @@ UtilityTile {
             anchors.centerIn: parent
             visible: !tile.active
             width: tile.finished ? Math.round(tile.side * 0.58) : tile.plateSize(0.74)
+            outlined: tile.outlined
             height: width
             renderScale: tile.renderScale
             shapeName: tile.widgetShape

@@ -50,7 +50,9 @@ Item {
 
     readonly property real dockPadding: 0
     readonly property bool isVertical: dock.isVertical
-    readonly property real dotMargin: ((Config.options && Config.options.dock) ? Config.options.dock.height : 60) * 0.2 - 2
+    // Whole pixels: a fraction here makes the dock a fractional height, and with its base on
+    // the pixel grid the top edge falls between two pixels and reads as a wider margin.
+    readonly property real dotMargin: Math.max(1, Math.round((Config.options?.dock?.height ?? 60) * 0.2) - 2)
     readonly property real dotMarginV: dotMargin
     readonly property real sepThickness: Math.max(3, Math.round(Appearance.sizes.dockButtonSize * 0.06))
     readonly property real buttonSlotSize: Appearance.sizes.dockButtonSize + dotMargin * 2
@@ -78,7 +80,7 @@ Item {
     readonly property bool islandsStyle: effectiveDockStyle === "islands"
     readonly property real islandSpacing: Math.max(0, (Config.options && Config.options.dock && Config.options.dock.islandSpacing !== undefined) ? Config.options.dock.islandSpacing : 8)
     readonly property real islandExtraGap: islandsStyle
-        ? Math.max(0, islandSpacing - ((Config.options && Config.options.dock && Config.options.dock.iconSpacing !== undefined) ? Config.options.dock.iconSpacing : 0))
+        ? Math.max(0, islandSpacing - effectiveIconSpacing)
         : 0
     readonly property bool effectiveShowDividers: ((Config.options && Config.options.dock && Config.options.dock.showDividers !== undefined) ? Config.options.dock.showDividers : true) && !islandsStyle
     readonly property real dockCornerRadius: {
@@ -550,7 +552,7 @@ Item {
     // widths never feed back into the proximity field.
     readonly property var baseMetrics: {
         const items = [];
-        const spacing = Config.options?.dock?.iconSpacing ?? 0;
+        const spacing = root.effectiveIconSpacing;
         let cursor = 0;
         let removedGap = 0;
         const itemCount = root.flattenedItems.length;
@@ -634,7 +636,9 @@ Item {
             return Item.Right;
         return Item.Bottom;
     }
-    readonly property real effectiveIconSpacing: Config.options?.dock?.iconSpacing ?? 0
+    // Every slot carries dotMargin of air on both sides, so a negative spacing closes that
+    // gap; it stops where neighbours would be 2 px apart.
+    readonly property real effectiveIconSpacing: Math.max(2 - root.dotMargin * 2, Config.options?.dock?.iconSpacing ?? 0)
     readonly property bool enableAppGroups: Config.options?.dock?.enableAppGroups ?? true
     readonly property int maxGroupApps: 6
     readonly property int groupAnimationDuration: Appearance.animation.elementMoveFast.duration
@@ -1098,6 +1102,9 @@ Item {
         case "widgetStack":
             return root.widgetStackExtent;
         case "utility":
+            // A widget as long as what it shows (the dashboard's icons).
+            if (item.wide && !root.isVertical && root.utilityLengths[item.kind] > 0)
+                return Math.max(buttonSlotSize, root.utilityLengths[item.kind]);
             return buttonSlotSize * root._utilitySlots(item);
         default:
             return buttonSlotSize;
@@ -1431,6 +1438,24 @@ Item {
     }
     function _utilitySlots(item) {
         return DockUtilityCatalog.slotsFor(item, root.isVertical);
+    }
+    // Length asked for by the wide widgets that follow their content, by kind.
+    property var utilityLengths: ({})
+    // A tick later: a tile reports while the model that places it is still being
+    // evaluated, and that model reads these lengths.
+    property var _reportedLengths: ({})
+    function setUtilityLength(kind, length) {
+        root._reportedLengths[kind] = length;
+        utilityLengthTimer.restart();
+    }
+    Timer {
+        id: utilityLengthTimer
+        interval: 0
+        onTriggered: {
+            const reported = root._reportedLengths;
+            if (Object.keys(reported).some(kind => (root.utilityLengths[kind] ?? 0) !== reported[kind]))
+                root.utilityLengths = Object.assign({}, reported);
+        }
     }
     // Utility hosts by kind, for the drag-off export above.
     property var _utilityHosts: ({})
@@ -2996,7 +3021,7 @@ Item {
         const count = items.length;
         if (count === 0)
             return 0;
-        const spacing = Config.options?.dock?.iconSpacing ?? 0;
+        const spacing = root.effectiveIconSpacing;
         const separator = Math.max(root.dotMargin, root.sepThickness * 2);
         const smart = Config.options?.dock?.smartGrouping ?? false;
         let total = spacing * (count - 1);
@@ -3426,7 +3451,7 @@ Item {
         Row {
             id: unifiedRow
             visible: !root.isVertical
-            spacing: (Config.options && Config.options.dock && Config.options.dock.iconSpacing !== undefined) ? Config.options.dock.iconSpacing : 0
+            spacing: root.effectiveIconSpacing
             // The flat styles size the tray to the content, so the row sits at
             // its edge; a full width tray spans the screen and the row is
             // centred on it - which is also the centre the magnification
@@ -3462,7 +3487,7 @@ Item {
         Column {
             id: unifiedColumn
             visible: root.isVertical
-            spacing: (Config.options && Config.options.dock && Config.options.dock.iconSpacing !== undefined) ? Config.options.dock.iconSpacing : 0
+            spacing: root.effectiveIconSpacing
             // A position, not an anchor (see unifiedRow).
             y: root.isFullWidth ? Math.max(0, (parent.height - height) / 2) : 0
 
@@ -4201,7 +4226,7 @@ Item {
             readonly property int _index: parent._index
             Row {
                 id: runningAppsRow
-                spacing: Config.options.dock.iconSpacing
+                spacing: root.effectiveIconSpacing
                 anchors.centerIn: parent
                 Repeater {
                     model: runningAppsRoot._itemData.apps ?? []

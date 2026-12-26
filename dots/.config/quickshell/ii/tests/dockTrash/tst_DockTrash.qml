@@ -46,7 +46,7 @@ Item {
             Config.options = {dock: {widgetShapes: {trash: "Circle"}}};
             compare(button.width, dock.buttonSlotSize);
             Config.options = {dock: {squareWidgetBackgrounds: false}};
-            compare(button.width, dock.buttonSlotSize);
+            compare(button.width, dock.buttonSlotSize * 1.4, "the pill does not follow the square widgets' switch");
         }
         function test_level_follows_the_trash() {
             compare(button.level, 0);

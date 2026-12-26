@@ -28,6 +28,7 @@ Item {
     property bool squareMode: Config.options?.dock?.mediaSquare ?? false
     readonly property bool square: root.isVertical || root.squareMode
     readonly property bool bareCover: root.square && !(Config.options?.dock?.squareWidgetBackgrounds ?? true)
+        && Appearance.dockGlassWidgets !== true
     property var dockContent: null
     property int delegateIndex: -1
 
@@ -495,6 +496,11 @@ Item {
             Behavior on color {
                 enabled: !Appearance.reducedMotion
                 animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(cardBg)
+            }
+
+            Utility.DockGlass {
+                radius: cardBg.radius
+                shown: !root.bareCover
             }
 
             // ── Drag & Reorder Overlay (behind interactive buttons) ─────────

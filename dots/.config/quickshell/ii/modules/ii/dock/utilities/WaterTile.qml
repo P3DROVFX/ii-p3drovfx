@@ -49,7 +49,7 @@ UtilityTile {
             anchors.fill: parent
             visible: !glass.shapeName
             radius: glass.cornerRadius
-            color: tile.theme.tint(ColorUtils.applyAlpha(tile.primary, 0.14))
+            color: tile.theme.glass ? tile.theme.plate("transparent") : tile.theme.tint(ColorUtils.applyAlpha(tile.primary, 0.14))
         }
         Rectangle {
             id: water
@@ -75,7 +75,8 @@ UtilityTile {
             sourceComponent: TileShape {
                 shapeName: glass.shapeName
                 renderScale: tile.renderScale
-                color: tile.theme.tint(ColorUtils.applyAlpha(tile.primary, 0.14))
+                outlined: tile.outlined
+                color: tile.theme.glass ? tile.theme.plate("transparent") : tile.theme.tint(ColorUtils.applyAlpha(tile.primary, 0.14))
                 Item {
                     anchors.bottom: parent.bottom
                     width: parent.width

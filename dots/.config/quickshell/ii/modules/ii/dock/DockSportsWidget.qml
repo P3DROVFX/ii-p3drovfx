@@ -237,6 +237,8 @@ Item {
             animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(sportsBackground)
         }
 
+        Utility.DockGlass { radius: sportsBackground.radius }
+
         RowLayout {
             id: sportsLayout
             readonly property real availableWidth: Math.max(0, sportsBackground.width - root.contentPadding * 2)

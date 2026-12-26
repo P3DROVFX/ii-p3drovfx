@@ -16,6 +16,10 @@ PopupWindow {
     property string trayItemId: ""
     readonly property var pinTarget: root.trayItem ?? root.trayItemId
     property real popupBackgroundMargin: 0
+    // Which edge the host hugs: the bar's, unless the tray is shown somewhere else (the dock).
+    // As in BarPlacement, `placeBottom` on a vertical host means the right side.
+    property bool placeVertical: BarPlacement.vertical
+    property bool placeBottom: BarPlacement.bottom
 
     signal menuClosed
     signal menuOpened(qsWindow: var) // Correct type is QsWindow, but QML does not like that
@@ -172,8 +176,8 @@ PopupWindow {
         Item {
             id: scaler
             x: root.padding
-            y: BarPlacement.vertical ? (parent.height - scaler.height * root.zoom) / 2
-                : BarPlacement.bottom ? parent.height - root.padding - scaler.height * root.zoom
+            y: root.placeVertical ? (parent.height - scaler.height * root.zoom) / 2
+                : root.placeBottom ? parent.height - root.padding - scaler.height * root.zoom
                 : root.padding
             width: popupBackground.implicitWidth
             height: popupBackground.implicitHeight
@@ -202,8 +206,8 @@ PopupWindow {
             property bool shownOnce: false
             Component.onCompleted: shownOnce = true
             scale: root.dense ? motion.scale : 1
-            transformOrigin: BarPlacement.vertical ? (BarPlacement.bottom ? Item.Right : Item.Left)
-                : BarPlacement.bottom ? Item.Bottom : Item.Top
+            transformOrigin: root.placeVertical ? (root.placeBottom ? Item.Right : Item.Left)
+                : root.placeBottom ? Item.Bottom : Item.Top
             implicitWidth: root.dense
                 ? Math.max(ContextMenus.compactMinWidth, Math.min(ContextMenus.compactMaxWidth, stackView.implicitWidth + popupBackground.padding * 2))
                 : stackView.implicitWidth + popupBackground.padding * 2

@@ -65,7 +65,7 @@ TestCase {
         Config.options = {dock: {height: 60, widgetShapes: {phone: "Circle"}}};
         compare(widget.width, widget.slotWidth);
         Config.options = {dock: {height: 60, squareWidgetBackgrounds: false}};
-        compare(widget.width, widget.slotWidth);
+        compare(widget.width, widget.slotWidth * 1.4, "the pill does not follow the square widgets' switch");
     }
 
     function test_thePhoneFitsInThePill() {

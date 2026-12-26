@@ -19,6 +19,8 @@ import "UtilityFiles.js" as UtilityFiles
 UtilityTile {
     id: tile
 
+    plated: tile.widgetShape !== "" && (tile.entryCount === 0 || tile.dropHovering)
+
     // The store is FileShelf, shared with the desktop Drop Shelf widgets and the island.
     readonly property var items: FileShelf.items
     readonly property int count: FileShelf.count
@@ -133,6 +135,7 @@ UtilityTile {
             anchors.centerIn: parent
             visible: tile.entryCount === 0 || tile.dropHovering
             width: tile.plateSize(0.7)
+            outlined: tile.outlined
             height: width
             inset: (tile.side - width) / 2
         }

@@ -17,6 +17,8 @@ import qs.modules.ii.clock.components
 UtilityTile {
     id: tile
 
+    plated: tile.widgetShape !== "" || tile.sites.length === 0
+
     readonly property var sites: Array.from(Config.options?.dock?.utilities?.favorites?.sites ?? [])
         .filter(site => site && String(site.url ?? "").length > 0)
 
@@ -83,6 +85,7 @@ UtilityTile {
         id: gridPlate
         anchors.centerIn: parent
         width: tile.plateSize(0.86)
+        outlined: tile.outlined
         height: width
         shapeName: !tile.wide && tile.sites.length ? tile.widgetShape : ""
         renderScale: tile.renderScale
@@ -120,6 +123,7 @@ UtilityTile {
         anchors.centerIn: parent
         visible: tile.sites.length === 0 && !tile.wide
         width: tile.plateSize(0.74)
+        outlined: tile.outlined
         height: width
         renderScale: tile.renderScale
         shapeName: tile.widgetShape

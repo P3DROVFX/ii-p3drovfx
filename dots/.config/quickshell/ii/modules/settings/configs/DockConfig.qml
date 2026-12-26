@@ -437,7 +437,7 @@ Item {
                             badgeText: dockConfigRoot.dock.widgetRadius < 0 ? Translation.tr("Auto") : ""
                             value: dockConfigRoot.dock.widgetRadius < 0 ? 0 : dockConfigRoot.dock.widgetRadius
                             from: 0
-                            to: 30
+                            to: Appearance.sizes.dockMaxWidgetRadius
                             stepSize: 1
                             usePercentTooltip: false
                             onValueChanged: Config.options.dock.widgetRadius = value === 0 ? -1 : value
@@ -643,6 +643,53 @@ Item {
 
         // ── Behavior ──────────────────────────────────────────────────────
         // Search clones these controls out of context: nothing here may name a page id.
+        LazyBlock {
+            placeholderHeight: 380
+            Layout.topMargin: 12
+            ContentSection {
+                icon: "water_drop"
+                title: Translation.tr("Liquid Glass")
+                tooltip: Translation.tr("Used while Liquid Glass is on in Windows → Transparency & Blur.")
+
+                ConfigSwitch {
+                    buttonIcon: "widgets"
+                    text: Translation.tr("Glass widgets")
+                    checked: Config.options.dock.glass.widgets
+                    onCheckedChanged: Config.options.dock.glass.widgets = checked
+                    StyledToolTip {
+                        text: Translation.tr("Dock widgets and buttons become see-through, with a lit edge")
+                    }
+                }
+                ConfigSwitch {
+                    buttonIcon: "apps"
+                    text: Translation.tr("Glass app icons")
+                    checked: Config.options.dock.glass.icons
+                    onCheckedChanged: Config.options.dock.glass.icons = checked
+                    StyledToolTip {
+                        text: Translation.tr("Needs the ii-icon-pack icon theme. Apps it does not cover keep their icon.")
+                    }
+                }
+                ConfigSwitch {
+                    buttonIcon: "rounded_corner"
+                    text: Translation.tr("Plate behind the icons")
+                    enabled: Config.options.dock.glass.icons
+                    checked: Config.options.dock.glass.iconPlates
+                    onCheckedChanged: Config.options.dock.glass.iconPlates = checked
+                    StyledToolTip {
+                        text: Translation.tr("Off, only the logo is drawn, straight on the dock")
+                    }
+                }
+                ConfigSlider {
+                    buttonIcon: "opacity"
+                    text: Translation.tr("Glass tint")
+                    from: 0
+                    to: 1
+                    value: Config.options.dock.glass.tint
+                    onValueChanged: Config.options.dock.glass.tint = value
+                }
+            }
+        }
+
         LazyBlock {
             placeholderHeight: 380
             Layout.topMargin: 12

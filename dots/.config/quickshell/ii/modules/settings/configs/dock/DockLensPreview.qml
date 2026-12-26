@@ -35,7 +35,7 @@ Item {
     }
 
     readonly property real slot: ctx.buttonSlotSize
-    readonly property real spacing: root.dock.iconSpacing ?? 0
+    readonly property real spacing: Appearance.sizes.dockIconSpacing
     readonly property real scaleMax: root.dock.magnificationScale ?? 1.5
     readonly property real radiusPx: Math.max(Appearance.sizes.dockButtonSize, root.slot * (root.dock.magnificationInfluenceRadius ?? 2.35))
     readonly property string curve: root.dock.magnificationCurve ?? "cosine"

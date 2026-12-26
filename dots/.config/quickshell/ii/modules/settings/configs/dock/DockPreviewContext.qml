@@ -18,7 +18,7 @@ QtObject {
     property string dockPos: "bottom"
     readonly property bool isVertical: root.dockPos === "left" || root.dockPos === "right"
 
-    readonly property real dotMargin: (Config.options?.dock?.height ?? 60) * 0.2 - 2
+    readonly property real dotMargin: Math.max(1, Math.round((Config.options?.dock?.height ?? 60) * 0.2) - 2)
     readonly property real dotMarginV: root.dotMargin
     readonly property real buttonSlotSize: Appearance.sizes.dockButtonSize + root.dotMargin * 2
     readonly property real buttonSlotHeight: Appearance.sizes.dockButtonSize + root.dotMarginV * 2

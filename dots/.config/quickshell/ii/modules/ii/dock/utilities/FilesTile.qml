@@ -20,6 +20,8 @@ import "UtilityFiles.js" as UtilityFiles
 UtilityTile {
     id: tile
 
+    plated: true
+
     readonly property string folder: {
         const chosen = String(Config.options?.dock?.utilities?.files?.folder ?? "").trim();
         return FileUtils.trimFileProtocol(chosen.length > 0 ? chosen : Directories.downloads);
@@ -81,6 +83,7 @@ UtilityTile {
         TileBadge {
             anchors.centerIn: parent
             width: tile.plateSize(0.74)
+            outlined: tile.outlined
             height: width
             renderScale: tile.renderScale
             shapeName: tile.widgetShape

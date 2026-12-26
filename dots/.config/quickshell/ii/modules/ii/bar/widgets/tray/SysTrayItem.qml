@@ -21,6 +21,10 @@ MouseArea {
      * under the pointer and not a pill inside a chip.
      */
     property bool hoverBackground: true
+    /** The screen edge the item's host hugs ("bottom", "left"…). Empty: the bar's. */
+    property string hostEdge: ""
+    readonly property bool hostVertical: root.hostEdge === "" ? BarPlacement.vertical : root.hostEdge === "left" || root.hostEdge === "right"
+    readonly property bool hostBottom: root.hostEdge === "" ? BarPlacement.bottom : root.hostEdge === "bottom" || root.hostEdge === "right"
 
     property real dragStartX: 0
     property real dragStartY: 0
@@ -131,18 +135,20 @@ MouseArea {
 
                 var gap = Appearance.sizes.elevationMargin;
                 var pos = root.mapToItem(null, 0, 0);
-                if (BarPlacement.vertical) {
-                    menuWindow.anchor.rect = Qt.rect(BarPlacement.bottom ? pos.x - gap : pos.x + gap, pos.y, root.width, root.height);
-                    menuWindow.anchor.edges = BarPlacement.bottom ? (Edges.Left | Edges.Middle) : (Edges.Right | Edges.Middle);
-                    menuWindow.anchor.gravity = BarPlacement.bottom ? Edges.Left : Edges.Right;
+                if (root.hostVertical) {
+                    menuWindow.anchor.rect = Qt.rect(root.hostBottom ? pos.x - gap : pos.x + gap, pos.y, root.width, root.height);
+                    menuWindow.anchor.edges = root.hostBottom ? (Edges.Left | Edges.Middle) : (Edges.Right | Edges.Middle);
+                    menuWindow.anchor.gravity = root.hostBottom ? Edges.Left : Edges.Right;
                 } else {
-                    menuWindow.anchor.rect = Qt.rect(pos.x, BarPlacement.bottom ? pos.y - gap : pos.y + gap, root.width, root.height);
-                    menuWindow.anchor.edges = BarPlacement.bottom ? (Edges.Top | Edges.Center) : (Edges.Bottom | Edges.Center);
-                    menuWindow.anchor.gravity = BarPlacement.bottom ? Edges.Top : Edges.Bottom;
+                    menuWindow.anchor.rect = Qt.rect(pos.x, root.hostBottom ? pos.y - gap : pos.y + gap, root.width, root.height);
+                    menuWindow.anchor.edges = root.hostBottom ? (Edges.Top | Edges.Center) : (Edges.Bottom | Edges.Center);
+                    menuWindow.anchor.gravity = root.hostBottom ? Edges.Top : Edges.Bottom;
                 }
 
                 menuWindow.open();
             }
+            placeVertical: root.hostVertical
+            placeBottom: root.hostBottom
             trayItemMenuHandle: root.item ? root.item.menu : null
             trayItem: root.item
             trayItemId: root.item ? (root.item.id || "") : ""
@@ -207,6 +213,6 @@ MouseArea {
         id: tooltip
         extraVisibleCondition: root.containsMouse && !root.suppressTooltip && !menu.active
         alternativeVisibleCondition: extraVisibleCondition
-        anchorEdges: (!BarPlacement.bottom && !BarPlacement.vertical) ? Edges.Bottom : Edges.Top
+        anchorEdges: (!root.hostBottom && !root.hostVertical) ? Edges.Bottom : Edges.Top
     }
 }
