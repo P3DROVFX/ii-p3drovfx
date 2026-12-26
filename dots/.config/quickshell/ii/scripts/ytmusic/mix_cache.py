@@ -7,6 +7,7 @@ and playback never download the same track twice.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
@@ -62,10 +63,17 @@ class AudioCache:
         self._inflight: dict[str, Future] = {}
         self._pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="mix-fetch")
         self._closed = False
+        self._sources_lock = threading.Lock()
+        self._sources = None
+        self._source_revision = None
 
     def close(self) -> None:
         self._closed = True
         self._pool.shutdown(wait=False, cancel_futures=True)
+        with self._sources_lock:
+            if self._sources:
+                self._sources.close()
+                self._sources = None
 
     def _emit(self, payload: dict) -> None:
         if self.on_event:
@@ -76,6 +84,9 @@ class AudioCache:
 
     def find_cached(self, video_id: str, local_path: str | None = None) -> Path | None:
         """Return existing local path or cached audio file (touching mtime for LRU)."""
+        # Resolve managed IDs before trusting paths or a previous account's cache.
+        if video_id.startswith(("local:", "jf-")):
+            return None
         if local_path:
             p = Path(local_path)
             if p.is_file() and p.stat().st_size > 1024:
@@ -123,8 +134,75 @@ class AudioCache:
                     if self._inflight.get(video_id) is _f:
                         del self._inflight[video_id]
 
-            fut.add_done_callback(_cleanup)
-            return fut
+        # Already completed futures invoke callbacks inline.
+        fut.add_done_callback(_cleanup)
+        return fut
+
+    def _resolve_source(self, video_id):
+        from sources import SourcesManager, _state_dir
+
+        with self._sources_lock:
+            if self._closed:
+                raise RuntimeError("cache_closed")
+            directory = _state_dir()
+            files = ("local_index.json", "opened_files.json", "config.json", "local_state.json")
+            revision = tuple(p.stat().st_mtime_ns if p.exists() else 0
+                             for p in (directory / name for name in files))
+            if self._sources is None or revision != self._source_revision:
+                if self._sources:
+                    self._sources.close()
+                self._sources = SourcesManager()
+                self._source_revision = revision
+            return self._sources.resolve_play(video_id)
+
+    def _source_audio(self, video_id: str) -> Path:
+        from sources import _NO_REDIRECT_OPENER
+
+        info = self._resolve_source(video_id)
+        url = info["url"]
+        local = info["isLocal"]
+        if local:
+            source = Path(url)
+            if "startSeconds" not in info and "endSeconds" not in info:
+                return source
+            start = float(info.get("startSeconds", 0))
+            end = info.get("endSeconds")
+            identity = (video_id, url, source.stat().st_mtime_ns, start, end)
+        else:
+            # Include authentication context in the digest, never in filenames or logs.
+            identity = (video_id, url, sorted(info["headers"].items()))
+        key = hashlib.sha256(repr(identity).encode()).hexdigest()
+        dest = self.cache_dir / (key + (".flac" if local else ".audio"))
+        if dest.is_file() and dest.stat().st_size:
+            os.utime(dest, None)
+            return dest
+        part = dest.with_suffix(f".{os.getpid()}.{threading.get_ident()}.part")
+        try:
+            if local:
+                # Materialize just the segment so analysis, seeks, preview and
+                # export all use the same track-relative timeline.
+                cmd = ["ffmpeg", "-nostdin", "-v", "error", "-ss", str(start), "-i", url]
+                if end is not None:
+                    if float(end) <= start:
+                        raise ValueError("invalid_cue_segment")
+                    cmd += ["-t", str(float(end) - start)]
+                subprocess.run(cmd + ["-map", "0:a:0", "-map_metadata", "-1", "-f", "flac", "-y", str(part)],
+                               check=True, timeout=90, stderr=subprocess.DEVNULL)
+            else:
+                request = urllib.request.Request(url, headers=info["headers"])
+                with _NO_REDIRECT_OPENER.open(request, timeout=25) as response, part.open("xb") as out:
+                    os.chmod(part, 0o600)
+                    while chunk := response.read(131072):
+                        if self._closed:
+                            raise RuntimeError("cache_closed")
+                        out.write(chunk)
+            if not part.stat().st_size:
+                raise RuntimeError("empty_audio")
+            os.replace(part, dest)
+            self._evict_lru()
+            return dest
+        finally:
+            part.unlink(missing_ok=True)
 
     def _fetch_and_store(self, video_id: str, local_path: str | None = None) -> Path:
         if self._closed:
@@ -132,6 +210,12 @@ class AudioCache:
         existing = self.find_cached(video_id, local_path)
         if existing:
             return existing
+        if video_id.startswith(("local:", "jf-")):
+            try:
+                return self._source_audio(video_id)
+            except Exception:
+                # Signed stream URLs can occur in HTTP exception messages.
+                raise RuntimeError("source_unavailable") from None
         if not is_youtube_id(video_id):
             raise FileNotFoundError(f"unsupported_or_missing_track:{video_id}")
 

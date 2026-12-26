@@ -2392,6 +2392,12 @@ class DualDeckEngine:
         self._wake_event = threading.Event()
 
         # Playback state
+        self._session = None
+        self._generation = 0
+        self._pause_override = None
+        self._preview_generation = 0
+        self._arm_token = None
+        self._repeat_one = False
         self._mode = "idle"  # "idle" | "playlist" | "preview"
         self._paused = False
         self._volume = 0.85
@@ -2537,18 +2543,37 @@ class DualDeckEngine:
             self._out.close()
             self._out = None
 
+    def reserve_transport(self) -> int:
+        """Order commands at receipt, before handing blocking work to the pool."""
+        with self._lock:
+            self._generation += 1
+            self._preview_generation += 1
+            self._pause_override = None
+            return self._generation
+
+    def reserve_preview(self) -> int:
+        with self._lock:
+            self._preview_generation += 1
+            return self._preview_generation
+
+    def _current(self, generation: int) -> bool:
+        return generation == self._generation and not self._stop_event.is_set()
+
+    def _discard_b(self) -> None:
+        self._arm_token = None
+        if self._src_b:
+            self._src_b.close()
+            self._src_b = None
+        self._meta_b = {}
+        self._armed_index = self._arming_index = -1
+        self._armed_in_cue = -1.0
+        self._in_transition = self._mix_now_requested = False
+
     def _close_decks(self) -> None:
         if self._src_a:
             self._src_a.close()
             self._src_a = None
-        if self._src_b:
-            self._src_b.close()
-            self._src_b = None
-        self._armed_index = -1
-        self._arming_index = -1
-        self._armed_in_cue = -1.0
-        self._in_transition = False
-        self._mix_now_requested = False
+        self._discard_b()
         self._mix_now_target_sec = -1.0
         self._post_ramp_active = False
 
@@ -2650,71 +2675,60 @@ class DualDeckEngine:
                 self._arm_next_deck_async(next_idx)
             return {"ok": True, "scheduledAt": round(target, 3), "inSeconds": round(max(0.0, target - pos_a), 2)}
 
-    def update_transitions(self, transitions: list[dict[str, Any]]) -> None:
+    def update_transitions(self, transitions, *, playlist_id=None, replace=False):
         with self._lock:
-            updated_keys: set[str] = set()
+            if playlist_id is not None and playlist_id != self._playlist_id:
+                return
+            previous = self._transitions
+            updated = {} if replace else dict(previous)
             for tr in transitions:
                 mig = migrate_transition(tr)
                 if mig:
-                    pkey = self._pair_key(mig["from_track_id"], mig["to_track_id"])
-                    self._transitions[pkey] = mig
-                    updated_keys.add(pkey)
-            if 0 <= self._current_index < len(self._tracks) - 1:
-                fa = str(self._tracks[self._current_index].get("videoId") or "")
-                fb = str(self._tracks[self._current_index + 1].get("videoId") or "")
-                cur_key = self._pair_key(fa, fb)
-                updated = self._transitions.get(cur_key)
-                if self._in_transition and updated:
-                    self._trans_cfg = dict(updated)
-                elif not self._in_transition and cur_key in updated_keys and self._armed_index != -1:
-                    if self._src_b:
-                        self._src_b.close()
-                        self._src_b = None
-                    self._armed_index = -1
-                    self._arming_index = -1
-                    self._armed_in_cue = -1.0
+                    updated[self._pair_key(mig["from_track_id"], mig["to_track_id"])] = mig
+            self._transitions = updated
+            idx = self._current_index
+            if 0 <= idx < len(self._tracks) - 1 and not self._in_transition:
+                key = self._pair_key(self._tracks[idx]["videoId"], self._tracks[idx + 1]["videoId"])
+                if previous.get(key) != updated.get(key):
+                    self._discard_b()
 
-    def update_queue(
-        self,
-        tracks: list[dict[str, Any]],
-        current_index: int,
-        transitions: list[dict[str, Any]] | None = None,
-    ) -> dict[str, Any]:
-        """Update upcoming queue (e.g. Shuffle / Play Next / manual reorder) without interrupting Deck A!
-
-        If the next track changes, disarms any stale Deck B so the new (A -> B) pair
-        resolves its saved transition or generates an 'auto' transition on the fly.
-        """
-        if not tracks:
-            return {"ok": False}
-        idx = max(0, min(len(tracks) - 1, int(current_index)))
+    def set_repeat_one(self, enabled: bool) -> None:
         with self._lock:
-            old_next_vid = (
-                str(self._tracks[self._current_index + 1].get("videoId") or "")
-                if 0 <= self._current_index < len(self._tracks) - 1
-                else ""
-            )
+            self._repeat_one = enabled
+            if enabled and not self._in_transition:
+                self._discard_b()
+
+    def update_queue(self, tracks, current_index, transitions=None):
+        """Keep A playing. Cancel a blend if its destination was removed or moved."""
+        with self._lock:
+            idx = int(current_index)
+            old = self._current_index
+            if not (0 <= idx < len(tracks) and 0 <= old < len(self._tracks)):
+                return {"ok": False}
+            def identity(row):
+                return row.get("uid") or row["videoId"]
+
+            if identity(tracks[idx]) != identity(self._tracks[old]):
+                return {"ok": False}
+            old_next = identity(self._tracks[old + 1]) if old + 1 < len(self._tracks) else ""
+            new_next = identity(tracks[idx + 1]) if idx + 1 < len(tracks) else ""
             self._tracks = [dict(t) for t in tracks]
             self._current_index = idx
-            if transitions is not None:
-                for tr in transitions:
-                    mig = migrate_transition(tr)
-                    if mig:
-                        self._transitions[self._pair_key(mig["from_track_id"], mig["to_track_id"])] = mig
-            new_next_vid = (
-                str(self._tracks[idx + 1].get("videoId") or "")
-                if idx + 1 < len(self._tracks)
-                else ""
-            )
-            if not self._in_transition and old_next_vid != new_next_vid:
-                if self._src_b:
-                    self._src_b.close()
-                    self._src_b = None
-                self._armed_index = -1
+            if old_next != new_next:
+                blending = self._in_transition
+                self._discard_b()
+                if blending:
+                    self._deck_a_dsp.beat_loop.reset()
+                    self._emit({"event": "transitionState", "active": False, "progress": 0.0})
+            elif old != idx:
+                if self._armed_index >= 0:
+                    self._armed_index = idx + 1
+                self._arm_token = None
                 self._arming_index = -1
-                self._meta_b = {}
+            if transitions is not None:
+                self.update_transitions(transitions, replace=True)
         self._prefetch_ahead(idx)
-        return {"ok": True, "currentIndex": idx, "nextVideoId": new_next_vid}
+        return {"ok": True, "currentIndex": idx, "nextVideoId": tracks[idx + 1]["videoId"] if new_next else ""}
 
     def play_queue(
         self,
@@ -2723,7 +2737,13 @@ class DualDeckEngine:
         start_index: int = 0,
         transitions: list[dict[str, Any]] | None = None,
         start_sec: float = 0.0,
+        generation: int | None = None,
+        paused: bool = False,
+        session=None,
+        repeat_one=None,
     ) -> dict[str, Any]:
+        if generation is None:
+            generation = self.reserve_transport()
         if not tracks:
             raise ValueError("empty_tracks")
         idx = max(0, min(len(tracks) - 1, int(start_index)))
@@ -2732,7 +2752,8 @@ class DualDeckEngine:
         local_path = track.get("localPath") or track.get("path")
 
         audio_path = self.cache.ensure(vid, local_path, timeout=90.0)
-        # Non-blocking fast fallback if track is still queued for v5 re-index -> 0 ms playback stall!
+        if not self._current(generation):
+            raise RuntimeError("superseded")
         meta = self.analyzer.get_or_fast_fallback(
             vid, local_path=local_path, duration=float(track.get("duration") or 180.0), priority=0
         ) if hasattr(self.analyzer, "get_or_fast_fallback") else self.analyzer.ensure_sync(vid, local_path, include_waveform=False)
@@ -2741,7 +2762,14 @@ class DualDeckEngine:
         src_a_new.prebuffer(min_sec=0.15, timeout=2.0)
 
         with self._lock:
+            if not self._current(generation):
+                src_a_new.close()
+                raise RuntimeError("superseded")
             self._close_decks()
+            if session is not None:
+                self._session = session
+            if repeat_one is not None:
+                self._repeat_one = repeat_one
             self._playlist_id = playlist_id
             self._tracks = [dict(t) for t in tracks]
             self._transitions = {}
@@ -2767,7 +2795,8 @@ class DualDeckEngine:
             self._deck_b_dsp.reset(initial_gain=0.0)
             self._src_a = src_a_new
             self._mode = "playlist"
-            self._paused = False
+            self._paused = paused if self._pause_override is None else self._pause_override
+            session = self._session
             if self._out is not None:
                 self._out.flush()
             self._wake_event.set()
@@ -2775,6 +2804,7 @@ class DualDeckEngine:
         self._prefetch_ahead(idx)
         self._emit({
             "event": "trackChanged",
+            "session": session,
             "playlistId": playlist_id,
             "index": idx,
             "videoId": vid,
@@ -2792,7 +2822,7 @@ class DualDeckEngine:
                 # Phase 5 #4: pausing resets preview cleanly to the start of pre-roll on next Play!
                 self._pv_reset_loop_locked()
             else:
-                self._paused = True
+                self._pause_override = self._paused = True
             if self._out is not None:
                 self._out.flush()
 
@@ -2800,12 +2830,13 @@ class DualDeckEngine:
         with self._lock:
             if self._mode == "preview":
                 self._pv_paused = False
-            elif self._mode == "playlist":
-                self._paused = False
+            else:
+                self._pause_override = self._paused = False
             self._wake_event.set()
 
     def stop(self) -> None:
         with self._lock:
+            self.reserve_transport()
             self._mode = "idle"
             self._paused = False
             self._pv_paused = False
@@ -2818,7 +2849,7 @@ class DualDeckEngine:
 
     def _next_mix_info_locked(self) -> tuple[float, float, bool]:
         """Return (nextMixStartSec, nextMixDurationSec, nextMixBypass) for the current track -> next track pair."""
-        if self._mode != "playlist" or self._current_index < 0 or (self._current_index + 1) >= len(self._tracks):
+        if self._repeat_one or self._mode != "playlist" or self._current_index < 0 or (self._current_index + 1) >= len(self._tracks):
             return (-1.0, 0.0, False)
         next_idx = self._current_index + 1
         next_vid = str(self._tracks[next_idx].get("videoId") or "")
@@ -2896,7 +2927,7 @@ class DualDeckEngine:
             "postrollSec": round(post / float(SAMPLE_RATE), 3),
         }
 
-    def seek(self, sec: float) -> dict[str, Any]:
+    def seek(self, sec: float, generation=None) -> dict[str, Any]:
         """Seek Deck A with full Spotify-grade transition awareness:
         1. Before out_cue -> solo Deck A (pre-arms Deck B synchronously if close to out_cue!).
         2. Inside [out_cue, out_cue + T_sec) -> sync BOTH Deck A & B at exact progress t.
@@ -2904,6 +2935,10 @@ class DualDeckEngine:
         4. Bypass ('Sin mix') -> full Track A timeline without mix window or early promotion.
         """
         with self._lock:
+            if generation is None:
+                generation = self.reserve_transport()
+            if not self._current(generation):
+                raise RuntimeError("superseded")
             if self._mode != "playlist" or self._current_index < 0 or self._current_index >= len(self._tracks):
                 return {"ok": False}
             cur_idx = self._current_index
@@ -2913,7 +2948,7 @@ class DualDeckEngine:
             dur = float(self._meta_a.get("duration") or 0.0)
             target = clamp(float(sec), 0.0, max(0.0, dur - 0.25)) if dur > 0 else max(0.0, float(sec))
             meta_a = dict(self._meta_a)
-            has_next = (cur_idx + 1) < len(self._tracks)
+            has_next = not self._repeat_one and (cur_idx + 1) < len(self._tracks)
             next_track = dict(self._tracks[cur_idx + 1]) if has_next else None
             was_paused = self._paused
             pl_id = self._playlist_id
@@ -3030,9 +3065,7 @@ class DualDeckEngine:
                 was_in_tr = self._in_transition
             if was_in_tr:
                 self._emit({"event": "transitionState", "active": False, "progress": 1.0})
-            res_next = self.play_queue(pl_id, tracks_snap, cur_idx + 1, transitions_snap, start_sec=0.0)
-            if was_paused:
-                self.pause()
+            res_next = self.play_queue(pl_id, tracks_snap, cur_idx + 1, transitions_snap, start_sec=0.0, generation=generation, paused=was_paused)
             return {
                 "ok": bool(res_next.get("ok")),
                 "promoted": True,
@@ -3053,7 +3086,7 @@ class DualDeckEngine:
 
         ev_trans: dict | None = None
         with self._lock:
-            if self._mode != "playlist" or self._current_index != cur_idx:
+            if not self._current(generation) or self._mode != "playlist" or self._current_index != cur_idx or self._tracks != tracks_snap:
                 src_a_new.close()
                 if src_b_new:
                     src_b_new.close()
@@ -3064,6 +3097,7 @@ class DualDeckEngine:
                 self._src_b.close()
                 self._src_b = None
 
+            self._arm_token = None
             self._src_a = src_a_new
             self._mix_now_requested = False
             self._post_ramp_active = False
@@ -3179,8 +3213,12 @@ class DualDeckEngine:
             "deckBPosition": round(pos_b_sec, 3) if enter_trans else 0.0,
         }
 
-    def next_track(self) -> dict[str, Any]:
+    def next_track(self, generation=None) -> dict[str, Any]:
         with self._lock:
+            if generation is None:
+                generation = self.reserve_transport()
+            if not self._current(generation):
+                raise RuntimeError("superseded")
             if not self._tracks:
                 return {"ok": False}
             nxt = self._current_index + 1
@@ -3191,20 +3229,25 @@ class DualDeckEngine:
             pl_id = self._playlist_id
             tracks = list(self._tracks)
             transitions = list(self._transitions.values())
-        return self.play_queue(pl_id, tracks, nxt, transitions, start_sec=0.0)
+        return self.play_queue(pl_id, tracks, nxt, transitions, start_sec=0.0, generation=generation)
 
-    def previous_track(self) -> dict[str, Any]:
+    def previous_track(self, generation=None) -> dict[str, Any]:
         with self._lock:
+            if generation is None:
+                generation = self.reserve_transport()
+            if not self._current(generation):
+                raise RuntimeError("superseded")
             if not self._tracks:
                 return {"ok": False}
             pos = self._audible_pos_a()
-            if pos > 3.0 or self._current_index <= 0:
-                return self.seek(0.0)
+            rewind = pos > 3.0 or self._current_index <= 0
             prev = self._current_index - 1
             pl_id = self._playlist_id
             tracks = list(self._tracks)
             transitions = list(self._transitions.values())
-        return self.play_queue(pl_id, tracks, prev, transitions, start_sec=0.0)
+        if rewind:
+            return self.seek(0.0, generation)
+        return self.play_queue(pl_id, tracks, prev, transitions, start_sec=0.0, generation=generation)
 
     def status(self) -> dict[str, Any]:
         with self._lock:
@@ -3290,7 +3333,10 @@ class DualDeckEngine:
         transition: dict[str, Any],
         from_local: str | None = None,
         to_local: str | None = None,
+        generation=None,
     ) -> dict[str, Any]:
+        if generation is None:
+            generation = self.reserve_preview()
         path_a = self.cache.ensure(from_video_id, from_local, timeout=60.0)
         path_b = self.cache.ensure(to_video_id, to_local, timeout=60.0)
         meta_a = self.analyzer.ensure_sync(from_video_id, from_local, include_waveform=False)
@@ -3309,6 +3355,8 @@ class DualDeckEngine:
         pcm_b = decode_window_stereo(path_b, b_start, b_dur, SAMPLE_RATE)
 
         with self._lock:
+            if generation != self._preview_generation or self._stop_event.is_set():
+                raise RuntimeError("superseded")
             if self._mode != "preview":
                 self._pv_prev_mode = self._mode
                 self._pv_prev_paused = self._paused
@@ -3400,6 +3448,7 @@ class DualDeckEngine:
         with self._lock:
             if self._mode != "preview" or not self._pv_src_a or not self._pv_src_b:
                 return {"ok": False}
+            revision = self.reserve_preview()
             old_out = self._out_cue(self._pv_trans)
             old_in = self._in_cue(self._pv_trans)
             old_bars = int(self._pv_trans.get("bars") or 0)
@@ -3439,7 +3488,7 @@ class DualDeckEngine:
             pcm_a = decode_window_stereo(path_a, a_start, a_dur, SAMPLE_RATE)
             pcm_b = decode_window_stereo(path_b, b_start, b_dur, SAMPLE_RATE)
             with self._lock:
-                if self._mode == "preview":
+                if self._mode == "preview" and revision == self._preview_generation:
                     self._pv_src_a = MemoryDeckSource(pcm_a, a_start, SAMPLE_RATE)
                     self._pv_src_b = MemoryDeckSource(pcm_b, b_start, SAMPLE_RATE)
                     self._pv_reset_loop_locked()
@@ -3447,6 +3496,7 @@ class DualDeckEngine:
 
     def stop_preview(self) -> dict[str, Any]:
         with self._lock:
+            self.reserve_preview()
             if self._mode == "preview":
                 self._pv_paused = True
                 self._pv_src_a = None
@@ -3469,6 +3519,7 @@ class DualDeckEngine:
                 return
             if next_idx < 0 or next_idx >= len(self._tracks):
                 return
+            self._arm_token = token = object()
             self._arming_index = next_idx
             track = dict(self._tracks[next_idx])
             cur_idx = self._current_index
@@ -3547,7 +3598,7 @@ class DualDeckEngine:
                 )
 
                 with self._lock:
-                    if self._mode == "playlist" and self._current_index == cur_idx and self._arming_index == next_idx and not self._in_transition:
+                    if self._arm_token is token and self._mode == "playlist" and self._current_index == cur_idx and self._arming_index == next_idx and not self._in_transition:
                         if self._src_b:
                             self._src_b.close()
                         self._src_b = src_b
@@ -3568,7 +3619,7 @@ class DualDeckEngine:
                 if old_dsp_b is not None:
                     old_dsp_b.close()
                 with self._lock:
-                    if self._arming_index == next_idx:
+                    if self._arm_token is token:
                         self._arming_index = -1
 
         threading.Thread(target=_worker, name="mix-arm-b", daemon=True).start()
@@ -4054,7 +4105,7 @@ class DualDeckEngine:
             self._vu_b *= 0.8
             return None, events
 
-        has_next = (self._current_index + 1) < len(self._tracks)
+        has_next = not self._repeat_one and (self._current_index + 1) < len(self._tracks)
         next_idx = self._current_index + 1
         pre_frames = 0
         pre_blk: np.ndarray | None = None
@@ -4069,17 +4120,17 @@ class DualDeckEngine:
             out_cue = self._out_cue(tr_preview)
             bars_est = 0 if bypass_pair else int(tr_preview.get("bars") if tr_preview.get("bars") is not None else 8)
             dur_a = float(self._meta_a.get("duration") or 0.0)
-            arm_anchor = max(0.0, dur_a - 1.0) if bypass_pair else (out_cue if (bars_est > 0 and out_cue > 0.0) else max(0.0, dur_a - 1.0))
+            arm_anchor = max(0.0, dur_a - 1.0) if bypass_pair else out_cue
 
             # Pre-buffer & pre-warm Deck B asynchronously >= 5 s before out_start_sec (or EOF for 'Sin mix')!
-            if (self._mix_now_requested or (arm_anchor > 0.0 and pos_a >= max(0.0, arm_anchor - PREBUFFER_LEAD_SEC))) and self._armed_index != next_idx:
+            if (self._mix_now_requested or pos_a >= max(0.0, arm_anchor - PREBUFFER_LEAD_SEC)) and self._armed_index != next_idx:
                 self._arm_next_deck_async(next_idx)
 
             if self._armed_index == next_idx and self._src_b is not None and (not bypass_pair or self._mix_now_requested):
                 trigger_sec: float | None = None
                 if self._mix_now_requested and self._mix_now_target_sec >= 0.0:
                     trigger_sec = self._mix_now_target_sec
-                elif out_cue > 0.0:
+                elif not bypass_pair:
                     trigger_sec = out_cue
 
                 if trigger_sec is not None:
@@ -4173,7 +4224,7 @@ class DualDeckEngine:
                 events.extend(self._promote_deck_b_locked(next_idx))
             elif has_next:
                 self._paused = True
-                threading.Thread(target=self.next_track, daemon=True).start()
+                threading.Thread(target=self._advance_after_eof, args=(self._generation, self._session), daemon=True).start()
             else:
                 self._mode = "idle"
                 self._close_decks()
@@ -4292,6 +4343,27 @@ class DualDeckEngine:
         return blk, events
 
     def _audio_loop(self) -> None:
+        # A bad decoder or render error must not leave a responsive daemon
+        # with a dead audio thread. Stop that session and let the player recover.
+        while not self._stop_event.is_set():
+            try:
+                self._render_loop()
+            except Exception as exc:
+                with self._lock:
+                    session = self._session
+                    self.stop()
+                self._emit({"event": "error", "session": session,
+                            "error": "render_failed", "detail": type(exc).__name__})
+
+    def _advance_after_eof(self, generation, session):
+        try:
+            self.next_track(generation)
+        except Exception as exc:
+            if self._current(generation):
+                self._emit({"event": "error", "session": session,
+                            "error": "advance_failed", "detail": type(exc).__name__})
+
+    def _render_loop(self) -> None:
         while not self._stop_event.is_set():
             events: list[dict] = []
             block: np.ndarray | None = None
@@ -4299,6 +4371,7 @@ class DualDeckEngine:
             status_payload: dict | None = None
 
             with self._lock:
+                session = self._session
                 mode_snap = self._mode
                 master_gain = 0.0 if self._muted else self._volume
                 if mode_snap == "playlist":
@@ -4327,6 +4400,8 @@ class DualDeckEngine:
                     mix_start_s, mix_dur_s, mix_bypass = self._next_mix_info_locked()
                     status_payload = {
                         "event": "status",
+                        "videoId": self._tracks[self._current_index]["videoId"],
+                        "uid": self._tracks[self._current_index].get("uid"),
                         "position": round(self._audible_pos_a(), 3),
                         "duration": round(float(self._meta_a.get("duration") or 0.0), 3),
                         "index": self._current_index,
@@ -4345,9 +4420,9 @@ class DualDeckEngine:
                     }
 
             for ev in events:
-                self._emit(ev)
+                self._emit({**ev, "session": session})
             if status_payload:
-                self._emit(status_payload)
+                self._emit({**status_payload, "session": session})
 
             if block is None:
                 self._wake_event.wait(timeout=0.05)
@@ -4359,5 +4434,5 @@ class DualDeckEngine:
                 limited = self._limiter.process(block, master_gain)
                 out.write(limited)
             except Exception as exc:
-                self._emit({"event": "error", "error": "audio_output_failed", "detail": str(exc)[:120]})
+                self._emit({"event": "error", "session": session, "error": "audio_output_failed", "detail": str(exc)[:120]})
                 time.sleep(0.1)

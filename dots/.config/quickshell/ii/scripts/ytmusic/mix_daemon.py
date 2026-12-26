@@ -187,6 +187,8 @@ class MixDaemon:
             on_event=self.emit,
             silent=silent,
         )
+        self._reorder_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mix-order")
+        self._cancel_order = threading.Event()
         self._io_pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="mix-rpc")
 
     def _on_worker_event(self, ev: dict[str, Any]) -> None:
@@ -207,6 +209,8 @@ class MixDaemon:
                 pass
 
     def close(self) -> None:
+        self._cancel_order.set()
+        self._reorder_pool.shutdown(wait=False, cancel_futures=True)
         self.engine.close()
         self.analyzer.close()
         self.cache.close()
@@ -243,6 +247,10 @@ class MixDaemon:
         if op == "getCatalog":
             return PRESET_CATALOG
 
+        if op == "cancelReorder":
+            self._cancel_order.set()
+            return {"ok": True}
+
         if op == "previewSmartReorder":
             pid = str(req.get("playlistId") or "")
             tracks = req.get("tracks") or []
@@ -252,7 +260,10 @@ class MixDaemon:
             if existing is None and pid:
                 existing = self.playlist_store.load(pid).get("transitions") or []
             amap: dict[str, dict[str, Any]] = {}
+            cancel = req.get("_cancel")
             for t in tracks:
+                if cancel and cancel.is_set():
+                    raise RuntimeError("superseded")
                 vid = str(t.get("videoId") or "")
                 if not vid:
                     continue
@@ -260,7 +271,7 @@ class MixDaemon:
                 if full:
                     amap[vid] = full
             return compute_smart_reorder(
-                tracks, amap, existing_transitions=existing, anchor_video_id=anchor_id, multi_start=multi_start
+                tracks, amap, existing_transitions=existing, anchor_video_id=anchor_id, multi_start=multi_start, cancel=cancel
             )
 
         if op == "recomputeAutoMix":
@@ -375,8 +386,16 @@ class MixDaemon:
                 ),
             }
 
+        if op == "repeatOne":
+            self.engine.set_repeat_one(bool(req.get("value")))
+            return {"ok": True}
+
         if op == "playQueue":
             return self.engine.play_queue(
+                generation=req.get("_generation"),
+                paused=bool(req.get("paused")),
+                session=req.get("session"),
+                repeat_one=bool(req.get("repeatOne")),
                 playlist_id=str(req.get("playlistId") or "queue"),
                 tracks=req.get("tracks") or [],
                 start_index=int(req.get("startIndex") or 0),
@@ -408,13 +427,13 @@ class MixDaemon:
             return {"ok": True}
 
         if op == "seek":
-            return self.engine.seek(float(req.get("value") or 0.0))
+            return self.engine.seek(float(req.get("value") or 0.0), req.get("_generation"))
 
         if op == "next":
-            return self.engine.next_track()
+            return self.engine.next_track(req.get("_generation"))
 
         if op == "previous":
-            return self.engine.previous_track()
+            return self.engine.previous_track(req.get("_generation"))
 
         if op == "volume":
             self.engine.set_volume(float(req.get("value") or 0.0))
@@ -429,6 +448,7 @@ class MixDaemon:
 
         if op == "startPreview":
             return self.engine.start_preview(
+                generation=req.get("_generation"),
                 from_video_id=str(req.get("fromVideoId") or ""),
                 to_video_id=str(req.get("toVideoId") or ""),
                 transition=req.get("transition") or {},
@@ -500,7 +520,7 @@ class MixDaemon:
             saved = self.playlist_store.save(pid, state)
             # Keep live DSP engine transitions synced if playing this playlist
             if isinstance(saved.get("transitions"), list):
-                self.engine.update_transitions(saved["transitions"])
+                self.engine.update_transitions(saved["transitions"], playlist_id=pid, replace=True)
             return saved
 
         if op == "listPlaylistMixes":
@@ -533,7 +553,14 @@ class MixDaemon:
         req_id = req.get("id")
         op = req.get("op")
         # Fast non-blocking control ops execute immediately; blocking IO/decode ops run in pool
-        async_ops = {"playQueue", "seek", "next", "previous", "startPreview", "updatePreview", "getTransitionData", "getAnalysis", "exportAudioSet", "overrideBpm"}
+        if op == "startPreview":
+            req["_generation"] = self.engine.reserve_preview()
+        elif op in {"playQueue", "next", "previous", "seek"}:
+            req["_generation"] = self.engine.reserve_transport()
+        if op == "previewSmartReorder":
+            self._cancel_order.set()
+            self._cancel_order = req["_cancel"] = threading.Event()
+        async_ops = {"recomputeAutoMix", "playQueue", "seek", "next", "previous", "startPreview", "updatePreview", "getTransitionData", "getAnalysis", "exportAudioSet", "overrideBpm"}
 
         def _exec() -> None:
             try:
@@ -543,7 +570,9 @@ class MixDaemon:
             else:
                 self.emit({"id": req_id, "result": result})
 
-        if op in async_ops:
+        if op == "previewSmartReorder":
+            self._reorder_pool.submit(_exec)
+        elif op in async_ops:
             self._io_pool.submit(_exec)
         else:
             _exec()

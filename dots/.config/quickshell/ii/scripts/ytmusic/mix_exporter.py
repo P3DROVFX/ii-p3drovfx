@@ -94,14 +94,12 @@ def export_mixed_audio(
             except Exception:
                 pass
 
-    prepared: list[tuple[Path, dict[str, Any]]] = []
-    for i, t in enumerate(tracks):
-        vid = str(t.get("videoId") or "")
-        lp = t.get("localPath") or t.get("path")
-        _emit((i / max(1, len(tracks))) * 25.0, i, "preparing")
-        p = cache.ensure(vid, lp, timeout=90.0)
-        meta = analyzer.ensure_sync(vid, lp, include_waveform=False)
-        prepared.append((p, meta))
+    def prepare(index):
+        track = tracks[index]
+        vid = str(track.get("videoId") or "")
+        local = track.get("localPath") or track.get("path")
+        meta = analyzer.ensure_sync(vid, local, include_waveform=False)
+        return cache.ensure(vid, local, timeout=90.0), meta
 
     enc_cmd = [
         "ffmpeg", "-y", "-v", "error",
@@ -132,15 +130,15 @@ def export_mixed_audio(
     post_ramp_target_spd = 1.0
 
     try:
-        path_0, meta_0 = prepared[0]
+        path_0, meta_0 = prepare(0)
         src_a = StreamDeckSource(path_0, start_sec=0.0, rate=SAMPLE_RATE)
         src_a.prebuffer(min_sec=0.3, timeout=3.0)
         dsp_a.prewarm(src_a.read, initial_ratio=1.0, initial_gain=1.0, entry_fade_ms=0.0)
         meta_a = meta_0
 
-        for idx in range(len(prepared)):
-            _emit(25.0 + (idx / max(1, len(prepared))) * 72.0, idx, "rendering")
-            has_next = idx + 1 < len(prepared)
+        for idx in range(len(tracks)):
+            _emit((idx / max(1, len(tracks))) * 97.0, idx, "rendering")
+            has_next = idx + 1 < len(tracks)
             vid_a = str(tracks[idx].get("videoId") or "")
             lg_a = 10.0 ** (float(meta_a.get("gainDb") or 0.0) / 20.0)
             bpm_a = float(meta_a.get("bpm") or 120.0)
@@ -149,11 +147,11 @@ def export_mixed_audio(
             bypass_tr = False
             out_cue = float(meta_a.get("duration") or 180.0)
             if has_next:
-                path_b, meta_b = prepared[idx + 1]
+                _, meta_b = prepare(idx + 1)
                 vid_b = str(tracks[idx + 1].get("videoId") or "")
                 tr_cfg = tr_map.get(f"{vid_a}->{vid_b}") or default_transition(vid_a, vid_b, meta_a, meta_b)
                 bypass_tr = is_bypass_transition(tr_cfg)
-                out_cue = float(tr_cfg.get("out_start_sec") or max(0.0, out_cue - 16.0))
+                out_cue = float(tr_cfg.get("out_start_sec", max(0.0, out_cue - 16.0)))
 
             # 1. Solo Deck A up to exact audible out_start_sec (or full EOF on last track / Sin mix)
             last_solo_spd = 1.0
@@ -211,7 +209,7 @@ def export_mixed_audio(
                 break
 
             # 2. Dual-Deck transition Deck A -> Deck B (or direct clean handoff for Sin mix / 0 bars)
-            path_b, meta_b = prepared[idx + 1]
+            path_b = cache.ensure(vid_b, tracks[idx + 1].get("localPath") or tracks[idx + 1].get("path"), timeout=90.0)
             if bypass_tr:
                 src_b = StreamDeckSource(path_b, start_sec=0.0, rate=SAMPLE_RATE)
                 src_b.prebuffer(min_sec=0.3, timeout=3.0)
@@ -301,7 +299,7 @@ def export_mixed_audio(
             err = (enc.stderr.read() if enc.stderr else b"").decode("utf-8", errors="replace")[:160]
             raise RuntimeError(f"ffmpeg_export_failed:{err or enc.returncode}")
         os.replace(tmp_dest, dest)
-        _emit(100.0, len(prepared), "done")
+        _emit(100.0, len(tracks), "done")
         return {
             "ok": True,
             "path": str(dest),

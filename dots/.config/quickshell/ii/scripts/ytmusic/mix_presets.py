@@ -1370,6 +1370,7 @@ def recompute_auto_transitions(
     ordered_ids: list[str],
     existing_transitions: list[dict[str, Any]] | None,
     analyses_map: dict[str, dict[str, Any]] | None,
+    cancel=None,
 ) -> tuple[list[dict[str, Any]], int]:
     """Recompute ONLY 'auto' / new pairs while preserving EVERY consecutive 'custom'/'none' transition untouched!
 
@@ -1387,6 +1388,8 @@ def recompute_auto_transitions(
     last_preset: str | None = None
 
     for i in range(len(ordered_ids) - 1):
+        if cancel is not None and cancel.is_set():
+            raise RuntimeError("superseded")
         fa = str(ordered_ids[i] or "")
         fb = str(ordered_ids[i + 1] or "")
         if not fa or not fb:
@@ -1433,11 +1436,12 @@ def compute_smart_reorder(
     existing_transitions: list[dict[str, Any]] | None = None,
     anchor_video_id: str | None = None,
     multi_start: bool = True,
+    cancel=None,
 ) -> dict[str, Any]:
     """Phase 4 Smart Reorder:
     1. Build directed cost matrix Cost(i, j).
     2. Run Nearest-Neighbor from anchor track (or multi-start across all analyzed tracks).
-    3. Refine via exact directed 2-opt until convergence.
+    3. Use bounded directed 2-opt for small sets and a tempo window for large ones.
     4. Preserve all consecutive 'custom'/'none' transitions and recompute only new/'auto' pairs.
     """
     n = len(tracks)
@@ -1480,51 +1484,59 @@ def compute_smart_reorder(
             },
         }
 
-    cost_mat = [
-        [0.0 if a == b else pair_reorder_cost(metas[analyzed_idxs[a]], metas[analyzed_idxs[b]]) for b in range(m_cnt)]
-        for a in range(m_cnt)
-    ]
+    def check_cancel():
+        if cancel is not None and cancel.is_set():
+            raise RuntimeError("superseded")
 
-    def _path_cost(ord_list: list[int]) -> float:
-        return sum(cost_mat[ord_list[k]][ord_list[k + 1]] for k in range(len(ord_list) - 1))
+    def cost(a, b):
+        return pair_reorder_cost(metas[analyzed_idxs[a]], metas[analyzed_idxs[b]])
 
-    def _nearest_neighbor(start_sub: int) -> list[int]:
-        used = [False] * m_cnt
-        path = [start_sub]
-        used[start_sub] = True
-        cur = start_sub
-        for _ in range(1, m_cnt):
-            best_nxt = -1
-            best_c = 1e18
-            row = cost_mat[cur]
-            for cand in range(m_cnt):
-                if not used[cand] and row[cand] < best_c:
-                    best_c = row[cand]
-                    best_nxt = cand
-            path.append(best_nxt)
-            used[best_nxt] = True
-            cur = best_nxt
+    # Bound memory on large libraries. Evaluate a rolling set of nearby
+    # tempos instead of allocating an N x N matrix for thousands of songs.
+    def large_order(first):
+        remaining = sorted((i for i in range(m_cnt) if i != first),
+                           key=lambda i: float(metas[analyzed_idxs[i]]["bpm"]), reverse=True)
+        path = [first]
+        while remaining:
+            check_cancel()
+            candidates = range(max(0, len(remaining) - 32), len(remaining))
+            best = min(candidates, key=lambda i: cost(path[-1], remaining[i]))
+            path.append(remaining.pop(best))
         return path
 
-    def _two_opt(path: list[int], lock_first: bool) -> list[int]:
-        # Directed 2-opt: evaluates true reversed segment cost (since energy_out != energy_in is asymmetric!)
-        cur_path = list(path)
-        cur_cost = _path_cost(cur_path)
-        start_i = 0 if lock_first else -1
-        for _ in range(60):
-            improved = False
-            for i in range(start_i, m_cnt - 2):
-                for j in range(i + 2, m_cnt):
-                    # Reverse slice [i+1 .. j]
-                    cand = cur_path[: i + 1] + cur_path[i + 1: j + 1][::-1] + cur_path[j + 1:]
-                    c_new = _path_cost(cand)
-                    if c_new < cur_cost - 1e-6:
-                        cur_path = cand
-                        cur_cost = c_new
-                        improved = True
-            if not improved:
+    def refine(first):
+        remaining = set(range(m_cnt))
+        remaining.remove(first)
+        path = [first]
+        while remaining:
+            nxt = min(remaining, key=matrix[path[-1]].__getitem__)
+            path.append(nxt)
+            remaining.remove(nxt)
+        # Directed 2-opt. Include the cost of reversing internal edges.
+        for _ in range(12):
+            check_cancel()
+            best = -1e-6
+            reversal = None
+            for left in range(0 if multi_start else 1, m_cnt - 1):
+                internal = 0.0
+                a = path[left]
+                for right in range(left + 1, m_cnt):
+                    prev, b = path[right - 1], path[right]
+                    internal += matrix[b][prev] - matrix[prev][b]
+                    delta = internal
+                    if left:
+                        row = matrix[path[left - 1]]
+                        delta += row[b] - row[a]
+                    if right + 1 < m_cnt:
+                        following = path[right + 1]
+                        delta += matrix[a][following] - matrix[b][following]
+                    if delta < best:
+                        best, reversal = delta, (left, right + 1)
+            if reversal is None:
                 break
-        return cur_path
+            lo, hi = reversal
+            path[lo:hi] = reversed(path[lo:hi])
+        return path
 
     # Locate anchor sub-index if provided
     anchor_sub = 0
@@ -1534,24 +1546,20 @@ def compute_smart_reorder(
                 anchor_sub = sub_i
                 break
 
-    if multi_start:
-        # Try every analyzed track as start (capped smoothly at 60 for huge playlists)
-        stride = max(1, m_cnt // 60)
-        starts = list(range(0, m_cnt, stride))
-        if anchor_sub not in starts:
-            starts.insert(0, anchor_sub)
-        best_sub = None
-        best_cost = 1e18
-        for s in starts:
-            cand = _two_opt(_nearest_neighbor(s), lock_first=False)
-            cc = _path_cost(cand)
-            if cc < best_cost:
-                best_cost = cc
-                best_sub = cand
+    check_cancel()
+    if m_cnt > 160:
+        best_sub = large_order(anchor_sub)
     else:
-        best_sub = _two_opt(_nearest_neighbor(anchor_sub), lock_first=True)
-
-    assert best_sub is not None
+        matrix = []
+        for a in range(m_cnt):
+            check_cancel()
+            matrix.append([0.0 if a == b else cost(a, b) for b in range(m_cnt)])
+        starts = {anchor_sub}
+        if multi_start:
+            starts.update(range(0, m_cnt, max(1, (m_cnt + 7) // 8)))
+        best_sub = min((refine(i) for i in sorted(starts)),
+                       key=lambda path: sum(matrix[a][b] for a, b in zip(path, path[1:])))
+    check_cancel()
     final_indices = [analyzed_idxs[k] for k in best_sub] + unanalyzed_idxs
     out_ids = [orig_ids[i] for i in final_indices]
 
@@ -1572,7 +1580,7 @@ def compute_smart_reorder(
             if camelot_distance(ma.get("camelot"), mb.get("camelot")) <= 1:
                 harm_pairs += 1
 
-    new_trs, preserved_custom = recompute_auto_transitions(out_ids, existing_transitions, analyses_map)
+    new_trs, preserved_custom = recompute_auto_transitions(out_ids, existing_transitions, analyses_map, cancel)
 
     return {
         "videoIds": out_ids,

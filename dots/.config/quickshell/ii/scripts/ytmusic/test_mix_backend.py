@@ -637,6 +637,23 @@ def test_11_seek_in_transition_and_shuffle_fallback(tmp: Path, track_a: Path, tr
     assert 0.35 < sres["transitionProgress"] < 0.65, sres
     assert sres["deckBPosition"] > 4.0, f"Deck B not synced on seek: {sres}"
 
+    # Removing B mid-blend must not promote a removed index or the wrong audio.
+    assert engine.update_queue(tracks[:1], 0)["ok"]
+    assert engine._src_b is None and not engine._in_transition
+    with engine._lock:
+        engine._paused = False
+        block, _ = engine._step_playlist_locked()
+        engine._paused = True
+    assert block is not None and engine._thread.is_alive()
+    assert engine.update_queue(tracks, 0)["ok"]
+    saved = dict(engine._transitions)
+    assert saved
+    engine.update_transitions([], playlist_id="other", replace=True)
+    assert engine._transitions == saved
+    engine.update_transitions([], playlist_id="pl_seek", replace=True)
+    assert not engine._transitions
+    engine.update_transitions([tr], playlist_id="pl_seek", replace=True)
+
     # Shuffle / queue change to a brand-new pair (A -> C) without interrupting Deck A!
     sres2 = engine.seek(1.0)
     assert sres2["ok"] and sres2["inTransition"] is False
@@ -1833,6 +1850,8 @@ def test_22_simultaneous_1beat_loop_ab_zero_drift_and_release(tmp: Path) -> None
 
     def _on_ev(ev: dict) -> None:
         events.append(ev)
+        if ev.get("event") == "transitionState" and ev.get("active"):
+            sink.realtime = False
         if ev.get("event") == "transitionState" and ev.get("active") is False and ev.get("progress") == 1.0:
             t1_frame_marker.append(sum(len(f) for f in sink.frames))
         if ev.get("event") == "trackChanged" and ev.get("index") == 1:
@@ -1843,6 +1862,9 @@ def test_22_simultaneous_1beat_loop_ab_zero_drift_and_release(tmp: Path) -> None
         {"videoId": "loop8A", "localPath": str(wav_a), "duration": dur_sec},
         {"videoId": "loop8B", "localPath": str(wav_b), "duration": dur_sec},
     ]
+    # Let the real ffmpeg worker arm B on a real-time clock. Otherwise the
+    # accelerated sink can render past the cue before ffmpeg has even started.
+    sink.realtime = True
     start_sec = 1.500
     eng.play_queue("pl_loop8", tracks, start_index=0, transitions=[tr_mashup], start_sec=start_sec)
 
