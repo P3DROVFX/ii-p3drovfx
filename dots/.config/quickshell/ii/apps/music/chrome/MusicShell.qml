@@ -135,12 +135,12 @@ Rectangle {
 
     // Rastreia botões laterais do mouse e cliques sem roubar cursorShape dos filhos (§11.1)
     TapHandler {
-        enabled: !MusicMix.editorOpen && !MusicMix.djDeckOpen && !MusicMix.reorderPreviewOpen
+        enabled: !MusicMix.editorOpen && !MusicMix.playback.djDeckOpen && !MusicMix.reorderPreviewOpen
         acceptedButtons: Qt.BackButton
         onTapped: MusicNav.back()
     }
     TapHandler {
-        enabled: !MusicMix.editorOpen && !MusicMix.djDeckOpen && !MusicMix.reorderPreviewOpen
+        enabled: !MusicMix.editorOpen && !MusicMix.playback.djDeckOpen && !MusicMix.reorderPreviewOpen
         acceptedButtons: Qt.ForwardButton
         onTapped: MusicNav.forward()
     }
@@ -945,7 +945,7 @@ Rectangle {
         id: djDeckLoader
         anchors.fill: parent
         z: 44
-        active: MusicMix.djDeckOpen
+        active: MusicMix.playback.djDeckOpen
         sourceComponent: MusicDjDeck {}
     }
 

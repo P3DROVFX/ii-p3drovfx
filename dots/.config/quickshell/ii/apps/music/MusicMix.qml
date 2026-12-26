@@ -8,64 +8,65 @@ import qs.services
 import qs.music
 import "MusicMixLogic.js" as MixLogic
 
-// Central coordinator for Spotify-style Pro DJ Mix Mode:
-// - Dual-Deck DSP + Club FX + Analysis Python daemon (mix_daemon.py)
-// - Playlist mix persistence + Export/Import JSON + Offline 320kbps MP3 DJ Set Export
-// - Smart Reorder & 1-Click Auto-Remix Set Generator with Undo & Restore Original
-// - Live DJ Performance Deck controls (3-Band EQ Isolator, Color Filter, FX Pads, Tempo, Mix Now)
-// - Per-track Lyrics Sync Offset store (fixes desynced online/local lyrics permanently)
+// One daemon per player. Keep queue ownership in MusicPlayer and persistent
+// playlist state here. Each controller owns its own request lifetime.
 Singleton {
     id: root
 
-    // ── Live Playback & Transition Telemetry ─────────────────────────────────
-    property int playbackSession: 0
-    property bool loadingTrack: false
-    property bool active: false
-    property string activePlaylistId: ""
-    property bool inTransition: false
-    property real transitionProgress: 0.0
-    property string activeTransitionPreset: ""
-    property string activeFromId: ""
-    property string activeToId: ""
-    property real playbackRate: 1.0
-    property real nextMixStartMs: -1
-    property real nextMixDurationMs: 0
-    property bool nextMixBypass: false
-    property real vuA: 0.0
-    property real vuB: 0.0
-    property real vuL: 0.0
-    property real vuR: 0.0
+    readonly property MixBackend backend: MixBackend {
+        onReceived: msg => {
+            switch (msg.event) {
+            case "ready": root.ensureLyricsOffsetsLoaded(); break;
+            case "analysisReady":
+            case "analysisProgress": root.analysis.receive(msg); break;
+            case "exportProgress": root.files.receive(msg); break;
+            case "previewStatus":
+                if (root.preview.playing) root.preview.status = msg;
+                break;
+            default: root.playback.receive(msg);
+            }
+        }
+        onDisconnected: {
+            root.preview.reset();
+            root.analysis.disconnectBackend();
+            root.playback.disconnectBackend();
+        }
+    }
+    readonly property MixAnalysis analysis: MixAnalysis { backend: root.backend }
+    readonly property MixPreview preview: MixPreview { backend: root.backend }
+    readonly property MixPlayback playback: MixPlayback {
+        backend: root.backend
+        playlists: root
+        preview: root.preview
+    }
+    readonly property MixEditorSession editor: MixEditorSession {
+        backend: root.backend
+        playlists: root
+        preview: root.preview
+        analysis: root.analysis
+    }
+    readonly property MixFiles files: MixFiles {
+        backend: root.backend
+        playlists: root
+    }
+    readonly property bool available: backend.available
+    readonly property string dependencyMessage: backend.dependencyMessage
+    readonly property bool editorOpen: editor.opened
 
-    // ── Live DJ Deck Performance Controls ────────────────────────────────────
-    property bool djDeckOpen: false
-    property real liveEqLow: 1.0
-    property real liveEqMid: 1.0
-    property real liveEqHigh: 1.0
-    property real liveFilter: 0.0                // -1.0 (LPF) .. 0 .. +1.0 (HPF)
-    property string liveFxPad: "none"
-    property real liveTempoScale: 1.0            // 0.92 .. 1.08
+    function notifyUnavailable(): void { root.backend.notifyUnavailable(); }
+    function closeEditor(): void { root.editor.close(); }
 
-    // ── Daemon Lifecycle & Optional Dependencies ─────────────────────────────
-    property bool daemonReady: false
-    property bool available: true
-    property var missingDependencies: []
-    property string dependencyMessage: ""
-    property string dependencyInstallHint: ""
-    property bool rubberbandAvailable: false
-    property bool closing: false
-    property int _nextId: 1
-    property var _pending: ({})
-
-    // ── Reactive Caches ──────────────────────────────────────────────────────
-    property int analysisVersion: 0
-    property var analysisMap: ({})
+    function previewDraft(cb): void {
+        if (!root.editor.draft) return;
+        if (!root.playback.active && MusicPlayer.isPlaying) MusicPlayer.pause();
+        root.playback.setVolume(MusicStore.volume);
+        root.playback.setMuted(MusicStore.muted);
+        root.preview.start(root.editor.fromTrack, root.editor.toTrack, root.editor.draft, cb);
+    }
 
     property int stateVersion: 0
     property var playlistStates: ({})
     property var _loadedPlaylists: ({})
-
-    property int progressVersion: 0
-    property var analysisProgress: ({})
 
     // ── Per-Track Lyrics Sync Offset (-8.0s .. +8.0s) ────────────────────────
     property int lyricsOffsetVersion: 0
@@ -90,11 +91,6 @@ Singleton {
         }
     }
 
-    // ── Audio Set Export Progress ────────────────────────────────────────────
-    property bool exportActive: false
-    property real exportPercent: 0.0
-    property string exportStage: ""
-
     // ── Copy / Paste Transition Clipboard ────────────────────────────────────
     property var clipboardTransition: null
     readonly property bool hasClipboard: clipboardTransition !== null
@@ -104,226 +100,15 @@ Singleton {
     property bool reorderPreviewOpen: false
     property var reorderPreviewRequest: null
 
-    // ── Transition Editor Modal State ────────────────────────────────────────
-    property bool editorOpen: false
-    property var editorRequest: null
-    property bool previewPlaying: false
-    property string previewPhase: "preroll"
-    property real previewLoopProgress: 0.0
-    property real previewTransProgress: 0.0
-    property real previewTimelineT: 0.0
-    property real previewPhaseProgress: 0.0
-    property real previewPrerollSec: 0.0
-    property real previewTransSec: 0.0
-    property real previewPostrollSec: 0.0
-    property real previewPosASec: 0.0
-    property real previewPosBSec: 0.0
-
-    // ── Signals to MusicPlayer, Lyrics & Editor ──────────────────────────────
-    signal statusUpdated(real positionMs, real durationMs, int index, bool inTransition, real transitionProgress)
-    signal trackChanged(int index, string videoId, real positionMs, real durationMs)
-    signal playbackEnded()
-    signal playbackError(string detail)
-    signal previewStatusUpdated(var msg)
     signal playlistStateChanged(string playlistId)
     signal lyricsOffsetChanged(string videoId, real offsetSec)
-
-    // ── Daemon Process (lazy-started on first request) ───────────────────────
-    readonly property Process daemon: Process {
-        id: daemonProc
-        command: {
-            const cmd = ["python3", Directories.scriptPath + "/ytmusic/mix_daemon.py"];
-            if (Quickshell.env("II_MUSIC_MIX_SILENT") === "1" || MusicStore.backend.fake.length > 0)
-                cmd.push("--silent");
-            return cmd;
-        }
-        stdinEnabled: true
-        stdout: SplitParser { onRead: line => root._receive(line) }
-        onStarted: {
-            root.daemonReady = true;
-            for (const id of Object.keys(root._pending)) root._send(id);
-        }
-        onExited: {
-            root.daemonReady = false;
-            if (root.closing) return;
-            for (const id of Object.keys(root._pending)) {
-                root._finish(id, { ok: false, error: "mix_daemon_exited" });
-            }
-            if (root.active) {
-                root.active = false;
-                root.inTransition = false;
-                root.playbackError("mix_daemon_exited");
-            }
-        }
-    }
-
-    function request(payload, cb): void {
-        if (root.closing) {
-            if (cb) cb({ ok: false, error: "closing" });
-            return;
-        }
-        const id = root._nextId++;
-        const req = Object.assign({}, payload, { id: id });
-        root._pending[id] = { cb: cb || null, line: JSON.stringify(req) + "\n" };
-        if (root.daemonReady) root._send(id);
-        else if (!daemonProc.running) daemonProc.running = true;
-    }
-
-    function _send(id): void {
-        const entry = root._pending[id];
-        if (!entry || !entry.line) return;
-        daemonProc.write(entry.line);
-        entry.line = "";
-    }
-
-    function _finish(id, res): void {
-        const entry = root._pending[id];
-        if (!entry) return;
-        delete root._pending[id];
-        if (entry.cb) entry.cb(res);
-    }
-
-    function _receive(line: string): void {
-        let msg;
-        try { msg = JSON.parse(line); } catch (_) { return; }
-        if (!msg || typeof msg !== "object") return;
-
-        if (msg.event) {
-            root._handleEvent(msg);
-            return;
-        }
-        if (typeof msg.id === "number" || typeof msg.id === "string") {
-            if (msg.error) root._finish(msg.id, { ok: false, error: String(msg.error) });
-            else root._finish(msg.id, { ok: true, data: msg.result });
-        }
-    }
-
-    function _applyDependencies(deps, availFlag): void {
-        const isAvail = (availFlag !== undefined)
-            ? Boolean(availFlag)
-            : (deps && typeof deps === "object" && deps.available !== undefined ? Boolean(deps.available) : true);
-        root.available = isAvail;
-        if (deps && typeof deps === "object") {
-            root.missingDependencies = Array.isArray(deps.missingRequired) ? deps.missingRequired.slice() : [];
-            root.dependencyMessage = String(deps.message || "");
-            root.dependencyInstallHint = String(deps.installHint || "");
-        } else if (!isAvail) {
-            root.dependencyMessage = Translation.tr("Mixer deshabilitado: faltan dependencias opcionales (numpy, scipy, ffmpeg).");
-        }
-    }
-
-    function notifyUnavailable(): void {
-        const msg = root.dependencyMessage.length > 0
-            ? root.dependencyMessage
-            : Translation.tr("Mixer deshabilitado: faltan dependencias opcionales (numpy, scipy, ffmpeg).");
-        MusicStore.toast(msg, "warning", "info", "", null);
-    }
-
-    function _handleEvent(msg): void {
-        const ev = String(msg.event || "");
-        if (msg.session != null && msg.session !== root.playbackSession) return;
-        if (ev === "ready") {
-            if (msg.dependencies || msg.available !== undefined)
-                root._applyDependencies(msg.dependencies, msg.available);
-            root.request({ op: "ping" }, res => {
-                if (res.ok && res.data) {
-                    root.rubberbandAvailable = !!res.data.rubberband;
-                    if (res.data.dependencies || res.data.available !== undefined)
-                        root._applyDependencies(res.data.dependencies, res.data.available);
-                }
-            });
-            root.ensureLyricsOffsetsLoaded();
-        } else if (ev === "analysisReady") {
-            const vid = String(msg.videoId || "");
-            if (vid && msg.summary) {
-                const next = Object.assign({}, root.analysisMap);
-                next[vid] = msg.summary;
-                root.analysisMap = next;
-                root.analysisVersion++;
-            }
-        } else if (ev === "analysisProgress") {
-            const pid = String(msg.playlistId || "");
-            if (pid) {
-                const next = Object.assign({}, root.analysisProgress);
-                next[pid] = {
-                    done: Number(msg.done || 0),
-                    total: Number(msg.total || 0),
-                    active: !!msg.active
-                };
-                root.analysisProgress = next;
-                root.progressVersion++;
-            }
-        } else if (ev === "status") {
-            if (!root.active || msg.index < 0 || msg.index >= MusicPlayer.queue.count) return;
-            const row = MusicPlayer.queue.get(msg.index);
-            if ((msg.uid && row.uid !== msg.uid) || (msg.videoId && row.videoId !== msg.videoId)) return;
-            const posMs = Number(msg.position || 0) * 1000;
-            const durMs = Number(msg.duration || 0) * 1000;
-            const idx = typeof msg.index === "number" ? msg.index : -1;
-            root.inTransition = !!msg.inTransition;
-            root.transitionProgress = Number(msg.transitionProgress || 0);
-            if (typeof msg.playbackRate === "number" && msg.playbackRate > 0)
-                root.playbackRate = msg.playbackRate;
-            root.nextMixStartMs = (typeof msg.nextMixStartSec === "number" && msg.nextMixStartSec >= 0)
-                ? msg.nextMixStartSec * 1000 : -1;
-            root.nextMixDurationMs = (typeof msg.nextMixDurationSec === "number" && msg.nextMixDurationSec > 0)
-                ? msg.nextMixDurationSec * 1000 : 0;
-            root.nextMixBypass = Boolean(msg.nextMixBypass);
-            root.vuA = Number(msg.vuA || 0);
-            root.vuB = Number(msg.vuB || 0);
-            root.vuL = Number(msg.vuL || 0);
-            root.vuR = Number(msg.vuR || 0);
-            root.statusUpdated(posMs, durMs, idx, root.inTransition, root.transitionProgress);
-        } else if (ev === "transitionState") {
-            root.inTransition = !!msg.active;
-            root.transitionProgress = Number(msg.progress || 0);
-            root.activeTransitionPreset = msg.active ? String(msg.presetName || "auto") : "";
-            root.activeFromId = msg.active ? String(msg.fromVideoId || "") : "";
-            root.activeToId = msg.active ? String(msg.toVideoId || "") : "";
-        } else if (ev === "trackChanged") {
-            const idx = typeof msg.index === "number" ? msg.index : -1;
-            const vid = String(msg.videoId || "");
-            const posMs = Number(msg.position || 0) * 1000;
-            const durMs = Number(msg.duration || 0) * 1000;
-            root.nextMixStartMs = -1;
-            root.nextMixDurationMs = 0;
-            root.nextMixBypass = false;
-            root.trackChanged(idx, vid, posMs, durMs);
-        } else if (ev === "ended") {
-            root.inTransition = false;
-            root.nextMixStartMs = -1;
-            root.nextMixDurationMs = 0;
-            root.nextMixBypass = false;
-            root.vuA = root.vuB = root.vuL = root.vuR = 0;
-            root.playbackEnded();
-        } else if (ev === "error") {
-            root.playbackError(String(msg.detail || msg.error || "mix_error"));
-        } else if (ev === "previewStatus") {
-            root.previewPhase = String(msg.phase || "preroll");
-            root.previewLoopProgress = Number(msg.loopProgress || 0);
-            root.previewTransProgress = Number(msg.transitionProgress || 0);
-            root.previewTimelineT = (typeof msg.timelineT === "number" && isFinite(msg.timelineT))
-                ? msg.timelineT : root.previewTransProgress;
-            root.previewPhaseProgress = Number(msg.phaseProgress || 0);
-            root.previewPrerollSec = Number(msg.prerollSec || 0);
-            root.previewTransSec = Number(msg.transitionSec || 0);
-            root.previewPostrollSec = Number(msg.postrollSec || 0);
-            root.previewPosASec = Number(msg.posASec || 0);
-            root.previewPosBSec = Number(msg.posBSec || 0);
-            root.previewStatusUpdated(msg);
-        } else if (ev === "exportProgress") {
-            root.exportPercent = Number(msg.percent || 0);
-            root.exportStage = String(msg.stage || "");
-            if (root.exportStage === "done") root.exportActive = false;
-        }
-    }
 
     // ── Per-Track Lyrics Sync Offset ─────────────────────────────────────────
 
     function ensureLyricsOffsetsLoaded(): void {
         if (root._lyricsOffsetsLoaded) return;
         root._lyricsOffsetsLoaded = true;
-        root.request({ op: "getLyricsOffsets" }, res => {
+        root.backend.request({ op: "getLyricsOffsets" }, res => {
             if (!res.ok || !res.data?.offsets) return;
             root.lyricsOffsets = Object.assign({}, root.lyricsOffsets, res.data.offsets);
             root.lyricsOffsetVersion++;
@@ -346,7 +131,7 @@ Singleton {
         root.lyricsOffsets = next;
         root.lyricsOffsetVersion++;
         root.lyricsOffsetChanged(videoId, Math.abs(clamped) < 0.005 ? 0.0 : clamped);
-        root.request({ op: "setLyricsOffset", videoId: videoId, offsetSec: clamped }, null);
+        root.backend.request({ op: "setLyricsOffset", videoId: videoId, offsetSec: clamped }, null);
     }
 
     function nudgeLyricsOffset(videoId: string, deltaSec: real): void {
@@ -355,53 +140,6 @@ Singleton {
     }
 
     // ── Live DJ Deck Performance API ─────────────────────────────────────────
-
-    function setLiveControl(patch): void {
-        if (!patch || typeof patch !== "object") return;
-        if (patch.resetAll) {
-            root.liveEqLow = 1.0;
-            root.liveEqMid = 1.0;
-            root.liveEqHigh = 1.0;
-            root.liveFilter = 0.0;
-            root.liveFxPad = "none";
-            root.liveTempoScale = 1.0;
-        } else {
-            if (patch.eqLow !== undefined) root.liveEqLow = Math.max(0, Math.min(1.45, Number(patch.eqLow)));
-            if (patch.eqMid !== undefined) root.liveEqMid = Math.max(0, Math.min(1.45, Number(patch.eqMid)));
-            if (patch.eqHigh !== undefined) root.liveEqHigh = Math.max(0, Math.min(1.45, Number(patch.eqHigh)));
-            if (patch.filter !== undefined) root.liveFilter = Math.max(-1, Math.min(1, Number(patch.filter)));
-            if (patch.fxPad !== undefined) root.liveFxPad = String(patch.fxPad || "none");
-            if (patch.tempoScale !== undefined) root.liveTempoScale = Math.max(0.92, Math.min(1.08, Number(patch.tempoScale)));
-        }
-        if (root.daemonReady) {
-            root.request(Object.assign({ op: "setLiveControl" }, patch), null);
-        }
-    }
-
-    function resetLiveControls(): void {
-        root.setLiveControl({ resetAll: true });
-    }
-
-    function triggerMixNow(presetOverride: string): void {
-        if (!root.active) {
-            MusicStore.toast(Translation.tr("Activá el modo Mix y reproducí una playlist primero"), "graphic_eq", "info", "", null);
-            return;
-        }
-        root.request({ op: "triggerMixNow", presetName: presetOverride || null }, res => {
-            if (res.ok && res.data?.ok) {
-                MusicStore.toast(
-                    Translation.tr("Mezcla en vivo sincronizada al próximo compás (%1s)").arg(res.data.inSeconds ?? 0),
-                    "graphic_eq",
-                    "success",
-                    "",
-                    null
-                );
-            } else {
-                MusicStore.toast(Translation.tr("No hay siguiente canción lista para mezclar ahora"), "info", "info", "", null);
-            }
-        });
-    }
-
     // ── Playlist Mix State & Persistence ─────────────────────────────────────
 
     function _defaultState(playlistId: string): var {
@@ -425,18 +163,6 @@ Singleton {
         return Boolean(root.stateOf(playlistId).mixEnabled);
     }
 
-    function analysisOf(videoId: string): var {
-        void root.analysisVersion;
-        if (!videoId) return null;
-        return root.analysisMap[videoId] || null;
-    }
-
-    function progressOf(playlistId: string): var {
-        void root.progressVersion;
-        if (!playlistId) return null;
-        return root.analysisProgress[playlistId] || null;
-    }
-
     function hasCustomOrder(playlistId: string): bool {
         const st = root.stateOf(playlistId);
         return Array.isArray(st.customOrder) && st.customOrder.length > 0;
@@ -446,30 +172,43 @@ Singleton {
         if (!playlistId) return;
         if (root._loadedPlaylists[playlistId]) {
             if (root.isMixEnabled(playlistId) && Array.isArray(tracks) && tracks.length > 0)
-                root.analyzePlaylist(playlistId, tracks);
+                root.analysis.analyzePlaylist(playlistId, tracks);
             return;
         }
         root._loadedPlaylists[playlistId] = true;
-        root.request({ op: "loadPlaylistMix", playlistId: playlistId }, res => {
-            if (!res.ok || !res.data) return;
+        const prior = root.playlistStates[playlistId];
+        root.backend.request({ op: "loadPlaylistMix", playlistId: playlistId }, res => {
+            if (!res.ok || !res.data) {
+                delete root._loadedPlaylists[playlistId];
+                return;
+            }
+            if (root.playlistStates[playlistId] !== prior) return;
             const next = Object.assign({}, root.playlistStates);
             next[playlistId] = res.data;
             root.playlistStates = next;
             root.stateVersion++;
             root.playlistStateChanged(playlistId);
             if (res.data.mixEnabled && Array.isArray(tracks) && tracks.length > 0)
-                root.analyzePlaylist(playlistId, tracks);
+                root.analysis.analyzePlaylist(playlistId, tracks);
         });
     }
 
     function _commitState(playlistId: string, nextState, cb): void {
         if (!playlistId) return;
         const map = Object.assign({}, root.playlistStates);
+        const previous = map[playlistId];
         map[playlistId] = nextState;
         root.playlistStates = map;
         root.stateVersion++;
         root.playlistStateChanged(playlistId);
-        root.request({ op: "savePlaylistMix", playlistId: playlistId, state: nextState }, res => {
+        root.backend.request({ op: "savePlaylistMix", playlistId: playlistId, state: nextState }, res => {
+            if (!res.ok && root.playlistStates[playlistId] === nextState) {
+                const rollback = Object.assign({}, root.playlistStates);
+                rollback[playlistId] = previous;
+                root.playlistStates = rollback;
+                root.stateVersion++;
+                root.playlistStateChanged(playlistId);
+            }
             if (cb) cb(res);
         });
     }
@@ -487,9 +226,9 @@ Singleton {
         }
         root._commitState(playlistId, cur, null);
         if (enabled && Array.isArray(tracks) && tracks.length > 0) {
-            root.analyzePlaylist(playlistId, tracks);
+            root.analysis.analyzePlaylist(playlistId, tracks);
         }
-        if (!enabled && root.active && root.activePlaylistId === playlistId) {
+        if (!enabled && root.playback.active && root.playback.activePlaylistId === playlistId) {
             MusicPlayer.leaveMix();
         }
     }
@@ -502,25 +241,6 @@ Singleton {
         const next = !root.isMixEnabled(playlistId);
         root.setMixEnabled(playlistId, next, tracks);
         return next;
-    }
-
-    function analyzePlaylist(playlistId: string, tracks): void {
-        if (!root.available || !playlistId || !Array.isArray(tracks) || tracks.length === 0) return;
-        const payload = tracks.map(t => ({
-            videoId: String(t?.videoId || ""),
-            localPath: t?.localPath || t?.path || ""
-        })).filter(t => t.videoId.length > 0);
-        if (payload.length === 0) return;
-        root.request({ op: "analyzePlaylist", playlistId: playlistId, tracks: payload }, res => {
-            if (!res.ok || !res.data || !res.data.cached) return;
-            const cached = res.data.cached;
-            const keys = Object.keys(cached);
-            if (keys.length === 0) return;
-            const next = Object.assign({}, root.analysisMap);
-            for (const k of keys) next[k] = cached[k];
-            root.analysisMap = next;
-            root.analysisVersion++;
-        });
     }
 
     // ── Track Ordering, Smart Reorder & 1-Click Auto-Remix Set ───────────────
@@ -541,9 +261,9 @@ Singleton {
             return false;
         }
         const curTracks = root.orderedTracks(playlistId, rawTracks);
-        if (curTracks.filter(t => Number(root.analysisMap[t.videoId]?.bpm) > 0).length < 3) {
+        if (curTracks.filter(t => Number(root.analysis.analysisMap[t.videoId]?.bpm) > 0).length < 3) {
             MusicStore.toast(Translation.tr("Analizando pistas… esperá unos segundos a que terminen los BPM"), "hourglass_top", "info", "", null);
-            root.analyzePlaylist(playlistId, rawTracks);
+            root.analysis.analyzePlaylist(playlistId, rawTracks);
             return false;
         }
         root.reorderPreviewRequest = {
@@ -557,7 +277,7 @@ Singleton {
     }
 
     function closeReorderPreview(): void {
-        if (root.reorderPreviewOpen) root.request({ op: "cancelReorder" }, null);
+        if (root.reorderPreviewOpen) root.backend.request({ op: "cancelReorder" }, null);
         root.reorderPreviewOpen = false;
         root.reorderPreviewRequest = null;
     }
@@ -591,7 +311,7 @@ Singleton {
 
     function requestOrder(playlistId, tracks, anchor, multiStart, cb): void {
         const state = root.playlistStates[playlistId];
-        root.request({
+        root.backend.request({
             op: "previewSmartReorder", playlistId: playlistId,
             tracks: tracks.map(t => ({ videoId: t.videoId })),
             existingTransitions: state?.transitions || [],
@@ -610,7 +330,7 @@ Singleton {
         if (!playlistId || !Array.isArray(rawTracks) || rawTracks.length < 2) return;
         root.requestOrder(playlistId, rawTracks, "", true, plan => {
             if (plan.analyzedCount < 2) {
-                root.analyzePlaylist(playlistId, rawTracks);
+                root.analysis.analyzePlaylist(playlistId, rawTracks);
                 return;
             }
             root.commitSmartReorder(playlistId, rawTracks, plan);
@@ -662,21 +382,24 @@ Singleton {
         return MixLogic.transitionLabel(root.transitionFor(playlistId, fromId, toId));
     }
 
-    function saveTransition(playlistId: string, tr): void {
+    function saveTransition(playlistId: string, tr, cb): void {
         const fid = tr ? String(tr.from_track_id || tr.fromVideoId || "") : "";
         const tid = tr ? String(tr.to_track_id || tr.toVideoId || "") : "";
-        if (!playlistId || !fid || !tid) return;
+        if (!playlistId || !fid || !tid) {
+            if (cb) cb({ ok: false, error: "invalid_transition" });
+            return;
+        }
         const cur = Object.assign({}, root.stateOf(playlistId));
         cur.transitions = MixLogic.upsertTransition(cur.transitions, tr);
-        root._commitState(playlistId, cur, null);
+        root._commitState(playlistId, cur, cb);
     }
 
     function setNoTransition(playlistId: string, fromId: string, toId: string): void {
         if (!playlistId || !fromId || !toId) return;
-        const a = root.analysisOf(fromId);
+        const a = root.analysis.analysisOf(fromId);
         const durA = Number(a?.duration || 180);
         const endSec = Math.max(0, Number(a?.lastActiveSec || (durA - 0.5)));
-        const macro = MixLogic.buildMacroPatch("no_transition");
+        const macro = root.backend.catalog?.patches?.no_transition || {};
         const tr = Object.assign({}, macro, {
             schema_version: 2,
             from_track_id: fromId,
@@ -696,15 +419,15 @@ Singleton {
             speed_override_a: 1.0,
             speed_override_b: 1.0
         });
-        root.saveTransition(playlistId, tr);
+        root.saveTransition(playlistId, tr, null);
         MusicStore.toast(Translation.tr("Marcado sin transición (corte limpio)"), "content_cut", "info", "", null);
     }
 
     function setNoMix(playlistId: string, fromId: string, toId: string): void {
         if (!playlistId || !fromId || !toId) return;
-        const a = root.analysisOf(fromId);
+        const a = root.analysis.analysisOf(fromId);
         const durA = Number(a?.duration || 180);
-        const macro = MixLogic.buildMacroPatch("no_mix");
+        const macro = root.backend.catalog?.patches?.no_mix || {};
         const tr = Object.assign({}, macro, {
             schema_version: 2,
             from_track_id: fromId,
@@ -726,7 +449,7 @@ Singleton {
             speed_override_a: 1.0,
             speed_override_b: 1.0
         });
-        root.saveTransition(playlistId, tr);
+        root.saveTransition(playlistId, tr, null);
         MusicStore.toast(Translation.tr("Sin mix activado para este par (pista completa)"), "link_off", "info", "", null);
     }
 
@@ -755,9 +478,9 @@ Singleton {
 
     function copyTransition(playlistId: string, fromId: string, toId: string): void {
         const existing = root.transitionFor(playlistId, fromId, toId);
-        const a = root.analysisOf(fromId);
-        const b = root.analysisOf(toId);
-        const src = existing || MixLogic.defaultTransitionObj(fromId, toId, a, b);
+        const a = root.analysis.analysisOf(fromId);
+        const b = root.analysis.analysisOf(toId);
+        const src = existing || MixLogic.defaultTransitionObj(fromId, toId, a, b, root.backend.catalog?.patches?.club_overlap);
         const cloned = MixLogic.deepClone(src);
         delete cloned.from_track_id;
         delete cloned.to_track_id;
@@ -780,9 +503,9 @@ Singleton {
     function pasteTransition(playlistId: string, fromId: string, toId: string): void {
         if (!root.clipboardTransition || !playlistId || !fromId || !toId) return;
         const existing = root.transitionFor(playlistId, fromId, toId);
-        const a = root.analysisOf(fromId);
-        const b = root.analysisOf(toId);
-        const base = existing || MixLogic.defaultTransitionObj(fromId, toId, a, b);
+        const a = root.analysis.analysisOf(fromId);
+        const b = root.analysis.analysisOf(toId);
+        const base = existing || MixLogic.defaultTransitionObj(fromId, toId, a, b, root.backend.catalog?.patches?.club_overlap);
         const clampedBars = MixLogic.clampBars(root.clipboardTransition.bars, a?.bpm, b?.bpm);
         const next = Object.assign({}, MixLogic.deepClone(base), MixLogic.deepClone(root.clipboardTransition), {
             schema_version: 2,
@@ -792,7 +515,7 @@ Singleton {
             toVideoId: toId,
             bars: clampedBars
         });
-        root.saveTransition(playlistId, next);
+        root.saveTransition(playlistId, next, null);
         MusicStore.toast(
             Translation.tr("Transición pegada (%1 · %2 bars)").arg(MixLogic.transitionLabel(next)).arg(clampedBars),
             "content_paste",
@@ -800,125 +523,6 @@ Singleton {
             "",
             null
         );
-    }
-
-    // ── Export / Import Mix JSON & Export Continuous DJ Set Audio (MP3/WAV) ──
-
-    property string _pendingImportPlaylistId: ""
-    property string _pendingExportPlaylistId: ""
-    property string _pendingExportTitle: ""
-    property string _pendingAudioPlaylistId: ""
-    property string _pendingAudioTitle: ""
-    property var _pendingAudioTracks: []
-    property string _pendingAudioFormat: "mp3"
-
-    readonly property Process _exportPicker: Process {
-        id: exportPicker
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const picked = (text || "").trim().split("\n")[0].trim();
-                const pid = root._pendingExportPlaylistId;
-                const title = root._pendingExportTitle;
-                root._pendingExportPlaylistId = "";
-                if (!pid || !picked) return;
-                root.request({ op: "exportPlaylistMix", playlistId: pid, title: title, targetDir: picked }, res => {
-                    if (res.ok && res.data?.path)
-                        MusicStore.toast(Translation.tr("Mix exportado en %1").arg(res.data.path), "download_done", "success", "", null);
-                    else
-                        MusicStore.toast(Translation.tr("No se pudo exportar el Mix JSON"), "error", "error", "", null);
-                });
-            }
-        }
-    }
-
-    readonly property Process _audioExportPicker: Process {
-        id: audioExportPicker
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const picked = (text || "").trim().split("\n")[0].trim();
-                const pid = root._pendingAudioPlaylistId;
-                const title = root._pendingAudioTitle;
-                const tracks = root._pendingAudioTracks;
-                const fmt = root._pendingAudioFormat;
-                root._pendingAudioPlaylistId = "";
-                root._pendingAudioTracks = [];
-                if (!pid || !picked || !tracks.length) return;
-                const st = root.stateOf(pid);
-                root.exportActive = true;
-                root.exportPercent = 2;
-                root.exportStage = "preparing";
-                MusicStore.toast(Translation.tr("Renderizando DJ Set (%1)…").arg(fmt.toUpperCase()), "album", "info", "", null);
-                root.request({
-                    op: "exportAudioSet",
-                    playlistId: pid,
-                    title: title,
-                    tracks: tracks.map(t => ({
-                        videoId: String(t?.videoId || ""),
-                        title: String(t?.title || ""),
-                        localPath: t?.localPath || t?.path || ""
-                    })).filter(t => t.videoId.length > 0),
-                    transitions: st.transitions || [],
-                    targetDir: picked,
-                    format: fmt
-                }, res => {
-                    root.exportActive = false;
-                    if (res.ok && res.data?.path)
-                        MusicStore.toast(Translation.tr("DJ Set exportado: %1").arg(res.data.path), "album", "success", "", null);
-                    else
-                        MusicStore.toast(Translation.tr("Error al exportar DJ Set: %1").arg(res?.error || ""), "error", "error", "", null);
-                });
-            }
-        }
-    }
-
-    readonly property Process _importPicker: Process {
-        id: importPicker
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const picked = (text || "").trim().split("\n")[0].trim();
-                const pid = root._pendingImportPlaylistId;
-                root._pendingImportPlaylistId = "";
-                if (!pid || !picked) return;
-                root.importFromPath(pid, picked);
-            }
-        }
-    }
-
-    function exportMix(playlistId: string, title: string): void {
-        if (!playlistId) return;
-        root._pendingExportPlaylistId = playlistId;
-        root._pendingExportTitle = title || playlistId;
-        exportPicker.command = [
-            "python3", Directories.scriptPath + "/portal_pick.py",
-            "--title", Translation.tr("Elegí carpeta para exportar Mix JSON"),
-            "--directory"
-        ];
-        exportPicker.running = true;
-    }
-
-    function exportAudioSet(playlistId: string, title: string, tracks, fmt: string): void {
-        if (!playlistId || !Array.isArray(tracks) || tracks.length < 2 || root.exportActive) return;
-        root._pendingAudioPlaylistId = playlistId;
-        root._pendingAudioTitle = title || playlistId;
-        root._pendingAudioTracks = tracks.slice();
-        root._pendingAudioFormat = fmt || "mp3";
-        audioExportPicker.command = [
-            "python3", Directories.scriptPath + "/portal_pick.py",
-            "--title", Translation.tr("Elegí carpeta para exportar DJ Set (%1)").arg((fmt || "mp3").toUpperCase()),
-            "--directory"
-        ];
-        audioExportPicker.running = true;
-    }
-
-    function importMix(playlistId: string): void {
-        if (!playlistId) return;
-        root._pendingImportPlaylistId = playlistId;
-        importPicker.command = [
-            "python3", Directories.scriptPath + "/portal_pick.py",
-            "--title", Translation.tr("Importar Mix JSON"),
-            "--filter", "JSON (*.json)|*.json"
-        ];
-        importPicker.running = true;
     }
 
     function importFromPath(playlistId: string, sourcePath: string): void {
@@ -930,7 +534,7 @@ Singleton {
             prevTransitions: Array.isArray(cur.transitions) ? cur.transitions.slice() : []
         };
         root._undoSnapshots = snaps;
-        root.request({ op: "importPlaylistMix", playlistId: playlistId, sourcePath: sourcePath }, res => {
+        root.backend.request({ op: "importPlaylistMix", playlistId: playlistId, sourcePath: sourcePath }, res => {
             if (res.ok && res.data?.state) {
                 const map = Object.assign({}, root.playlistStates);
                 map[playlistId] = res.data.state;
@@ -944,125 +548,6 @@ Singleton {
         });
     }
 
-    // ── Dual-Deck Playback Bridge ────────────────────────────────────────────
-
-    function playMixedCollection(playlistId: string, tracks, startIndex: int, startMs: real, paused: bool, cb): void {
-        if (!root.available) {
-            root.notifyUnavailable();
-            if (cb) cb({ ok: false, error: "mixer_dependencies_missing" });
-            return;
-        }
-        if (!Array.isArray(tracks) || tracks.length === 0) {
-            if (cb) cb({ ok: false, error: "empty_tracks" });
-            return;
-        }
-        const st = root.stateOf(playlistId);
-        const payloadTracks = tracks.map(t => ({
-            uid: String(t?.uid || ""),
-            videoId: String(t?.videoId || ""),
-            title: String(t?.title || ""),
-            duration: Number(t?.duration || (Number(t?.durationMs || 0) / 1000) || 0),
-            localPath: t?.localPath || t?.path || ""
-        })).filter(t => t.videoId.length > 0);
-
-        if (root.active) root.request({ op: "stop" }, null);
-        const session = ++root.playbackSession;
-        root.loadingTrack = true;
-        root.active = true;
-        root.activePlaylistId = playlistId;
-        root.inTransition = false;
-        root.nextMixStartMs = -1;
-        root.nextMixDurationMs = 0;
-        root.nextMixBypass = false;
-        root.playbackRate = root.liveTempoScale;
-        root.request({ op: "volume", value: MusicStore.volume }, null);
-        root.request({ op: "muted", value: MusicStore.muted }, null);
-        root.request({
-            op: "setLiveControl",
-            eqLow: root.liveEqLow, eqMid: root.liveEqMid, eqHigh: root.liveEqHigh,
-            filter: root.liveFilter, fxPad: root.liveFxPad, tempoScale: root.liveTempoScale
-        }, null);
-        root.request({
-            op: "playQueue", session: session,
-            startSec: Math.max(0, startMs / 1000), paused: paused,
-            repeatOne: MusicPlayer.repeatMode === "one" || MusicStore.sleepAtTrackEnd,
-            playlistId: playlistId,
-            tracks: payloadTracks,
-            startIndex: Math.max(0, Math.min(payloadTracks.length - 1, startIndex)),
-            transitions: st.transitions || []
-        }, res => {
-            if (session !== root.playbackSession) return;
-            root.loadingTrack = false;
-            if (!res.ok) {
-                root.active = false;
-                if (String(res.error || "").indexOf("mixer_dependencies_missing") === 0) {
-                    root.available = false;
-                    root.notifyUnavailable();
-                }
-            }
-            if (cb) cb(res);
-        });
-    }
-
-    function pausePlayback(): void {
-        if (root.active || root.previewPlaying) root.request({ op: "pause" }, null);
-    }
-
-    function resumePlayback(): void {
-        if (root.active) root.request({ op: "resume" }, null);
-    }
-
-    function stopPlayback(): void {
-        const playing = root.active;
-        ++root.playbackSession;
-        root.loadingTrack = false;
-        root.active = false;
-        root.activePlaylistId = "";
-        root.inTransition = false;
-        root.activeTransitionPreset = "";
-        root.nextMixStartMs = -1;
-        root.nextMixDurationMs = 0;
-        root.nextMixBypass = false;
-        root.previewPlaying = false;
-        root.playbackRate = 1.0;
-        root.vuA = root.vuB = root.vuL = root.vuR = 0;
-        if (root.daemonReady || (playing && daemonProc.running)) root.request({ op: "stop" }, null);
-    }
-
-    function seekPlayback(ms: real, cb): void {
-        if (root.active) root.request({ op: "seek", value: Math.max(0, ms / 1000.0) }, cb || null);
-        else if (cb) cb({ ok: false, error: "not_active" });
-    }
-
-    function syncQueue(tracks, currentIndex: int): void {
-        if (!root.active || root.loadingTrack || !Array.isArray(tracks) || tracks.length === 0) return;
-        const payloadTracks = tracks.map(t => ({
-            uid: String(t?.uid || ""),
-            videoId: String(t?.videoId || ""),
-            title: String(t?.title || ""),
-            duration: Number(t?.duration || (Number(t?.durationMs || 0) / 1000) || 0),
-            localPath: String(t?.localPath || t?.path || "")
-        })).filter(t => t.videoId.length > 0);
-        if (payloadTracks.length === 0) return;
-        const st = root.activePlaylistId ? root.stateOf(root.activePlaylistId) : null;
-        root.request({
-            op: "updateQueue",
-            tracks: payloadTracks,
-            currentIndex: Math.max(0, Math.min(payloadTracks.length - 1, currentIndex)),
-            transitions: st?.transitions || []
-        }, null);
-    }
-
-    function setVolume(v: real): void {
-        if (root.daemonReady) root.request({ op: "volume", value: Math.max(0, Math.min(1, v)) }, null);
-    }
-
-    function setMuted(m: bool): void {
-        if (root.daemonReady) root.request({ op: "muted", value: Boolean(m) }, null);
-    }
-
-    // ── Transition Editor Modal & Live Loop Preview ──────────────────────────
-
     function openEditor(playlistId: string, fromTrack, toTrack): void {
         if (!root.available) {
             root.notifyUnavailable();
@@ -1072,13 +557,12 @@ Singleton {
         const fromId = String(fromTrack.videoId);
         const toId = String(toTrack.videoId);
         const existing = root.transitionFor(playlistId, fromId, toId);
-        root.editorRequest = {
+        root.editor.open({
             playlistId: playlistId,
             fromTrack: root._plainTrack(fromTrack),
             toTrack: root._plainTrack(toTrack),
             transition: existing ? Object.assign({}, existing) : null
-        };
-        root.editorOpen = true;
+        });
     }
 
     // Queue rows are live ListModel objects; reading unknown roles from them inside bindings
@@ -1098,103 +582,10 @@ Singleton {
         };
     }
 
-    function closeEditor(): void {
-        root.stopPreview();
-        root.editorOpen = false;
-        root.editorRequest = null;
-    }
-
-    function overrideTrackBpm(videoId: string, localPath: string, newBpm: real, cb): void {
-        if (!videoId || !(newBpm > 0)) return;
-        const clamped = Math.round(Math.max(45, Math.min(220, Number(newBpm))) * 10) / 10;
-        root.request({
-            op: "overrideBpm",
-            videoId: videoId,
-            localPath: localPath || "",
-            bpm: clamped
-        }, res => {
-            if (res.ok && res.data?.summary) {
-                const next = Object.assign({}, root.analysisMap);
-                next[videoId] = res.data.summary;
-                root.analysisMap = next;
-                root.analysisVersion++;
-            }
-            if (cb) cb(res);
-        });
-    }
-
-    function fetchTransitionData(fromTrack, toTrack, transition, cb): void {
-        if (!fromTrack?.videoId || !toTrack?.videoId) return;
-        root.request({
-            op: "getTransitionData",
-            fromVideoId: String(fromTrack.videoId),
-            toVideoId: String(toTrack.videoId),
-            fromLocal: fromTrack.localPath || fromTrack.path || "",
-            toLocal: toTrack.localPath || toTrack.path || "",
-            transition: transition || null,
-            points: 96
-        }, cb);
-    }
-
-    function sampleCurves(transition, analysisA, analysisB, cb): void {
-        root.request({
-            op: "sampleCurves",
-            transition: transition,
-            bpmA: analysisA?.bpm || 120,
-            bpmB: analysisB?.bpm || 120,
-            camelotA: analysisA?.camelot || "",
-            camelotB: analysisB?.camelot || "",
-            energyA: analysisA?.energyAvg ?? 0.5,
-            energyB: analysisB?.energyAvg ?? 0.5,
-            points: 96
-        }, cb);
-    }
-
-    function startPreview(fromTrack, toTrack, transition, cb): void {
-        if (!fromTrack?.videoId || !toTrack?.videoId) return;
-        if (!root.active && MusicPlayer.isPlaying) MusicPlayer.pause();
-        root.setVolume(MusicStore.volume);
-        root.setMuted(MusicStore.muted);
-        root.request({
-            op: "startPreview",
-            fromVideoId: String(fromTrack.videoId),
-            toVideoId: String(toTrack.videoId),
-            fromLocal: fromTrack.localPath || fromTrack.path || "",
-            toLocal: toTrack.localPath || toTrack.path || "",
-            transition: transition
-        }, res => {
-            root.previewPlaying = !!res.ok;
-            if (cb) cb(res);
-        });
-    }
-
-    function updatePreview(transition): void {
-        if (!root.previewPlaying) return;
-        root.request({ op: "updatePreview", transition: transition }, null);
-    }
-
-    function stopPreview(): void {
-        if (!root.previewPlaying && !root.daemonReady) return;
-        root.previewPlaying = false;
-        root.previewTimelineT = 0.0;
-        root.previewPhaseProgress = 0.0;
-        if (root.daemonReady) root.request({ op: "stopPreview" }, null);
-    }
 
     function shutdown(): void {
-        root.closing = true;
-        root.active = false;
-        root.previewPlaying = false;
-        root.djDeckOpen = false;
-        root.reorderPreviewOpen = false;
-        root.reorderPreviewRequest = null;
-        root.nextMixStartMs = -1;
-        root.nextMixDurationMs = 0;
-        root.nextMixBypass = false;
-        root._pending = {};
-        if (exportPicker.running) exportPicker.running = false;
-        if (audioExportPicker.running) audioExportPicker.running = false;
-        if (importPicker.running) importPicker.running = false;
-        daemonProc.stdinEnabled = false;
+        root.editor.close();
+        root.files.shutdown();
+        root.backend.shutdown();
     }
 }

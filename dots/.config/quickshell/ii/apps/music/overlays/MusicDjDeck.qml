@@ -41,21 +41,21 @@ Item {
         function onDataChanged() { Qt.callLater(root.refreshNext); }
     }
     readonly property var metaA: {
-        void MusicMix.analysisVersion;
-        return root.curTrack?.videoId ? MusicMix.analysisOf(root.curTrack.videoId) : null;
+        void MusicMix.analysis.analysisVersion;
+        return root.curTrack?.videoId ? MusicMix.analysis.analysisOf(root.curTrack.videoId) : null;
     }
     readonly property var metaB: {
-        void MusicMix.analysisVersion;
-        return root.nextTrack?.videoId ? MusicMix.analysisOf(root.nextTrack.videoId) : null;
+        void MusicMix.analysis.analysisVersion;
+        return root.nextTrack?.videoId ? MusicMix.analysis.analysisOf(root.nextTrack.videoId) : null;
     }
     readonly property real baseBpmA: Number(root.metaA?.bpm || 0)
-    readonly property real liveBpmA: root.baseBpmA > 0 ? (root.baseBpmA * MusicMix.liveTempoScale) : 0
+    readonly property real liveBpmA: root.baseBpmA > 0 ? (root.baseBpmA * MusicMix.playback.liveTempoScale) : 0
     readonly property real baseBpmB: Number(root.metaB?.bpm || 0)
 
     property string mixNowPreset: "sonic"
 
     readonly property string filterLabel: {
-        const fv = MusicMix.liveFilter;
+        const fv = MusicMix.playback.liveFilter;
         if (fv < -0.03) {
             const hz = Math.round(18500 * Math.pow(140 / 18500, -fv));
             return Translation.tr("Bajo el agua · %1").arg(hz >= 1000 ? ((hz / 1000).toFixed(1) + " kHz") : (hz + " Hz"));
@@ -68,7 +68,7 @@ Item {
     }
 
     Keys.onEscapePressed: event => {
-        MusicMix.djDeckOpen = false;
+        MusicMix.playback.djDeckOpen = false;
         event.accepted = true;
     }
 
@@ -77,7 +77,7 @@ Item {
         color: Qt.rgba(0, 0, 0, 0.55)
         MouseArea {
             anchors.fill: parent
-            onClicked: MusicMix.djDeckOpen = false
+            onClicked: MusicMix.playback.djDeckOpen = false
         }
     }
 
@@ -136,10 +136,10 @@ Item {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
                         maximumLineCount: 2
-                        text: MusicMix.active
+                        text: MusicMix.playback.active
                             ? Translation.tr("Mové cualquier control o tocá un efecto abajo para transformar en vivo lo que está sonando")
                             : Translation.tr("Primero activá 'Mixear' y dale Play a una playlist para usar los efectos en vivo")
-                        color: MusicMix.active ? MusicStyle.colSubtext : MusicStyle.colPrimary
+                        color: MusicMix.playback.active ? MusicStyle.colSubtext : MusicStyle.colPrimary
                         font.pixelSize: MusicStyle.textSmallSize
                     }
                 }
@@ -149,14 +149,14 @@ Item {
                     size: MusicStyle.buttonHeightSmall
                     symbol: "restart_alt"
                     label: Translation.tr("Restablecer todo")
-                    onClicked: MusicMix.resetLiveControls()
+                    onClicked: MusicMix.playback.resetLiveControls()
                 }
                 MusicIconButton {
                     kind: "text-neutral"
                     size: MusicStyle.buttonHeightSmall
                     symbol: "close"
                     label: Translation.tr("Cerrar")
-                    onClicked: MusicMix.djDeckOpen = false
+                    onClicked: MusicMix.playback.djDeckOpen = false
                 }
             }
 
@@ -173,7 +173,7 @@ Item {
                     implicitHeight: 108
                     radius: MusicStyle.radiusLarge
                     color: MusicStyle.colLayer1
-                    border.width: MusicMix.active ? 1 : 0
+                    border.width: MusicMix.playback.active ? 1 : 0
                     border.color: Qt.rgba(MusicStyle.colPrimary.r, MusicStyle.colPrimary.g, MusicStyle.colPrimary.b, 0.35)
                     clip: true
 
@@ -228,7 +228,7 @@ Item {
                                 Layout.preferredHeight: 6; radius: 3
                                 color: MusicStyle.colSurfaceHighest
                                 Rectangle {
-                                    width: parent.width * Math.min(1.0, MusicMix.vuA)
+                                    width: parent.width * Math.min(1.0, MusicMix.playback.vuA)
                                     height: parent.height; radius: 3
                                     color: MusicStyle.colPrimary
                                     Behavior on width { enabled: MusicStyle.animate; NumberAnimation { duration: 70 } }
@@ -260,10 +260,10 @@ Item {
                             Layout.preferredHeight: 34
                             implicitHeight: 34
                             padding: 0
-                            enabled: MusicMix.active && root.nextTrack !== null && !MusicMix.inTransition
+                            enabled: MusicMix.playback.active && root.nextTrack !== null && !MusicMix.playback.inTransition
                             opacity: enabled ? 1.0 : 0.45
                             hoverEnabled: true
-                            onClicked: MusicMix.triggerMixNow(root.mixNowPreset === "auto" ? "" : root.mixNowPreset)
+                            onClicked: MusicMix.playback.triggerMixNow(root.mixNowPreset === "auto" ? "" : root.mixNowPreset)
                             HoverHandler { cursorShape: mixNowBtn.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
                             background: Rectangle {
                                 radius: 17
@@ -273,14 +273,14 @@ Item {
                                 anchors.centerIn: parent
                                 spacing: 6
                                 MusicIcon {
-                                    symbol: MusicMix.inTransition ? "graphic_eq" : "bolt"
+                                    symbol: MusicMix.playback.inTransition ? "graphic_eq" : "bolt"
                                     size: 16
                                     color: MusicStyle.colOnPrimary
                                 }
                                 MusicText {
                                     wrapMode: Text.NoWrap
-                                    text: MusicMix.inTransition
-                                        ? Translation.tr("Mezclando %1%").arg(Math.round(MusicMix.transitionProgress * 100))
+                                    text: MusicMix.playback.inTransition
+                                        ? Translation.tr("Mezclando %1%").arg(Math.round(MusicMix.playback.transitionProgress * 100))
                                         : Translation.tr("Mezclar ahora")
                                     color: MusicStyle.colOnPrimary
                                     font.pixelSize: 12; font.weight: Font.Bold
@@ -297,7 +297,7 @@ Item {
                             color: MusicStyle.colSurfaceHighest
                             Rectangle {
                                 width: 28; height: 6; radius: 3
-                                x: Math.max(0, Math.min(parent.width - width, (MusicMix.inTransition ? MusicMix.transitionProgress : 0.0) * (parent.width - width)))
+                                x: Math.max(0, Math.min(parent.width - width, (MusicMix.playback.inTransition ? MusicMix.playback.transitionProgress : 0.0) * (parent.width - width)))
                                 color: MusicStyle.colPrimary
                                 Behavior on x { enabled: MusicStyle.animate; NumberAnimation { duration: 90 } }
                             }
@@ -374,7 +374,7 @@ Item {
                     implicitHeight: 108
                     radius: MusicStyle.radiusLarge
                     color: MusicStyle.colLayer1
-                    border.width: MusicMix.inTransition ? 1 : 0
+                    border.width: MusicMix.playback.inTransition ? 1 : 0
                     border.color: Qt.rgba(MusicStyle.colPrimary.r, MusicStyle.colPrimary.g, MusicStyle.colPrimary.b, 0.5)
                     clip: true
 
@@ -397,13 +397,13 @@ Item {
                                 spacing: 6
                                 Rectangle {
                                     Layout.preferredHeight: 20; implicitWidth: Math.ceil(nextPillLbl.implicitWidth) + 18; Layout.preferredWidth: implicitWidth; radius: 10
-                                    color: MusicMix.inTransition ? MusicStyle.colPrimary : MusicStyle.colSecondaryContainer
+                                    color: MusicMix.playback.inTransition ? MusicStyle.colPrimary : MusicStyle.colSecondaryContainer
                                     MusicText {
                                         id: nextPillLbl
                                         anchors.centerIn: parent
                                         wrapMode: Text.NoWrap
                                         text: "SIGUIENTE"
-                                        color: MusicMix.inTransition ? MusicStyle.colOnPrimary : MusicStyle.colOnSecondaryContainer
+                                        color: MusicMix.playback.inTransition ? MusicStyle.colOnPrimary : MusicStyle.colOnSecondaryContainer
                                         font.pixelSize: 9; font.weight: Font.Bold
                                     }
                                 }
@@ -429,7 +429,7 @@ Item {
                                 Layout.preferredHeight: 6; radius: 3
                                 color: MusicStyle.colSurfaceHighest
                                 Rectangle {
-                                    width: parent.width * Math.min(1.0, MusicMix.vuB)
+                                    width: parent.width * Math.min(1.0, MusicMix.playback.vuB)
                                     height: parent.height; radius: 3
                                     color: MusicStyle.colTertiary
                                     Behavior on width { enabled: MusicStyle.animate; NumberAnimation { duration: 70 } }
@@ -475,9 +475,9 @@ Item {
 
                         Repeater {
                             model: [
-                                { key: "eqHigh", label: Translation.tr("Agudos"), sub: Translation.tr("Brillo"),  val: MusicMix.liveEqHigh, col: "#F279E8" },
-                                { key: "eqMid",  label: Translation.tr("Medios"), sub: Translation.tr("Voces"),   val: MusicMix.liveEqMid,  col: "#F5C242" },
-                                { key: "eqLow",  label: Translation.tr("Graves"), sub: Translation.tr("Bombo"),   val: MusicMix.liveEqLow,  col: "#5AC8FA" }
+                                { key: "eqHigh", label: Translation.tr("Agudos"), sub: Translation.tr("Brillo"),  val: MusicMix.playback.liveEqHigh, col: "#F279E8" },
+                                { key: "eqMid",  label: Translation.tr("Medios"), sub: Translation.tr("Voces"),   val: MusicMix.playback.liveEqMid,  col: "#F5C242" },
+                                { key: "eqLow",  label: Translation.tr("Graves"), sub: Translation.tr("Bombo"),   val: MusicMix.playback.liveEqLow,  col: "#5AC8FA" }
                             ]
                             delegate: RowLayout {
                                 id: eqRow
@@ -509,7 +509,7 @@ Item {
                                     onMoved: {
                                         const patch = {};
                                         patch[eqRow.modelData.key] = value;
-                                        MusicMix.setLiveControl(patch);
+                                        MusicMix.playback.setLiveControl(patch);
                                     }
                                     background: Rectangle {
                                         x: eqSl.leftPadding
@@ -536,7 +536,7 @@ Item {
                                     onClicked: {
                                         const patch = {};
                                         patch[eqRow.modelData.key] = eqRow.mutedBand ? 1.0 : 0.0;
-                                        MusicMix.setLiveControl(patch);
+                                        MusicMix.playback.setLiveControl(patch);
                                     }
                                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                                     background: Rectangle {
@@ -585,7 +585,7 @@ Item {
                                 Item { Layout.fillWidth: true }
                                 MusicText {
                                     text: root.filterLabel
-                                    color: Math.abs(MusicMix.liveFilter) > 0.03 ? MusicStyle.colPrimary : MusicStyle.colSubtext
+                                    color: Math.abs(MusicMix.playback.liveFilter) > 0.03 ? MusicStyle.colPrimary : MusicStyle.colSubtext
                                     font.pixelSize: 11; font.weight: Font.Bold
                                 }
                             }
@@ -595,8 +595,8 @@ Item {
                                     id: fltSl
                                     Layout.fillWidth: true
                                     from: -1.0; to: 1.0
-                                    value: MusicMix.liveFilter
-                                    onMoved: MusicMix.setLiveControl({ filter: Math.abs(value) < 0.04 ? 0.0 : value })
+                                    value: MusicMix.playback.liveFilter
+                                    onMoved: MusicMix.playback.setLiveControl({ filter: Math.abs(value) < 0.04 ? 0.0 : value })
                                     background: Rectangle {
                                         x: fltSl.leftPadding
                                         y: fltSl.topPadding + fltSl.availableHeight / 2 - 3
@@ -608,7 +608,7 @@ Item {
                                             x: Math.min(mid, cur)
                                             width: Math.abs(cur - mid)
                                             height: parent.height; radius: 3
-                                            color: MusicMix.liveFilter < 0 ? "#5AC8FA" : "#F279E8"
+                                            color: MusicMix.playback.liveFilter < 0 ? "#5AC8FA" : "#F279E8"
                                         }
                                     }
                                     handle: Rectangle {
@@ -621,7 +621,7 @@ Item {
                                 MusicButton {
                                     kind: "tonal"; size: 26
                                     label: Translation.tr("Centro")
-                                    onClicked: MusicMix.setLiveControl({ filter: 0.0 })
+                                    onClicked: MusicMix.playback.setLiveControl({ filter: 0.0 })
                                 }
                             }
                             RowLayout {
@@ -647,7 +647,7 @@ Item {
                                 }
                                 Item { Layout.fillWidth: true }
                                 MusicText {
-                                    readonly property real pct: Math.round((MusicMix.liveTempoScale - 1.0) * 1000) / 10
+                                    readonly property real pct: Math.round((MusicMix.playback.liveTempoScale - 1.0) * 1000) / 10
                                     text: (root.liveBpmA > 0 ? (root.liveBpmA.toFixed(1) + " BPM · ") : "") + (pct > 0 ? "+" : "") + pct.toFixed(1) + "%"
                                     color: Math.abs(pct) >= 0.1 ? MusicStyle.colPrimary : MusicStyle.colSubtext
                                     font.pixelSize: 11; font.weight: Font.Bold
@@ -659,8 +659,8 @@ Item {
                                     id: tempoSl
                                     Layout.fillWidth: true
                                     from: 0.92; to: 1.08
-                                    value: MusicMix.liveTempoScale
-                                    onMoved: MusicMix.setLiveControl({ tempoScale: Math.abs(value - 1.0) < 0.004 ? 1.0 : value })
+                                    value: MusicMix.playback.liveTempoScale
+                                    onMoved: MusicMix.playback.setLiveControl({ tempoScale: Math.abs(value - 1.0) < 0.004 ? 1.0 : value })
                                     background: Rectangle {
                                         x: tempoSl.leftPadding
                                         y: tempoSl.topPadding + tempoSl.availableHeight / 2 - 3
@@ -685,7 +685,7 @@ Item {
                                 MusicButton {
                                     kind: "tonal"; size: 26
                                     label: "0%"
-                                    onClicked: MusicMix.setLiveControl({ tempoScale: 1.0 })
+                                    onClicked: MusicMix.playback.setLiveControl({ tempoScale: 1.0 })
                                 }
                             }
                             RowLayout {
@@ -729,12 +729,12 @@ Item {
                         delegate: AbstractButton {
                             id: fxPad
                             required property var modelData
-                            readonly property bool lit: MusicMix.liveFxPad === modelData.id
+                            readonly property bool lit: MusicMix.playback.liveFxPad === modelData.id
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
                             implicitHeight: 64
                             hoverEnabled: true
-                            onClicked: MusicMix.setLiveControl({ fxPad: fxPad.lit ? "none" : fxPad.modelData.id })
+                            onClicked: MusicMix.playback.setLiveControl({ fxPad: fxPad.lit ? "none" : fxPad.modelData.id })
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
 
                             background: Rectangle {

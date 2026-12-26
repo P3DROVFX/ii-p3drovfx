@@ -12,25 +12,25 @@ AbstractButton {
     property bool compact: false
     property var scheme: null
 
-    visible: MusicMix.active
+    visible: MusicMix.playback.active
     implicitHeight: root.compact ? 18 : 22
     implicitWidth: row.implicitWidth + (root.compact ? 12 : 16)
     padding: 0
     hoverEnabled: true
-    Accessible.name: MusicMix.inTransition
+    Accessible.name: MusicMix.playback.inTransition
         ? Translation.tr("Mix activo · mezclando canciones")
         : Translation.tr("Modo Mix activo")
 
     onClicked: {
         // Open Live DJ Performance Deck directly from the bottom floating bar!
-        MusicMix.djDeckOpen = !MusicMix.djDeckOpen;
+        MusicMix.playback.djDeckOpen = !MusicMix.playback.djDeckOpen;
     }
 
     HoverHandler { id: hov; cursorShape: Qt.PointingHandCursor }
 
     background: Rectangle {
         radius: height / 2
-        color: MusicMix.inTransition
+        color: MusicMix.playback.inTransition
             ? MusicStyle.sc(root.scheme, "colPrimary")
             : hov.hovered
                 ? MusicStyle.sc(root.scheme, "colPrimaryContainerHover")
@@ -54,11 +54,11 @@ AbstractButton {
             anchors.verticalCenter: parent.verticalCenter
             symbol: "graphic_eq"
             size: root.compact ? 11 : 13
-            color: MusicMix.inTransition
+            color: MusicMix.playback.inTransition
                 ? MusicStyle.sc(root.scheme, "colOnPrimary")
                 : MusicStyle.sc(root.scheme, "colOnPrimaryContainer")
             SequentialAnimation on opacity {
-                running: MusicMix.active && MusicMix.inTransition && MusicStyle.animate
+                running: MusicMix.playback.active && MusicMix.playback.inTransition && MusicStyle.animate
                 loops: Animation.Infinite
                 NumberAnimation { to: 0.45; duration: 420 }
                 NumberAnimation { to: 1.0; duration: 420 }
@@ -67,10 +67,10 @@ AbstractButton {
 
         MusicText {
             anchors.verticalCenter: parent.verticalCenter
-            text: MusicMix.inTransition
-                ? (root.compact ? "MIX" : Translation.tr("MIX · %1%").arg(Math.round(MusicMix.transitionProgress * 100)))
+            text: MusicMix.playback.inTransition
+                ? (root.compact ? "MIX" : Translation.tr("MIX · %1%").arg(Math.round(MusicMix.playback.transitionProgress * 100)))
                 : "MIX"
-            color: MusicMix.inTransition
+            color: MusicMix.playback.inTransition
                 ? MusicStyle.sc(root.scheme, "colOnPrimary")
                 : MusicStyle.sc(root.scheme, "colOnPrimaryContainer")
             font.pixelSize: root.compact ? 10 : 11

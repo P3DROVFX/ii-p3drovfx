@@ -24,7 +24,7 @@ Rectangle {
 
     readonly property bool mixEnabled: root.playlistId.length > 0 && MusicMix.isMixEnabled(root.playlistId)
     readonly property bool hasCustomOrder: root.playlistId.length > 0 && MusicMix.hasCustomOrder(root.playlistId)
-    readonly property var progress: root.playlistId.length > 0 ? MusicMix.progressOf(root.playlistId) : null
+    readonly property var progress: root.playlistId.length > 0 ? MusicMix.analysis.progressOf(root.playlistId) : null
     readonly property bool analyzing: Boolean(root.progress && root.progress.active && root.progress.total > 0)
     readonly property int analyzedDone: Number(root.progress?.done || 0)
     readonly property int analyzedTotal: Number(root.progress?.total || 0)
@@ -142,12 +142,12 @@ Rectangle {
         // Open Live DJ Deck Console
         MusicButton {
             visible: root.mixEnabled
-            kind: MusicMix.djDeckOpen ? "filled" : "tonal"
+            kind: MusicMix.playback.djDeckOpen ? "filled" : "tonal"
             size: MusicStyle.buttonHeightSmall
             symbol: "tune"
             label: root.compact ? "DJ" : Translation.tr("DJ Deck")
             tooltip: Translation.tr("Abrir consola DJ en vivo (EQ Kill, Color Filter, FX Pads, Tempo, Mix Now)")
-            onClicked: MusicMix.djDeckOpen = !MusicMix.djDeckOpen
+            onClicked: MusicMix.playback.djDeckOpen = !MusicMix.playback.djDeckOpen
         }
 
         MusicButton {
@@ -175,7 +175,7 @@ Rectangle {
 
         // Subtle async analysis progress pill
         Rectangle {
-            visible: root.mixEnabled && (root.analyzing || MusicMix.exportActive)
+            visible: root.mixEnabled && (root.analyzing || MusicMix.files.exportActive)
             height: MusicStyle.buttonHeightSmall
             implicitWidth: Math.ceil(progRow.implicitWidth) + 28
             width: implicitWidth
@@ -193,7 +193,7 @@ Rectangle {
                     radius: 4
                     color: MusicStyle.sc(root.scheme, "colPrimary")
                     SequentialAnimation on opacity {
-                        running: root.mixEnabled && (root.analyzing || MusicMix.exportActive) && MusicStyle.animate
+                        running: root.mixEnabled && (root.analyzing || MusicMix.files.exportActive) && MusicStyle.animate
                         loops: Animation.Infinite
                         NumberAnimation { to: 0.25; duration: 550 }
                         NumberAnimation { to: 1.0; duration: 550 }
@@ -202,8 +202,8 @@ Rectangle {
 
                 MusicText {
                     wrapMode: Text.NoWrap
-                    text: MusicMix.exportActive
-                        ? Translation.tr("Exportando set %1%").arg(Math.round(MusicMix.exportPercent))
+                    text: MusicMix.files.exportActive
+                        ? Translation.tr("Exportando set %1%").arg(Math.round(MusicMix.files.exportPercent))
                         : Translation.tr("Analizando %1/%2").arg(root.analyzedDone).arg(root.analyzedTotal)
                     color: MusicStyle.sc(root.scheme, "colSubtext")
                     font.pixelSize: MusicStyle.textSmallSize
@@ -217,8 +217,8 @@ Rectangle {
                     color: MusicStyle.sc(root.scheme, "colSurfaceHighest")
                     Rectangle {
                         width: parent.width * Math.max(0.08, Math.min(1.0,
-                            MusicMix.exportActive
-                                ? (MusicMix.exportPercent / 100.0)
+                            MusicMix.files.exportActive
+                                ? (MusicMix.files.exportPercent / 100.0)
                                 : (root.analyzedDone / Math.max(1, root.analyzedTotal))
                         ))
                         height: parent.height
@@ -269,22 +269,22 @@ Rectangle {
         }
         MenuItem {
             text: Translation.tr("Exportar DJ Set como MP3 (320k)")
-            enabled: !MusicMix.exportActive && root.tracks.length >= 2
-            onTriggered: MusicMix.exportAudioSet(root.playlistId, root.playlistTitle, MusicMix.orderedTracks(root.playlistId, root.tracks), "mp3")
+            enabled: !MusicMix.files.exportActive && root.tracks.length >= 2
+            onTriggered: MusicMix.files.exportAudioSet(root.playlistId, root.playlistTitle, MusicMix.orderedTracks(root.playlistId, root.tracks), "mp3")
         }
         MenuItem {
             text: Translation.tr("Exportar DJ Set como WAV (Lossless)")
-            enabled: !MusicMix.exportActive && root.tracks.length >= 2
-            onTriggered: MusicMix.exportAudioSet(root.playlistId, root.playlistTitle, MusicMix.orderedTracks(root.playlistId, root.tracks), "wav")
+            enabled: !MusicMix.files.exportActive && root.tracks.length >= 2
+            onTriggered: MusicMix.files.exportAudioSet(root.playlistId, root.playlistTitle, MusicMix.orderedTracks(root.playlistId, root.tracks), "wav")
         }
         MenuSeparator {}
         MenuItem {
             text: Translation.tr("Exportar proyecto Mix (.json)")
-            onTriggered: MusicMix.exportMix(root.playlistId, root.playlistTitle)
+            onTriggered: MusicMix.files.exportMix(root.playlistId, root.playlistTitle)
         }
         MenuItem {
             text: Translation.tr("Importar proyecto Mix (.json)")
-            onTriggered: MusicMix.importMix(root.playlistId)
+            onTriggered: MusicMix.files.importMix(root.playlistId)
         }
     }
 }

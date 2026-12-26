@@ -128,11 +128,11 @@ Item {
         };
     }
     function refreshIncomingTrack(): void {
-        if (!MusicMix.active || !MusicMix.inTransition || root.handoffActive || root._handoffAwaitingCur) {
+        if (!MusicMix.playback.active || !MusicMix.playback.inTransition || root.handoffActive || root._handoffAwaitingCur) {
             root.incomingTrack = null;
             return;
         }
-        const toId = String(MusicMix.activeToId || "");
+        const toId = String(MusicMix.playback.activeToId || "");
         const curId = String(root.cur?.videoId || "");
         if (toId.length > 0 && toId !== curId) {
             for (let i = 0; i < MusicPlayer.queue.count; i++) {
@@ -151,13 +151,13 @@ Item {
         root.incomingTrack = null;
     }
     Connections {
-        target: MusicMix
+        target: MusicMix.playback
         function onActiveChanged() {
             root.refreshIncomingTrack();
-            if (!MusicMix.active) root.cancelMixVisuals();
+            if (!MusicMix.playback.active) root.cancelMixVisuals();
         }
         function onInTransitionChanged() {
-            if (MusicMix.inTransition) {
+            if (MusicMix.playback.inTransition) {
                 handoffWaitTimer.stop();
                 root._handoffAwaitingCur = false;
                 root.refreshIncomingTrack();
@@ -168,9 +168,9 @@ Item {
                 root.incomingTrack = null;
                 return;
             }
-            const completedMix = MusicMix.active && MusicPlayer.isPlaying && !root.tiny
+            const completedMix = MusicMix.playback.active && MusicPlayer.isPlaying && !root.tiny
                 && root._lastMixToId.length > 0
-                && (root._lastMixProgress >= 0.55 || Number(MusicMix.transitionProgress || 0) >= 0.95);
+                && (root._lastMixProgress >= 0.55 || Number(MusicMix.playback.transitionProgress || 0) >= 0.95);
             if (completedMix) {
                 if (root._curVid === root._lastMixToId) {
                     root._beginMixerHandoff();
@@ -251,7 +251,7 @@ Item {
         root._prevCurVid = root._curVid;
         const isMixerHandoff = root._curVid.length > 0 && root._curVid === root._lastMixToId
             && (root._handoffAwaitingCur || root._lastMixProgress >= 0.55)
-            && MusicMix.active && MusicPlayer.isPlaying && !root.tiny;
+            && MusicMix.playback.active && MusicPlayer.isPlaying && !root.tiny;
         if (isMixerHandoff) {
             root._beginMixerHandoff();
             return;
@@ -276,11 +276,11 @@ Item {
     }
 
     readonly property bool handoffActive: root.handoffSettle > 0.001
-    readonly property bool mixActive: MusicMix.active && MusicMix.inTransition && MusicPlayer.isPlaying
+    readonly property bool mixActive: MusicMix.playback.active && MusicMix.playback.inTransition && MusicPlayer.isPlaying
         && !root.tiny && !root.handoffActive && !root._handoffAwaitingCur
         && root.incomingTrack !== null && String(root.incomingTrack?.videoId || "") !== root._curVid
     // Purely coupled to real progress t: at t=0.0, slideA===0.0 (exact pixel match to normal state!)
-    readonly property real mixT: root.mixActive ? Math.max(0, Math.min(1, MusicMix.transitionProgress)) : 0
+    readonly property real mixT: root.mixActive ? Math.max(0, Math.min(1, MusicMix.playback.transitionProgress)) : 0
     readonly property real slideA: root.mixActive ? root.easeInOutCubic(Math.min(1.0, root.mixT / 0.34)) : 0.0
     readonly property real mixCoverBAlpha: root._handoffAwaitingCur ? 1.0 : (root.mixActive ? root.smoothstep(0.06, 0.50, root.mixT) : 0.0)
     readonly property real mixScaleB: root._handoffAwaitingCur ? 1.0 : (0.68 + 0.32 * root.smoothstep(0.04, 0.54, root.mixT))
@@ -294,8 +294,8 @@ Item {
     readonly property string mixBadgeText: {
         void MusicMix.stateVersion;
         if (!root.mixActive) return "";
-        const tr = MusicMix.activePlaylistId
-            ? MusicMix.transitionFor(MusicMix.activePlaylistId, MusicMix.activeFromId, MusicMix.activeToId)
+        const tr = MusicMix.playback.activePlaylistId
+            ? MusicMix.transitionFor(MusicMix.playback.activePlaylistId, MusicMix.playback.activeFromId, MusicMix.playback.activeToId)
             : null;
         const b = Number(tr?.bars || 0);
         return b > 0 ? ("MIX · " + b + (b === 1 ? " BAR" : " BARS")) : "MIX";
@@ -354,7 +354,7 @@ Item {
     }
     function _recordMixSnapshot(): void {
         if (!root.incomingTrack?.videoId) return;
-        root._lastMixProgress = Math.max(root._lastMixProgress, Math.max(0, Math.min(1, MusicMix.transitionProgress)));
+        root._lastMixProgress = Math.max(root._lastMixProgress, Math.max(0, Math.min(1, MusicMix.playback.transitionProgress)));
         root._lastMixToId = String(root.incomingTrack.videoId);
         root._lastMixTrack = root._copyTrackObj(root.incomingTrack);
         root._lastMixFromX = root.curMixBX;

@@ -12,6 +12,12 @@ singleton MusicIntegrations 1.0 MusicIntegrations.qml
 singleton MusicSources 1.0 MusicSources.qml
 singleton MusicCatalogIndex 1.0 MusicCatalogIndex.qml
 singleton MusicMix 1.0 MusicMix.qml
+MixAnalysis 1.0 mix/MixAnalysis.qml
+MixBackend 1.0 mix/MixBackend.qml
+MixEditorSession 1.0 mix/MixEditorSession.qml
+MixFiles 1.0 mix/MixFiles.qml
+MixPlayback 1.0 mix/MixPlayback.qml
+MixPreview 1.0 mix/MixPreview.qml
 MusicBackend 1.0 MusicBackend.qml
 MusicFamiliar 1.0 MusicFamiliar.qml
 MusicText 1.0 controls/MusicText.qml

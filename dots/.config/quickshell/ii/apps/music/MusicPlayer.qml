@@ -25,7 +25,7 @@ Singleton {
     property int lineIndex: -1         // synced lyric line reported by `status`
     property var error: null
     property bool windowVisible: true
-    readonly property bool mixMode: MusicMix.active
+    readonly property bool mixMode: MusicMix.playback.active
 
     readonly property real volume: MusicStore.volume
     readonly property bool muted: MusicStore.muted
@@ -185,8 +185,8 @@ Singleton {
     }
 
     function _syncMixQueueIfActive(): void {
-        if (!MusicMix.active || queueModel.count === 0 || root.currentIndex < 0) return;
-        MusicMix.syncQueue(root.queueRowsCopy(), root.currentIndex);
+        if (!MusicMix.playback.active || queueModel.count === 0 || root.currentIndex < 0) return;
+        MusicMix.playback.syncQueue(root.queueRowsCopy(), root.currentIndex);
     }
 
     function syncQueueTotal(): void {
@@ -194,7 +194,7 @@ Singleton {
     }
 
     function sendQueueWindow(serial: int, previousIndex: int, newIndex: int): void {
-        if (MusicMix.active) {
+        if (MusicMix.playback.active) {
             root._syncMixQueueIfActive();
             return;
         }
@@ -221,7 +221,7 @@ Singleton {
     }
 
     function sendQueueSetOrPlay(ids, startIndex: int, hasWindowHead: bool, cb): void {
-        if (MusicMix.active) MusicMix.stopPlayback();
+        if (MusicMix.playback.active) MusicMix.playback.stopPlayback();
         if (hasWindowHead && MusicStore.backend.fake.length === 0) {
             MusicStore.backend.call({
                 op: "queueSet",
@@ -263,8 +263,8 @@ Singleton {
         root.syncQueueTotal();
         root.bumpQueueVersion();
         root.applyCurrentFromQueue(clampedIdx);
-        if (MusicMix.active) {
-            root.startMix(MusicMix.activePlaylistId, clampedIdx, 0, false);
+        if (MusicMix.playback.active) {
+            root.startMix(MusicMix.playback.activePlaylistId, clampedIdx, 0, false);
             return;
         }
         root.error = null;
@@ -721,7 +721,7 @@ Singleton {
     }
 
     function resetQueuePager(): void {
-        if (MusicMix.active) MusicMix.stopPlayback();
+        if (MusicMix.playback.active) MusicMix.playback.stopPlayback();
         root.queueSerial++;
         root.resetQueueRecommendations();
         root.queuePager = null;
@@ -886,7 +886,7 @@ Singleton {
             if (!norm || !norm.videoId) continue;
             queueModel.append(norm);
             pager.seenIds[norm.videoId] = (pager.seenIds[norm.videoId] || 0) + 1;
-            if (MusicMix.active) { added++; continue; }
+            if (MusicMix.playback.active) { added++; continue; }
             const vid = norm.videoId;
             root.enqueueBackendOp(done => {
                 MusicStore.backend.queueInsert(vid, false, res => {
@@ -1049,7 +1049,7 @@ Singleton {
 
     function startMix(pid: string, index: int, position: real, paused: bool): void {
         if (index < 0 || index >= queueModel.count) return;
-        if (!MusicMix.active && MusicStore.backend.started) MusicStore.backend.stop(null);
+        if (!MusicMix.playback.active && MusicStore.backend.started) MusicStore.backend.stop(null);
         const serial = root.queueSerial;
         root.pendingRestoreSelect = false;
         root._clearSeekGuard();
@@ -1058,7 +1058,7 @@ Singleton {
         root.positionMs = position;
         root.error = null;
         root.state = paused ? "paused" : "loading";
-        MusicMix.playMixedCollection(pid || "queue", root.queueRowsCopy(), index, position, paused, res => {
+        MusicMix.playback.playMixedCollection(pid || "queue", root.queueRowsCopy(), index, position, paused, res => {
             if (serial !== root.queueSerial) return;
             if (!res?.ok) {
                 root.restoreNormalQueue(position, root.state === "paused");
@@ -1074,7 +1074,7 @@ Singleton {
         const serial = root.queueSerial;
         const index = root.currentIndex;
         if (index < 0 || index >= queueModel.count) return;
-        MusicMix.stopPlayback();
+        MusicMix.playback.stopPlayback();
         root.pendingRestoreSelect = true;
         root.pendingRestorePosMs = position;
         root.positionMs = position;
@@ -1083,7 +1083,7 @@ Singleton {
             op: "queueRestore", ids: root.queueRowsCopy().map(t => t.videoId),
             index: index, hasWindowHead: root.windowHead.length > 0
         }, res => {
-            if (serial !== root.queueSerial || MusicMix.active || !root.pendingRestoreSelect) return;
+            if (serial !== root.queueSerial || MusicMix.playback.active || !root.pendingRestoreSelect) return;
             if (!res?.ok) {
                 root.pendingRestoreSelect = false;
                 root.state = "error";
@@ -1095,17 +1095,17 @@ Singleton {
     }
 
     function leaveMix(): void {
-        if (MusicMix.active) root.restoreNormalQueue(root.positionMs, root.state === "paused");
+        if (MusicMix.playback.active) root.restoreNormalQueue(root.positionMs, root.state === "paused");
     }
 
     function toggleQueueMix(): bool {
-        if (queueModel.count < 2 && !MusicMix.active) return false;
-        if (!MusicMix.active && !MusicMix.available) {
+        if (queueModel.count < 2 && !MusicMix.playback.active) return false;
+        if (!MusicMix.playback.active && !MusicMix.available) {
             MusicMix.notifyUnavailable();
             return false;
         }
-        const pid = (MusicMix.active ? MusicMix.activePlaylistId : root.current?.sourceId) || "queue";
-        const enabling = !MusicMix.active;
+        const pid = (MusicMix.playback.active ? MusicMix.playback.activePlaylistId : root.current?.sourceId) || "queue";
+        const enabling = !MusicMix.playback.active;
         MusicMix.setMixEnabled(pid, enabling, root.queueRowsCopy());
         if (enabling) root.startMix(pid, Math.max(0, root.currentIndex), root.positionMs, root.state === "paused");
         return enabling;
@@ -1372,7 +1372,7 @@ Singleton {
         if (order) root.originalQueueOrder = order;
         root.syncQueueTotal();
         root.bumpQueueVersion();
-        if (MusicMix.active) { root._syncMixQueueIfActive(); return; }
+        if (MusicMix.playback.active) { root._syncMixQueueIfActive(); return; }
         root.enqueueBackendOp(done => {
             let left = ids.length;
             let failed = false;
@@ -1439,7 +1439,7 @@ Singleton {
                 return;
             }
 
-            if (MusicMix.active) {
+            if (MusicMix.playback.active) {
                 for (const row of prefix) queueModel.append(row);
                 root.syncQueueTotal();
                 root.bumpQueueVersion();
@@ -1527,8 +1527,8 @@ Singleton {
 
     function selectTrack(index: int): void {
         if (index < 0 || index >= queueModel.count) return;
-        if (MusicMix.active) {
-            root.startMix(MusicMix.activePlaylistId, index, 0, false);
+        if (MusicMix.playback.active) {
+            root.startMix(MusicMix.playback.activePlaylistId, index, 0, false);
             return;
         }
         const wasPendingRestore = root.pendingRestoreSelect;
@@ -1572,8 +1572,8 @@ Singleton {
     function pause(): void {
         if (!root.hasTrack) return;
         root.state = "paused";
-        if (MusicMix.active) {
-            MusicMix.pausePlayback();
+        if (MusicMix.playback.active) {
+            MusicMix.playback.pausePlayback();
             return;
         }
         if (!root.pendingRestoreSelect) MusicStore.backend.pause(null);
@@ -1581,9 +1581,9 @@ Singleton {
 
     function resume(): void {
         if (!root.hasTrack) return;
-        if (MusicMix.active) {
+        if (MusicMix.playback.active) {
             root.state = "playing";
-            MusicMix.resumePlayback();
+            MusicMix.playback.resumePlayback();
             return;
         }
         if (root.pendingRestoreSelect && root.currentIndex >= 0) {
@@ -1621,12 +1621,12 @@ Singleton {
         root.positionMs = 0;
         root.videoState = "off";
         root.error = null;
-        if (MusicMix.active && root.currentIndex >= 0 && root.currentIndex < queueModel.count) {
+        if (MusicMix.playback.active && root.currentIndex >= 0 && root.currentIndex < queueModel.count) {
             root.restoreNormalQueue(0, true);
             root.state = "idle";
             return;
         }
-        if (MusicMix.active) MusicMix.stopPlayback();
+        if (MusicMix.playback.active) MusicMix.playback.stopPlayback();
         MusicStore.backend.stop(null);
     }
 
@@ -1660,13 +1660,13 @@ Singleton {
             root.seekRequested();
             return;
         }
-        if (MusicMix.active && MusicMix.loadingTrack) {
-            root.startMix(MusicMix.activePlaylistId, root.currentIndex, clamped, root.state === "paused");
+        if (MusicMix.playback.active && MusicMix.playback.loadingTrack) {
+            root.startMix(MusicMix.playback.activePlaylistId, root.currentIndex, clamped, root.state === "paused");
             root.seekRequested();
             return;
         }
-        if (MusicMix.active) {
-            MusicMix.seekPlayback(clamped, res => {
+        if (MusicMix.playback.active) {
+            MusicMix.playback.seekPlayback(clamped, res => {
                 if (guardSerial !== root._seekGuardSerial) return;
                 if (res && res.ok) {
                     root._clearSeekGuard();
@@ -1743,7 +1743,7 @@ Singleton {
 
     function next(): void {
         if (!root.canNext) return;
-        if (MusicMix.active && !root.canPlayNextRecommendation) {
+        if (MusicMix.playback.active && !root.canPlayNextRecommendation) {
             const target = root.windowHead.length + root.currentIndex + 1;
             if (root.currentIndex + 1 < queueModel.count) root.selectTrack(root.currentIndex + 1);
             else root.rewindowAndPlay(root.windowTail.length ? target : 0);
@@ -1788,7 +1788,7 @@ Singleton {
 
     function previous(): void {
         if (!root.hasTrack) return;
-        if (MusicMix.active) {
+        if (MusicMix.playback.active) {
             if (root.positionMs > 3000) root.seek(0);
             else if (root.currentIndex > 0) root.selectTrack(root.currentIndex - 1);
             else if (root.windowHead.length) root.rewindowAndPlay(root.windowHead.length - 1);
@@ -1835,8 +1835,8 @@ Singleton {
         MusicStore.volume = clamped;
         if (clamped > 0 && MusicStore.muted) MusicStore.muted = false;
         MusicStore.backend.setVolume(MusicStore.muted ? 0 : clamped * 100, null);
-        MusicMix.setVolume(clamped);
-        MusicMix.setMuted(MusicStore.muted);
+        MusicMix.playback.setVolume(clamped);
+        MusicMix.playback.setMuted(MusicStore.muted);
     }
 
     function adjustVolume(delta: real): void {
@@ -1846,7 +1846,7 @@ Singleton {
     function toggleMute(): void {
         MusicStore.muted = !MusicStore.muted;
         MusicStore.backend.setVolume(MusicStore.muted ? 0 : MusicStore.volume * 100, null);
-        MusicMix.setMuted(MusicStore.muted);
+        MusicMix.playback.setMuted(MusicStore.muted);
     }
 
     function setVideo(enabled: bool): void {
@@ -1874,7 +1874,7 @@ Singleton {
     Connections {
         target: MusicStore.backend
         function onWorkerLost() {
-            if (MusicMix.active) return;
+            if (MusicMix.playback.active) return;
             if (root.state !== "playing" && root.state !== "loading") return;
             root.state = "error";
             root.error = { kind: "player_stopped", message: "" };
@@ -1907,8 +1907,8 @@ Singleton {
     }
 
     function syncMixEndMode(): void {
-        if (MusicMix.active)
-            MusicMix.request({ op: "repeatOne", value: root.repeatMode === "one" || MusicStore.sleepAtTrackEnd }, null);
+        if (MusicMix.playback.active)
+            MusicMix.playback.setRepeatOne(root.repeatMode === "one" || MusicStore.sleepAtTrackEnd);
     }
     onRepeatModeChanged: root.syncMixEndMode()
 
@@ -1960,7 +1960,7 @@ Singleton {
         if (QueueLogic.isIdentityOrder(order)) return;
         root.applyOrderToModel(order);
         root._syncMixQueueIfActive();
-        if (MusicMix.active) return;
+        if (MusicMix.playback.active) return;
         root.enqueueBackendOp(done => {
             MusicStore.backend.call({ op: "queueReorder", order: order }, res => {
                 if (done) done();
@@ -2014,8 +2014,8 @@ Singleton {
         } else if (index < root.currentIndex) {
             root.currentIndex -= 1;
         }
-        if (MusicMix.active) {
-            if (removingCurrent) root.startMix(MusicMix.activePlaylistId, root.currentIndex, 0, prevState === "paused");
+        if (MusicMix.playback.active) {
+            if (removingCurrent) root.startMix(MusicMix.playback.activePlaylistId, root.currentIndex, 0, prevState === "paused");
             else root._syncMixQueueIfActive();
             const token = ++root.undoSerial;
             root.lastRemoval = { token: token, serial: serial, index: index, row: removedRow, positionMs: prevPosMs };
@@ -2068,7 +2068,7 @@ Singleton {
                 const lastRow = QueueLogic.copyRow(queueModel.get(lastIdx));
                 queueModel.remove(lastIdx);
                 root.windowTail = [lastRow].concat(root.windowTail);
-                if (!MusicMix.active) root.enqueueBackendOp(done => {
+                if (!MusicMix.playback.active) root.enqueueBackendOp(done => {
                     MusicStore.backend.queueRemove(lastIdx, res => {
                         if (done) done();
                         if (serial !== root.queueSerial) return;
@@ -2092,7 +2092,7 @@ Singleton {
         root.syncQueueTotal();
         root.bumpQueueVersion();
         root._syncMixQueueIfActive();
-        if (MusicMix.active) return;
+        if (MusicMix.playback.active) return;
 
         const vid = restored.videoId;
         root.enqueueBackendOp(done => {
@@ -2153,7 +2153,7 @@ Singleton {
                 const lastRow = QueueLogic.copyRow(queueModel.get(lastIdx));
                 queueModel.remove(lastIdx);
                 root.windowTail = [lastRow].concat(root.windowTail);
-                if (!MusicMix.active) root.enqueueBackendOp(done => {
+                if (!MusicMix.playback.active) root.enqueueBackendOp(done => {
                     MusicStore.backend.queueRemove(lastIdx, res => {
                         if (done) done();
                         if (serial !== root.queueSerial) return;
@@ -2182,7 +2182,7 @@ Singleton {
         root.syncQueueTotal();
         root.bumpQueueVersion();
         root._syncMixQueueIfActive();
-        if (MusicMix.active) return;
+        if (MusicMix.playback.active) return;
         const vid = norm.videoId;
         root.enqueueBackendOp(done => {
             MusicStore.backend.queueInsert(vid, next, res => {
@@ -2252,7 +2252,7 @@ Singleton {
             root.currentIndex += 1;
         root.bumpQueueVersion();
         root._syncMixQueueIfActive();
-        if (MusicMix.active) return;
+        if (MusicMix.playback.active) return;
         root.enqueueBackendOp(done => {
             MusicStore.backend.queueMove(fromIndex, toIndex, res => {
                 if (done) done();
@@ -2276,7 +2276,7 @@ Singleton {
     Connections {
         target: MusicStore.backend
         function onPlaybackEvent(msg) {
-            if (MusicMix.active) return;
+            if (MusicMix.playback.active) return;
             const ev = msg?.event || "";
             if (ev === "loaded") {
                 root.state = "playing";
@@ -2355,9 +2355,9 @@ Singleton {
     }
 
     Connections {
-        target: MusicMix
+        target: MusicMix.playback
         function onStatusUpdated(posMs, durMs, idx, inTransition, transitionProgress) {
-            if (!MusicMix.active) return;
+            if (!MusicMix.playback.active) return;
             if (root.state === "loading") root.state = "playing";
             if (idx !== root.currentIndex) return;
             if (durMs > 0) root.durationMs = durMs;
@@ -2365,12 +2365,12 @@ Singleton {
                 root.positionMs = posMs;
         }
         function onTrackChanged(idx, videoId, posMs, durMs) {
-            if (!MusicMix.active) return;
+            if (!MusicMix.playback.active) return;
             if (idx < 0 || idx >= queueModel.count || queueModel.get(idx).videoId !== videoId) return;
             if (root.currentIndex !== idx) root.applyCurrentFromQueue(idx);
             const serial = root.queueSerial;
             Qt.callLater(() => {
-                if (MusicMix.active) root.maybeSlideWindowForIndex(serial, idx, videoId);
+                if (MusicMix.playback.active) root.maybeSlideWindowForIndex(serial, idx, videoId);
             });
             if (durMs > 0) root.durationMs = durMs;
             root._clearSeekGuard();
@@ -2378,7 +2378,7 @@ Singleton {
             if (root.state !== "paused") root.state = "playing";
         }
         function onPlaybackEnded() {
-            if (!MusicMix.active) return;
+            if (!MusicMix.playback.active) return;
             root._clearSeekGuard();
             if (MusicStore.sleepAtTrackEnd) {
                 MusicStore.sleepAtTrackEnd = false;
@@ -2388,7 +2388,7 @@ Singleton {
                     return;
                 }
             } else if (root.repeatMode === "one" || root.repeatMode === "all" || root.windowTail.length) {
-                const pid = MusicMix.activePlaylistId;
+                const pid = MusicMix.playback.activePlaylistId;
                 if (root.repeatMode === "one") root.startMix(pid, root.currentIndex, 0, false);
                 else {
                     root.rewindowAndPlay(root.windowTail.length ? root.windowHead.length + queueModel.count : 0);
@@ -2401,7 +2401,7 @@ Singleton {
         }
         function onPlaybackError(detail) {
             root._clearSeekGuard();
-            if (MusicMix.active || detail === "mix_daemon_exited") {
+            if (MusicMix.playback.active || detail === "mix_daemon_exited") {
                 root.restoreNormalQueue(root.positionMs, root.state === "paused");
                 return;
             }
@@ -2415,10 +2415,10 @@ Singleton {
     Timer {
         interval: root.windowVisible ? 500 : 2000
         repeat: true
-        running: root.state === "playing" && !MusicMix.active && (root.windowVisible || MusicMpris.live) && MusicStore.backend.fake.length === 0
+        running: root.state === "playing" && !MusicMix.playback.active && (root.windowVisible || MusicMpris.live) && MusicStore.backend.fake.length === 0
         onTriggered: {
             MusicStore.backend.status(res => {
-                if (MusicMix.active || !res.ok || !res.data || root.state !== "playing") return;
+                if (MusicMix.playback.active || !res.ok || !res.data || root.state !== "playing") return;
                 if (!res.data.videoId) return;
                 if (res.data.videoId !== root.current?.videoId) {
                     // Autoplay may append a recommendation beyond the user-selected list.

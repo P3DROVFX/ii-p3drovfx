@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from mix_cache import AudioCache
 from mix_daemon import MixDaemon
-from mix_presets import compute_smart_reorder
+from mix_presets import ALL_MACRO_PRESETS, build_curves_from_macro, compute_smart_reorder, editor_catalog
 from sources import SourcesManager
 
 
@@ -35,6 +35,32 @@ class MixerIntegration(unittest.TestCase):
                 out.writeframes(level.to_bytes(2, "little") * 48000)
         self.cache = AudioCache(self.base / "cache")
         self.addCleanup(self.cache.close)
+
+    def test_editor_uses_dsp_curves(self):
+        catalog = editor_catalog()
+        self.assertEqual(set(catalog["patches"]), set(ALL_MACRO_PRESETS))
+        for name, patch in catalog["patches"].items():
+            self.assertEqual(patch["curves"], build_curves_from_macro(name)["curves"])
+            self.assertNotIn("out_start_sec", patch)
+            self.assertNotIn("speed_override_a", patch)
+        self.assertEqual(catalog["patches"]["no_mix"]["mode"], "bypass")
+        self.assertEqual(catalog["patches"]["no_transition"]["mode"], "none")
+
+    def test_reverb_continuity_with_and_without_fast_path(self):
+        import mix_dsp
+        import numpy as np
+        from scipy import signal
+
+        sos = signal.butter(3, 0.3, output="sos")
+        for channels in (2, 8):
+            state = np.zeros((len(sos), 2, channels))
+            frames = np.random.default_rng(245).normal(size=(128, channels))
+            expected, final = signal.sosfilt(sos, frames, axis=0, zi=state)
+            first, middle = mix_dsp.SpecialFXUnit._filter_taps(sos, frames[:64], state)
+            with patch.object(mix_dsp, "_c_sosfilt", None):
+                last, actual = mix_dsp.SpecialFXUnit._filter_taps(sos, frames[64:], middle)
+            np.testing.assert_array_equal(np.vstack((first, last)), expected)
+            np.testing.assert_array_equal(actual, final)
 
     def test_completed_future_does_not_deadlock(self):
         done = Future()

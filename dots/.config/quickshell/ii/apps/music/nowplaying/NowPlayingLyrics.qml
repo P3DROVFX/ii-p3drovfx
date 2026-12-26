@@ -50,7 +50,7 @@ Item {
     property string sourceFormat: ""
     readonly property real lyricsOffsetSec: root.videoId ? MusicMix.lyricsOffsetOf(root.videoId) : 0.0
     readonly property real syncedPositionSec: Math.max(0, (MusicPlayer.positionMs / 1000) + root.lyricsOffsetSec)
-    readonly property real syncedPlaybackRate: MusicMix.active ? Math.max(0.5, MusicMix.playbackRate) : 1.0
+    readonly property real syncedPlaybackRate: MusicMix.playback.active ? Math.max(0.5, MusicMix.playback.playbackRate) : 1.0
     readonly property int sourceCurrentIndex: {
         if (!root.isSourceTrack || root.sourceSyncedLines.length === 0) return -1;
         const pos = root.syncedPositionSec;

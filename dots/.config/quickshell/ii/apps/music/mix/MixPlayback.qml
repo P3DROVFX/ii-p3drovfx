@@ -1,0 +1,270 @@
+pragma ComponentBehavior: Bound
+import QtQml
+import qs.music
+import qs.services
+
+QtObject {
+    id: root
+    required property var backend
+    required property var playlists
+    required property var preview
+
+    // ── Live Playback & Transition Telemetry ─────────────────────────────────
+    property int playbackSession: 0
+    property bool loadingTrack: false
+    property bool active: false
+    property string activePlaylistId: ""
+    property bool inTransition: false
+    property real transitionProgress: 0.0
+    property string activeTransitionPreset: ""
+    property string activeFromId: ""
+    property string activeToId: ""
+    property real playbackRate: 1.0
+    property real nextMixStartMs: -1
+    property real nextMixDurationMs: 0
+    property bool nextMixBypass: false
+    property real vuA: 0.0
+    property real vuB: 0.0
+    property real vuL: 0.0
+    property real vuR: 0.0
+
+    // ── Live DJ Deck Performance Controls ────────────────────────────────────
+    property bool djDeckOpen: false
+    property real liveEqLow: 1.0
+    property real liveEqMid: 1.0
+    property real liveEqHigh: 1.0
+    property real liveFilter: 0.0                // -1.0 (LPF) .. 0 .. +1.0 (HPF)
+    property string liveFxPad: "none"
+    property real liveTempoScale: 1.0            // 0.92 .. 1.08
+    signal statusUpdated(real positionMs, real durationMs, int index, bool inTransition, real transitionProgress)
+    signal trackChanged(int index, string videoId, real positionMs, real durationMs)
+    signal playbackEnded()
+    signal playbackError(string detail)
+
+    function receive(msg): void {
+        const ev = msg.event;
+        if (msg.session != null && msg.session !== root.playbackSession) return;
+        if (ev === "status") {
+            if (!root.active || msg.index < 0 || msg.index >= MusicPlayer.queue.count) return;
+            const row = MusicPlayer.queue.get(msg.index);
+            if ((msg.uid && row.uid !== msg.uid) || (msg.videoId && row.videoId !== msg.videoId)) return;
+            const posMs = Number(msg.position || 0) * 1000;
+            const durMs = Number(msg.duration || 0) * 1000;
+            const idx = typeof msg.index === "number" ? msg.index : -1;
+            root.inTransition = !!msg.inTransition;
+            root.transitionProgress = Number(msg.transitionProgress || 0);
+            if (typeof msg.playbackRate === "number" && msg.playbackRate > 0)
+                root.playbackRate = msg.playbackRate;
+            root.nextMixStartMs = (typeof msg.nextMixStartSec === "number" && msg.nextMixStartSec >= 0)
+                ? msg.nextMixStartSec * 1000 : -1;
+            root.nextMixDurationMs = (typeof msg.nextMixDurationSec === "number" && msg.nextMixDurationSec > 0)
+                ? msg.nextMixDurationSec * 1000 : 0;
+            root.nextMixBypass = Boolean(msg.nextMixBypass);
+            root.vuA = Number(msg.vuA || 0);
+            root.vuB = Number(msg.vuB || 0);
+            root.vuL = Number(msg.vuL || 0);
+            root.vuR = Number(msg.vuR || 0);
+            root.statusUpdated(posMs, durMs, idx, root.inTransition, root.transitionProgress);
+        } else if (ev === "transitionState") {
+            root.inTransition = !!msg.active;
+            root.transitionProgress = Number(msg.progress || 0);
+            root.activeTransitionPreset = msg.active ? String(msg.presetName || "auto") : "";
+            root.activeFromId = msg.active ? String(msg.fromVideoId || "") : "";
+            root.activeToId = msg.active ? String(msg.toVideoId || "") : "";
+        } else if (ev === "trackChanged") {
+            const idx = typeof msg.index === "number" ? msg.index : -1;
+            const vid = String(msg.videoId || "");
+            const posMs = Number(msg.position || 0) * 1000;
+            const durMs = Number(msg.duration || 0) * 1000;
+            root.nextMixStartMs = -1;
+            root.nextMixDurationMs = 0;
+            root.nextMixBypass = false;
+            root.trackChanged(idx, vid, posMs, durMs);
+        } else if (ev === "ended") {
+            root.inTransition = false;
+            root.nextMixStartMs = -1;
+            root.nextMixDurationMs = 0;
+            root.nextMixBypass = false;
+            root.vuA = root.vuB = root.vuL = root.vuR = 0;
+            root.playbackEnded();
+        } else if (ev === "error") {
+            root.playbackError(String(msg.detail || msg.error || "mix_error"));
+        }
+    }
+
+    function disconnectBackend(): void {
+        root.loadingTrack = false;
+        if (root.active) {
+            root.active = false;
+            root.inTransition = false;
+            root.playbackError("mix_daemon_exited");
+        }
+    }
+
+    function setRepeatOne(enabled: bool): void {
+        if (root.active) root.backend.request({ op: "repeatOne", value: enabled }, null);
+    }
+
+    function setLiveControl(patch): void {
+        if (!patch || typeof patch !== "object") return;
+        if (patch.resetAll) {
+            root.liveEqLow = 1.0;
+            root.liveEqMid = 1.0;
+            root.liveEqHigh = 1.0;
+            root.liveFilter = 0.0;
+            root.liveFxPad = "none";
+            root.liveTempoScale = 1.0;
+        } else {
+            if (patch.eqLow !== undefined) root.liveEqLow = Math.max(0, Math.min(1.45, Number(patch.eqLow)));
+            if (patch.eqMid !== undefined) root.liveEqMid = Math.max(0, Math.min(1.45, Number(patch.eqMid)));
+            if (patch.eqHigh !== undefined) root.liveEqHigh = Math.max(0, Math.min(1.45, Number(patch.eqHigh)));
+            if (patch.filter !== undefined) root.liveFilter = Math.max(-1, Math.min(1, Number(patch.filter)));
+            if (patch.fxPad !== undefined) root.liveFxPad = String(patch.fxPad || "none");
+            if (patch.tempoScale !== undefined) root.liveTempoScale = Math.max(0.92, Math.min(1.08, Number(patch.tempoScale)));
+        }
+        if (root.backend.daemonReady) {
+            root.backend.request(Object.assign({ op: "setLiveControl" }, patch), null);
+        }
+    }
+
+    function resetLiveControls(): void {
+        root.setLiveControl({ resetAll: true });
+    }
+
+    function triggerMixNow(presetOverride: string): void {
+        if (!root.active) {
+            MusicStore.toast(Translation.tr("Activá el modo Mix y reproducí una playlist primero"), "graphic_eq", "info", "", null);
+            return;
+        }
+        root.backend.request({ op: "triggerMixNow", presetName: presetOverride || null }, res => {
+            if (res.ok && res.data?.ok) {
+                MusicStore.toast(
+                    Translation.tr("Mezcla en vivo sincronizada al próximo compás (%1s)").arg(res.data.inSeconds ?? 0),
+                    "graphic_eq",
+                    "success",
+                    "",
+                    null
+                );
+            } else {
+                MusicStore.toast(Translation.tr("No hay siguiente canción lista para mezclar ahora"), "info", "info", "", null);
+            }
+        });
+    }
+    // ── Dual-Deck Playback Bridge ────────────────────────────────────────────
+
+    function playMixedCollection(playlistId: string, tracks, startIndex: int, startMs: real, paused: bool, cb): void {
+        if (!root.backend.available) {
+            root.backend.notifyUnavailable();
+            if (cb) cb({ ok: false, error: "mixer_dependencies_missing" });
+            return;
+        }
+        if (!Array.isArray(tracks) || tracks.length === 0) {
+            if (cb) cb({ ok: false, error: "empty_tracks" });
+            return;
+        }
+        const st = root.playlists.stateOf(playlistId);
+        const payloadTracks = tracks.map(t => ({
+            uid: String(t?.uid || ""),
+            videoId: String(t?.videoId || ""),
+            title: String(t?.title || ""),
+            duration: Number(t?.duration || (Number(t?.durationMs || 0) / 1000) || 0),
+            localPath: t?.localPath || t?.path || ""
+        })).filter(t => t.videoId.length > 0);
+
+        root.preview.stop();
+        if (root.active) root.backend.request({ op: "stop" }, null);
+        const session = ++root.playbackSession;
+        root.loadingTrack = true;
+        root.active = true;
+        root.activePlaylistId = playlistId;
+        root.inTransition = false;
+        root.nextMixStartMs = -1;
+        root.nextMixDurationMs = 0;
+        root.nextMixBypass = false;
+        root.playbackRate = root.liveTempoScale;
+        root.backend.request({ op: "volume", value: MusicStore.volume }, null);
+        root.backend.request({ op: "muted", value: MusicStore.muted }, null);
+        root.backend.request({
+            op: "setLiveControl",
+            eqLow: root.liveEqLow, eqMid: root.liveEqMid, eqHigh: root.liveEqHigh,
+            filter: root.liveFilter, fxPad: root.liveFxPad, tempoScale: root.liveTempoScale
+        }, null);
+        root.backend.request({
+            op: "playQueue", session: session,
+            startSec: Math.max(0, startMs / 1000), paused: paused,
+            repeatOne: MusicPlayer.repeatMode === "one" || MusicStore.sleepAtTrackEnd,
+            playlistId: playlistId,
+            tracks: payloadTracks,
+            startIndex: Math.max(0, Math.min(payloadTracks.length - 1, startIndex)),
+            transitions: st.transitions || []
+        }, res => {
+            if (session !== root.playbackSession) return;
+            root.loadingTrack = false;
+            if (!res.ok) {
+                root.active = false;
+                if (String(res.error || "").indexOf("mixer_dependencies_missing") === 0) {
+                    root.backend.available = false;
+                    root.backend.notifyUnavailable();
+                }
+            }
+            if (cb) cb(res);
+        });
+    }
+
+    function pausePlayback(): void {
+        if (root.active || root.preview.playing) root.backend.request({ op: "pause" }, null);
+    }
+
+    function resumePlayback(): void {
+        if (root.active) root.backend.request({ op: "resume" }, null);
+    }
+
+    function stopPlayback(): void {
+        const playing = root.active;
+        ++root.playbackSession;
+        root.loadingTrack = false;
+        root.active = false;
+        root.activePlaylistId = "";
+        root.inTransition = false;
+        root.activeTransitionPreset = "";
+        root.nextMixStartMs = -1;
+        root.nextMixDurationMs = 0;
+        root.nextMixBypass = false;
+        root.preview.reset();
+        root.playbackRate = 1.0;
+        root.vuA = root.vuB = root.vuL = root.vuR = 0;
+        if (root.backend.daemonReady || (playing && root.backend.daemon.running)) root.backend.request({ op: "stop" }, null);
+    }
+
+    function seekPlayback(ms: real, cb): void {
+        if (root.active) root.backend.request({ op: "seek", value: Math.max(0, ms / 1000.0) }, cb || null);
+        else if (cb) cb({ ok: false, error: "not_active" });
+    }
+
+    function syncQueue(tracks, currentIndex: int): void {
+        if (!root.active || root.loadingTrack || !Array.isArray(tracks) || tracks.length === 0) return;
+        const payloadTracks = tracks.map(t => ({
+            uid: String(t?.uid || ""),
+            videoId: String(t?.videoId || ""),
+            title: String(t?.title || ""),
+            duration: Number(t?.duration || (Number(t?.durationMs || 0) / 1000) || 0),
+            localPath: String(t?.localPath || t?.path || "")
+        })).filter(t => t.videoId.length > 0);
+        if (payloadTracks.length === 0) return;
+        const st = root.activePlaylistId ? root.playlists.stateOf(root.activePlaylistId) : null;
+        root.backend.request({
+            op: "updateQueue",
+            tracks: payloadTracks,
+            currentIndex: Math.max(0, Math.min(payloadTracks.length - 1, currentIndex)),
+            transitions: st?.transitions || []
+        }, null);
+    }
+
+    function setVolume(v: real): void {
+        if (root.backend.daemonReady) root.backend.request({ op: "volume", value: Math.max(0, Math.min(1, v)) }, null);
+    }
+
+    function setMuted(m: bool): void {
+        if (root.backend.daemonReady) root.backend.request({ op: "muted", value: Boolean(m) }, null);
+    }
+}

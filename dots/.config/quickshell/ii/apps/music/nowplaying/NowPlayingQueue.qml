@@ -366,7 +366,7 @@ Item {
             }
             MusicButton {
                 id: queueMixBtn
-                readonly property bool lit: MusicMix.active
+                readonly property bool lit: MusicMix.playback.active
                 kind: lit ? "filled" : "tonal"
                 size: MusicStyle.buttonHeightSmall
                 padX: root.compactControls ? root.iconOnlyPadX : MusicStyle.buttonPadSmall
@@ -801,12 +801,12 @@ Item {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: row.bottom
-                    active: MusicMix.active && !slot.played && slot.index < list.count - 1 && list.dragFrom < 0
+                    active: MusicMix.playback.active && !slot.played && slot.index < list.count - 1 && list.dragFrom < 0
                     visible: active
                     height: active ? 34 : 0
                     sourceComponent: MusicTransitionPill {
                         scheme: root.scheme
-                        playlistId: MusicMix.activePlaylistId || "queue"
+                        playlistId: MusicMix.playback.activePlaylistId || "queue"
                         fromTrack: MusicPlayer.queue.get(slot.index)
                         toTrack: MusicPlayer.queue.get(slot.index + 1)
                     }

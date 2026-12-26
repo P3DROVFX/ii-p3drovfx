@@ -44,6 +44,8 @@ from mix_presets import (
     default_transition,
     effective_bpm_with_multiplier,
     evaluate_transition,
+    evaluate_spec,
+    resolve_transition_spec,
     filter_norm_to_params,
     is_bypass_transition,
     migrate_transition,
@@ -1480,6 +1482,17 @@ class SpecialFXUnit:
         wet_out = damped * np.float32(ret_gain)
         return block + wet_out, wet_out
 
+    @staticmethod
+    def _filter_taps(sos, block, state):
+        # Same fast path as the isolator. Keep state in scipy's public layout
+        # so either implementation can continue from the previous block.
+        if _c_sosfilt is None:
+            return signal.sosfilt(sos, block, axis=0, zi=state)
+        channels = np.array(block.T, dtype=np.float64, order="C", copy=True)
+        zi = np.ascontiguousarray(state.transpose(2, 0, 1))
+        _c_sosfilt(sos, channels, zi)
+        return channels.T, zi.transpose(1, 2, 0)
+
     def _process_reverb(
         self,
         block: np.ndarray,
@@ -1511,8 +1524,8 @@ class SpecialFXUnit:
             raw_taps[:, 4 + i] = self._comb_bufs_r[i][idx_r]
 
         # Single batched C sosfilt across all 8 comb lines (zero Python loop filter overhead!)
-        damped_all, self._rev_comb_zi = signal.sosfilt(
-            self._rev_comb_lp_sos, raw_taps, axis=0, zi=self._rev_comb_zi
+        damped_all, self._rev_comb_zi = self._filter_taps(
+            self._rev_comb_lp_sos, raw_taps, self._rev_comb_zi
         )
         damped_f32 = damped_all.astype(np.float32)
 
@@ -1525,8 +1538,8 @@ class SpecialFXUnit:
         wet_l = np.sum(raw_taps[:, :4], axis=1)
         wet_r = np.sum(raw_taps[:, 4:], axis=1)
         wet = np.column_stack([wet_l, wet_r]) * (0.22 if long_tail else 0.21)
-        wet_f, self._rev_out_lp_zi = signal.sosfilt(
-            self._rev_out_lp_sos, wet, axis=0, zi=self._rev_out_lp_zi
+        wet_f, self._rev_out_lp_zi = self._filter_taps(
+            self._rev_out_lp_sos, wet, self._rev_out_lp_zi
         )
         wet = wet_f.astype(np.float32)
         self._rev_tail_energy = float(np.max(np.abs(wet)))
@@ -3782,13 +3795,14 @@ class DualDeckEngine:
         trans_sec_total = float(max(1, total_samples)) / float(SAMPLE_RATE)
         bpm_0_base = max(40.0, bpm_a * speed_a * clamp(float(tempo_scale or 1.0), 0.85, 1.15))
 
+        spec = resolve_transition_spec(
+            trans, bpm_a * speed_a, bpm_b * speed_b, cam_a, cam_b, en_a, en_b, 0.0, dur_a, dur_b
+        )
         while pos < n_frames:
             sub = min(SUB_BLOCK, n_frames - pos)
             cur_samp = elapsed_samples + pos
             p = clamp((cur_samp + sub * 0.5) / float(max(1, total_samples)), 0.0, 1.0)
-            st = evaluate_transition(
-                trans, p, bpm_a * speed_a, bpm_b * speed_b, cam_a, cam_b, en_a, en_b, 0.0, dur_a, dur_b
-            )
+            st = evaluate_spec(spec, p)
             bm_mode = str(st.get("beatmatchMode") or trans.get("beatmatch_mode") or "ramp")
             eff_speed_a = speed_a
             if pre_speed_a is not None and abs(pre_speed_a - speed_a) > 1e-3 and cur_samp < speed_glide_samples:
@@ -3922,8 +3936,8 @@ class DualDeckEngine:
                     beat_phase=beat_phase_cur,
                 )
                 blk_b = _apply_soft_entry_b(blk_b, cur_samp)
-            rms_a_acc += float(np.mean(blk_a * blk_a))
-            rms_b_acc += float(np.mean(blk_b * blk_b))
+            rms_a_acc += float(np.vdot(blk_a, blk_a)) / blk_a.size
+            rms_b_acc += float(np.vdot(blk_b, blk_b)) / blk_b.size
             out[pos: pos + sub] = blk_a + blk_b
             pos += sub
 

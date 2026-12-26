@@ -98,7 +98,7 @@ AbstractButton {
     Keys.onMenuPressed: MusicStore.openMenu(menuContext, Object.assign({}, item, menuExtra || {}), more, 0, 0, itemIndex)
 
     TapHandler {
-        enabled: !MusicMix.editorOpen && !MusicMix.djDeckOpen && !MusicMix.reorderPreviewOpen
+        enabled: !MusicMix.editorOpen && !MusicMix.playback.djDeckOpen && !MusicMix.reorderPreviewOpen
         acceptedButtons: Qt.RightButton
         onTapped: point => {
             const p = root.mapToItem(null, point.position.x, point.position.y);
@@ -106,14 +106,14 @@ AbstractButton {
         }
     }
     PointHandler {
-        enabled: !MusicMix.editorOpen && !MusicMix.djDeckOpen && !MusicMix.reorderPreviewOpen
+        enabled: !MusicMix.editorOpen && !MusicMix.playback.djDeckOpen && !MusicMix.reorderPreviewOpen
         acceptedButtons: Qt.LeftButton
         onActiveChanged: if (active) root.pressModifiers = point.modifiers
     }
     // Sideways starts a drag; up and down keeps scrolling the list.
     DragHandler {
         enabled: root.selectable && !root.unavailable && !!root.item?.videoId
-            && !MusicMix.editorOpen && !MusicMix.djDeckOpen && !MusicMix.reorderPreviewOpen
+            && !MusicMix.editorOpen && !MusicMix.playback.djDeckOpen && !MusicMix.reorderPreviewOpen
         target: null
         yAxis.enabled: false
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad

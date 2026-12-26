@@ -64,8 +64,8 @@ MusicPage {
         readonly property var modelData: root.rowData[index] ?? ({})
         readonly property var nextTrack: (index + 1 < root.tracks.length) ? root.tracks[index + 1] : null
         readonly property var mixAnalysis: {
-            void MusicMix.analysisVersion;
-            return (root.mixEnabled && modelData?.videoId) ? MusicMix.analysisOf(modelData.videoId) : null;
+            void MusicMix.analysis.analysisVersion;
+            return (root.mixEnabled && modelData?.videoId) ? MusicMix.analysis.analysisOf(modelData.videoId) : null;
         }
         required property int index
         width: root.width

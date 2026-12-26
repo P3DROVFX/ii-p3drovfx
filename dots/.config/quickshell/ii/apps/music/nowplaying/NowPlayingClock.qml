@@ -42,7 +42,7 @@ Item {
         running: root.active && MusicPlayer.isPlaying && MusicPlayer.windowVisible
         onTriggered: {
             // No report for a while (buffering, a dead worker): stop rather than run ahead.
-            const rate = MusicMix.active ? Math.max(0.5, MusicMix.playbackRate) : Math.max(0.5, MusicPlayer.speed);
+            const rate = MusicMix.playback.active ? Math.max(0.5, MusicMix.playback.playbackRate) : Math.max(0.5, MusicPlayer.speed);
             const elapsed = Math.min(1500, Math.max(0, Date.now() - root.stamp)) * rate;
             const rawNext = root.base + elapsed;
             const next = MusicPlayer.durationMs > 0 ? Math.min(MusicPlayer.durationMs, rawNext) : rawNext;

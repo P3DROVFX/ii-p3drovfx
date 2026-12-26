@@ -28,7 +28,7 @@ if str(_HERE) not in sys.path:
 from mix_presets import (
     EFFECT_TYPES,
     EQ_CURVES,
-    PRESET_CATALOG,
+    editor_catalog,
     PRESET_IDS,
     PRESET_META,
     TRANSITION_SCHEMA_VERSION,
@@ -107,7 +107,7 @@ class UnavailableMixDaemon:
                 "maxFxSlots": 2,
             }
         if op == "getCatalog":
-            return PRESET_CATALOG
+            return editor_catalog()
         if op == "getLyricsOffsets":
             return {"offsets": self.lyrics_offsets.get_all()}
         if op == "setLyricsOffset":
@@ -245,7 +245,7 @@ class MixDaemon:
             }
 
         if op == "getCatalog":
-            return PRESET_CATALOG
+            return editor_catalog()
 
         if op == "cancelReorder":
             self._cancel_order.set()
@@ -503,7 +503,7 @@ class MixDaemon:
                 target_path=req.get("targetPath"),
                 target_dir=req.get("targetDir"),
                 fmt=str(req.get("format") or "mp3"),
-                on_progress=self.emit,
+                on_progress=lambda event: self.emit({**event, "jobId": req.get("jobId")}),
             )
 
         if op == "loadPlaylistMix":
@@ -544,7 +544,7 @@ class MixDaemon:
                 raise ValueError("missing_import_args")
             res = self.playlist_store.import_json(pid, src)
             if isinstance(res.get("state", {}).get("transitions"), list):
-                self.engine.update_transitions(res["state"]["transitions"])
+                self.engine.update_transitions(res["state"]["transitions"], playlist_id=pid, replace=True)
             return res
 
         raise ValueError(f"unknown_op:{op}")
@@ -560,7 +560,7 @@ class MixDaemon:
         if op == "previewSmartReorder":
             self._cancel_order.set()
             self._cancel_order = req["_cancel"] = threading.Event()
-        async_ops = {"recomputeAutoMix", "playQueue", "seek", "next", "previous", "startPreview", "updatePreview", "getTransitionData", "getAnalysis", "exportAudioSet", "overrideBpm"}
+        async_ops = {"sampleCurves", "recomputeAutoMix", "playQueue", "seek", "next", "previous", "startPreview", "updatePreview", "getTransitionData", "getAnalysis", "exportAudioSet", "overrideBpm"}
 
         def _exec() -> None:
             try:

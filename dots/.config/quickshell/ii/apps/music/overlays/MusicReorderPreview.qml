@@ -70,9 +70,9 @@ Item {
         for (let j = 0; j < ids.length; j++) {
             const vid = ids[j];
             const trk = trackById[vid] || {};
-            const meta = MusicMix.analysisOf(vid) || {};
+            const meta = MusicMix.analysis.analysisOf(vid) || {};
             const nextVid = (j + 1 < ids.length) ? ids[j + 1] : "";
-            const nextMeta = nextVid ? (MusicMix.analysisOf(nextVid) || {}) : null;
+            const nextMeta = nextVid ? (MusicMix.analysis.analysisOf(nextVid) || {}) : null;
             let edgeLabel = "";
             let edgePreserved = false;
             let edgeDist = 2;

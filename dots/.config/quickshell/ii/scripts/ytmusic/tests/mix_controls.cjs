@@ -29,7 +29,7 @@ const MusicPlayer = {
     get isPlaying() { return this.state === "playing"; }
 };
 const MusicMix = {
-    active: false, available: true, daemonReady: true, playbackSession: 0,
+    available: true, daemonReady: true,
     stateOf: () => ({}), request(req, cb) { calls.push(req); if (cb) cb({ok: true, data: {}}); }
 };
 function bind(file, root, names) {
@@ -45,7 +45,11 @@ function bind(file, root, names) {
     }
     return scope;
 }
-bind("MusicMix.qml", MusicMix, "playMixedCollection pausePlayback resumePlayback seekPlayback syncQueue stopPlayback");
+MusicMix.playback = {
+    active: false, playbackSession: 0, backend: MusicMix, playlists: MusicMix,
+    preview: { stop() {}, reset() {} }
+};
+bind("mix/MixPlayback.qml", MusicMix.playback, "setRepeatOne playMixedCollection pausePlayback resumePlayback seekPlayback syncQueue stopPlayback");
 bind("MusicPlayer.qml", MusicPlayer, "startMix restoreNormalQueue leaveMix queueRowsCopy syncMixEndMode _syncMixQueueIfActive _clearSeekGuard pause resume seek selectTrack next previous applyCurrentFromQueue toggleShuffle queueUids applyOrderToModel bumpQueueVersion cycleRepeat stop");
 const bridge = bind("MusicMpris.qml", {}, "setShuffle setLoopStatus");
 const source = read("MusicMpris.qml");
@@ -76,10 +80,10 @@ command("seek", 42100);
 MusicPlayer.leaveMix();
 assert.equal(last("queueRestore").ids.join(","), "a,b,c,d");
 assert.equal(last("queueSelect").position, 42.1);
-assert.equal(MusicMix.active, false);
+assert.equal(MusicMix.playback.active, false);
 MusicPlayer.startMix("pl", 0, 5000, true);
 assert.equal(last("playQueue").paused, true);
 command("stop");
 assert.equal(MusicPlayer.state, "idle");
-assert.equal(MusicMix.active, false);
+assert.equal(MusicMix.playback.active, false);
 console.log("Mixer controls passed");

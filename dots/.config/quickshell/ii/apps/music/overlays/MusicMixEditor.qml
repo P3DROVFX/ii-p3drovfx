@@ -16,18 +16,26 @@ Item {
     anchors.fill: parent
     focus: true
 
-    readonly property var req: MusicMix.editorRequest
-    readonly property string playlistId: String(req?.playlistId || "")
-    readonly property var fromTrack: req?.fromTrack || null
-    readonly property var toTrack: req?.toTrack || null
+    readonly property var session: MusicMix.editor
+    readonly property string playlistId: session.playlistId
+    readonly property var fromTrack: session.fromTrack
+    readonly property var toTrack: session.toTrack
+    readonly property bool loading: session.loading
+    readonly property string loadError: session.loadError
+    readonly property var analysisA: session.analysisA
+    readonly property var analysisB: session.analysisB
+    readonly property var draft: session.draft
+    readonly property var autoInfo: session.autoInfo
+    readonly property bool previewBusy: MusicMix.preview.busy
 
-    property bool loading: true
-    property string loadError: ""
-    property var analysisA: null
-    property var analysisB: null
-    property var draft: null
-    property var autoInfo: ({ resolvedPreset: "club_overlap", recommendedBars: 8 })
-    property bool previewBusy: false
+    Connections {
+        target: root.session
+        function onRefreshed(wave, slots) {
+            if (slots) root.syncFxSlot2UiState();
+            if (wave) root.repaintWaveBg();
+            root.repaintCurves();
+        }
+    }
     property bool shiftHeld: false
     property bool isFullscreen: false
     property bool helpOpen: false
@@ -80,11 +88,8 @@ Item {
     property string editingBpmDeck: ""
     readonly property real minNodeGap: 0.0005
 
-    // Undo / Redo history stacks (encapsulated inside editor session)
-    property var undoStack: []
-    property var redoStack: []
-    readonly property bool canUndo: undoStack.length > 0
-    readonly property bool canRedo: redoStack.length > 0
+    readonly property bool canUndo: session.canUndo
+    readonly property bool canRedo: session.canRedo
 
     // Hover highlight for curve nodes (does NOT touch waveBgCanvas!)
     property int hoveredDeck: 0   // 0 = none, 1 = A, 2 = B
@@ -245,15 +250,15 @@ Item {
 
     // Live Bar X.Y / N counter for Loop Preview (strictly derived from continuous previewTimelineT)
     readonly property string liveBarCounter: {
-        if (!MusicMix.previewPlaying) return "";
+        if (!MusicMix.preview.playing) return "";
         if (root.isNoMix) return Translation.tr("Sin mix");
         const n = Math.max(1, root.bars);
-        if (MusicMix.previewPhase === "preroll") {
-            const rem = Math.max(0.0, -MusicMix.previewTimelineT * n);
+        if (MusicMix.preview.phase === "preroll") {
+            const rem = Math.max(0.0, -MusicMix.preview.timeline * n);
             return "Pre -" + rem.toFixed(1) + " / " + n;
         }
-        if (MusicMix.previewPhase === "transition") {
-            const bFloat = Math.max(0.0, Math.min(n, MusicMix.previewTimelineT * n));
+        if (MusicMix.preview.phase === "transition") {
+            const bFloat = Math.max(0.0, Math.min(n, MusicMix.preview.timeline * n));
             const barNum = Math.min(n, Math.floor(bFloat) + 1);
             const beatNum = Math.min(4, Math.floor((bFloat - Math.floor(bFloat)) * 4) + 1);
             return "Bar " + barNum + "." + beatNum + " / " + n;
@@ -315,7 +320,7 @@ Item {
 
     Component.onCompleted: {
         if (MusicSelection.dragging) MusicSelection.endDrag(false);
-        loadData();
+        root.syncFxSlot2UiState();
     }
 
     function markDeckInteracted(deck: string): void {
@@ -367,60 +372,6 @@ Item {
         curveLayerCanvas.requestPaint();
     }
 
-    function _syncAliases(tr): var {
-        const out = Object.assign({}, tr);
-        out.schema_version = 2;
-        out.from_track_id = String(out.from_track_id || out.fromVideoId || root.fromTrack?.videoId || "");
-        out.to_track_id = String(out.to_track_id || out.toVideoId || root.toTrack?.videoId || "");
-        out.fromVideoId = out.from_track_id;
-        out.toVideoId = out.to_track_id;
-        out.bars = MixLogic.clampBars(out.bars, root.bpmA, root.bpmB);
-        const bSecB = 60.0 / Math.max(40.0, root.bpmB);
-        const minIn = out.bars > 0 ? -Math.max(0.0, (out.bars * 4.0 - 1.0) * bSecB) : 0.0;
-        const oSec = Math.max(0.0, Math.min(Math.max(0.0, root.durA - 0.5), Number(out.out_start_sec ?? out.outCueSec ?? 0)));
-        const iSec = Math.max(minIn, Math.min(Math.max(0.0, root.durB - 0.5), Number(out.in_start_sec ?? out.inCueSec ?? 0)));
-        out.out_start_sec = Math.round(oSec * 1000) / 1000;
-        out.in_start_sec = Math.round(iSec * 1000) / 1000;
-        out.outCueSec = out.out_start_sec;
-        out.inCueSec = out.in_start_sec;
-        out.preset_name = String(out.preset_name || out.presetName || "auto");
-        out.presetName = out.preset_name;
-        out.beatmatch_mode = String(out.beatmatch_mode || (out.beatmatch === false ? "off" : "ramp"));
-        out.beatmatch = out.beatmatch_mode !== "off";
-        out.speed_override_a = Math.round(Math.max(0.75, Math.min(1.30, Number(out.speed_override_a ?? out.speedA ?? 1.0))) * 1000) / 1000;
-        out.speed_override_b = Math.round(Math.max(0.75, Math.min(1.30, Number(out.speed_override_b ?? out.speedB ?? 1.0))) * 1000) / 1000;
-        out.speedA = out.speed_override_a;
-        out.speedB = out.speed_override_b;
-        out.loop_a_beats = Number(out.loop_a_beats || 0);
-        out.loop_b_beats = Number(out.loop_b_beats || 0);
-        const rawSoft = Number(out.soft_entry_beats ?? 0.0);
-        out.soft_entry_beats = [0.0, 0.25, 0.5, 1.0, 2.0].indexOf(rawSoft) >= 0 ? rawSoft : 0.0;
-        out.bypass = MixLogic.isNoMix(out);
-        if (out.bypass) {
-            out.mode = "bypass";
-            out.preset_name = "no_mix";
-            out.presetName = "no_mix";
-            out.bars = 0;
-            out.beatmatch_mode = "off";
-            out.beatmatch = false;
-            out.soft_entry_beats = 0.0;
-        }
-        if (!out.fx_a || typeof out.fx_a !== "object") out.fx_a = { type: typeof out.fx_a === "string" ? out.fx_a : "none", subdivision: MixLogic.fxDefaultSubdiv(out.fx_a) };
-        if (!out.fx_b || typeof out.fx_b !== "object") out.fx_b = { type: typeof out.fx_b === "string" ? out.fx_b : "none", subdivision: MixLogic.fxDefaultSubdiv(out.fx_b) };
-        if (!out.fx_a_2 || typeof out.fx_a_2 !== "object") out.fx_a_2 = { type: typeof out.fx_a_2 === "string" ? out.fx_a_2 : "none", subdivision: MixLogic.fxDefaultSubdiv(out.fx_a_2) };
-        if (!out.fx_b_2 || typeof out.fx_b_2 !== "object") out.fx_b_2 = { type: typeof out.fx_b_2 === "string" ? out.fx_b_2 : "none", subdivision: MixLogic.fxDefaultSubdiv(out.fx_b_2) };
-        if (!out.curves || typeof out.curves !== "object") {
-            out.curves = MixLogic.buildMacroPatch("club_overlap").curves;
-        }
-        if (!Array.isArray(out.curves.fx_a_2)) {
-            out.curves.fx_a_2 = MixLogic.defaultFxCurve(out.fx_a_2.type, true);
-        }
-        if (!Array.isArray(out.curves.fx_b_2)) {
-            out.curves.fx_b_2 = MixLogic.defaultFxCurve(out.fx_b_2.type, false);
-        }
-        return out;
-    }
-
     function syncFxSlot2UiState(): void {
         const onA = String(root.draft?.fx_a_2?.type || "none") !== "none";
         const onB = String(root.draft?.fx_b_2?.type || "none") !== "none";
@@ -430,204 +381,45 @@ Item {
         if (!onB) root.activeFxSlotB = 1;
     }
 
-    function pushUndoSnapshot(): void {
-        if (!root.draft) return;
-        const stack = root.undoStack.slice();
-        stack.push(MixLogic.deepClone(root.draft));
-        if (stack.length > 50) stack.shift();
-        root.undoStack = stack;
-        root.redoStack = [];
-    }
-
-    function undo(): void {
-        if (root.undoStack.length === 0 || !root.draft) return;
-        const u = root.undoStack.slice();
-        const prev = u.pop();
-        const r = root.redoStack.slice();
-        r.push(MixLogic.deepClone(root.draft));
-        root.undoStack = u;
-        root.redoStack = r;
-        root.draft = root._syncAliases(prev);
-        root.syncFxSlot2UiState();
-        root.repaintWaveBg();
-        root.repaintCurves();
-        if (MusicMix.previewPlaying) MusicMix.updatePreview(root.draft);
-    }
-
-    function redo(): void {
-        if (root.redoStack.length === 0 || !root.draft) return;
-        const r = root.redoStack.slice();
-        const nxt = r.pop();
-        const u = root.undoStack.slice();
-        u.push(MixLogic.deepClone(root.draft));
-        root.undoStack = u;
-        root.redoStack = r;
-        root.draft = root._syncAliases(nxt);
-        root.syncFxSlot2UiState();
-        root.repaintWaveBg();
-        root.repaintCurves();
-        if (MusicMix.previewPlaying) MusicMix.updatePreview(root.draft);
-    }
-
-    function loadData(): void {
-        if (!fromTrack || !toTrack) {
-            root.loading = false;
-            root.loadError = Translation.tr("No se encontraron las pistas de esta transición");
-            return;
-        }
-        root.loading = true;
-        root.loadError = "";
-        root.undoStack = [];
-        root.redoStack = [];
-        MusicMix.fetchTransitionData(fromTrack, toTrack, req?.transition || null, res => {
-            if (!root) return;
-            root.loading = false;
-            if (!res || !res.ok || !res.data) {
-                root.loadError = res?.error || Translation.tr("No se pudo analizar el audio de las pistas");
-                return;
-            }
-            const d = res.data;
-            root.analysisA = d.analysisA;
-            root.analysisB = d.analysisB;
-            root.autoInfo = d.autoInfo || { resolvedPreset: "club_overlap", recommendedBars: 8 };
-            root.draft = root._syncAliases(d.transition);
-            root.syncFxSlot2UiState();
-            root.repaintWaveBg();
-            root.repaintCurves();
-        });
-    }
-
-    function resetToAuto(): void {
-        if (!fromTrack || !toTrack) return;
-        root.pushUndoSnapshot();
-        MusicMix.fetchTransitionData(fromTrack, toTrack, null, res => {
-            if (!root) return;
-            if (res && res.ok && res.data && res.data.transition) {
-                root.autoInfo = res.data.autoInfo || root.autoInfo;
-                root.draft = root._syncAliases(res.data.transition);
-                root.syncFxSlot2UiState();
-                root.canvasTool = "cue";
-                root.repaintWaveBg();
-                root.repaintCurves();
-                if (MusicMix.previewPlaying) MusicMix.updatePreview(root.draft);
-                MusicStore.toast(Translation.tr("Transición restablecida a Auto"), "auto_awesome", "info", "", null);
-            }
-        });
-    }
+    function pushUndoSnapshot(): void { root.session.pushUndoSnapshot(); }
+    function undo(): void { root.session.undo(); }
+    function redo(): void { root.session.redo(); }
 
     function applyDraftPatch(patch, recordUndo, waveChanged): void {
-        if (!root.draft) return;
-        if (recordUndo !== false) root.pushUndoSnapshot();
-        const next = root._syncAliases(Object.assign({}, root.draft, patch));
-        root.draft = next;
-        if (waveChanged) root.repaintWaveBg();
-        root.repaintCurves();
-        if (MusicMix.previewPlaying) MusicMix.updatePreview(next);
+        root.session.patch(patch, recordUndo, waveChanged);
     }
 
+    function resetToAuto(): void { root.applyMacroPreset("auto"); }
+
     function applyMacroPreset(presetId: string): void {
-        if (!root.draft) return;
-        if (presetId === "auto") {
-            root.resetToAuto();
-            return;
-        }
-        root.pushUndoSnapshot();
-        const macro = MixLogic.buildMacroPatch(presetId);
-        // Preserve manual cues and speed overrides while applying macro curves & bars!
-        const next = root._syncAliases(Object.assign({}, root.draft, macro, {
-            out_start_sec: root.outCueSec,
-            in_start_sec: root.inCueSec,
-            speed_override_a: root.speedA,
-            speed_override_b: root.speedB
-        }));
-        root.draft = next;
-        root.syncFxSlot2UiState();
+        root.session.applyPreset(presetId);
         root.canvasTool = "cue";
-        root.repaintWaveBg();
-        root.repaintCurves();
-        if (MusicMix.previewPlaying) MusicMix.updatePreview(next);
     }
 
     function applyVolumeSubpreset(subId: string): void {
-        if (!root.draft) return;
         if (subId === "custom") {
             root.resetPointerInteraction();
             root.canvasTool = "vol";
-            root.applyDraftPatch({ mode: "custom", preset_name: "custom", volume_preset: "custom" }, true, false);
-            return;
         }
-        if (!MixLogic.VOLUME_SUBPRESETS[subId]) return;
-        root.pushUndoSnapshot();
-        const sp = MixLogic.VOLUME_SUBPRESETS[subId];
-        const curves = MixLogic.deepClone(root.draft.curves);
-        curves.vol_a = MixLogic.deepClone(sp.vol_a);
-        curves.vol_b = MixLogic.deepClone(sp.vol_b);
-        curves.vol_interp = sp.interp || "smooth";
-        root.applyDraftPatch({
-            mode: "custom", preset_name: "custom",
-            volume_preset: subId, curves: curves
-        }, false, false);
+        root.session.applySubpreset("volume", subId);
     }
 
     function applyEqSubpreset(subId: string): void {
-        if (!root.draft) return;
         if (subId === "custom") {
             root.resetPointerInteraction();
             root.canvasTool = "eq";
-            root.applyDraftPatch({ mode: "custom", preset_name: "custom", eq_preset: "custom" }, true, false);
-            return;
         }
-        if (!MixLogic.EQ_SUBPRESETS[subId]) return;
-        root.pushUndoSnapshot();
-        const sp = MixLogic.EQ_SUBPRESETS[subId];
-        const curves = MixLogic.deepClone(root.draft.curves);
-        curves.a_low = MixLogic.deepClone(sp.a_low);
-        curves.a_mid = MixLogic.deepClone(sp.a_mid);
-        curves.a_high = MixLogic.deepClone(sp.a_high);
-        curves.b_low = MixLogic.deepClone(sp.b_low);
-        curves.b_mid = MixLogic.deepClone(sp.b_mid);
-        curves.b_high = MixLogic.deepClone(sp.b_high);
-        root.applyDraftPatch({
-            mode: "custom", preset_name: "custom",
-            eq_preset: subId, curves: curves
-        }, false, false);
+        root.session.applySubpreset("eq", subId);
     }
 
     function applyFilterSubpreset(subId: string): void {
-        if (!root.draft || !MixLogic.FILTER_SUBPRESETS[subId]) return;
-        root.pushUndoSnapshot();
-        const sp = MixLogic.FILTER_SUBPRESETS[subId];
-        const curves = MixLogic.deepClone(root.draft.curves);
-        curves.filter_a = MixLogic.deepClone(sp.filter_a);
-        curves.filter_b = MixLogic.deepClone(sp.filter_b);
-        const patch = {
-            mode: "custom", preset_name: "custom",
-            filter_preset: subId, curves: curves
-        };
-        // Pair Noise out end filter pattern with noise_out_end FX bus on Pista A if none active!
-        if (subId === "noise_out_end" && (!root.draft.fx_a || root.draft.fx_a.type === "none")) {
-            patch.fx_a = { type: "noise_out_end", subdivision: 0.75 };
-            curves.fx_a = MixLogic.defaultFxCurve("noise_out_end", true);
-        }
-        root.applyDraftPatch(patch, false, false);
+        root.session.applySubpreset("filter", subId);
     }
 
     function applyFxType(isDeckA: bool, fxType: string, slot: int): void {
-        if (!root.draft) return;
+        if (!root.draft || root.session.saving) return;
+        root.session.applyFxType(isDeckA, fxType, slot);
         const useSlot2 = (slot === 2);
-        root.pushUndoSnapshot();
-        const key = (isDeckA ? "fx_a" : "fx_b") + (useSlot2 ? "_2" : "");
-        const prevType = String((root.draft[key] && root.draft[key].type) || "none");
-        const curMeta = {
-            type: fxType,
-            subdivision: MixLogic.fxDefaultSubdiv(fxType)
-        };
-        const curves = MixLogic.deepClone(root.draft.curves);
-        if (fxType === "none") {
-            curves[key] = [[0.0, 0.0], [1.0, 0.0]];
-        } else if (prevType !== fxType) {
-            curves[key] = MixLogic.defaultFxCurve(fxType, isDeckA);
-        }
         if (useSlot2) {
             if (isDeckA) {
                 root.activeFxSlotA = (fxType === "none") ? 1 : 2;
@@ -640,9 +432,6 @@ Item {
             if (isDeckA) root.activeFxSlotA = 1;
             else root.activeFxSlotB = 1;
         }
-        const patch = { mode: "custom", preset_name: "custom", curves: curves };
-        patch[key] = curMeta;
-        root.applyDraftPatch(patch, false, false);
     }
 
     function removeFxSlot2(isDeckA: bool): void {
@@ -658,12 +447,7 @@ Item {
         }
         root.resetPointerInteraction();
         if (prevType !== "none") {
-            root.pushUndoSnapshot();
-            const curves = MixLogic.deepClone(root.draft.curves);
-            curves[key] = [[0.0, 0.0], [1.0, 0.0]];
-            const patch = { mode: "custom", preset_name: "custom", curves: curves };
-            patch[key] = { type: "none", subdivision: 0.75 };
-            root.applyDraftPatch(patch, false, false);
+            root.session.applyFxType(isDeckA, "none", 2);
         } else {
             root.repaintCurves();
         }
@@ -967,49 +751,31 @@ Item {
     }
 
     function setSongBaseBpm(deck: string, newBpm: real): void {
-        const isA = (deck === "A");
-        const trk = isA ? root.fromTrack : root.toTrack;
-        if (!trk?.videoId) return;
-        const clamped = Math.round(Math.max(45, Math.min(220, newBpm)) * 10) / 10;
-        MusicMix.overrideTrackBpm(String(trk.videoId), trk.localPath || trk.path || "", clamped, res => {
-            if (!root) return;
-            if (res && res.ok && res.data?.analysis) {
-                if (isA) root.analysisA = res.data.analysis;
-                else root.analysisB = res.data.analysis;
-                root.repaintWaveBg();
-                root.repaintCurves();
-                if (MusicMix.previewPlaying && root.draft) MusicMix.updatePreview(root.draft);
-            }
-        });
+        root.session.overrideBpm(deck, newBpm);
     }
 
     function togglePreview(): void {
-        if (root.loading || !root.draft || root.previewBusy) return;
-        if (MusicMix.previewPlaying) {
-            MusicMix.stopPreview();
+        if (root.loading || !root.draft) return;
+        if (MusicMix.preview.playing || MusicMix.preview.busy) {
+            MusicMix.preview.stop();
             return;
         }
-        root.previewBusy = true;
-        MusicMix.startPreview(root.fromTrack, root.toTrack, root.draft, res => {
-            if (!root) return;
-            root.previewBusy = false;
-            if (!res || !res.ok)
+        MusicMix.previewDraft(res => {
+            if (!res.ok)
                 MusicStore.toast(Translation.tr("No se pudo iniciar la vista previa"), "error", "error", "", null);
         });
     }
 
     function saveAndClose(): void {
-        if (root.draft && root.playlistId) {
-            MusicMix.saveTransition(root.playlistId, root.draft);
-            MusicStore.toast(
-                Translation.tr("Transición guardada (%1 · %2 bars)").arg(MixLogic.transitionLabel(root.draft)).arg(root.bars),
-                "check_circle",
-                "success",
-                "",
-                null
-            );
-        }
-        MusicMix.closeEditor();
+        if (!root.draft) return;
+        const label = MixLogic.transitionLabel(root.draft);
+        const bars = root.bars;
+        root.session.save(res => {
+            if (res.ok)
+                MusicStore.toast(Translation.tr("Transición guardada (%1 · %2 bars)").arg(label).arg(bars), "check_circle", "success", "", null);
+            else
+                MusicStore.toast(Translation.tr("Could not save transition"), "error", "error", "", null);
+        });
     }
 
     function snapCue(rawSec: real, analysis, freeDrag: bool, isDeckA: bool): real {
@@ -1746,7 +1512,7 @@ Item {
                 readonly property real curveBBottom: regionBBottom - 10
 
                 // Shared Playhead X coordinate (strictly continuous C0 across pre-roll -> t=0.0 -> t=1.0 -> post-roll)
-                readonly property real playheadX: tToX(MusicMix.previewTimelineT)
+                readonly property real playheadX: tToX(MusicMix.preview.timeline)
 
                 onWidthChanged: {
                     if (scrollX > maxScrollX) scrollX = maxScrollX;
@@ -2352,7 +2118,7 @@ Item {
                 Rectangle {
                     id: playheadLineA
                     z: 3
-                    visible: !root.loading && MusicMix.previewPlaying && waveFrame.playheadX >= 0 && waveFrame.playheadX <= waveFrame.width
+                    visible: !root.loading && MusicMix.preview.playing && waveFrame.playheadX >= 0 && waveFrame.playheadX <= waveFrame.width
                     width: 2.5
                     y: waveFrame.regionATop
                     height: waveFrame.deckH
@@ -2362,7 +2128,7 @@ Item {
                 Rectangle {
                     id: playheadLineB
                     z: 3
-                    visible: !root.loading && MusicMix.previewPlaying && waveFrame.playheadX >= 0 && waveFrame.playheadX <= waveFrame.width
+                    visible: !root.loading && MusicMix.preview.playing && waveFrame.playheadX >= 0 && waveFrame.playheadX <= waveFrame.width
                     width: 2.5
                     y: waveFrame.regionBTop
                     height: waveFrame.deckH
@@ -2766,7 +2532,7 @@ Item {
                             const w = width;
                             const h = height;
                             const cx = w * 0.5;
-                            const playSafeHalf = MusicMix.previewPlaying ? 102 : 42;
+                            const playSafeHalf = MusicMix.preview.playing ? 102 : 42;
                             const leftSafe = 112;
                             const rightSafe = w - 168;
                             const winA = Math.max(0.5, root.transSecA);
@@ -2911,18 +2677,18 @@ Item {
                                 radius: 16
                                 color: centerPlayBtn.hovered ? "#2A2E37" : "#1B1E24"
                                 border.width: 1.5
-                                border.color: MusicMix.previewPlaying ? root.colPlayhead : "rgba(255,255,255,0.28)"
+                                border.color: MusicMix.preview.playing ? root.colPlayhead : "rgba(255,255,255,0.28)"
                             }
                             contentItem: MusicIcon {
                                 anchors.centerIn: parent
-                                symbol: MusicMix.previewPlaying ? "stop" : "play_arrow"
+                                symbol: MusicMix.preview.playing ? "stop" : "play_arrow"
                                 size: 20
-                                color: MusicMix.previewPlaying ? root.colPlayhead : "#FFFFFF"
+                                color: MusicMix.preview.playing ? root.colPlayhead : "#FFFFFF"
                             }
                         }
 
                         Rectangle {
-                            visible: MusicMix.previewPlaying && root.liveBarCounter.length > 0
+                            visible: MusicMix.preview.playing && root.liveBarCounter.length > 0
                             anchors.verticalCenter: parent.verticalCenter
                             height: 24; implicitWidth: Math.ceil(barCntTxt.implicitWidth) + 22; width: implicitWidth; radius: 12
                             color: Qt.rgba(0.08, 0.10, 0.12, 0.92)
@@ -4703,7 +4469,7 @@ Item {
                         }
 
                         Repeater {
-                            model: MixLogic.PRESETS
+                            model: root.session.catalog?.options || []
                             delegate: AbstractButton {
                                 id: pBtn; required property var modelData
                                 readonly property bool selected: (modelData.id === "auto" && root.modeStr === "auto")

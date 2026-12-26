@@ -134,25 +134,6 @@ function defaultFxCurve(fxId, isDeckA) {
         : [[0.0, 0.45], [0.45, 0.20], [0.85, 0.0], [1.0, 0.0]];
 }
 
-var PRESETS = [
-    { id: "auto",          label: "Auto",           desc: "Decisión inteligente según BPM, Camelot, energía y voces" },
-    { id: "no_mix",        label: "Sin mix",        desc: "Desactiva la mezcla solo en este par: Pista A suena entera hasta el final" },
-    { id: "club_overlap",  label: "Club Overlap",   desc: "Overlap largo con cambio de graves al centro y reverb sutil" },
-    { id: "blend",         label: "Blend",          desc: "Overlap con mezcla suave de 3 bandas sin filtro" },
-    { id: "rise",          label: "Rise",           desc: "Overlap con LPF de entrada, HPF de salida y cambio final de bajos" },
-    { id: "afterglow",     label: "Afterglow",      desc: "Crossfade suave equal-power con cambio de graves al centro" },
-    { id: "echo_out",      label: "Echo Out",       desc: "Eco 3/4 sincronizado al BPM con corte rápido de bajos" },
-    { id: "drop_build",    label: "Drop Build",     desc: "Loop de 4 beats en A + HPF + flanger hacia el drop" },
-    { id: "stutter_tease", label: "Stutter Tease",  desc: "Chops rítmicos de volumen y zig-zag bipolar LPF↔HPF" },
-    { id: "surge",         label: "Surge",          desc: "Entrada enérgica con eco 1/2 y barrido de ruido" },
-    { id: "wave",          label: "Wave",           desc: "Ondulación de filtro LPF con reverb atmosférica" },
-    { id: "melt",          label: "Melt",           desc: "Fusión larga de 16 compases con LPF profundo y reverb" },
-    { id: "dissolve",      label: "Dissolve",       desc: "Disolución etérea HPF + reverb wash" },
-    { id: "slam",          label: "Slam",           desc: "Corte seco de 1 compás con cola de eco 1/2" },
-    { id: "fade",          label: "Fade",           desc: "Fundido equal-power clásico sin beatmatch" },
-    { id: "no_transition", label: "Sin transición", desc: "Corte limpio sin solapamiento (0 bars)" }
-];
-
 var VOLUME_CURVES = [
     { id: "smooth_crossfade", label: "Smooth crossfade" },
     { id: "crossfade",        label: "Crossfade lineal" },
@@ -209,190 +190,6 @@ var AUTO_REMIX_ARCS = [
     { id: "chill",    label: "After · Cool-Down", desc: "Descenso suave con Echo Out y Reverb Wash" }
 ];
 
-// ── Exact Phase 6 Sub-Preset & Macro-Preset Catalog ──────────────────────────
-
-var VOLUME_SUBPRESETS = {
-    "smooth_crossfade": { interp: "cosine", vol_a: [[0.0, 1.0], [0.5, 0.707], [1.0, 0.0]], vol_b: [[0.0, 0.0], [0.5, 0.707], [1.0, 1.0]] },
-    "crossfade":        { interp: "linear", vol_a: [[0.0, 1.0], [1.0, 0.0]], vol_b: [[0.0, 0.0], [1.0, 1.0]] },
-    "overlap":          { interp: "smooth", vol_a: [[0.0, 1.0], [0.78, 1.0], [1.0, 0.0]], vol_b: [[0.0, 0.0], [0.22, 1.0], [1.0, 1.0]] },
-    "fade_in_fade_out": { interp: "smooth", vol_a: [[0.0, 1.0], [0.5, 0.45], [0.85, 0.0], [1.0, 0.0]], vol_b: [[0.0, 0.0], [0.15, 0.0], [0.5, 0.45], [1.0, 1.0]] },
-    "cut_in_fade_out":  { interp: "smooth", vol_a: [[0.0, 1.0], [0.35, 0.75], [1.0, 0.0]], vol_b: [[0.0, 1.0], [1.0, 1.0]] },
-    "fade_in_cut_out":  { interp: "smooth", vol_a: [[0.0, 1.0], [0.96, 1.0], [1.0, 0.0]], vol_b: [[0.0, 0.0], [0.68, 1.0], [1.0, 1.0]] },
-    "fade_in_fast_out": { interp: "smooth", vol_a: [[0.0, 1.0], [0.70, 0.95], [0.88, 0.15], [1.0, 0.0]], vol_b: [[0.0, 0.0], [0.65, 1.0], [1.0, 1.0]] },
-    "center_cut":       { interp: "step",   vol_a: [[0.0, 1.0], [0.5, 0.0], [1.0, 0.0]], vol_b: [[0.0, 0.0], [0.5, 1.0], [1.0, 1.0]] }
-};
-
-var EQ_SUBPRESETS = {
-    "none": {
-        a_low: [[0, 0.5], [1, 0.5]], a_mid: [[0, 0.5], [1, 0.5]], a_high: [[0, 0.5], [1, 0.5]],
-        b_low: [[0, 0.5], [1, 0.5]], b_mid: [[0, 0.5], [1, 0.5]], b_high: [[0, 0.5], [1, 0.5]]
-    },
-    "center_bass": {
-        a_low: [[0.0, 0.5], [0.47, 0.5], [0.53, 0.0], [1.0, 0.0]],
-        b_low: [[0.0, 0.0], [0.47, 0.0], [0.53, 0.5], [1.0, 0.5]],
-        a_mid: [[0.0, 0.5], [0.60, 0.42], [1.0, 0.22]],
-        b_mid: [[0.0, 0.22], [0.40, 0.42], [1.0, 0.5]],
-        a_high: [[0, 0.5], [1, 0.5]], b_high: [[0, 0.5], [1, 0.5]]
-    },
-    "start_bass_swap": {
-        a_low: [[0.0, 0.5], [0.12, 0.0], [1.0, 0.0]],
-        b_low: [[0.0, 0.0], [0.12, 0.5], [1.0, 0.5]],
-        a_mid: [[0, 0.5], [1, 0.3]], b_mid: [[0, 0.35], [0.4, 0.5], [1, 0.5]],
-        a_high: [[0, 0.5], [1, 0.5]], b_high: [[0, 0.5], [1, 0.5]]
-    },
-    "end_bass_swap": {
-        a_low: [[0.0, 0.5], [0.85, 0.5], [0.92, 0.0], [1.0, 0.0]],
-        b_low: [[0.0, 0.0], [0.85, 0.0], [0.92, 0.5], [1.0, 0.5]],
-        a_mid: [[0, 0.5], [0.85, 0.4], [1, 0.25]], b_mid: [[0, 0.25], [0.6, 0.45], [1, 0.5]],
-        a_high: [[0, 0.5], [1, 0.5]], b_high: [[0, 0.5], [1, 0.5]]
-    },
-    "quick_bass_cut": {
-        a_low: [[0.0, 0.5], [0.24, 0.5], [0.26, 0.0], [1.0, 0.0]],
-        b_low: [[0.0, 0.0], [0.24, 0.0], [0.26, 0.5], [1.0, 0.5]],
-        a_mid: [[0, 0.5], [1, 0.5]], b_mid: [[0, 0.5], [1, 0.5]],
-        a_high: [[0, 0.5], [1, 0.5]], b_high: [[0, 0.5], [1, 0.5]]
-    },
-    "long_bass_cut": {
-        a_low: [[0.0, 0.5], [0.15, 0.44], [0.75, 0.0], [1.0, 0.0]],
-        b_low: [[0.0, 0.0], [0.25, 0.0], [0.75, 0.5], [1.0, 0.5]],
-        a_mid: [[0.0, 0.5], [0.70, 0.45], [1.0, 0.30]],
-        b_mid: [[0.0, 0.30], [0.35, 0.46], [1.0, 0.5]],
-        a_high: [[0, 0.5], [1, 0.5]], b_high: [[0, 0.5], [1, 0.5]]
-    },
-    "bass_fade_out": {
-        a_low: [[0.0, 0.5], [0.85, 0.0], [1.0, 0.0]],
-        b_low: [[0.0, 0.5], [1.0, 0.5]],
-        a_mid: [[0, 0.5], [1, 0.5]], b_mid: [[0, 0.5], [1, 0.5]],
-        a_high: [[0, 0.5], [1, 0.5]], b_high: [[0, 0.5], [1, 0.5]]
-    },
-    "start_fade_out": {
-        a_low:  [[0.0, 0.5], [0.45, 0.15], [0.75, 0.0], [1.0, 0.0]],
-        a_mid:  [[0.0, 0.5], [0.55, 0.28], [1.0, 0.0]],
-        a_high: [[0.0, 0.5], [0.65, 0.35], [1.0, 0.05]],
-        b_low:  [[0.0, 0.5], [1.0, 0.5]],
-        b_mid:  [[0.0, 0.5], [1.0, 0.5]],
-        b_high: [[0.0, 0.5], [1.0, 0.5]]
-    },
-    "3_band_fade": {
-        a_high: [[0.0, 0.5], [0.55, 0.38], [1.0, 0.0]],
-        b_high: [[0.0, 0.0], [0.40, 0.48], [1.0, 0.5]],
-        a_mid:  [[0.0, 0.5], [0.45, 0.28], [0.82, 0.0], [1.0, 0.0]],
-        b_mid:  [[0.0, 0.0], [0.20, 0.08], [0.55, 0.30], [1.0, 0.5]],
-        a_low:  [[0.0, 0.5], [0.46, 0.50], [0.54, 0.0], [1.0, 0.0]],
-        b_low:  [[0.0, 0.0], [0.46, 0.00], [0.54, 0.5], [1.0, 0.5]]
-    }
-};
-
-var FILTER_SUBPRESETS = {
-    "none":           { filter_a: [[0.0, 0.5], [1.0, 0.5]], filter_b: [[0.0, 0.5], [1.0, 0.5]] },
-    "lpf_out":        { filter_a: [[0.0, 0.5], [0.35, 0.45], [1.0, 0.08]], filter_b: [[0.0, 0.5], [1.0, 0.5]] },
-    "lpf_in":         { filter_a: [[0.0, 0.5], [1.0, 0.5]], filter_b: [[0.0, 0.12], [0.52, 0.5], [1.0, 0.5]] },
-    "hpf_out":        { filter_a: [[0.0, 0.5], [0.40, 0.62], [1.0, 0.90]], filter_b: [[0.0, 0.5], [1.0, 0.5]] },
-    "hpf_in":         { filter_a: [[0.0, 0.5], [1.0, 0.5]], filter_b: [[0.0, 0.85], [0.50, 0.5], [1.0, 0.5]] },
-    "lpf_in_hpf_out": { filter_a: [[0.0, 0.5, "linear"], [0.5, 0.5, "linear"], [1.0, 0.98]], filter_b: [[0.0, 0.05, "linear"], [0.5, 0.5, "linear"], [1.0, 0.5]] },
-    "lpf_in_lpf_out": { filter_a: [[0.0, 0.5], [0.45, 0.42], [1.0, 0.10]], filter_b: [[0.0, 0.12], [0.55, 0.5], [1.0, 0.5]] },
-    "hpf_in_hpf_out": { filter_a: [[0.0, 0.5], [0.45, 0.68], [1.0, 0.92]], filter_b: [[0.0, 0.86], [0.55, 0.5], [1.0, 0.5]] },
-    "hpf_in_lpf_out": { filter_a: [[0.0, 0.5], [0.45, 0.36], [1.0, 0.08]], filter_b: [[0.0, 0.86], [0.55, 0.5], [1.0, 0.5]] },
-    "hpf_half_out":   { filter_a: [[0.0, 0.5], [0.50, 0.50], [1.0, 0.90]], filter_b: [[0.0, 0.5], [1.0, 0.5]] },
-    "noise_out_end":  { filter_a: [[0.0, 0.5], [0.65, 0.62], [1.0, 0.92]], filter_b: [[0.0, 0.5], [1.0, 0.5]] }
-};
-
-var MACRO_PRESETS = {
-    "fade": {
-        bars: 4, beatmatch: "off", volume_preset: "smooth_crossfade", eq_preset: "none",
-        filter_a: [[0, 0.5], [1, 0.5]], filter_b: [[0, 0.5], [1, 0.5]],
-        fx_a: { type: "none", subdivision: 0.75, curve: [[0, 0], [1, 0]] },
-        fx_b: { type: "none", subdivision: 0.75, curve: [[0, 0], [1, 0]] }
-    },
-    "blend": {
-        bars: 8, beatmatch: "ramp", volume_preset: "overlap", eq_preset: "3_band_fade", filter_preset: "none",
-        filter_a: [[0.0, 0.5], [1.0, 0.5]], filter_b: [[0.0, 0.5], [1.0, 0.5]],
-        fx_a: { type: "none", subdivision: 0.75, curve: [[0, 0], [1, 0]] },
-        fx_b: { type: "none", subdivision: 0.75, curve: [[0, 0], [1, 0]] }
-    },
-    "club_overlap": {
-        bars: 16, beatmatch: "ramp", volume_preset: "overlap", eq_preset: "center_bass",
-        filter_a: [[0.0, 0.5], [0.70, 0.5], [1.0, 0.78]], filter_b: [[0, 0.5], [1, 0.5]],
-        fx_a: { type: "reverb", subdivision: 0.75, curve: [[0.0, 0.0], [0.75, 0.12], [1.0, 0.35]] },
-        fx_b: { type: "none", subdivision: 0.75, curve: [[0, 0], [1, 0]] }
-    },
-    "rise": {
-        bars: 8, beatmatch: "ramp", volume_preset: "overlap", eq_preset: "end_bass_swap", filter_preset: "lpf_in_hpf_out",
-        filter_a: [[0.0, 0.5, "linear"], [0.5, 0.5, "linear"], [1.0, 0.98]], filter_b: [[0.0, 0.05, "linear"], [0.5, 0.5, "linear"], [1.0, 0.5]],
-        fx_a: { type: "none", subdivision: 0.75, curve: [[0, 0], [1, 0]] },
-        fx_b: { type: "none", subdivision: 0.75, curve: [[0, 0], [1, 0]] }
-    },
-    "afterglow": {
-        bars: 8, beatmatch: "ramp", volume_preset: "smooth_crossfade", eq_preset: "center_bass", filter_preset: "none",
-        filter_a: [[0.0, 0.5], [1.0, 0.5]], filter_b: [[0.0, 0.5], [1.0, 0.5]],
-        fx_a: { type: "none", subdivision: 0.75, curve: [[0, 0], [1, 0]] },
-        fx_b: { type: "none", subdivision: 0.75, curve: [[0, 0], [1, 0]] }
-    },
-    "wave": {
-        bars: 8, beatmatch: "ramp", volume_preset: "smooth_crossfade", eq_preset: "center_bass",
-        filter_a: [[0.0, 0.5], [0.35, 0.28], [0.65, 0.38], [1.0, 0.12]], filter_b: [[0.0, 0.12], [0.35, 0.35], [0.65, 0.28], [1.0, 0.5]],
-        fx_a: { type: "reverb", subdivision: 0.75, curve: [[0.0, 0.0], [0.5, 0.3], [1.0, 0.2]] },
-        fx_b: { type: "none", subdivision: 0.75, curve: [[0, 0], [1, 0]] }
-    },
-    "melt": {
-        bars: 16, beatmatch: "ramp", volume_preset: "fade_in_fade_out", eq_preset: "3_band_fade",
-        filter_a: [[0.0, 0.5], [0.5, 0.25], [1.0, 0.06]], filter_b: [[0.0, 0.08], [0.5, 0.36], [1.0, 0.5]],
-        fx_a: { type: "reverb", subdivision: 0.75, curve: [[0.0, 0.0], [0.5, 0.35], [1.0, 0.65]] },
-        fx_b: { type: "reverb", subdivision: 0.75, curve: [[0.0, 0.35], [0.45, 0.1], [1.0, 0.0]] }
-    },
-    "slam": {
-        bars: 1, beatmatch: "off", volume_preset: "center_cut", eq_preset: "none",
-        filter_a: [[0, 0.5], [1, 0.5]], filter_b: [[0, 0.5], [1, 0.5]],
-        fx_a: { type: "echo", subdivision: 0.5, curve: [[0.0, 0.0], [0.45, 0.45], [0.55, 0.35], [1.0, 0.0]] },
-        fx_b: { type: "none", subdivision: 0.75, curve: [[0, 0], [1, 0]] }
-    },
-    "dissolve": {
-        bars: 8, beatmatch: "ramp", volume_preset: "fade_in_fade_out", eq_preset: "quick_bass_cut",
-        filter_a: [[0.0, 0.5], [0.4, 0.72], [1.0, 0.96]], filter_b: [[0.0, 0.18], [0.6, 0.45], [1.0, 0.5]],
-        fx_a: { type: "reverb", subdivision: 0.75, curve: [[0.0, 0.0], [0.35, 0.4], [0.85, 0.8], [1.0, 0.6]] },
-        fx_b: { type: "none", subdivision: 0.75, curve: [[0, 0], [1, 0]] }
-    },
-    "surge": {
-        bars: 4, beatmatch: "ramp", volume_preset: "cut_in_fade_out", eq_preset: "start_bass_swap",
-        filter_a: [[0.0, 0.58], [0.6, 0.78], [1.0, 0.92]], filter_b: [[0.0, 0.72], [0.25, 0.5], [1.0, 0.5]],
-        fx_a: { type: "echo", subdivision: 0.5, curve: [[0.0, 0.0], [0.5, 0.35], [1.0, 0.1]] },
-        fx_b: { type: "noise_sweep", subdivision: 0.75, curve: [[0.0, 0.25], [0.2, 0.0], [1.0, 0.0]] }
-    },
-    "echo_out": {
-        bars: 4, beatmatch: "ramp", volume_preset: "fade_in_fast_out", eq_preset: "quick_bass_cut",
-        filter_a: [[0.0, 0.5], [0.5, 0.68], [1.0, 0.85]], filter_b: [[0, 0.5], [1, 0.5]],
-        fx_a: { type: "echo", subdivision: 0.75, curve: [[0.0, 0.0], [0.45, 0.6], [0.85, 0.7], [1.0, 0.0]] },
-        fx_b: { type: "none", subdivision: 0.75, curve: [[0, 0], [1, 0]] }
-    },
-    "stutter_tease": {
-        bars: 8, beatmatch: "ramp", eq_preset: "center_bass",
-        vol_a: [[0.0, 1.0], [0.62, 1.0], [0.75, 0.0], [0.81, 0.85], [0.87, 0.0], [0.93, 0.7], [1.0, 0.0]],
-        vol_b: [[0.0, 0.0], [0.124, 0.0], [0.125, 1.0], [0.187, 1.0], [0.188, 0.0], [0.249, 0.0], [0.25, 1.0], [0.312, 1.0], [0.313, 0.0], [0.499, 0.0], [0.5, 1.0], [1.0, 1.0]],
-        filter_a: [[0.0, 0.5], [0.62, 0.5], [0.75, 0.85], [0.81, 0.15], [0.87, 0.85], [0.93, 0.2], [1.0, 0.9]],
-        filter_b: [[0, 0.5], [1, 0.5]],
-        fx_a: { type: "reverb", subdivision: 0.75, curve: [[0.0, 0.0], [0.6, 0.0], [1.0, 0.4]] },
-        fx_b: { type: "none", subdivision: 0.75, curve: [[0, 0], [1, 0]] }
-    },
-    "drop_build": {
-        bars: 4, beatmatch: "ramp", volume_preset: "fade_in_cut_out", eq_preset: "end_bass_swap", loop_a_beats: 4,
-        filter_a: [[0.0, 0.5], [0.5, 0.72], [0.95, 0.94], [1.0, 0.5]], filter_b: [[0, 0.5], [1, 0.5]],
-        fx_a: { type: "flanger", subdivision: 0.75, curve: [[0.0, 0.0], [0.8, 0.55], [0.98, 0.7], [1.0, 0.0]] },
-        fx_b: { type: "none", subdivision: 0.75, curve: [[0, 0], [1, 0]] }
-    },
-    "no_transition": {
-        bars: 0, beatmatch: "off", volume_preset: "center_cut", eq_preset: "none",
-        filter_a: [[0, 0.5], [1, 0.5]], filter_b: [[0, 0.5], [1, 0.5]],
-        fx_a: { type: "none", subdivision: 0.75, curve: [[0, 0], [1, 0]] },
-        fx_b: { type: "none", subdivision: 0.75, curve: [[0, 0], [1, 0]] }
-    },
-    "no_mix": {
-        bars: 0, beatmatch: "off", bypass: true, volume_preset: "center_cut", eq_preset: "none",
-        filter_a: [[0, 0.5], [1, 0.5]], filter_b: [[0, 0.5], [1, 0.5]],
-        fx_a: { type: "none", subdivision: 0.75, curve: [[0, 0], [1, 0]] },
-        fx_b: { type: "none", subdivision: 0.75, curve: [[0, 0], [1, 0]] }
-    }
-};
-
 function deepClone(obj) {
     return JSON.parse(JSON.stringify(obj));
 }
@@ -403,56 +200,6 @@ function isNoMix(tr) {
     var mode = String(tr.mode || "").toLowerCase();
     var pname = String(tr.preset_name || tr.presetName || "").toLowerCase();
     return mode === "bypass" || pname === "no_mix";
-}
-
-function buildMacroPatch(presetName) {
-    var aliases = { "sonic": "club_overlap", "echo": "echo_out", "buildup": "drop_build", "brake": "slam" };
-    var key = aliases[String(presetName || "").toLowerCase()] || String(presetName || "").toLowerCase();
-    var m = MACRO_PRESETS[key] || MACRO_PRESETS["club_overlap"];
-    var isBypass = Boolean(m.bypass) || key === "no_mix";
-    var vpName = m.volume_preset || (m.vol_a ? "custom" : "smooth_crossfade");
-    var vp = VOLUME_SUBPRESETS[vpName] || VOLUME_SUBPRESETS["smooth_crossfade"];
-    var eqName = m.eq_preset || "none";
-    var eq = EQ_SUBPRESETS[eqName] || EQ_SUBPRESETS["none"];
-
-    var curves = {
-        vol_a: deepClone(m.vol_a || vp.vol_a),
-        vol_b: deepClone(m.vol_b || vp.vol_b),
-        vol_interp: m.vol_a ? "linear" : (vp.interp || "smooth"),
-        a_low: deepClone(eq.a_low), a_mid: deepClone(eq.a_mid), a_high: deepClone(eq.a_high),
-        b_low: deepClone(eq.b_low), b_mid: deepClone(eq.b_mid), b_high: deepClone(eq.b_high),
-        filter_a: deepClone(m.filter_a || [[0, 0.5], [1, 0.5]]),
-        filter_b: deepClone(m.filter_b || [[0, 0.5], [1, 0.5]]),
-        fx_a: deepClone((m.fx_a && m.fx_a.curve) || [[0, 0], [1, 0]]),
-        fx_b: deepClone((m.fx_b && m.fx_b.curve) || [[0, 0], [1, 0]]),
-        fx_a_2: deepClone((m.fx_a_2 && m.fx_a_2.curve) || [[0, 0], [1, 0]]),
-        fx_b_2: deepClone((m.fx_b_2 && m.fx_b_2.curve) || [[0, 0], [1, 0]])
-    };
-    return {
-        schema_version: 2,
-        mode: isBypass ? "bypass" : (key === "no_transition" ? "none" : "custom"),
-        bypass: isBypass,
-        preset_name: key,
-        presetName: key,
-        bars: m.bars !== undefined ? m.bars : 8,
-        beatmatch_mode: m.beatmatch || "ramp",
-        beatmatch: (m.beatmatch || "ramp") !== "off",
-        loop_a_beats: m.loop_a_beats || 0,
-        loop_b_beats: m.loop_b_beats || 0,
-        soft_entry_beats: 0.0,
-        volume_preset: vpName,
-        eq_preset: eqName,
-        filter_preset: m.filter_preset || (
-            (curves.filter_a.length === 2 && curves.filter_a[0][1] === 0.5 && curves.filter_a[1][1] === 0.5
-             && curves.filter_b.length === 2 && curves.filter_b[0][1] === 0.5 && curves.filter_b[1][1] === 0.5)
-            ? "none" : "custom"
-        ),
-        fx_a: { type: (m.fx_a && m.fx_a.type) || "none", subdivision: (m.fx_a && m.fx_a.subdivision) || 0.75 },
-        fx_b: { type: (m.fx_b && m.fx_b.type) || "none", subdivision: (m.fx_b && m.fx_b.subdivision) || 0.75 },
-        fx_a_2: { type: (m.fx_a_2 && m.fx_a_2.type) || "none", subdivision: (m.fx_a_2 && m.fx_a_2.subdivision) || 0.75 },
-        fx_b_2: { type: (m.fx_b_2 && m.fx_b_2.type) || "none", subdivision: (m.fx_b_2 && m.fx_b_2.subdivision) || 0.75 },
-        curves: curves
-    };
 }
 
 // ── Normalized Curve Evaluator (instantaneous JS mirror of Python engine) ────
@@ -1024,9 +771,6 @@ function transitionLabel(tr) {
     var name = String(tr.preset_name || tr.presetName || "auto").toLowerCase();
     if (tr.mode === "custom" && (name === "custom" || name === "auto")) return "Personalizado";
     if (_V2_LABELS[name]) return _V2_LABELS[name];
-    for (var i = 0; i < PRESETS.length; i++) {
-        if (PRESETS[i].id === name) return PRESETS[i].label;
-    }
     return "Auto";
 }
 
@@ -1036,10 +780,10 @@ function formatBpm(bpm) {
     return Math.round(n) + " BPM";
 }
 
-function defaultTransitionObj(fromId, toId, analysisA, analysisB) {
+function defaultTransitionObj(fromId, toId, analysisA, analysisB, macro) {
     var bpmA = Number(analysisA && analysisA.bpm || 120);
     var durA = Number(analysisA && analysisA.duration || 180);
-    var base = buildMacroPatch("club_overlap");
+    var base = deepClone(macro || {});
     var bars = 8;
     var barSec = (60.0 / Math.max(bpmA, 40.0)) * 4.0;
     var outCue = Number(analysisA && (analysisA.outroStartSec || analysisA.defaultOutCue));

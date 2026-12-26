@@ -25,22 +25,22 @@ Item {
             : null;
     }
     readonly property var metaA: {
-        void MusicMix.analysisVersion;
-        return root.fromId ? MusicMix.analysisOf(root.fromId) : null;
+        void MusicMix.analysis.analysisVersion;
+        return root.fromId ? MusicMix.analysis.analysisOf(root.fromId) : null;
     }
     readonly property var metaB: {
-        void MusicMix.analysisVersion;
-        return root.toId ? MusicMix.analysisOf(root.toId) : null;
+        void MusicMix.analysis.analysisVersion;
+        return root.toId ? MusicMix.analysis.analysisOf(root.toId) : null;
     }
     readonly property bool isNoMix: MixLogic.isNoMix(root.savedTr)
     readonly property bool customized: root.savedTr !== null && root.savedTr.mode !== "auto" && !root.isNoMix
     readonly property bool isNoTrans: Boolean(root.savedTr && !root.isNoMix && (root.savedTr.mode === "none" || Number(root.savedTr.bars) === 0))
     readonly property string label: MixLogic.transitionLabel(root.savedTr)
     readonly property int bars: root.savedTr ? Number(root.savedTr.bars ?? 8) : 8
-    readonly property bool isLiveTransition: MusicMix.active
-        && MusicMix.inTransition
-        && MusicMix.activeFromId === root.fromId
-        && MusicMix.activeToId === root.toId
+    readonly property bool isLiveTransition: MusicMix.playback.active
+        && MusicMix.playback.inTransition
+        && MusicMix.playback.activeFromId === root.fromId
+        && MusicMix.playback.activeToId === root.toId
     readonly property bool harmonicMatch: Boolean(
         root.metaA?.camelot && root.metaB?.camelot
         && MixLogic.isHarmonicPair(root.metaA.camelot, root.metaB.camelot)
@@ -140,7 +140,7 @@ Item {
                 MusicText {
                     wrapMode: Text.NoWrap
                     text: root.isLiveTransition
-                        ? Translation.tr("Mezclando · %1%").arg(Math.round(MusicMix.transitionProgress * 100))
+                        ? Translation.tr("Mezclando · %1%").arg(Math.round(MusicMix.playback.transitionProgress * 100))
                         : root.label
                     color: root.isLiveTransition
                         ? MusicStyle.sc(root.scheme, "colOnPrimary")

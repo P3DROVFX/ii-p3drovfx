@@ -360,8 +360,8 @@ Rectangle {
         flat: true
         positionMs: MusicPlayer.positionMs
         durationMs: MusicPlayer.durationMs
-        mixMarkerMs: MusicMix.active ? MusicMix.nextMixStartMs : -1
-        mixDurationMs: MusicMix.active ? MusicMix.nextMixDurationMs : 0
+        mixMarkerMs: MusicMix.playback.active ? MusicMix.playback.nextMixStartMs : -1
+        mixDurationMs: MusicMix.playback.active ? MusicMix.playback.nextMixDurationMs : 0
         playing: MusicPlayer.isPlaying
         onSeeked: ms => MusicPlayer.seek(ms)
     }

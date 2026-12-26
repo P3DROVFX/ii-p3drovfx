@@ -219,15 +219,11 @@ def check_mixer_dependencies(
     missing_optional: list[str] = [] if has_rubberband else ["rubberband"]
 
     available = len(missing_required) == 0
-    install_pkgs = missing_pkgs + (["rubberband"] if missing_optional and not available else [])
-    install_hint = f"sudo pacman -S {' '.join(install_pkgs)}" if install_pkgs else ""
-    if available:
-        message = ""
-    else:
-        message = (
-            f"Mixer deshabilitado: faltan dependencias opcionales ({', '.join(missing_pkgs)}). "
-            f"Instalalas con: {install_hint}"
-        )
+    install_hint = "ii-p3drovfx deps" if not available else ""
+    message = "" if available else (
+        f"ii Music Mix requires {', '.join(missing_required)}. "
+        f"Install ii Music Mix under Settings → About or run {install_hint}."
+    )
 
     return {
         "available": available,
@@ -1052,6 +1048,28 @@ def build_curves_from_macro(preset_name: str) -> dict[str, Any]:
             "subdivision": float(fx_b_2_spec.get("subdivision", 0.75)),
         },
         "curves": curves,
+    }
+
+
+def editor_catalog() -> dict[str, Any]:
+    """The editor consumes the same materialized curves as playback and export."""
+    macros = {}
+    for name in ALL_MACRO_PRESETS:
+        patch = build_curves_from_macro(name)
+        patch.update(
+            schema_version=TRANSITION_SCHEMA_VERSION,
+            mode="bypass" if patch["bypass"] else "none" if name == "no_transition" else "custom",
+            presetName=name,
+            beatmatch=patch["beatmatch_mode"] != "off",
+        )
+        macros[name] = patch
+    return {
+        **PRESET_CATALOG,
+        "schemaVersion": TRANSITION_SCHEMA_VERSION,
+        "patches": macros,
+        "equalizers": ALL_EQ_SUBPRESETS,
+        "options": [{"id": name, "label": data["label"], "desc": data["description"]}
+                    for name, data in PRESET_META.items() if name == "auto" or name in macros],
     }
 
 
@@ -2030,7 +2048,7 @@ def migrate_transition(raw: Any) -> dict[str, Any] | None:
 
 # ── Real-Time Evaluation & UI Curve Sampling ─────────────────────────────────
 
-def _resolve_active_spec(
+def resolve_transition_spec(
     transition: dict[str, Any],
     bpm_a: float | None = None,
     bpm_b: float | None = None,
@@ -2149,10 +2167,15 @@ def evaluate_transition(
     dur_b: float = 180.0,
 ) -> dict[str, Any]:
     """Compute exact DSP targets for Deck A & Deck B at normalized transition progress p in [0, 1]."""
-    t = clamp(float(p), 0.0, 1.0)
-    spec = _resolve_active_spec(
+    spec = resolve_transition_spec(
         transition, bpm_a, bpm_b, camelot_a, camelot_b, energy_a, energy_b, vocal_clash, dur_a, dur_b
     )
+    return evaluate_spec(spec, p)
+
+
+def evaluate_spec(spec: dict[str, Any], p: float) -> dict[str, Any]:
+    """Interpolate a resolved transition. Only progress varies within a render block."""
+    t = clamp(float(p), 0.0, 1.0)
     curves = spec["curves"]
     vol_interp = str(curves.get("vol_interp") or "smooth")
 
@@ -2238,7 +2261,7 @@ def sample_curves(
 ) -> dict[str, list[float]]:
     """Sample all normalized v2 curves (plus legacy overlay aliases) for UI rendering."""
     n = max(16, min(512, int(points)))
-    spec = _resolve_active_spec(
+    spec = resolve_transition_spec(
         transition, bpm_a, bpm_b, camelot_a, camelot_b, energy_a, energy_b, vocal_clash, dur_a, dur_b
     )
     curves = spec["curves"]
