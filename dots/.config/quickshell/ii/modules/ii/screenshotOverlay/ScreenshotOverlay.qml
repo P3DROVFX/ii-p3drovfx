@@ -54,6 +54,7 @@ Scope {
 
             implicitWidth: popupContent.implicitWidth
             implicitHeight: popupContent.implicitHeight
+            mask: popupContent.inputRegion
 
             ScreenshotOverlayContent {
                 id: popupContent

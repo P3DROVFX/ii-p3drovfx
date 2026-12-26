@@ -17,7 +17,8 @@ Item {
 
     // How long the preview stays when left alone.
     readonly property int dismissDelay: 4000
-    readonly property bool isHovered: hover.hovered || swipe.active
+    // The two shapes on their own: beside the preview, above the toolbar, the window is empty.
+    readonly property bool isHovered: previewHover.hovered || toolbarHover.hovered || swipe.active
 
     property bool _closing: false
 
@@ -66,8 +67,16 @@ Item {
     implicitWidth: Math.max(previewW, toolbar.implicitWidth)
     implicitHeight: previewH + columnSpacing + toolbarH
 
-    HoverHandler {
-        id: hover
+    // Where the window takes the pointer; clicks anywhere else reach what is behind it.
+    readonly property Region inputRegion: Region {
+        width: root.previewW
+        height: root.previewH
+
+        Region {
+            y: root.previewH + root.columnSpacing
+            width: toolbar.width
+            height: root.toolbarH
+        }
     }
 
     onIsHoveredChanged: {
@@ -287,6 +296,10 @@ Item {
             x: root.cardOffset + root.swipeOffset
         }
 
+        HoverHandler {
+            id: previewHover
+        }
+
         ClippingRectangle {
             id: imageCard
             anchors.fill: parent
@@ -396,6 +409,10 @@ Item {
         opacity: Math.max(0, Math.min(1, 1 + (root.toolbarOffset + root.swipeOffset) / (root.implicitWidth * 0.8)))
         transform: Translate {
             x: root.toolbarOffset + root.swipeOffset
+        }
+
+        HoverHandler {
+            id: toolbarHover
         }
 
         Row {
