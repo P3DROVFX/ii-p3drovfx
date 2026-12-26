@@ -45,7 +45,7 @@ Item {
         enabled: !Appearance.reducedMotion
         animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
     }
-    readonly property real borderSize: Appearance.borderless ? 0 : Appearance.borderWidth
+    readonly property real borderSize: Appearance.hyprlandBorderSize
     readonly property real rounding: Appearance.windowRounding
 
     // ── Layout: the work area split in two ─────────────────────────────────

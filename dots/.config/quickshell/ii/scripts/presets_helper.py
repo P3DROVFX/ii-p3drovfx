@@ -235,6 +235,7 @@ LOCAL_PREFERENCE_PATHS = (
     "sidebar.keepLeftSidebarLoaded",
     # Whether the shell or the user's own custom/general.lua owns Hyprland's animations.
     "appearance.appLaunchAnimation.managed",
+    "appearance.bordersManaged",
 ) + SEARCH_LOCAL_PREFERENCE_PATHS
 
 # Daily limits and the usage tracker they count from. A limit on someone else's

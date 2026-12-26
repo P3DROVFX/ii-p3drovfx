@@ -3640,6 +3640,7 @@ Singleton {
                 }
                 property string borderColorType: "primary" // Options: primary, secondary, tertiary, primaryContainer, surface
                 property bool borderless: true
+                property bool bordersManaged: true // false: the shell never sets border width or colours, the user's Hyprland config decides
                 property string iconTheme: "Papirus"
                 property JsonObject palette: JsonObject {
                     property string type: "scheme-intense" // Allowed: auto, scheme-content, scheme-expressive, scheme-fidelity, scheme-fruit-salad, scheme-intense, scheme-monochrome, scheme-neutral, scheme-rainbow, scheme-tonal-spot, scheme-vibrant

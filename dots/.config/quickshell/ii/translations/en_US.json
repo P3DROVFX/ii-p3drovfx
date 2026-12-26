@@ -19603,5 +19603,7 @@
     "Restore your previous music player": "Restore your previous music player",
     "Open audio files in Music, straight into Now Playing": "Open audio files in Music, straight into Now Playing",
     "Could not open this file": "Could not open this file",
-    "Opened files": "Opened files"
+    "Opened files": "Opened files",
+    "Let the shell control borders": "Let the shell control borders",
+    "Turn off to use the border width and colours written in ~/.config/hypr/custom/general.lua.": "Turn off to use the border width and colours written in ~/.config/hypr/custom/general.lua."
 }

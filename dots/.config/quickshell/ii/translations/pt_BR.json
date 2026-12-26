@@ -20109,5 +20109,7 @@
     "Restore your previous music player": "Restaurar o reprodutor de música anterior",
     "Open audio files in Music, straight into Now Playing": "Abrir arquivos de áudio no Música, direto no Tocando agora",
     "Could not open this file": "Não foi possível abrir este arquivo",
-    "Opened files": "Arquivos abertos"
+    "Opened files": "Arquivos abertos",
+    "Let the shell control borders": "Deixar o shell controlar as bordas",
+    "Turn off to use the border width and colours written in ~/.config/hypr/custom/general.lua.": "Desative para usar a largura e as cores de borda escritas em ~/.config/hypr/custom/general.lua."
 }

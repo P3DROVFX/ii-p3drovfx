@@ -127,7 +127,7 @@ Rectangle {
 
         GridLayout {
             Layout.fillWidth: true
-            columns: root.narrow ? 1 : 3
+            columns: root.narrow ? 1 : root.settings.bordersManaged ? 3 : 2
             uniformCellWidths: true
             rowSpacing: 8
             columnSpacing: 10
@@ -146,6 +146,7 @@ Rectangle {
             }
             Dimension {
                 id: borderControl
+                visible: root.settings.bordersManaged
                 label: Translation.tr("Border width")
                 maximum: 20
                 value: root.settings.borderless ? 0 : root.settings.borderWidth
@@ -158,7 +159,7 @@ Rectangle {
         }
 
         ColumnLayout {
-            visible: !root.settings.borderless
+            visible: root.settings.bordersManaged && !root.settings.borderless
             Layout.fillWidth: true
             spacing: 8
             HoverHandler { id: colourHover }
@@ -177,6 +178,17 @@ Rectangle {
                     { displayName: Translation.tr("Primary Container"), shape: "Circle", color: Appearance.colors.colPrimaryContainer, value: "primaryContainer" },
                     { displayName: Translation.tr("Surface"), shape: "Circle", color: Appearance.colors.colOutlineVariant, value: "surface" }
                 ]
+            }
+        }
+
+        ConfigSwitch {
+            Layout.fillWidth: true
+            buttonIcon: "border_outer"
+            text: Translation.tr("Let the shell control borders")
+            checked: root.settings.bordersManaged
+            onCheckedChanged: root.settings.bordersManaged = checked
+            StyledToolTip {
+                text: Translation.tr("Turn off to use the border width and colours written in ~/.config/hypr/custom/general.lua.")
             }
         }
     }
