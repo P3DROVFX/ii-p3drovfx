@@ -244,6 +244,20 @@ Scope {
                     ResizeAnimation {}
                 }
 
+                // Wheel or swipe steps through the windows (matching IslandWindowSwitcher).
+                WheelHandler {
+                    acceptedModifiers: Qt.KeyboardModifierMask
+                    property real wheelDelta: 0
+                    onWheel: event => {
+                        const delta = event.angleDelta.x !== 0 ? -event.angleDelta.x : event.angleDelta.y;
+                        wheelDelta += delta;
+                        while (Math.abs(wheelDelta) >= 120) {
+                            WindowSwitcher.step(wheelDelta < 0 ? 1 : -1);
+                            wheelDelta -= wheelDelta < 0 ? -120 : 120;
+                        }
+                    }
+                }
+
                 // What has been typed (and whose windows, with Alt+`), over the cards it filters.
                 Item {
                     id: searchHeader
