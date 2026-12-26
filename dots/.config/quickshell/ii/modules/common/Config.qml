@@ -3671,6 +3671,7 @@ Singleton {
                 property string qrStyle: "pixel" // Allowed: pixel, blob, classic
                 property bool qrDecoration: true
                 property JsonObject appLaunchAnimation: JsonObject {
+                    property bool managed: true // false: the shell never touches Hyprland's animations, custom/general.lua decides
                     property bool enable: true
                     property string style: "scale" // Allowed: scale, slide
                     property string slideDirection: "auto" // Allowed: auto (nearest edge), bottom, top, left, right

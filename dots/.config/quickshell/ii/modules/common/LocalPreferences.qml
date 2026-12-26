@@ -85,6 +85,8 @@ Singleton {
         "workSafety",
         "interactions.touchpadGestures",
         // RAM-for-latency trade-offs (presets_helper.py LOCAL_PREFERENCE_PATHS).
+        // Who owns Hyprland's animations: this machine's own general.lua, or the shell.
+        "appearance.appLaunchAnimation.managed",
         "dynamicIsland.behavior.keepDashboardLoaded",
         "sidebar.keepRightSidebarLoaded",
         "sidebar.keepLeftSidebarLoaded",

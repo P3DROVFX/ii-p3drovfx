@@ -23,12 +23,51 @@ WindowsSubPage {
     Component.onCompleted: HyprlandGui.attach()
     Component.onDestruction: HyprlandGui.detach()
 
+    // One attempt per switch, as soon as the files were read and no other write is running.
+    property bool releasePending: false
+    readonly property bool releaseReady: releasePending && HyprlandGui.ready && !HyprlandGui.busy
+    onReleaseReadyChanged: if (releaseReady) Qt.callLater(windowsRoot.releaseAnimations)
+    function releaseAnimations(): void {
+        if (!windowsRoot.releaseReady)
+            return;
+        windowsRoot.releasePending = false;
+        HyprlandGui.removeAnimations(windowsRoot.hyprlandEntries);
+    }
+
+    AppSettingsSection {
+        title: Translation.tr("Who sets the animations")
+        symbol: "tune"
+
+        AppToggleRow {
+            symbol: "animation"
+            title: Translation.tr("Let the shell control animations")
+            description: windowsRoot.anim.managed
+                ? Translation.tr("Turn off to use the window and workspace animations written in ~/.config/hypr/custom/general.lua.")
+                : Translation.tr("Window and workspace animations come from your Hyprland config. The shell does not change them.")
+            checked: windowsRoot.anim.managed
+            onToggled: value => {
+                windowsRoot.anim.managed = value;
+                windowsRoot.animationEdited = false;
+                windowsRoot.releasePending = !value;
+            }
+        }
+    }
+
+    NoticeBox {
+        Layout.fillWidth: true
+        visible: !windowsRoot.anim.managed && HyprlandGui.lastError !== ""
+        materialIcon: "error"
+        text: HyprlandGui.lastError
+    }
+
     WindowsLookPreview {
+        visible: windowsRoot.anim.managed
         Layout.fillWidth: true
         Layout.preferredHeight: Math.round(Math.max(220, Math.min(340, width / 2.4)))
     }
 
     WindowsChoiceCards {
+        visible: windowsRoot.anim.managed
         minCardWidth: 155
         cardHeight: 150
         currentValue: !(windowsRoot.anim.enable ?? true) ? "off" : (windowsRoot.anim.style ?? "scale")
@@ -51,7 +90,7 @@ WindowsSubPage {
     AppChoiceRow {
         title: Translation.tr("Slide direction")
         symbol: "swipe"
-        visible: windowsRoot.anim.enable && windowsRoot.anim.style === "slide"
+        visible: windowsRoot.anim.managed && windowsRoot.anim.enable && windowsRoot.anim.style === "slide"
         currentValue: windowsRoot.anim.slideDirection ?? "auto"
         onSelected: newValue => {
             windowsRoot.anim.slideDirection = newValue;
@@ -69,7 +108,7 @@ WindowsSubPage {
     AppSettingsSection {
         title: Translation.tr("Timing")
         symbol: "timer"
-        visible: windowsRoot.anim.enable
+        visible: windowsRoot.anim.managed && windowsRoot.anim.enable
 
         AppStepperRow {
             symbol: "aspect_ratio"
@@ -99,6 +138,7 @@ WindowsSubPage {
     }
 
     AppSettingRow {
+        visible: windowsRoot.anim.managed
         title: Translation.tr("Save animations to Hyprland")
         description: Translation.tr("Save only window animations to ~/.config/hypr/custom/general.lua. A backup is created before writing.")
         symbol: HyprlandGui.busy ? "hourglass_top" : windowsRoot.animationUnsaved ? "save" : "check"
@@ -109,7 +149,7 @@ WindowsSubPage {
 
     NoticeBox {
         Layout.fillWidth: true
-        visible: windowsRoot.animationEdited && Config.ready && HyprlandGui.ready
+        visible: windowsRoot.anim.managed && windowsRoot.animationEdited && Config.ready && HyprlandGui.ready
         materialIcon: HyprlandGui.lastError !== "" ? "error" : "info"
         text: HyprlandGui.lastError !== "" ? HyprlandGui.lastError
             : windowsRoot.animationUnsaved

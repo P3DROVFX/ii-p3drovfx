@@ -19591,5 +19591,10 @@
     "Turn off Do Not Disturb": "Turn off Do Not Disturb",
     "Mark all as read": "Mark all as read",
     "Latest app's icon": "Latest app's icon",
-    "While something is unread, show the app that wrote last instead of only how many.": "While something is unread, show the app that wrote last instead of only how many."
+    "While something is unread, show the app that wrote last instead of only how many.": "While something is unread, show the app that wrote last instead of only how many.",
+    "Let the shell control animations": "Let the shell control animations",
+    "Who sets the animations": "Who sets the animations",
+    "Turn off to use the window and workspace animations written in ~/.config/hypr/custom/general.lua.": "Turn off to use the window and workspace animations written in ~/.config/hypr/custom/general.lua.",
+    "Window and workspace animations come from your Hyprland config. The shell does not change them.": "Window and workspace animations come from your Hyprland config. The shell does not change them.",
+    "Set by your Hyprland config": "Set by your Hyprland config"
 }

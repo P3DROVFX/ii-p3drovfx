@@ -20097,5 +20097,10 @@
     "Turn off Do Not Disturb": "Desativar Não Perturbe",
     "Mark all as read": "Marcar tudo como lido",
     "Latest app's icon": "Ícone do último app",
-    "While something is unread, show the app that wrote last instead of only how many.": "Enquanto houver algo não lido, mostra o app que notificou por último em vez de só a quantidade."
+    "While something is unread, show the app that wrote last instead of only how many.": "Enquanto houver algo não lido, mostra o app que notificou por último em vez de só a quantidade.",
+    "Let the shell control animations": "Deixar o shell controlar as animações",
+    "Who sets the animations": "Quem define as animações",
+    "Turn off to use the window and workspace animations written in ~/.config/hypr/custom/general.lua.": "Desative para usar as animações de janelas e workspaces escritas em ~/.config/hypr/custom/general.lua.",
+    "Window and workspace animations come from your Hyprland config. The shell does not change them.": "As animações de janelas e workspaces vêm da sua configuração do Hyprland. O shell não as altera.",
+    "Set by your Hyprland config": "Definidas na sua configuração do Hyprland"
 }

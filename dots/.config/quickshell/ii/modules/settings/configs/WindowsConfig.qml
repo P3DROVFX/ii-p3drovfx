@@ -51,7 +51,7 @@ Item {
             AppSettingRow {
                 title: Translation.tr("Window Animations")
                 symbol: "animation"
-                description: !windowsRoot.anim.enable ? Translation.tr("Off")
+                description: !windowsRoot.anim.managed ? Translation.tr("Set by your Hyprland config") : !windowsRoot.anim.enable ? Translation.tr("Off")
                     : (windowsRoot.anim.style === "slide" ? Translation.tr("Slide") : Translation.tr("Scale"))
                         + " · " + Math.round(windowsRoot.anim.speed * 100) + " ms"
                 navigation: true

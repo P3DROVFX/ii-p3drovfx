@@ -407,6 +407,24 @@ Singleton {
         root._drainWrites();
     }
 
+    function hasSavedAnimations(entries: var): bool {
+        return root.ready && (root._stored.general ?? []).some(saved =>
+            entries.some(entry => entry.kind === saved.kind && entry.id === saved.id));
+    }
+
+    /// Takes back what saveAnimations() wrote. The managed block loads after the hand-written
+    /// lines, so it would keep winning over them. Other drafts of the page stay pending.
+    function removeAnimations(entries: var) {
+        if (!root.ready || root.busy || root._writeQueue.length > 0 || !root.hasSavedAnimations(entries)) return;
+        const ours = entry => entries.some(animation => animation.kind === entry.kind && animation.id === entry.id);
+        root.batch(() => {
+            for (const entry of entries) root._remove(entry.kind, entry.id);
+        });
+        root._writeQueue = [{ target: "general", strip: false, sent: null, reloadTick: 0,
+            entries: (root._stored.general ?? []).filter(entry => !ours(entry)) }];
+        root._drainWrites();
+    }
+
     function animationsSaved(entries: var): bool {
         if (!root.ready) return false;
         const stored = root._stored.general ?? [];

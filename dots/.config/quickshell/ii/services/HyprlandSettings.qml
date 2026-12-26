@@ -24,6 +24,22 @@ Singleton {
         "zoomFactor", "fadePopups", "fadePopupsIn", "fadePopupsOut"
     ]
 
+    /// Off: animations belong to the user's own Lua and nothing here is ever sent.
+    readonly property bool animationsManaged: Config.options?.appearance?.appLaunchAnimation?.managed ?? true
+    onAnimationsManagedChanged: {
+        // Not the config's first load, and only once: Settings may run in its own process.
+        if (!Config.ready || Quickshell.env("II_SETTINGS_APP") === "1")
+            return;
+        if (root.animationsManaged) {
+            root.updateAppLaunchAnimation(Config.options.appearance.appLaunchAnimation);
+            root.changeAnimation("workspaces", Config.options.background.parallax.vertical ? "slidevert" : "slide");
+        } else {
+            // What was already sent stays until the files are read again.
+            launchAnimationDebounce.stop();
+            Quickshell.execDetached(["hyprctl", "reload"]);
+        }
+    }
+
     /// Window open/close presets offered in Settings -> Windows.
     readonly property var appLaunchStyles: ["scale", "slide"]
     readonly property var slideDirections: ["bottom", "top", "left", "right"]
@@ -71,6 +87,9 @@ Singleton {
 
     /// Sliders report every step while dragged; only the value they settle on is sent.
     function updateAppLaunchAnimation(anim) {
+        // Read from the object itself: Config calls this while it is still being created.
+        if (anim?.managed === false)
+            return;
         root._pendingLaunchAnimation = anim;
         launchAnimationDebounce.restart();
     }
@@ -143,6 +162,8 @@ Singleton {
     }
 
     function pushAppLaunchAnimation(anim) {
+        if (anim?.managed === false)
+            return;
         const entries = root.appLaunchEntries(anim);
         if (entries.length === 0) return;
         const lua = entries.map(entry => {
@@ -186,6 +207,8 @@ Singleton {
     }
 
     function changeAnimation(animName, style) {
+        if (!root.animationsManaged)
+            return;
         changeAnimationSpec(animName, true, 7, "menu_decel", style);
     }
 
