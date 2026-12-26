@@ -65,6 +65,14 @@ class ScreenRecordingContractTests(unittest.TestCase):
         self.assertIn('CODEC_OPTS+=("-r" "$REC_FRAMERATE")', body)
         self.assertNotIn('CODEC_OPTS=("-c" "$CODEC" "-r"', RECORD)
 
+    def test_codecs_are_tested_with_the_recorder_itself(self):
+        # A test encode in ffmpeg refused every NVENC card and accepted broken VA-API.
+        body = RECORD.split("records_here() {", 1)[1].split("\n}", 1)[0]
+        self.assertIn('"$REC_BIN" -y -D -o "$output" "${CODEC_OPTS[@]}"', body)
+        self.assertNotIn("testsrc", RECORD)
+        candidates = RECORD.split("codec_candidates() {", 1)[1].split("\n}", 1)[0]
+        self.assertTrue(candidates.rstrip().endswith('echo "$cpu"'))
+
     def test_vaapi_scales_with_the_vaapi_scaler(self):
         """VAAPI frames are on the GPU by the time the filter runs; the CPU
         `scale` filter would never see them."""

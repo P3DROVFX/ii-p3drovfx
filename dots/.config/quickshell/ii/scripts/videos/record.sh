@@ -297,60 +297,116 @@ getactivemonitor() {
     echo "$active"
 }
 
-# Actually try to encode one frame with the given hardware codec, rather than
-# trusting `ffmpeg -encoders` (which only reflects what ffmpeg was compiled
-# with, not whether the hardware/driver behind it is actually present).
-test_encoder() {
-    local codec="$1"
-    case "$codec" in
-        h264_vaapi|hevc_vaapi)
-            [ -e /dev/dri/renderD128 ] || return 1
-            ffmpeg -y -v error -init_hw_device vaapi=va:/dev/dri/renderD128 -filter_hw_device va \
-                -f lavfi -i testsrc=size=128x128:rate=1 -frames:v 1 -vf format=nv12,hwupload \
-                -c:v "$codec" -f null - &>/dev/null
-            ;;
-        *)
-            ffmpeg -y -v error -f lavfi -i testsrc=size=128x128:rate=1 -frames:v 1 \
-                -c:v "$codec" -f null - &>/dev/null
-            ;;
-    esac
+# ── Codec: whichever one really records here ────────────────────────────────
+# Neither `ffmpeg -encoders` nor a test encode with ffmpeg answers that. NVENC refuses
+# pictures under ~145x49, so a tiny test encode failed on every NVIDIA card; VA-API encodes in
+# ffmpeg and still fails in wf-recorder when the compositor runs on another GPU (its
+# hwupload filter gets no device with FFmpeg 8). So each candidate records the screen for a
+# moment with the options of the real recording, and the answer is remembered.
+CODEC_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/ii-screen-record/codecs"
+
+# DRM render nodes with a VA-API encoder driver: not NVIDIA, whose driver only decodes.
+vaapi_devices() {
+    local node driver
+    for node in /dev/dri/renderD*; do
+        [[ -e "$node" ]] || continue
+        driver="$(basename "$(readlink -f "/sys/class/drm/${node##*/}/device/driver")")"
+        [[ "$driver" == nvidia* || "$driver" == nouveau ]] || echo "$node"
+    done
 }
 
-get_best_codec() {
-    # If the user explicitly chose a CPU codec:
-    if [[ "$REC_CODEC" == "libx264" || "$REC_CODEC" == "libx265" ]]; then
-        echo "$REC_CODEC"
-        return
-    fi
+# The hardware codecs of one family (h264 | hevc), as "codec" or "codec@device".
+hardware_codecs() {
+    local family=$1 node
+    echo "${family}_nvenc"
+    for node in $(vaapi_devices); do echo "${family}_vaapi@$node"; done
+    # Same Intel hardware as VA-API, but it takes frames from memory.
+    echo "${family}_qsv"
+    echo "${family}_amf"
+}
 
-    # If the user disabled GPU acceleration:
-    if [[ "$REC_USE_GPU" != "true" ]]; then
-        if [[ "$REC_CODEC" == "hevc_"* || "$REC_CODEC" == "libx265" ]]; then
-            echo "libx265"
-        else
-            echo "libx264"
+# What to try, in order. It always ends in a CPU codec, which is used untested.
+codec_candidates() {
+    local family=h264 cpu=libx264
+    if [[ "$REC_CODEC" == hevc_* || "$REC_CODEC" == "libx265" ]]; then
+        family=hevc
+        cpu=libx265
+    fi
+    if [[ "$REC_USE_GPU" == "true" && "$REC_CODEC" != libx26* ]]; then
+        # The chosen codec first; then, for VA-API, the other way into the same GPU.
+        if [[ "$REC_CODEC" != "auto" ]]; then
+            hardware_codecs "$family" | grep "^${REC_CODEC}\(@\|$\)"
+            [[ "$REC_CODEC" == *_vaapi ]] && echo "${family}_qsv"
         fi
-        return
-    fi
+        hardware_codecs "$family"
+    fi | awk '!seen[$0]++'
+    echo "$cpu"
+}
 
-    # If the user explicitly chose a GPU codec:
-    if [[ "$REC_CODEC" != "auto" ]]; then
-        if ffmpeg -encoders 2>/dev/null | grep -q "$REC_CODEC" && test_encoder "$REC_CODEC"; then
-            echo "$REC_CODEC"
-            return
+# Whether the recorder, with CODEC_OPTS, produces a file with video on this output.
+records_here() {
+    local output=$1 probe ok=1
+    probe="$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/ii-rec-probe.XXXXXX")" || return 1
+    timeout -k 2 -s INT 1.5 "$REC_BIN" -y -D -o "$output" "${CODEC_OPTS[@]}" -f "$probe/v.mkv" </dev/null &>/dev/null
+    [[ -n "$(ffprobe -v error -select_streams v -show_entries packet=size -read_intervals '%+#1' \
+        -of csv=p=0 "$probe/v.mkv" 2>/dev/null)" ]] && ok=0
+    rm -rf "$probe"
+    return $ok
+}
+
+# Everything a verdict depends on: a new driver, FFmpeg, kernel or recorder asks again.
+codec_key() {
+    local output=$1
+    {
+        printf '%s\n' "$output" "$REC_BIN" "$REC_FRAME_SYNC" "${CODEC_OPTS[@]}" | grep -v '^b='
+        stat -Lc '%Y' "$REC_BIN_PATH" $(ldd "$REC_BIN_PATH" 2>/dev/null | awk '/libav/ { print $3 }') 2>/dev/null
+        uname -r
+        cat /sys/module/nvidia/version 2>/dev/null
+        ls /dev/dri 2>/dev/null
+        echo "$LIBVA_DRIVER_NAME"
+    } | sha256sum | cut -c1-32
+}
+
+# Sets CODEC and CODEC_OPTS for a recording of this size on this output.
+choose_codec() {
+    local src_w=$1 src_h=$2 output=$3 candidate verdict
+    REC_BIN_PATH="$(command -v "$REC_BIN")"
+    mkdir -p "$CODEC_CACHE"
+    # A "no" may have been a passing problem (a busy GPU): ask again after a day.
+    find "$CODEC_CACHE" -type f -name '*.no' -mmin +1440 -delete 2>/dev/null
+
+    while read -r candidate; do
+        codec_options "$candidate" "$src_w" "$src_h"
+        [[ "$CODEC" == libx26* ]] && break
+        # Hardware encoders have a minimum picture size; a selection can be smaller.
+        (( OUT_W < 256 || OUT_H < 128 )) && continue
+        CODEC_VERDICT="$CODEC_CACHE/$(codec_key "$output")"
+        [[ -e "$CODEC_VERDICT.no" ]] && continue
+        [[ -e "$CODEC_VERDICT.yes" ]] && break
+        updateloading true
+        if records_here "$output"; then
+            touch "$CODEC_VERDICT.yes"
+            break
         fi
-    fi
+        touch "$CODEC_VERDICT.no"
+    done < <(codec_candidates)
 
-    # If "auto" or the chosen GPU codec doesn't actually work, auto-detect by
-    # probing each hardware encoder in turn:
-    if ffmpeg -encoders 2>/dev/null | grep -q "h264_nvenc" && test_encoder "h264_nvenc"; then
-        echo "h264_nvenc"
-    elif ffmpeg -encoders 2>/dev/null | grep -q "h264_vaapi" && test_encoder "h264_vaapi"; then
-        echo "h264_vaapi"
-    elif ffmpeg -encoders 2>/dev/null | grep -q "h264_amf" && test_encoder "h264_amf"; then
-        echo "h264_amf"
-    else
-        echo "libx264"
+    if [[ "$REC_USE_GPU" == "true" && "$REC_CODEC" != "auto" && "$CODEC" != "$REC_CODEC" ]]; then
+        notify-send "Recording with $CODEC" "$REC_CODEC does not record on this screen." -a 'Recorder' &
+    fi
+}
+
+# Records with the chosen codec. A hardware one that ends at once with nothing on disk has
+# stopped working since it was tested: forget that and record on the CPU.
+record_with_codec() {
+    local src_w=$1 src_h=$2 started=$SECONDS
+    shift 2
+    run_recorder "$@" "${CODEC_OPTS[@]}" -f "$FILENAME" "${AUDIO_ARGS[@]}" && return
+    if [[ "$CODEC" != libx26* && ! -s "$FILENAME" ]] && (( SECONDS - started < 4 )); then
+        rm -f "$CODEC_VERDICT.yes"
+        touch "$CODEC_VERDICT.no"
+        codec_options libx264 "$src_w" "$src_h"
+        run_recorder "$@" "${CODEC_OPTS[@]}" -f "$FILENAME" "${AUDIO_ARGS[@]}"
     fi
 }
 
@@ -401,6 +457,13 @@ monitor_scale_at() {
     echo "$scale"
 }
 
+monitor_name_at() {
+    local name
+    name=$(hyprctl monitors -j 2>/dev/null | jq -r --argjson x "$1" --argjson y "$2" \
+        '[.[] | select($x >= .x and $y >= .y and $x < (.x + (.width / .scale)) and $y < (.y + (.height / .scale)))][0].name // ""' 2>/dev/null)
+    echo "${name:-$(getactivemonitor)}"
+}
+
 # Appends the scaling filter and the derived bitrate to CODEC_OPTS, now that the
 # size of what is about to be captured is known.
 apply_quality() {
@@ -440,6 +503,46 @@ apply_quality() {
         printf "%.1f", mbps
     }')
     CODEC_OPTS+=("-p" "b=${bitrate}M")
+    OUT_W=$out_w
+    OUT_H=$out_h
+}
+
+# Fills CODEC, CODEC_OPTS, OUT_W and OUT_H for a candidate ("codec" or "codec@device").
+codec_options() {
+    CODEC="${1%@*}"
+    CODEC_OPTS=("-c" "$CODEC")
+
+    # wf-recorder's -r *is* the constant-frame-rate switch: it holds the given
+    # rate by repeating frames when the screen is idle. Leaving it out is what
+    # gives the variable rate, where a frame only exists when something changed.
+    if [[ "$REC_FRAME_SYNC" != "vfr" ]]; then
+        CODEC_OPTS+=("-r" "$REC_FRAMERATE")
+    fi
+
+    case "$CODEC" in
+        # Do NOT force --pixel-format nv12 here: it makes wf-recorder insert a
+        # scale_vaapi conversion step that some VAAPI drivers (e.g. Intel Xe/Arc)
+        # refuse with "Failed to configure graph filter: Function not implemented".
+        # Letting wf-recorder auto-negotiate the pixel format works everywhere.
+        *_vaapi) CODEC_OPTS+=("-d" "${1#*@}") ;;
+        *_amf | *_qsv) CODEC_OPTS+=("--pixel-format" "nv12") ;;
+        *) CODEC_OPTS+=("--pixel-format" "yuv420p") ;;
+    esac
+
+    # wf-recorder converts the screen to limited-range video but flags the file
+    # as full range (yuvj), so players skip the range expansion and the picture looks
+    # washed out; re-encoding sites like Discord ignore the flag, which is why it
+    # looks right there. Label what is actually written: the VAAPI scaler uses
+    # BT.709, swscale (every other path) its BT.601 default.
+    if [[ "$CODEC" == *_vaapi ]]; then
+        COLOR_MATRIX="bt709"
+    else
+        COLOR_MATRIX="smpte170m"
+    fi
+    CODEC_OPTS+=("-p" "color_range=tv" "-p" "colorspace=$COLOR_MATRIX"
+        "-p" "color_primaries=bt709" "-p" "color_trc=bt709")
+
+    apply_quality "$2" "$3" "$CODEC"
 }
 
 notify-send() {
@@ -788,43 +891,6 @@ if [[ -n "$OBS_CMD" ]]; then
     exit 0
 else
     FILENAME="recording_$(getdate).${REC_FORMAT}"
-    
-    CODEC=$(get_best_codec)
-    CODEC_OPTS=("-c" "$CODEC")
-
-    # wf-recorder's -r *is* the constant-frame-rate switch: it holds the given
-    # rate by repeating frames when the screen is idle. Leaving it out is what
-    # gives the variable rate, where a frame only exists when something changed.
-    if [[ "$REC_FRAME_SYNC" != "vfr" ]]; then
-        CODEC_OPTS+=("-r" "$REC_FRAMERATE")
-    fi
-
-    if [[ "$CODEC" == "h264_vaapi" || "$CODEC" == "hevc_vaapi" ]]; then
-        # Do NOT force --pixel-format nv12 here: it makes wf-recorder insert a
-        # scale_vaapi conversion step that some VAAPI drivers (e.g. Intel Xe/Arc)
-        # refuse with "Failed to configure graph filter: Function not implemented".
-        # Letting wf-recorder auto-negotiate the pixel format works everywhere.
-        CODEC_OPTS+=("-d" "/dev/dri/renderD128")
-    elif [[ "$CODEC" == "h264_amf" || "$CODEC" == "hevc_amf" ]]; then
-        CODEC_OPTS+=("--pixel-format" "nv12")
-    elif [[ "$CODEC" == "h264_nvenc" || "$CODEC" == "hevc_nvenc" ]]; then
-        CODEC_OPTS+=("--pixel-format" "yuv420p")
-    else
-        CODEC_OPTS+=("--pixel-format" "yuv420p")
-    fi
-
-    # wf-recorder converts the screen to limited-range video but flags the file
-    # as full range (yuvj), so players skip the range expansion and the picture looks
-    # washed out; re-encoding sites like Discord ignore the flag, which is why it
-    # looks right there. Label what is actually written: the VAAPI scaler uses
-    # BT.709, swscale (every other path) its BT.601 default.
-    if [[ "$CODEC" == *_vaapi ]]; then
-        COLOR_MATRIX="bt709"
-    else
-        COLOR_MATRIX="smpte170m"
-    fi
-    CODEC_OPTS+=("-p" "color_range=tv" "-p" "colorspace=$COLOR_MATRIX"
-        "-p" "color_primaries=bt709" "-p" "color_trc=bt709")
 
     prepare_wf_audio() {
         if [[ $USE_AUDIO_MIX -eq 1 ]]; then
@@ -843,12 +909,12 @@ else
             MON_W=1920
             MON_H=1080
         fi
-        apply_quality "$MON_W" "$MON_H" "$CODEC"
+        choose_codec "$MON_W" "$MON_H" "$MONITOR"
         prepare_wf_audio
 
         notify-send "Starting recording" "$FILENAME" -a 'Recorder' & disown
         updatestate true
-        run_recorder -o "$MONITOR" "${CODEC_OPTS[@]}" -f "$FILENAME" "${AUDIO_ARGS[@]}"
+        record_with_codec "$MON_W" "$MON_H" -o "$MONITOR"
     else
         # If a manual region was provided via --region, use it; otherwise run slurp as before.
         if [[ -n "$MANUAL_REGION" ]]; then
@@ -874,7 +940,7 @@ else
         read -r REGION_W REGION_H <<< "$(awk -v s="${size%x*}" -v t="${size#*x}" -v scale="$region_scale" 'BEGIN {
             printf "%d %d", int(s * scale + 0.5), int(t * scale + 0.5)
         }')"
-        apply_quality "$REGION_W" "$REGION_H" "$CODEC"
+        choose_codec "$REGION_W" "$REGION_H" "$(monitor_name_at "$x" "$y")"
         prepare_wf_audio
 
         notify-send "Starting recording" "$FILENAME" -a 'Recorder' & disown
@@ -883,7 +949,7 @@ else
         # global xdg-output coordinates. Forcing the focused output here makes
         # selections on another monitor invalid and silently records the full
         # output instead.
-        run_recorder "${CODEC_OPTS[@]}" -f "$FILENAME" --geometry "$geometry" "${AUDIO_ARGS[@]}"
+        record_with_codec "$REGION_W" "$REGION_H" --geometry "$geometry"
     fi
 
     # Post recording action (launch video editor)
