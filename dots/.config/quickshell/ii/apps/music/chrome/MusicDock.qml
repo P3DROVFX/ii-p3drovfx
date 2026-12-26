@@ -144,8 +144,12 @@ ColumnLayout {
                     }
                     RowLayout {
                         Layout.fillWidth: true
-                        visible: root.artistLinks.length > 0 || root.sourceText.length > 0 || root.hasActionableSource
+                        visible: root.artistLinks.length > 0 || root.sourceText.length > 0 || root.hasActionableSource || MusicMix.playback.active
                         spacing: MusicStyle.gapTiny
+                        MusicMixStatusBadge {
+                            Layout.alignment: Qt.AlignVCenter
+                            compact: true
+                        }
                         MusicArtistLinks {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
@@ -321,6 +325,8 @@ ColumnLayout {
             flat: true
             positionMs: MusicPlayer.positionMs
             durationMs: MusicPlayer.durationMs
+            mixMarkerMs: MusicMix.playback.active ? MusicMix.playback.nextMixStartMs : -1
+            mixDurationMs: MusicMix.playback.active ? MusicMix.playback.nextMixDurationMs : 0
             playing: MusicPlayer.isPlaying
             onSeeked: ms => MusicPlayer.seek(ms)
         }

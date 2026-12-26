@@ -158,6 +158,10 @@ Rectangle {
                     RowLayout {
                         width: parent.width
                         spacing: MusicStyle.gapTiny
+                        MusicMixStatusBadge {
+                            Layout.alignment: Qt.AlignVCenter
+                            compact: true
+                        }
                         MusicArtistLinks {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
@@ -356,6 +360,8 @@ Rectangle {
         flat: true
         positionMs: MusicPlayer.positionMs
         durationMs: MusicPlayer.durationMs
+        mixMarkerMs: MusicMix.playback.active ? MusicMix.playback.nextMixStartMs : -1
+        mixDurationMs: MusicMix.playback.active ? MusicMix.playback.nextMixDurationMs : 0
         playing: MusicPlayer.isPlaying
         onSeeked: ms => MusicPlayer.seek(ms)
     }

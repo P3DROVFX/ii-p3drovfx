@@ -9,20 +9,27 @@ import qs.music
 Item {
     id: root
     property string coverUrl: ""
+    property string coverBUrl: ""
     property bool playing: false
     property var bands: []               // MusicSpectrum, 0..1
     property bool heard: false
     // Where things are, in page pixels. The map takes them on the next step.
     property vector2d peak: Qt.vector2d(884, 330)
     property real peakRadius: 244
+    property vector2d peakB: Qt.vector2d(0, 0)
+    property real peakRadiusB: 1
+    property real coverAAlpha: 1.0
+    property real coverBAlpha: 0.0
     property real focusRadius: 340
     property vector4d calm: Qt.vector4d(270, 372, 430, 260)
+    property vector4d calmB: Qt.vector4d(0, 0, 0, 0)
     property real footStart: height - 260
     property real grain: 1               // size of the land forms, grows with the page
     property bool ready: false
     property bool ticking: false         // step() is being called
     readonly property bool settling: root.pulse > 0.004 || root.beat > 0.004 || root.swells.y > 0 || root.swells.w > 0 || covers.fading
     readonly property alias blurred: blurSource
+    property string _skipNextCoverFadeUrl: ""
 
     // What the map hears: `level` and `pulse` (bass) are slow, `beat` is each hit, up at once
     // and gone before the next. A strong hit also sends a swell outwards from the cover.
@@ -109,15 +116,30 @@ Item {
         field.swells = root.swells;
         field.peak = root.peak;
         field.peakRadius = root.peakRadius;
+        field.peakB = root.peakB;
+        field.peakRadiusB = root.peakRadiusB;
+        field.coverAAlpha = root.coverAAlpha;
+        field.coverBAlpha = root.coverBAlpha;
         field.focusRadius = root.focusRadius;
         field.calm = root.calm;
+        field.calmB = root.calmB;
         field.footStart = root.footStart;
+    }
+    function swapCoverImmediate(url: string): void {
+        const nextUrl = String(url || "");
+        root._skipNextCoverFadeUrl = nextUrl;
+        covers.showImmediate(nextUrl);
     }
     function moved(): void { if (!root.ticking) Qt.callLater(root.apply); }
     onPeakChanged: root.moved()
     onPeakRadiusChanged: root.moved()
+    onPeakBChanged: root.moved()
+    onPeakRadiusBChanged: root.moved()
+    onCoverAAlphaChanged: root.moved()
+    onCoverBAlphaChanged: root.moved()
     onFocusRadiusChanged: root.moved()
     onCalmChanged: root.moved()
+    onCalmBChanged: root.moved()
     onFootStartChanged: root.moved()
     onTickingChanged: root.moved()
     Component.onCompleted: {
@@ -130,6 +152,7 @@ Item {
         id: field
         anchors.fill: parent
         property var cover: coverSource
+        property var coverB: coverBSource
         property real time: 0
         property real pulse: 0
         property real beat: 0
@@ -140,7 +163,12 @@ Item {
         readonly property real grain: root.grain
         property vector2d resolution: Qt.vector2d(width, height)
         property vector2d peak
+        property vector2d peakB: Qt.vector2d(0, 0)
+        property real peakRadiusB: 1
+        property real coverAAlpha: 1
+        property real coverBAlpha: 0
         property vector4d calm
+        property vector4d calmB: Qt.vector4d(0, 0, 0, 0)
         property color baseColor: MusicStyle.reliefBase
         property color inkColor: MusicStyle.reliefInk
         fragmentShader: Qt.resolvedUrl("shaders/relief.frag.qsb")
@@ -194,6 +222,16 @@ Item {
             covers.current = 1 - covers.current;
             covers.reveal();
         }
+        function showImmediate(url: string): void {
+            fade.stop();
+            const curSlot = covers.current === 0 ? first : second;
+            const otherSlot = covers.current === 0 ? second : first;
+            curSlot.url = url;
+            curSlot.opacity = 1;
+            curSlot.z = 1;
+            otherSlot.opacity = 0;
+            otherSlot.z = 0;
+        }
         function reveal(): void {
             const above = covers.current === 0 ? first : second;
             if (!above.settled || above.opacity === 1) return;
@@ -211,7 +249,15 @@ Item {
         Art { id: first }
         Art { id: second; opacity: 0 }
     }
-    onCoverUrlChanged: if (root.ready) covers.show(root.coverUrl)
+    onCoverUrlChanged: {
+        if (!root.ready) return;
+        if (root._skipNextCoverFadeUrl.length > 0 && root.coverUrl === root._skipNextCoverFadeUrl) {
+            root._skipNextCoverFadeUrl = "";
+            return;
+        }
+        root._skipNextCoverFadeUrl = "";
+        covers.show(root.coverUrl);
+    }
     ShaderEffectSource {
         id: coverSource
         width: covers.width
@@ -220,9 +266,30 @@ Item {
         hideSource: true
         visible: false
     }
+    // Incoming track cover B texture for dual-cover Mixer transitions (idle when coverBUrl is empty).
+    Item {
+        id: coverBItem
+        width: 640
+        height: 640
+        Art {
+            id: artB
+            url: root.coverBUrl
+            notifyCovers: false
+        }
+    }
+    ShaderEffectSource {
+        id: coverBSource
+        width: coverBItem.width
+        height: coverBItem.height
+        sourceItem: coverBItem
+        hideSource: true
+        visible: false
+        live: root.coverBAlpha > 0.001 || root.coverBUrl.length > 0
+    }
     component Art: Item {
         id: art
         property string url: ""
+        property bool notifyCovers: true
         property bool small: true          // the resized address; some servers only have the full one
         readonly property string full: MusicStyle.normalizeImageUrl(art.url)
         readonly property string sized: MusicStyle.thumb(art.url, 720)
@@ -230,7 +297,7 @@ Item {
         readonly property bool settled: art.missing || image.status === Image.Ready
         anchors.fill: parent
         onUrlChanged: art.small = true
-        onSettledChanged: covers.reveal()
+        onSettledChanged: if (art.notifyCovers) covers.reveal()
         Rectangle {
             anchors.fill: parent
             color: MusicStyle.colTertiaryContainer

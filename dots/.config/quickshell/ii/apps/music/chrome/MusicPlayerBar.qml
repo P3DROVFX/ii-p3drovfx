@@ -170,6 +170,10 @@ Rectangle {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: MusicStyle.gapTiny
+                    MusicMixStatusBadge {
+                        Layout.alignment: Qt.AlignVCenter
+                        compact: true
+                    }
                     MusicArtistLinks {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
@@ -376,6 +380,8 @@ Rectangle {
             Layout.preferredHeight: MusicStyle.playerSeekHeight
             positionMs: MusicPlayer.positionMs
             durationMs: MusicPlayer.durationMs
+            mixMarkerMs: MusicMix.playback.active ? MusicMix.playback.nextMixStartMs : -1
+            mixDurationMs: MusicMix.playback.active ? MusicMix.playback.nextMixDurationMs : 0
             // Covered by a full-page Now Playing, its wave would redraw the window 60 times a second.
             playing: MusicPlayer.isPlaying && !(MusicStore.nowPlayingOpen && MusicStore.npFullPage)
             showHandle: true

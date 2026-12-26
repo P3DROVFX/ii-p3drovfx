@@ -26,24 +26,40 @@ Item {
     readonly property var lines: root.synced
         ? Array.from(lyrics.isSourceTrack ? lyrics.sourceSyncedLines : LyricsService.syncedLines)
         : lyrics.showPlain ? Array.from(lyrics.shownLines).map(t => ({ text: t })) : []
+    readonly property real effectiveSec: Math.max(0, root.clock.ms / 1000 + lyrics.lyricsOffsetSec)
     readonly property int current: {
-        if (!root.synced) return -1;
-        const at = root.clock.ms / 1000 + 0.05;
+        if (!root.synced || root.lines.length === 0) return -1;
+        const at = root.effectiveSec + 0.05;
         let i = -1;
-        while (i + 1 < root.lines.length && root.lines[i + 1].time <= at) i++;
+        while (i + 1 < root.lines.length && Number(root.lines[i + 1]?.time ?? 0) <= at) i++;
         return i;
     }
+    readonly property string _linesSignature: {
+        const ls = root.lines || [];
+        if (ls.length === 0) return root.synced ? "s:0" : "p:0";
+        const first = ls[0];
+        const last = ls[ls.length - 1];
+        return (root.synced ? "s:" : "p:") + ls.length + ":"
+            + (first?.time ?? "") + ":" + (first?.text ?? "") + ":"
+            + (last?.time ?? "") + ":" + (last?.text ?? "");
+    }
+    property string _lastSignature: ""
+
     function textAt(i: int): string {
         const text = String(root.lines[i]?.text ?? "").trim();
         return text || (root.synced ? "♪" : " ");
     }
+
+    // Controlled reading width so centered verses and translations stay balanced at any resolution.
+    readonly property real contentMaxW: Math.max(120, Math.min(root.width - 28, 560))
+    readonly property real contentOffsetX: Math.round((root.width - contentMaxW) * 0.5)
 
     // Verses that would need a third line are set smaller; past 42 px they get the line.
     property int verseSize: 66
     Text {
         id: probe
         visible: false
-        width: root.width
+        width: root.contentMaxW
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
         font.family: MusicStyle.fontTitle
@@ -75,22 +91,36 @@ Item {
             if (!row) return;
             row.place = y + (row.now ? 10 : 0);
             root.lastTop = row.place;
-            y = row.place + row.implicitHeight + (row.now ? 14 : 0) + 14;
+            y = row.place + row.implicitHeight + (row.now ? 16 : 14);
         }
         root.total = y;
         root.followVerse();
-        if (!root.placed) firstLook.start();
+        if (!root.placed && rows.count > 0) firstLook.start();
     }
     // Timers and not Qt.callLater, which would still run after the panel is gone.
     Timer { id: later; interval: 0; onTriggered: root.place() }
     Timer { id: firstLook; interval: 0; onTriggered: root.placed = true }
     function followVerse(): void {
         if (root.browsing || !root.synced) return;
-        const to = Math.max(0, (rows.itemAt(root.current)?.place ?? root.verseAt) - root.verseAt);
+        if (root.lines.length === 0) return;
+        if (root.current < 0) {
+            // Never bounce back to contentY = 0 mid-song if past the opening line timestamp!
+            const firstTime = Number(root.lines[0]?.time ?? 0);
+            if (root.effectiveSec > firstTime + 0.5) return;
+            reliefScroll.stop();
+            glide.stop();
+            view.contentY = 0;
+            return;
+        }
+        const row = rows.itemAt(root.current);
+        if (!row) return;
+        const maxY = Math.max(0, view.contentHeight - view.height);
+        const to = Math.max(0, Math.min(maxY, row.place - root.verseAt));
+        reliefScroll.stop();
         if (!root.placed || !MusicStyle.animate) {
             glide.stop();
             view.contentY = to;
-        } else if (!glide.running || glide.to !== to) {
+        } else if (Math.abs(view.contentY - to) > 0.5 && (!glide.running || Math.abs(glide.to - to) > 0.5)) {
             glide.to = to;
             glide.restart();
         }
@@ -101,6 +131,7 @@ Item {
     }
     function resume(): void {
         root.browsing = false;
+        reliefScroll.stop();
         root.followVerse();
     }
     onCurrentChanged: {
@@ -111,10 +142,17 @@ Item {
         root.sizeVerse();
         later.restart();
     }
-    onLinesChanged: {
+    on_LinesSignatureChanged: {
+        if (root._linesSignature === root._lastSignature) return;
+        root._lastSignature = root._linesSignature;
+        glide.stop();
+        reliefScroll.stop();
         root.placed = false;
         root.browsing = false;
-        view.contentY = 0;
+        // Only reset to top when empty, unsynced, or genuinely at the start of the song.
+        if (!root.synced || root.lines.length === 0 || (root.current < 0 && root.effectiveSec < 1.0)) {
+            view.contentY = 0;
+        }
         root.sizeVerse();
         later.restart();
     }
@@ -122,10 +160,11 @@ Item {
     Flickable {
         id: view
         anchors.fill: parent
-        contentHeight: Math.max(height, root.synced ? root.lastTop - root.verseAt + height : root.total)
+        contentHeight: Math.max(height, root.synced ? Math.max(root.total, root.lastTop - root.verseAt + height) : root.total)
         boundsBehavior: MusicStyle.scrollBounce ? Flickable.DragOverBounds : Flickable.StopAtBounds
-        onMovementStarted: root.browse()
+        onMovementStarted: if (view.dragging || view.flicking) root.browse()
         TouchpadScrollHandler {
+            id: reliefScroll
             flickable: view
             forceEnabled: true
             bounce: MusicStyle.scrollBounce
@@ -142,6 +181,7 @@ Item {
         Repeater {
             id: rows
             model: root.lines.length
+            onCountChanged: later.restart()
             Item {
                 id: line
                 required property int index
@@ -149,7 +189,8 @@ Item {
                 readonly property int far: index - root.current
                 readonly property int size: !root.synced ? 28 : now ? root.verseSize : far === 1 ? 30 : far === 2 ? 28 : 26
                 readonly property string text: root.textAt(index)
-                readonly property string translated: now ? lyrics.translations?.[text] ?? "" : ""
+                readonly property string translated: now ? (lyrics.translations?.[text] ?? "") : ""
+                readonly property bool hasTranslation: translated.length > 0
                 property real place: 0
                 // The next verse is as sharp as this one.
                 readonly property real blurTo: !root.synced || root.browsing || now || far === 1 || !MusicStyle.animate ? 0
@@ -160,10 +201,16 @@ Item {
                 // Lines leave at the panel's edges by fading, never cut.
                 readonly property real seenAt: y - view.contentY
                 readonly property real edge: Math.max(0, Math.min(1, 1 + seenAt / 28, 1 + (view.height - seenAt - implicitHeight) / 28))
+                readonly property real wordsH: Math.ceil(Math.max(words.implicitHeight, words.paintedHeight))
+                readonly property real transGap: hasTranslation ? (now ? 12 : 8) : 0
+                readonly property real transH: hasTranslation ? Math.ceil(Math.max(other.implicitHeight, other.paintedHeight)) : 0
+                readonly property real bottomPad: now ? (hasTranslation ? 18 : 12) : 6
                 y: place
                 width: view.width
                 height: implicitHeight
-                implicitHeight: words.implicitHeight + (other.visible ? other.implicitHeight + 6 : 0)
+                // IMPORTANT: depends on hasTranslation (not other.visible!), so offscreen rows
+                // (where line.visible === false) keep their exact true layout height.
+                implicitHeight: wordsH + transGap + transH + bottomPad
                 opacity: clarity * edge
                 visible: edge > 0
                 Accessible.role: Accessible.ListItem
@@ -178,24 +225,26 @@ Item {
 
                 Text {
                     id: words
-                    width: parent.width
+                    x: root.contentOffsetX
+                    width: root.contentMaxW
                     text: line.text
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
+                    horizontalAlignment: Text.AlignHCenter
                     maximumLineCount: line.now && root.verseSize > 42 ? 2 : 4
                     elide: Text.ElideRight
                     color: MusicStyle.reliefInk
                     renderType: Text.QtRendering
                     renderTypeQuality: Text.VeryHighRenderTypeQuality
                     lineHeightMode: Text.FixedHeight
-                    lineHeight: line.now ? Math.round(line.size * 68 / 66) : line.size + 8
+                    lineHeight: line.now ? Math.round(line.size * 1.16) : Math.round(line.size * 1.26)
                     font.family: MusicStyle.fontTitle
                     font.pixelSize: line.size
                     font.letterSpacing: -line.size * 0.02
                     font.variableAxes: line.now ? MusicStyle.axesReliefVerse : MusicStyle.axesReliefText
-                    // The type is set at its new size at once and grows into it by scale: no
-                    // glyphs are made for the sizes between.
-                    transformOrigin: Item.TopLeft
+                    onPaintedHeightChanged: later.restart()
+                    // The type is set at its new size at once and grows into it by scale from top center.
+                    transformOrigin: Item.Top
                     property int was: 0
                     readonly property int size: line.size
                     onSizeChanged: {
@@ -223,24 +272,36 @@ Item {
                 }
                 MusicText {
                     id: other
-                    y: words.implicitHeight + 6
-                    width: parent.width
-                    visible: line.translated.length > 0
+                    x: root.contentOffsetX
+                    y: line.wordsH + line.transGap
+                    width: root.contentMaxW
+                    visible: line.hasTranslation
                     text: line.translated
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
+                    horizontalAlignment: Text.AlignHCenter
+                    lineHeightMode: Text.ProportionalHeight
+                    lineHeight: 1.24
                     color: MusicStyle.reliefInk
+                    opacity: 0.86
                     font.pixelSize: 20
                     font.weight: Font.DemiBold
+                    onPaintedHeightChanged: later.restart()
                 }
                 MouseArea {
                     anchors.fill: parent
                     enabled: root.synced
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
+                        const targetSec = Math.max(0, Number(root.lines[line.index]?.time ?? 0));
+                        const seekMs = Math.max(0, (targetSec - lyrics.lyricsOffsetSec) * 1000);
                         root.browsing = false;
-                        MusicPlayer.seek(root.lines[line.index].time * 1000);
-                        root.followVerse();
+                        reliefScroll.stop();
+                        glide.stop();
+                        MusicPlayer.seek(seekMs);
+                        root.clock.ms = seekMs;
+                        if (!lyrics.isSourceTrack) LyricsService.reanchor(targetSec);
+                        later.restart();
                     }
                 }
             }
@@ -248,11 +309,14 @@ Item {
     }
 
     Text {
-        width: parent.width
+        x: root.contentOffsetX
+        width: root.contentMaxW
+        anchors.verticalCenter: parent.verticalCenter
         visible: lyrics.searching || lyrics.instrumental || lyrics.notFound
         text: lyrics.searching ? Translation.tr("Searching for lyrics") : lyrics.instrumental ? Translation.tr("Instrumental") : Translation.tr("Lyrics unavailable for this song")
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
+        horizontalAlignment: Text.AlignHCenter
         color: MusicStyle.reliefInk
         font.family: MusicStyle.fontTitle
         font.pixelSize: 30

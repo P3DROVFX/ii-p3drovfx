@@ -26,6 +26,9 @@ AbstractButton {
     property string badge: ""
     property string titleBadge: ""     // optional inline pill beside the title (e.g. No tags / Unsupported format)
     property string metaText: ""       // optional neutral non-clickable text shown in the album column
+    property bool mixMode: false       // when true, show compact BPM & Camelot chips
+    property string mixBpm: ""
+    property string mixCamelot: ""
     property string leadText: ""          // service rank; empty lead when numbered without it
     property bool useIndexNumber: true
     property string trend: ""             // up | down | new | same, only when the service says
@@ -95,6 +98,7 @@ AbstractButton {
     Keys.onMenuPressed: MusicStore.openMenu(menuContext, Object.assign({}, item, menuExtra || {}), more, 0, 0, itemIndex)
 
     TapHandler {
+        enabled: !MusicMix.editorOpen && !MusicMix.playback.djDeckOpen && !MusicMix.reorderPreviewOpen
         acceptedButtons: Qt.RightButton
         onTapped: point => {
             const p = root.mapToItem(null, point.position.x, point.position.y);
@@ -102,12 +106,14 @@ AbstractButton {
         }
     }
     PointHandler {
+        enabled: !MusicMix.editorOpen && !MusicMix.playback.djDeckOpen && !MusicMix.reorderPreviewOpen
         acceptedButtons: Qt.LeftButton
         onActiveChanged: if (active) root.pressModifiers = point.modifiers
     }
     // Sideways starts a drag; up and down keeps scrolling the list.
     DragHandler {
         enabled: root.selectable && !root.unavailable && !!root.item?.videoId
+            && !MusicMix.editorOpen && !MusicMix.playback.djDeckOpen && !MusicMix.reorderPreviewOpen
         target: null
         yAxis.enabled: false
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
@@ -340,6 +346,62 @@ AbstractButton {
         MusicBadge {
             visible: root.badge.length > 0 || (root.isLocalCopy && !root.unavailable)
             text: root.badge.length > 0 ? root.badge : Translation.tr("Local")
+        }
+        // Compact BPM & Camelot chips when playlist Mix mode is enabled
+        Row {
+            visible: root.mixMode && !root.unavailable
+            spacing: 4
+            Rectangle {
+                visible: root.mixBpm.length > 0
+                anchors.verticalCenter: parent.verticalCenter
+                height: MusicStyle.badgeHeight
+                width: bpmLbl.implicitWidth + 10
+                radius: height / 2
+                color: root.lit
+                    ? Qt.rgba(MusicStyle.sc(root.scheme, "colOnSecondaryContainer").r,
+                              MusicStyle.sc(root.scheme, "colOnSecondaryContainer").g,
+                              MusicStyle.sc(root.scheme, "colOnSecondaryContainer").b, 0.14)
+                    : MusicStyle.sc(root.scheme, "colSurfaceHighest")
+                MusicText {
+                    id: bpmLbl
+                    anchors.centerIn: parent
+                    text: root.mixBpm
+                    color: root.lit ? MusicStyle.sc(root.scheme, "colOnSecondaryContainer") : MusicStyle.sc(root.scheme, "colOnSurface")
+                    font.pixelSize: MusicStyle.badgeTextSize
+                    font.weight: Font.DemiBold
+                }
+            }
+            Rectangle {
+                visible: root.mixCamelot.length > 0
+                anchors.verticalCenter: parent.verticalCenter
+                height: MusicStyle.badgeHeight
+                width: Math.max(26, camLbl.implicitWidth + 10)
+                radius: height / 2
+                color: MusicStyle.sc(root.scheme, "colPrimaryContainer")
+                MusicText {
+                    id: camLbl
+                    anchors.centerIn: parent
+                    text: root.mixCamelot
+                    color: MusicStyle.sc(root.scheme, "colOnPrimaryContainer")
+                    font.pixelSize: MusicStyle.badgeTextSize
+                    font.weight: Font.Bold
+                }
+            }
+            Rectangle {
+                visible: root.mixBpm.length === 0 && root.mixCamelot.length === 0
+                anchors.verticalCenter: parent.verticalCenter
+                height: MusicStyle.badgeHeight
+                width: 34
+                radius: height / 2
+                color: MusicStyle.sc(root.scheme, "colSurfaceHighest")
+                opacity: 0.55
+                MusicText {
+                    anchors.centerIn: parent
+                    text: "···"
+                    color: MusicStyle.sc(root.scheme, "colSubtext")
+                    font.pixelSize: MusicStyle.badgeTextSize
+                }
+            }
         }
         MusicIcon {
             visible: root.trend.length > 0

@@ -1,0 +1,82 @@
+pragma ComponentBehavior: Bound
+import QtQml
+
+QtObject {
+    id: root
+    required property var backend
+
+    property int analysisVersion: 0
+    property var analysisMap: ({})
+    property int progressVersion: 0
+    property var analysisProgress: ({})
+
+    function receive(msg): void {
+        if (msg.event === "analysisReady") {
+            const vid = String(msg.videoId || "");
+            if (vid && msg.summary) {
+                const next = Object.assign({}, root.analysisMap);
+                next[vid] = msg.summary;
+                root.analysisMap = next;
+                root.analysisVersion++;
+            }
+        } else if (msg.event === "analysisProgress") {
+            const pid = String(msg.playlistId || "");
+            if (pid) {
+                const next = Object.assign({}, root.analysisProgress);
+                next[pid] = {
+                    done: Number(msg.done || 0),
+                    total: Number(msg.total || 0),
+                    active: !!msg.active
+                };
+                root.analysisProgress = next;
+                root.progressVersion++;
+            }
+        }
+    }
+
+    function disconnectBackend(): void {
+        root.analysisProgress = {};
+        root.progressVersion++;
+    }
+
+    function analysisOf(videoId: string): var {
+        void root.analysisVersion;
+        if (!videoId) return null;
+        return root.analysisMap[videoId] || null;
+    }
+
+    function progressOf(playlistId: string): var {
+        void root.progressVersion;
+        if (!playlistId) return null;
+        return root.analysisProgress[playlistId] || null;
+    }
+
+    function analyzePlaylist(playlistId: string, tracks): void {
+        if (!root.backend.available || !playlistId || !Array.isArray(tracks) || tracks.length === 0) return;
+        const payload = tracks.map(t => ({
+            videoId: String(t?.videoId || ""),
+            localPath: t?.localPath || t?.path || ""
+        })).filter(t => t.videoId.length > 0);
+        if (payload.length === 0) return;
+        root.backend.request({ op: "analyzePlaylist", playlistId: playlistId, tracks: payload }, res => {
+            if (!res.ok || !res.data || !res.data.cached) return;
+            const cached = res.data.cached;
+            const keys = Object.keys(cached);
+            if (keys.length === 0) return;
+            const next = Object.assign({}, root.analysisMap);
+            for (const k of keys) next[k] = cached[k];
+            root.analysisMap = next;
+            root.analysisVersion++;
+        });
+    }
+    function overrideTrackBpm(videoId: string, localPath: string, newBpm: real, cb): void {
+        if (!videoId || !(newBpm > 0)) return;
+        const clamped = Math.round(Math.max(45, Math.min(220, Number(newBpm))) * 10) / 10;
+        root.backend.request({
+            op: "overrideBpm",
+            videoId: videoId,
+            localPath: localPath || "",
+            bpm: clamped
+        }, cb);
+    }
+}
