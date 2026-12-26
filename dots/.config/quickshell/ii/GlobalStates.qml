@@ -1686,11 +1686,17 @@ Singleton {
         root.policiesPanelOpen = false;
         root.dashboardPanelOpen = false;
         root.mediaControlsOpen = false;
-        if (!root._editKeepWorkspace)
+        root._editWorkspaceGuardArmed = false;
+        editWorkspaceGuardTimer.stop();
+        if (!root._editKeepWorkspace) {
             root._editClearWorkspace();
+            editWorkspaceGuardTimer.restart();
+        }
     }
 
     function _leaveEditMode() {
+        root._editWorkspaceGuardArmed = false;
+        editWorkspaceGuardTimer.stop();
         root._editKeepWorkspace = false;
         root.closeEditWidgetMenu();
         root.closeEditBarMenu();
@@ -1724,10 +1730,26 @@ Singleton {
     property var lockTempWorkspaces: ({})
     property int _editSavedWorkspace: 0
     property int _editTempWorkspace: 0
+    property int _editActiveWorkspace: 0
+    property bool _editWorkspaceGuardArmed: false
 
-    function _editClearWorkspace() {
-        root._editSavedWorkspace = 0;
-        root._editTempWorkspace = 0;
+    Timer {
+        id: editWorkspaceGuardTimer
+        // Wait for _editClearWorkspace()'s hyprctl batch to land before
+        // treating workspace changes on editModeMonitor as a user switch.
+        interval: 550
+        repeat: false
+        onTriggered: {
+            if (!root.editMode || root._editKeepWorkspace)
+                return;
+            root._editWorkspaceGuardArmed = true;
+            root._checkEditWorkspaceSwitched();
+        }
+    }
+
+    function _checkEditWorkspaceSwitched() {
+        if (!root.editMode || root._editKeepWorkspace)
+            return;
         const mon = root.editModeMonitor;
         if (mon === "")
             return;
@@ -1735,6 +1757,51 @@ Singleton {
         const ws = mData?.activeWorkspace?.id;
         if (ws === undefined || ws === null)
             return;
+        if (!root._editWorkspaceGuardArmed) {
+            if (root._editTempWorkspace !== 0 && ws === root._editTempWorkspace) {
+                editWorkspaceGuardTimer.stop();
+                root._editWorkspaceGuardArmed = true;
+            }
+            return;
+        }
+        const hasSpecial = (mData.specialWorkspace?.name ?? "") !== "";
+        const switchedAway = root._editActiveWorkspace !== 0 && ws !== root._editActiveWorkspace;
+        if (!hasSpecial && !switchedAway)
+            return;
+        const hasWindows = (HyprlandData.windowList ?? []).some(w => w.workspace?.id === ws && !w.pinned);
+        if (hasSpecial || hasWindows) {
+            // The user switched to another workspace that has windows (or
+            // opened a special workspace over the canvas): exit edit mode
+            // without yanking them back to the pre-edit workspace.
+            root._editSavedWorkspace = 0;
+            root._editTempWorkspace = 0;
+            root._editActiveWorkspace = 0;
+            root.editMode = false;
+        }
+    }
+
+    Connections {
+        target: HyprlandData
+        enabled: root.editMode && !root._editKeepWorkspace
+
+        function onMonitorsChanged() {
+            root._checkEditWorkspaceSwitched();
+        }
+    }
+
+    function _editClearWorkspace() {
+        root._editSavedWorkspace = 0;
+        root._editTempWorkspace = 0;
+        root._editActiveWorkspace = 0;
+        root._editActiveWorkspace = 0;
+        const mon = root.editModeMonitor;
+        if (mon === "")
+            return;
+        const mData = HyprlandData.monitors.find(m => m.name === mon);
+        const ws = mData?.activeWorkspace?.id;
+        if (ws === undefined || ws === null)
+            return;
+        root._editActiveWorkspace = ws;
         let batch = "";
         // A special workspace is summoned over the desktop; close it first,
         // as the lock does.
@@ -1766,6 +1833,7 @@ Singleton {
                 batch += ` ; dispatch hl.dsp.focus {monitor="${mon}"} ; dispatch hl.dsp.focus {workspace=${temp}}`;
                 root._editSavedWorkspace = ws;
                 root._editTempWorkspace = temp;
+                root._editActiveWorkspace = temp;
             }
         }
         if (batch !== "")
@@ -1778,6 +1846,7 @@ Singleton {
         const temp = root._editTempWorkspace;
         root._editSavedWorkspace = 0;
         root._editTempWorkspace = 0;
+        root._editActiveWorkspace = 0;
         if (saved === 0 || mon === "")
             return;
         // Only put back a monitor still parked where the entry left it: a
