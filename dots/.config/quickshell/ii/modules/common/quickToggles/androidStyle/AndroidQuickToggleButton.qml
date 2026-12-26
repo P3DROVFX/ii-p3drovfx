@@ -283,7 +283,9 @@ Item {
         readonly property real fullRadius: Math.min(width, height) / 2
         readonly property real squareMorphProgress: Resize.progress(width, root.baseCellHeight, root.baseCellWidth)
         buttonRadius: Config.options.appearance.sharpMode ? 0 : root.expressive ? root.expressiveRadius(width, height) : (
-            width < root.baseCellWidth
+            !root.toggled && root.effectiveSizeW === 1 && root.effectiveSizeH === 1
+                ? Math.min(fullRadius, root.scaled(Appearance.rounding.normal))
+            : width < root.baseCellWidth
                 ? (root.toggled
                     ? Resize.mix(fullRadius, root.scaled(Appearance.rounding.large), squareMorphProgress)
                     : Resize.mix(root.scaled(Appearance.rounding.large), fullRadius, squareMorphProgress))
