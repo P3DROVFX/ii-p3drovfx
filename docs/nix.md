@@ -139,9 +139,10 @@ setup script and the module both leave alone.
   Nix install updates through the flake input instead.
 - **Hyprland, fonts and the GTK/KDE stack are not declared.** Hyprland's config
   (`dots/.config/hypr`) is not installed by this module.
-- **The patched Quickshell has not been compiled or run on NixOS.** It
-  evaluates on both systems and its patches apply to the pinned source. Its
-  input (`quickshell-src` in `flake.nix`) must move with
+- **The patched Quickshell builds and runs on NixOS.** Compiled and
+  smoke-tested on x86_64-linux (headless sway: the shell loads and IPC
+  works), and its patches apply to the pinned source. Its input
+  (`quickshell-src` in `flake.nix`) must move with
   `scripts/quickshell-build/revision`; evaluation fails while they differ.
 - **`kde-material-you-colors` is not packaged** (not in nixpkgs). It is used only
   by the KDE theming step of the colour switch; that step is skipped here.
