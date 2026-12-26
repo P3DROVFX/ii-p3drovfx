@@ -136,7 +136,22 @@ Scope {
             required property var modelData
             screen: modelData
             
-            visible: !GlobalStates.lockLookFor(modelData ? modelData.name : "") && !positionChanging && !GlobalStates.oledSaverMonitors.includes(modelData.name) && !GlobalStates.isMediaModeActiveForScreen(modelData ? modelData.name : "")
+            readonly property real mediaHide: GlobalStates.mediaEdgeHideFor(dockRoot.screen?.name ?? "")
+            LockEdgeMotion {
+                id: dockMotion
+                session: GlobalStates
+                screenName: dockRoot.screen?.name ?? ""
+                bottom: true
+                aligned: dock.dockEffectivePosition === "bottom"
+                available: !dockRoot.positionChanging && !GlobalStates.oledSaverMonitors.includes(screenName)
+                    && dockRoot.mediaHide < 1
+                shown: dockRoot.visible && !dockRoot.pushCopyCovering && trayInputArea.onScreen
+                span: dockVisualBackground.width
+                thickness: dockVisualBackground.height
+                inset: dockVisualBackground.anchors.bottomMargin
+            }
+            visible: dockMotion.available && (GlobalStates.screenLocked
+                ? dockMotion.alpha > 0 : !GlobalStates.lockLookFor(dockMotion.screenName))
             // using a flag for positionChanging is not really necessary, but it prevents some graphical issues caused by qml when the dock is moving
 
             // The main axis is anchored at both ends, so its length is the
@@ -367,7 +382,8 @@ Scope {
             // zone, and shows on hover like an unpinned one (when hover is allowed there).
             readonly property bool pinnedShown: dock.pinned && !dockRoot.hasFullscreenWindow
             readonly property bool hideOnEmptyWorkspace: Config.options?.dock?.hideOnEmptyWorkspace ?? false
-            property bool reveal: !GlobalStates.presetBarHidden && !dockRoot.realGnomeOverviewOpen && (dockRoot.pinnedShown || GlobalStates.editMode || DockPresets.isSwitchingPreset || (!anySidebarOpen && ((dockRoot.effectiveHoverToReveal && dockMouseArea.containsMouse) || (dockContent.requestDockShow) || (!dockRoot.hideOnEmptyWorkspace && workspaceEmpty && !isSpecialWorkspaceOpen && (!(Config.options?.dock.showOnlyOnFocusedMonitor ?? false) || isFocusedMonitor)))))
+            property bool reveal: dockMotion.holdOpen || (dockRoot.mediaHide > 0 && dockRoot.mediaHide < 1) || revealWanted
+            readonly property bool revealWanted: !GlobalStates.presetBarHidden && !dockRoot.realGnomeOverviewOpen && (dockRoot.pinnedShown || GlobalStates.editMode || DockPresets.isSwitchingPreset || (!anySidebarOpen && ((dockRoot.effectiveHoverToReveal && dockMouseArea.containsMouse) || (dockContent.requestDockShow) || (!dockRoot.hideOnEmptyWorkspace && workspaceEmpty && !isSpecialWorkspaceOpen && (!(Config.options?.dock.showOnlyOnFocusedMonitor ?? false) || isFocusedMonitor)))))
             property bool positionChanging: false
 
             // TODO: check for multi-monitor situations
@@ -540,13 +556,15 @@ Scope {
                 || (dockRoot.enableMagnification && !dockRoot.pinnedShown)
                 || (dockMouseArea.containsMouse && (dockRoot.enableMagnification || !dockRoot.pinnedShown))
             mask: Region {
-                item: dockRoot.fullInputMask ? dockMouseArea : trayInputArea
+                item: dockMotion.progress > 0 ? null : dockRoot.fullInputMask ? dockMouseArea : trayInputArea
             }
 
             // The tray in window coordinates (dockMouseArea › dockSurfaceHost,
             // which fills it, › dockVisualBackground), following its slides.
             Item {
                 id: trayInputArea
+                readonly property bool onScreen: x + width > 1 && x < dockRoot.width - 1
+                    && y + height > 1 && y < dockRoot.height - 1
                 x: dockMouseArea.x + dockVisualBackground.x
                 y: dockMouseArea.y + dockVisualBackground.y
                 width: dockVisualBackground.width
@@ -580,7 +598,7 @@ Scope {
                 id: dockMouseArea
                 hoverEnabled: dockRoot.reveal || dockRoot.effectiveHoverToReveal
                 // The top layer's snapshot stands in for it while a sidebar slides it.
-                opacity: dockRoot.pushCopyCovering ? 0 : 1
+                opacity: dockRoot.pushCopyCovering ? 0 : dockMotion.alpha
 
                 property real hoverRegion: Config.options?.dock?.hoverRegionHeight ?? 2
                 property real hiddenOffset: dockRoot.dockThickness - hoverRegion
@@ -682,6 +700,18 @@ Scope {
                     id: dockSurfaceHost
                     anchors.fill: parent
                     clip: false
+                    readonly property real edgeSlide: Math.max(dockMotion.slide, dockRoot.mediaHide)
+                    layer.enabled: dockMotion.filtering && GraphicsInfo.api !== GraphicsInfo.Software
+                    layer.smooth: true
+                    layer.mipmap: true
+                    layer.effect: LockEdgeBlur { motion: dockMotion }
+                    transform: Translate {
+                        x: -dockVisualBackground.lensShift * dockMotion.fold
+                            + (dock.dockEffectivePosition === "left" ? -1 : 1)
+                            * (dock.isVertical ? dockRoot.dockThickness + dockRoot.sidebarPush : 0) * dockSurfaceHost.edgeSlide
+                        y: dockMotion.shiftY + (dock.dockEffectivePosition === "top" ? -1 : 1)
+                            * (dock.isVertical ? 0 : dockRoot.dockThickness) * dockSurfaceHost.edgeSlide
+                    }
 
                     // A layer shadow re-allocates its texture on every frame
                     // the lens resizes the tray; this one is drawn directly.

@@ -141,6 +141,20 @@ Scope {
         readonly property bool hasFullscreenWindowOnMonitor:
             HyprlandData.monitorHasFullscreenWindow(barRoot.screen?.name ?? "")
 
+        LockEdgeMotion {
+            id: barMotion
+            session: GlobalStates
+            screenName: root.screen?.name ?? ""
+            progress: root.lockTransitionProgress
+            previewFade: root.lockUsesFade
+            bottom: false
+            aligned: !root.isBottom
+            shown: barRoot.shellSeated && barRoot.hiddenAmount < Appearance.sizes.barHeight - 1
+            span: barContent.islandExtent || barContent.width
+            thickness: barContent.height
+            inset: 0
+        }
+
         // ── Shell edge slide ─────────────────────────────────────────────
         // Going fullscreen used to cut the bar and the frame to opacity 0 in a
         // single frame. They now leave through their own edge instead: the bar
@@ -148,7 +162,7 @@ Scope {
         // placement swap rides the same offset, so a bar that changes edge
         // exits through the old one and enters through the new one — the
         // direction flips on its own when the config does, halfway through.
-        property real fullscreenHide: barRoot.hasFullscreenWindowOnMonitor ? 1 : 0
+        property real fullscreenHide: barRoot.hasFullscreenWindowOnMonitor && !barMotion.holdOpen ? 1 : 0
         Behavior on fullscreenHide {
             animation: Appearance.animation.shellEdgeSlide.numberAnimation.createObject(barRoot)
         }
@@ -162,7 +176,8 @@ Scope {
         Behavior on presetHide {
             animation: Appearance.animation.shellEdgeSlide.numberAnimation.createObject(barRoot)
         }
-        readonly property real shellHide: Math.max(fullscreenHide, GlobalStates.barPlacementSwapProgress, presetHide)
+        readonly property real shellHide: Math.max(fullscreenHide, GlobalStates.barPlacementSwapProgress, presetHide,
+            GlobalStates.mediaEdgeHideFor(root.screen?.name ?? ""))
         readonly property real shellSlideY: (Config.options.bar.bottom ? 1 : -1)
             * shellHide * (Appearance.sizes.barHeight + Appearance.rounding.screenRounding)
         readonly property bool shellSeated: shellHide < 0.999
@@ -197,7 +212,7 @@ Scope {
         }
 
         property bool superShow: false
-        property bool mustShow: hoverTriggered || superShow || sidebarKeepsBarVisible || GlobalStates.editMode || GlobalStates.anyBarPopupOpen
+        property bool mustShow: barMotion.holdOpen || hoverTriggered || superShow || sidebarKeepsBarVisible || GlobalStates.editMode || GlobalStates.anyBarPopupOpen
         // BarInteraction, not the stored flag: a touch-first family forces auto-hide off
         // without rewriting the preference the user has saved.
         property real hiddenAmount: (BarInteraction.autoHide && !mustShow) ? Appearance.sizes.barHeight : 0
@@ -279,9 +294,14 @@ Scope {
                 GlobalStates.openDesktopMenu(root.screen.name, p.x, p.y + offsetY, "bar");
             }
             visible: barRoot.shellSeated
-            opacity: (root.lockUsesFade ? 1.0 - root.lockTransitionProgress : 1.0) * (1.0 - barRoot.presetHide)
+            opacity: barMotion.alpha * (1 - barRoot.presetHide)
+            layer.enabled: barMotion.filtering && GraphicsInfo.api !== GraphicsInfo.Software
+            layer.smooth: true
+            layer.mipmap: true
+            layer.sourceRect: Qt.rect(-24, -24, width + 48, height + 48)
+            layer.effect: LockEdgeBlur { motion: barMotion }
             transform: Translate {
-                y: (root.lockUsesFade ? 0 : root.lockSlideOffsetY * root.lockTransitionProgress) + barRoot.shellSlideY
+                y: barMotion.shiftY + root.lockSlideOffsetY * barMotion.slide + barRoot.shellSlideY
             }
             anchors {
                 left: parent.left

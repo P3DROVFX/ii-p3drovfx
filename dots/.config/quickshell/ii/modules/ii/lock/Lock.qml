@@ -11,6 +11,7 @@ import Quickshell.Wayland
 
 LockScreen {
     id: root
+    animateLockEdges: true
 
     // Monitor name -> workspace id to restore on unlock (set when locking)
     property var savedWorkspaces: ({})

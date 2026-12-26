@@ -22,6 +22,10 @@ Scope {
     }
 
     required property Component lockSurface
+    property bool animateLockEdges: false
+    // The loader is born active when Wayland creates the surface. There may
+    // never be an activeChanged signal before the first unlock.
+    readonly property bool surfaceRequested: GlobalStates.screenLocked || exitGuard.running
     property alias context: lockContext
     property Component sessionLockSurface: WlSessionLockSurface {
         id: sessionLockSurface
@@ -29,15 +33,13 @@ Scope {
 
         Loader {
             id: lockSurfaceLoader
-            property bool wasLockedOnce: false
-            active: wasLockedOnce || GlobalStates.screenLocked
-            onActiveChanged: {
-                if (active) wasLockedOnce = true;
-            }
-            visible: GlobalStates.screenLocked || opacity > 0.01
+            active: root.surfaceRequested
+            enabled: GlobalStates.screenLocked
+            visible: active || opacity > 0.01
             anchors.fill: parent
-            opacity: GlobalStates.screenLocked ? 1 : 0
+            opacity: active ? 1 : 0
             Behavior on opacity {
+                enabled: !root.animateLockEdges
                 animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
             }
             sourceComponent: root.lockSurface
@@ -163,6 +165,7 @@ Scope {
             target: GlobalStates
             function onScreenLockedChanged() {
                 if (GlobalStates.screenLocked) {
+                    exitGuard.stop();
                     if (GlobalStates.overlayOpen) {
                         GlobalStates.overlayOpen = false;
                     }
@@ -191,6 +194,8 @@ Scope {
             // Suppress workspace numbers before screenLocked changes so the
             // temporary lock workspace ID cannot flash during unlock.
             GlobalStates.workspaceRestoreInProgress = true;
+            if (root.animateLockEdges && GlobalStates.lockEdgeProgress > exitGuard.releaseProgress)
+                exitGuard.start();
             GlobalStates.screenLocked = false;
             root.clearSleepShade("unlock");
 
@@ -205,9 +210,26 @@ Scope {
         }
     }
 
+    // Wayland destroys the lock surface synchronously on release. Keep it
+    // non-interactive after authentication until even the sliding islands
+    // are outside the screen. A stalled animation must never block release.
+    Timer {
+        id: exitGuard
+        // LockEdgeMotion's longer path (slide) finishes at 76% away.
+        readonly property real releaseProgress: 0.24
+        interval: GlobalStates.lockEdgeDuration + 50
+    }
+    Connections {
+        target: GlobalStates
+        function onLockEdgeProgressChanged() {
+            if (exitGuard.running && GlobalStates.lockEdgeProgress <= exitGuard.releaseProgress)
+                exitGuard.stop();
+        }
+    }
+
     WlSessionLock {
         id: lock
-        locked: GlobalStates.screenLocked
+        locked: root.surfaceRequested
         surface: root.sessionLockSurface
         // logind's LockedHint is how anything outside the shell tells the session is locked.
         // `secure` rather than `locked`: true only once the compositor confirms every screen is

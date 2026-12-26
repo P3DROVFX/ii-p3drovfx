@@ -400,7 +400,7 @@ PanelWindow {
     readonly property bool shellHiddenWanted: (topPanel.hasFullscreenWindowOnMonitor
             && !GlobalStates.overviewOpen && !GlobalStates.sidebarLeftOpen && !GlobalStates.sidebarRightOpen)
         || topPanel.mediaModeHere
-    property real shellHideProgress: topPanel.shellHiddenWanted ? 1 : 0
+    property real shellHideProgress: topPanel.shellHiddenWanted && !barMotion.holdOpen ? 1 : 0
     Behavior on shellHideProgress {
         animation: Appearance.animation.shellEdgeSlide.numberAnimation.createObject(topPanel)
     }
@@ -438,6 +438,25 @@ PanelWindow {
         sequence: "Ctrl+P"
         enabled: GlobalStates.connectModeActive && !GlobalStates.connectSidebarsSeparate && topPanel.policiesOpenOnMonitor && !GlobalStates.policiesDetached
         onActivated: topPanel.togglePoliciesPin()
+    }
+
+    // Connect mode owns the bar here instead of in BarWindow/VerticalBar.
+    // Only the actual strip gets a blur layer, never this full-screen panel.
+    LockEdgeMotion {
+        id: barMotion
+        session: GlobalStates
+        screenName: topPanel.screen?.name ?? ""
+        progress: topPanel.lockTransitionProgress
+        previewFade: topPanel.usingWrappedFrame
+        bottom: false
+        aligned: !topPanel.barVertical && !topPanel.barBottom
+        available: topPanel.barVertical ? !!verticalBarLoader.item : !!horizontalBarLoader.item
+        shown: available && topPanel.shellSeated && (topPanel.barVertical
+            ? topPanel.vBarHiddenAmount < Appearance.sizes.verticalBarWindowWidth - 1
+            : topPanel.hBarHiddenAmount < Appearance.sizes.barHeight - 1)
+        span: horizontalBarLoader.item?.islandExtent || topPanel.width
+        thickness: Appearance.sizes.barHeight
+        inset: 0
     }
 
     // 1. Wrapped Frame Visuals
@@ -493,14 +512,15 @@ PanelWindow {
         active: !topPanel.barVertical && GlobalStates.barOpen && hasBarOnThisMonitor && topPanel.shellContentWanted
         visible: topPanel.shellSeated
         anchors.fill: parent
-        opacity: topPanel.lockVisualOpacity
+        opacity: barMotion.alpha
         transform: Translate {
-            y: (topPanel.usingWrappedFrame ? 0 : topPanel.lockSlideOffsetY * topPanel.lockTransitionProgress) + topPanel.shellSlideY
+            y: barMotion.shiftY + topPanel.lockSlideOffsetY * barMotion.slide + topPanel.shellSlideY
         }
         sourceComponent: Component {
             Item {
                 id: hBarItem
                 anchors.fill: parent
+                readonly property real islandExtent: barContent.islandExtent
 
                 property int monitorIndex: Quickshell.screens.indexOf(topPanel.screen)
                 property bool hasActiveWindows: false
@@ -566,11 +586,16 @@ PanelWindow {
                 }
 
                 property bool superShow: false
-                property bool mustShow: hoverTriggered || superShow || topPanel.sidebarKeepsBarVisibleOnMonitor
+                property bool mustShow: barMotion.holdOpen || hoverTriggered || superShow || topPanel.sidebarKeepsBarVisibleOnMonitor
 
                 BarHoverArea {
                     id: hoverRegion
                     hitRegion: hoverMaskRegion
+                    layer.enabled: barMotion.filtering && GraphicsInfo.api !== GraphicsInfo.Software
+                    layer.smooth: true
+                    layer.mipmap: true
+                    layer.sourceRect: Qt.rect(-24, -24, width + 48, height + 48)
+                    layer.effect: LockEdgeBlur { motion: barMotion }
                     anchors {
                         left: parent.left
                         right: parent.right
@@ -727,9 +752,9 @@ PanelWindow {
         active: topPanel.barVertical && GlobalStates.barOpen && hasBarOnThisMonitor && topPanel.shellContentWanted
         visible: topPanel.shellSeated
         anchors.fill: parent
-        opacity: topPanel.lockVisualOpacity
+        opacity: barMotion.alpha
         transform: Translate {
-            x: (topPanel.usingWrappedFrame ? 0 : topPanel.lockSlideOffsetX * topPanel.lockTransitionProgress) + topPanel.shellSlideX
+            x: topPanel.lockSlideOffsetX * barMotion.slide + topPanel.shellSlideX
         }
         sourceComponent: Component {
             Item {
@@ -800,7 +825,7 @@ PanelWindow {
                 }
 
                 property bool superShow: false
-                property bool mustShow: hoverTriggered || superShow || topPanel.sidebarKeepsBarVisibleOnMonitor
+                property bool mustShow: barMotion.holdOpen || hoverTriggered || superShow || topPanel.sidebarKeepsBarVisibleOnMonitor
 
                 BarHoverArea {
                     id: hoverRegion

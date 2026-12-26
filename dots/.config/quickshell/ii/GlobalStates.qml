@@ -796,15 +796,34 @@ Singleton {
     property bool regionSelectorOpen: false
     property bool searchOpen: false
     property bool screenLocked: false
-    // Shared transition clock for the bar and wrapped-frame visuals. Their
-    // PanelWindows stay mapped while this runs; each layer chooses fade or
-    // slide based on whether the wrapped frame is active.
-    // Also driven by Edit Mode's Lockscreen tab, so the bar leaves the way
-    // it does on a real lock instead of being torn down per tab switch.
-    property real lockBarTransitionProgress: lockLookActive ? 1.0 : 0.0
+    // The real lock runs on every monitor. Keep the editor's preview clock
+    // separate so switching tabs never forces a dock or a notch open.
+    property var lockEdges: []
+    readonly property int lockEdgeDuration: Math.round(510 * Appearance.animMultiplier)
+    property real lockEdgeProgress: screenLocked ? 1 : 0
+    Behavior on lockEdgeProgress {
+        enabled: !Appearance.reducedMotion
+        NumberAnimation {
+            duration: root.lockEdgeDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: [0.30, 0, 0.43, 1, 1, 1]
+        }
+    }
+    // Media mode normally unmaps entire panels. Restore them behind the lock
+    // and give them time to slide away before their loaders are released.
+    readonly property bool revealMediaEdges: mediaModeActive && !screenLocked
+        && (workspaceRestoreInProgress || lockEdgeProgress > 0)
+    property real mediaEdgeReveal: revealMediaEdges ? 1 : 0
+    Behavior on mediaEdgeReveal {
+        enabled: !root.revealMediaEdges && !root.screenLocked && !Appearance.reducedMotion
+        animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(root)
+    }
+    function mediaEdgeHideFor(screenName) {
+        return root.isMediaModeActiveForScreen(screenName) ? 1 - root.mediaEdgeReveal : 0;
+    }
+
+    property real lockBarTransitionProgress: editLockLayout ? 1 : 0
     Behavior on lockBarTransitionProgress {
-        // Use the non-overshooting effects curve for opacity. Spatial curves
-        // overshoot and make a fade look like an abrupt blink.
         animation: Appearance.animation.elementMoveSlow.numberAnimation.createObject(root)
     }
     // ── Bar widget lifecycle ─────────────────────────────────────────────
@@ -1330,6 +1349,8 @@ Singleton {
             root._lockBarPreviewScreen = "";
     }
     function lockBarProgressFor(screenName) {
+        if (root.screenLocked || root.lockEdgeProgress > 0)
+            return root.lockEdgeProgress;
         if (root._lockBarPreviewScreen !== "" && screenName !== root._lockBarPreviewScreen)
             return 0;
         return root.lockBarTransitionProgress;

@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 JS = ROOT / "modules/common/functions/lock_islands.js"
 CONFIG = ROOT / "modules/common/Config.qml"
 SURFACE = ROOT / "modules/ii/lock/LockSurface.qml"
+LOCK_SCREEN = ROOT / "modules/common/panels/lock/LockScreen.qml"
 
 
 def js_list(name):
@@ -43,6 +44,17 @@ def run_js(expr):
 
 
 class LockIslandsContract(unittest.TestCase):
+    def test_first_unlock_keeps_the_islands_loaded_until_surface_release(self):
+        # Loader.active defaults to true. A surface born locked never gets
+        # an initial onActiveChanged to latch its content for the exit.
+        src = LOCK_SCREEN.read_text()
+        loader = src.split("id: lockSurfaceLoader", 1)[1].split("sourceComponent:", 1)[0]
+        self.assertIn("surfaceRequested: GlobalStates.screenLocked || exitGuard.running", src)
+        self.assertIn("locked: root.surfaceRequested", src.split("WlSessionLock {", 1)[1])
+        self.assertIn("active: root.surfaceRequested", loader)
+        self.assertIn("enabled: GlobalStates.screenLocked", loader)
+        self.assertIn("opacity: active ? 1 : 0", loader)
+
     def test_defaults_agree(self):
         for island, name in (("main", "MAIN_DEFAULT"), ("left", "LEFT_DEFAULT"), ("right", "RIGHT_DEFAULT")):
             self.assertEqual(config_list(island), js_list(name), island)

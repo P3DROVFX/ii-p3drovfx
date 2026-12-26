@@ -18,8 +18,6 @@ Scope {
     id: bar
 
     readonly property bool lockUsesFade: Config.options.appearance.fakeScreenRounding === 3
-    readonly property real lockTransitionProgress: GlobalStates.lockBarTransitionProgress
-    readonly property bool lockTransitionActive: lockTransitionProgress > 0.01
     readonly property real lockSlideDistance: Appearance.sizes.verticalBarWindowWidth + Appearance.rounding.screenRounding
     readonly property real lockSlideOffsetX: Config.options.bar.bottom ? lockSlideDistance : -lockSlideDistance
 
@@ -36,7 +34,7 @@ Scope {
             // Preserve the mapped PanelWindow through lock entry so the
             // compositor does not reflow the screen while WlSessionLock appears.
             // Edit Mode holds the bar mapped and revealed, as Bar.qml does.
-            active: (GlobalStates.barOpen || GlobalStates.editMode) && !GlobalStates.connectModeActive && !GlobalStates.isMediaModeActiveForScreen(barLoader.modelData ? barLoader.modelData.name : "")
+            active: (GlobalStates.barOpen || GlobalStates.editMode) && !GlobalStates.connectModeActive && GlobalStates.mediaEdgeHideFor(barLoader.modelData?.name ?? "") < 1
             component: Scope {
                 id: barScope
 
@@ -161,12 +159,12 @@ Scope {
                         }
                     }
                     // ── Shell edge slide ─────────────────────────────────
-                    // Only the placement swap moves this bar off screen; a
-                    // fullscreen window is handled by the compositor stacking
+                    // Placement swaps and returning to media mode move the bar.
+                    // A fullscreen window is handled by the compositor stacking
                     // (see the note on barRoot above). The direction comes from
                     // the live config, so the bar exits through the edge it is
                     // on and the horizontal bar takes over from the other side.
-                    readonly property real shellHide: GlobalStates.barPlacementSwapProgress
+                    readonly property real shellHide: Math.max(GlobalStates.barPlacementSwapProgress, GlobalStates.mediaEdgeHideFor(barRoot.screen?.name ?? ""))
                     readonly property real shellSlideX: (Config.options.bar.bottom ? 1 : -1)
                         * shellHide * (Appearance.sizes.verticalBarWindowWidth + Appearance.rounding.screenRounding)
                     readonly property bool shellSeated: shellHide < 0.999
@@ -200,7 +198,20 @@ Scope {
                     }
 
                     property bool superShow: false
-                    property bool mustShow: hoverTriggered || superShow || sidebarKeepsBarVisible || GlobalStates.editMode || GlobalStates.anyBarPopupOpen
+                    LockEdgeMotion {
+                        id: barMotion
+                        session: GlobalStates
+                        screenName: barLoader.modelData?.name ?? ""
+                        progress: barRoot.lockTransitionProgress
+                        previewFade: bar.lockUsesFade
+                        bottom: false
+                        aligned: false
+                        shown: barRoot.shellSeated && barRoot.hiddenAmount < Appearance.sizes.verticalBarWindowWidth - 1
+                        span: barRoot.height
+                        thickness: Appearance.sizes.verticalBarWindowWidth
+                        inset: 0
+                    }
+                    property bool mustShow: barMotion.holdOpen || hoverTriggered || superShow || sidebarKeepsBarVisible || GlobalStates.editMode || GlobalStates.anyBarPopupOpen
                     property real hiddenAmount: (Config.options.bar.autoHide.enable && !mustShow) ? Appearance.sizes.verticalBarWindowWidth : 0
                     Behavior on hiddenAmount {
                         animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(barRoot)
@@ -260,9 +271,9 @@ Scope {
                         hoverEnabled: true
                         anchors.fill: parent
                         visible: barRoot.shellSeated
-                        opacity: bar.lockUsesFade ? 1.0 - barRoot.lockTransitionProgress : 1.0
+                        opacity: barMotion.alpha
                         transform: Translate {
-                            x: (bar.lockUsesFade ? 0 : bar.lockSlideOffsetX * barRoot.lockTransitionProgress) + barRoot.shellSlideX
+                            x: bar.lockSlideOffsetX * barMotion.slide + barRoot.shellSlideX
                         }
 
                         Item {
