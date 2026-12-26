@@ -1022,6 +1022,22 @@ Singleton {
         });
     }
 
+    // Files opened from a file manager, in the library or not: played at once in Now Playing.
+    property int openFilesSerial: 0
+    function playFiles(paths): void {
+        const serial = ++root.openFilesSerial;
+        MusicStore.backend.call({ op: "sourceCatalog", source: "files", paths: paths }, res => {
+            if (serial !== root.openFilesSerial) return;
+            const tracks = res?.ok ? Array.from(res.data?.tracks || []) : [];
+            if (!tracks.length) {
+                MusicStore.toast(Translation.tr("Could not open this file"), "error", "error", "", null);
+                return;
+            }
+            root.playCollection(tracks, 0, Translation.tr("Opened files"));
+            MusicStore.nowPlayingOpen = true;
+        });
+    }
+
     function playShuffled(items, sourceName, sourcePage, sourceId, continuation): void {
         if (!items || !items.length) return;
         const playable = [];

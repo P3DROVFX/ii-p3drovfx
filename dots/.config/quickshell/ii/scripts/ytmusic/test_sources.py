@@ -617,6 +617,23 @@ class SourcesTest(unittest.TestCase):
             except Exception:  # noqa: BLE001
                 pass
 
+    def test_opened_files_play_without_joining_the_library(self) -> None:
+        outside = self.tmp / "outside" / "one 100%.flac"
+        _make_audio(outside, 1, "Opened", "Someone", "Loose", "Jazz", "flac")
+        note = self.tmp / "outside" / "note.txt"
+        note.write_text("not audio")
+        req = {"op": "sourceCatalog", "source": "files",
+               "paths": [str(note), str(outside), "/nope.mp3", "relative.mp3"]}
+        tracks = self.mgr.handle(req)["tracks"]
+        self.assertEqual([t["title"] for t in tracks], ["Opened"])
+        vid = tracks[0]["videoId"]
+        self.assertEqual(self.mgr.resolve_play(vid)["url"], os.path.realpath(outside))
+        self.assertEqual(self.mgr.catalog("local")["tracks"], [])
+        # The saved queue still plays after a restart.
+        again = SourcesManager(state_dir=self.mgr.state_dir, cache_dir=self.mgr.cache_dir)
+        self.addCleanup(again.close)
+        self.assertEqual(again.resolve_play(vid)["title"], "Opened")
+
     def test_parse_lrc(self) -> None:
         parsed = parse_lrc("[00:01.50]Hello\n[00:04.00]World")
         self.assertEqual(parsed["kind"], "synced")

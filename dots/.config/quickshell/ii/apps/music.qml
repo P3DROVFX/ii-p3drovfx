@@ -31,6 +31,33 @@ Scope {
         } else root.makeWindow();
         MusicStore.start();
         MusicMpris.start();
+        root.openRequest(Quickshell.env("II_MUSIC_OPEN") || "");
+    }
+
+    // ── Files opened from outside (launch.sh) ───────────────────────────────
+    // `listFile`: NUL-separated paths in the runtime folder, deleted once read.
+    property var pendingPaths: []
+    FileView { id: openFile; blockLoading: true; preload: false; printErrors: false }
+    function openRequest(listFile: string): void {
+        if (!/\/ii-music-open\.[A-Za-z0-9]+$/.test(listFile)) return;
+        openFile.path = listFile;
+        const paths = openFile.text().split("\0").filter(p => p.startsWith("/"));
+        openFile.path = "";
+        Quickshell.execDetached(["rm", "-f", "--", listFile]);
+        if (!paths.length) return;
+        root.pendingPaths = paths;
+        root.playPending();
+    }
+    // After the saved queue is back, or it would replace what was asked for.
+    function playPending(): void {
+        if (!root.pendingPaths.length || !MusicStore.sessionRestored) return;
+        const paths = root.pendingPaths;
+        root.pendingPaths = [];
+        MusicPlayer.playFiles(paths);
+    }
+    Connections {
+        target: MusicStore
+        function onSessionRestoredChanged() { root.playPending(); }
     }
 
     MusicSwap { id: swapper }
@@ -177,6 +204,13 @@ Scope {
     IpcHandler {
         target: "music"
         function open(): void { root.openWindow(); }
+        // "busy" while the app changes process: launch.sh asks again.
+        function openFiles(listFile: string): string {
+            if (swapper.leaving || root.quitting) return "busy";
+            root.openWindow();
+            root.openRequest(listFile);
+            return "ok";
+        }
         function mini(): void { MusicStore.miniOpen = !MusicStore.miniOpen; }
         function background(): void { MusicStore.background = true; }
         function quit(): void { root.quitApp(); }

@@ -54,6 +54,7 @@ AUDIO_EXTENSIONS = {
     ".mka",
 }
 PLAYLIST_EXTENSIONS = {".m3u", ".m3u8"}
+OPENED_FILES_MAX = 500
 CUE_EXTENSIONS = {".cue"}
 _CUE_FILE_RE = re.compile(r'^FILE\s+(?:"([^"]+)"|(\S+))\s+\S+', re.IGNORECASE)
 _CUE_TRACK_RE = re.compile(r"^TRACK\s+(\d+)\s+(\S+)", re.IGNORECASE)
@@ -2048,6 +2049,15 @@ class SourcesManager:
         self._config = self._load_config()
         self._index: dict[str, dict[str, Any]] = self._load_index()
         self._local_state: dict[str, Any] = self._load_local_state()
+        # Files opened from a file manager that are in no library folder: playable, kept so the
+        # saved queue still plays after a restart, and never listed in the library.
+        self._opened_path = self.state_dir / "opened_files.json"
+        raw_opened = _read_json(self._opened_path, {})
+        self._opened: dict[str, dict[str, Any]] = {
+            k: v
+            for k, v in (raw_opened.items() if isinstance(raw_opened, dict) else ())
+            if isinstance(v, dict) and v.get("path") and v.get("videoId") == k
+        }
         self.jf = JellyfinClient(self._config["deviceId"])
         self.subsonic = SubsonicClient(
             SourceError, _NO_REDIRECT_OPENER, _normalize_url, _format_badge,
@@ -2995,6 +3005,55 @@ class SourcesManager:
             raise
         return self.sources()
 
+    def _local_item(self, vid: str) -> dict[str, Any] | None:
+        return self._index.get(vid) or self._opened.get(vid)
+
+    def open_files(self, raw_paths: Any) -> dict[str, Any]:
+        """Tracks for files opened from outside the app, in the order given. What is not a
+        readable audio file is left out."""
+        items: list[dict[str, Any]] = []
+        opened: dict[str, dict[str, Any]] = {}
+        for raw in (raw_paths if isinstance(raw_paths, list) else [])[:OPENED_FILES_MAX]:
+            path = Path(str(raw))
+            try:
+                if not path.is_absolute() or not path.is_file() or not os.access(path, os.R_OK):
+                    continue
+                real = os.path.realpath(path)
+                st = os.stat(real)
+            except (OSError, ValueError):
+                continue
+            vid = _local_id(real)
+            with self._lock:
+                known = self._local_item(vid)
+                use_covers = bool(self._config["settings"].get("covers", True))
+            if known and known.get("mtime") == st.st_mtime and known.get("size") == st.st_size:
+                items.append(known)
+                if vid in self._opened:
+                    opened[vid] = known
+                continue
+            meta = _extract_local_metadata(path, self.cache_dir, extract_embedded_cover=True)
+            # By content for names without a known extension.
+            if path.suffix.lower() not in AUDIO_EXTENSIONS and not meta["durationSeconds"]:
+                continue
+            entry = {k: v for k, v in meta.items() if k not in ("embeddedCue", "durationExact")}
+            entry.update(
+                videoId=vid,
+                path=real,
+                mtime=st.st_mtime,
+                size=st.st_size,
+                folderCover=_find_folder_cover(path.parent) if use_covers else "",
+                added=int(time.time()),
+            )
+            items.append(entry)
+            opened[vid] = entry
+        with self._lock:
+            if opened:
+                kept = {k: v for k, v in self._opened.items() if k not in opened}
+                kept.update(opened)
+                self._opened = dict(list(kept.items())[-OPENED_FILES_MAX:])
+                _write_json_atomic(self._opened_path, self._opened, private=True)
+            return {"tracks": [self._local_track_dto(item) for item in items]}
+
     def _local_track_dto(self, item: dict[str, Any]) -> dict[str, Any]:
         vid = item["videoId"]
         use_covers = bool(self._config["settings"].get("covers", True))
@@ -3475,7 +3534,7 @@ class SourcesManager:
             with self._lock:
                 if not self._config["settings"].get("lyrics", True):
                     return {"kind": "unavailable", "lyrics": ""}
-                item = self._index.get(vid)
+                item = self._local_item(vid)
             if not item or not item.get("path"):
                 return {"kind": "unavailable", "lyrics": ""}
             p = Path(item["path"])
@@ -3530,7 +3589,7 @@ class SourcesManager:
         vid = (video_id or "").strip()
         if vid.startswith("local:"):
             with self._lock:
-                target = self._index.get(vid)
+                target = self._local_item(vid)
                 if not target:
                     return {"tracks": []}
                 artist = (target.get("artist") or "").lower()
@@ -3603,7 +3662,7 @@ class SourcesManager:
         vid = (video_id or "").strip()
         if vid.startswith("local:"):
             with self._lock:
-                item = self._index.get(vid)
+                item = self._local_item(vid)
                 if not item or not item.get("path") or not os.path.isfile(item["path"]):
                     raise SourceError("file_not_found")
                 dto = self._local_track_dto(item)
@@ -3737,6 +3796,10 @@ class SourcesManager:
             return self.remove_server(str(req.get("serverId") or ""))
         if op == "sourceReconnect":
             return self.reconnect_server(str(req.get("serverId") or ""))
+        # Not an op of its own: the Kotlin bridge forwards only the ones it knows, and passes
+        # their arguments along as they are.
+        if op == "sourceCatalog" and req.get("source") == "files":
+            return self.open_files(req.get("paths"))
         if op == "sourceCatalog":
             return self.catalog(str(req.get("source") or ""), force=bool(req.get("force", False)))
         if op == "sourcePlaylist":

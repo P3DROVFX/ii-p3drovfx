@@ -1397,6 +1397,7 @@ Singleton {
     property bool _sessionLoaded: false
     property bool _sessionPosLoaded: false
     property bool _sessionRestoreDone: false
+    readonly property bool sessionRestored: _sessionRestoreDone
     property bool _sessionSaveFailed: false
     property bool _suppressSessionSave: false
     property var _pendingSession: null

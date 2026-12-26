@@ -20102,5 +20102,10 @@
     "Who sets the animations": "Quem define as animações",
     "Turn off to use the window and workspace animations written in ~/.config/hypr/custom/general.lua.": "Desative para usar as animações de janelas e workspaces escritas em ~/.config/hypr/custom/general.lua.",
     "Window and workspace animations come from your Hyprland config. The shell does not change them.": "As animações de janelas e workspaces vêm da sua configuração do Hyprland. O shell não as altera.",
-    "Set by your Hyprland config": "Definidas na sua configuração do Hyprland"
+    "Set by your Hyprland config": "Definidas na sua configuração do Hyprland",
+    "Default for music": "Padrão para músicas",
+    "Restore your previous music player": "Restaurar o reprodutor de música anterior",
+    "Open audio files in Music, straight into Now Playing": "Abrir arquivos de áudio no Música, direto no Tocando agora",
+    "Could not open this file": "Não foi possível abrir este arquivo",
+    "Opened files": "Arquivos abertos"
 }
