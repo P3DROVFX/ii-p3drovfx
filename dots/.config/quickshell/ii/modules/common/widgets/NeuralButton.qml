@@ -48,7 +48,17 @@ RippleButton {
 
     readonly property bool primary: tone === NeuralButton.Tone.Primary
     readonly property bool danger: tone === NeuralButton.Tone.Danger
-    property color colText: primary ? Appearance.m3colors.m3inversePrimary
+    // Many hand-written themes ship an inversePrimary that is not meant for text on
+    // inverseSurface (some are plain white), so it is only used where it can be read.
+    readonly property color primaryText: {
+        const accent = Appearance.m3colors.m3inversePrimary
+        const candidates = [accent]
+        if (accent.hslSaturation > 0.1)
+            candidates.push(ColorUtils.colorWithLightness(accent, Appearance.m3colors.darkmode ? 0.3 : 0.8))
+        candidates.push(Appearance.m3colors.m3inverseOnSurface)
+        return ColorUtils.mostReadable(colBackground, candidates)
+    }
+    property color colText: primary ? primaryText
         : danger ? Appearance.colors.colOnErrorContainer : Appearance.colors.colOnSecondaryContainer
     property color colLight: danger ? Appearance.colors.colOnErrorContainer : Appearance.colors.colPrimary
     colBackground: primary ? (Appearance.m3colors.darkmode
