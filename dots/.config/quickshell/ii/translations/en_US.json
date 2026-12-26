@@ -19605,5 +19605,8 @@
     "Could not open this file": "Could not open this file",
     "Opened files": "Opened files",
     "Let the shell control borders": "Let the shell control borders",
-    "Turn off to use the border width and colours written in ~/.config/hypr/custom/general.lua.": "Turn off to use the border width and colours written in ~/.config/hypr/custom/general.lua."
+    "Turn off to use the border width and colours written in ~/.config/hypr/custom/general.lua.": "Turn off to use the border width and colours written in ~/.config/hypr/custom/general.lua.",
+    "Use my icon pack": "Use my icon pack",
+    "Drawing files and folders with %1": "Drawing files and folders with %1",
+    "Draw files and folders with the icon pack your desktop is using": "Draw files and folders with the icon pack your desktop is using"
 }

@@ -1,2 +1,3 @@
 singleton FileManagerStyle 1.0 FileManagerStyle.qml
+singleton FileManagerIcons 1.0 FileManagerIcons.qml
 FileManagerStore 1.0 FileManagerStore.qml

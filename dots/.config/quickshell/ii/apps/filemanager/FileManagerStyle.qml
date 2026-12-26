@@ -17,6 +17,10 @@ Singleton {
 
     // Global icon presentation preference (synced from FileManagerStore.simpleIcons)
     property bool simpleIcons: false
+    // Files and folders drawn with the desktop's icon pack (FileManagerIcons)
+    property bool packIcons: false
+    // Both draw folders as squares; the shell's own folder is 5:4.
+    readonly property bool squareFolders: simpleIcons || packIcons
 
     // ── Surface ladder ──────────────────────────────────────────────────
     readonly property color colSurface: Config.options?.appearance?.transparency?.enable

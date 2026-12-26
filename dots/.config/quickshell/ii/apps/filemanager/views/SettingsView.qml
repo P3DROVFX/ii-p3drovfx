@@ -453,6 +453,28 @@ Item {
                         checked: root.store.simpleIcons
                         onClicked: {
                             root.store.simpleIcons = checked;
+                            if (checked)
+                                root.store.packIcons = false;
+                            root.store.scheduleSave();
+                        }
+                    }
+                }
+
+                SettingsRow {
+                    position: "middle"
+                    icon: "folder_special"
+                    title: Translation.tr("Use my icon pack")
+                    subtitle: FileManagerIcons.themeName.length > 0
+                        ? Translation.tr("Drawing files and folders with %1").arg(FileManagerIcons.themeName)
+                        : Translation.tr("Draw files and folders with the icon pack your desktop is using")
+
+                    StyledSwitch {
+                        Layout.alignment: Qt.AlignVCenter
+                        checked: root.store.packIcons
+                        onClicked: {
+                            root.store.packIcons = checked;
+                            if (checked)
+                                root.store.simpleIcons = false;
                             root.store.scheduleSave();
                         }
                     }
