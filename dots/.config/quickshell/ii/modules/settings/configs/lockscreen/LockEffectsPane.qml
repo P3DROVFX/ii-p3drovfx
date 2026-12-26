@@ -85,6 +85,16 @@ Rectangle {
             value: LockLook.valueOf(root.lock, "blur")
             onMoved: value => LockLook.setValue(root.lock, "blur", value)
         }
+        ConfigSwitch {
+            buttonIcon: "animation"
+            text: Translation.tr("Animate blur from corners")
+            enabled: Config.options.lock.blur.enable && Config.options.lock.blur.radius > 0
+            checked: Config.options.lock.blur.animateFromCorners ?? true
+            onCheckedChanged: Config.options.lock.blur.animateFromCorners = checked
+            StyledToolTip {
+                text: Translation.tr("Blur spreads from the top corners when you lock and clears from the bottom corners when you unlock.")
+            }
+        }
         LockSliderRow {
             Layout.fillWidth: true
             symbol: "filter_b_and_w"

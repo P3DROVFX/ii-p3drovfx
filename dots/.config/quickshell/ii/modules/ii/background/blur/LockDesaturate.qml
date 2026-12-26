@@ -27,6 +27,9 @@ Item {
     // reading Loader.status/item from Loader.active is a self-dependency in Qt's Loader (a
     // binding loop on every lock/unlock), and a binding on lockLookActive would race the
     // Connections handler for the same signal and unload the effect before the hold is set.
+    // While a wave exposes part of the wallpaper, dropping this pass would
+    // abruptly change the alpha of the moving edge.
+    property bool waveActive: false
     property bool holdLoaded: false
 
     Component.onCompleted: holdLoaded = lockDesatRoot.lockLook
@@ -52,7 +55,7 @@ Item {
 
     Loader {
         id: desatLoader
-        active: Config.options.lock.desaturate.enable && lockDesatRoot.sourceReady && lockDesatRoot.holdLoaded
+        active: Config.options.lock.desaturate.enable && lockDesatRoot.sourceReady && (lockDesatRoot.holdLoaded || lockDesatRoot.waveActive)
             && !lockDesatRoot.suppressed
         anchors.fill: parent
         sourceComponent: MultiEffect {

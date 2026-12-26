@@ -7362,6 +7362,7 @@ Singleton {
                 property bool launchOnStartup: false
                 property JsonObject blur: JsonObject {
                     property bool enable: true
+                    property bool animateFromCorners: true
                     property real radius: 45
                     property real extraZoom: 1
                 }

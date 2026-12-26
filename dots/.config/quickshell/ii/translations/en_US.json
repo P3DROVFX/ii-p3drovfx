@@ -3932,6 +3932,8 @@
     "Show or hide the alarms card in the bar clock widget popup.": "Show or hide the alarms card in the bar clock widget popup.",
     "Tue": "Tue",
     "Your name": "Your name",
+    "Animate blur from corners": "Animate blur from corners",
+    "Blur spreads from the top corners when you lock and clears from the bottom corners when you unlock.": "Blur spreads from the top corners when you lock and clears from the bottom corners when you unlock.",
     "Blur intensity": "Blur intensity",
     "Output device": "Output device",
     "Bottom Right": "Bottom Right",

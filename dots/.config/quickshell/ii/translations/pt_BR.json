@@ -4052,6 +4052,8 @@
     "Show or hide the alarms card in the bar clock widget popup.": "Mostrar ou ocultar o cartão de alarmes no pop-up do widget de relógio da barra.",
     "Tue": "Ter",
     "Your name": "Seu nome",
+    "Animate blur from corners": "Animar desfoque pelos cantos",
+    "Blur spreads from the top corners when you lock and clears from the bottom corners when you unlock.": "Ao bloquear, o desfoque começa nos cantos superiores. Ao desbloquear, a imagem volta a ficar nítida a partir dos cantos inferiores.",
     "Blur intensity": "Intensidade do desfoque",
     "Output device": "Dispositivo de saída",
     "Bottom Right": "Inferior Direita",

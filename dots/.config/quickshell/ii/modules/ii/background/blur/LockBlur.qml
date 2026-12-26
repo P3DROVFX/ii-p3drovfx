@@ -24,9 +24,24 @@ Item {
     property bool suppressed: false
 
     property bool wallpaperIsVideo: false
-    // The blurred copy fades in independently from the layer opacity. This keeps the lock
-    // entrance progressive even though the Gaussian effect is created lazily.
-    property real blurProgress: 0.0
+    // One reversible clock holds the blur layer until the last pixel clears.
+    property real blurProgress: 0
+    property bool waveMode: false
+    property bool fromBottom: false
+    readonly property bool waveActive: waveMode && blurProgress > 0 && blurProgress < 1
+    readonly property color lockTint: CF.ColorUtils.transparentize(Appearance.colors.colLayer0, 0.7)
+
+    // The overview backing already fills the output. The default wallpaper
+    // plane can extend beyond it and move while the lock zoom settles.
+    property Item waveViewport: null
+    readonly property vector4d waveFrame: {
+        const view = waveViewport;
+        if (!waveMode || blurProgress >= 1 || !view || view.width <= 0 || view.height <= 0)
+            return Qt.vector4d(0, 0, 1, 1);
+        const bounds = mapToItem(view, 0, 0, width, height);
+        return Qt.vector4d(bounds.x / view.width, bounds.y / view.height,
+                           bounds.width / view.width, bounds.height / view.height);
+    }
 
     readonly property real sourceWidth: sourceItem ? sourceItem.width : 0
     readonly property real sourceHeight: sourceItem ? sourceItem.height : 0
@@ -34,59 +49,64 @@ Item {
 
     readonly property bool blurWanted: lockBlurRoot.lockLook || GlobalStates.scratchpadEmptyOverlayActive
 
-    function startBlurEntrance() {
-        blurInAnimation.stop();
-        blurOutAnimation.stop();
-        blurProgress = 0.0;
-        blurInAnimation.start();
-    }
-
     function syncBlurWanted() {
-        if (lockBlurRoot.blurWanted) {
-            lockBlurRoot.startBlurEntrance();
-        } else {
-            blurInAnimation.stop();
-            blurOutAnimation.stop();
-            blurOutAnimation.start();
+        wave.stop();
+        fade.stop();
+        if (!sourceReady) {
+            blurProgress = 0;
+            return;
         }
+
+        const target = blurWanted ? 1 : 0;
+        if (Appearance.reducedMotion) {
+            waveMode = false;
+            blurProgress = target;
+            return;
+        }
+        if (blurProgress === target)
+            return;
+
+        // Latch the geometry only at an endpoint. If the session changes
+        // direction mid-wave, reverse the current fade without a cut.
+        if (blurProgress === 0) {
+            waveMode = lockLook && configuredBlurRadius > 0 && Config.options.lock.blur.enable
+                && (Config.options.lock.blur.animateFromCorners ?? true);
+            fromBottom = false;
+        } else if (blurProgress === 1) {
+            fromBottom = waveMode;
+        }
+        const animation = waveMode ? wave : fadeStep;
+        animation.to = target;
+        animation.duration = Math.round((waveMode ? 1750 : 350) * Appearance.animMultiplier
+                                        * Math.abs(target - blurProgress));
+        if (waveMode)
+            wave.start();
+        else
+            fade.start();
     }
 
-    // If the shell locks or scratchpad overlay opens before the wallpaper has decoded, defer the entrance clock until the
-    // source is actually available; otherwise the blur would finish invisibly and appear at full
-    // strength in one frame when sourceReady eventually becomes true.
-    onSourceReadyChanged: if (sourceReady && lockBlurRoot.blurWanted)
-        startBlurEntrance();
+    NumberAnimation {
+        id: wave
+        target: lockBlurRoot
+        property: "blurProgress"
+        easing.type: Easing.BezierSpline
+        easing.bezierCurve: [0.25, 0.28, 0.54, 0.96, 1.0, 1.0]
+    }
 
     SequentialAnimation {
-        id: blurInAnimation
-        PauseAnimation { duration: Math.round(150 * Appearance.animMultiplier) }
+        id: fade
+        PauseAnimation { duration: lockBlurRoot.blurWanted ? Math.round(150 * Appearance.animMultiplier) : 0 }
         NumberAnimation {
+            id: fadeStep
             target: lockBlurRoot
             property: "blurProgress"
-            to: 1.0
-            duration: Math.round(350 * Appearance.animMultiplier)
             easing.type: Easing.OutCubic
         }
     }
 
-    NumberAnimation {
-        id: blurOutAnimation
-        target: lockBlurRoot
-        property: "blurProgress"
-        to: 0.0
-        duration: Math.round(350 * Appearance.animMultiplier)
-        easing.type: Easing.OutCubic
-    }
-
-    // React to blurWanted itself, not to GlobalStates.lockLookActive: lockLook is a per-screen
-    // binding updated after that signal, so a handler on it read the old value and ran the
-    // exit animation on lock - the blur loaded at radius 0 and the wallpaper stayed sharp.
-    onBlurWantedChanged: lockBlurRoot.syncBlurWanted()
-
-    Component.onCompleted: {
-        if (lockBlurRoot.blurWanted && sourceReady)
-            startBlurEntrance();
-    }
+    onBlurWantedChanged: syncBlurWanted()
+    onSourceReadyChanged: syncBlurWanted()
+    Component.onCompleted: syncBlurWanted()
 
     // The plane resizes whenever the wallpaper's real dimensions, the screen geometry or the zoom
     // scale land. Rebuild the effect so it captures the plane again at its new size.
@@ -135,20 +155,12 @@ Item {
     Loader {
         id: blurLoader
         active: (Config.options.lock.blur.enable || GlobalStates.scratchpadEmptyOverlayActive) && lockBlurRoot.sourceReady && !lockBlurRoot.reloadRequested
-            && (lockBlurRoot.blurWanted || opacityAnim.running) && !lockBlurRoot.wallpaperIsVideo
+            && (lockBlurRoot.blurWanted || lockBlurRoot.blurProgress > 0) && !lockBlurRoot.wallpaperIsVideo
             && !lockBlurRoot.suppressed
         anchors.fill: parent
-        opacity: lockBlurRoot.blurWanted ? 1.0 : 0.0
-        Behavior on opacity {
-            SequentialAnimation {
-                id: opacityAnim
-                PauseAnimation { duration: lockBlurRoot.blurWanted ? Math.round(150 * Appearance.animMultiplier) : 0 }
-                NumberAnimation {
-                    duration: Math.round(350 * Appearance.animMultiplier)
-                    easing.type: Easing.OutCubic
-                }
-            }
-        }
+        // The scratchpad uses the ordinary fade. A whole-layer fade would
+        // erase the wave before it could reach the opposite edge on unlock.
+        opacity: lockBlurRoot.waveMode ? 1 : lockBlurRoot.blurProgress
         sourceComponent: Item {
             anchors.fill: parent
             clip: true
@@ -175,13 +187,16 @@ Item {
                 texelStep: Qt.vector2d(0, 1 / lockBlurRoot.gridSize.height)
             }
 
-            // Only the reconstruction runs at display resolution for a wide
-            // blur. Fading this output leaves both Gaussian layers cached.
+            // Reveal the cached Gaussian result in the reconstruction pass.
             ShaderEffect {
                 anchors.fill: parent
                 visible: lockBlurRoot.configuredBlurRadius > 0
-                opacity: lockBlurRoot.blurProgress
                 property Item source: vertical
+                readonly property real blurOpacity: lockBlurRoot.waveMode ? 1 : lockBlurRoot.blurProgress
+                readonly property real waveProgress: lockBlurRoot.waveMode ? lockBlurRoot.blurProgress : 1
+                readonly property real fromBottom: lockBlurRoot.fromBottom ? 1 : 0
+                readonly property vector4d waveFrame: lockBlurRoot.waveFrame
+                readonly property color tint: lockBlurRoot.lockTint
                 readonly property vector2d gridSize: Qt.vector2d(lockBlurRoot.gridSize.width, lockBlurRoot.gridSize.height)
                 readonly property real reduced: lockBlurRoot.reduced ? 1 : 0
                 fragmentShader: Qt.resolvedUrl("../shaders/lockReconstruct.frag.qsb")
@@ -189,7 +204,8 @@ Item {
 
             Rectangle {
                 anchors.fill: parent
-                color: CF.ColorUtils.transparentize(Appearance.colors.colLayer0, 0.7)
+                visible: lockBlurRoot.configuredBlurRadius === 0
+                color: lockBlurRoot.lockTint
             }
         }
     }

@@ -748,6 +748,7 @@ Item {
         lockLook: wallpaperImageRoot.lockLook
         anchors.fill: overviewBackingImage
         suppressed: !wallpaperImageRoot.overviewController.lockDriven
+        waveActive: backingLockBlur.waveActive
         sourceItem: Config.options.lock.blur.enable ? backingLockBlur : overviewBackingImage
         sourceReady: wallpaperImageRoot.wallpaperSourceReady && overviewBackingImage.status === Image.Ready
         baseScale: wallpaperImageRoot.baseWallpaperScale
@@ -1015,9 +1016,10 @@ Item {
                 // Material Shape retains this layer between openings. Scale and
                 // parallax are outer transforms: the wallpaper texture stays clean
                 // while the shader moves its screen-space cutout over that texture.
-                layer.enabled: wallpaperImageRoot.lockAnimationActive || wallpaperImageRoot.lockLook || wallpaperImageRoot.materialShapeDirectMask
+                layer.enabled: wallpaperImageRoot.lockAnimationActive || wallpaperImageRoot.lockLook
+                    || lockBlur.waveActive || wallpaperImageRoot.materialShapeDirectMask
                 // The lock zoom resamples the finished blur at fractional scales.
-                layer.smooth: wallpaperImageRoot.lockAnimationActive || wallpaperImageRoot.lockLook
+                layer.smooth: wallpaperImageRoot.lockAnimationActive || wallpaperImageRoot.lockLook || lockBlur.waveActive
                 layer.effect: wallpaperImageRoot.materialShapeDirectMask ? materialWallpaperMaskEffect : null
                 width: wallpaperPlanes.wallpaperW
                 height: wallpaperPlanes.wallpaperH
@@ -1334,6 +1336,7 @@ Item {
                 LockBlur {
                     lockLook: wallpaperImageRoot.lockLook
                     id: lockBlur
+                    waveViewport: wallpaperImageRoot
                     anchors.fill: parent
                     suppressed: wallpaperImageRoot.overviewController.lockDriven
                     sourceItem: wallpaperVisualContainer
@@ -1347,6 +1350,7 @@ Item {
                     lockLook: wallpaperImageRoot.lockLook
                     anchors.fill: parent
                     suppressed: wallpaperImageRoot.overviewController.lockDriven
+                    waveActive: lockBlur.waveActive
                     sourceItem: Config.options.lock.blur.enable ? lockBlur : wallpaperVisualContainer
                     sourceReady: wallpaperImageRoot.wallpaperSourceReady
                     baseScale: wallpaperImageRoot.baseWallpaperScale
