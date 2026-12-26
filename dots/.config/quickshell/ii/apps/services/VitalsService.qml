@@ -85,7 +85,7 @@ Singleton {
 
     function _setIndex(nextIndex: var): void {
         const sortedDates = Object.keys(nextIndex).sort();
-        const present = Logic.presentSet(nextIndex);
+        const present = Logic.present(nextIndex);
         root._data = {
             index: nextIndex,
             dates: sortedDates,
