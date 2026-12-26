@@ -656,6 +656,44 @@ def set_portal_fallback(fallback: str) -> dict[str, Any]:
     return {"ok": True, "message": f"Fallback portal set to {clean}", "status": get_status()}
 
 
+def enable_all(fallback_arg: str = "") -> dict[str, Any]:
+    errors: list[str] = []
+    for label, fn in (
+        ("default file manager", enable_default_fm),
+        ("Super+E keybind", enable_hypr_keybind),
+        ("file picker portal", lambda: enable_portal(fallback_arg)),
+    ):
+        try:
+            r = fn()
+            if not r.get("ok", True):
+                errors.append(f"{label}: {r.get('error') or r.get('message') or 'failed'}")
+        except Exception as exc:
+            errors.append(f"{label}: {exc}")
+    st = get_status()
+    if errors:
+        return {"ok": False, "error": "; ".join(errors), "status": st}
+    return {"ok": True, "message": "File Manager set as default (folders, portal and Super+E)", "status": st}
+
+
+def disable_all(fallback_arg: str = "") -> dict[str, Any]:
+    errors: list[str] = []
+    for label, fn in (
+        ("file picker portal", lambda: disable_portal(fallback_arg)),
+        ("Super+E keybind", disable_hypr_keybind),
+        ("default file manager", disable_default_fm),
+    ):
+        try:
+            r = fn()
+            if not r.get("ok", True):
+                errors.append(f"{label}: {r.get('error') or r.get('message') or 'failed'}")
+        except Exception as exc:
+            errors.append(f"{label}: {exc}")
+    st = get_status()
+    if errors:
+        return {"ok": False, "error": "; ".join(errors), "status": st}
+    return {"ok": True, "message": "Previous file manager defaults restored", "status": st}
+
+
 def main() -> int:
     action = sys.argv[1] if len(sys.argv) > 1 else "status"
     arg = sys.argv[2] if len(sys.argv) > 2 else ""
@@ -679,6 +717,10 @@ def main() -> int:
             res = enable_portal(arg)
         elif action == "disable-portal":
             res = disable_portal(arg)
+        elif action == "enable-all":
+            res = enable_all(arg)
+        elif action == "disable-all":
+            res = disable_all(arg)
         elif action == "set-portal-fallback":
             res = set_portal_fallback(arg)
         else:
