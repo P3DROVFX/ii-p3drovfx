@@ -18,7 +18,6 @@ Item {
     // Outputs
     property bool lockAnimationActive: false
     property bool parallaxFrozen: false
-    property bool rippleActive: false
     property real effectiveWallpaperScale: baseScale
     property bool wallpaperCentered: false
     property bool hasWindowsInActiveWorkspace: false
@@ -30,9 +29,6 @@ Item {
     onLockAnimationActiveChanged: {
         GlobalStates.lockAnimationActive = lockAnimationActive;
     }
-
-    // Signals
-    signal requestRipple(real x, real y)
 
     // The lock state below is only ever picked up from a transition, so a controller that
     // comes into existence while the screen is *already* locked would leave every background
@@ -111,10 +107,6 @@ Item {
                 if (!GlobalStates.workspaceRestoreInProgress) {
                     lockAnimResetTimer.restart();
                 }
-                // Ripple on unlock — brief delay so the layer is already visible
-                if (Config.options.lock.rippleEffect ?? true) {
-                    rippleOnUnlockTimer.restart();
-                }
             }
         }
         function onWorkspaceRestoreInProgressChanged() {
@@ -122,25 +114,6 @@ Item {
                 lockAnimResetTimer.restart();
             }
         }
-    }
-
-    // Delayed ripple trigger on unlock to prevent collision with layer switches
-    Timer {
-        id: rippleOnUnlockTimer
-        interval: Math.round(80 * Appearance.animMultiplier)
-        repeat: false
-        onTriggered: {
-            controller.rippleActive = true;
-            controller.requestRipple(0, 0);
-            rippleLayerResetTimer.restart();
-        }
-    }
-
-    Timer {
-        id: rippleLayerResetTimer
-        interval: Math.round(1800 * Appearance.animMultiplier)
-        repeat: false
-        onTriggered: controller.rippleActive = false
     }
 
     Timer {

@@ -149,15 +149,10 @@ MouseArea {
     hoverEnabled: true
     enabled: root.interactive
     acceptedButtons: Qt.LeftButton
-    onPressed: mouse => {
+    onPressed: {
         forceFieldFocus();
         layoutDialog.close();
         lockContextMenu.close();
-        if (Config.options.lock.rippleEffect ?? true) {
-            // Emit via GlobalStates so Background.qml (WlrLayer.Top) renders the ripple
-            // — the WlSessionLock surface renders under the background panel when locked.
-            GlobalStates.lockScreenRipple(mouse.x, mouse.y);
-        }
     }
     onPositionChanged: mouse => {
         forceFieldFocus();
@@ -1664,6 +1659,14 @@ MouseArea {
     Connections {
         target: GlobalStates
         function onScreenLockedChanged() {
+            // Sample the field before the exit slide. Use its layout position so
+            // an AOD translation cannot move the origin outside the output.
+            if (!GlobalStates.screenLocked && root.interactive && root.screenName !== ""
+                    && root.width > 0 && root.height > 0) {
+                const x = bottomToolbars.x + mainIsland.x + mainIsland.width / 2;
+                const y = bottomToolbars.y + mainIsland.y + mainIsland.height / 2;
+                GlobalStates.unlockRippleRequested(root.screenName, Qt.point(x / root.width, y / root.height));
+            }
             layoutDialog.close();
             lockContextMenu.close();
         }
@@ -1681,8 +1684,7 @@ MouseArea {
         }
     }
 
-    // Over the AOD a click only wakes it: nothing hidden under the pointer is pressed,
-    // and no ripple is drawn on the black. Moving the mouse continuously for at least 1s wakes it.
+    // Over the AOD a click only wakes it. Moving the mouse continuously for at least 1s wakes it.
     MouseArea {
         id: aodCatcher
         anchors.fill: parent

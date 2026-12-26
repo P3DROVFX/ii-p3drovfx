@@ -951,9 +951,8 @@ Singleton {
     property var activeLockContext: null
     signal remoteUnlockFinished(bool ok, string code)
     property bool screenTranslatorOpen: false
-    // Ripple signal: emitted by LockSurface on click, received by Background.qml
-    // (WlSessionLock and WlrLayershell panels can't directly share children)
-    signal lockScreenRipple(x: real, y: real)
+    // Normalized on the lock surface, consumed by the wallpaper on that output.
+    signal unlockRippleRequested(screenName: string, origin: point)
     // Asked for by the AI composer's screenshot button, answered by the region
     // selector. The composer has no way of reaching it otherwise: it is a
     // Scope in the shell tree, not a singleton.

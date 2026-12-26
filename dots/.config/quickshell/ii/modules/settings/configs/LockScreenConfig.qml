@@ -146,11 +146,11 @@ Item {
                     }
                     ConfigSwitch {
                         buttonIcon: "waves"
-                        text: Translation.tr("Ripple effect on touch")
+                        text: Translation.tr("Ripple effect on unlock")
                         checked: Config.options.lock.rippleEffect ?? true
                         onCheckedChanged: Config.options.lock.rippleEffect = checked
                         StyledToolTip {
-                            text: Translation.tr("Send a ripple across the wallpaper where the lock screen is touched or clicked.")
+                            text: Translation.tr("Send a wave of dots across the wallpaper from the password field when you unlock.")
                         }
                     }
                 }

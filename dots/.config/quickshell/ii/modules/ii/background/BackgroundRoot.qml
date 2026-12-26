@@ -165,9 +165,6 @@ PanelWindow {
         baseScale: bgRoot.baseWallpaperScale
         hasWindowsInActiveWorkspace: bgRoot.hasWindowsInActiveWorkspace
         effectDriven: bgRoot.lockEffectStyle !== "default"
-        onRequestRipple: function(x, y) {
-            lockScreenRippleEffect.startRipple(x, y);
-        }
     }
 
     ParallaxController {
@@ -252,7 +249,6 @@ PanelWindow {
     // Expose properties from controllers for internal bindings
     readonly property bool lockAnimationActive: lockAnim.lockAnimationActive
     readonly property bool parallaxFrozen: lockAnim.parallaxFrozen
-    readonly property bool rippleActive: lockAnim.rippleActive
     readonly property real effectiveWallpaperScale: lockAnim.effectiveWallpaperScale
     readonly property real overviewCoverScale: overviewController.overviewCoverScale
 
@@ -798,10 +794,6 @@ PanelWindow {
         DepthEffect.unregisterPlane(bgRoot.screen ? bgRoot.screen.name : "", wallpaperImage);
     }
 
-    LockRippleEffect {
-        id: lockScreenRippleEffect
-    }
-
     Item {
         id: contentRoot
         anchors.fill: parent
@@ -818,8 +810,14 @@ PanelWindow {
             }
         }
 
+        LockRippleEffect {
+            id: wallpaperRipple
+            screenName: bgRoot.editScreenName
+        }
+
         WallpaperImage {
             id: wallpaperImage
+            parent: wallpaperRipple
             desktopGroupOpen: DesktopShortcuts.openGroupScreens.includes(bgRoot.editScreenName)
             overviewController: overviewController
             screen: bgRoot.screen
